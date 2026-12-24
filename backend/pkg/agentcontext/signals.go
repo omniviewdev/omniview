@@ -3,6 +3,7 @@ package agentcontext
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
@@ -38,7 +39,7 @@ const (
 // Signals is what the sources of the signals of a resource say now, as its page reads them.
 type Signals interface {
 	// Facts reads the signals of one resource. It may ask plugins, and ends when ctx does; no lock is held when it is
-	// called.
+	// called, and it may be called from many goroutines.
 	Facts(ctx context.Context, request SignalRequest) SignalFacts
 }
 
@@ -158,17 +159,22 @@ func (v *View) signalsOf(ctx context.Context, gate Gate, out *answer) error {
 	source := func(plugin, connection string) bool {
 		return asIs(plugin) && gate.PluginOn(plugin) && gate.ReadsTelemetry(plugin, connection)
 	}
+	// Both are read at once: the hub batches what they ask of one source, and neither waits out the other's time.
+	var reads sync.WaitGroup
 	asked := false
 	for _, shown := range []*answerSubject{out.Subject, out.Focus} {
 		if shown == nil || shown.read == nil {
 			continue
 		}
 		asked = true
-		facts := v.signals.Facts(bounded, SignalRequest{
-			Caller: gate.Principal(), Plugin: shown.plugin, Subject: shown.read.Subject, Source: source, Current: current,
+		reads.Go(func() {
+			facts := v.signals.Facts(bounded, SignalRequest{
+				Caller: gate.Principal(), Plugin: shown.plugin, Subject: shown.read.Subject, Source: source, Current: current,
+			})
+			shown.Signals = v.saidOf(gate, shown.plugin, &facts)
 		})
-		shown.Signals = v.saidOf(gate, shown.plugin, &facts)
 	}
+	reads.Wait()
 	if !asked {
 		return nil
 	}

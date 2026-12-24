@@ -206,12 +206,17 @@ func newFixture(t *testing.T, serves bool, reads ...access.Key) *fixture {
 	return f
 }
 
-func (f *fixture) publish(t *testing.T, store *agentcontext.Store, typ string) {
+func resourceOf(typ, id string) string {
+	return fmt.Sprintf(`{"kind":"resource","route":{"connection":"c1"},"reference":{"address":
+		{"provider":"alpha","authority":"authority-of-c1","type":%q,"scope":[],"id":%q}}}`, typ, id)
+}
+
+// publish sends a detail page whose subject is the object a of the type, with more members beside it.
+func (f *fixture) publish(t *testing.T, store *agentcontext.Store, typ string, more ...string) {
 	t.Helper()
-	record := fmt.Sprintf(`{"v":1,"visit":1,"unsaved":false,"connection":"c1",
+	record := `{"v":1,"visit":1,"unsaved":false,"connection":"c1",
 		"page":{"plugin":"alpha","contribution":"widgets","kind":"detail","title":"a","crumbs":[]},
-		"subject":{"kind":"resource","route":{"connection":"c1"},"reference":{"address":
-		{"provider":"alpha","authority":"authority-of-c1","type":%q,"scope":[],"id":"a"}}}}`, typ)
+		"subject":` + resourceOf(typ, "a") + strings.Join(more, "") + `}`
 	window := agentcontext.Window{Name: "main", Scope: invocation.NewScope(invocation.KindWindow)}
 	require.NoError(t, store.Publish(window, record, func() bool { return true }))
 }
@@ -502,6 +507,34 @@ func TestManySignalsAreCutBeforeTheyAreRead(t *testing.T) {
 		require.Len(t, queries, 2)
 		asked := slices.Concat(queries[0].Signals, queries[1].Signals)
 		assert.Len(t, asked, agentcontext.MaxSignalValues+1, "no signal beyond the cap is read")
+	})
+}
+
+// The subject and the focus are read at once: the hub asks a source one time for the values of both, and neither waits
+// for the other within the one deadline.
+func TestTheSubjectAndTheFocusAreReadAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		store := agentcontext.NewStore()
+		store.SetSharing(agentcontext.SharingPage)
+		source := contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }})
+		f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
+		t.Cleanup(f.view.Close)
+		f.publish(t, store, "widgets", `,"focus":`+resourceOf("widgets", "b"))
+
+		body, _ := f.agent(t, newGate())
+
+		assert.Equal(t, 2, strings.Count(body, `"signal":"cpu","name":"Signal cpu","unit":"none","value":0.25`), "%s", body)
+		assert.Len(t, f.alpha.Describes(), 1)
+		var values [][]string
+		for _, query := range f.alpha.Queries() {
+			if query.Window.Current != nil {
+				values = append(values, []string{query.Subjects[0].Subject.Reference.Address.ID, query.Subjects[len(query.Subjects)-1].Subject.Reference.Address.ID})
+			}
+		}
+		require.Len(t, values, 1, "one read of values")
+		assert.ElementsMatch(t, []string{"a", "b"}, values[0])
 	})
 }
 
