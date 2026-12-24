@@ -91,6 +91,11 @@ type Hub struct {
 	// approver asks a person, and configuring is the operation on the settings of each connection that has one running.
 	approver    ConfigApprover
 	configuring map[access.Key]*configOp
+	// health is what was heard of each source (health.go). healthTold is told of its changes, and healthTimer is armed
+	// while one waits to be told.
+	health      map[SourceID]*sourceRecord
+	healthTold  func()
+	healthTimer *time.Timer
 }
 
 // New returns a hub over the ports of config. It refuses a config that has no providers or no policy: a hub that cannot ask who may read would read for anyone.
@@ -124,6 +129,7 @@ func New(config Config) (*Hub, error) {
 	h.pollers = make(map[*reader]*poll)
 	h.cursors = newCursors()
 	h.live = make(map[*Live]struct{})
+	h.health = make(map[SourceID]*sourceRecord)
 	h.liveShares = make(map[principalKey]int)
 	h.approver, h.configuring = config.Approver, make(map[access.Key]*configOp)
 	h.shutdown, h.endShutdown = context.WithCancel(context.Background())
@@ -201,6 +207,9 @@ func (h *Hub) shut() []*Live {
 	}
 	clear(h.catalogs)
 	h.cache.clear()
+	if h.healthTimer != nil {
+		h.healthTimer.Stop()
+	}
 	h.scheduleLocked()
 	return told
 }
@@ -282,6 +291,7 @@ func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *c
 		}
 	}
 	h.retireConfigsLocked(matches, writing)
+	h.forgetHealthLocked(matches, writing)
 	told := h.endMatchingLocked(matches, cause)
 	h.scheduleLocked()
 	return told

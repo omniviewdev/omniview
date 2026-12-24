@@ -39,6 +39,8 @@ type configOp struct {
 	cancel context.CancelFunc
 	// retired is guarded by the hub's lock.
 	retired bool
+	// datasource is the one that the operation wrote, set before the retirement that its write brings.
+	datasource string
 }
 
 func (op *configOp) retire() {
@@ -203,7 +205,7 @@ func (h *Hub) beginConfig(ctx context.Context, key access.Key, also ...access.Ke
 		return nil, &Error{Class: ClassUnavailable, cause: ErrBusy}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false}
+	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false, datasource: ""}
 	h.configuring[key] = op
 	for _, held := range also {
 		h.configuring[held] = op
@@ -302,18 +304,25 @@ func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signa
 	response, err := target.settings.Configure(ctx, request)
 	gone := h.configGone(target.op)
 	if (request.Save != nil || request.Delete != nil) && (err == nil || !refusedUnrun(NewError(ProviderClassOf(err)))) {
+		if request.Save != nil {
+			target.op.datasource = request.Save.ID
+		} else {
+			target.op.datasource = request.Delete.ID
+		}
 		h.retireExcept(target.op.key.Plugin, target.op.key.Connection, target.op)
 	}
 	switch {
 	case gone != nil:
 		return none, gone
 	case err != nil:
+		h.recordTest(target.op, request.Test, verdict{good: false, failed: sourceFailure(err)})
 		return none, NewError(ProviderClassOf(err))
 	}
 	response = response.Redacted()
 	if response.Validate(request) != nil {
 		return none, NewError(ClassFailed)
 	}
+	h.recordTest(target.op, request.Test, testVerdict(response.Test))
 	if request.Preview != nil {
 		response.Preview = admitPreview(target.op.key, request.Preview, response.Preview, time.Now())
 	}

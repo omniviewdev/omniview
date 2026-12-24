@@ -73,3 +73,10 @@ func (f *ConfigFake) Configure(ctx context.Context, request signals.ConfigureReq
 	}
 	return response, nil
 }
+
+// Datasources replaces the datasources that the fake holds.
+func (f *ConfigFake) Datasources(datasources ...signals.Datasource) {
+	f.configMu.Lock()
+	defer f.configMu.Unlock()
+	f.datasources = datasources
+}
