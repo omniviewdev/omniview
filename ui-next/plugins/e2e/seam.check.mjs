@@ -969,7 +969,7 @@ const SOUTH_DESCRIPTION = 'Fixture · region two';
  * What the host says, in its public form, of a start of south that failed with the file `connection-mode` saying `unreachable-path` (`fixture/connections-process/main.go`): the plugin's sentence names a path under a home directory, which the host's public-text rules refuse,
  * so the host says the class's own words and none of the plugin's. The request id is the host's and differs for each start, so it is not part of what is compared (`publicOf`).
  */
-const SOUTH_PUBLIC_ERROR = { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE', recovery: 'reconnect' };
+const SOUTH_PUBLIC_ERROR = { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE', class: 'offline', recovery: 'reconnect' };
 /** The plugin's own words about that failure, which no window and no event of the host may carry: the path, and the words of the sentence that names it. */
 const SOUTH_RAW_WORDS = ['/Users/seam/.config/fixture/address', 'Its address is in'];
 
@@ -5583,7 +5583,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   // What the tool on screen lists: the rows of its table as a person reads them, its footer's count, and the words of its empty state.
   const regionOf = (name) => page.getByRole('region', { name, exact: true }).first();
-  const problemRows = async () =>
+  // A problem that ended stays listed for a minute, its label ending "(resolving)": it is no longer counted on the tab, and the row and the footer still hold it.
+  const listedRows = async () =>
     regionOf('Problems')
       .locator('tbody tr[data-ov-index]')
       .evaluateAll((rows) =>
@@ -5602,6 +5603,13 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           };
         }),
       );
+  /** The problems that have not ended. */
+  const problemRows = async () => (await listedRows()).filter((row) => !row.label.endsWith(' (resolving)'));
+  /** What the footer of Problems says: it counts every row listed, the ones that are resolving among them. */
+  const listedCount = async () => {
+    const count = (await listedRows()).length;
+    return count === 1 ? '1 problem' : `${String(count)} problems`;
+  };
   const operationRows = async () =>
     regionOf('Operations')
       .locator('tbody tr[data-ov-index]')
@@ -5826,7 +5834,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'alert-resolves',
         async () => {
-          assert.deepEqual(await emptyWords(), ['No problems', 'Plugins and connections are healthy.'], `${engine}: a resolved alert leaves the Problems tool and its tab (the tool is empty)`);
+          assert.deepEqual(await problemRows(), [], `${engine}: a resolved alert leaves the Problems tool and its tab (no problem is open)`);
+          assert.deepEqual((await listedRows()).map((row) => row.label), ['Some groups are unavailable (resolving)'], `${engine}: a resolved alert leaves the Problems tool and its tab (the tool says that it is resolving)`);
           assert.deepEqual(await tabSays('problems'), noProblems, `${engine}: a resolved alert leaves the Problems tool and its tab (the tab)`);
         },
       ],
@@ -6003,7 +6012,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         async () => {
           assert.deepEqual((await problemRows()).filter((row) => row.role === 'error'), [notResponding, stopped], `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the errors: the connection's and the plugin's, by their plugins' names)`);
           assert.deepEqual(await tabSays('problems'), { name: 'Problems 2 errors', text: 'Problems 2', badge: 'count' }, `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the tab counts two errors)`);
-          assert.equal(await footerOf(), '3 problems', `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the footer)`);
+          assert.equal(await footerOf(), await listedCount(), `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the footer)`);
         },
         ...falsify(() => faceOf('Stopped'), 'data-ov-role', 'healthy', stopped.role),
       ],
@@ -6070,6 +6079,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         await stoppedNotice.getByRole('button', { name: 'Retry', exact: true }).click();
         await waitUntil('the plugin to run again: its row gone and its page in the tab', async () => !(await problemRows()).some((row) => row.label === 'Stopped') && (await openTabs()).some((tab) => tab.title === 'Items'), 30_000);
         await strip.getByRole('tab', { name: 'Streams', exact: true }).waitFor({ timeout: 30_000 });
+        // The alert is worded again once the plugin runs: until then the host has no name for it.
+        await waitUntil('the alert to name its plugin again', async () => (await problemRows()).some((row) => row.sentence === unconfirmed.sentence), 15_000);
       },
       [
         'recovered',
@@ -6112,7 +6123,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         'alert-cleared',
         async () => {
           assert.deepEqual(await problemRows(), [notResponding], `${engine}: an alert that the plugin which came back resolves leaves Problems (the connection's row is the one left)`);
-          assert.equal(await footerOf(), '1 problem', `${engine}: an alert that the plugin which came back resolves leaves Problems (the footer)`);
+          assert.equal(await footerOf(), await listedCount(), `${engine}: an alert that the plugin which came back resolves leaves Problems (the footer)`);
         },
       ],
     );
@@ -6140,12 +6151,12 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'conn-cleared',
         async () => {
-          assert.deepEqual(await emptyWords(), ['No problems', 'Plugins and connections are healthy.'], `${engine}: a connection that answers again leaves the Problems tool and its count (the tool is empty)`);
+          assert.deepEqual(await problemRows(), [], `${engine}: a connection that answers again leaves the Problems tool and its count (no problem is open)`);
           assert.deepEqual(await tabSays('problems'), noProblems, `${engine}: a connection that answers again leaves the Problems tool and its count (the tab)`);
         },
         async () => {
-          await page.locator('[data-shell-part="panelDeck"]').evaluate((deck) => {
-            deck.insertAdjacentHTML('beforeend', '<p data-decoy>Not responding</p>');
+          await regionOf('Problems').locator('tbody').evaluate((body) => {
+            body.insertAdjacentHTML('afterbegin', '<tr data-ov-index="0" data-decoy><td><span data-ov-role="error">Not responding</span></td><td>Seam Connections</td><td>south</td><td></td></tr>');
           });
         },
         async () => {
@@ -17304,7 +17315,10 @@ async function checkScope(browser, engine, binary, work) {
       const tabs = typeof state.session === 'string' ? (JSON.parse(state.session)?.tabs?.tabs ?? []) : [];
       return typeof state.scopes === 'string' && state.scopes.includes('"outer"') && tabs.length === 2;
     }, 30_000);
+    // As in the notification centre's reload: the check's own reload cuts the telemetry flush of the page that goes away, which WebKit reports as a page error.
+    const beforeReload = errors.length;
     await page.reload({ waitUntil: 'load' });
+    errors.push(...errors.splice(beforeReload).filter((message) => !/\/wails\/runtime due to access control checks\.$/.test(message)));
     await strip(page).getByRole('tab').first().waitFor({ timeout: 30_000 });
     await faceSaying(page, 'outer').waitFor({ timeout: 30_000 });
     await says(`${engine}: after a reload the list has the rows of the zone chosen`, async () => itemsShown(page), ['billing-sync']);

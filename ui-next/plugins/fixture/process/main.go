@@ -39,10 +39,12 @@ func main() {
 		time.Sleep(hangFor)
 		os.Exit(1)
 	case "protocol-2":
+		//nolint:exhaustruct // The host reads only that this serves a gRPC service; the server needs no more than what says which protocol it is.
+		server := &lc.Server{PluginID: pluginID, SDKProtocolVersion: otherProtocol}
 		goplugin.Serve(&goplugin.ServeConfig{
 			HandshakeConfig:  sdk.HandshakeConfig(pluginID),
 			Plugins:          nil,
-			VersionedPlugins: map[int]goplugin.PluginSet{otherProtocol: {"lifecycle": &lc.Plugin{Impl: &lc.Server{PluginID: pluginID, SDKProtocolVersion: otherProtocol, Capabilities: nil}}}},
+			VersionedPlugins: map[int]goplugin.PluginSet{otherProtocol: {"lifecycle": &lc.Plugin{Plugin: nil, Impl: server}}},
 			GRPCServer:       goplugin.DefaultGRPCServer,
 			TLSProvider:      nil,
 			Logger:           nil,
