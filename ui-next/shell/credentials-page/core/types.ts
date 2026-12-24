@@ -79,7 +79,7 @@ export type WireRevocation = {
  * A plugin that declares the credential capability, as the inventory says it (`PluginManager.ListPlugins`): its manifest's name, whether its process runs, and what its manifest says of its mark: the glyph it names (`icon`, the SDK's name for it) and the address
  * where the host serves the image it ships (`iconUrl`). A plugin that is only a backend has no entry in the window's plugin store, so this is where the page reads its mark.
  */
-export type CredentialPlugin = { readonly id: string; readonly name: string; readonly running: boolean; readonly icon?: string | undefined; readonly iconUrl?: string | undefined };
+export type CredentialPlugin = { readonly id: string; readonly name: string; readonly running: boolean; readonly builtin?: boolean | undefined; readonly icon?: string | undefined; readonly iconUrl?: string | undefined };
 
 /** What the host tells the window, one value for each `credential/*` event, read from the payload by the seam's adapter. */
 export type CredentialEvent =
@@ -305,6 +305,7 @@ export type PluginFacts = {
   readonly id: string;
   readonly name: string;
   readonly running: boolean;
+  readonly builtin?: boolean | undefined;
   /** What the plugin's manifest says of its mark (`CredentialPlugin`). */
   readonly icon?: string | undefined;
   readonly iconUrl?: string | undefined;

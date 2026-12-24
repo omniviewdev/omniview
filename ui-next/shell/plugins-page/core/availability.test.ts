@@ -147,3 +147,11 @@ describe('a plugin the product ships', () => {
     expect(actions(plugin({ builtin: true }))).toMatchObject({ reload: can, disable: can, uninstall: { available: false, reason: 'Built into Omniview. Disable it instead.' } });
   });
 });
+
+describe('a plugin held back on an installation that was cut off', () => {
+  const no = { available: false, reason: 'It is held back.' };
+
+  it('can only be ended: nothing else starts, stops or retries it', () => {
+    expect(actions(plugin({ phase: 'Failed', interrupted: 'remove' }))).toEqual({ uninstall: can, retry: no, reload: no, enable: no, disable: no });
+  });
+});

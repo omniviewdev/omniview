@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -107,6 +108,14 @@ type Manager interface {
 	ReloadManagedPlugin(ctx context.Context, id, source, generation string) error
 	RetryFailedPlugin(id string) (plugintypes.PluginInfo, error)
 	UninstallPlugin(id string) (plugintypes.PluginInfo, error)
+
+	// ListKeptPluginFiles is what recoveries of interrupted installations set aside and that is still there.
+	ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, error)
+	// DeleteKeptPluginFiles deletes what was set aside of one plugin, on a person's word.
+	DeleteKeptPluginFiles(id string) error
+	// ResolveInterruptedInstall ends an installation that was cut off and that the start held the plugin back on, as a person chose: restore puts back the version
+	// it replaced, and otherwise the plugin is removed. Its files are kept either way.
+	ResolveInterruptedInstall(id string, restore bool) (plugintypes.PluginInfo, error)
 	SetPluginEnabled(id string, enabled bool) (plugintypes.PluginInfo, error)
 
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
@@ -339,11 +348,14 @@ type pluginManager struct {
 	syncLedgerDir        func() error        // syncs the directory that holds the ledger after it is renamed into place; nil: the state root
 	pidTracker           *PIDTracker
 	healthChecker        *HealthChecker
-	pluginLogMgr         *pluginlog.Manager
-	stderrRings          sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
-	pluginStateRelease   func(pluginID string) // set by SetPluginStateReleaser
-	startupEraseBudget   time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
-	uninstallObservers   []UninstallObserver
+	// leftoverBound bounds the wait of a start for a plugin process that a host which died left (recoverOnceGone); nil is leftoverProcessGrace. leftoverWaits counts those waits.
+	leftoverBound      func(context.Context) (context.Context, context.CancelFunc)
+	leftoverWaits      sync.WaitGroup
+	pluginLogMgr       *pluginlog.Manager
+	stderrRings        sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
+	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
+	startupEraseBudget time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
+	uninstallObservers []UninstallObserver
 	// builtinBindingChanged is told of each saved change of a built-in's credential bindings; see OnBuiltinBindingChange.
 	builtinBindingChanged func(pluginID string)
 	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
@@ -829,6 +841,13 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(builtinErr, fmt.Errorf("validate pending plugin uninstalls: %w", err))
 	}
+	pm.removeUnnamedStages()
+	// An install or update that was cut off is ended here; what it restores is what the plugins are loaded from.
+	if pm.finishArchiveRecoveries(blockedUninstalls) {
+		if states, err = pm.startupStates(pluginDir); err != nil {
+			return errors.Join(builtinErr, err)
+		}
+	}
 	blockedArchives, err := pm.reconcileArchiveRecoveries()
 	if err != nil {
 		var builtinRecovery builtinArchiveRecoveryError
@@ -838,6 +857,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 		builtinErr = errors.Join(builtinErr, err)
 	}
 	for id := range blockedArchives {
+		pm.keepSavedState(id, states)
 		if blockedUninstalls == nil {
 			blockedUninstalls = make(map[string]bool)
 		}
@@ -903,6 +923,8 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	if err = pm.mergeAndWritePluginState(states); err != nil {
 		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "failed to merge and persist plugin state", err)
 	}
+
+	pm.awaitLeftovers(ctx, blockedArchives)
 
 	pm.railSettled.Store(true)
 	pm.emitter.Emit(EventInitComplete)
@@ -987,7 +1009,8 @@ func (pm *pluginManager) planPluginLoads(
 		if _, owned := pm.builtin(file.Name()); owned {
 			continue
 		}
-		if !file.IsDir() {
+		// A dot name is never a plugin's: it is the staging of a transaction, or what a recovery set aside.
+		if !file.IsDir() || strings.HasPrefix(file.Name(), ".") {
 			continue
 		}
 		if workspaceDev[file.Name()] {

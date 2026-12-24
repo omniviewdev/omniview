@@ -103,6 +103,10 @@ type Engine struct {
 	members  map[string][]memberRef
 	releases map[*entity]struct{}
 	pins     map[string]int
+	// checkSaid is what each connection says of the findings on its objects, and checked what that comes to for each
+	// address key that has one, an entity held or not.
+	checkSaid map[checkConnection]map[string][]CheckFinding
+	checked   map[string]checkSummary
 
 	user       *ruleset
 	pack       *ruleset
@@ -151,6 +155,7 @@ func NewEngine(opts Options) *Engine {
 		mu: sync.RWMutex{}, opts: opts, sink: nil,
 		entities: map[string]*entity{}, byType: map[typeKey]map[*entity]struct{}{}, children: map[string][]*entity{},
 		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, pins: map[string]int{},
+		checkSaid: map[checkConnection]map[string][]CheckFinding{}, checked: map[string]checkSummary{},
 		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
 		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil}, userIssues: nil,
 		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, graphHints: nil,
@@ -450,7 +455,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 	address := o.Reference.Address
 	n := &entity{
 		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, authority: address.Authority, provider: address.Provider, typ: address.Type, scope: address.Scope,
-		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts,
+		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts, checks: e.checked[o.Key],
 		holders: nil, deleted: false, flags: 0,
 		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
 		user: nil, pack: nil, inherited: nil, lastParent: nil, style: nil, parts: nil, visuals: nil,

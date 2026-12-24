@@ -39,8 +39,9 @@ const LINE_MAX = 80;
  * What a change that the host accepted came to, in a title and one short line, as every state of this page is. The host says what became of the connection by a fixed word; when the restart it was asked for failed it says so by its own error (`restart`: its
  * code), and the binding is saved all the same. A code the page has words for says why in a few words (`REFUSALS`); any other says only that the connection did not start. A connection that stopped before it could restart is a warning: it takes the change when it is started.
  * A bind that took the slot off another credential names both, the one it has now and the one it had: it is a replacement, and the person is told which.
+ * `builtIn` says that the plugin has no process: a change that waits for no restart is in use at once.
  */
-export function outcomeOf(verb: Verb, result: BindAnswer['result'], stopped: boolean, restart: { readonly code: string } | undefined, replaced?: Replaced): ChangeOutcome {
+export function outcomeOf(verb: Verb, result: BindAnswer['result'], stopped: boolean, restart: { readonly code: string } | undefined, replaced?: Replaced, builtIn = false): ChangeOutcome {
   const words = BIND.outcome;
   const swap = verb === 'bind' && replaced !== undefined ? { to: cut(replaced.to), from: cut(replaced.from) } : undefined;
   if (restart !== undefined) {
@@ -60,7 +61,8 @@ export function outcomeOf(verb: Verb, result: BindAnswer['result'], stopped: boo
         return swap === undefined ? { severity: 'warning', ...words.stopped[verb] } : { severity: 'warning', title: words.replaced.stopped.title, line: words.replaced.stopped.line(swap.to, swap.from) };
       }
 
-      return swap === undefined ? { severity: 'success', ...words.next[verb] } : { severity: 'success', title: words.replaced.next.title, line: words.replaced.next.line(swap.to, swap.from) };
+      const [plainly, replacing] = builtIn ? [words.used, words.replaced.used] : [words.next, words.replaced.next];
+      return swap === undefined ? { severity: 'success', ...plainly[verb] } : { severity: 'success', title: replacing.title, line: replacing.line(swap.to, swap.from) };
     case 'unknown':
       return { severity: 'info', ...words.saved };
   }

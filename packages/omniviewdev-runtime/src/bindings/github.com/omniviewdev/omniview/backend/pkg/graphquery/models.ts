@@ -71,11 +71,6 @@ export class ActionRun {
      * SessionLabel is the short label of the agent session or automation grant, empty for a person or in a trimmed answer.
      */
     "sessionLabel": string;
-
-    /**
-     * ParamsHash is a keyed digest of the parameters of the run, empty in a trimmed answer.
-     */
-    "paramsHash": string;
     "origin"?: ActionOrigin | null;
     "started": Instant;
     "finished": Instant;
@@ -104,9 +99,6 @@ export class ActionRun {
         if (!("sessionLabel" in $$source)) {
             this["sessionLabel"] = "";
         }
-        if (!("paramsHash" in $$source)) {
-            this["paramsHash"] = "";
-        }
         if (!("started" in $$source)) {
             this["started"] = "";
         }
@@ -133,14 +125,14 @@ export class ActionRun {
      * Creates a new ActionRun instance from a string or object.
      */
     static createFrom($$source: any = {}): ActionRun {
-        const $$createField5_0 = $$createType1;
-        const $$createField12_0 = $$createType3;
+        const $$createField4_0 = $$createType1;
+        const $$createField11_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("origin" in $$parsedSource) {
-            $$parsedSource["origin"] = $$createField5_0($$parsedSource["origin"]);
+            $$parsedSource["origin"] = $$createField4_0($$parsedSource["origin"]);
         }
         if ("links" in $$parsedSource) {
-            $$parsedSource["links"] = $$createField12_0($$parsedSource["links"]);
+            $$parsedSource["links"] = $$createField11_0($$parsedSource["links"]);
         }
         return new ActionRun($$parsedSource as Partial<ActionRun>);
     }
@@ -644,10 +636,9 @@ export class ChangeRun {
     "actorKind": string;
 
     /**
-     * SessionLabel and ParamsHash are empty for a caller that is not shown the whole of a run.
+     * SessionLabel is empty for a caller that is not shown the whole of a run.
      */
     "sessionLabel": string;
-    "paramsHash": string;
     "started": Instant;
     "finished": Instant;
     "outcome": string;
@@ -677,9 +668,6 @@ export class ChangeRun {
         if (!("sessionLabel" in $$source)) {
             this["sessionLabel"] = "";
         }
-        if (!("paramsHash" in $$source)) {
-            this["paramsHash"] = "";
-        }
         if (!("started" in $$source)) {
             this["started"] = "";
         }
@@ -706,10 +694,10 @@ export class ChangeRun {
      * Creates a new ChangeRun instance from a string or object.
      */
     static createFrom($$source: any = {}): ChangeRun {
-        const $$createField9_0 = $$createType3;
+        const $$createField8_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("links" in $$parsedSource) {
-            $$parsedSource["links"] = $$createField9_0($$parsedSource["links"]);
+            $$parsedSource["links"] = $$createField8_0($$parsedSource["links"]);
         }
         return new ChangeRun($$parsedSource as Partial<ChangeRun>);
     }

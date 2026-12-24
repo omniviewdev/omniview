@@ -93,7 +93,7 @@ func TestDeletingARowThroughTheActionHubRefreshesTheListThatShowsIt(t *testing.T
 	rig.awaitCurrentRows(t, view, "web-1", "web-2")
 
 	activity := newTestActionRecorder(t, rig.ctrl)
-	rig.ctrl.SetRecorder(actions.NewRecorder(activity, nil, actions.WithRunParamsKey(rig.ctrl.RefreshAfterRuns())))
+	rig.ctrl.SetRecorder(actions.NewRecorder(activity, nil, rig.ctrl.RefreshAfterRuns()))
 	rig.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
 	rig.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 		address := request.Reference.Address

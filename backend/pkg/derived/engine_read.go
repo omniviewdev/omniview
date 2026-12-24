@@ -198,6 +198,7 @@ func factsOf(n *entity, labels map[string]string, hasLabels bool) EntityFacts {
 			out.Facts[f.name] = f.value
 		}
 	}
+	forgetHostSaid(out.Facts)
 	return out
 }
 
@@ -208,6 +209,7 @@ func summaryOf(part *PartFacts) PartSummary {
 		for _, f := range part.facts {
 			out.Facts[f.name] = f.value
 		}
+		forgetHostSaid(out.Facts)
 	}
 	return out
 }
@@ -563,6 +565,10 @@ func catalogTarget(info *typeInfo) CatalogTarget {
 		target.Facts = append(target.Facts, resourcev2.FactField{Name: dimension, Kind: resourcev2.FactKindString, Description: ""})
 	}
 	target.Facts = append(target.Facts, info.facts...)
+	//nolint:exhaustruct // The host records no history of either.
+	target.Facts = append(slices.DeleteFunc(target.Facts, func(field resourcev2.FactField) bool { return hostSaid(field.Name) }),
+		resourcev2.FactField{Name: worstFact, Kind: resourcev2.FactKindString, Description: "Severity of the worst open finding."},
+		resourcev2.FactField{Name: countFact, Kind: resourcev2.FactKindNumber, Description: "Open findings."})
 	return target
 }
 

@@ -2,6 +2,7 @@ import { Button, FormActions, Notice, ProgressBar, Sheet, Text, TextInput } from
 import { lazy, Suspense, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import { copyToClipboard } from '../panel/logs/clipboard';
 import { packageSize } from '../plugins-page/ReleasePanels';
+import type PluginSectionView from './PluginSection';
 import { BUSY_STATES, type Updates, type UpdatesSnapshot } from './store';
 import type { PluginUpdate, UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
@@ -13,7 +14,13 @@ export const CHANGES_SHOWN = 12;
 // Commit types a person running the app cannot notice.
 const UNSEEN = /^(?:test|docs|build|ci|chore|refactor|style)(?:\([^)]*\))?!?:/u;
 
-const PluginSection = lazy(async () => import('./PluginSection').catch(() => ({ default: () => <Text tone="muted">The plugin updates could not be shown. Close this and open it again.</Text> })));
+// A chunk that failed once stays failed in this window (an engine may keep the failed module), so what is offered is a new window.
+const PluginSection = lazy(async () => import('./PluginSection').catch(() => ({ default: ({ reload }: ComponentProps<typeof PluginSectionView>) => (
+  <>
+    <Text tone="muted">The plugin updates could not be shown. Reload the window to try again.</Text>
+    <Button size="row" icon="refresh" onClick={reload}>Reload window</Button>
+  </>
+) })));
 
 type Actions = ComponentProps<typeof FormActions>;
 
@@ -213,19 +220,21 @@ function AppUpdate({ updates, snapshot, disabled }: { readonly updates: Updates;
   );
 }
 
-export function UpdatesDialog({ updates, onReview }: { readonly updates: Updates; readonly onReview: (update: PluginUpdate) => void }) {
+export function UpdatesDialog({ updates, onReview, reload = () => {
+  window.location.reload();
+} }: { readonly updates: Updates; readonly onReview: (update: PluginUpdate) => void; readonly reload?: () => void }) {
   const snapshot = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
   const { restart } = snapshot;
   const restarting = restart.phase === 'restarting';
   const disabled = restarting ? 'Omniview is restarting.' : undefined;
   const body = useRef<HTMLDivElement>(null);
-  // A button that goes with a change of state takes the focus with it: it goes to Close or Later, which stays.
+  // A button that goes with a change of state, or with the last plugin update, takes the focus with it: it goes to Close or Later, which stays.
   useLayoutEffect(() => {
     const dialog = body.current?.closest('dialog');
     if (dialog && !dialog.contains(document.activeElement)) {
       dialog.querySelector<HTMLElement>('[data-ov-part="cancel"]')?.focus();
     }
-  }, [snapshot.status?.state, restart.phase]);
+  }, [snapshot.status?.state, restart.phase, snapshot.plugins.available.length, snapshot.updating]);
   return (
     <Sheet title={UPDATES_TITLE} icon="download" onClose={updates.close} closeDisabledReason={disabled} data-updates-part="dialog" footer={<FormActions {...footerOf(updates, snapshot, disabled)} />}>
       <div ref={body} className={styles.body}>
@@ -244,7 +253,7 @@ export function UpdatesDialog({ updates, onReview }: { readonly updates: Updates
           <>
             <AppUpdate updates={updates} snapshot={snapshot} disabled={disabled} />
             <Suspense fallback={null}>
-              <PluginSection updates={updates} snapshot={snapshot} onReview={onReview} />
+              <PluginSection updates={updates} snapshot={snapshot} onReview={onReview} reload={reload} />
             </Suspense>
           </>
         )}

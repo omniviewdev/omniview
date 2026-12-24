@@ -46,7 +46,7 @@ func retryUnavailable() error {
 // NewRecorder uses the native activity store. onError reports rejected or
 // undurable updates; unavailable asks the caller to warn of an observation loss.
 func NewRecorder(service *hostactivity.Service, onError func(plugin, id string, err error, unavailable bool), history RunHistory) Recorder {
-	recorder := &nativeRecorder{service: service, onError: onError, history: keyRunHistory(history)}
+	recorder := &nativeRecorder{service: service, onError: onError, history: history}
 	if onError != nil {
 		service.SetActionProgressErrorHandler(recorder.reportProgressError)
 	}
@@ -56,7 +56,7 @@ func NewRecorder(service *hostactivity.Service, onError func(plugin, id string, 
 type nativeRecorder struct {
 	service *hostactivity.Service
 	onError func(plugin, id string, err error, unavailable bool)
-	history *keyedRunHistory
+	history RunHistory
 }
 
 func (r *nativeRecorder) reportProgressError(owner, id string, err error) {
@@ -132,7 +132,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 			}
 		}
 		evidence.Dispatched = recording.dispatched.Load
-		recording.observer = r.history.bind(recordCtx, started, evidence)
+		recording.observer = bindRun(recordCtx, r.history, started, evidence)
 	}
 	return recording, nil
 }
@@ -228,7 +228,7 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 		// The batch gate admitted one descriptor and parameter set for all
 		// children. Only their activity IDs and target evidence differ.
 		evidence.PluginID, evidence.ActorKind = plugin, runActorPerson
-		evidence.DescriptorDigest, evidence.ParamsHash = r.history.digests(&requests[0], nil)
+		evidence.DescriptorDigest = descriptorDigest(&requests[0], nil)
 	}
 	recordings := make([]Recording, len(startedChildren))
 	for i, child := range startedChildren {
@@ -238,7 +238,7 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 			if i < len(requests) {
 				evidence.Request = requests[i]
 				evidence.Dispatched = recording.dispatched.Load
-				recording.observer = r.history.bind(recordCtx, child, evidence)
+				recording.observer = bindRun(recordCtx, r.history, child, evidence)
 			} else {
 				panic("activity batch has more children than admitted requests")
 			}

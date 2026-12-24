@@ -46,7 +46,7 @@ func TestPluginChangesAndWatchCursorsBindScopeAndGeneration(t *testing.T) {
 		stamp, digest := rig.ref.Clock(), strings.Repeat("a", 64)
 		require.NoError(t, rig.ref.RecordActionRun(t.Context(), graphhistory.ActionRun{
 			Environment: rig.env, RunID: "run-" + string(stamp), PluginID: rigPlugin, ActionID: "scale", Outcome: "succeeded",
-			ActorKind: "person", Started: stamp, Finished: stamp, DescriptorDigest: digest, ParamsHash: digest,
+			ActorKind: "person", Started: stamp, Finished: stamp, DescriptorDigest: digest,
 			Links: []graphhistory.ActionLink{{Node: graphhistory.Ref{Environment: rig.env, Type: "pods", Scope: scope, Name: "one"}, Incarnation: "uid-1", Role: graphhistory.ActionRoleTarget}},
 		}))
 	}
@@ -208,7 +208,7 @@ func TestPluginRootWatchWakesForRunsAndShowsOnlyNeighbourhoodLinks(t *testing.T)
 		stamp := rig.ref.Clock()
 		require.NoError(t, rig.ref.RecordActionRun(ctx, graphhistory.ActionRun{
 			Environment: rig.env, RunID: "run-" + name, PluginID: rigPlugin, ActionID: "restart", Outcome: "succeeded",
-			DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4", Started: stamp, Finished: stamp,
+			DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4", Started: stamp, Finished: stamp,
 			Links: []graphhistory.ActionLink{
 				{Node: podRef(rig.env, name), Incarnation: "uid-" + name, Role: graphhistory.ActionRoleTarget},
 				{Node: podRef(rig.env, "far"), Incarnation: "uid-far", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},
@@ -225,7 +225,6 @@ func TestPluginRootWatchWakesForRunsAndShowsOnlyNeighbourhoodLinks(t *testing.T)
 	assert.Equal(t, "restart", got.ActionID)
 	assert.NotEqual(t, "run-near", got.RunID)
 	assert.Empty(t, got.SessionLabel)
-	assert.Empty(t, got.ParamsHash)
 	require.Len(t, got.Links, 1)
 	assert.Equal(t, "near", got.Links[0].Resource.Reference.Address.ID)
 	assert.NotEmpty(t, got.Links[0].Resource.Handle)
@@ -247,7 +246,7 @@ func TestRecordedRootWatchWakesForARunThatChangedNothing(t *testing.T) {
 	stamp := rig.ref.Clock()
 	require.NoError(t, rig.ref.RecordActionRun(ctx, graphhistory.ActionRun{
 		Environment: rig.env, RunID: "run-root", PluginID: rigPlugin, ActionID: "restart", Outcome: "failed",
-		DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", SessionLabel: "", Started: stamp, Finished: stamp,
+		DescriptorDigest: digest, ActorKind: "person", SessionLabel: "", Started: stamp, Finished: stamp,
 		Links: []graphhistory.ActionLink{{Node: podRef(rig.env, "root"), Incarnation: "uid-root", Role: graphhistory.ActionRoleTarget}},
 	}))
 	rig.settle()

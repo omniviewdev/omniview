@@ -596,7 +596,8 @@ func (pm *pluginManager) oweFailedInstall(ctx context.Context, pluginID string, 
 // leaves the records as they are: the installation may have committed, which the marker alone does not say, and what is not
 // known is not erased. What cannot be settled here is logged, and stays for the person who recovers the installation.
 func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
-	if !recovery.firstInstall() || recovery.committed {
+	// A marker of another copy of the home, or a plugin whose process may still run, gives nothing the authority to erase.
+	if !recovery.firstInstall() || recovery.committed || recovery.foreign || pm.processMayRun(recovery.ID) != nil {
 		return
 	}
 	states, err := pm.readPluginStateJSON()
@@ -608,11 +609,16 @@ func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
 			return
 		}
 	}
+	if err = pm.eraseInterruptedInstall(recovery); err != nil {
+		pm.installLogger().Warnw(pm.installBaseContext(), failedInstallNotSettled, "pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(err))
+	}
+}
+
+// eraseInterruptedInstall is eraseFailedInstall as a start makes it, within its budget for erasing.
+func (pm *pluginManager) eraseInterruptedInstall(recovery *archiveRecovery) error {
 	ctx, cancel := context.WithTimeout(pm.installBaseContext(), pm.startupUninstallBudget())
 	defer cancel()
-	if err = pm.eraseFailedInstall(ctx, recovery.ID); err != nil {
-		pm.installLogger().Warnw(ctx, failedInstallNotSettled, "pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(err))
-	}
+	return pm.eraseFailedInstall(ctx, recovery.ID)
 }
 
 // settleOwed erases what every owner on the list owes, and removes the records of bindings that are owed a removal, at the start of

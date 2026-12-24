@@ -35,6 +35,7 @@ import (
 	contexttools "github.com/omniviewdev/omniview/backend/pkg/agentcontext/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
@@ -956,7 +957,7 @@ func main() {
 		graphIngest.SetLinks(graphLinks)
 		runHistories = append(runHistories, graphIngest)
 	}
-	actionHistory := actions.WithRunParamsKey(actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns())...))
+	actionHistory := actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns())...)
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
 	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,
@@ -1086,6 +1087,10 @@ func main() {
 	})
 	defer checkProblems.Close()
 	checkHost.OnChange(checkProblems.Changed)
+	// Visual rules read the worst finding of an object and how many it has.
+	checkFacts := factsource.New(checkHost, visualEngine)
+	defer checkFacts.Close()
+	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
 	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
 	// worded again after each of its reads.
