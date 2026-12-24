@@ -170,7 +170,11 @@ type fixture struct {
 	view        *agentcontext.View
 	page        *desktop.Service
 	windows     *accesstest.Windows
+	source      *contextsource.Source
 }
+
+// after runs a function once after a time of the clock of the test.
+func after(wait time.Duration, run func()) { time.AfterFunc(wait, run) }
 
 // newFixture is one hub over two providers, read by a window's service and by page context, with the agent's graph rule
 // over reads.
@@ -208,8 +212,8 @@ func newFixtureOf(t *testing.T, preferences hub.Preferences, serves bool, reads 
 	require.NoError(t, err)
 	store := agentcontext.NewStore()
 	store.SetSharing(agentcontext.SharingPage)
-	source := contextsource.New(contextsource.Config{Hub: h, Serves: func(string) bool { return serves }})
-	f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
+	f.source = contextsource.New(contextsource.Config{Hub: h, Serves: func(string) bool { return serves }, Now: time.Now, AfterFunc: after})
+	f.view = agentcontext.NewView(store, host{}, host{}, host{}, f.source, host{}, readAt)
 	t.Cleanup(f.view.Close)
 	f.publish(t, store, "widgets")
 	return f
@@ -608,6 +612,351 @@ func TestAWarningIsFoundBehindManyNewerEvents(t *testing.T) {
 	})
 }
 
+// An agent that polls asks the source for the rows of the events once in a step of the grid, for each object. Every read
+// still passes the gate of its own call.
+func TestTheRowsOfEventsAreReadOnceInAStep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		rowReads := func() int {
+			count := 0
+			for _, query := range f.alpha.Queries() {
+				if query.Window.Rows != nil {
+					count++
+				}
+			}
+			return count
+		}
+
+		// The budget of one read, as calls: each source is asked once which signals it serves, once for its values, and the
+		// source of the events once for its rows.
+		calls := func() [4]int {
+			return [4]int{len(f.alpha.Describes()), len(f.beta.Describes()), len(f.alpha.Queries()), len(f.beta.Queries())}
+		}
+
+		_, first := f.agent(t, newGate())
+		assert.Equal(t, [4]int{1, 1, 2, 1}, calls())
+		synctest.Wait()
+		time.Sleep(time.Second)
+		_, again := f.agent(t, newGate())
+
+		assert.Equal(t, [4]int{1, 1, 2, 1}, calls(), "a read again in the step asks no source")
+		assert.Equal(t, 1, rowReads(), "one read of rows for one object in one step")
+		_, warnings := told(t, first)
+		_, reused := told(t, again)
+		assert.Equal(t, warnings, reused)
+		assert.Equal(t, first.MoreEvents, again.MoreEvents)
+
+		// A gate that may not read the source is given nothing of what another was given.
+		gate := newGate()
+		gate.untold[own()] = true
+		body, _ := f.agent(t, gate)
+		assert.NotContains(t, body, "warning")
+
+		synctest.Wait()
+		time.Sleep(hub.CurrentStep)
+		f.agent(t, newGate())
+		assert.Equal(t, 2, rowReads(), "the next step reads again")
+	})
+}
+
+// rowQueries counts the reads of rows that the source of the events was asked for.
+func (f *fixture) rowQueries() int {
+	count := 0
+	for _, query := range f.alpha.Queries() {
+		if query.Window.Rows != nil {
+			count++
+		}
+	}
+	return count
+}
+
+// failingRows answers the values of alpha and has rows answer what it is asked of the events.
+func (f *fixture) failingRows(rows func(context.Context) error) {
+	values := answering(hubtest.Alpha, map[string]any{"cpu": 0.25}, nil)
+	f.alpha.OnQuery(func(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+		if request.Window.Rows != nil {
+			return signals.QueryResponse{}, rows(ctx)
+		}
+		return values(ctx, request)
+	})
+}
+
+// A source that refuses, fails or does not answer the read of its events is asked once in a step too, and what it said of
+// itself is not kept.
+func TestAReadOfEventsThatWasNotAnsweredIsAskedOnceInAStep(t *testing.T) {
+	for name, item := range map[string]struct {
+		rows func(context.Context) error
+		want string
+	}{
+		"refused": {rows: func(context.Context) error { return status.Error(codes.PermissionDenied, "canary-words") }, want: "not read: denied"},
+		"failed":  {rows: func(context.Context) error { return errors.New("canary-words") }, want: "not read: failed"},
+		"no answer": {rows: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}, want: "not read: deadline"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own())
+				f.differential()
+				f.failingRows(item.rows)
+
+				var said []string
+				for range 4 {
+					body, got := f.agent(t, newGate())
+					said = append(said, got.EventsState)
+					assert.NotContains(t, body, "canary-words")
+					synctest.Wait()
+				}
+
+				assert.Equal(t, 1, f.rowQueries())
+				assert.Equal(t, []string{item.want, item.want, item.want, item.want}, said)
+
+				time.Sleep(hub.CurrentStep)
+				f.agent(t, newGate())
+				assert.Equal(t, 2, f.rowQueries(), "the next step asks again")
+			})
+		})
+	}
+}
+
+// Whatever a read asks a source for is asked once in a step, also when the source refuses or fails all of it: the list of
+// its signals, each value and the events.
+func TestASourceIsAskedOnceInAStepWhateverItAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		for _, fake := range []*hubtest.Fake{f.alpha, f.beta} {
+			fake.OnQuery(func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+				return signals.QueryResponse{}, status.Error(codes.PermissionDenied, "canary-words")
+			})
+		}
+
+		var bodies []string
+		for range 4 {
+			body, _ := f.agent(t, newGate())
+			assert.NotContains(t, body, "canary-words")
+			bodies = append(bodies, body)
+			synctest.Wait()
+		}
+
+		asked := map[string]int{}
+		for _, query := range append(f.alpha.Queries(), f.beta.Queries()...) {
+			for _, id := range query.Signals {
+				asked[id]++
+			}
+		}
+		assert.Equal(t, map[string]int{"cpu": 1, "memory": 1, "broken": 1, "remote": 1, "events": 1}, asked)
+		assert.Equal(t, [2]int{1, 1}, [2]int{len(f.alpha.Describes()), len(f.beta.Describes())})
+		assert.Contains(t, bodies[0], `"why":"denied"`)
+		assert.Equal(t, []string{bodies[0], bodies[0], bodies[0]}, bodies[1:])
+	})
+}
+
+// A source that fails the list of its signals is asked for it no more often by four reads in a step than by one.
+func TestAListThatFailsIsNotAskedAgainInTheStep(t *testing.T) {
+	for name, item := range map[string]struct {
+		source func(*fixture) *hubtest.Fake
+		asked  int
+	}{
+		// The hub asks the resource's own source for its list again as it reads another source.
+		"the resource's own source": {source: func(f *fixture) *hubtest.Fake { return f.alpha }, asked: 2},
+		"a bound source":            {source: func(f *fixture) *hubtest.Fake { return f.beta }, asked: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own())
+				f.differential()
+				failing := item.source(f)
+				failing.FailDescribe(status.Error(codes.PermissionDenied, "canary-words"))
+
+				for range 4 {
+					body, got := f.agent(t, newGate())
+					assert.Equal(t, 1, got.SourcesNotRead, "%s", body)
+					synctest.Wait()
+				}
+
+				assert.Len(t, failing.Describes(), item.asked)
+				time.Sleep(hub.CurrentStep)
+				f.agent(t, newGate())
+				assert.Len(t, failing.Describes(), 2*item.asked, "the next step asks again")
+			})
+		})
+	}
+}
+
+// What is kept is shown only to a gate that says of every source what the gate said that had it read: a permission that
+// is taken away or given within the step holds at once.
+func TestTheGateIsAskedBeforeWhatIsKeptIsShown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		_, got := f.agent(t, newGate())
+		values, _ := told(t, got)
+		require.Equal(t, "7", values["remote"])
+		synctest.Wait()
+		queried := len(f.beta.Queries())
+
+		gate := newGate()
+		gate.untold[bound()] = true
+		body, got := f.agent(t, gate)
+
+		values, _ = told(t, got)
+		assert.Equal(t, "0.25", values["cpu"])
+		for _, trace := range []string{"remote", "beta", "c2"} {
+			assert.NotContains(t, body, trace)
+		}
+		assert.Len(t, f.beta.Queries(), queried, "nothing is read of it")
+
+		synctest.Wait()
+		gate = newGate()
+		gate.pluginNo[access.Key{Plugin: hubtest.Beta}] = true
+		body, _ = f.agent(t, gate)
+		assert.NotContains(t, body, "remote", "a plugin that is switched off")
+
+		synctest.Wait()
+		_, got = f.agent(t, newGate())
+		values, _ = told(t, got)
+		assert.Equal(t, "7", values["remote"], "given back")
+
+		gate = newGate()
+		gate.untold[own()] = true
+		body, got = f.agent(t, gate)
+		assert.Nil(t, got, "%s", body)
+	})
+}
+
+// limitedHub refuses one agent session what a limit of the hub refuses it: the list of signals, the values or the events.
+type limitedHub struct {
+	*hub.Hub
+	session, part string
+}
+
+func (h limitedHub) Catalog(ctx context.Context, caller invocation.Principal, request hub.CatalogRequest) (hub.Catalog, error) {
+	if h.part == "list" && caller.Session() == h.session {
+		return hub.Catalog{}, hub.NewError(hub.ClassTooLarge)
+	}
+	return h.Hub.Catalog(ctx, caller, request)
+}
+
+func (h limitedHub) Read(ctx context.Context, caller invocation.Principal, request hub.ReadRequest) (hub.ReadAnswer, error) {
+	part := "values"
+	if request.Window.Rows != nil {
+		part = "events"
+	}
+	if h.part == part && caller.Session() == h.session {
+		return hub.ReadAnswer{}, hub.NewError(hub.ClassTooLarge)
+	}
+	return h.Hub.Read(ctx, caller, request)
+}
+
+// What a limit of the hub stops can be a limit of one agent's session: it is not kept, so no other is told it.
+func TestWhatALimitStoppedForOneAgentIsNotKeptForAnother(t *testing.T) {
+	for _, part := range []string{"list", "values", "events"} {
+		t.Run(part, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own())
+				f.differential()
+				source := contextsource.New(contextsource.Config{
+					Hub: limitedHub{Hub: f.hub, session: "busy", part: part}, Serves: func(string) bool { return true }, Now: time.Now, AfterFunc: after,
+				})
+				store := agentcontext.NewStore()
+				store.SetSharing(agentcontext.SharingPage)
+				f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
+				t.Cleanup(f.view.Close)
+				f.publish(t, store, "widgets")
+				busy := newGate()
+				busy.principal = invocation.ForAgent("busy").Principal()
+
+				body, _ := f.agent(t, busy)
+				require.Contains(t, body, "too large")
+				synctest.Wait()
+				body, got := f.agent(t, newGate())
+
+				assert.NotContains(t, body, "too large")
+				values, warnings := told(t, got)
+				assert.Equal(t, "0.25", values["cpu"])
+				assert.Len(t, warnings, 2)
+			})
+		})
+	}
+}
+
+// Agents that may read different sources each have what was read for them: one does not take the place of another's.
+func TestAgentsWithOtherRightsKeepTheirOwnReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		less := newGate()
+		less.untold[bound()] = true
+		asked := func() [2]int { return [2]int{len(f.alpha.Queries()), len(f.beta.Queries())} }
+		read := func() (string, string) {
+			all, _ := f.agent(t, newGate())
+			synctest.Wait()
+			some, _ := f.agent(t, less)
+			synctest.Wait()
+			return all, some
+		}
+
+		all, some := read()
+		first := asked()
+		require.Contains(t, all, "remote")
+		require.NotContains(t, some, "remote")
+		for range 3 {
+			again, less := read()
+			assert.Equal(t, all, again)
+			assert.Equal(t, some, less)
+		}
+
+		assert.Equal(t, first, asked(), "no source is asked again for either of them")
+	})
+}
+
+// A caller that goes away while the source is read says nothing of the source: the next one has it read.
+func TestAReadThatItsCallerEndedIsNotKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		ctx, cancel := context.WithCancel(t.Context())
+		f.failingRows(func(read context.Context) error {
+			cancel()
+			<-read.Done()
+			return read.Err()
+		})
+		_, err := f.view.Read(ctx, newGate(), "", func([]byte) bool { return true })
+		require.ErrorIs(t, err, context.Canceled)
+		synctest.Wait()
+		f.differential()
+
+		_, got := f.agent(t, newGate())
+
+		_, warnings := told(t, got)
+		assert.Equal(t, []string{"newer error", "older warning"}, warnings)
+		assert.Equal(t, 2, f.rowQueries())
+	})
+}
+
+// What is kept of an event is what an answer can hold of it: no credential, and no more than the answer's bytes.
+func TestTheTextsOfKeptEventsAreRedactedAndCut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		long := "password=hunter2 " + strings.Repeat("restarting ", 500)
+		f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{}, []scripted{{severity.Warning, time.Minute, long}}))
+
+		facts := f.source.Facts(t.Context(), agentcontext.SignalRequest{
+			Caller: newGate().Principal(), Plugin: hubtest.Alpha, Subject: hubtest.SubjectOf(hubtest.Alpha, "c1", "widgets", "a"),
+			Source: func(string, string) bool { return true }, Current: nil,
+		})
+
+		require.Len(t, facts.Events, 1)
+		assert.LessOrEqual(t, len(facts.Events[0].Message), 512)
+		assert.Contains(t, facts.Events[0].Message, "restarting")
+		assert.NotContains(t, facts.Events[0].Message, "hunter2")
+	})
+}
+
 // recorded are two claims of one signal, of which the page reads the bound source's: the plugin's own is not native.
 func (f *fixture) recorded() {
 	own := descriptor(hubtest.Alpha, "shared", signals.KindNumeric)
@@ -735,7 +1084,7 @@ func TestARefusedSourceIsNotQueriedWhenTheChoiceTurnsToItDuringARead(t *testing.
 		f.beta.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Beta, "shared", signals.KindNumeric)}})
 		f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{"shared": 1.0}, nil))
 		source := contextsource.New(contextsource.Config{
-			Hub: changingHub{Hub: f.hub, after: func() { choice.plugin.Store(hubtest.Beta) }}, Serves: func(string) bool { return true },
+			Hub: changingHub{Hub: f.hub, after: func() { choice.plugin.Store(hubtest.Beta) }}, Serves: func(string) bool { return true }, Now: time.Now, AfterFunc: after,
 		})
 		store := agentcontext.NewStore()
 		store.SetSharing(agentcontext.SharingPage)
@@ -773,7 +1122,7 @@ func TestNoProviderIsAskedOfWhatAnAgentMayNotRead(t *testing.T) {
 					store := agentcontext.NewStore()
 					store.SetSharing(agentcontext.SharingPage)
 					f.view = agentcontext.NewView(store, host{}, host{}, host{},
-						contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }}), host{}, readAt)
+						contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }, Now: time.Now, AfterFunc: after}), host{}, readAt)
 					t.Cleanup(f.view.Close)
 					f.publish(t, store, item.typ)
 				}
@@ -839,7 +1188,7 @@ func TestTheSubjectAndTheFocusAreReadAtOnce(t *testing.T) {
 		f.differential()
 		store := agentcontext.NewStore()
 		store.SetSharing(agentcontext.SharingPage)
-		source := contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }})
+		source := contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }, Now: time.Now, AfterFunc: after})
 		f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
 		t.Cleanup(f.view.Close)
 		f.publish(t, store, "widgets", `,"focus":`+resourceOf("widgets", "b"))
