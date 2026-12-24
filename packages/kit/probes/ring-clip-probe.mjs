@@ -9,7 +9,7 @@
 //   PAGES=name=/path,name=/path   the pages to probe, each a path under the origin (default: see PAGES_BUILT and PAGES_LIVE below)
 //   PART=<Part>        the parts page shows that part only (a run of seconds while tuning); without it the parts page is walked one part at a time (focus() costs WebKit 70 ms in the whole page, 2 ms in one part)
 //   ONLY=parts,list,home,settings   of the built run's pages (or PAGES), those named; `settings` names every `settings-*` page. Only what they need is built.
-//   SHARD=<i>/<n>      the parts page walks the i-th of n equal shares of its parts (the units of the nightly run: ring-clip-parts-{a,b,c}-probe.mjs)
+//   RING_SHARD=<i>/<n>      the parts page walks the i-th of n equal shares of its parts (the units of the nightly run: ring-clip-parts-{a,b,c}-probe.mjs)
 //   DIST=<dir>, FIXTURE_DIST=<dir>, BUILD_CACHE=<dir>   reuse builds (as kit-probe and the shell probes do)
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   REPORT=<file> writes the JSON report
 //   NEGATIVE_CONTROL=<name>   plants one fault on the parts page (Chromium and WebKit at 1440 x 900), runs clean and planted, and prints `detected: ...` and exits 0 when the fault is seen by the
@@ -77,8 +77,8 @@ const pagesFrom = (spec) => spec.split(',').map((entry) => {
 });
 const PART = process.env.PART;
 const ONLY = process.env.ONLY?.split(',');
-const [shard, shards] = (process.env.SHARD ?? '1/1').split('/').map(Number);
-if (!(shard >= 1 && shard <= shards)) throw new Error(`SHARD=${process.env.SHARD}: it is <i>/<n> with 1 <= i <= n`);
+const [shard, shards] = (process.env.RING_SHARD ?? '1/1').split('/').map(Number);
+if (!(shard >= 1 && shard <= shards)) throw new Error(`RING_SHARD=${process.env.RING_SHARD}: it is <i>/<n> with 1 <= i <= n`);
 
 const failures = [];
 const report = { engines, viewports, pages: [], failures, noVisibleFocus: [], notFocusVisible: [], unreachable: [], modal: [] };

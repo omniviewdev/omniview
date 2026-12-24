@@ -1101,8 +1101,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
 		os.Exit(1)
 	}
-	pageHealth := healthsource.New(healthsource.Config{Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks})
-	pageSignals := contextsource.New(contextsource.Config{Hub: signals.hub, Serves: signals.checks.Serves})
+	pageHealth := healthsource.New(healthsource.Config{
+		Host: checkHost, Registry: problemList, Published: checkProblems, Checks: checkHost.Engine().Checks,
+	})
+	pageSignals := contextsource.New(contextsource.Config{
+		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
+		AfterFunc: func(wait time.Duration, run func()) { time.AfterFunc(wait, run) },
+	})
 	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageSignals, pageWindows{&windowService}, time.Now)
 	app.OnShutdown(pageView.Close)
 	pageHost.Observe(pageView.Changed)
@@ -1256,8 +1261,8 @@ func main() {
 	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.uninstalls)
-	// A token that a person binds to a datasource is used at the next read.
-	plugin.OnBuiltinBindingChange(pluginManager, func(pluginID string) { signals.hub.Retire(pluginID, "") })
+	// A token that a person binds, replaces or removes is used at the next read, and nothing read with the one before is kept.
+	plugin.OnBoundSecretChange(pluginManager, signals.hub.SignInChanged)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
 	// it was, and nothing of its parameters or its answer.

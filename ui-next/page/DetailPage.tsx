@@ -19,8 +19,10 @@ import {
   Tabs,
   TagList,
   Text,
+  type ChartInspection,
   type DataTableProps,
   type FormAction,
+  type LineChartProps,
   type LineChartView,
   type PageHeaderCommands,
   type PageHeaderProps,
@@ -29,7 +31,7 @@ import {
   usePendingVisible,
   ViewFrame,
 } from '@omniviewdev/kit';
-import { useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, use, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
@@ -105,22 +107,40 @@ function SectionTable({ section, initialFit }: { readonly section: Extract<Detai
 
 const CHART_VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }] as const;
 
+/** The time inspected on the charts of an Overview: one for all of them, `null` for none. */
+const NO_TIME: ChartInspection = { timeMs: null, onChange: () => undefined };
+const InspectedTimeContext = createContext(NO_TIME);
+
+/** A chart that shows the time inspected on any of them. It alone reads the time, and only while it draws lines, so a move of the pointer draws no card and no table. */
+function LinkedChart(props: LineChartProps) {
+  return <LineChart {...props} inspection={props.view === 'table' ? NO_TIME : use(InspectedTimeContext)} />;
+}
+
+/** Holds the inspected time beside the sections and not above them: they are its children, which it does not draw again, so a move of the pointer draws the charts and nothing else. */
+function LinkedCharts({ children }: { readonly children: ReactNode }) {
+  const [timeMs, onChange] = useState<number | null>(null);
+  const value = useMemo(() => ({ timeMs, onChange }), [timeMs]);
+  return <InspectedTimeContext value={value}>{children}</InspectedTimeContext>;
+}
+
 /** A chart section, with the switch between its lines and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
 function ChartSection({ section, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' }>; readonly actions: ReactNode }) {
   const [view, setView] = useState<LineChartView>('chart');
+  const chart: LineChartProps = {
+    label: section.label ?? section.title,
+    view,
+    series: section.series,
+    range: section.range,
+    format: section.format,
+    min: section.min,
+    max: section.max,
+    thresholds: section.thresholds,
+    height: section.height,
+  };
+
   return (
     <SectionCard title={section.title} count={section.count} actions={<>{actions}<SegmentedControl label={`${section.title} view`} options={CHART_VIEWS} value={view} onValueChange={setView} /></>} pad data-detail-section={section.id}>
-      <LineChart
-        label={section.label ?? section.title}
-        view={view}
-        series={section.series}
-        range={section.range}
-        format={section.format}
-        min={section.min}
-        max={section.max}
-        thresholds={section.thresholds}
-        height={section.height}
-      />
+      <LinkedChart {...chart} />
     </SectionCard>
   );
 }
@@ -329,7 +349,7 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <LinkedCharts key={body.tab}><Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /></LinkedCharts> : <>{body.content.content}</>;
   }
 
   return null;

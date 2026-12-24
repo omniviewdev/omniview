@@ -16,7 +16,8 @@
 //                   no row that stayed changes, none moves, and no other part of the page changes
 //   home.event      ONE event for ONE connection (the store says it is another state: the word and the reason of its row) is ONE commit, and it changes no node outside that connection's row: no other row, no part of the page that is not a row
 //   home.menu       the row's menu opened with the keyboard (Shift+F10 on a focused row) makes no commit of the page: the page is not drawn again to open a menu
-//   home.idle       an idle Home for 3 s: no commit of the page or the window, no timer and no animation frame asked for and none run, no DOM change; in Chromium also no layout and no style recalculation (WebKit has no such counter)
+//   home.idle       an idle Home for 3 s: no commit of the page or the window, no timer and no animation frame asked for and none run, no DOM change; in Chromium also no layout and no style recalculation (WebKit has no such counter). A connecting
+//                   row shows a turning progress glyph by design (#1310), so while one turns a style recalculation is allowed; a layout is not, and no other animation may run
 //   home.geometry   with 200 names of more than eighty characters, no row's state word is pushed out of its row: the rows whose state's right edge is past the row's: 0 (and the names really are cut: the premise that the test is of long names)
 //
 // The numbers go to `report.home["<engine> 1440x900"]`.
@@ -488,16 +489,23 @@ async function perf({ browser, engine, origin, report }) {
         return { ...work, layouts: named.LayoutCount, styleRecalcs: named.RecalcStyleCount };
       };
 
+      // What animates at rest. A turning progress glyph is decided behaviour; the engine recalculates style for it, and it must cost no more than that.
+      const animating = await page.evaluate(() => {
+        const running = document.getAnimations().filter((animation) => animation.playState === 'running');
+        const spinners = running.filter((animation) => animation.effect.target.matches('[data-ov-icon-motion="spin"]')).length;
+        return { spinners, other: running.length - spinners };
+      });
       const from = await read();
       await sleep(IDLE_MS);
       const to = await read();
       const spent = Object.fromEntries(Object.keys(from).map((key) => [key, to[key] - from[key]]));
-      result.idle = { settled, windowMs: IDLE_MS, ...spent };
+      result.idle = { settled, windowMs: IDLE_MS, ...spent, ...animating };
       count(A.idle);
       console.log(`${where}: Home idle for ${String(IDLE_MS / 1000)} s: ${Object.entries(spent).map(([key, value]) => `${String(value)} ${key}`).join(', ')}`);
       if (!settled) fail(A.idle, where, `the page did not settle in ${String(WAIT / 1000)} s (its commits, timers, frames and DOM changes kept moving): there is no idle to measure`);
       if (!(await page.evaluate(() => document.querySelector('[data-home-part="connection"]') !== null))) fail(A.idle, where, 'the page is not on screen: an empty window is idle too');
-      for (const [key, value] of Object.entries(spent)) if (value !== 0) fail(A.idle, where, `${String(value)} ${key} in ${String(IDLE_MS / 1000)} s after the page settled, wanted none (${JSON.stringify(spent)})`);
+      for (const [key, value] of Object.entries(spent)) if (value !== 0 && !(key === 'styleRecalcs' && animating.spinners > 0)) fail(A.idle, where, `${String(value)} ${key} in ${String(IDLE_MS / 1000)} s after the page settled, wanted none (${JSON.stringify(spent)})`);
+      if (animating.other > 0) fail(A.idle, where, `${String(animating.other)} animations that are not a progress glyph run after the page settled, wanted none`);
       if (cdp === null) report.notes.push(`${where}: WebKit has no layout or style counter: commits, timers, frames and DOM changes only`);
     });
   }

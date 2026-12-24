@@ -24,6 +24,7 @@ The credential slot `token` takes a bearer credential, bound per datasource. The
 - A test of values that are not saved sends no token.
 - Errors hold no address, response body or token.
 - An answer that writes the token back is refused.
+- A server answers a wrong query with 400 or 422 and an error of the Prometheus API. Every other failure (not reached, too slow, any other status, a redirect, a page that is not an API answer, a token that cannot be read) is one of the source, and a read that nothing was answered of says which. A test of a saved datasource whose server does not answer in time fails with that, and has no issue.
 - A server's `warnings` and `isPartial` are not read: a partial answer is not marked as one.
 
 **Residual risk:** with `allow_insecure_http` the token crosses the network in the clear, and an HTTP proxy of the environment sees it.

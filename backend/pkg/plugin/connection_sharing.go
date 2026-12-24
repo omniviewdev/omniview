@@ -410,18 +410,25 @@ func (pm *pluginManager) ownerStates(ctx context.Context, owner string) ([]resou
 
 // MayBorrow is [actions.Borrowing.MayBorrow], by the manifests of the two plugins as they are now.
 func (pm *pluginManager) MayBorrow(consumer string, descriptor sdkaction.Descriptor) error {
-	_, _, err := pm.loanOf(consumer, descriptor)
+	_, err := pm.loanOf(consumer, descriptor)
 	return err
 }
 
-// loanOf answers what the manifests call the two plugins of a window's loan, or refuses it: both run, the grant can be made,
-// and an action that does more than read has `update` in it.
-func (pm *pluginManager) loanOf(consumer string, descriptor sdkaction.Descriptor) (string, string, error) {
+// loanParties is what the manifests of a window's loan say: what they call the two plugins, and the grant between them.
+type loanParties struct {
+	asks, owner string
+	grant       config.ConnectionGrant
+}
+
+// loanOf answers the parties of a window's loan, or refuses it: both plugins run, the grant can be made, and an action that
+// does more than read has `update` in it.
+func (pm *pluginManager) loanOf(consumer string, descriptor sdkaction.Descriptor) (loanParties, error) {
+	var parties loanParties
 	pm.recordsMu.RLock()
 	source, owner := pm.records[consumer], pm.records[descriptor.ConnectionOwner]
 	if source == nil || owner == nil || source.Phase != lifecycle.PhaseRunning || owner.Phase != lifecycle.PhaseRunning {
 		pm.recordsMu.RUnlock()
-		return "", "", ownerUnavailable()
+		return parties, ownerUnavailable()
 	}
 	borrower, lender := source.Metadata, owner.Metadata
 	pm.recordsMu.RUnlock()
@@ -433,16 +440,34 @@ func (pm *pluginManager) loanOf(consumer string, descriptor sdkaction.Descriptor
 			}
 		}
 	}
-	if _, err := grantConnections(borrower, lender); err != nil || !asked || !writes && descriptor.Effect != sdkaction.EffectRead {
-		return "", "", grantDenied()
+	grant, err := grantConnections(borrower, lender)
+	if err != nil || !asked || !writes && descriptor.Effect != sdkaction.EffectRead {
+		return parties, grantDenied()
 	}
-	return borrower.Name, lender.Name, nil
+	parties.asks, parties.owner, parties.grant = borrower.Name, lender.Name, grant
+	return parties, nil
+}
+
+// lentKind is what the owner calls the type of the object at address, where its connection's catalog has that type and grant
+// lends it.
+func lentKind(grant config.ConnectionGrant, catalog v2.Catalog, address v2.ResourceAddress) (string, bool) {
+	if address.Provider != catalog.Provider {
+		return "", false
+	}
+	for _, typ := range catalog.Types {
+		if typ.Type == address.Type && !resource.NeverLent(typ) && grant.Allows("catalog", typ.Type) {
+			return cmp.Or(typ.DisplayName, typ.Type), true
+		}
+	}
+	return "", false
 }
 
 // Borrow is [actions.Borrowing.Borrow]: the loan of one window's run, pinned before the person is asked as an agent's is.
-func (pm *pluginManager) Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string) (actions.Loan, error) {
+func (pm *pluginManager) Borrow(
+	ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, chosen *v2.ResourceReference,
+) (actions.Loan, error) {
 	var loan actions.Loan
-	asks, owner, err := pm.loanOf(consumer, descriptor)
+	parties, err := pm.loanOf(consumer, descriptor)
 	if err != nil {
 		return loan, err
 	}
@@ -463,14 +488,50 @@ func (pm *pluginManager) Borrow(ctx context.Context, consumer string, descriptor
 	// The route is watched before the owner's connection is read: a retirement after the watch began ends the question, and one
 	// before it leaves an observation that the grant refuses.
 	lent := pm.WatchBorrowedRoute(ctx, consumer, descriptor.ConnectionOwner, connection)
-	_, observed, err := resources.ObserveCatalog(invocation.HostContext(lent), descriptor.ConnectionOwner, v2.AccessRoute{Connection: connection})
+	catalog, observed, err := resources.ObserveCatalog(invocation.HostContext(lent), descriptor.ConnectionOwner, v2.AccessRoute{Connection: connection})
 	if err != nil {
 		return loan, err
 	}
-	loan.Context = connshare.WithOwnerPin(lent, observed)
-	loan.PluginName, loan.OwnerName = asks, owner
 	loan.Check = func() error { return pm.MayBorrow(consumer, descriptor) }
+	if chosen != nil {
+		var isLent bool
+		if loan.ChosenKind, isLent = lentKind(parties.grant, catalog, chosen.Address); !isLent {
+			return loan, grantDenied()
+		}
+		held, refused := pm.holdsChosen(descriptor.ConnectionOwner, connection, *chosen)
+		if refused != nil {
+			return loan, refused
+		}
+		loan.Check = func() error {
+			if denied := pm.MayBorrow(consumer, descriptor); denied != nil {
+				return denied
+			}
+			_, gone := pm.holdsChosen(descriptor.ConnectionOwner, connection, held)
+			return gone
+		}
+	}
+	loan.Context = connshare.WithOwnerPin(lent, observed)
+	loan.PluginName, loan.OwnerName = parties.asks, parties.owner
 	return loan, nil
+}
+
+// holdsChosen refuses an object that the host itself does not hold on connection of owner, and one of another incarnation
+// than chosen names. It answers chosen with the incarnation the host holds, which the call is then held to.
+func (pm *pluginManager) holdsChosen(owner, connection string, chosen v2.ResourceReference) (v2.ResourceReference, error) {
+	changed := v2.NewError("CONFLICT", "The object you chose is gone, or another one is in its place. Choose it again.")
+	holding, ok := pm.sharing.resources.(interface {
+		HeldIncarnation(pluginID, connectionID, key string) (string, bool)
+	})
+	key, err := v2.AddressKey(chosen.Address)
+	if err != nil || !ok {
+		return chosen, changed
+	}
+	incarnation, held := holding.HeldIncarnation(owner, connection, key)
+	if !held || chosen.Incarnation != nil && *chosen.Incarnation != incarnation {
+		return chosen, changed
+	}
+	chosen.Incarnation = &incarnation
+	return chosen, nil
 }
 
 // beginPinnedDelegation is the hub's delegation. The call carries the instance of the owner's connection that the person approved

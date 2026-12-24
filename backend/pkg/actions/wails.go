@@ -34,6 +34,8 @@ const (
 	laneApply          = "apply"
 	laneCommand        = "command"
 	laneHost           = "host"
+	// laneChosen is a unary run whose input the host completes from the object the person chose ([Chosen]).
+	laneChosen = "chosen"
 	// laneRunWithdraw withdraws a page's apply that the person has not yet approved.
 	laneRunWithdraw = "run-withdraw"
 	// lanePreview names the dry-run method in transport errors. It is not a Run lane.
@@ -146,13 +148,25 @@ func (s *Service) discover(ctx context.Context, pluginID string, route CatalogRo
 }
 
 // borrowedRun marks the run of an action whose pinned descriptor names a connection's owner; the registry holds the pin to
-// what the plugin declares. Only a window that the host made runs one: the question about it is the host's own window's.
-func (s *Service) borrowedRun(ctx context.Context, caller invocation.Principal, request *resourcev2.ActionRequest) (context.Context, error) {
-	if !borrows(request.ExpectedDescriptor) {
+// what the plugin declares. Only a window that the host made runs one: the question about it is the host's own window's. Such a
+// run alone takes a chosen object, whose facts it puts into the input.
+func (s *Service) borrowedRun(ctx context.Context, caller invocation.Principal, request *resourcev2.ActionRequest, chosen *Chosen) (context.Context, error) {
+	var refusal error
+	switch {
+	case !borrows(request.ExpectedDescriptor):
+		if chosen != nil {
+			refusal = resourcev2.NewError("INVALID_REQUEST", "Only an action on another plugin's connection takes a value of the chosen object.")
+			break
+		}
 		return ctx, nil
+	case !s.windows.HostWindow(caller):
+		refusal = resourcev2.NewError(actionForbiddenCode, borrowedWindowOnly)
+	case chosen != nil:
+		ctx = context.WithValue(ctx, chosenKey{}, chosen)
+		refusal = chosen.fill(request)
 	}
-	if !s.windows.HostWindow(caller) {
-		err := apperror.ForResource(resourcev2.NewError(actionForbiddenCode, borrowedWindowOnly), uuid.NewString())
+	if refusal != nil {
+		err := apperror.ForResource(refusal, uuid.NewString())
 		return ctx, classifyRunError(finishRunDecode(ctx, "resource.Action", "", err), true)
 	}
 	return WithBorrowedRoute(ctx), nil
@@ -279,7 +293,7 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead || lane == laneHost)
 	}
 	switch lane {
-	case laneUnary, laneStream:
+	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
@@ -400,10 +414,23 @@ func (s *Service) runAction(ctx context.Context, caller invocation.Principal, pl
 		operation = "resource.StreamAction.Open"
 	}
 	var request resourcev2.ActionRequest
-	if err := decodeRun(ctx, operation, pluginID, lane, encoded, &request); err != nil {
+	var chosen *Chosen
+	var err error
+	if lane == laneChosen {
+		err = decodeRunObject(ctx, operation, pluginID, lane, encoded, runObject{
+			{name: actionRequestField, destination: &request, optional: false},
+			{name: "chosen", destination: &chosen, optional: false},
+		})
+		if err == nil {
+			err = refuseCallerRevision(&request)
+		}
+	} else {
+		err = decodeRun(ctx, operation, pluginID, lane, encoded, &request)
+	}
+	if err != nil {
 		return RunResult{}, err
 	}
-	ctx, err := s.borrowedRun(ctx, caller, &request)
+	ctx, err = s.borrowedRun(ctx, caller, &request, chosen)
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -421,6 +448,7 @@ func (s *Service) runAction(ctx context.Context, caller invocation.Principal, pl
 const (
 	actionCatalogResetEvent = "action/catalog-reset"
 	actionCatalogTokenField = "catalogToken"
+	actionRequestField      = "request"
 )
 
 type actionCatalogToken string
@@ -460,26 +488,34 @@ func (s *Service) withCatalogReset(ctx context.Context, caller invocation.Princi
 func (s *Service) runTracked(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
 	var input sdkactivity.StartResourceActionRequest
 	var token actionCatalogToken
+	var chosen *Chosen
 	// ParentID has no wire field. Only native batch admission can set it.
 	if err := decodeRunObject(ctx, "resource.Action.Prepare", pluginID, laneTracked, encoded, runObject{
 		{name: "pluginID", destination: &input.PluginID, optional: false},
-		{name: "request", destination: &input.Request, optional: false},
+		{name: actionRequestField, destination: &input.Request, optional: false},
 		{name: "presentation", destination: &input.Presentation, optional: false},
 		{name: "targetId", destination: &input.TargetID, optional: true},
 		{name: "representation", destination: &input.Representation, optional: true},
 		{name: "doneMessage", destination: &input.DoneMessage, optional: true},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
+		{name: "chosen", destination: &chosen, optional: true},
 	}); err != nil {
 		return RunResult{}, err
 	}
 	if input.PluginID != pluginID {
 		return RunResult{}, invalidRun("The tracked action plugin does not match the route.")
 	}
-	ctx, err := s.borrowedRun(ctx, caller, &input.Request)
+	ctx, err := s.borrowedRun(ctx, caller, &input.Request, chosen)
 	if err != nil {
 		return RunResult{}, err
 	}
-	return recordRun(s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input))
+	record, err := s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input)
+	// A run is recorded before anything of it is sent: a filled one that was refused with no record sent nothing, and its
+	// window says why only of such a refusal.
+	if chosen != nil && record.ID == "" {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	return recordRun(record, err)
 }
 
 func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
@@ -498,7 +534,7 @@ func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, plu
 	var input RetryRequest
 	var token actionCatalogToken
 	if err := decodeRunObject(ctx, "resource.Action.Retry", pluginID, laneRetry, encoded, runObject{
-		{name: "request", destination: &input.Request, optional: false},
+		{name: actionRequestField, destination: &input.Request, optional: false},
 		{name: "retryOf", destination: &input.RetryOf, optional: false},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {

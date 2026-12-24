@@ -121,7 +121,10 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.stop(context.Background())
-	registry, err := devsession.OpenRegistry(filepath.Join(home, "sessions"), devsession.RegistryOptions{})
+	// Nothing holds a leased port until the child binds it. Linux hands ports
+	// from 32768 up to any connection or ":0" listener in the meantime, so the
+	// default range lets a busy runner take this one and the child exits.
+	registry, err := devsession.OpenRegistry(filepath.Join(home, "sessions"), devsession.RegistryOptions{MinPort: 20000, MaxPort: 32767})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +207,7 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 	address := "http://127.0.0.1:" + strconv.Itoa(lease.Port)
 	client := &http.Client{Timeout: time.Second}
 	var observed struct{ Cwd, Root, Alias, Bridge, Fds string }
+	child := s.managedProcesses[result.Process.ProcessID]
 	for {
 		response, probeErr := client.Get(address)
 		if probeErr == nil {
@@ -214,6 +218,9 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 			}
 		}
 		select {
+		case <-child.child.done:
+			page, _ := child.output.page(0, 4096, true)
+			t.Fatalf("selected frontend exited before it served port %d:\n%s", lease.Port, page.Data)
 		case <-ctx.Done():
 			t.Fatal("actual selected frontend did not bind")
 		case <-time.After(10 * time.Millisecond):

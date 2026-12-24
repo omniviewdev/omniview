@@ -12,7 +12,10 @@ type CatalogTracked = {
   readonly catalogToken?: string;
 };
 
-export type HostStartResourceActionRequest = Omit<StartResourceActionRequest, 'request'> & { request: HostActionRequest } & CatalogTracked;
+/** The object a person chose an item on, and by the name of a parameter the fact of it that the host fills there. Only a run on a borrowed connection takes one. */
+export type ChosenObject = { readonly reference: ResourceReference; readonly fill: Readonly<Record<string, string>> };
+
+export type HostStartResourceActionRequest = Omit<StartResourceActionRequest, 'request'> & { request: HostActionRequest; readonly chosen?: ChosenObject } & CatalogTracked;
 
 export interface BulkActionRequest extends CatalogTracked {
   readonly requests: readonly ActionRequest[];

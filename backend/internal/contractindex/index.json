@@ -2245,13 +2245,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 9,
+      "revision": 10,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:b43c4b868498f8c796f6bc208b59eea3fbbe00c780cd0d64e78237253d7e1245",
+      "digest": "sha256:f175c4236caa5b6cb897680c28b0543054a4e086f82268d3e1b0c6ef1b569317",
       "items": [
         {
           "key": "export:CommandConfirmV1",
@@ -2264,6 +2264,10 @@
         {
           "key": "export:CommandResultV1",
           "since": 0
+        },
+        {
+          "key": "export:FilledFactV1",
+          "since": 10
         },
         {
           "key": "export:ItemCommandV1",
@@ -2442,13 +2446,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 12,
+      "revision": 14,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:e1b10dccb8e1e513b23e1ec1ad5d272d75b2aba84920b31855fb74bdaf55eb4b",
+      "digest": "sha256:e08b763e9c8a58511804fafeecd84c5de9abe62430373a93714f423af5b84de6",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2513,6 +2517,18 @@
         {
           "key": "export:BadgeProps",
           "since": 0
+        },
+        {
+          "key": "export:BarChart",
+          "since": 14
+        },
+        {
+          "key": "export:BarChartProps",
+          "since": 14
+        },
+        {
+          "key": "export:BarChartSeries",
+          "since": 14
         },
         {
           "key": "export:BarList",
@@ -4429,6 +4445,10 @@
         {
           "key": "export:PageOperationState",
           "since": 0
+        },
+        {
+          "key": "export:PageTileProvider",
+          "since": 13
         },
         {
           "key": "export:PagedPicker",
@@ -6383,12 +6403,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 2,
+      "revision": 3,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:b5f2dc5dc735c02eabd6c0ab8916d9d180b410e64d1fbb61d3abd918174c6642",
+      "digest": "sha256:86075ac7d4d05cdf707e9df6c5d70551ae96cfd5bbbe20396fb8852a665f9da7",
       "items": [
         {
           "key": "key:bindings",
@@ -6485,6 +6505,10 @@
         {
           "key": "key:offers[].action.confirm.verb",
           "since": 0
+        },
+        {
+          "key": "key:offers[].action.fill",
+          "since": 3
         },
         {
           "key": "key:offers[].action.id",

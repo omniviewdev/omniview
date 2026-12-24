@@ -951,12 +951,19 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   check('Tab reaches the status bar\'s toggle', at.part === 'panelToggle' && at.visible === true, { presses, at });
   let s = await state();
   check('the panel is hidden and the toggle is not pressed', !s.open && s.pressed === 'false', s);
-  // 2. Enter opens it and the focus goes to the tool on screen: the strip's one stop.
+  // Back to an earlier stop of the panel, from wherever a press has put the keyboard.
+  const backTo = async (part) => {
+    for (let i = 0; i < 8 && (await focus()).part !== part; i += 1) await page.keyboard.press(SHIFT_TAB_KEY);
+    return focus();
+  };
+  // 2. Enter opens it and the keyboard goes into the body of the session it opens on (#1383); the strip's one stop, the tool on screen, is behind it.
   await page.keyboard.press('Enter');
   await sleep(300);
   at = await focus();
   s = await state();
-  check('Enter on the toggle opens the panel and the focus is on its tool on screen', s.open && s.pressed === 'true' && at.part === 'panelTools' && at.role === 'tab' && at.selected === 'true' && at.label === 'Terminal', { s, at });
+  check('Enter on the toggle opens the panel and the focus is in the body of the session on screen', s.open && s.pressed === 'true' && at.fixture === 'body-stop', { s, at });
+  at = await backTo('panelTools');
+  check('Shift+Tab goes back to the tool on screen, the strip\'s one stop', at.role === 'tab' && at.selected === 'true' && at.label === 'Terminal', at);
   // 3. The tool strip: arrows move the focus and select nothing; Enter selects.
   await page.keyboard.press('ArrowRight');
   at = await focus();
@@ -979,7 +986,9 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('Space');
   await sleep(200);
   s = await state();
-  check('Home and Space select Terminal again', s.tool === 'Terminal' && s.sessions.length === 3, s);
+  at = await focus();
+  check('Home and Space select Terminal again and the keyboard goes into its body', s.tool === 'Terminal' && s.sessions.length === 3 && at.fixture === 'body-stop', { s, at });
+  await backTo('panelTools');
   // 4. Tab goes on: the session strip's stop is the session on screen; the roving keys move the focus and open its card.
   await page.keyboard.press(TAB_KEY);
   at = await focus();
@@ -996,7 +1005,9 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   check('Escape closes the card and leaves the focus on the tab', at.label === 'fish' && (await page.evaluate(() => document.querySelector('[popover]:popover-open') === null)), at);
   await page.keyboard.press('Enter');
   s = await state();
-  check('Enter selects the session', s.sessions.join() === 'zsh,bash,fish*', s);
+  at = await focus();
+  check('Enter selects the session and the keyboard goes into its body', s.sessions.join() === 'zsh,bash,fish*' && at.fixture === 'body-stop', { s, at });
+  await backTo('sessionTab');
   // 5. The rest of the panel's stops, in order: `+`, the actions group (one stop, on Maximize since #799; Hide is one arrow on), the body's own control, then out to the status bar.
   const order = [];
   for (let i = 0; i < 4; i += 1) {
@@ -1024,7 +1035,7 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   await sleep(300);
   s = await state();
   at = await focus();
-  check('the toggle chord opens the panel from the page and the focus goes to its tool', s.open && at.part === 'panelTools', { s, at });
+  check('the toggle chord opens the panel from the page and the focus goes into its body', s.open && at.fixture === 'body-stop', { s, at });
   await page.keyboard.press(TOGGLE);
   await sleep(300);
   s = await state();

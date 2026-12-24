@@ -990,6 +990,57 @@ describe('the charts of an Overview (kit wave B)', () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
+  describe('the inspected time of its charts', () => {
+    const other = { ...trend, id: 'other', title: 'Errors', format: (value: number) => `${String(value)}/s` } satisfies DetailSection;
+    const slider = (id: string) => within(section(id)).getByRole('slider');
+    const reading = (id: string) => slider(id).getAttribute('aria-valuetext');
+    const none = 'No reading selected';
+
+    it('is one for every chart of the Overview, and draws no other section again', () => {
+      const cell = vi.fn((row: Bay): Cell => ({ kind: 'text', text: row.name }));
+      const table: DetailSection = { id: 'bays', kind: 'table', title: 'Bays', columns: [{ id: 'name', header: 'Name', cell }], rows: BAYS, getRowKey: (row: Bay) => row.key };
+      render(page([trend, other, table]));
+      expect([reading('trend'), reading('other')]).toEqual([none, none]);
+      cell.mockClear();
+
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      expect(reading('trend')).toMatch(/ · Out 2 MB\/s$/);
+      expect(reading('other')).toMatch(/ · Out 2\/s$/);
+      fireEvent.keyDown(slider('other'), { key: 'ArrowRight' });
+      expect(reading('trend')).toMatch(/ · Out no data$/);
+      expect(cell).not.toHaveBeenCalled();
+    });
+
+    it('is not carried to another tab', () => {
+      const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'usage', label: 'Usage' }];
+      const view = { ...viewOf([trend]), tabs: { overview: { kind: 'overview', sections: [trend] }, usage: { kind: 'overview', sections: [trend] } } } as const;
+      render(<DetailPage definition={{ ...definition, tabs }} params={{ name: 'lathe-4' }} source={{ ...sourceOf([trend]), view }} />);
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      fireEvent.click(screen.getByRole('tab', { name: 'Usage' }));
+      expect(reading('trend')).toBe(none);
+    });
+
+    it('leaves a table sorted as it was through a look at the chart', () => {
+      render(page([trend]));
+      const show = (view: string) => fireEvent.click(within(section('trend')).getByRole('radio', { name: view }));
+      show('Table');
+      fireEvent.click(within(section('trend')).getByRole('button', { name: 'Out' }));
+      show('Chart');
+      show('Table');
+      expect(within(section('trend')).getByRole('columnheader', { name: 'Out' })).toHaveAttribute('aria-sort', 'ascending');
+    });
+
+    it('is still there when a table is a chart again, and shows nothing where a chart has no reading at that time', () => {
+      const late = { ...other, series: [{ ...other.series[0], points: [{ timeMs: start + 60_000, value: 1 }] }] } satisfies DetailSection;
+      render(page([trend, late]));
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      expect(reading('other')).toBe(none);
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Chart' }));
+      expect(reading('trend')).toMatch(/ · Out 2 MB\/s$/);
+    });
+  });
+
   it('draws a donut section as the kit\'s donut with its key beside it, in the aside it asks for', () => {
     render(page([details, health]));
 

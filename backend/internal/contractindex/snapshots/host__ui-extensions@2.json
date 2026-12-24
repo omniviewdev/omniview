@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 9,
+  "revision": 10,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:b43c4b868498f8c796f6bc208b59eea3fbbe00c780cd0d64e78237253d7e1245",
+  "digest": "sha256:f175c4236caa5b6cb897680c28b0543054a4e086f82268d3e1b0c6ef1b569317",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -20,6 +20,10 @@
     {
       "key": "export:CommandResultV1",
       "since": 0
+    },
+    {
+      "key": "export:FilledFactV1",
+      "since": 10
     },
     {
       "key": "export:ItemCommandV1",
@@ -360,6 +364,10 @@
     {
       "key": "member:CheckedAction.confirm",
       "since": 0
+    },
+    {
+      "key": "member:CheckedAction.fill",
+      "since": 10
     },
     {
       "key": "member:CheckedAction.id",
@@ -4030,6 +4038,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuAction.fill",
+      "since": 10
+    },
+    {
       "key": "member:MenuAction.id",
       "since": 0
     },
@@ -4044,6 +4056,10 @@
     {
       "key": "member:MenuAction.point",
       "since": 0
+    },
+    {
+      "key": "member:MenuActionItemV1.fill",
+      "since": 10
     },
     {
       "key": "member:MenuActionItemV1.id",

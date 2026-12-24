@@ -310,9 +310,18 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
       if (value.confirm !== undefined) confirmation(value.confirm, offerId);
       break;
     case 'action':
-      record(value, at, ['kind', 'id']);
+      record(value, at, ['kind', 'id', 'fill']);
       // The resource SDK accepts nonempty UTF-8 action tokens. The JSON reader already checks Unicode.
       if (typeof value.id !== 'string' || value.id.length === 0) fail(`${at}.id`, 'a nonempty SDK action ID');
+      // The facts an action's parameters are filled with: a closed list, and at most 8 parameters.
+      if (value.fill !== undefined) {
+        const member = `${at}.fill`;
+        record(value.fill, member);
+        const entries = Object.entries(value.fill);
+        // A name that could be a member of every object never gets this far: the JSON reader refuses it.
+        if (!entries.length || entries.length > BOUNDS.action.fill || !entries.every(([name, fact]) => name && name.length <= BOUNDS.action.fillName
+          && typeof fact === 'string' && /^(id|key|incarnation|scope\..{1,128})$/.test(fact))) fail(member, 'facts');
+      }
       break;
     default:
       fail(`${at}.kind`, 'info, openView, openLinked, command or action');

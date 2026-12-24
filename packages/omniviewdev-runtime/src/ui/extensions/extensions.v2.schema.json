@@ -121,7 +121,8 @@
         "point": { "type": "string", "maxLength": 257 },
         "offer": { "type": "string", "maxLength": 128 },
         "id": { "type": "string" },
-        "confirm": { "$ref": "#/$defs/Confirm" }
+        "confirm": { "$ref": "#/$defs/Confirm" },
+        "fill": { "type": "object", "maxProperties": 8, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 134 } }
       }
     },
     "Confirm": {

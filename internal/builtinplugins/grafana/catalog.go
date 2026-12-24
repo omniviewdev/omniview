@@ -6,9 +6,12 @@ import (
 	"errors"
 	"net"
 	"os"
+	"sync/atomic"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
@@ -78,7 +81,9 @@ type served struct {
 
 func serve(provider *Provider) (*served, error) {
 	listener := bufconn.Listen(pipeBytes)
-	server := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageBytes), grpc.MaxSendMsgSize(maxMessageBytes))
+	server := grpc.NewServer(
+		grpc.MaxRecvMsgSize(maxMessageBytes), grpc.MaxSendMsgSize(maxMessageBytes), grpc.UnaryInterceptor(sayUnreadable),
+	)
 	signalsplugin.RegisterServer(server, provider, signalsplugin.WithConnections(fixedConnection{}),
 		signalsplugin.WithCredentialSlots(func() []string { return []string{Slot} }))
 	conn, err := grpc.NewClient("passthrough:///"+ID,
@@ -105,6 +110,26 @@ func (s *served) close() error {
 		err = errors.Join(err, served)
 	}
 	return err
+}
+
+// unreadableKey holds, in the context of a call, whether the stored credential that it needed could not be read.
+type unreadableKey struct{}
+
+// sayUnreadable has such a call that failed answer Unauthenticated, which the SDK gives to no error of a provider and
+// which its client keeps. The host reads it as a source that was not asked, and not as one that refused the sign-in.
+func sayUnreadable(ctx context.Context, request any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
+	unread := new(atomic.Bool)
+	answer, err := handle(context.WithValue(ctx, unreadableKey{}, unread), request)
+	if err != nil && unread.Load() {
+		return nil, grpcstatus.Error(codes.Unauthenticated, errCredential.Error())
+	}
+	return answer, err
+}
+
+func markUnreadable(ctx context.Context) {
+	if unread, ok := ctx.Value(unreadableKey{}).(*atomic.Bool); ok {
+		unread.Store(true)
+	}
 }
 
 // fixedConnection admits the one connection that the host fixes.

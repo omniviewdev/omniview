@@ -42,6 +42,8 @@ export {
     SettingsAnswer,
     Signal,
     Source,
+    SourceHealth,
+    SourceHealthAnswer,
     SourcesAnswer,
     Summary,
     TestAnswer,
