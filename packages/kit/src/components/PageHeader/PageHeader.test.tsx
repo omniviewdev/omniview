@@ -1409,8 +1409,8 @@ describe('the tile of a brand', () => {
     return { found, unmount };
   };
 
-  it('draws the brand\'s mark in the box of the kind\'s tile, 32 px beside two lines and 20 px beside the title alone', () => {
-    for (const [note, size] of [['One of one', '32'], [undefined, '20']] as const) {
+  it('draws the brand\'s mark in the tile\'s place, larger beside two lines than beside the title alone', () => {
+    for (const [note, size] of [['One of one', '24'], [undefined, '16']] as const) {
       const { found, unmount } = tileOf({ icon: 'cable', brand: 'postgresql' }, note);
       expect(found.querySelector('[data-ov-brand="postgresql"]')?.getAttribute('aria-hidden')).toBe('true');
       expect(found.getAttribute('data-ov-size')).toBe(size);

@@ -1,13 +1,13 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { BrandMark, isBrandMarkId } from '../BrandMark';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
-import { KindTile, type KindTileTone } from '../KindTile';
+import type { KindTileTone } from '../KindTile';
 import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { withheldMenuItems } from '../Menu/withheld';
+import { PluginIcon } from '../PluginIcon';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
@@ -367,13 +367,9 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
         </nav>
       )}
       <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''} data-ov-slot-row={inRow ? '' : undefined}>
-        {tile === undefined ? null : tile.image !== undefined ? (
-          <KindTile data-ov-header-tile="" icon={tile.icon} tone={tile.tone} size={tall ? 32 : 20} visual={{ src: tile.image }} />
-        ) : isBrandMarkId(tile.brand) ? (
-          // A mark has no box of 32: it keeps its own 20 px in the tile's.
-          <span className={styles.brand} data-ov-header-tile="" data-ov-size={tall ? 32 : 20}>
-            <BrandMark brand={tile.brand} icon={tile.icon} size={tall ? 24 : 20} />
-          </span>
+        {tile === undefined ? null : (tile.image ?? tile.brand) !== undefined ? (
+          // The mark as a plugin's is drawn: the image, else the brand's mark, else the glyph. It is centred in the tile's width.
+          <PluginIcon data-ov-header-tile="" src={tile.image} brand={tile.brand} fallback={tile.icon} tone={tile.tone} size={tall ? 24 : 16} />
         ) : (
           <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20} decorative={!named}
             label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />

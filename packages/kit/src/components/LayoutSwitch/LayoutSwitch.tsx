@@ -1,7 +1,6 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { IconName } from '../Icon';
 import { SegmentedControl } from '../SegmentedControl';
-import styles from './LayoutSwitch.module.css';
 
 /** One layout of a page. */
 export type LayoutOption<Value extends string = string> = {
@@ -32,14 +31,16 @@ export type LayoutSwitchProps<Value extends string = string> = {
  * @icon layout-grid
  */
 export function LayoutSwitch<Value extends string>({ page, layouts, value, onValueChange, ...rest }: LayoutSwitchProps<Value>) {
+  // Every start of the window pays for the kit's bytes, and the compiler's cache here is larger than the part: it has nothing costly to keep.
+  'use no memo';
   return (
-    <span {...dataAttributes(rest)} className={styles.root}>
-      <SegmentedControl
-        label={`Layout of ${page}`}
-        options={layouts.map(({ value: option, label, icon, hint }) => ({ value: option, label, icon, tip: hint === undefined ? label : `${label}. ${hint}` }))}
-        value={value}
-        onValueChange={onValueChange}
-      />
-    </span>
+    <SegmentedControl
+      {...dataAttributes(rest)}
+      data-ov-layout-switch=""
+      label={`Layout of ${page}`}
+      options={layouts.map(({ value: option, label, icon, hint }) => ({ value: option, label, icon, tip: hint === undefined ? label : `${label}. ${hint}` }))}
+      value={value}
+      onValueChange={onValueChange}
+    />
   );
 }
