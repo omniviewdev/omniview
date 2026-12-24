@@ -171,7 +171,7 @@ type Condition<C> = C extends { readonly linked: unknown } ? Declaration<C, 'lin
   : C extends { readonly includes: unknown } ? Declaration<C, 'field' | 'includes'> : Declaration<C, 'field' | 'equals'>;
 type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Condition<W[I]> };
 type MatchFields<W extends readonly unknown[]> = {
-  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string; readonly of: infer O extends string } ? `linked:${O}/${K}`
+  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string; readonly of: infer O extends string } ? `lent:${O}/${K}`
     : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}`
     : W[I] extends { readonly label: infer K extends string } ? `label:${K}` : W[I] extends { readonly type: unknown } ? ':type' : W[I] extends { readonly serves: unknown } ? ':serves' : never
 };

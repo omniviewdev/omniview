@@ -11,6 +11,9 @@ const NOT_RECORDED: LinkedAnswer = Object.freeze({ state: 'not-recorded' });
 
 type Row = { readonly row: LinkedRowV2; readonly target: LinkedResource };
 
+/** The most rows an offer is given over all its kinds, as the host answers (`DefaultLinkedPerRoot`). */
+const MAX_ROWS = 10;
+
 /** Whether a coverage names what a row is of as not listed: its type in its connection, or the whole connection. A lent answer names no connection. */
 const unlisted = ({ plugin, connection, reference }: LinkedResource, { indexing, skipped }: PluginGraphClient.AskAnswer['coverage']): boolean => {
   const covers = (one: { readonly plugin: string; readonly connection: string }) => one.plugin === plugin && (one.connection === '' || one.connection === connection);
@@ -68,9 +71,15 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
       // Not listed is not absent: a row that was shown stays where the answer says that of its type and connection, and no other does.
       const shown = last?.state === 'ready' ? last.asks.get(id) : undefined;
       const said = read.length;
+      let omitted = false;
       for (const row of shown?.rows ?? []) {
         const target = shown!.targets.get(row.handle)!;
-        if (!notLent?.includes(row.type) && unlisted(target, coverage) && !read.some(one => one.row.handle === row.handle)) {
+        if (notLent?.includes(row.type) || !unlisted(target, coverage) || read.some(one => one.row.handle === row.handle)) {
+          continue;
+        }
+        if (read.length >= MAX_ROWS) {
+          omitted = true;
+        } else {
           held.set(objectOf(target), row.handle);
           read.push({ row, target });
         }
@@ -78,7 +87,7 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
 
       const rows = read.length ? Object.freeze(read.map(one => one.row)) : NO_ROWS;
       const targets = new Map(read.map(one => [one.row.handle, one.target]));
-      return [id, Object.freeze({ linked, truncated: truncated || (read.length > said && shown!.truncated), coverage, refused, rows, targets, ...(notLent?.length ? { notLent: Object.freeze([...notLent]) } : {}) })] as const;
+      return [id, Object.freeze({ linked, truncated: truncated || omitted || (read.length > said && shown!.truncated), coverage, refused, rows, targets, ...(notLent?.length ? { notLent: Object.freeze([...notLent]) } : {}) })] as const;
     })),
   });
 }

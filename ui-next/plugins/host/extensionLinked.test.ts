@@ -124,6 +124,17 @@ describe('rows that were shown', () => {
     expect(after('yes', [['north', 'groups', 'web']], { indexing: [unlisted('north', 'groups')] })).toEqual(['web h-web']);
   });
 
+  it('make no more than the ten rows of an offer, those the answer says first, and say that there are more', () => {
+    const held = new Map<string, string>();
+    const before = linkedAnswerOf(shownOf(own, 'yes', [['north', 'groups', 'web']]), labelOf, held);
+    const volumes = Array.from({ length: 10 }, (_, i) => ['north', 'volumes', `disk-${String(i)}`] as const);
+    const after = linkedAnswerOf(shownOf(own, 'yes', volumes, { indexing: [unlisted('north', 'groups')] }), labelOf, held, before);
+    const ask = after.state === 'ready' ? after.asks.get(own)! : undefined;
+
+    expect(ask?.rows.map(row => row.name)).toEqual(volumes.map(([, , name]) => name));
+    expect([ask?.truncated, ask?.targets.size]).toEqual([true, 10]);
+  });
+
   it('leave with a type that is no longer shared, also where the answer names it as not listed', () => {
     const held = new Map<string, string>();
     const before = linkedAnswerOf(shownOf(lent, 'yes', first), labelOf, held);

@@ -394,7 +394,8 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	defer c.ingest.stateChangedOf(c.key)
 	c.mu.Lock()
-	first, wasOutdated := c.revision == "", c.outdated
+	// Of another catalog than the plan before it, or the first of the connection.
+	revised, wasOutdated := c.revision != plan.revision, c.outdated
 	// The plan is published with its rules in force, in one step: a connection that is read as planned adds no rule later, which a read takes as proof that nothing it did not join is linked.
 	c.ingest.ruleSet.set(c.key, plan.contribution)
 	c.revision, c.outdated = plan.revision, false
@@ -405,7 +406,7 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		held[typ] = source
 	}
 	c.mu.Unlock()
-	if views := c.ingest.views.Load(); views != nil && (first || wasOutdated) {
+	if views := c.ingest.views.Load(); views != nil && (revised || wasOutdated) {
 		// Once its sources are begun, below.
 		defer views.connectionReady()
 	}
