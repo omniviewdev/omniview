@@ -81,7 +81,7 @@
     background: transparent;
     font: inherit;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .option {

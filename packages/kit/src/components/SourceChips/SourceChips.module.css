@@ -49,7 +49,7 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   /* The swatch: the hue the source has in the log's Source column. It is never what says which source it is: the text is. A source that has no hue yet has a hollow one. */

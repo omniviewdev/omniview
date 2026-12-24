@@ -153,7 +153,7 @@
     color: var(--ov-fg);
   }
 
-  /* The word of a part: 12/16 on one line, cut at its end, and gone when the part is narrower than a glyph and its edges. */
+  /* The word of a part: 12/16 on one line, cut at its end, and gone when the part is too narrow for a word: two letters and an ellipsis name nothing, and the tip has the word. */
   .text {
     min-inline-size: 0;
     padding-inline: var(--ov-spacing-4);
@@ -177,7 +177,7 @@
     background-image: linear-gradient(var(--_fill), var(--_fill)), linear-gradient(var(--ov-bg-island), var(--ov-bg-island));
   }
 
-  @container (inline-size < 28px) {
+  @container (inline-size < 48px) {
     .text {
       display: none;
     }

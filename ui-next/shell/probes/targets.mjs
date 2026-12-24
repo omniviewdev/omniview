@@ -28,9 +28,10 @@ export const TARGETS = [
   { name: 'safeArea', mock: '.topbar__safe', shell: '[data-shell-part="safeArea"]', cmp: 'abs' },
   { name: 'dot1', mock: '.topbar__dots > i:nth-child(1)', shell: `${topRow} [data-shell-part="safeArea"] span span:nth-child(1)`, cmp: 'abs' },
   { name: 'dot3', mock: '.topbar__dots > i:nth-child(3)', shell: `${topRow} [data-shell-part="safeArea"] span span:nth-child(3)`, cmp: 'abs' },
-  { name: 'tab', mock: '.tab-item', shell: tab, cmp: 'abs' },
-  { name: 'tabIcon', mock: '.tab__lead svg', shell: `${tab} svg`, cmp: 'rel:tab' },
-  { name: 'tabTitle', mock: '.tab__head', shell: `${tab} [data-ov-variant]`, cmp: 'rel:tab', text: true },
+  // A face is 32 px in the 40 px row, where the mock's is 28 px: 2 px more above and below, so what is centred in it is 2 px further from its top.
+  { name: 'tab', mock: '.tab-item', shell: tab, cmp: 'abs', adjust: { y: -2, h: 4 } },
+  { name: 'tabIcon', mock: '.tab__lead svg', shell: `${tab} svg`, cmp: 'rel:tab', adjust: { y: 2 } },
+  { name: 'tabTitle', mock: '.tab__head', shell: `${tab} [data-ov-variant]`, cmp: 'rel:tab', text: true, adjust: { cy: 2 } },
   { name: 'rail', mock: '.frame__rail', shell: '[data-shell-part="rail"]', cmp: 'abs' },
   { name: 'sidebar', mock: '.frame__sidebar', shell: '[data-shell-region="sidebar"]', cmp: 'abs' },
   { name: 'sidebarHeader', mock: '.toolheader', shell: '[data-shell-part="sidebarHeader"]', cmp: 'abs' },
@@ -57,12 +58,13 @@ export const TARGETS = [
 const text = ['color', 'fontSize', 'fontWeight', 'lineHeight'];
 const surface = ['backgroundColor', 'borderTopLeftRadius'];
 
-/** Computed style that must be equal. `edge` is the colour of a 1 px edge: a border in the mock, an inset shadow in the shell. */
+/** Computed style that must be equal. `edge` is the colour of a 1 px edge: a border in the mock, an inset shadow in the shell. `own` is read and not held to the mock. */
 export const STYLES = [
   { name: 'window', props: ['backgroundColor'] },
   { name: 'topRow', props: ['backgroundColor'], sharedFill: true },
   { name: 'dot1', props: surface },
-  { name: 'tab', props: [...surface, 'edge'] },
+  // The fill and the edge of the tab on screen are the shell's own (decision A33), not the mock's: strip-probe.mjs holds them to their tokens.
+  { name: 'tab', props: [...surface, 'edge'], own: ['backgroundColor', 'edge'] },
   { name: 'tabTitle', props: text },
   { name: 'sidebar', props: surface },
   { name: 'sidebarTitle', props: text },
@@ -96,7 +98,7 @@ export const THEME_MAP = {
   'high-contrast-light': 'hc-light',
 };
 
-/** The parts whose paint depends on the pointer and the keyboard. `mockFill` is the element the mock paints the fill on, when it is not the one that takes the focus. */
+/** The parts whose paint depends on the pointer and the keyboard. `mockFill` is the element the mock paints the fill on, when it is not the one that takes the focus; `compare` is what is held to the mock, the fill and the outline by default. */
 export const STATE_TARGETS = [
-  { name: 'tab', mock: '.tab-item > [role="tab"]', mockFill: '.tab-item', shell: `${tab} > [role="tab"]`, shellFill: tab },
+  { name: 'tab', mock: '.tab-item > [role="tab"]', mockFill: '.tab-item', shell: `${tab} > [role="tab"]`, shellFill: tab, compare: ['outline'] },
 ];

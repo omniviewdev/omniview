@@ -10,15 +10,20 @@
     font-weight: 600;
   }
 
-  .page {
-    padding: var(--ov-spacing-16);
-  }
-
-  .row {
+  .row,
+  .route {
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-8);
+  }
+
+  .row {
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  /* A route stands in a padded body, which gives it its inset. */
+  .route {
+    padding-block: var(--ov-spacing-4);
   }
 
   .name {

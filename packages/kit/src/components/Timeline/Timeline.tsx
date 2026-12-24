@@ -100,7 +100,7 @@ export type TimelineProps = {
   /** The width of the label column, in px. Default 130. */
   readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
   /** The width of the chip column, in px, when some row has a chip. It does not follow the chips, so that timelines stacked with the same widths have lanes of the same length. Default 160. */
-  readonly metaWidth?: 160 | 240 | undefined;
+  readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;
 
 /** A label within this share of an end of the axis is aligned to the end, so that it stays inside the axis. */

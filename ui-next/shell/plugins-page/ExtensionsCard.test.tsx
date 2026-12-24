@@ -31,7 +31,7 @@ const drawn = (authority: ExtensionAuthority | null, id: string) =>
   );
 
 const expand = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Extensions' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Extensions' }));
 };
 
 describe('the card', () => {

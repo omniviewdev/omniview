@@ -60,7 +60,7 @@ Every region is a landmark with a name, in reading order. `F6` and `Shift+F6` vi
 |---|---|---|---|---|
 | Top row | `header` | Window | the tab on screen | 0, 0, 1440 x 40 |
 | Back, Forward | `div role=group`, two buttons | Navigation | no (Tab stops) | 84, 5, 30 x 30 and 118, 5 |
-| The strip | `div role=tablist`, `button role=tab` | Open tabs; each tab's title | | 156, 6, 208 x 28 per tab |
+| The strip | `div role=tablist`, `button role=tab` | Open tabs; each tab's title | | 156, 4, 208 x 32 per tab |
 | New tab | `button` | New tab | no (a Tab stop) | 4 px after the last tab |
 | Scope | `div role=group`, one button per picker and text for other faces | `<plugin> scope` | no (Tab after the strip) | content width before window actions, at most the scope track (20% of the row, 240 to 400 px) |
 | Top bar items | `div role=toolbar`, the kit's roving group | Top bar items | no (one Tab stop, after the scope); drawn only while the host has an item to draw | 30 x 30 each, after the scope and before the window actions, at most two, then a 30 x 30 More; taken from the drag lane |
