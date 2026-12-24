@@ -1,5 +1,5 @@
 import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { linkedOfferOf } from './extensionDeclarations';
@@ -118,6 +118,13 @@ export function DetailFact({ scope, placement, binding, label, by }: {
   readonly by?: string | undefined;
 }) {
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
+  // Retry takes its button away: the focus stays on the card.
+  const body = useRef<HTMLDivElement>(null);
+  const again = () => {
+    body.current?.focus({ preventScroll: true });
+    retry();
+  };
+
   const observation = useMemo(() => observeFact(scope, placement, binding), [scope, placement, binding]);
   // A card that reads links is asked again when what the host read of them changes.
   const { authority, visit } = scope;
@@ -127,9 +134,9 @@ export function DetailFact({ scope, placement, binding, label, by }: {
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
   // What a screen reader calls the card says whose it is, as the card does.
   const named = by === undefined ? label : `${label}, ${by}`;
-  return <SectionCard title={label} meta={by} pad>{invocation
-    ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} onRetry={retry} />
-    : invocation === null ? <span role="status" aria-label={named} aria-atomic="true">Information unavailable. <Button size="compact" onClick={retry}>Retry</Button></span>
+  return <SectionCard title={label} meta={by} pad><div ref={body} tabIndex={-1}>{invocation
+    ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} onRetry={again} />
+    : invocation === null ? <span role="status" aria-label={named} aria-atomic="true">Information unavailable. <Button size="compact" onClick={again}>Retry</Button></span>
       : <div className={styles.result} role="group" aria-label={named} aria-busy="true" />}
-  </SectionCard>;
+  </div></SectionCard>;
 }

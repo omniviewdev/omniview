@@ -73,7 +73,11 @@ export type Hosted = {
   readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected'>) => ReactNode) | undefined;
 };
 /** What a page of an object gives the host's own points: its record of the object, the connection it is read in, and what a view of a contributor reads links through. */
-export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & { readonly record?: (() => HostRecord | undefined) | undefined };
+export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & {
+  readonly record?: (() => HostRecord | undefined) | undefined;
+  /** The page's own content is still on its way: the cards of others wait, so that it pushes none. */
+  readonly filling?: boolean;
+};
 
 const DetailPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.DetailPlaces })));
 
@@ -228,7 +232,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   return {
     follower: wanted ? <Suspense fallback={null}><DetailPlaces at={at} recorded={record !== undefined} relationships={places.relationships} names={places.names} answers={source.state.kind === 'ready' || source.state.kind === 'loading'} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
     extendMenu: hosted?.menu ? hosted.menu(extendMenu) : extendMenu,
-    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} hosted={hosted} awaited={awaited} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
+    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} hosted={hosted} awaited={awaited} filling={places?.filling} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };
 }
 
@@ -236,7 +240,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
 const AWAITED: Hosted = { scope: undefined, point: undefined, subject: undefined, pending: true, menu: undefined };
 
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
-function DetailOutlets({ strip, owner, hosted, awaited, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
+function DetailOutlets({ strip, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
   const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
@@ -302,7 +306,8 @@ function DetailOutlets({ strip, owner, hosted, awaited, linked, graphOf, ...host
   const subject = selected?.subject ?? (linked && JSON.stringify(linked.subject));
   const reads = useViewReads(graphOf, contributor, subject, selected?.scope.current);
   const slot = [requests[0]?.point, hosted?.scope && 'host/resource-tab'].filter(Boolean).join(' ') || undefined;
-  const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && hosted?.cards ? ['host/resource-section'] : []].join(' ') || undefined;
+  const cards = filling ? undefined : hosted?.cards;
+  const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? ['host/resource-section'] : []].join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
     {scope && (linked ? <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense> : <UnlinkedPage authority={scope.authority} visit={scope.visit} />)}
     <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={faces.length ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
@@ -321,7 +326,7 @@ function DetailOutlets({ strip, owner, hosted, awaited, linked, graphOf, ...host
         {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} />
           : strip.panel(strip.overview && <>
             {scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />}
-            <Fragment key={`host/${strip.selected}`}>{hosted?.cards?.(strip)}</Fragment>
+            <Fragment key={`host/${strip.selected}`}>{cards?.(strip)}</Fragment>
           </>)}
       </TabPanel>
     </ViewFrame>

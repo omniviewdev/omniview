@@ -126,28 +126,17 @@ type CardsProps = {
   readonly strip: Pick<OwnerDetailStrip, 'id' | 'selected'>;
 };
 
-/**
- * The cards of other plugins in the Overview of a resource, each with the name of its plugin. They start in the host's order. One that comes to apply later is added after those on screen, whatever its place in that order, so that nothing the person reads moves for it.
- */
+/** The cards of other plugins in the Overview of a resource, each with the name of its plugin, in the order the authority gives them: the host's, and one that comes to apply later after those on screen. */
 function ResourceCards({ scope, context, entries, strip }: CardsProps) {
   const requests = useMemo(() => [{ surface: 'resource-section' as const, point: 'host/resource-section', context }], [context]);
   const { displayed } = useDetailPoints(scope, requests);
   const point = displayed[0];
-  const rows = point?.bindings ?? [];
-  const [before, setBefore] = useState<readonly string[]>([]);
-  const offers = rows.map((row) => row.offer);
-  const order = [...before.filter((offer) => offers.includes(offer)), ...offers.filter((offer) => !before.includes(offer))];
-  if (order.length !== before.length || order.some((offer, at) => offer !== before[at])) {
-    setBefore(order);
-  }
-
   return <DetailFocus id={strip.id} selected={strip.selected}>
-    {order.map((offer) => {
-      const row = rows.find((candidate) => candidate.offer === offer)!;
+    {point?.bindings.map((row) => {
       const plugin = pluginOf(row.offer);
       // The inventory's name of the plugin and not the one its code gives itself, so that no card signs itself as another.
       const by = line(entries.find((entry) => entry.id === plugin)?.name ?? scope.authority.sourceName(plugin) ?? plugin, NAME_LIMIT);
-      return <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, rows)} by={by} />;
+      return <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, point.bindings)} by={by} />;
     })}
   </DetailFocus>;
 }

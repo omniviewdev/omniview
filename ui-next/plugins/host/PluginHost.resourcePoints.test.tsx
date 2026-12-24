@@ -941,6 +941,42 @@ describe('the host\'s cards in the Overview of a resource', () => {
     expect(screen.getByText('Owner facts')).toBeVisible();
   });
 
+  it('leaves a card on screen while it applies: on a full page one that comes to apply later waits, whatever its order, and the Extensions page says why', async () => {
+    host.label = 'unknown';
+    // Its id comes first, and so its place in the host's order.
+    const { authority } = await mount('detail', [carded('a-tag', [{ when: [{ label: 'app' }] }]), ...['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => carded(id))], { overview: true });
+    const six = ['p1 card', 'p2 card', 'p3 card', 'p4 card', 'p5 card', 'p6 card'];
+    await shownCards(...six);
+    host.label = 'yes';
+    const asked = host.asks.length;
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(headings()).toEqual(['Owner facts', ...six]);
+    const entry = authority.catalogue().points.find(({ point }) => point === 'host/resource-section')!.entries.find(({ offer }) => offer === 'a-tag/card');
+    expect(entry?.when).toContain('a page shows at most 6 cards, 2 of one plugin, and keeps those on screen');
+    // A card that goes makes room, after the others.
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(['p3/card']) });
+    });
+    await shownCards('p1 card', 'p2 card', 'p4 card', 'p5 card', 'p6 card', 'a-tag card');
+  });
+
+  it('keeps the focus on a card after a Retry by keyboard', async () => {
+    await mount('detail', [carded('b', [{ run: 'broken' }])], { overview: true });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' })).not.toBe(retry);
+    });
+    expect(cardOf('b card').contains(document.activeElement)).toBe(true);
+  });
+
   it('tells a card that reads links that there is nothing to read them from, where the window reads no graph', async () => {
     const offer: ExtensionOffer = { id: 'claim', label: 'Claim', kind: 'section', protocol: 'host/resource-section@1', requests: [], linked: { of: 'owner', kinds: ['widgets'] } };
     cardCode.set('nuts', 'System.register([],function(ex){return {execute:function(){ex(\'claim\',function(p,linked){return {label:\'Links\',value:linked.state};});}};});');

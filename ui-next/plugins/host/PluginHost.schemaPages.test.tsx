@@ -2096,6 +2096,23 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ expectedRevision: '7', reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
   });
 
+  it('draws no card before the values of the object are drawn, so that they push none', async () => {
+    // The host cannot yet say which values are write-only: it reads the schema first.
+    wire.writeOnly = { valves: null };
+    holds('valves');
+    show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(pageTabs()).toContain('Cog face');
+    }, LONG);
+    expect(screen.queryByRole('heading', { name: 'Cog card' })).toBeNull();
+
+    wire.writeOnly = {};
+    await changed('valves');
+    expect(await screen.findByRole('heading', { name: 'Cog card' }, LONG)).toBeVisible();
+    expect(sections().length).toBeGreaterThan(1);
+  });
+
   it('gives a card that reads links what the host read of the types that the page\'s plugin lends it', async () => {
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     contribution.mockReset().mockImplementation((_contributor, _subject, { asks }: { readonly asks: ReadonlyArray<{ readonly id: string; readonly kinds: readonly string[] }> }) =>

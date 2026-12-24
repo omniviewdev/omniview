@@ -108,6 +108,8 @@ type Lease = {
   readonly demands: Map<ExtensionBinding, Demand>;
   outlet: ExtensionOutlet;
   version: number;
+  /** The offers a place of cards of a resource shows, in the order they are drawn: each keeps its place while it applies (`#view`). */
+  kept?: readonly string[];
 };
 /** Host-only lookup of independently eligible menu destinations. Never a callback supplied by an extension. */
 type MenuScreen = (binding: ExtensionBinding) => boolean;
@@ -932,6 +934,10 @@ export class ExtensionAuthority {
     const version = lease.version;
     const current = () => this.#leases.get(token) === lease && lease.version === version && this.#cache.get(token.point) === snapshot;
     const shown = this.#select(lease, snapshot, menuScreen, current);
+    if (shown && lease.outlet.placement === 'resource-section') {
+      lease.kept = shown.map(row => row.binding.offer);
+    }
+
     return shown?.length ? Object.freeze(shown.map(row => row.binding)) : NO_BINDINGS;
   }
 
@@ -1734,6 +1740,12 @@ export class ExtensionAuthority {
   #view(lease: Lease, snapshot: PointSnapshot): readonly Row[] {
     const { place, placement } = lease.outlet;
     const held = place === undefined ? undefined : this.#arrangements.get(place);
+    // A card on screen is not replaced while it applies: what is shown comes first, then what may come, in the host's order.
+    if (lease.kept?.length) {
+      const kept = lease.kept.flatMap(offer => snapshot.rows.get(offer) ?? []);
+      return [...kept, ...snapshot.list.filter(row => !kept.includes(row))];
+    }
+
     if (!held) {
       return snapshot.list;
     }
@@ -1988,6 +2000,9 @@ export class ExtensionAuthority {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
+          } else if (placed && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
+            // It can come to apply once the page is full, and a card on screen keeps its place.
+            limited = `the page has room when it comes to apply: a page shows at most ${String(surface)} cards, ${String(limit)} of one plugin, and keeps those on screen`;
           } else if (crowd) {
             limited = `fewer than ${String(limit)} of the offers of its plugin before it apply`;
           } else if (full) {
