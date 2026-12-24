@@ -156,7 +156,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   // A plugin that waits names the other, also before the lane's own chunk is there and without it.
   const waitsOn = waitsFor === undefined ? undefined : owner?.plugin.name ?? waitsFor;
   const state = health === undefined || waitsOn === undefined ? health?.state
-    : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: owner === undefined ? waitsUnavailableSentence(waitsOn) : waitsSentence(waitsOn) };
+    : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: owner === undefined ? waitsUnavailableSentence(waitsOn) : waitsSentence(waitsOn, health.state.needsOmniview) };
   const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} /> : (
     <div className={styles.offerLane} data-pl-part="lane" role="status">
       <Text as="p" variant="title">{working ?? (otherSource === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
@@ -265,7 +265,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
               } }}
         />
       )}
-      {health === undefined || state?.kind !== 'incompatible' ? failed ?? lane : (
+      {health === undefined || state?.kind !== 'incompatible' || state.needsOmniview ? failed ?? lane : (
         <Suspense fallback={failed ?? lane}>
           <OutdatedLane health={health} state={state} model={model} published={published} registryMissing={registryMissing === true} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
             releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} plain={failed ?? lane} />

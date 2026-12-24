@@ -292,7 +292,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, refusePluginID(id, idErr)
 	}
 
-	metadata, err := pm.installedMetadataForLoad(id)
+	metadata, minimum, err := pm.installedMetadataForLoad(id)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return plugintypes.PluginInfo{}, apperror.New(apperror.TypePluginLoadFailed, http.StatusNotFound,
@@ -328,6 +328,10 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		pm.setExtensionLocked(record, nil)
 		pm.recordsMu.Unlock()
 		return record.ToInfo(), nil
+	}
+	if needed := neededHost(minimum); needed != nil {
+		refusal := newerHostNeeded(needed)
+		return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
 	}
 	// Archive candidates were validated in staging. Development links keep
 	// declared family files in the source, not beside their metadata copy.
@@ -1197,7 +1201,7 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 		reported, err := capStringsToCapabilities(capStrings)
 		if err != nil && slices.Contains(capStrings, retiredToolsCapability) {
 			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
-				PluginProtocol: version, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "",
+				PluginProtocol: version, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "", MinOmniview: nil,
 			}}
 		}
 		if err != nil {

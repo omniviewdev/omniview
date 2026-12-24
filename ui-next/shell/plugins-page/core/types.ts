@@ -157,6 +157,8 @@ export type State = {
   readonly title: string;
   /** The id of the plugin this one waits for, where that one needs an update. */
   readonly waitsFor?: string | undefined;
+  /** The host refused it because it needs a newer Omniview: no update of the plugin is offered for that. */
+  readonly needsOmniview?: true | undefined;
   /** The status lane's sentence, in the host's words. For a failure it is the sentence the rail's tip says. */
   readonly sentence: string;
   /** Whether the state is a fault (the error glyph) and not a plugin on its way. */

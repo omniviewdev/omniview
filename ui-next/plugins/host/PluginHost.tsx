@@ -2212,8 +2212,8 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
         }}
       />
     );
-    // A plugin built for another Omniview has a way on: its page leads to the update.
-    return entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible' ? page : (
+    // A plugin built for another Omniview has a way on: its page leads to the update. No update of one that needs a newer Omniview helps, and its sentence says what does.
+    return (entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible') || entry.failure.incompatibility?.minOmniview !== undefined ? page : (
       <Suspense fallback={page}>
         <FirstStart fallback={page} outdated={entry} />
       </Suspense>
