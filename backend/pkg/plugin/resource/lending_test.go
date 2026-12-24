@@ -126,9 +126,11 @@ func TestAPackedCopyOfALentBodyIsWithheld(t *testing.T) {
 		"thrice": base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(packed.Bytes()))))),
 		"layers": base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(object))),
 		// The object as a quoted string of JSON, plain and packed.
-		"quoted":       `"{\"spec\":{\"token\":\"canary-token\"}}"`,
-		"quotedtwice":  `"\"{\\\"spec\\\":1}\""`,
-		"quotedpacked": base64.StdEncoding.EncodeToString([]byte(`"{\"spec\":{\"token\":\"canary-token\"}}"`)),
+		"quoted":             `"{\"spec\":{\"token\":\"canary-token\"}}"`,
+		"quotedtwice":        `"\"{\\\"spec\\\":1}\""`,
+		"quotedpacked":       base64.StdEncoding.EncodeToString([]byte(`"{\"spec\":{\"token\":\"canary-token\"}}"`)),
+		"quotedpackedtwice":  base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(`"{\"spec\":{\"token\":\"canary-token\"}}"`)))),
+		"quotedpackedthrice": base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(`"{\"spec\":{\"token\":\"canary-token\"}}"`)))))),
 	}
 	// Words that only look like the start of a packed copy are kept.
 	kept := map[string]string{"word": "editor", "path": "Widgets/main", "text": base64.StdEncoding.EncodeToString([]byte("{not json"))}
