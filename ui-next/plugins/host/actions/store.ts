@@ -481,9 +481,9 @@ export function createActionStore(
       let entry = catalogs.get(key);
       if (entry === undefined) {
         const route = Object.freeze({ connection });
-
         entry = { pluginID, route, from: owner === undefined ? route : Object.freeze({ connection, owner }), type, users: 0, observation: { key } };
       }
+
       const first = entry.users++ === 0;
       if (first) {
         catalogs.set(key, entry);
