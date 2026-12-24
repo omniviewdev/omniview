@@ -179,6 +179,11 @@ export class KeptPluginFiles {
     "name"?: string;
     "folders": string[];
 
+    /**
+     * Stays are those of Folders that the uninstall under way leaves: an uninstall deletes the others.
+     */
+    "stays"?: string[];
+
     /** Creates a new KeptPluginFiles instance. */
     constructor($$source: Partial<KeptPluginFiles> = {}) {
         if (!("pluginID" in $$source)) {
@@ -196,9 +201,13 @@ export class KeptPluginFiles {
      */
     static createFrom($$source: any = {}): KeptPluginFiles {
         const $$createField2_0 = $$createType1;
+        const $$createField3_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("folders" in $$parsedSource) {
             $$parsedSource["folders"] = $$createField2_0($$parsedSource["folders"]);
+        }
+        if ("stays" in $$parsedSource) {
+            $$parsedSource["stays"] = $$createField3_0($$parsedSource["stays"]);
         }
         return new KeptPluginFiles($$parsedSource as Partial<KeptPluginFiles>);
     }
