@@ -23,8 +23,8 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* Reserve a common gutter for linked charts with short units; longer ticks can still grow. */
-  .chart:has(.cursor) {
+  /* Reserve a common gutter for linked charts with short units; longer ticks can still grow. It stays while no reading is shown. */
+  .chart[data-ov-inspection] {
     grid-template-columns: minmax(7ch, max-content) minmax(0, 1fr);
   }
 
@@ -209,19 +209,16 @@
     block-size: 100%;
   }
 
+  /* An event on the edge of the window is drawn whole, as a series is. */
   .annotations {
-    overflow: hidden;
+    overflow: visible;
+    clip-path: inset(0 calc(-1 * var(--ov-spacing-4)));
     pointer-events: none;
   }
 
   .annotations line {
     stroke: var(--_tone);
     stroke-width: 2;
-    stroke-dasharray: 4 3;
-  }
-
-  .annotations line[data-ov-coincident] {
-    stroke-dashoffset: 3.5;
   }
 
   .annotations rect {
@@ -236,9 +233,9 @@
     min-inline-size: 0;
     min-block-size: 24px;
     gap: var(--ov-spacing-6);
-    padding: var(--ov-spacing-4);
-    border: 0;
-    border-radius: var(--ov-radius-mark);
+    padding: 0 var(--ov-spacing-6);
+    border: 1px solid var(--ov-border-rest);
+    border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -246,35 +243,49 @@
     font-variant-numeric: tabular-nums;
     text-align: start;
     overflow-wrap: anywhere;
-    cursor: pointer;
+    cursor: default;
   }
 
+  /* The event's own dashes, painted: engines draw a short dashed border differently. The mark keeps its tone under forced colours, as the plot does. */
   .annotation::before {
     flex: none;
-    block-size: 12px;
-    border-inline-start: 2px dashed var(--_tone);
+    forced-color-adjust: none;
+    inline-size: 2px;
+    block-size: 11px;
+    background-image: repeating-linear-gradient(to bottom, var(--_tone) 0 4px, transparent 4px 7px);
     content: '';
   }
 
   .annotation[data-ov-band]::before {
+    box-sizing: border-box;
     inline-size: 10px;
     block-size: 10px;
     border: 1px solid var(--_tone);
+    background-image: none;
+  }
+
+  /* Not on the plot while another event is isolated. */
+  .annotation[data-ov-hidden] {
+    color: var(--ov-fg-muted);
+  }
+
+  .annotation[data-ov-hidden]::before {
+    opacity: 0.4;
+  }
+
+  /* Pressed and hovered as an action chip: the outline is the focus ring's alone. */
+  .annotation[aria-pressed='true'] {
+    border-color: var(--ov-border-raised);
+    background-color: var(--ov-selection-inactive);
   }
 
   .annotation:hover {
-    text-decoration: underline;
-  }
-
-  .annotation[aria-pressed='true'] {
-    background-color: var(--ov-bg-island);
-    outline: 1px solid var(--_tone);
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
   .cursor {
-    overflow: clip;
     cursor: crosshair;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
   }
 
   .cursor:focus-visible,
@@ -292,23 +303,32 @@
     pointer-events: none;
   }
 
-  .reading {
-    position: absolute;
-    inset-block-start: var(--ov-spacing-4);
-    inset-inline-start: var(--ov-spacing-4);
-    max-inline-size: calc(100% - var(--ov-spacing-8));
-    max-block-size: calc(100% - var(--ov-spacing-8));
-    overflow: auto;
-    box-sizing: border-box;
-    padding: var(--ov-spacing-2) var(--ov-spacing-6);
-    border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-bg-island);
-    color: var(--ov-fg);
-    overflow-wrap: anywhere;
+  @media (forced-colors: active) {
+    /* A system colour, private so that the token guard on colour properties still holds everywhere else. */
+    .guide {
+      --_system-ink: CanvasText;
+
+      background-color: var(--_system-ink);
+    }
   }
 
-  .reading[data-ov-edge='end'] {
-    inset-inline: auto var(--ov-spacing-4);
+  .reading {
+    display: grid;
+    grid-column: 2;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    color: var(--ov-fg);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .reading > * {
+    grid-area: 1 / 1;
+  }
+
+  /* The tallest reading, laid out but not seen. */
+  .room {
+    visibility: hidden;
   }
 
   .empty {

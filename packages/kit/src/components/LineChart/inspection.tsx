@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { Notice } from '../Notice';
 import { RovingGroup } from '../RovingGroup';
 import styles from './LineChart.module.css';
@@ -29,7 +29,7 @@ export type ChartAnnotations = {
 
 export function annotationLayers(label: string, { items, selectedId, onSelect }: ChartAnnotations, { start, end, scale, xOf }: Plot) {
   if (items.length > 32) {
-    return { key: <Notice tone="warning" title="Too many annotations. Show at most 32." /> };
+    return { key: <Notice tone="warning" title="Events are not shown: there are more than 32." /> };
   }
 
   const ids = new Set<string>();
@@ -37,7 +37,7 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
   for (const item of items) {
     const { id, startMs, endMs } = item;
     if (!id.trim() || !item.label.trim() || ids.has(id) || !Number.isFinite(startMs) || (endMs !== undefined && (!Number.isFinite(endMs) || endMs <= startMs))) {
-      return { key: <Notice tone="warning" title="Invalid annotations. Check labels, IDs and times." /> };
+      return { key: <Notice tone="warning" title="Events are not shown: one has no label, no ID of its own or no valid time." /> };
     }
 
     ids.add(id);
@@ -51,19 +51,36 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
   }
 
   const chosen = visible.find(item => item.id === selectedId);
-  const instants = new Set<number>();
+  const drawn = chosen ? [chosen] : visible;
+  // Events at one instant share its line: each draws its own dash of it, so none covers another.
+  const shared = new Map<number, { count: number; taken: number }>();
+  for (const { startMs, endMs } of drawn) {
+    if (endMs === undefined) {
+      const at = shared.get(startMs);
+      if (at) {
+        at.count += 1;
+      } else {
+        shared.set(startMs, { count: 1, taken: 0 });
+      }
+    }
+  }
+
   return {
     overlay: (
       <svg className={styles.annotations} data-ov-part="annotations" viewBox={`0 0 ${String(scale)} 1`} preserveAspectRatio="none" aria-hidden="true">
-        {(chosen ? [chosen] : visible).map(({ id, tone, startMs, endMs }) => {
+        {drawn.map(({ id, tone, startMs, endMs }) => {
           const x = xOf(Math.max(start, startMs));
           if (endMs !== undefined) {
             return <rect key={id} className={styles.series} data-ov-tone={tone} x={x} width={xOf(Math.min(end, endMs)) - x} height={1} vectorEffect="non-scaling-stroke" />;
           }
 
-          const coincident = instants.has(startMs);
-          instants.add(startMs);
-          return <line key={id} className={styles.series} data-ov-tone={tone} data-ov-coincident={coincident || undefined} x1={x} x2={x} y2={1} vectorEffect="non-scaling-stroke" />;
+          const at = shared.get(startMs)!;
+          const nth = at.taken;
+          at.taken += 1;
+          return (
+            <line key={id} className={styles.series} data-ov-tone={tone} x1={x} x2={x} y2={1} vectorEffect="non-scaling-stroke"
+              strokeDasharray={at.count === 1 ? '4 3' : `4 ${String(5 * at.count - 4)}`} strokeDashoffset={-5 * nth} />
+          );
         })}
       </svg>
     ),
@@ -71,8 +88,8 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
       <RovingGroup label={`${label} annotations`} wrap gap={4}>
         {visible.map(item => (
           <button key={item.id} className={`${styles.series} ${styles.annotation}`} type="button" data-ov-tone={item.tone} data-ov-band={item.endMs === undefined ? undefined : true}
-            aria-pressed={chosen === item} onClick={() => {
-              onSelect(chosen === item ? null : item.id); 
+            data-ov-hidden={chosen && chosen !== item ? true : undefined} aria-pressed={chosen === item} onClick={() => {
+              onSelect(chosen === item ? null : item.id);
             }}>
             {item.label}
           </button>
@@ -82,7 +99,7 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
   };
 }
 
-/** An exact reading. Include its time, unit and any gaps in the prepared text. */
+/** An exact reading. Include its time, unit and any gaps in the prepared text. A line break starts a new line: one line for each series. */
 export type ChartStop = { readonly timeMs: number; readonly text: string };
 
 export type ChartInspection = {
@@ -90,8 +107,8 @@ export type ChartInspection = {
   readonly summary: string;
   /** In the plot window, strictly increasing. Include explicit stops for absent readings. */
   readonly stops: readonly ChartStop[];
-  /** Link charts with matching stop times. If this instant disappears, supply a new common time to restore inspection. */
-  readonly timeMs: number;
+  /** The inspected instant, shared by linked charts. `null`, or an instant with no stop here, shows no reading; the next key or pointer move selects one. */
+  readonly timeMs: number | null;
   /** Share one stable callback across linked plots to coordinate pending pointer input. */
   readonly onChange: (timeMs: number) => void;
 };
@@ -114,14 +131,43 @@ function nearest(stops: readonly ChartStop[], time: number) {
   return low > 0 && time - stops[low - 1]!.timeMs <= stops[low]!.timeMs - time ? low - 1 : low;
 }
 
-type CursorProps = { readonly label: string; readonly plot: Plot; readonly inspection: ChartInspection };
+const linesOf = (text: string) => text.split('\n').length;
 
-export function Cursor({ label, plot, inspection }: CursorProps) {
+/** The reading that needs the most room (most lines, then most characters), or `null` when a stop is not valid. No stops need none. */
+export function tallestReading(stops: readonly ChartStop[], start: number, end: number): string | null {
+  let tallest = '';
+  let lines = 0;
+  let before = -Infinity;
+  for (const { timeMs, text } of stops) {
+    if (!(timeMs >= start && timeMs <= end && timeMs > before) || text.trim() === '') {
+      return null;
+    }
+
+    before = timeMs;
+    const count = linesOf(text);
+    if (count > lines || (count === lines && text.length > tallest.length)) {
+      tallest = text;
+      lines = count;
+    }
+  }
+
+  return tallest;
+}
+
+/** The stop at the inspected instant, else the nearest one (the last with no instant), which is where a key starts and is not a reading of that instant. */
+export function readingAt({ stops, timeMs }: ChartInspection) {
+  const index = timeMs === null ? stops.length - 1 : nearest(stops, timeMs);
+  return { index, text: stops[index]!.text, exact: stops[index]!.timeMs === timeMs };
+}
+
+type CursorProps = { readonly label: string; readonly plot: Plot; readonly inspection: ChartInspection; readonly reading: ReturnType<typeof readingAt> };
+
+export function Cursor({ label, plot, inspection, reading: { index, text, exact } }: CursorProps) {
   const { start, end, xOf, scale } = plot;
   const { stops, timeMs, onChange } = inspection;
-  const valid = useMemo(() => stops.length > 0 && stops.every((stop, i) => stop.timeMs >= start && stop.timeMs <= end && (i === 0 || stop.timeMs > stops[i - 1]!.timeMs) && stop.text.trim() !== ''), [stops, start, end]);
   const frame = useRef<number | null>(null);
   const clientX = useRef(0);
+  const touched = useRef({ x: 0, y: 0 });
   const cancel = useCallback(() => {
     if (frame.current !== null) {
       cancelAnimationFrame(frame.current);
@@ -131,15 +177,9 @@ export function Cursor({ label, plot, inspection }: CursorProps) {
   }, [onChange]);
   useLayoutEffect(() => cancel, [cancel, timeMs, stops, start, end]);
 
-  const index = valid ? nearest(stops, timeMs) : -1;
-  const stop = stops[index];
-  if (!stop || stop.timeMs !== timeMs) {
-    return null;
-  }
-
   const last = stops.length - 1;
   const select = (next: number) => {
-    if (next !== index) {
+    if (!exact || next !== index) {
       onChange(stops[next]!.timeMs);
     }
   };
@@ -151,22 +191,29 @@ export function Cursor({ label, plot, inspection }: CursorProps) {
     }
   };
 
-  const at = xOf(timeMs) / scale;
+  // With no reading shown, the first step shows the nearest one.
+  const step = (count: number) => (exact ? Math.min(last, Math.max(0, index + count)) : index);
+
   return (
-    <div role="slider" tabIndex={0} className={styles.cursor} aria-label={`${label} time`} aria-valuemin={0} aria-valuemax={last} aria-valuenow={index} aria-valuetext={stop.text}
+    <div role="slider" tabIndex={0} className={styles.cursor} aria-label={`${label}, time cursor`} aria-valuemin={0} aria-valuemax={last} aria-valuenow={index} aria-valuetext={exact ? text : 'No reading selected'}
       onKeyDown={event => {
-        if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
           return;
         }
 
+        // The keys of a TimeAxis handle: Shift takes ten steps, and a Page key goes further, Page Up to a later time.
+        const arrow = event.shiftKey ? 10 : 1;
+        const page = Math.max(1, Math.round(last / 10));
         let next: number;
         switch (event.key) {
           case 'Home': next = 0; break;
           case 'End': next = last; break;
           case 'ArrowLeft':
-          case 'ArrowDown': next = Math.max(0, index - 1); break;
+          case 'ArrowDown': next = step(-arrow); break;
           case 'ArrowRight':
-          case 'ArrowUp': next = Math.min(last, index + 1); break;
+          case 'ArrowUp': next = step(arrow); break;
+          case 'PageDown': next = step(-page); break;
+          case 'PageUp': next = step(page); break;
           default: return;
         }
 
@@ -175,11 +222,31 @@ export function Cursor({ label, plot, inspection }: CursorProps) {
         select(next);
       }}
       onPointerDown={event => {
+        if (event.button !== 0) {
+          return;
+        }
+
         pending.get(onChange)?.();
-        event.currentTarget.focus({ preventScroll: true });
-        point(event.currentTarget, event.clientX);
+        // A touch may be the start of a scroll: it selects when it moves across or lifts.
+        if (event.pointerType === 'touch') {
+          touched.current = { x: event.clientX, y: event.clientY };
+          return;
+        }
+
+        const element = event.currentTarget;
+        element.focus({ preventScroll: true });
+        // A drag keeps its chart beyond the plot, to the first and the last stop.
+        if (typeof element.setPointerCapture === 'function') {
+          element.setPointerCapture(event.pointerId);
+        }
+
+        point(element, event.clientX);
       }}
       onPointerMove={event => {
+        if (event.pointerType === 'touch' && Math.abs(event.clientX - touched.current.x) <= Math.abs(event.clientY - touched.current.y)) {
+          return;
+        }
+
         clientX.current = event.clientX;
         if (frame.current === null) {
           pending.get(onChange)?.();
@@ -198,9 +265,15 @@ export function Cursor({ label, plot, inspection }: CursorProps) {
           point(event.currentTarget, event.clientX);
         }
       }}
-      onPointerLeave={cancel} onPointerCancel={cancel}>
-      <span className={styles.guide} style={{ '--_at': at }} />
-      <span className={styles.reading} data-ov-edge={at < 0.5 ? 'end' : 'start'}>{stop.text}</span>
+      onPointerLeave={event => {
+        // The last move inside the plot counts, also when the pointer leaves before its frame.
+        if (frame.current !== null) {
+          cancel();
+          point(event.currentTarget, clientX.current);
+        }
+      }}
+      onPointerCancel={cancel}>
+      {exact ? <span className={styles.guide} style={{ '--_at': xOf(stops[index]!.timeMs) / scale }} data-ov-part="guide" /> : null}
     </div>
   );
 }

@@ -399,7 +399,7 @@ export type ChartAnnotations = {
 export type ChartInspection = {
     readonly summary: string;
     readonly stops: readonly ChartStop[];
-    readonly timeMs: number;
+    readonly timeMs: number | null;
     readonly onChange: (timeMs: number) => void;
 };
 

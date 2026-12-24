@@ -3,10 +3,11 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
 import { Legend, type LegendItem } from '../Legend';
+import { Notice } from '../Notice';
 import { MONTHS } from '../TimeAxis/format';
 import { civilMillis, civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { tip } from '../TooltipHost';
-import { annotationLayers, Cursor, type ChartAnnotations, type ChartInspection } from './inspection';
+import { annotationLayers, Cursor, readingAt, tallestReading, type ChartAnnotations, type ChartInspection } from './inspection';
 import styles from './LineChart.module.css';
 
 export type LineChartPoint = {
@@ -46,6 +47,7 @@ export type LineChartHeight = 120 | 160 | 200;
 export type LineChartProps = {
   /** What the chart shows over which span ("Egress, last 24 hours"): the start of its accessible name. */
   readonly label: string;
+  /** The plot is prepared again when this, `range`, `format` or `thresholds` is another value: keep them between renders, and pass new data as a new array. */
   readonly series: readonly LineChartSeries[];
   /** The span of the time axis in epoch milliseconds, which a window asks for even where it has no sample. Default: the first instant to the last. */
   readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
@@ -268,18 +270,30 @@ export function LineChart({ label, series, range, format, min, max, thresholds, 
     [label, series, range, format, min, max, thresholds, legend, zone, summary]);
   const { start, end } = plot;
   const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }), [label, annotations, start, end]);
+  const stops = inspection?.stops;
+  const tallest = useMemo(() => (stops === undefined ? '' : tallestReading(stops, start, end)), [stops, start, end]);
+  const reading = inspection && tallest ? readingAt(inspection) : undefined;
 
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="line-chart">
-      <div className={styles.chart} role={inspection ? undefined : 'img'} aria-label={inspection ? undefined : plot.name} data-ov-part="chart">
+      <div className={styles.chart} role={inspection ? undefined : 'img'} aria-label={inspection ? undefined : plot.name} data-ov-part="chart" data-ov-inspection={inspection ? true : undefined}>
+        {/* Above the plot, so that no reading hides a peak, a gap or a threshold. The tallest one keeps the room, so the plot stands still. The slider says the same words. */}
+        {reading && (
+          <div className={styles.reading} aria-hidden="true" data-ov-part="reading">
+            <span className={styles.room} data-ov-room="">{tallest}</span>
+            {reading.exact ? <span>{reading.text}</span> : null}
+          </div>
+        )}
         {plot.values}
         <div className={styles.plot} data-ov-part="plot" data-ov-height={height}>
           {plot.drawing}
+          {inspection && reading && <Cursor label={label} plot={plot} inspection={inspection} reading={reading} />}
+          {/* Over the guide: an event keeps its colour at the inspected time. */}
           {marks?.overlay}
-          {inspection && <Cursor label={label} plot={plot} inspection={inspection} />}
         </div>
         {plot.times}
       </div>
+      {tallest !== null ? null : <Notice tone="warning" title="Readings are not shown: one is empty, out of order or outside the time range." />}
       {marks?.key}
       {plot.legend}
     </div>

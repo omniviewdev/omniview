@@ -28,6 +28,7 @@ it('clips crossing intervals to the actual plot and keeps coincident events inde
   expect(screen.getByRole('button', { pressed: true })).toBe(button);
   expect(screen.getByRole('button', { name: 'Rollout' })).toBeTruthy();
   expect(document.querySelector('[data-ov-part="annotations"] line')?.getAttribute('x1')).toBe('300');
+  expect(screen.getByRole('button', { name: 'Rollout' }).hasAttribute('data-ov-hidden')).toBe(true);
   fireEvent.click(button);
   expect(onSelect).toHaveBeenLastCalledWith(null);
   view.rerender(draw('withdrawn'));
@@ -96,6 +97,20 @@ it('prints the reading outside the plot', () => {
   expect(reading.closest('[data-ov-part="plot"]')).toBeNull();
 });
 
+it('keeps the room of the tallest reading at every instant, and takes the main button only', () => {
+  const onChange = vi.fn();
+  const texts = [{ timeMs: 100, text: 'A long reading on one line' }, { timeMs: 130, text: 'One\nTwo' }, { timeMs: 200, text: 'Three\nFour' }];
+  const draw = (timeMs: number | null) => chart({ inspection: { summary: 'Queue', stops: texts, timeMs, onChange } });
+  const view = render(draw(100));
+  const room = () => document.querySelector('[data-ov-part="reading"] [data-ov-room]')?.textContent;
+  expect(room()).toBe('Three\nFour');
+  view.rerender(draw(null));
+  expect(room()).toBe('Three\nFour');
+  expect(document.querySelector('[data-ov-part="reading"]')?.children).toHaveLength(1);
+  fireEvent.pointerDown(screen.getByRole('slider'), { button: 2, clientX: 5 });
+  expect(onChange).not.toHaveBeenCalled();
+});
+
 it('paints events over the guide and gives each of three simultaneous events its own dashes', () => {
   const three = ['x', 'y', 'z'].map(id => ({ ...point, id, label: id }));
   render(chart({ annotations: { items: three, selectedId: null, onSelect: vi.fn() }, inspection: { summary: 'Queue', stops, timeMs: 130, onChange: vi.fn() } }));
@@ -124,7 +139,11 @@ it('selects on a tap but not on the press that may start a scroll, and keeps the
   render(chart({ inspection: { summary: 'Queue', stops, timeMs: 100, onChange } }));
   const slider = screen.getByRole('slider');
   vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
-  fireEvent.pointerDown(slider, { clientX: 98, pointerType: 'touch' });
+  const frame = vi.spyOn(window, 'requestAnimationFrame');
+  fireEvent.pointerDown(slider, { clientX: 98, clientY: 90, pointerType: 'touch' });
+  fireEvent.pointerMove(slider, { clientX: 96, clientY: 80, pointerType: 'touch' });
+  expect(frame).not.toHaveBeenCalled();
+  frame.mockRestore();
   fireEvent.pointerCancel(slider, { pointerType: 'touch' });
   fireEvent.pointerLeave(slider, { pointerType: 'touch' });
   expect(onChange).not.toHaveBeenCalled();

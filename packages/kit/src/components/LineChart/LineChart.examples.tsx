@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { LineChart, type ChartAnnotation, type LineChartPoint } from '@omniviewdev/kit';
+import { LineChart, SectionCard, type ChartAnnotation, type LineChartPoint } from '@omniviewdev/kit';
 import styles from './LineChart.examples.module.css';
 
 const MINUTE = 60_000;
@@ -34,18 +34,32 @@ function readings(points: readonly LineChartPoint[], label: string, format: (val
 const trafficStops = readings(requests[0].points, 'Requests', rate);
 const latencyStops = readings(latency[0].points, 'p95', ms);
 
-/** Inspect the same instant on two independent scales. Select a deployment or alert to isolate it. */
+/** Inspect one instant on two scales, with the pointer or with the arrow, Page, Home and End keys. Select an event to isolate it on both charts and read its time. */
 export function Linked() {
-  const [timeMs, onChange] = useState(END - 19 * MINUTE);
-  const [selectedId, onSelect] = useState<string | null>(null);
-  const annotations = useMemo(() => ({ items: events, selectedId, onSelect }), [selectedId]);
+  const [timeMs, onChange] = useState<number | null>(END - 19 * MINUTE);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const annotations = useMemo(() => ({
+    items: events,
+    selectedId,
+    onSelect: (id: string | null) => {
+      setSelectedId(id);
+      const event = events.find(item => item.id === id);
+      if (event && event.endMs === undefined) {
+        onChange(event.startMs);
+      }
+    },
+  }), [selectedId]);
   return (
     <div className={styles.frame}>
       <div className={styles.pair}>
-        <LineChart label="Request rate" range={windowMs} series={requests} zone="utc" format={rate} annotations={annotations}
-          inspection={{ summary: 'Requests per second with a four-minute gap', stops: trafficStops, timeMs, onChange }} />
-        <LineChart label="Latency" range={windowMs} series={latency} zone="utc" format={ms}
-          inspection={{ summary: '95th percentile response time in milliseconds', stops: latencyStops, timeMs, onChange }} />
+        <SectionCard title="Request rate" pad>
+          <LineChart label="Request rate" range={windowMs} series={requests} zone="utc" format={rate} annotations={annotations}
+            inspection={{ summary: 'Requests per second with a four-minute gap', stops: trafficStops, timeMs, onChange }} />
+        </SectionCard>
+        <SectionCard title="Latency" meta="95th percentile" pad>
+          <LineChart label="Latency" range={windowMs} series={latency} zone="utc" format={ms} annotations={annotations}
+            inspection={{ summary: '95th percentile response time in milliseconds', stops: latencyStops, timeMs, onChange }} />
+        </SectionCard>
       </div>
     </div>
   );
