@@ -91,7 +91,8 @@ func (n *linkedNotices) tell() {
 			emitTo(window, EventLinkedChanged, LinkedChangedPayload{PluginID: key.pluginID, ConnectionID: key.connection})
 		}
 	}
-	// What one page emits every page hears, so that it is emitted once and names nothing.
+	// A guard: only the person's own window reads links (see [PluginGraphService.Contribution]), which no page of a browser is, so none is remembered. What one page emits every page hears, so that
+	// if one ever were, it is emitted once and names nothing.
 	if page != nil {
 		emitTo(page, EventLinkedChanged, LinkedChangedPayload{PluginID: "", ConnectionID: ""})
 	}
