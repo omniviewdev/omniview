@@ -2,6 +2,8 @@ package mcprelay
 
 import (
 	"slices"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 )
 
 // This file holds the three keys of the relay's document that decide what an agent may be shown beyond its tools: how much of what
@@ -9,23 +11,21 @@ import (
 // what the plugin offers agents is shown at all. A provider reads them through its [BoundRead]. Presets do not govern any of them: a
 // preset names tools.
 
-// ContextSharing is how much of what a person has open in Omniview an agent may be shown: nothing, the page, or the page and what is
-// selected on it. The relay holds the level and the provider of that content answers by it ([BoundRead.Sharing]).
-type ContextSharing string
+// ContextSharing is how much of what a person has open in Omniview an agent may be shown. The relay holds the level and
+// the provider of that content answers by it ([BoundRead.Sharing]).
+type ContextSharing = agentcontext.Sharing
 
 // The levels of [ContextSharing], from the least that an agent is shown to the most.
 const (
-	SharingOff       ContextSharing = "off"
-	SharingPage      ContextSharing = "page"
-	SharingSelection ContextSharing = "selection"
+	SharingOff       = agentcontext.SharingOff
+	SharingPage      = agentcontext.SharingPage
+	SharingSelection = agentcontext.SharingSelection
 )
 
 // sharingOrder lists the levels from the least that an agent is shown to the most.
 func sharingOrder() []ContextSharing {
 	return []ContextSharing{SharingOff, SharingPage, SharingSelection}
 }
-
-func (s ContextSharing) valid() bool { return slices.Contains(sharingOrder(), s) }
 
 // ContextPolicy is the two global keys of what an agent may be shown of what the person has open. The default is the page and no
 // search text.

@@ -645,6 +645,11 @@ func unreviewedCodeUpdate() error {
 		"Update not installed", "This release adds plugin code to a plugin that had none, so the installed version was kept.")
 }
 
+func unreviewedProcess() error {
+	return apperror.New(apperror.TypePluginThemeConsentMismatch, http.StatusUnprocessableEntity,
+		"Update not installed", "This release adds a program to a plugin that had none. Choose Review update to install it.")
+}
+
 // A version number alone cannot grant permission to run plugin code.
 func keepUnreviewedUpdateDataOnly(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
 	if current != nil && current.Metadata.IsDataOnly() && !candidate.IsDataOnly() {

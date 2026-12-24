@@ -88,6 +88,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.RegistryService.SetRegistryToken", "decision": "deny", "reason": "sets, replaces or removes the token in the local system keychain"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.DeleteKeptPluginFiles", "decision": "deny", "reason": "deletes a person's files on the host"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetBuiltinRegistryReleaseHistory", "decision": "allow", "reason": "reads the built-in registry's release history and the active channel"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.TakeUnreadSetups", "decision": "deny", "reason": "answers each earlier setup once: a gateway client would take the notice from the person at the window"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPlugin", "decision": "allow", "reason": "plugin inventory read; PluginInfo carries the absolute dev path and last-error text"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginChannelVersions", "decision": "allow", "reason": "reads compatible plugin versions from the registry"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.GetPluginDownloadStats", "decision": "allow", "reason": "registry read; the host makes an outbound HTTP GET and writes nothing (Q11)"},

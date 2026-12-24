@@ -17,6 +17,7 @@ import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, rel
 import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPreview } from './core/types';
 import { Detail, type ReleaseFailure } from './Detail';
+import { RELEASE_REFUSALS } from './releaseRefusals';
 import type { OfferedRelease } from './registry';
 import type { DevelopmentClient } from './Development';
 import { reportFailure } from './failureReport';
@@ -89,16 +90,6 @@ type ReleaseChange = {
 
 const RELEASE_WORK: Readonly<Record<ReleaseVerb, string>> = {
   Install: 'Installing…', Update: 'Updating…', Downgrade: 'Downgrading…', Reinstall: 'Reinstalling…', 'Switch channel': 'Switching channel…',
-};
-
-// A rejected review or an uncertain commit needs an explicit decision, never a blind retry.
-const RELEASE_REFUSALS: Readonly<Record<string, ReleaseFailure>> = {
-  'omniview:plugin/committed-cleanup-pending': { title: 'Release applied; cleanup pending', detail: 'The host installed the selected release. Installation cleanup remains.' },
-  'omniview:plugin/commit-uncertain': { title: 'Release change needs recovery', detail: 'The host could not confirm which release became active. Check the current version after recovery.' },
-  'omniview:plugin/selection-changed': { title: 'The registry or plugin changed', detail: 'Refresh and review the current release before trying again.' },
-  'omniview:plugin/verification-failed': { title: 'Package verification failed', detail: 'The package did not match the registry’s signed release. Nothing was installed. Refresh the listing or contact the registry administrator.' },
-  'omniview:plugin/theme-consent-mismatch': { title: 'Package is not a data-only theme', detail: 'The signed package did not match the reviewed theme capabilities. Nothing was installed. Refresh the listing or contact the registry administrator.' },
-  'omniview:settings/invalid-config': { title: 'Invalid registry signing key', detail: 'Check the signing key for this registry in Developer settings.' },
 };
 
 // An automatic update that would add plugin code to a data-only plugin waits for a person.

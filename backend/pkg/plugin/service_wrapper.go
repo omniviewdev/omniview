@@ -20,6 +20,8 @@ type ServiceWrapper struct {
 	AuthorizeLocalInstall    func(context.Context) bool
 	// ApproveInstall asks the person before a package file is installed. A host without it installs none.
 	ApproveInstall InstallApproval
+	// AuthorizeMainWindow says whether the caller is the main window. A host without it has none.
+	AuthorizeMainWindow func(context.Context) bool
 }
 
 func (s *ServiceWrapper) permitsPrivateRegistry(ctx context.Context) bool {
@@ -122,6 +124,11 @@ func (s *ServiceWrapper) LoadPlugin(ctx context.Context, id string, opts *LoadPl
 	if opts != nil && opts.DevModePath != "" && !s.allowPath(ctx) {
 		return plugintypes.PluginInfo{}, errPathInstall
 	}
+	if opts == nil || !opts.DevMode {
+		if err := s.Mgr.WindowLoadRefusal(id); err != nil {
+			return plugintypes.PluginInfo{}, err
+		}
+	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.LoadPlugin(id, opts))
 }
 func (s *ServiceWrapper) ReloadPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
@@ -219,6 +226,14 @@ func (s *ServiceWrapper) ListPluginUpdates(ctx context.Context) PluginUpdates {
 		return pm.listPluginUpdates(ctx, s.permitsPrivateRegistry(ctx))
 	}
 	return s.Mgr.ListPluginUpdates(ctx)
+}
+
+// TakeUnreadSetups is for the main window alone, which keeps the history of notices: what is answered is not answered again.
+func (s *ServiceWrapper) TakeUnreadSetups(ctx context.Context) map[string]string {
+	if s.AuthorizeMainWindow == nil || !s.AuthorizeMainWindow(ctx) {
+		return map[string]string{}
+	}
+	return s.Mgr.TakeUnreadSetups()
 }
 func (s *ServiceWrapper) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	return s.Mgr.GetPluginReviews(pluginID, page)

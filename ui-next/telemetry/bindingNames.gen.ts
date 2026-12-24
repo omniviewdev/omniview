@@ -13,6 +13,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   111194374: 'PluginManager.GetPluginMeta',
   122761568: '_resource_servicewrapper.CatalogType',
   123659362: 'DevServerManager.RestartDevServer',
+  130566758: 'PluginManager.TakeUnreadSetups',
   132743939: '_plugin_themeservice.ListUserThemes',
   137313328: '_omniview_updateservice.Download',
   150924766: '_plugin_credentialservice.GetCredentialStoreStatus',

@@ -12,7 +12,13 @@ const FindingsSection = lazy(async () => import('./FindingsSection'));
 
 export type { FindingsSubject };
 
-export type FindingsSlotProps = { readonly host: HostProblems; readonly subject: FindingsSubject; readonly open: OpenSubject };
+export type FindingsSlotProps = {
+  readonly host: HostProblems;
+  readonly subject: FindingsSubject;
+  readonly open: OpenSubject;
+  /** Brings the Problems tool on screen. */
+  readonly showProblems: () => void;
+};
 
 export function FindingsSlot(props: FindingsSlotProps) {
   'use no memo';

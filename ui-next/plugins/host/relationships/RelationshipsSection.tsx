@@ -39,13 +39,13 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
       return null;
     case 'outside':
       return (
-        <SectionCard title={TITLE} data-detail-section={SECTION_ID}>
+        <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>
           <Text as="p" variant="caption" tone="muted">{OUTSIDE}</Text>
         </SectionCard>
       );
     case 'failed':
       return (
-        <SectionCard title={TITLE} data-detail-section={SECTION_ID}>
+        <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>
           <ErrorBody
             title={FAILED.title}
             message={FAILED.message(state.problem.code, state.problem.detail, state.problem.reason)}
@@ -254,7 +254,7 @@ function Indented({ depth, children }: { readonly depth: number; readonly childr
 }
 
 /**
- * A row of the kit's list: a reference to the resource (the mark of its kind, its kind and its name, a link to its page when the window has one), over where it is and how it is related, and, at the end, what stands of it and since when. Every cell but the reference is the
+ * A row of the kit's list: a reference to the resource (the mark of its kind, its kind and its name, a link to its page when the window has one), then where it is and how it is related, on the same line, and, at the end, what stands of it and since when. Every cell but the reference is the
  * kit's `CellView`, which keeps an age current by the page's one age clock. The reference is the row's one control, and the marks after it are Tab stops of their own, so that what they say can be reached.
  */
 function rowOf(row: Row, menu: string | undefined): ListRow {
@@ -263,15 +263,16 @@ function rowOf(row: Row, menu: string | undefined): ListRow {
     aside: menu === undefined || !row.acts ? undefined : <IconButton icon="ellipsis" label={ACTIONS.of(row.name)} variant="ghost" size="row" {...menuTrigger(menu, row.key)} />,
     title: (
       <Indented depth={row.depth}>
-        <ResourceRef kind={row.kind} name={row.name} visual={row.visual.visual} type={row.visual.type} target={row.resource === undefined ? undefined : { resource: row.resource }} unavailable={NO_PAGE} />
+        <span className={styles.title}>
+          <ResourceRef kind={row.kind} name={row.name} visual={row.visual.visual} type={row.visual.type} target={row.resource === undefined ? undefined : { resource: row.resource }} unavailable={NO_PAGE} />
+          {row.detail === undefined ? null : (
+            <span className={styles.detail} data-relationship-detail="">
+              <CellView cell={row.detail} />
+            </span>
+          )}
+        </span>
       </Indented>
     ),
-    detail:
-      row.detail === undefined ? undefined : (
-        <Indented depth={row.depth}>
-          <CellView cell={row.detail} />
-        </Indented>
-      ),
     meta:
       row.states.length === 0 && !row.live && row.since === undefined && row.links.length === 0 ? undefined : (
         <span className={styles.meta}>

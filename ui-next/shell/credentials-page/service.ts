@@ -2,7 +2,7 @@ import { PluginManager } from '@omniviewdev/runtime/api';
 import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as CredentialService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
-import { BindingApplyMode, CredentialStoreErasure } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
+import { BindingApplyMode, CredentialStoreErasure, DeclarationsReason } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 import type { CredentialInfo } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 import { readStateChanged, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import { eventOf, EVENTS } from './core/read';
@@ -121,20 +121,21 @@ export const credentialsClient: CredentialsClient = {
   },
   // The reset sends the one value the host accepts (anything else erases nothing). A failed reset rejects with the error alone, so the page reads the status afterwards.
   reset: async () => CredentialService.ResetCredentialStore(CredentialStoreErasure.CredentialStoreEraseEverything),
-  // The manifest is the source of truth for the capability (`declaresCredential`, `credential_bind.go`): what a running process advertises cannot widen what the installed plugin was declared to do.
   // The leases of the issuers that revoke, from the host's journal (newest first): ids, the label the person gave the credential, fixed words and times, and nothing the issuer gave to find a lease by.
   revocations: async (signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialRevocations(), signal);
   },
+  // For an installed plugin the manifest is the source of truth for the capability (`declaresCredential`, `credential_bind.go`): what a running process advertises cannot widen what the plugin was declared to do. A built-in declares no capability, and the host says whether it takes a credential: only a built-in that takes none is answered as declaring nothing.
   plugins: async (signal) => {
     signal.throwIfAborted();
-    return ((await PluginManager.ListPlugins()) ?? [])
-      .filter(({ metadata }) => {
-        // A list Go sent as `null` is empty.
-        const capabilities = metadata.capabilities as readonly string[] | null | undefined;
-        return capabilities?.includes(PluginCapability.Credential) === true;
-      })
+    const listed = (await PluginManager.ListPlugins()) ?? [];
+    // A list Go sent as `null` is empty.
+    const takes = await Promise.all(listed.map(async ({ id, origin, metadata }) => (origin === 'builtin'
+      ? (await abortable(CredentialService.GetCredentialDeclarations(id), signal)).reason !== DeclarationsReason.DeclarationsNone
+      : (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Credential) === true)));
+    return listed
+      .filter((_, at) => takes[at])
       .map(({ id, metadata, enabled, phase, iconUrl }) => ({ id, name: metadata.name, running: enabled && phase === 'Running', icon: metadata.icon, iconUrl }));
   },
   onEvent: (listener) => {

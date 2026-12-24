@@ -255,7 +255,7 @@ function Routes({ client, about, providers, serving, titleOf, listOf, turn }: Ro
         {held?.bindings.map((binding) => {
           const title = sourceWords(binding.provider.pluginId, binding.provider.connection, binding.datasource);
           return (
-            <div key={keyOf(binding.provider.pluginId, binding.provider.connection, binding.datasource)} className={styles.row}>
+            <div key={keyOf(binding.provider.pluginId, binding.provider.connection, binding.datasource)} className={styles.route}>
               <span className={styles.name}>{[title, ...binding.values.map((value) => `${nameOf(value.name)}=${nameOf(value.value)}`)].join(' · ')}</span>
               <Button variant="ghost" size="compact" tone="danger" disabledReason={busy ? 'Working' : undefined} onClick={() => {
                 setRemoving({ binding, title });

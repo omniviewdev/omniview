@@ -1,4 +1,4 @@
-/* The Relationships section's own rules, host composition: layer ov.shell, above the kit's parts. The groups stand one under another in the section's body; each is a heading with its count over the kit's rows. */
+/* The Relationships section's own rules, host composition: layer ov.shell, above the kit's parts. The groups stand side by side in the section's body where it is wide enough; each is a heading with its count over the kit's rows. */
 @layer ov.shell {
   .actions {
     display: flex;
@@ -12,15 +12,20 @@
     box-sizing: border-box;
     min-inline-size: 0;
     block-size: clamp(240px, 42vh, 420px);
-    border: 1px solid var(--ov-border-subtle);
   }
 
+  /* The groups share the width in columns of 34 rem at the least; what is not a group (the graph) takes the whole row. */
   .body {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr));
+    align-items: start;
     gap: var(--ov-spacing-12);
     min-inline-size: 0;
     padding-block: var(--ov-spacing-8) var(--ov-spacing-4);
+  }
+
+  .body > :not(.group) {
+    grid-column: 1 / -1;
   }
 
   .group {
@@ -33,6 +38,30 @@
   /* The heading of a group is inset as the rows under it are (4 px edge and the 8 px gap of the rows' grid). */
   .head {
     padding-inline: var(--ov-spacing-12);
+  }
+
+  /* A row is one line where it has the room: where it is and how it is related follows the reference, or goes under it, and is not cut. */
+  .title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .title > :first-child {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+  }
+
+  .detail {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* The button that shows the rest of a group stands at the start of the rows' text. */

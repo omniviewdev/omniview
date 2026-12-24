@@ -11,7 +11,7 @@ import styles from './stripDrag.module.css';
 const THRESHOLD = 6;
 const OFFSET = 12;
 // S58: the row's room under a face, how far below the row the pointer has left the strip, and how far it must come back.
-const ROW = 6;
+const ROW = 4;
 const LEAVE = 18;
 const RETURN = 9;
 // How near an edge of the strip the pointer scrolls it, and the most it scrolls in a frame.
@@ -101,7 +101,7 @@ function outline(page: HTMLElement): HTMLElement {
 
 /**
  * The strip as the place a tab dragged in from another window lands (S58): given the point of this window the tab is over, it marks the gap a drop there would give it, with the marker a drag in the strip has, and says the place it takes. A point that is
- * not in the strip's row (6 px above or below the faces), or none, takes the marker away and says nothing.
+ * not in the strip's row (4 px above or below the faces), or none, takes the marker away and says nothing.
  */
 export function stripReceiver(scroller: HTMLElement): TabReceiver {
   let staged: Stage | undefined;

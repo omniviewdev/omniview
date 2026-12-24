@@ -1,9 +1,9 @@
 import { Button, FormActions, Notice, ProgressBar, Sheet, Text, TextInput } from '@omniviewdev/kit';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import { copyToClipboard } from '../panel/logs/clipboard';
 import { packageSize } from '../plugins-page/ReleasePanels';
 import { BUSY_STATES, type Updates, type UpdatesSnapshot } from './store';
-import type { PluginUpdate, PluginUpdates, UpdateStatus } from './types';
+import type { PluginUpdate, UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
 import { bytesOf, channelName, checkedLine, percentOf, publishedDay, stateSentence } from './words';
 
@@ -12,6 +12,8 @@ export const UPDATES_TITLE = 'Software update';
 export const CHANGES_SHOWN = 12;
 // Commit types a person running the app cannot notice.
 const UNSEEN = /^(?:test|docs|build|ci|chore|refactor|style)(?:\([^)]*\))?!?:/u;
+
+const PluginSection = lazy(async () => import('./PluginSection').catch(() => ({ default: () => <Text tone="muted">The plugin updates could not be shown. Close this and open it again.</Text> })));
 
 type Actions = ComponentProps<typeof FormActions>;
 
@@ -211,49 +213,9 @@ function AppUpdate({ updates, snapshot, disabled }: { readonly updates: Updates;
   );
 }
 
-function Plugins({ plugins, onReview }: { readonly plugins: PluginUpdates; readonly onReview: (update: PluginUpdate) => void }) {
-  const { available, applied, failed, blocked } = plugins;
-  if (available.length + applied.length + failed.length + blocked.length === 0) {
-    return null;
-  }
-
-  return (
-    <section className={styles.section} aria-label="Plugins">
-      <Text as="h3" variant="title">Plugins</Text>
-      {available.length === 0 ? null : (
-        <ul className={styles.rows}>
-          {available.map((item) => (
-            <li key={item.pluginID}>
-              <Text>{`${item.name}  ${item.installedVersion} → ${item.version}`}</Text>
-              <Button size="row" description={item.name} onClick={() => {
-                onReview(item);
-              }}>Review update</Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {applied.length === 0 ? null : (
-        <>
-          <Text tone="muted">Updated automatically</Text>
-          <ul className={styles.rows}>
-            {applied.map((item) => <li key={item.pluginID}><Text>{`${item.name}  ${item.fromVersion} → ${item.version}`}</Text></li>)}
-          </ul>
-        </>
-      )}
-      {failed.map((item) => <Notice key={item.pluginID} tone="error" title={`${item.name} was not updated.`}>{item.message}</Notice>)}
-      {blocked.length === 0 ? null : (
-        <ul className={styles.rows}>
-          {/* A plugin can have two: a release it cannot install, and a withdrawn installed version. */}
-          {blocked.map((item) => <li key={`${item.pluginID}:${item.message}`}><Text tone="muted">{`${item.name}: ${item.message}`}</Text></li>)}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 export function UpdatesDialog({ updates, onReview }: { readonly updates: Updates; readonly onReview: (update: PluginUpdate) => void }) {
   const snapshot = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
-  const { restart, plugins } = snapshot;
+  const { restart } = snapshot;
   const restarting = restart.phase === 'restarting';
   const disabled = restarting ? 'Omniview is restarting.' : undefined;
   const body = useRef<HTMLDivElement>(null);
@@ -281,7 +243,9 @@ export function UpdatesDialog({ updates, onReview }: { readonly updates: Updates
         {restart.phase === 'confirm' || restarting ? null : (
           <>
             <AppUpdate updates={updates} snapshot={snapshot} disabled={disabled} />
-            <Plugins plugins={plugins} onReview={onReview} />
+            <Suspense fallback={null}>
+              <PluginSection updates={updates} snapshot={snapshot} onReview={onReview} />
+            </Suspense>
           </>
         )}
       </div>

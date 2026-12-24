@@ -629,7 +629,7 @@ describe('the Tabs stylesheet', () => {
     }
   });
 
-  it('is the mock\'s strip: a row of 40 px at least, 6 px of air above and below, faces 4 px apart, never wrapping, scrolling sideways', () => {
+  it('is a strip: a row of 40 px at least, 6 px of air above and below, faces 4 px apart, never wrapping, scrolling sideways', () => {
     expect(rule('.root')).toMatchObject({
       display: 'flex',
       'align-items': 'center',
@@ -645,7 +645,7 @@ describe('the Tabs stylesheet', () => {
     expect(rule('.root')).not.toHaveProperty('flex-wrap');
   });
 
-  it('draws each face as the mock does: the control height, 4 px by 12 px, a 1 px transparent edge, the tab radius, 13/16, one line, the pointer', () => {
+  it('draws each face at the control height, 4 px by 12 px, a 1 px transparent edge, the tab radius, 13/16, one line, the arrow cursor', () => {
     expect(rule('.tab')).toMatchObject({
       display: 'flex',
       'flex-shrink': '0',
@@ -662,7 +662,7 @@ describe('the Tabs stylesheet', () => {
       'font-weight': '400',
       'line-height': 'var(--ov-lh-16)',
       'white-space': 'nowrap',
-      cursor: 'pointer',
+      cursor: 'default',
     });
   });
 
@@ -679,8 +679,10 @@ describe('the Tabs stylesheet', () => {
     expect(css).not.toMatch(/\.tab:hover/);
   });
 
-  it('paints the selected face with the tab fill and the tab edge', () => {
-    expect(rule('.tab[data-ov-selected=\'true\']')).toEqual({ 'border-color': 'var(--ov-tab-border)', 'background-color': 'var(--ov-tab-bg)' });
+  it('marks the selected face of the plain strip with a 2 px accent bar and no fill, and mutes the others', () => {
+    expect(rule('.root:not([data-ov-variant=\'segmented\']) > .tab[data-ov-selected=\'true\']::after')).toMatchObject({ 'border-block-end': '2px solid var(--ov-accent)' });
+    expect(rule('.root:not([data-ov-variant=\'segmented\']) > .tab:not([data-ov-selected])')).toEqual({ color: 'var(--ov-fg-muted)' });
+    expect(css).not.toMatch(/--ov-tab-(?:bg|border)\)/);
   });
 
   it('gives the glyph of a face that is not selected the icon role', () => {
@@ -698,7 +700,7 @@ describe('the Tabs stylesheet', () => {
 
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-tab-bg', '--ov-tab-border', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
+    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-accent', '--ov-segment-bg', '--ov-segment-border', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
       expect(css, token).toContain(`var(${token})`);
     }
   });
@@ -723,12 +725,12 @@ describe('the Tabs stylesheet', () => {
     });
   });
 
-  it('paints the selection on the thumb once there is one, with the tab fill and edge, and moves it with the motion tokens', () => {
+  it('paints the selection on the thumb once there is one, with the segment fill and edge, and moves it with the motion tokens', () => {
     expect(rule('[data-ov-thumb=\'true\'] > .tab[data-ov-selected=\'true\']')).toEqual({ 'border-color': 'transparent', 'background-color': 'transparent' });
     expect(rule('.thumb')).toMatchObject({
       position: 'absolute',
-      'border-color': 'var(--ov-tab-border)',
-      'background-color': 'var(--ov-tab-bg)',
+      'border-color': 'var(--ov-segment-border)',
+      'background-color': 'var(--ov-segment-bg)',
       'border-radius': 'var(--ov-radius-control)',
       width: 'var(--_thumb-w, 0)',
       transform: 'translateX(var(--_thumb-x, 0))',

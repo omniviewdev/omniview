@@ -386,8 +386,8 @@ describe('keys on a focused tab', () => {
   });
 });
 
-// jsdom lays nothing out: four faces 100 px wide at x = 0, 104, 213 and 317 (the separator of the two pinned tabs takes 5 px more) in a scroller 500 px wide and 28 px high from y = 6.
-const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 6, bottom: 34, height: 28, x: left, y: 6, toJSON: () => ({}) });
+// jsdom lays nothing out: four faces 100 px wide at x = 0, 104, 213 and 317 (the separator of the two pinned tabs takes 5 px more) in a scroller 500 px wide and 32 px high from y = 4.
+const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 4, bottom: 36, height: 32, x: left, y: 4, toJSON: () => ({}) });
 
 /** Alpha and Beta pinned, then Gamma and Delta, with notices so a move can be heard; `windows` is what the app gives the model (a browser tab gives none). */
 function mountDraggable(windows?: TabWindows) {
@@ -649,7 +649,7 @@ describe('layout it cannot see', () => {
   it('reveals a tab that is cut off, by the distance it is out of the strip', () => {
     const { h, ids } = mount();
     const scroller = screen.getByRole('tablist');
-    const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 0, bottom: 28, height: 28, x: left, y: 0, toJSON: () => ({}) });
+    const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 0, bottom: 32, height: 32, x: left, y: 0, toJSON: () => ({}) });
     scroller.getBoundingClientRect = rect(0, 200);
     const face = scroller.querySelector('[data-tab-id="' + ids[2] + '"]')!;
     (face as HTMLElement).getBoundingClientRect = rect(260, 400);
@@ -675,8 +675,8 @@ describe('layout it cannot see', () => {
     try {
       mount({ active: 2 });
       const scroller = screen.getByRole('tablist');
-      vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
-      vi.spyOn(tab('Gamma'), 'getBoundingClientRect').mockReturnValue(new DOMRect(180, 0, 96, 28));
+      vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 32));
+      vi.spyOn(tab('Gamma'), 'getBoundingClientRect').mockReturnValue(new DOMRect(180, 0, 96, 32));
       expect(observe).toHaveBeenCalledWith(scroller);
       resized?.();
       expect(scroller.scrollLeft).toBe(76);

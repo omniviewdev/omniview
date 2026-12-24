@@ -172,13 +172,15 @@ type CoverageAnswer struct {
 	// Off says no check runs on the connection.
 	Off bool `json:"off"`
 	// Unread says why which types the checks want is not known, or none of them is read.
-	Unread      string         `json:"unread,omitempty"`
-	Types       []TypeCoverage `json:"types"`
-	Skipped     []SkippedType  `json:"skipped"`
-	Passes      uint64         `json:"passes"`
-	Stale       bool           `json:"stale"`
-	Rows        []CoverageRow  `json:"rows"`
-	Quarantines []Quarantine   `json:"quarantines"`
+	Unread  string         `json:"unread,omitempty"`
+	Types   []TypeCoverage `json:"types"`
+	Skipped []SkippedType  `json:"skipped"`
+	// TurnedOff are the types that checks target and every one of those checks is off.
+	TurnedOff   []string      `json:"turnedOff"`
+	Passes      uint64        `json:"passes"`
+	Stale       bool          `json:"stale"`
+	Rows        []CoverageRow `json:"rows"`
+	Quarantines []Quarantine  `json:"quarantines"`
 	// Sources are the sources of signals that keep something from the checks.
 	Sources []SourceCoverage `json:"sources"`
 }

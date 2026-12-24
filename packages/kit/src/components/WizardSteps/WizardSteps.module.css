@@ -39,7 +39,7 @@
   }
 
   button.face {
-    cursor: pointer;
+    cursor: default;
   }
 
   button.face:hover {

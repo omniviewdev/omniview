@@ -55,7 +55,7 @@ const part = (name: string): HTMLElement | null => document.querySelector<HTMLEl
 
 const slotButtons = (slot: 'slot-primary' | 'slot-secondary'): string[] => Array.from(part(slot)?.querySelectorAll('button') ?? [], (button) => button.textContent);
 
-const rowLabels = (): string[] => Array.from(document.querySelectorAll('[data-pl-part="card-row"] dt'), (term) => term.textContent);
+const rowLabels = (): string[] => Array.from(document.querySelectorAll('[data-pl-part="card"] dt'), (term) => term.textContent);
 
 /** Opens the More menu and answers the names of its items. */
 function menuItems(): string[] {

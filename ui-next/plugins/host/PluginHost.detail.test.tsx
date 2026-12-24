@@ -181,7 +181,7 @@ describe('the detail page of a route', () => {
     expect(screen.getByRole('button', { name: 'Scale' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Details' })).toBeInTheDocument();
     // The first section is the first thing under the strip: no line comes with the data and moves it.
-    expect(document.querySelector('[data-detail-part="main"]')?.firstElementChild?.firstElementChild).toHaveAttribute('data-detail-section', 'details');
+    expect(document.querySelector('[data-detail-part="main"] [data-ov-section]')?.firstElementChild).toHaveAttribute('data-detail-section', 'details');
     expect(screen.queryByRole('heading', { name: 'Nothing here' })).toBeNull();
     expect(within(screen.getByRole('group', { name: 'Labels' })).getByText('app')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Notes\s*2/ })).toBeInTheDocument();

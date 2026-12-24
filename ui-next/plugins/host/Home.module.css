@@ -1,4 +1,4 @@
-/* The Home page (HM1, HM2; the mock's `shell-page-home.css`): the plugins you can open in the main column and, in the side column, the connections used last and the connections of every plugin; a document the island scrolls. Host composition:
+/* The Home page (HM1, HM2): panels of the plugins you can open, the connections used last and the connections of every plugin; a document the island scrolls. Host composition:
    every rule sits in ov.shell, above the kit's parts. */
 @layer ov.shell {
   /* The page is a container: its own width, never the window's, chooses between one column and two, so a page beside an inspector or in a split gets the narrow form (the mock's `container: home / inline-size`). */
@@ -9,26 +9,26 @@
     gap: var(--ov-spacing-12);
     box-sizing: border-box;
     min-inline-size: 0;
-    max-inline-size: 1120px;
   }
 
-  /* One column: the plugins, then the side. From 760 px of the page's own width, two: the plugins take three parts and the side two (280 px at the least), side by side from the top (the mock's `home__grid`). */
+  /* One column: the plugins, then the side. From 760 px of the page's own width, two: the plugins and Recent take three parts and the connections two (280 px at the least). */
   .grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--ov-spacing-20);
+    gap: var(--ov-spacing-12);
     min-inline-size: 0;
   }
 
   @container (min-width: 760px) {
+    /* The last row takes what the connections are taller by, so that Recent stays right under the plugins. */
     .grid {
       grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-      gap: var(--ov-spacing-24);
+      grid-template-rows: auto auto 1fr;
       align-items: start;
     }
 
-    /* The field that narrows is the first row of the side column and the sections sit under it, so that the heading of the plugins and the heading of Recent stand level: the mock's grid starts both columns at the same top. The side's
-       own box goes away so that the grid places what is in it; with no field the sections start in the first row. The selectors start at the grid so that they beat the plain rules of the same parts below, whatever the order. */
+    /* The field that narrows is the first row, over the connections, and the plugins start beside it, so that no corner of the page is empty. The side's own box goes away so that the grid places what is in it; with no
+       field the panels start in the first row. The selectors start at the grid so that they beat the plain rules of the same parts below, whatever the order. */
     .grid > .side {
       display: contents;
     }
@@ -38,36 +38,55 @@
       grid-row: 1;
     }
 
-    .grid > .side > .section {
-      grid-column: 2;
-    }
-
     .grid > .main {
       grid-column: 1;
+      grid-row: 1 / span 2;
+    }
+
+    .grid > .side > .recent {
+      grid-column: 1;
+      grid-row: 3;
+    }
+
+    .grid > .side > .connections {
+      grid-column: 2;
       grid-row: 2 / span 2;
     }
 
     .grid:not(:has(.find)) > .main {
-      grid-row: 1 / span 2;
+      grid-row: 1;
+    }
+
+    .grid:not(:has(.find)) > .side > .recent {
+      grid-row: 2;
+    }
+
+    .grid:not(:has(.find)) > .side > .connections {
+      grid-row: 1 / span 3;
+    }
+
+    /* With no connections panel, Recent stands beside the plugins; with nothing beside them, the plugins take the width. */
+    .grid:has(> .main):not(:has(.find, .connections)) > .side > .recent {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .grid:not(:has(.side)) > .main {
+      grid-column: 1 / -1;
     }
   }
 
-  .main {
+  .main,
+  .recent,
+  .connections {
     min-inline-size: 0;
   }
 
-  /* The side column: the field that narrows, Recent, then the connections, 20 px apart (the mock's `home__side`). */
+  /* One column: the field that narrows, Recent, then the connections. */
   .side {
     display: flex;
     flex-direction: column;
-    gap: var(--ov-spacing-20);
-    min-inline-size: 0;
-  }
-
-  .section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ov-spacing-8);
+    gap: var(--ov-spacing-12);
     min-inline-size: 0;
   }
 
@@ -93,9 +112,9 @@
     margin-block-start: var(--ov-spacing-8);
   }
 
-  .retry {
-    display: flex;
-    min-inline-size: 0;
+  /* A plugin's name stands on the rows' inset. */
+  .named {
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
   }
 
   /* One block for each plugin that has a connection: its name, when the host says to name them, over its rows. */

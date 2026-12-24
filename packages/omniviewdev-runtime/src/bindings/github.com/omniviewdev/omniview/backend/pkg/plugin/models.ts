@@ -2539,6 +2539,17 @@ export class PluginUpdate {
      */
     "channel": string;
 
+    /**
+     * The name of the registry that offers it.
+     */
+    "registry": string;
+
+    /**
+     * Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
+     * offered for.
+     */
+    "release": RegistryRelease;
+
     /** Creates a new PluginUpdate instance. */
     constructor($$source: Partial<PluginUpdate> = {}) {
         if (!("pluginID" in $$source)) {
@@ -2556,6 +2567,12 @@ export class PluginUpdate {
         if (!("channel" in $$source)) {
             this["channel"] = "";
         }
+        if (!("registry" in $$source)) {
+            this["registry"] = "";
+        }
+        if (!("release" in $$source)) {
+            this["release"] = (new RegistryRelease());
+        }
 
         Object.assign(this, $$source);
     }
@@ -2564,7 +2581,11 @@ export class PluginUpdate {
      * Creates a new PluginUpdate instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginUpdate {
+        const $$createField6_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("release" in $$parsedSource) {
+            $$parsedSource["release"] = $$createField6_0($$parsedSource["release"]);
+        }
         return new PluginUpdate($$parsedSource as Partial<PluginUpdate>);
     }
 }
@@ -2668,10 +2689,10 @@ export class PluginUpdates {
      * Creates a new PluginUpdates instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginUpdates {
-        const $$createField0_0 = $$createType31;
-        const $$createField1_0 = $$createType33;
-        const $$createField2_0 = $$createType35;
-        const $$createField3_0 = $$createType37;
+        const $$createField0_0 = $$createType32;
+        const $$createField1_0 = $$createType34;
+        const $$createField2_0 = $$createType36;
+        const $$createField3_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("available" in $$parsedSource) {
             $$parsedSource["available"] = $$createField0_0($$parsedSource["available"]);
@@ -2758,7 +2779,7 @@ export class RegistryList {
      * Creates a new RegistryList instance from a string or object.
      */
     static createFrom($$source: any = {}): RegistryList {
-        const $$createField0_0 = $$createType39;
+        const $$createField0_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("registries" in $$parsedSource) {
             $$parsedSource["registries"] = $$createField0_0($$parsedSource["registries"]);
@@ -2780,6 +2801,11 @@ export class RegistryRelease {
     "previousChannel": string;
     "previousRevision": string;
     "pinChannel": boolean;
+
+    /**
+     * Unreviewed is set on a release that no one chose in a review: it gives no process to a plugin that has none.
+     */
+    "unreviewed"?: boolean;
 
     /** Creates a new RegistryRelease instance. */
     constructor($$source: Partial<RegistryRelease> = {}) {
@@ -2851,7 +2877,7 @@ export class RegistryReleaseHistory {
      * Creates a new RegistryReleaseHistory instance from a string or object.
      */
     static createFrom($$source: any = {}): RegistryReleaseHistory {
-        const $$createField0_0 = $$createType41;
+        const $$createField0_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("versions" in $$parsedSource) {
             $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
@@ -3130,8 +3156,8 @@ export class ThemeFamiliesSnapshot {
      * Creates a new ThemeFamiliesSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamiliesSnapshot {
-        const $$createField1_0 = $$createType43;
-        const $$createField2_0 = $$createType45;
+        const $$createField1_0 = $$createType44;
+        const $$createField2_0 = $$createType46;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("owners" in $$parsedSource) {
             $$parsedSource["owners"] = $$createField1_0($$parsedSource["owners"]);
@@ -3184,9 +3210,9 @@ export class ThemeFamilyOwner {
      * Creates a new ThemeFamilyOwner instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamilyOwner {
-        const $$createField4_0 = $$createType46;
+        const $$createField4_0 = $$createType47;
         const $$createField5_0 = $$createType1;
-        const $$createField6_0 = $$createType48;
+        const $$createField6_0 = $$createType49;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("families" in $$parsedSource) {
             $$parsedSource["families"] = $$createField4_0($$parsedSource["families"]);
@@ -3278,7 +3304,7 @@ export class ThemeVariantRefusal {
      * Creates a new ThemeVariantRefusal instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeVariantRefusal {
-        const $$createField1_0 = $$createType50;
+        const $$createField1_0 = $$createType51;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issues" in $$parsedSource) {
             $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
@@ -3366,7 +3392,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType52;
+        const $$createField2_0 = $$createType53;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -3495,26 +3521,27 @@ const $$createType26 = CredentialFieldGroup.createFrom;
 const $$createType27 = $Create.Array($$createType26);
 const $$createType28 = registry$0.PluginChannel.createFrom;
 const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = PluginUpdate.createFrom;
-const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = PluginAutoUpdate.createFrom;
-const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = PluginUpdateFailure.createFrom;
-const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = PluginUpdateBlocked.createFrom;
-const $$createType37 = $Create.Array($$createType36);
-const $$createType38 = Registry.createFrom;
-const $$createType39 = $Create.Array($$createType38);
-const $$createType40 = registry$1.VersionInfo.createFrom;
-const $$createType41 = $Create.Array($$createType40);
-const $$createType42 = ThemeFamilyOwner.createFrom;
-const $$createType43 = $Create.Array($$createType42);
-const $$createType44 = ThemeLastSelected.createFrom;
-const $$createType45 = $Create.Nullable($$createType44);
-const $$createType46 = $Create.Array($Create.Any);
-const $$createType47 = AcceptedThemeFamily.createFrom;
-const $$createType48 = $Create.Array($$createType47);
-const $$createType49 = ThemeVariantIssue.createFrom;
-const $$createType50 = $Create.Array($$createType49);
-const $$createType51 = types$0.Incompatibility.createFrom;
-const $$createType52 = $Create.Nullable($$createType51);
+const $$createType30 = RegistryRelease.createFrom;
+const $$createType31 = PluginUpdate.createFrom;
+const $$createType32 = $Create.Array($$createType31);
+const $$createType33 = PluginAutoUpdate.createFrom;
+const $$createType34 = $Create.Array($$createType33);
+const $$createType35 = PluginUpdateFailure.createFrom;
+const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = PluginUpdateBlocked.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = Registry.createFrom;
+const $$createType40 = $Create.Array($$createType39);
+const $$createType41 = registry$1.VersionInfo.createFrom;
+const $$createType42 = $Create.Array($$createType41);
+const $$createType43 = ThemeFamilyOwner.createFrom;
+const $$createType44 = $Create.Array($$createType43);
+const $$createType45 = ThemeLastSelected.createFrom;
+const $$createType46 = $Create.Nullable($$createType45);
+const $$createType47 = $Create.Array($Create.Any);
+const $$createType48 = AcceptedThemeFamily.createFrom;
+const $$createType49 = $Create.Array($$createType48);
+const $$createType50 = ThemeVariantIssue.createFrom;
+const $$createType51 = $Create.Array($$createType50);
+const $$createType52 = types$0.Incompatibility.createFrom;
+const $$createType53 = $Create.Nullable($$createType52);

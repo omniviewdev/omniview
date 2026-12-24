@@ -36,7 +36,7 @@
     white-space: nowrap;
   }
 
-  /* An entry: as high as a row of a list at the density in force, a 1 px transparent edge that the selected one paints, the control radius. The button's own type is reset to the list's. */
+  /* An entry: as high as a row of a list at the density in force, a 1 px transparent edge, the control radius. The button's own type is reset to the list's. */
   .item {
     position: relative;
     display: flex;
@@ -61,16 +61,24 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .item:not([data-ov-selected]):hover {
     background-color: var(--ov-hover-row);
   }
 
+  /* A source list's selection, as the tree draws it: a fill with no edge, the active one while the list has the focus, and calm again while the window does not. */
   .item[data-ov-selected='true'] {
-    border-color: var(--ov-tab-border);
-    background-color: var(--ov-tab-bg);
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .root:focus-within .item[data-ov-selected='true'] {
+    background-color: var(--ov-selection-active);
+  }
+
+  :global([data-window-inactive]) .root:focus-within .item[data-ov-selected='true'] {
+    background-color: var(--ov-selection-inactive);
   }
 
   .item:focus-visible {

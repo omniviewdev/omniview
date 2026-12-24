@@ -555,7 +555,8 @@ describe('the schema page of one object', () => {
     await waitFor(() => {
       expect(section('host/findings').textContent).toContain('Pump runs dry');
     }, LONG);
-    expect(sections().at(-1)).toBe('host/findings');
+    // After what identifies the object and its conditions, before the field by field trees.
+    expect(sections()).toEqual(['identity', 'conditions', 'host/findings', 'field:config', 'field:note']);
   });
 
   it('shows a status word the type gives no role with the info role, cuts a long one, and draws a dash for a wrong shape', async () => {
@@ -622,6 +623,21 @@ describe('the schema page of one object', () => {
       await promise;
     });
     expect(graph.asked).toEqual([]);
+  });
+
+  it('lists the findings of an object whose values it shows none of, by the address the route names', async () => {
+    const reference = { address: { provider: 'acme', authority: 'a1', type: 'vaults', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } };
+    const findings = fakeFindingService();
+    findings.ofResources([{
+      id: 'r-1', source: 'checks', key: 'f:f-1', severity: 'error', label: 'Vault is open', title: 'vault alpha is open.', sourceName: 'acme', targetName: 'alpha',
+      subject: { kind: 'resource', plugin: 'acme', connection: 'north', reference }, firstSeen: '', lastSeen: '', count: 1, state: 'open',
+    }]);
+    show(objectAt('vaults'), undefined, undefined, fakeProblemsService(findings).api);
+
+    await waitFor(() => {
+      expect(section('host/findings').textContent).toContain('Vault is open');
+    }, LONG);
+    expect(opens()).toEqual([]);
   });
 
   it('draws no value of an object that its source read only partly', async () => {
