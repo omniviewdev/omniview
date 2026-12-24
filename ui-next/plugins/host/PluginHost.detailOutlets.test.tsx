@@ -31,7 +31,7 @@ const readAsset = vi.fn();
 const confirmation = vi.hoisted(() => vi.fn());
 const contribution = vi.hoisted(() => vi.fn());
 // The host's own Relationships section, drawn as the place it takes: what it reads is its own tests' to say.
-vi.mock('./relationships/ConnectedSection', () => ({ ConnectedSection: () => <section data-detail-section="host/relationships">Relationships</section> }));
+vi.mock('./relationships/ConnectedSection', () => ({ default: () => <section data-detail-section="host/relationships">Relationships</section> }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
   ...await original<Record<string, unknown>>(),
   Contribution: contribution,
