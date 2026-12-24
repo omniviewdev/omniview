@@ -22,7 +22,7 @@ const visit = {};
 const coverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
 const ready = (kinds: readonly string[], refused?: string): LinkedAnswer => ({
   state: 'ready',
-  asks: new Map(['groups', 'volumes'].map(kind => [askId([kind], undefined, false), { linked: kinds.includes(kind) ? 'yes' as const : 'no' as const, truncated: false, coverage, rows: [], ...(kind === refused ? { refused } : {}) }])),
+  asks: new Map(['groups', 'volumes'].map(kind => [askId([kind], undefined, false), { linked: kinds.includes(kind) ? 'yes' as const : 'no' as const, truncated: false, coverage, rows: [], targets: new Map(), ...(kind === refused ? { refused } : {}) }])),
 });
 
 async function placed() {

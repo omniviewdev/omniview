@@ -119,7 +119,7 @@ import { choiceOfList } from './context/connection';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
 import { pluginOf } from './extensionDeclarations';
@@ -2439,7 +2439,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const { tabs, frames, names, nodes, routes, opened } = host;
   const { open: openView, selection, dialog: navigationDialog, userTabs } = useViewNavigation(tabs, host.notices.store, host.navigation);
   // The window says how it opens a resource, for the code of a plugin that asks the runtime to (`openResource`): the same opening as a link to the resource has.
-  const resourceLinks = useMemo(() => createResourceLinks({ tabs: userTabs, plugins, platform }), [userTabs, plugins, platform]);
+  // It finds pages from the plugins the window has now, so it is another when they change, and the links of a contributed view below are drawn again.
+  const resourceLinks = useMemo(() => createResourceLinks({ tabs: userTabs, plugins: { ...plugins, getSnapshot: () => entries }, platform }), [userTabs, entries, plugins, platform]);
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
@@ -3053,7 +3054,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     userTabs.open({ route: { ...PLUGINS_ROUTE, params: { plugin: pluginID, version, channel } } }, { how: 'smart', source: 'notification' });
   }, [userTabs]);
   return (
-    <UpdatesContext value={updatesShell}>
+    <ContributorLinksContext value={resourceLinks}><UpdatesContext value={updatesShell}>
       <WindowProviders actions={host.actions} pageContext={host.pageContext} commands={host.palette.commands} navigation={menuNavigation}>
         {graph?.offered() && scopeConnected && knownConnections && scopeIn && onScreen?.phase === 'ready' && onScreenRoute
           && onScreen.contribution.pages[pageOf(onScreen.contribution, onScreenRoute)]?.kind !== 'detail'
@@ -3135,6 +3136,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
         {updates === undefined ? null : <UpdatesHost updates={updates} isMain={isMainWindow} notices={host.notices.store} onReview={reviewPlugin} />}
       </WindowProviders>
-    </UpdatesContext>
+    </UpdatesContext></ContributorLinksContext>
   );
 }

@@ -12,11 +12,11 @@ import { PanelProvider } from '../../shell/panel/context';
 import { SettingsProvider } from '../../shell/settings/context';
 import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLinks } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
-import { linkedFor } from './extensionLinked';
+import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 
 type Props = {
@@ -37,6 +37,31 @@ type State = { readonly mount: Mount | null };
 // A view can use kit presentation, not the surrounding page's link handler. Even a copied href has no owner locator.
 const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
 
+/**
+ * The links of a view that reads what is linked, as its rows stand: a press on a row it was given opens the resource the row names, as a link to it would. A view names a row by its handle alone, so it opens nothing that the host did
+ * not tell it here, and what a press opens is what the handle names when it is pressed: a row that was taken back since it was drawn opens nothing.
+ */
+function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: OfferLinkedV2, answer: LinkedAnswer | undefined, resources: ContributorLinks | undefined): LinkHandler {
+  return {
+    ...isolatedLinks,
+    trusts: resources?.trusts,
+    linked: handle => {
+      const drawn = linkedTargetOf(answer, offer, handle);
+      if (drawn === undefined) {
+        return undefined;
+      }
+
+      const href = resources?.hrefOf(drawn);
+      return href === undefined ? 'No page shows it.' : { href, open: activation => {
+        const named = linkedTargetOf(authority.linkedOf(demand), offer, handle);
+        if (named !== undefined) {
+          resources!.onOpen(named, activation);
+        }
+      } };
+    },
+  };
+}
+
 /** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
 function LinkedBody({ authority, demand, offer, reads, Body }: {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: ViewGraphV2 | undefined; readonly Body: ExtensionBody;
@@ -44,7 +69,10 @@ function LinkedBody({ authority, demand, offer, reads, Body }: {
   const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
   const linked = useMemo(() => linkedFor(answer, offer), [answer, offer]);
-  return <Body input={demand.input} linked={linked} {...reads} />;
+  const resources = useContext(ContributorLinksContext);
+  // Another handler when the rows change, so that every link of the view is drawn again, one that the contributor memoised too.
+  const links = linksOf(authority, demand, offer, answer, resources);
+  return <LinkProvider handler={links}><Body input={demand.input} linked={linked} {...reads} /></LinkProvider>;
 }
 
 /**
