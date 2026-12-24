@@ -2,10 +2,10 @@ import { exactAt, type ActionAvailability, type ActionScalar, type ResourceRefer
 import type { ActionTargetV1 } from './types';
 
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';
-const ACCESS_NOT_CHECKED = 'Access to this action is unavailable until it has been checked.';
+export const ACCESS_NOT_CHECKED = 'Access to this action is unavailable until it has been checked.';
 /** What an item says while the provider is asked. A menu that shows it tells a screen reader when the answers come. */
 export const ACCESS_CHECKING = 'Checking your access to this action…';
-const ACCESS_UNKNOWN = 'Your access to this action could not be confirmed.';
+export const ACCESS_UNKNOWN = 'Your access to this action could not be confirmed.';
 // The SDK bounds a provider's reason to 200 bytes and the host cleans it; this is a second fence on what a menu draws.
 const MAX_REASON_CHARACTERS = 200;
 

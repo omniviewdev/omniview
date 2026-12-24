@@ -69,7 +69,7 @@ export function useDetailCommands({ actions, entry, tabId, location, connection,
     bind(state.kind === 'ready' && view !== undefined ? { scope: chosen, key, refresh, readDisplayed } : null);
   }, [bind, evidence, state.kind, view, chosen, key, refresh, readDisplayed]);
   const own = useGuardedHeader(view?.commands, entry.id);
-  const guardedCommands = useActionHeader(own, 'instance', header?.target, header?.capture ?? nothing);
+  const guardedCommands = useActionHeader(own, 'instance', header?.target, header?.capture ?? nothing, state.kind === 'not-found');
   const gone = requested && state.kind === 'not-found';
   return {
     guardedCommands,
