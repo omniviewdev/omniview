@@ -66,6 +66,7 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
   }
 
   return {
+    visible,
     overlay: (
       <svg className={styles.annotations} data-ov-part="annotations" viewBox={`0 0 ${String(scale)} 1`} preserveAspectRatio="none" aria-hidden="true">
         {drawn.map(({ id, tone, startMs, endMs }) => {
