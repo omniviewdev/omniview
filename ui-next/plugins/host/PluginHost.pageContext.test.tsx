@@ -67,7 +67,7 @@ const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined }
 // One snapshot for every read, as a store gives: a new array on each read would never settle.
 const noShells = Object.freeze([]);
 
-function mount() {
+function mount(extra: Partial<PluginHostProps> = {}) {
   let tabs: TabsStore | undefined;
   const session = startedOn(entries);
   if (session === undefined) {
@@ -81,6 +81,7 @@ function mount() {
       tabs = parts.tabs as TabsStore;
       return session.attach(parts);
     } },
+    ...extra,
   };
   render(<PluginHost {...props} />);
   if (tabs === undefined) {
@@ -160,6 +161,30 @@ describe('the page context through the host', () => {
       tabs.activate(first);
     });
     expect(board.current?.context?.focus).toMatchObject({ kind: 'resource', reference: { address: { id: 'w' } } });
+  });
+
+  it('sends the record of the page on screen to the host, and listens to nothing once the window is gone', async () => {
+    const publish = vi.fn(async (_document: string, _record: string) => undefined);
+    let listening = 0;
+    const { open } = mount({ pageSharing: {
+      host: {
+        wants: async () => 'page',
+        publish,
+        onWants: () => {
+          listening += 1;
+          return () => {
+            listening -= 1;
+          };
+        },
+      },
+      server: { read: async () => ({ contextUnanswered: false, running: true }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
+    } });
+    open('widgets');
+    await vi.waitFor(() => {
+      expect(JSON.parse(publish.mock.lastCall?.[1] ?? '{}')).toMatchObject({ page: { plugin: 'acme', contribution: 'widgets' }, connection: 'north' });
+    });
+    cleanup();
+    expect(listening).toBe(0);
   });
 
   it('draws a page that asks for the record outside a window with none, and writes nothing', () => {

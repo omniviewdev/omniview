@@ -968,7 +968,7 @@ func (r *Relay) tellContextWantsLocked() {
 	if r.contextWants == nil {
 		return
 	}
-	level := r.cfg.Context.Sharing
+	level := r.cfg.sharing()
 	if !r.cfg.Enabled {
 		level = SharingOff
 	}
