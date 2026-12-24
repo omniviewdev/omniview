@@ -17,6 +17,7 @@
 //                   cannot open must not appear in it)
 //   ?case=inspector the frame `full` and the right region (LH4b: the kit's `InspectorPanel` in the region, over the window's one menu host) over a page with one control, "Inspect", which opens it. `window.__inspector` is what the probe reads and drives:
 //                   `closed` counts the owner's `onClose` (the owner then stops registering the region, as a host does), `swap()` replaces the content in place and `drop()` stops registering it without being asked
+//   ?case=panes     the frame `full` with three trees in its sidebar, the second with the page on screen in a long group and the third closed; `window.__panel` is the layout model
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import { Button, InspectorPanel, MenuHost, ThemeProvider, TooltipHost, useMenu, type IconName } from '@omniviewdev/kit';
@@ -90,6 +91,32 @@ const named: Described = {
   },
 };
 
+const paned: Described = {
+  ...deep,
+  sidebar: {
+    ...deep.sidebar!,
+    label: 'Acme items',
+    title: 'Items',
+    current: undefined,
+    panes: [
+      {
+        id: 'orders',
+        title: 'Orders',
+        icon: 'list',
+        weight: 80,
+        current: 'late-9',
+        status: { role: 'attention', label: '2 late' },
+        nodes: [
+          { id: 'open-orders', label: 'Open', icon: 'box', count: 12 },
+          { id: 'late', label: 'Late', icon: 'clock', count: 30, children: Array.from({ length: 30 }, (_, index) => ({ id: `late-${String(index)}`, label: `Order ${String(index)}`, icon: 'box' as const })) },
+        ],
+        actions: [{ id: 'add', label: 'Add order', icon: 'plus', onSelect: () => undefined }],
+      },
+      { id: 'notes', title: 'Notes', icon: 'file-text', weight: 60, collapsed: true, nodes: [{ id: 'note', label: 'A note', icon: 'box' }] },
+    ],
+  },
+};
+
 type Case = { readonly described: Described; readonly page: () => ReactNode };
 
 const cases: Record<string, Case> = {
@@ -127,6 +154,7 @@ const cases: Record<string, Case> = {
   titles: { described: { ...full, scope: [] }, page: () => <p>A page.</p> },
   panel: { described: full, page: () => <></> },
   inspector: { described: full, page: () => <></> },
+  panes: { described: paned, page: () => <p>A page.</p> },
 };
 
 /** The tools of the mock's host, in its order, under the kit's glyphs (the mock's own for the terminal and the log; the other three have none in the kit yet, and every glyph is 16 px, which is all a tab's width reads). Names of the host's own tools, no plugin's. */
@@ -200,7 +228,7 @@ const panel =
         },
       }),
     })
-    : undefined;
+    : params.get('case') === 'panes' ? staticPanel({}) : undefined;
 Reflect.set(window, '__panel', panel?.store);
 Reflect.set(window, '__lines', () => Object.fromEntries([...document.querySelectorAll('[data-fixture="stream"]')].map((el) => [el.getAttribute('data-session'), Number(el.getAttribute('data-lines'))])));
 
@@ -291,6 +319,12 @@ createRoot(document.getElementById('root')!).render(
       {params.get('case') === 'inspector' ? (
         <MenuHost>
           <InspectorFrame />
+        </MenuHost>
+      ) : params.get('case') === 'panes' ? (
+        <MenuHost>
+          <StaticShell registration={registration} tabs={tabs} panel={panel}>
+            <Page />
+          </StaticShell>
         </MenuHost>
       ) : (
         <StaticShell

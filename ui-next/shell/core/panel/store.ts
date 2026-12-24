@@ -1,11 +1,11 @@
-import { activateSession, activateTool, fitHeight, fitSidebar, hide, reorderSession, resetSidebar, resize, resizeSidebar, revealSession, setHeight, show, toggleMaximized, toggleSidebar, type ShowOptions } from './arrange';
+import { activateSession, activateTool, fitHeight, fitSidebar, hide, reorderSession, resetSidebar, resize, resizeSidebar, revealSession, setHeight, setPanes, show, toggleMaximized, toggleSidebar, type ShowOptions } from './arrange';
 import { equalisePanes, fitPanes, focusPane, leavePane, moveSash, splitPane, type SplitOptions } from './panes';
 import { serialise } from './persist';
 import { createSelectors } from './selectors';
 import { closeSession, openSession, renameSession, retitleSession, setSessionState, type OpenOptions, type StateChange } from './sessions';
 import { emptyPanel, type Context, type Step } from './state';
 import { registerTool, syncPlugins, unregisterTool, type PluginTools } from './tools';
-import type { CloseResult, OpenResult, PaneId, PanelResult, PanelState, PersistedPanel, Resize, Selectors, SessionId, SessionInput, SplitResult, ToolId, ToolInput } from './types';
+import type { CloseResult, OpenResult, PaneId, PanelResult, PanelState, PersistedPanel, Resize, Selectors, SessionId, SessionInput, SidebarPaneDefault, SidebarPaneLayout, SplitResult, ToolId, ToolInput } from './types';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows React. A selector
 // from `selectors` applied to the snapshot gives each consumer its own slice. The tab model's store (../tabs/store.ts) is the pattern.
@@ -42,6 +42,8 @@ export type PanelStore = {
   readonly resizeSidebar: (change: Resize) => PanelResult;
   /** Collapses an expanded sidebar, or expands a collapsed one at the width it had. */
   readonly toggleSidebar: () => PanelResult;
+  /** The panes of a plugin's sidebar as their stack says they are now, by id; `defaults` is how the plugin starts them. */
+  readonly setPanes: (owner: string, defaults: readonly SidebarPaneDefault[], next: Readonly<Record<string, SidebarPaneLayout>>) => PanelResult;
   /** The sidebar at its default width, expanded. */
   readonly resetSidebar: () => PanelResult;
   /** The window is this wide: a remembered sidebar width that does not fit is brought within its limits, and stays so (as `fitHeight`). */
@@ -172,6 +174,7 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     fitHeight: (viewport) => run(fitHeight(state, viewport)),
     resizeSidebar: (change) => run(resizeSidebar(state, change)),
     toggleSidebar: () => run(toggleSidebar(state)),
+    setPanes: (owner, defaults, next) => run(setPanes(state, owner, defaults, next)),
     resetSidebar: () => run(resetSidebar(state)),
     fitSidebar: (viewport) => run(fitSidebar(state, viewport)),
     activateTool: (id) => run(activateTool(state, id)),
