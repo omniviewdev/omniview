@@ -415,4 +415,7 @@ func TestDeleteAsksAgainForWhatWasNotShownOrNotReadAgain(t *testing.T) {
 	unchecked := evidence(func(e *DeleteEvidence) { e.LinkedEvidence = new(access.LinksNotChecked()) })
 	require.Equal(t, "Linked resources could not be checked again.", changes(nothing, unchecked))
 	require.Empty(t, changes(unchecked, unchecked))
+	// The host's own warning is said when it is new, whether or not the record's warnings can be named.
+	limited := evidence(func(e *DeleteEvidence) { e.Warnings, e.Limited = []string{"Not all of it could be shown."}, true })
+	require.Equal(t, "New warning: Not all of it could be shown.", changes(nothing, limited))
 }

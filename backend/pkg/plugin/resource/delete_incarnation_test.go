@@ -24,6 +24,7 @@ type deleteWorld struct {
 	finalizers atomic.Value // the finalizers the plugin names, when a test names many
 	warnings   atomic.Value // the warnings the plugin gives
 	refused    atomic.Bool  // the plugin refuses to read the object
+	unreadable atomic.Value // the id of the one object the plugin refuses to read
 	uncounted  atomic.Bool  // the graph gives no count
 	replaced   atomic.Value // the id of the object that another took the place of
 	gone       atomic.Value // the id of the object that is no longer there
@@ -47,7 +48,7 @@ func newDeleteWorld(t *testing.T, answer func(w *deleteWorld, question int) bool
 		if gone, _ := w.gone.Load().(string); gone == id {
 			return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "no such object")
 		}
-		if w.refused.Load() {
+		if unreadable, _ := w.unreadable.Load().(string); w.refused.Load() || unreadable == id {
 			return resourcev2.Record{}, resourcev2.NewError("FORBIDDEN", "no")
 		}
 		record := batchDeleteRecord(req)
@@ -253,6 +254,13 @@ func TestPersonsDeleteComparesWhatTheQuestionCouldNotShow(t *testing.T) {
 				slices.Reverse(reversed)
 				w.finalizers.Store(reversed)
 			}},
+		{"the same warnings in another order", "",
+			func(w *deleteWorld) { w.warnings.Store(numbered("Warning ", 20)) },
+			func(w *deleteWorld) {
+				reversed := numbered("Warning ", 20)
+				slices.Reverse(reversed)
+				w.warnings.Store(reversed)
+			}},
 		{"a warning past the list", "Warnings changed.",
 			func(w *deleteWorld) { w.warnings.Store(numbered("Warning ", 20)) },
 			func(w *deleteWorld) { w.warnings.Store(append(numbered("Warning ", 19), "Warning more")) }},
@@ -280,6 +288,48 @@ func TestPersonsDeleteComparesWhatTheQuestionCouldNotShow(t *testing.T) {
 			}
 			require.Len(t, w.asked, 2)
 			require.Contains(t, w.asked[1].Message, tc.said)
+		})
+	}
+}
+
+// An object that a delete once found replaced stays left alone, whatever a later read of the same delete says of it.
+func TestPersonsDeleteKeepsWhatItFoundReplaced(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		later func(w *deleteWorld)
+	}{
+		{"then cannot be read", func(w *deleteWorld) {
+			w.replaced.Store("")
+			w.unreadable.Store("one")
+		}},
+		{"then is found again", func(w *deleteWorld) {
+			w.replaced.Store("")
+			w.dependents.Store(3)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newDeleteWorld(t, func(w *deleteWorld, question int) bool {
+				switch question {
+				case 1:
+					w.replaced.Store("one")
+					w.dependents.Store(2)
+				case 2:
+					tc.later(w)
+				}
+				return true
+			})
+
+			result, err := w.delete(t, "one", "two")
+
+			require.NoError(t, err)
+			require.Len(t, w.sent, 1)
+			require.Equal(t, "two", w.sent[0].Reference.Address.ID)
+			require.Equal(t, "skipped", result.Outcomes[0].Status)
+			require.Equal(t, "Resource replaced", result.Outcomes[0].Error.Title)
+			require.Equal(t, "accepted", result.Outcomes[1].Status)
+			for _, question := range w.asked[1:] {
+				require.Contains(t, question.ArgumentsJSON, "This resource was replaced by another one with the same name.", "every later question says so")
+			}
 		})
 	}
 }

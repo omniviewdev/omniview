@@ -171,7 +171,7 @@ func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationR
 	for i := range previews {
 		p := &previews[i]
 		if p.limited {
-			p.Warnings = append(p.Warnings, deleteEvidenceLimited)
+			p.Warnings, p.Limited = append(p.Warnings, deleteEvidenceLimited), true
 		}
 		result.Evidence[i] = &p.DeleteEvidence
 		if p.lost != nil {
@@ -275,7 +275,7 @@ func offersRelationships(source actionCatalogSource) bool {
 
 // readDeleteRoot puts what a read of the root says of it into the review, in place of what an earlier read said. What the walk found of its dependents is not the record's and stays.
 func (c *controller) readDeleteRoot(descriptor resourcev2.ResourceType, record resourcev2.Record, p *deletePreview) {
-	p.Propagation, p.Finalizers, p.Warnings, p.FinalizersCut = "", nil, nil, false
+	p.Propagation, p.Finalizers, p.Warnings, p.FinalizersCut, p.WarningsCut = "", nil, nil, false, false
 	p.PropagationDigest, p.FinalizersDigest, p.WarningsDigest = actions.Digest{Count: 0, Sum: 0}, actions.Digest{Count: 0, Sum: 0}, actions.Digest{Count: 0, Sum: 0}
 	c.addDerivedDeleteEvidence(descriptor, record.Derived, p)
 	p.addRepresentationFinalizers(record)
@@ -319,6 +319,7 @@ func (p *deletePreview) addFacts(facts map[string]resourcev2.FactValue) {
 	for _, text := range facts[deleteWarningsFact].Strings {
 		p.WarningsDigest.Add(text)
 		p.appendText(&p.Warnings, text)
+		p.WarningsCut = p.WarningsCut || !slices.Contains(p.Warnings, text)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -144,8 +145,11 @@ type DeleteEvidence struct {
 	FinalizersDigest  Digest `json:"-"`
 	WarningsDigest    Digest `json:"-"`
 	PropagationDigest Digest `json:"-"`
-	// FinalizersCut says that Finalizers does not hold all of them.
+	// FinalizersCut and WarningsCut say that Finalizers and Warnings do not hold all that the record named.
 	FinalizersCut bool `json:"-"`
+	WarningsCut   bool `json:"-"`
+	// Limited says that the last of Warnings is the host's own, that not everything could be shown.
+	Limited bool `json:"-"`
 	// Unrecorded says that no read of the object gave its record, RecheckFailed that a later one did not, and DependentsUnread that the ownership walk did not end.
 	Unrecorded       bool `json:"-"`
 	RecheckFailed    bool `json:"-"`
@@ -363,6 +367,8 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 // settleDelete reads the targets after each yes, and asks again while they hold something the last question did not show. It returns why each target that is no longer
 // there to delete is not deleted; when none is left, the first of those reasons ends the delete.
 func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, cancel context.CancelFunc) (map[int]error, error) {
+	// A target once lost stays lost for this delete, whatever a later read says of it.
+	lost := make(map[int]error)
 	for {
 		// The read is the whole review again: it is not charged the time the person took to answer.
 		approval.renew()
@@ -372,6 +378,8 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 		if err != nil {
 			return nil, err
 		}
+		maps.Copy(lost, now.Lost)
+		now.Lost = lost
 		if len(now.Lost) == len(requests) {
 			return nil, now.Lost[0]
 		}
@@ -445,7 +453,7 @@ func (n deleteNews) sentence(one, many string) string {
 
 // deleteDifference is what the targets hold that the last question did not show.
 type deleteDifference struct {
-	dependents, links, finalizers, removed, propagation, warnings deleteNews
+	dependents, links, finalizers, removed, propagation, warnings, limited deleteNews
 	// What changed and cannot be named, and what was not read again.
 	finalizersChanged, propagationChanged, warningsChanged, unread, unlisted, uncounted, unchecked bool
 }
@@ -466,7 +474,9 @@ func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(str
 func (d *deleteDifference) add(before, after *DeleteEvidence, typeName func(string) string) {
 	d.dependents.addDependents(before, after, typeName)
 	d.links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
-	d.warnings.addNew(before.Warnings, after.Warnings)
+	if after.Limited && !before.Limited {
+		d.limited.addNew(nil, after.Warnings[len(after.Warnings)-1:])
+	}
 	d.unread = d.unread || (after.Unrecorded && !before.Unrecorded) || (after.RecheckFailed && !before.RecheckFailed)
 	d.unlisted = d.unlisted || (after.DependentsUnread && !before.DependentsUnread)
 	d.uncounted = d.uncounted || countLost(before.DependentCounts, after.DependentCounts)
@@ -478,7 +488,13 @@ func (d *deleteDifference) add(before, after *DeleteEvidence, typeName func(stri
 }
 
 func (d *deleteDifference) addRecord(before, after *DeleteEvidence) {
-	d.warningsChanged = d.warningsChanged || before.WarningsDigest != after.WarningsDigest
+	if before.WarningsDigest != after.WarningsDigest {
+		d.warningsChanged = true
+		// The host's own warning is no part of the record's list.
+		if !before.WarningsCut && !after.WarningsCut {
+			d.warnings.addNew(before.recordWarnings(), after.recordWarnings())
+		}
+	}
 	if before.FinalizersDigest != after.FinalizersDigest {
 		d.finalizersChanged = true
 		// Of a list that was not shown whole, what moved into view is not new.
@@ -500,6 +516,7 @@ func (d *deleteDifference) said() string {
 		d.dependents.sentence("New dependent", "New dependents"), d.links.sentence("New linked resource", "New linked resources"),
 		d.finalizers.sentence("New finalizer", "New finalizers"), d.removed.sentence("Finalizer removed", "Finalizers removed"),
 		d.propagation.sentence("Propagation is now", "Propagation is now"), d.warnings.sentence("New warning", "New warnings"),
+		d.limited.sentence("New warning", "New warnings"),
 	}
 	for _, one := range []struct {
 		say      bool
@@ -518,6 +535,14 @@ func (d *deleteDifference) said() string {
 		}
 	}
 	return strings.Join(slices.DeleteFunc(said, func(sentence string) bool { return sentence == "" }), " ")
+}
+
+// recordWarnings is what the record warned of, as far as Warnings holds it.
+func (e *DeleteEvidence) recordWarnings() []string {
+	if e.Limited {
+		return e.Warnings[:len(e.Warnings)-1]
+	}
+	return e.Warnings
 }
 
 // countLost says whether the graph counted before and does not now, or not all that it counted then.
