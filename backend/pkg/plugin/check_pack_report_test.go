@@ -46,7 +46,7 @@ func TestCheckPackRefusalsAreKeptUntilTheUnload(t *testing.T) {
 
 	refusals := pm.CheckPackReport("rules").Refusals
 	require.Len(t, refusals, 2)
-	require.Equal(t, "packs[1]", refusals[0].Field)
+	require.Equal(t, "checks/broken.yaml", refusals[0].Field)
 	require.Empty(t, refusals[0].Check)
 	require.Equal(t, checkPackDecodeWords, refusals[0].Message, "the host's words, not the decoder's")
 	require.Equal(t, "rules/body", refusals[1].Check)

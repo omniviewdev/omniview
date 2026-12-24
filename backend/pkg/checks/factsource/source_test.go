@@ -62,11 +62,12 @@ func (s *store) told() []map[string][]derived.CheckFinding {
 }
 
 type rig struct {
-	engine *checks.Engine
-	inputs *memports.Inputs
-	host   *host
-	store  *store
-	source *factsource.Source
+	settings *memports.Settings
+	engine   *checks.Engine
+	inputs   *memports.Inputs
+	host     *host
+	store    *store
+	source   *factsource.Source
 }
 
 func observed() checks.Connection { return checks.Connection{ID: engineID, Provider: plugin} }
@@ -77,9 +78,9 @@ func failed(key, status string) memports.Object {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{inputs: memports.NewInputs(), store: new(store)}
+	r := &rig{inputs: memports.NewInputs(), store: new(store), settings: memports.NewSettings()}
 	r.engine = checks.New(context.Background(), checks.Ports{
-		Inputs: r.inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
+		Inputs: r.inputs, Settings: r.settings, Clock: checks.SystemClock(), Sink: new(memports.Sink),
 		Redactor: memports.NewRedactor(),
 	}, checks.Options{Workers: 1})
 	t.Cleanup(func() { require.NoError(t, r.engine.Close()) })
@@ -207,5 +208,20 @@ func TestChangesAreSaidOnceInAWhileAndAnIdleSourceHasNoTimer(t *testing.T) {
 		time.Sleep(time.Second)
 		synctest.Wait()
 		assert.Len(t, r.store.told(), 1, "a closed source says nothing")
+	})
+}
+
+func TestASuppressedFindingIsNotSaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.put(failed("one", "failed"))
+		r.changed()
+
+		r.settings.SetSuppressions(engineID, checks.Suppression{ID: "s1", Scope: checks.SuppressByCheck, Check: plugin + "/bad"})
+		synctest.Wait()
+		r.engine.Flush()
+		r.changed()
+
+		assert.Equal(t, map[string][]severity.Severity{r.keyOf(t, "one"): {severity.Warning}}, r.last(t))
 	})
 }

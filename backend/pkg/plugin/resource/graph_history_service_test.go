@@ -805,7 +805,7 @@ func TestGraphHistoryReadStopsWhenTheCallerLeaves(t *testing.T) {
 func historyActionRun(uid string) graphhistory.ActionRun {
 	return graphhistory.ActionRun{
 		Environment: historyEnvironment, RunID: "11111111-1111-4111-8111-111111111111", PluginID: "kubernetes", ActionID: "restart",
-		DescriptorDigest: strings.Repeat("a", 64), ParamsHash: strings.Repeat("b", 64), ActorKind: "agent", SessionLabel: "a1b2c3d4",
+		DescriptorDigest: strings.Repeat("a", 64), ActorKind: "agent", SessionLabel: "a1b2c3d4",
 		Started: "1700000000000001", Finished: "1700000000000003", Outcome: "succeeded",
 		Links: []graphhistory.ActionLink{{Node: historyRef("web-0"), Incarnation: uid, Role: graphhistory.ActionRoleTarget}},
 	}
@@ -849,7 +849,6 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfTheRunsOfADiff(t *testing.T
 
 	require.Len(t, shown, 1)
 	assert.Equal(t, "a1b2c3d4", shown[0].SessionLabel, "the authenticated window is shown the session")
-	assert.Equal(t, strings.Repeat("b", 64), shown[0].ParamsHash)
 	assert.Equal(t, historyActionRun("uid-web-0").RunID, shown[0].RunID)
 
 	for name, ctx := range map[string]context.Context{
@@ -869,7 +868,6 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfTheRunsOfADiff(t *testing.T
 			}
 			for _, run := range runs.Runs {
 				assert.Empty(t, run.SessionLabel)
-				assert.Empty(t, run.ParamsHash)
 				assert.NotEqual(t, historyActionRun("uid-web-0").RunID, run.RunID)
 			}
 		})
@@ -879,7 +877,6 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfTheRunsOfADiff(t *testing.T
 	trimmed := diffRunsOf(context.Background(), t, none)
 	require.Len(t, trimmed, 1)
 	assert.Empty(t, trimmed[0].SessionLabel, "without authenticated windows nobody is shown the session")
-	assert.Empty(t, trimmed[0].ParamsHash)
 	assert.Equal(t, "restart", trimmed[0].ActionID, "the same run, trimmed")
 }
 
@@ -892,7 +889,6 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun(t *testing.T) {
 	shown := actionRunsOf(open(1), t, authenticated)
 	require.Len(t, shown, 1)
 	assert.Equal(t, "a1b2c3d4", shown[0].SessionLabel, "the authenticated window is shown the session")
-	assert.Equal(t, strings.Repeat("b", 64), shown[0].ParamsHash)
 
 	for name, ctx := range map[string]context.Context{
 		"a window Wails picked as a fallback":     context.Background(),
@@ -909,7 +905,6 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun(t *testing.T) {
 			}
 			for _, run := range runs.Runs {
 				assert.Empty(t, run.SessionLabel)
-				assert.Empty(t, run.ParamsHash)
 			}
 		})
 	}
@@ -918,6 +913,5 @@ func TestOnlyAnAuthenticatedWindowIsShownTheSessionOfAnActionRun(t *testing.T) {
 	runs := actionRunsOf(context.Background(), t, none)
 	require.Len(t, runs, 1)
 	assert.Empty(t, runs[0].SessionLabel, "without authenticated windows nobody is shown the session")
-	assert.Empty(t, runs[0].ParamsHash)
 	assert.Equal(t, "restart", runs[0].ActionID, "the same run, trimmed")
 }

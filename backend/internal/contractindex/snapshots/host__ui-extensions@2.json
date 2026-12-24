@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 6,
+  "revision": 7,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:7349c3ed542eca34038a4967aa334a9b4316f126fb572c08b8ac26d33ec16627",
+  "digest": "sha256:e42655e458825891f239f1b19a3fffb416759177ad55f08286905aa0d70787a1",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -1047,10 +1047,6 @@
     },
     {
       "key": "member:GraphChangeRun.outcome",
-      "since": 1
-    },
-    {
-      "key": "member:GraphChangeRun.paramsHash",
       "since": 1
     },
     {
@@ -2702,10 +2698,6 @@
       "since": 1
     },
     {
-      "key": "member:GraphWatchRunChange.paramsHash",
-      "since": 1
-    },
-    {
       "key": "member:GraphWatchRunChange.runID",
       "since": 1
     },
@@ -3847,7 +3839,7 @@
     },
     {
       "key": "member:LinkedConditionV2.of",
-      "since": 6
+      "since": 7
     },
     {
       "key": "member:LinkedMember.linked",
@@ -3911,7 +3903,7 @@
     },
     {
       "key": "member:LinkedV2.notLent",
-      "since": 6
+      "since": 7
     },
     {
       "key": "member:LinkedV2.rows",
@@ -3943,7 +3935,7 @@
     },
     {
       "key": "member:Match.of",
-      "since": 6
+      "since": 7
     },
     {
       "key": "member:Match.serves",
@@ -4299,7 +4291,7 @@
     },
     {
       "key": "member:OfferLinkedV2.of",
-      "since": 6
+      "since": 7
     },
     {
       "key": "member:OfferLinkedV2.relationships",

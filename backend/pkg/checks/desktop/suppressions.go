@@ -8,8 +8,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // suppressionsPage is how many suppressions one page holds.
@@ -45,6 +47,9 @@ type Suppression struct {
 	Author    string     `json:"author,omitempty"`
 	Created   time.Time  `json:"created"`
 	Expires   *time.Time `json:"expires,omitempty"`
+	// Object is the address of the object a suppression of an object or of one finding is on, as a finding the host
+	// holds names it. It is absent while none is held.
+	Object *resourcev2.ResourceAddress `json:"object,omitempty"`
 }
 
 // SuppressionsAnswer is one page of the suppressions of a connection, by id.
@@ -64,7 +69,11 @@ func (s *Service) Suppressions(ctx context.Context, request string) (*Suppressio
 	if browserPage(ctx) {
 		return nil, refusal(codeForbidden, "The call is not allowed.")
 	}
-	held := s.config.Settings.For(in.Plugin, in.Connection).Suppressions
+	// One that ended hides nothing, though the settings keep it until their next write.
+	now := time.Now()
+	held := slices.DeleteFunc(s.config.Settings.For(in.Plugin, in.Connection).Suppressions, func(one settings.Suppression) bool {
+		return !one.Expires.IsZero() && !now.Before(one.Expires)
+	})
 	if in.Cursor != "" {
 		at, found := slices.BinarySearchFunc(held, in.Cursor, func(one settings.Suppression, id string) int { return strings.Compare(one.ID, id) })
 		if found {
@@ -78,16 +87,55 @@ func (s *Service) Suppressions(ctx context.Context, request string) (*Suppressio
 		one := &page[i]
 		answer.Suppressions[i] = Suppression{
 			ID: one.ID, Scope: string(one.Scope), Finding: one.Finding, Check: one.Check, Dimension: one.Dimension, Value: one.Value,
-			Reason: string(one.Reason), Note: one.Note, Author: one.Author, Created: one.Created, Expires: nil,
+			Reason: string(one.Reason), Note: one.Note, Author: one.Author, Created: one.Created, Expires: nil, Object: nil,
 		}
 		if !one.Expires.IsZero() {
 			answer.Suppressions[i].Expires = &one.Expires
 		}
 	}
+	s.nameObjects(in.Plugin, in.Connection, page, answer.Suppressions)
 	if len(held) > len(page) {
 		answer.Next = page[len(page)-1].ID
 	}
 	return answer, nil
+}
+
+// nameObjects says of each suppression of an object, or of one finding, which object it is on, as a finding held of it
+// names it: one that resolved is held for a while and names it too.
+func (s *Service) nameObjects(pluginID, connection string, held []settings.Suppression, answers []Suppression) {
+	findings, subjects := map[string][]int{}, map[string][]int{}
+	for i := range held {
+		switch held[i].Scope {
+		case checks.SuppressByFinding:
+			findings[held[i].Finding] = append(findings[held[i].Finding], i)
+		case checks.SuppressBySubject:
+			subjects[held[i].Subject] = append(subjects[held[i].Subject], i)
+		case checks.SuppressByCheck, checks.SuppressByCheckIn, checks.SuppressByConnection:
+		}
+	}
+	if len(findings) == 0 && len(subjects) == 0 {
+		return
+	}
+	var query checks.Query
+	for _, one := range s.config.Host.Watched() {
+		if one.PluginID == pluginID && one.Connection == connection {
+			query.Connection = one.ID
+		}
+	}
+	if query.Connection == "" {
+		return
+	}
+	for _, state := range []checks.State{"", checks.StateResolved} {
+		query.State = state
+		for f := range s.config.Engine.Findings(query).All() {
+			for _, i := range findings[f.ID] {
+				answers[i].Object, answers[i].Check = &f.Reference.Address, f.Check
+			}
+			for _, i := range subjects[f.Key] {
+				answers[i].Object = &f.Reference.Address
+			}
+		}
+	}
 }
 
 // ExportAnswer is the suppressions of a connection as YAML.
