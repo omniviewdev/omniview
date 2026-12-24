@@ -131,6 +131,8 @@ type sourceCoordinator struct {
 	runAfterFunc func(time.Duration, func()) func() bool
 	// idleSeq numbers the sessions as each loses its last reader, so that the one that has been idle longest is told from the rest (source_idle.go). The coordinator's lock guards it.
 	idleSeq uint64
+	// retryTurns is when the next session of a connection, and of a plugin, may be opened again (retryTurn). The coordinator's lock guards it.
+	retryTurns map[healthKey]time.Time
 	// maxIdle is what the idle sessions hold together at most: maxIdleBytes. A test of what is not idle sets none.
 	maxIdle        int
 	after          func(time.Duration) <-chan time.Time
@@ -1167,8 +1169,12 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 		s.publishSearchSnapshotLocked(s.ctx, readerSet{owner: {}}, false, attached)
 		c.pluginsMu.RUnlock()
 	}
+	follows := s.mode == resourcev2.SourceModeSnapshotAndUpdates
 	s.unlockAdmitted()
 	go v.emitLoop()
+	if interest.window && follows {
+		c.healthRead(pluginID, request.Target.Route.Connection)
+	}
 	return opened, nil
 }
 

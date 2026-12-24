@@ -99,8 +99,9 @@ export interface HostSourceStatus {
   count: Count;
   error?: { code: string; title: string; message: string; suggestions?: string[] };
   /**
-   * The host tells this window the view's events later than usual: the window is over its budget for bytes (4 MiB in a second after a burst of 16 MiB), so the host holds events back and
-   * tells them in larger batches further apart. Nothing is dropped. Only the status a view is told carries it, for the window's own views; the state of a session never does.
+   * The rows of a view that follows its source are not kept current now. The window is over its budget for bytes (4 MiB in a second after a burst of 16 MiB), so the host holds events back and
+   * tells them in larger batches further apart, and drops nothing; or the server behind the source does not answer. Only the status a view is told carries it, for the window's own views; the
+   * state of a session never does.
    */
   degraded?: boolean;
 }
