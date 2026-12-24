@@ -139,7 +139,8 @@ func ProcessRecordLive(record devcontract.ProcessIdentity) (bool, error) {
 	if err := validateOwnedRecord(record, ownerOf(record)); err != nil {
 		return false, err
 	}
-	start, _, err := inspectProcess(record.PID)
+	// The start alone: the id of a process that is gone can be another's by now, whose executable may be closed to this user.
+	start, err := processStartIdentity(record.PID)
 	if errors.Is(err, ErrProcessGone) {
 		return false, nil
 	}

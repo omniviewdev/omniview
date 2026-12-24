@@ -100,7 +100,7 @@ function refusedState(installed: Installed, rule: string): State {
 }
 
 /** The state of a plugin the host holds back on an installation that was cut off and that it could not end: a person ends it (`HeldActions`). */
-function interruptedState(name: string, process: boolean): State {
+function interruptedState(name: string, process: Installed['interruptedProcess']): State {
   return {
     kind: 'failed',
     word: 'Held back',
@@ -108,9 +108,9 @@ function interruptedState(name: string, process: boolean): State {
     busy: false,
     cause: 'interrupted',
     title: `${name} is held back`,
-    sentence: process
-      ? 'Its installation was cut off. A process of it from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.'
-      : 'Its installation was cut off and Omniview could not tell what to keep. Nothing was deleted.',
+    sentence: process === undefined
+      ? 'Its installation was cut off and Omniview could not tell what to keep. Nothing was deleted.'
+      : `Its installation was cut off. ${process.pid === 0 ? 'A process of it' : `Process ${String(process.pid)} (${process.path})`} from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.`,
     faulted: true,
   };
 }
@@ -159,7 +159,7 @@ export function stateOf({ installed, entry, removing }: StateInput): State {
 
   // Before the person's choice: one that is turned off is still held, and still has to be ended.
   if (installed.interrupted !== undefined) {
-    return interruptedState(name, installed.interruptedProcess === true);
+    return interruptedState(name, installed.interruptedProcess);
   }
 
   if (!installed.enabled && installed.phase !== 'Uninstalling') {

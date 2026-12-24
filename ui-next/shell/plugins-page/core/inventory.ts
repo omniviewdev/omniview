@@ -6,7 +6,7 @@ import { readsSentence, sharesSentence } from './words';
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
 
 /** How much of each member a row and a card can hold; a longer text is cut with an ellipsis, a longer list to its first members. */
-export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12, type: 80, types: 12 });
+export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12, type: 80, types: 12, path: 1024 });
 
 /** `text` as a trimmed line of at most `max` characters, with an ellipsis where it was cut; empty for what is not text. */
 function bounded(text: unknown, max: number): string {
@@ -120,7 +120,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),
     ...(idRefusal === '' ? {} : { idRefusal }),
     ...(entry.interrupted ? { interrupted: entry.interrupted } : {}),
-    ...(entry.interruptedProcess === true ? { interruptedProcess: true } : {}),
+    ...(entry.interruptedProcess ? { interruptedProcess: { pid: entry.interruptedProcess.pid ?? 0, path: bounded(entry.interruptedProcess.path, BOUNDS.path) } } : {}),
     iconUrl: typeof entry.iconUrl === 'string' ? entry.iconUrl : '',
     ...(brand === undefined ? {} : { brand }),
     hasSettings: entry.capabilities?.includes('settings') === true,

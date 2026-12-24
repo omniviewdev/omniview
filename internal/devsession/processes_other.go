@@ -8,6 +8,10 @@ func inspectProcess(int) (string, string, error) {
 	return "", "", ErrUnsupportedIdentity
 }
 
+func processStartIdentity(int) (string, error) {
+	return "", ErrUnsupportedIdentity
+}
+
 func terminateExactProcess(devcontract.ProcessIdentity) error {
 	return ErrUnsupportedIdentity
 }

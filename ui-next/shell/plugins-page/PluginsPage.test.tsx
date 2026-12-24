@@ -1795,9 +1795,15 @@ describe('a plugin held back on an installation that was cut off', () => {
   });
 
   it('says that nothing was moved where a process of it may still run', async () => {
-    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: true })]);
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: { pid: 4242, path: '/profile/plugins/alpha/bin/plugin' } })]);
 
-    expect(detail()).toHaveTextContent('A process of it from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.');
+    expect(detail()).toHaveTextContent('Process 4242 (/profile/plugins/alpha/bin/plugin) from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.');
+  });
+
+  it('says so without naming a process where the host could not read which', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: {} })]);
+
+    expect(detail()).toHaveTextContent('A process of it from before may still be running, so nothing was moved.');
   });
 
   it('says before removing it that its credentials are erased', async () => {

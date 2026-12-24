@@ -208,7 +208,7 @@ func TestNothingMovesWhileAProcessOfThePluginMayRun(t *testing.T) {
 	}
 	untouched()
 	assert.Contains(t, h.pm.ListPlugins()[0].LastError, "may still be running")
-	assert.True(t, h.pm.ListPlugins()[0].InterruptedProcess)
+	require.NotNil(t, h.pm.ListPlugins()[0].InterruptedProcess)
 	_, restoreErr := h.pm.ResolveInterruptedInstall(cutPlugin, true)
 	_, removeErr := h.pm.ResolveInterruptedInstall(cutPlugin, false)
 	require.Error(t, restoreErr)

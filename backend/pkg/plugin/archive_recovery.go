@@ -565,7 +565,7 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 			record.LastError += ": " + ownershipErr.Error()
 		}
 		if runningErr := pm.processMayRun(recovery.ID); runningErr != nil {
-			record.InterruptedProcess = true
+			record.InterruptedProcess = interruptedProcess(runningErr)
 			record.LastError += ": a process of this plugin may still be running: " + runningErr.Error()
 		}
 		record.Interrupted = pm.interruptedChoice(recovery)

@@ -55,6 +55,10 @@ func linuxStartIdentity(pid int) (string, error) {
 	return "linux:" + linuxBoot.id + ":" + string(fields[19]), nil
 }
 
+func processStartIdentity(pid int) (string, error) {
+	return linuxStartIdentity(pid)
+}
+
 func inspectProcess(pid int) (string, string, error) {
 	before, err := linuxStartIdentity(pid)
 	if err != nil {

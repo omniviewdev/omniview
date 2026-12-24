@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,9 +138,13 @@ func TestNothingMovesWhileThePluginProcessOfAKilledReleaseHostRuns(t *testing.T)
 	listed := h.pm.ListPlugins()
 	require.Len(t, listed, 1)
 	assert.Equal(t, string(lifecycle.PhaseFailed), listed[0].Phase)
-	assert.True(t, listed[0].InterruptedProcess)
+	require.NotNil(t, listed[0].InterruptedProcess)
+	assert.Equal(t, record.PID, listed[0].InterruptedProcess.PID, "the person is told which process")
+	assert.Equal(t, record.Executable, listed[0].InterruptedProcess.Path)
 	_, err = h.pm.ResolveInterruptedInstall(cutPlugin, true)
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), strconv.Itoa(record.PID))
+	assert.Contains(t, err.Error(), record.Executable)
 
 	killProcess(record.PID)
 	require.Eventually(t, func() bool { return processRecordGone(record) }, time.Minute, 10*time.Millisecond)
@@ -214,4 +219,102 @@ func TestAReleaseStartsAPluginWhoseEarlierProcessLivesOn(t *testing.T) {
 	listed := h.pm.ListPlugins()
 	require.Len(t, listed, 1)
 	assert.Equal(t, string(lifecycle.PhaseRunning), listed[0].Phase, listed[0].LastError)
+}
+
+// recordOfARunningProcess leaves a release host's record of a process of the plugin that runs: this one.
+func (h *cutHost) recordOfARunningProcess() {
+	t := h.t
+	t.Helper()
+	id, err := h.pm.pidTracker.releaseID()
+	require.NoError(t, err)
+	require.NoError(t, h.pm.pidTracker.RecordOwned(cutPlugin, os.Getpid(), devsession.ProcessOwner{WorkspaceID: id, Generation: "1", Role: "plugin-backend", Source: "test"}))
+	require.NoError(t, h.pm.pidTracker.Save())
+}
+
+// idLosses are what can happen to the file that holds a release's id.
+func idLosses() map[string]func(t *testing.T, h *cutHost) {
+	write := func(content string) func(t *testing.T, h *cutHost) {
+		return func(t *testing.T, h *cutHost) {
+			require.NoError(t, h.pm.stateRoot.WriteFile(releaseIDFileName, []byte(content), 0o600))
+		}
+	}
+	return map[string]func(t *testing.T, h *cutHost){
+		"deleted": func(t *testing.T, h *cutHost) { require.NoError(t, h.pm.stateRoot.Remove(releaseIDFileName)) },
+		"emptied": write(""),
+		"changed": write("31069001-b5a4-4f44-91e4-c95fa77d5439"),
+	}
+}
+
+func TestAReleaseThatLostItsIDStillStartsItsPlugins(t *testing.T) {
+	for name, lose := range idLosses() {
+		t.Run(name, func(t *testing.T) {
+			asRelease(t)
+			h := newCutHost(t)
+			require.NoError(t, h.install("1.0.0"))
+			h.recordOfARunningProcess()
+			lose(t, h)
+
+			require.NoError(t, h.start())
+
+			listed := h.pm.ListPlugins()
+			require.Len(t, listed, 1)
+			assert.Equal(t, string(lifecycle.PhaseRunning), listed[0].Phase, listed[0].LastError)
+		})
+	}
+}
+
+func TestAReleaseThatLostItsIDStillHoldsBackWhatALiveProcessUses(t *testing.T) {
+	for name, lose := range idLosses() {
+		t.Run(name, func(t *testing.T) {
+			asRelease(t)
+			h, _ := updateWithDataMoved(t)
+			h.recordOfARunningProcess()
+			lose(t, h)
+
+			require.NoError(t, h.start())
+
+			assert.Equal(t, "2.0.0", h.installedVersion(), "nothing moved")
+			require.NotNil(t, h.pm.ListPlugins()[0].InterruptedProcess)
+		})
+	}
+}
+
+func TestAReleaseDropsTheRecordOfAProcessThatIsGoneWhateverItsID(t *testing.T) {
+	asRelease(t)
+	h := newCutHost(t)
+	require.NoError(t, h.start())
+	h.recordWithAnotherStart()
+	require.NoError(t, h.pm.stateRoot.Remove(releaseIDFileName))
+
+	require.NoError(t, h.start())
+
+	_, found := h.processRecord()
+	assert.False(t, found)
+}
+
+// Several plugins load at once, and on the first start each of them asks for the id.
+func TestEveryPluginThatLoadsAtOnceIsRecordedUnderOneID(t *testing.T) {
+	h := newCutHost(t)
+	for range 20 {
+		tracker := NewPIDTracker(h.pm.stateRoot)
+		ids := make([]string, 8)
+		start := make(chan struct{})
+		var done sync.WaitGroup
+		for i := range ids {
+			done.Go(func() {
+				<-start
+				id, err := tracker.releaseID()
+				assert.NoError(t, err)
+				ids[i] = id
+			})
+		}
+		close(start)
+		done.Wait()
+		kept, err := h.pm.stateRoot.ReadFile(releaseIDFileName)
+		require.NoError(t, err)
+		for _, id := range ids {
+			require.Equal(t, string(kept), id)
+		}
+		require.NoError(t, h.pm.stateRoot.Remove(releaseIDFileName))
+	}
 }

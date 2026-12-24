@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -126,8 +127,12 @@ func (pm *pluginManager) takeInterrupted(id string) (*archiveRecovery, error) {
 		pm.recordsMu.Unlock()
 	}
 	if err = pm.processMayRun(id); err != nil {
+		which := "A process of it"
+		if process := interruptedProcess(err); process.PID != 0 {
+			which = fmt.Sprintf("Process %d (%s)", process.PID, process.Path)
+		}
 		return nil, apperror.New(apperror.TypeValidation, http.StatusConflict, "The plugin may still be running",
-			"A process of it from before is still there, or could not be checked. Quit that process or restart the computer, then try again.").WithInstance(id)
+			which+" from before is still there, or could not be checked. Quit that process or restart the computer, then try again.").WithInstance(id)
 	}
 	laid, err := pm.asLaidOut(recovery)
 	if err != nil {

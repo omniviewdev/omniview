@@ -39,6 +39,10 @@ func darwinStartIdentity(pid int) (string, error) {
 	return "darwin:" + strconv.FormatInt(start.Sec, 10) + ":" + strconv.FormatInt(int64(start.Usec), 10), nil
 }
 
+func processStartIdentity(pid int) (string, error) {
+	return darwinStartIdentity(pid)
+}
+
 func inspectProcess(pid int) (string, string, error) {
 	before, err := darwinStartIdentity(pid)
 	if err != nil {
