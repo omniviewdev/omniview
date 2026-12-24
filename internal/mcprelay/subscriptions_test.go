@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
@@ -1638,6 +1639,41 @@ func TestSubscriptionsAnEntryOfAPluginIsAdmittedAgainWhenAConnectionIsBlocked(t 
 
 	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", connection, actions.AccessBlocked))
 	first.wait(t) // Its bound read no longer says what the policy says: the subscription is admitted again, and its provider refuses.
+	f.relay.subs.attempts.Wait()
+	first.updated()
+	f.quiet(t, c) // The client is told nothing, and the changes of the connection are not told.
+	f.watched.none(t)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+}
+
+// TestSubscriptionsAnEntryIsAdmittedAgainWhenAConnectionIsBlockedThroughAFormerID tests the block that a view of the
+// connections brings: the connection states the id that the person blocked as one that it had before. That view is no new
+// revision of the policy, and the watch holds a bound read of the view before it.
+func TestSubscriptionsAnEntryIsAdmittedAgainWhenAConnectionIsBlockedThroughAFormerID(t *testing.T) {
+	const before, now = "connection-before", "connection-now"
+	listed := func(former ...string) idView {
+		return viewOf(map[string][]resource.ConnectionIdentity{fixturePlugin: {{ID: now, Stated: true, FormerIDs: former}}})
+	}
+	f := newSubscriptionsFixture(t)
+	f.watched.refuse = func(call BoundRead, uri string) error {
+		if uri == fixtureInstructions && !call.Sees(fixturePlugin, now) {
+			return ErrNotFound
+		}
+		return nil
+	}
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", before, actions.AccessBlocked))
+	rediscover(f.relay) // So that nothing reads the connections of the host again after the views below.
+	f.relay.takeView(listed())
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureInstructions)
+	first := f.watched.next(t)
+	require.True(t, first.call.Sees(fixturePlugin, now), "nothing says yet that the block is this connection's")
+	f.quiet(t, c)
+
+	f.relay.takeView(listed(before))
+
+	first.wait(t)
 	f.relay.subs.attempts.Wait()
 	first.updated()
 	f.quiet(t, c) // The client is told nothing, and the changes of the connection are not told.

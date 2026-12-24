@@ -260,7 +260,7 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
           />
         </SettingsRow>
       ) : null}
-      {state.widerConnections > 0 || state.looserToolChoices > 0 || state.globalPreset !== 'read-only' ? (
+      {state.widerConnections > 0 || state.looserToolChoices > 0 || state.resetChangesPreset ? (
         <span className={styles.actions}>
           <Button size="row" icon="rotate-ccw" disabledReason={held('tools')} onClick={() => {
             void change('tools', async () => client.resetTools(), 'Couldn’t reset the tools', 'Agent tools are read-only.');

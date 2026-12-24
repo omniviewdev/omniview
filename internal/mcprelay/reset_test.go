@@ -4,13 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -28,10 +33,15 @@ type randomPolicy struct {
 
 func pick[T any](p randomPolicy, from ...T) T { return from[p.random.IntN(len(from))] }
 
+// owner is the plugin that a saved name was recorded for: mostly the one that has the tool now, sometimes one that had the name before.
+func (p randomPolicy) owner(tool ToolInfo) string {
+	return pick(p, tool.PluginID, tool.PluginID, tool.PluginID, "former-plugin")
+}
+
 func (p randomPolicy) overrides() map[string]ToolOverride {
 	out := map[string]ToolOverride{}
 	for _, tool := range p.tools {
-		override := ToolOverride{Enabled: pick(p, nil, nil, new(true), new(false)), Confirm: pick(p, nil, nil, new(true), new(false)), Owner: tool.PluginID}
+		override := ToolOverride{Enabled: pick(p, nil, nil, new(true), new(false)), Confirm: pick(p, nil, nil, new(true), new(false)), Owner: p.owner(tool)}
 		if !override.empty() {
 			out[tool.MCPName] = override
 		}
@@ -56,24 +66,30 @@ func (p randomPolicy) config() Config {
 	reads, mixed := UserPreset{Owners: map[string]string{}}, UserPreset{Owners: map[string]string{}}
 	for _, tool := range p.tools {
 		if tool.agentPolicy().TrustedReadOnly() && pick(p, true, false) {
-			reads.Tools, reads.Owners[tool.MCPName] = append(reads.Tools, tool.MCPName), tool.PluginID
+			reads.Tools, reads.Owners[tool.MCPName] = append(reads.Tools, tool.MCPName), p.owner(tool)
 		}
 		if pick(p, true, false) {
-			mixed.Tools, mixed.Owners[tool.MCPName] = append(mixed.Tools, tool.MCPName), tool.PluginID
+			mixed.Tools, mixed.Owners[tool.MCPName] = append(mixed.Tools, tool.MCPName), p.owner(tool)
 		}
 	}
 	cfg.UserPresets = map[string]UserPreset{readPreset: reads, mixedPreset: mixed}
 	cfg.LegacyConnections = map[string]map[string]ConnectionPolicy{}
+	listed := map[string][]resource.ConnectionIdentity{}
 	for _, tool := range p.tools {
 		plugin := tool.PluginID
 		if _, done := cfg.Connections[plugin]; done {
 			continue
 		}
-		cfg.Connections[plugin] = map[string]ConnectionPolicy{"one": p.row(), "two": p.row(), "owned": p.row()}
+		// "old" is a former id of "one", whose row may restrict it, and whose preset none the person may have lifted there.
+		one := p.row()
+		one.NoneAnswered = pick(p, nil, nil, []string{"old"})
+		cfg.Connections[plugin] = map[string]ConnectionPolicy{"one": one, "two": p.row(), "owned": p.row(), "old": p.row()}
+		listed[plugin] = []resource.ConnectionIdentity{{ID: "one", Stated: pick(p, true, false), FormerIDs: pick(p, nil, []string{"old"}), Added: false, Manual: false}, {ID: "two", Stated: false, FormerIDs: nil, Added: false, Manual: false}}
 		cfg.BorrowedConnections[plugin] = map[string]map[string]ConnectionPolicy{"lender": {"one": p.row()}}
 		cfg.LegacyConnections[plugin] = map[string]ConnectionPolicy{"two": p.row()}
 		cfg.Connections["lender"] = map[string]ConnectionPolicy{}
 	}
+	cfg.ids = viewOf(listed)
 	return cfg
 }
 
@@ -87,7 +103,7 @@ func answers(c *Config, tools []ToolInfo) map[string]answer {
 			out[tool.MCPName] = answer{enabled: c.GlobalEnabled(tool), confirm: c.Confirm(tool.PluginID, "", tool)}
 			continue
 		}
-		for _, id := range []string{"one", "two", "new"} {
+		for _, id := range []string{"one", "two", "old", "new"} {
 			out[tool.MCPName+" on "+id] = answer{enabled: c.ConnectionEnabled(tool.PluginID, id, tool), confirm: c.Confirm(tool.PluginID, id, tool)}
 		}
 		for _, id := range []string{"one", "two", "new"} {
@@ -99,55 +115,130 @@ func answers(c *Config, tools []ToolInfo) map[string]answer {
 	return out
 }
 
+// unlistedTools are tools of a plugin that is not listed when the reset runs, as copies of a read tool and of another one: the
+// reset is told nothing of them, and they are asked about afterwards.
+func unlistedTools(read, write ToolInfo) []ToolInfo {
+	var out []ToolInfo
+	for name, tool := range map[string]ToolInfo{"gone_read": read, "gone_write": write, "gone_list": read, "gone_run": write} {
+		tool.PluginID, tool.MCPName, tool.Scope = "gone", name, ScopeConnection
+		if name == "gone_list" || name == "gone_run" {
+			tool.Scope = ScopePlugin
+		}
+		out = append(out, tool)
+	}
+	slices.SortFunc(out, func(a, b ToolInfo) int { return strings.Compare(a.MCPName, b.MCPName) })
+	return out
+}
+
+// listedTools are the tools of the harness, those of them that read-only gives, and one that it does not.
+func listedTools(t *testing.T, h *harness) ([]ToolInfo, []ToolInfo, ToolInfo) {
+	t.Helper()
+	h.relay.mu.Lock()
+	defer h.relay.mu.Unlock()
+	tools := slices.Clone(h.relay.catalog)
+	var reads []ToolInfo
+	var write ToolInfo
+	for _, tool := range tools {
+		if tool.agentPolicy().TrustedReadOnly() {
+			reads = append(reads, tool)
+		} else {
+			write = tool
+		}
+	}
+	require.NotEmpty(t, reads, "the control: there are read tools")
+	require.Less(t, len(reads), len(tools), "the control: there are others")
+	return tools, reads, write
+}
+
+// Against the old policy, whose global preset alone is set to read-only where it was none: the reset may not leave an agent with
+// anything that this one does not give, on any connection, listed or not, for any tool, of a listed plugin or not.
 func TestAResetOpensNothingAndLeavesAgentsNothingToChange(t *testing.T) {
 	h := newHarness(t)
-	h.relay.mu.Lock()
-	tools := append([]ToolInfo(nil), h.relay.catalog...)
-	h.relay.mu.Unlock()
+	tools, listedReads, write := listedTools(t, h)
+	tools = append(tools, unlistedTools(listedReads[0], write)...)
 	reads := map[string]bool{}
-	var readNames []string
 	for _, tool := range tools {
 		if tool.agentPolicy().TrustedReadOnly() {
 			reads[tool.MCPName] = true
-			readNames = append(readNames, tool.MCPName)
 		}
 	}
-	require.NotEmpty(t, readNames, "the control: there are read tools")
-	require.Less(t, len(readNames), len(tools), "the control: there are others")
 
-	for seed := range 300 {
+	for seed := range 2000 {
 		cfg := randomPolicy{random: rand.New(rand.NewPCG(uint64(seed), 1)), tools: tools}.config()
-		before := answers(&cfg, tools)
-		globalNone := cfg.Global.Preset == actions.PresetNone
+		old := cfg.clone()
+		if old.Global.Preset == actions.PresetNone {
+			old.Global.Preset = actions.PresetReadOnly
+		}
+		was := answers(&old, tools)
 		after := cfg.clone()
 
-		after.resetToReadOnly(readNames)
+		h.relay.mu.Lock()
+		after.resetToReadOnly(h.relay.readTools())
+		h.relay.mu.Unlock()
 
-		require.Equal(t, actions.PresetReadOnly, after.Global.Preset)
+		require.Contains(t, []string{actions.PresetReadOnly, actions.PresetNone}, after.Global.Preset)
 		require.False(t, after.GraphReads)
 		for where, got := range answers(&after, tools) {
-			name := where
-			for _, tool := range tools {
-				if len(where) >= len(tool.MCPName) && where[:len(tool.MCPName)] == tool.MCPName && (len(where) == len(tool.MCPName) || where[len(tool.MCPName)] == ' ') {
-					name = tool.MCPName
-				}
-			}
-			was := before[where]
-			message := fmt.Sprintf("seed %d: %s", seed, where)
+			name, _, _ := strings.Cut(where, " ")
 			if got.enabled {
+				message := fmt.Sprintf("seed %d: %s", seed, where)
 				require.True(t, reads[name], "%s: agents may change things", message)
-				require.True(t, was.enabled || globalNone, "%s: was refused", message)
-				require.True(t, got.confirm || !was.confirm || !was.enabled, "%s: a confirmation was waived", message)
+				require.True(t, was[where].enabled, "%s: was refused", message)
+				require.True(t, got.confirm || !was[where].confirm, "%s: a confirmation was waived", message)
 			}
 		}
-		// Nothing is left to reset.
+		// Nothing is left to reset, but for a preset none under which nothing is turned on: that one opens the read tools.
+		expected := after.clone()
+		if after.Global.Preset == actions.PresetNone && !slices.ContainsFunc(slices.Collect(maps.Values(after.Global.ToolOverrides)), func(o ToolOverride) bool {
+			return o.Enabled != nil && *o.Enabled
+		}) {
+			expected.Global.Preset = actions.PresetReadOnly
+		}
 		again := after.clone()
-		require.Zero(t, again.resetToReadOnly(readNames), "seed %d", seed)
-		first, err := json.Marshal(after)
+		h.relay.mu.Lock()
+		require.Zero(t, again.resetToReadOnly(h.relay.readTools()), "seed %d", seed)
+		h.relay.mu.Unlock()
+		first, err := json.Marshal(expected)
 		require.NoError(t, err)
 		second, err := json.Marshal(again)
 		require.NoError(t, err)
 		require.JSONEq(t, string(first), string(second), "seed %d", seed)
+	}
+}
+
+// A preset of the person's leaves the preset none with the read tools that it gave turned on: a plugin that is listed only later
+// opens nothing.
+func TestAResetOfAPresetOfYoursKeepsTheReadsItGaveAndOpensNoneLater(t *testing.T) {
+	h := newHarness(t)
+	tools, reads, write := listedTools(t, h)
+	require.GreaterOrEqual(t, len(reads), 2, "the control: one that the preset gives, and one that it leaves out")
+	given := reads[0]
+	gone := unlistedTools(given, write)
+	cfg := DefaultConfig("token")
+	mine := UserPreset{Tools: []string{given.MCPName, write.MCPName}, Owners: map[string]string{given.MCPName: given.PluginID, write.MCPName: write.PluginID}}
+	cfg.UserPresets = map[string]UserPreset{"Mine": mine}
+	cfg.Global.Preset = "Mine"
+	cfg.Connections = map[string]map[string]ConnectionPolicy{given.PluginID: {"one": {Policy: Policy{Preset: "Mine", ToolOverrides: map[string]ToolOverride{}}}}}
+	open := func(c *Config, tool ToolInfo, connection string) bool {
+		if tool.Scope != ScopeConnection {
+			return c.GlobalEnabled(tool)
+		}
+		return c.ConnectionEnabled(tool.PluginID, connection, tool)
+	}
+
+	h.relay.mu.Lock()
+	cfg.resetToReadOnly(h.relay.readTools())
+	h.relay.mu.Unlock()
+
+	require.Equal(t, actions.PresetNone, cfg.Global.Preset)
+	require.Equal(t, actions.PresetNone, cfg.Connections[given.PluginID]["one"].Preset)
+	for _, connection := range []string{"one", "two"} {
+		require.True(t, open(&cfg, given, connection), "%s on %s: the preset gave it", given.MCPName, connection)
+		for _, tool := range append(slices.Clone(tools), gone...) {
+			if tool.MCPName != given.MCPName {
+				require.False(t, open(&cfg, tool, connection), "%s on %s", tool.MCPName, connection)
+			}
+		}
 	}
 }
 
@@ -186,6 +277,67 @@ func TestAResetKeepsWhatRestrictsAndSaysHowManyConnectionsChange(t *testing.T) {
 	require.True(t, *lent.ToolOverrides["alpha_ping"].Confirm)
 	require.Equal(t, "2", person.questions()[0].Target.Scope["connections that change"])
 	require.Zero(t, s.configView().WiderConnections)
+}
+
+func TestTheResetQuestionSaysWhatBecomesOfThePreset(t *testing.T) {
+	for name, test := range map[string]struct {
+		choose func(t *testing.T, h *harness)
+		says   string
+		after  string
+	}{
+		"none": {
+			choose: func(t *testing.T, h *harness) {
+				require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetNone))
+			},
+			says: "Your preset was None, so the read tools open.", after: actions.PresetReadOnly,
+		},
+		"one of yours": {
+			choose: func(t *testing.T, h *harness) {
+				require.NoError(t, h.service.SaveUserPreset(h.settingsCtx, "Mine"))
+			},
+			says: "A preset of your own becomes None with its read tools on.", after: actions.PresetNone,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			person := &askedBroker{answer: true}
+			h.relay.broker = person.broker()
+			test.choose(t, h)
+			asked := len(person.questions())
+
+			require.NoError(t, h.service.ResetAgentTools(h.settingsCtx))
+
+			question := person.questions()[asked]
+			require.Contains(t, question.Message, test.says)
+			require.LessOrEqual(t, len(question.Message), 300, "the consent window cuts a longer message")
+			require.Equal(t, test.after, question.Target.Scope["after"])
+			require.Equal(t, test.after, h.service.configView().GlobalPreset)
+		})
+	}
+}
+
+// A logout or a restart comes while a quit drains the relay: the pass that Wails then makes is on the main thread, which the
+// drain waits for to take a copied credential off the clipboard. That pass does it itself and does not wait for the drain.
+func TestALogoutDuringADrainDoesNotWaitForIt(t *testing.T) {
+	h := newHarness(t)
+	_, _, cleared := copyTwice(t, h)
+	entered, mainThread := make(chan struct{}), make(chan struct{})
+	var removals atomic.Int32
+	notifierOf(h.relay).onClear = func() {
+		if removals.Add(1) == 1 {
+			close(entered)
+			<-mainThread
+		}
+	}
+	drained := make(chan error)
+	go func() { drained <- h.service.ServiceShutdown() }()
+	<-entered
+
+	require.NoError(t, h.service.ServiceShutdown())
+
+	require.Len(t, cleared(), 1, "the credential is off the clipboard before the application goes")
+	close(mainThread)
+	require.NoError(t, <-drained)
 }
 
 // A document from before borrowed connections were decided for their owner holds rows that a loan is still to carry.

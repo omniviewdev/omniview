@@ -17,8 +17,9 @@ import (
 )
 
 // What a contributor to a page is linked to is its own read, and not a walk of the graph cut down afterwards. It is a join of the keys that the index holds of the subject of the page with the
-// keys of the resources that the contributor asks about: its own, in its own connections, of the types and relationships that the asks name. Nothing is bounded before that restriction, so that
-// what a verdict says does not change with a resource the contributor does not ask about: not with how many others share a value, nor with another ask of the same read.
+// keys of the resources that the contributor asks about, of the types and relationships that the asks name: its own, in its own connections; or those of the page's plugin that it is lent, in the
+// page's connection alone. Nothing is bounded before that restriction, so that what a verdict says does not change with a resource the contributor does not ask about: not with how many others
+// share a value, nor with another ask of the same read.
 //
 // The index holds what the open connections list now, of the types that declare keys, recorded or not, so the join reads no history for links: a link that only a declaration of one connection
 // makes is no part of a contribution.
@@ -36,7 +37,9 @@ const (
 // LinkedAsk is one selection of the links of a page's subject that a contributor asks about: one offer or one condition of its bindings.
 type LinkedAsk struct {
 	ID string `json:"id"`
-	// Kinds are types of the contributor's own plugin.
+	// Of is the plugin of the page's connection, for an ask of types that it lends. Empty asks of the contributor's own.
+	Of string `json:"of,omitempty"`
+	// Kinds are types of the plugin that Of names, or of the contributor's own.
 	Kinds []string `json:"kinds"`
 	// Relationships limits the links the ask is answered from. Empty takes every one.
 	Relationships []string `json:"relationships,omitempty"`
@@ -72,6 +75,9 @@ type AskAnswer struct {
 	Coverage Coverage `json:"coverage"`
 	// Refused names a type of the ask that the contributor's plugin does not have.
 	Refused string `json:"refused,omitempty"`
+	// NotLent names the types of an ask of another plugin that are not shared with the contributor. The rows and the
+	// verdict are of the others.
+	NotLent []string `json:"notLent,omitempty"`
 }
 
 // Contribution is the answer to a [ContributionRequest], one entry for each ask, in the order of the request.
@@ -97,9 +103,15 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	answer := unknownContribution(&request)
 	var kinds []string
 	for i := range request.Asks {
-		kinds = append(kinds, request.Asks[i].Kinds...)
+		if request.Asks[i].Of == "" {
+			kinds = append(kinds, request.Asks[i].Kinds...)
+		}
 	}
-	rests := &answerSet{request: request, kinds: kinds, of: h.subjectKeys(subject), states: nil, have: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false}, admitted: nil}
+	rests := &answerSet{
+		request: request, kinds: kinds, of: h.subjectKeys(subject), lent: nil, states: nil,
+		have: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false}, admitted: nil,
+	}
+	rests.lent = h.lendings(ctx, contributor, rests)
 	rests.states = h.statesOf(contributor, rests)
 	err := h.present(ctx, principal, subject)
 	if ReadReasonOf(err) == ReadNotRecorded {
@@ -120,12 +132,15 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	return answer, err
 }
 
-// answerSet is what an answer was joined from, kept for [Hub.Stands]: what was asked, the subject as the index held it, the listing of the asked types and of the subject's, the types of
-// the contributor's plugin, and what the host said of each far end it was asked about.
+// answerSet is what an answer was joined from, kept for [Hub.Stands]: what was asked, the subject as the index held it, what was lent, the listing of the asked types and of the subject's, the
+// types of the contributor's plugin, and what the host said of each far end it was asked about.
 type answerSet struct {
-	request  ContributionRequest
-	kinds    []string
-	of       subjectKeys
+	request ContributionRequest
+	// kinds are the types that the asks name of the contributor's own plugin.
+	kinds []string
+	of    subjectKeys
+	// lent says of each type that an ask names of the page's plugin whether the contributor is lent it, in the page's connection.
+	lent     map[string]access.Lending
 	states   []heldState
 	have     ownTypes
 	admitted map[links.Resource]namedEnd
@@ -139,20 +154,49 @@ type heldState struct {
 	dropped                 int
 }
 
-// ContributorMayRead says whether a plugin that contributes to a page may be told of a resource type of a plugin: of its own alone. The type is empty where the question is of a connection of the
-// plugin and no type of it. Everything that keeps what a contributor is told asks here. To widen it is not enough on its own: the policy's Permits for a plugin's UI, the page's admission
-// (`PluginGraphService.admitPage`), the window's refusal of another plugin's name (`namesAnother`) and `useBinding`'s opened handle also hold a contributor to its own plugin. A handle has no second guard: what
-// [Hub.OpenPageHandle] opens is held by this rule alone.
-func ContributorMayRead(contributor, plugin, _ string) bool {
-	return plugin == contributor
+// page is the connection that the subject of a page is of, the one connection that lends to a contributor.
+func (s *answerSet) page() access.Key {
+	return access.Key{Plugin: s.of.self.Plugin, Connection: s.of.self.Connection}
+}
+
+// lendings asks, for a linked row, what the contributor is lent now of the types that the asks name of the page's plugin. An ask that names another plugin is lent nothing and is not asked.
+func (h *Hub) lendings(ctx context.Context, contributor invocation.Principal, set *answerSet) map[string]access.Lending {
+	page := set.page()
+	var kinds []string
+	for i := range set.request.Asks {
+		if ask := &set.request.Asks[i]; ask.Of == page.Plugin {
+			for _, kind := range ask.Kinds {
+				if !slices.Contains(kinds, kind) {
+					kinds = append(kinds, kind)
+				}
+			}
+		}
+	}
+	if len(kinds) == 0 {
+		return nil
+	}
+	lent := make(map[string]access.Lending, len(kinds))
+	for i, lending := range h.policy.MayReadEach(ctx, contributor, page, "get", kinds) {
+		lent[kinds[i]] = lending
+	}
+	return lent
+}
+
+// lends says whether a resource is of a type that is lent, in the connection that lends. It is one more way to a far end than the rule of the contributor's UI, for a linked row and its handle
+// ([Hub.OpenPageHandle]) alone: a view's own reads are still held to its own plugin by the policy's Permits, the page's admission (`PluginGraphService.admitPage`), the window's refusal of
+// another plugin's name (`namesAnother`) and `useBinding`'s opened handle.
+func lends(lent map[string]access.Lending, page access.Key, far links.Resource) bool {
+	return far.Plugin == page.Plugin && far.Connection == page.Connection && lent[far.Type].State == access.Lent
 }
 
 // statesOf reads the states that an answer set of a contributor rests on.
 func (h *Hub) statesOf(contributor invocation.Principal, set *answerSet) []heldState {
 	var held []heldState
+	page := set.page()
 	for _, one := range h.links.States(nil) {
-		asked := ContributorMayRead(contributor.Plugin(), one.Plugin, one.Type) && slices.Contains(set.kinds, one.Type) && h.policy.Permits(contributor, access.Key{Plugin: one.Plugin, Connection: one.Connection})
-		if asked || one.Plugin == set.of.self.Plugin && one.Connection == set.of.self.Connection && one.Type == set.of.self.Type {
+		own := one.Plugin == contributor.Plugin() && slices.Contains(set.kinds, one.Type) && h.policy.Permits(contributor, access.Key{Plugin: one.Plugin, Connection: one.Connection})
+		self := one.Plugin == page.Plugin && one.Connection == page.Connection && one.Type == set.of.self.Type
+		if own || self || lends(set.lent, page, links.Resource{Plugin: one.Plugin, Connection: one.Connection, Type: one.Type, Scope: "", Name: ""}) {
 			held = append(held, heldState{plugin: one.Plugin, connection: one.Connection, typ: one.Type, phase: one.Phase, whole: one.Whole, dropped: one.Dropped})
 		}
 	}
@@ -162,16 +206,16 @@ func (h *Hub) statesOf(contributor invocation.Principal, set *answerSet) []heldS
 	return held
 }
 
-// Stands says whether an answer still says what the index says: every value of the subject is looked up again, and the rows, the cut mark and the verdict of each ask are compared with what
-// the answer shows. What the index holds besides, however much of it changed, does not matter. It reads the index alone and asks nothing of the host, so that the caller can look last, after
-// every check of the host. An end that the host was not asked about and that would show is a difference.
+// Stands says whether an answer still says what the index says: what is lent is asked again, every value of the subject is looked up again, and the rows, the cut mark and the verdict of each ask
+// are compared with what the answer shows. What the index holds besides, however much of it changed, does not matter. It reads the index and what the policy lends, which the host answers from
+// what it holds, and admits nothing, so that the caller can look last, after every check of the host. An end that the host was not asked about and that would show is a difference.
 func (h *Hub) Stands(ctx context.Context, contributor invocation.Principal, answer *Contribution) bool {
 	set := answer.rests
 	if set == nil {
 		return true
 	}
 	of := h.keysOfSubject(set.of.self)
-	if of.incarnation != set.of.incarnation || !slices.Equal(set.states, h.statesOf(contributor, set)) {
+	if of.incarnation != set.of.incarnation || !maps.Equal(set.lent, h.lendings(ctx, contributor, set)) || !slices.Equal(set.states, h.statesOf(contributor, set)) {
 		return false
 	}
 	join, moved := h.joinAsks(contributor, set, &of)
@@ -201,7 +245,7 @@ func (h *Hub) contributorKeys(contributor invocation.Principal) []access.Key {
 	var keys []access.Key
 	add := func(plugin, connection string) {
 		key := access.Key{Plugin: plugin, Connection: connection}
-		if ContributorMayRead(contributor.Plugin(), plugin, "") && h.policy.Permits(contributor, key) && !slices.Contains(keys, key) {
+		if plugin == contributor.Plugin() && h.policy.Permits(contributor, key) && !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}
 	}
@@ -214,12 +258,14 @@ func (h *Hub) contributorKeys(contributor invocation.Principal) []access.Key {
 	return keys
 }
 
-// Readmit asks the checks of the far ends again: it says whether every far end of an answer is still read by the window and by the contributor, as the incarnation that its handle names.
+// Readmit asks the checks of the far ends again: it says whether every far end of an answer is still read by the window and by the contributor, or lent to it, as the incarnation that its handle
+// names.
 func (h *Hub) Readmit(ctx context.Context, contributor invocation.Principal, answer *Contribution) (bool, error) {
 	if answer.rests == nil {
 		return true, nil
 	}
-	ends, err := h.endsFor(ctx, contributor)
+	page := answer.rests.page()
+	ends, err := h.endsFor(ctx, contributor, page, h.lendings(ctx, contributor, answer.rests))
 	if err != nil {
 		return false, err
 	}
@@ -264,7 +310,7 @@ func validateAsks(request *ContributionRequest) error {
 	ids := make(map[string]bool, len(request.Asks))
 	for i := range request.Asks {
 		ask := &request.Asks[i]
-		if ask.ID == "" || len(ask.ID) > MaxAskID || ids[ask.ID] || len(ask.Kinds) == 0 || slices.ContainsFunc(ask.Kinds, func(kind string) bool { return kind == "" || !ValidText(kind) }) {
+		if ask.ID == "" || len(ask.ID) > MaxAskID || ids[ask.ID] || !ValidText(ask.Of) || len(ask.Kinds) == 0 || slices.ContainsFunc(ask.Kinds, func(kind string) bool { return kind == "" || !ValidText(kind) }) {
 			return Invalid("Each ask of a contribution has an identifier of its own and names a type.")
 		}
 		ids[ask.ID] = true
@@ -421,15 +467,19 @@ type farEnds struct {
 	request     invocation.Request
 	reach       access.Reach
 	states      []links.TypeState
+	// page is the connection of the page's subject, and lent what the contributor is lent of it.
+	page access.Key
+	lent map[string]access.Lending
 }
 
-// endsFor computes what the window reaches of the connections of the contributor's plugin, as a read that follows links does (see [call.reachLinked]).
-func (h *Hub) endsFor(ctx context.Context, contributor invocation.Principal) (*farEnds, error) {
+// endsFor computes what the window reaches of the connections of the contributor's plugin, and of the page's when something of it is lent, as a read that follows links does (see
+// [call.reachLinked]).
+func (h *Hub) endsFor(ctx context.Context, contributor invocation.Principal, page access.Key, lent map[string]access.Lending) (*farEnds, error) {
 	request, admitted := invocation.FromContext(ctx)
 	if !admitted {
 		return nil, kindForbidden()
 	}
-	ends := &farEnds{hub: h, contributor: contributor, request: request, reach: access.Reach{}, states: h.links.States(nil)}
+	ends := &farEnds{hub: h, contributor: contributor, request: request, reach: access.Reach{}, states: h.links.States(nil), page: page, lent: lent}
 	live := func(key access.Key) bool {
 		return slices.ContainsFunc(ends.states, func(state links.TypeState) bool {
 			if state.Plugin != key.Plugin || state.Connection != key.Connection {
@@ -439,7 +489,14 @@ func (h *Hub) endsFor(ctx context.Context, contributor invocation.Principal) (*f
 			return listed
 		})
 	}
-	reach, err := h.policy.LinkWalk().Extend(ctx, request, access.Reach{}, h.contributorKeys(contributor), h.gate.Enabled, live, nil)
+	keys := h.contributorKeys(contributor)
+	for _, one := range lent {
+		if one.State == access.Lent && !slices.Contains(keys, page) {
+			// First, so that the bound on connections never cuts the one that the page is of.
+			keys = slices.Insert(keys, 0, page)
+		}
+	}
+	reach, err := h.policy.LinkWalk().Extend(ctx, request, access.Reach{}, keys, h.gate.Enabled, live, nil)
 	if err != nil {
 		return nil, h.Words(ctx, OperationLinked, err)
 	}
@@ -463,7 +520,7 @@ const (
 func (e *farEnds) of(ctx context.Context, far links.Resource, incarnation string) (Resource, endState) {
 	var none Resource
 	h := e.hub
-	if !h.policy.Permits(e.contributor, access.Key{Plugin: far.Plugin, Connection: far.Connection}) || !e.request.PermitsConnection(ctx, far.Plugin, far.Connection) {
+	if !lends(e.lent, e.page, far) && !h.policy.Permits(e.contributor, access.Key{Plugin: far.Plugin, Connection: far.Connection}) || !e.request.PermitsConnection(ctx, far.Plugin, far.Connection) {
 		return none, endRefused
 	}
 	if !slices.ContainsFunc(e.states, func(state links.TypeState) bool {
@@ -521,18 +578,16 @@ type ownTypes struct {
 	known   bool
 }
 
-// ownTypesOf reads the types of the contributor's plugin. The catalogue says which types the plugin has only when it is whole: a connection that the contributor reads has said what it
-// observes and waits for, and none is left that the host has not planned.
-func (h *Hub) ownTypesOf(ends *farEnds, kinds []string) ownTypes {
-	out := ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: make(map[string]bool), known: false}
-	own := h.contributorKeys(ends.contributor)
-	for _, state := range ends.states {
-		if slices.Contains(own, access.Key{Plugin: state.Plugin, Connection: state.Connection}) {
-			out.states, out.catalog[state.Type] = append(out.states, state), true
+// listingOf is what the index has of the types of some connections: those that declare keys, their states, and the connections that the host cannot say that of yet.
+func (h *Hub) listingOf(states []links.TypeState, of []access.Key) ownTypes {
+	out := ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false}
+	for _, state := range states {
+		if slices.Contains(of, access.Key{Plugin: state.Plugin, Connection: state.Connection}) {
+			out.states = append(out.states, state)
 		}
 	}
 	for _, one := range h.links.Bearing() {
-		if !slices.Contains(own, access.Key{Plugin: one.Plugin, Connection: one.Connection}) {
+		if !slices.Contains(of, access.Key{Plugin: one.Plugin, Connection: one.Connection}) {
 			continue
 		}
 		if !one.Planned {
@@ -540,12 +595,26 @@ func (h *Hub) ownTypesOf(ends *farEnds, kinds []string) ownTypes {
 			continue
 		}
 		out.bearing = append(out.bearing, one)
+	}
+	return out
+}
+
+// ownTypesOf reads the types of the contributor's plugin. The catalogue says which types the plugin has only when it is whole: a connection that the contributor reads has said what it
+// observes and waits for, and none is left that the host has not planned.
+func (h *Hub) ownTypesOf(ends *farEnds, kinds []string) ownTypes {
+	own := h.contributorKeys(ends.contributor)
+	out := h.listingOf(ends.states, own)
+	out.catalog = make(map[string]bool)
+	for _, state := range out.states {
+		out.catalog[state.Type] = true
+	}
+	for _, one := range out.bearing {
 		for _, typ := range one.Types {
 			out.catalog[typ] = true
 		}
 	}
 	for _, connection := range ends.reach.Connections() {
-		if !ContributorMayRead(ends.contributor.Plugin(), connection.Plugin, "") {
+		if connection.Plugin != ends.contributor.Plugin() {
 			continue
 		}
 		out.known = out.known || connection.Reason == access.Reads
@@ -587,22 +656,35 @@ func (l *ownTypes) pending(kinds []string) []Indexing {
 	return out
 }
 
-// joinAsks is the join of a subject's keys with the index as it is now, from which the asks of a set are answered; it reports that something moved during it (see [Hub.joinEnds]).
+// joinAsks is the join of a subject's keys with the index as it is now, from which the asks of a set are answered; it reports that something moved during it (see [Hub.joinEnds]). The asks of
+// the contributor's own types and those of lent ones are joined apart, so that what is lent is answered the same whatever the contributor's own connections hold.
 func (h *Hub) joinAsks(contributor invocation.Principal, set *answerSet, of *subjectKeys) (askJoin, bool) {
-	// The rules of the subject's connection and the contributor's own, never of every plugin (see [LinkSource.RulesFor]).
-	rules := h.links.RulesFor(append(h.contributorKeys(contributor), access.Key{Plugin: of.self.Plugin, Connection: of.self.Connection}))
-	ends, moved := h.joinEnds(of, strongFirst(rules), func(far links.Resource) bool {
-		return ContributorMayRead(contributor.Plugin(), far.Plugin, far.Type) && slices.Contains(set.kinds, far.Type)
-	})
-	return askJoin{
-		reached: nil, key: nil, of: of, have: &set.have, ends: ends, found: slices.SortedFunc(maps.Keys(ends), compareResources), admitted: set.admitted,
-		probable: set.request.Links == LinksAll,
-	}, moved
+	join := askJoin{
+		reached: nil, key: nil, of: of, have: &set.have, own: joinedEnds{ends: nil, found: nil}, lentEnds: joinedEnds{ends: nil, found: nil},
+		page: set.page(), lent: set.lent, listed: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false},
+		admitted: set.admitted, probable: set.request.Links == LinksAll,
+	}
+	// The rules of the subject's connection and of what is asked about, never of every plugin (see [LinkSource.RulesFor]).
+	ends := func(of *subjectKeys, connections []access.Key, wanted func(links.Resource) bool) (joinedEnds, bool) {
+		found, moved := h.joinEnds(of, strongFirst(h.links.RulesFor(connections)), wanted)
+		return joinedEnds{ends: found, found: slices.SortedFunc(maps.Keys(found), compareResources)}, moved
+	}
+	var movedOwn, movedLent bool
+	if len(set.kinds) > 0 {
+		join.own, movedOwn = ends(of, append(h.contributorKeys(contributor), join.page), func(far links.Resource) bool {
+			return far.Plugin == contributor.Plugin() && slices.Contains(set.kinds, far.Type)
+		})
+	}
+	if len(set.lent) > 0 {
+		join.listed = h.listingOf(h.links.States(nil), []access.Key{join.page})
+		join.lentEnds, movedLent = ends(of, []access.Key{join.page}, func(far links.Resource) bool { return lends(set.lent, join.page, far) })
+	}
+	return join, movedOwn || movedLent
 }
 
 func (h *Hub) joinContribution(ctx context.Context, contributor invocation.Principal, set *answerSet) (Contribution, error) {
 	answer := unknownContribution(&set.request)
-	reached, err := h.endsFor(ctx, contributor)
+	reached, err := h.endsFor(ctx, contributor, set.page(), set.lent)
 	if err != nil {
 		return answer, err
 	}
@@ -631,71 +713,135 @@ func strongFirst(rules []graphhistory.KeyLinkRule) []graphhistory.KeyLinkRule {
 	return ordered
 }
 
-// askJoin is what one join of a subject's keys found, from which each ask is answered.
+// joinedEnds is what one join found: the ends, and their resources in order.
+type joinedEnds struct {
+	ends  map[links.Resource]*joinedEnd
+	found []links.Resource
+}
+
+// askJoin is what the joins of a subject's keys found, from which each ask is answered.
 type askJoin struct {
 	// reached asks the host of an end that was not asked about yet; nil when the join repeats another and asks nothing.
-	reached  *farEnds
-	key      *handleKey
-	of       *subjectKeys
-	have     *ownTypes
-	ends     map[links.Resource]*joinedEnd
-	found    []links.Resource
+	reached *farEnds
+	key     *handleKey
+	of      *subjectKeys
+	have    *ownTypes
+	// own are the ends of the contributor's own types, and lentEnds those of what it is lent of the page's connection, whose listing is listed.
+	own      joinedEnds
+	lentEnds joinedEnds
+	page     access.Key
+	lent     map[string]access.Lending
+	listed   ownTypes
 	admitted map[links.Resource]namedEnd
 	probable bool
 }
 
 func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) error {
+	if ask.Of != "" {
+		return j.answerLent(ctx, ask, out)
+	}
 	if j.have.known {
 		if n := slices.IndexFunc(ask.Kinds, func(kind string) bool { return !j.have.catalog[kind] }); n >= 0 {
 			out.Linked, out.Refused, out.Coverage.Partial = LinkedNo, ask.Kinds[n], false
 			return nil
 		}
 	}
+	unread, err := j.rows(ctx, ask, j.own, out)
+	if err != nil {
+		return err
+	}
+	out.Coverage.Indexing = j.have.pending(ask.Kinds)
+	out.Coverage.Skipped = append(out.Coverage.Skipped, j.have.unplanned...)
+	out.Coverage.Partial = unread || !j.of.known || len(out.Coverage.Indexing) > 0 || len(j.have.unplanned) > 0
+	out.Linked = verdictOf(out)
+	return nil
+}
+
+// answerLent answers an ask of types of another plugin. A plugin that is not the page's lends nothing here, and the answer is that of a type that is not shared: it does not say that the plugin
+// is there. No connection is named in it.
+func (j *askJoin) answerLent(ctx context.Context, ask *LinkedAsk, out *AskAnswer) error {
+	var lent []string
+	unknown := false
+	for _, kind := range ask.Kinds {
+		var lending access.Lending
+		if ask.Of == j.page.Plugin {
+			lending = j.lent[kind]
+		}
+		switch lending.State {
+		case access.Lent:
+			lent = append(lent, kind)
+		case access.LendingUnknown:
+			unknown = true
+		case access.LendingRefused, "":
+			// The empty state is that of an ask of another plugin than the page's, which nothing was asked of.
+			out.NotLent = append(out.NotLent, kind)
+		}
+	}
+	out.Coverage.Partial = unknown
+	if len(lent) > 0 {
+		unread, err := j.rows(ctx, &LinkedAsk{ID: ask.ID, Of: ask.Of, Kinds: lent, Relationships: ask.Relationships, Weak: ask.Weak}, j.lentEnds, out)
+		if err != nil {
+			return err
+		}
+		for _, pending := range j.listed.pending(lent) {
+			pending.Connection = ""
+			out.Coverage.Indexing = append(out.Coverage.Indexing, pending)
+		}
+		for _, skipped := range j.listed.unplanned {
+			skipped.Connection = ""
+			out.Coverage.Skipped = append(out.Coverage.Skipped, skipped)
+		}
+		out.Coverage.Partial = unknown || unread || !j.of.known || len(out.Coverage.Indexing) > 0 || len(out.Coverage.Skipped) > 0
+	}
+	out.Linked = verdictOf(out)
+	return nil
+}
+
+func verdictOf(answer *AskAnswer) LinkedVerdict {
+	switch {
+	case len(answer.Nodes) > 0:
+		return LinkedYes
+	case answer.Coverage.Partial:
+		return LinkedUnknown
+	}
+	return LinkedNo
+}
+
+// rows adds the first matches of an ask among the ends of a join, and reports that an end of it cannot be read now.
+func (j *askJoin) rows(ctx context.Context, ask *LinkedAsk, of joinedEnds, out *AskAnswer) (bool, error) {
 	unread := false
-	for _, far := range j.found {
-		by, asked := j.ruleOf(ask, far)
+	for _, far := range of.found {
+		by, asked := j.ruleOf(ask, far.Type, of.ends[far])
 		if !asked {
 			continue
 		}
-		end, err := j.end(ctx, far)
+		end, err := j.end(ctx, far, of.ends[far].incarnation)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if end.state != endRead {
 			unread = unread || end.state == endUnread
 			continue
 		}
-		named := end.resource
 		if len(out.Nodes) == DefaultLinkedPerRoot {
 			out.Truncated = true
 			break
 		}
 		edge := askEdge(len(out.Nodes)+1, j.of.self, far, by)
-		out.Nodes = append(out.Nodes, Node{Resource: named, Depth: depthOfFar(&edge), State: NodeLive, Unresolved: false, Stub: nil, Attributes: nil, Findings: nil})
+		out.Nodes = append(out.Nodes, Node{Resource: end.resource, Depth: depthOfFar(&edge), State: NodeLive, Unresolved: false, Stub: nil, Attributes: nil, Findings: nil})
 		out.Edges = append(out.Edges, edge)
 	}
-	out.Coverage.Indexing = j.have.pending(ask.Kinds)
-	out.Coverage.Skipped = append(out.Coverage.Skipped, j.have.unplanned...)
-	out.Coverage.Partial = unread || !j.of.known || len(out.Coverage.Indexing) > 0 || len(j.have.unplanned) > 0
-	switch {
-	case len(out.Nodes) > 0:
-		out.Linked = LinkedYes
-	case out.Coverage.Partial:
-		out.Linked = LinkedUnknown
-	default:
-		out.Linked = LinkedNo
-	}
-	return nil
+	return unread, nil
 }
 
 // ruleOf is the rule by which an end answers an ask, if it does: a strong one where one does, whichever of the keys each joins by, and else the first weak one.
-func (j *askJoin) ruleOf(ask *LinkedAsk, far links.Resource) (*keyedBy, bool) {
-	if !slices.Contains(ask.Kinds, far.Type) {
+func (j *askJoin) ruleOf(ask *LinkedAsk, typ string, end *joinedEnd) (*keyedBy, bool) {
+	if !slices.Contains(ask.Kinds, typ) {
 		return nil, false
 	}
 	var probable *keyedBy
-	for i := range j.ends[far].by {
-		one := &j.ends[far].by[i]
+	for i := range end.by {
+		one := &end.by[i]
 		if len(ask.Relationships) > 0 && !slices.Contains(ask.Relationships, one.rule.Relationship) {
 			continue
 		}
@@ -719,15 +865,15 @@ type namedEnd struct {
 var errNotAsked = errors.New("the host was not asked about this end")
 
 // end names an end and seals its handle, once for all the asks.
-func (j *askJoin) end(ctx context.Context, far links.Resource) (namedEnd, error) {
+func (j *askJoin) end(ctx context.Context, far links.Resource, incarnation string) (namedEnd, error) {
 	named, known := j.admitted[far]
 	if known {
-		return named.under(j.ends[far].incarnation), nil
+		return named.under(incarnation), nil
 	}
 	if j.reached == nil {
 		return named, errNotAsked
 	}
-	named.resource, named.state = j.reached.of(ctx, far, j.ends[far].incarnation)
+	named.resource, named.state = j.reached.of(ctx, far, incarnation)
 	if named.state == endRead {
 		handle, err := j.key.seal(&Target{PluginID: named.resource.PluginID, Route: named.resource.Route, Reference: named.resource.Reference, page: nil}, false)
 		if err != nil {
