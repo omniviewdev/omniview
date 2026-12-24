@@ -115,7 +115,7 @@ import { createPageContext, PageContextSourceContext, readInOf, type PageContext
 import { admitPageApply, type PageApplyWindow } from './pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
-import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -1031,7 +1031,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     // The entry of the page on screen: the leaf that opens that page with the parameters the route carries, else the page's leaf that names none. An object's page selects the list it belongs to (its parameters are the object's, and no leaf is made of them).
     // The host's page of an object selects the host's list of its type.
     const listOfObject = ordinary?.contribution === SCHEMA_OBJECT_PAGE ? { page: SCHEMA_LIST_PAGE, params: { type: textParamsOf(ordinary).type ?? '' } } : undefined;
-    const asked = ordinary ? listOfObject ?? (onScreen?.kind === 'detail' ? { page: onScreen.definition.list?.page, params: NO_PARAMS } : { page: pageOf(contribution, ordinary), params: textParamsOf(ordinary) }) : undefined;
+    const asked = ordinary ? listOfObject ?? (objectOf(onScreen) !== undefined ? { page: objectOf(onScreen)?.list?.page, params: NO_PARAMS } : { page: pageOf(contribution, ordinary), params: textParamsOf(ordinary) }) : undefined;
     const current = route?.kind === 'extension-view' && route.plugin === shown.id && route.point === contribution.sidebar.outlet
       ? group?.leaves.find(leaf => leaf.binding.offer === route.offer)?.node.id
       : asked?.page === undefined ? undefined : currentOf(opened, asked.page, asked.params);
@@ -1693,8 +1693,8 @@ function ConnectionFace({ pluginId, pluginName, route, page, frames, names, conn
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
-    frames.publish(routeKey(route), { tab: { title: page.title, icon: page.icon }, path, scope: name === undefined ? undefined : [{ label: 'Connection', icon: 'server', text: name, role: 'connection' }] });
-  }, [frames, route, page, path, name, generation]);
+    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, path, scope: name === undefined ? undefined : [{ label: 'Connection', icon: 'server', text: name, role: 'connection' }] });
+  }, [frames, route, face.title, page.icon, path, name, generation]);
 
   return null;
 }

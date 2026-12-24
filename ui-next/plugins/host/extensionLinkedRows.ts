@@ -20,6 +20,9 @@ const unlisted = ({ plugin, connection, reference }: LinkedResource, { indexing,
   return skipped.some(covers) || indexing?.some(one => covers(one) && one.type === reference.address.type) === true;
 };
 
+/** All that an answer says, as text: the same text is the same answer. */
+const textOf = (answer: ReadonlyMap<string, unknown>): string => JSON.stringify([...answer], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+
 /** What a row's handle is kept by: the resource it names, incarnation and all. */
 const objectOf = ({ plugin, connection, reference }: LinkedResource): string => JSON.stringify([plugin, connection, reference]);
 
@@ -49,7 +52,7 @@ function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, conne
 /**
  * The answers of a linked read of one subject, as a contributor is shown them: each row by its handle, with no address. Every answer seals its handles anew, so `held`, which the caller keeps for
  * the reads of one contributor and subject, gives a row the handle it had for as long as it names the same object, incarnation and all: a view that opened it keeps what it opened. `last` is what those reads said before: while the host
- * has not listed a type, or knows nothing of a connection, the rows it was shown of them stay, but for those of a type that is no longer shared.
+ * has not listed a type, or knows nothing of a connection, the rows it was shown of them stay, but for those of a type that is no longer shared. An answer that says what `last` said is `last`.
  */
 export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, labelOf: (plugin: string, connection: string) => string, held = new Map<string, string>(), last?: LinkedAnswer): LinkedAnswer {
   if (result.unrecorded) {
@@ -64,8 +67,8 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
     return kept;
   };
 
-  return Object.freeze({
-    state: 'ready',
+  const answer = Object.freeze({
+    state: 'ready' as const,
     asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated, coverage, refused, notLent }) => {
       const read = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf, handleOf) ?? []);
       // Not listed is not absent: a row that was shown stays where the answer says that of its type and connection, and no other does.
@@ -91,4 +94,6 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
       return [id, Object.freeze({ linked, truncated: truncated || omitted || (read.length > said && shown!.truncated), coverage, refused, rows, targets, ...(notLent?.length ? { notLent: Object.freeze([...notLent]) } : {}) })] as const;
     })),
   });
+  // One that says what was said is that answer still, so that nothing is drawn again: a redraw would tell the contributor that something was listed, also of a type it is not lent.
+  return last?.state === 'ready' && textOf(last.asks) === textOf(answer.asks) ? last : answer;
 }

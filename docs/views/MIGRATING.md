@@ -1,6 +1,20 @@
 # Migrate views
 
 Each entry names what was removed, why, and what replaces it.
+
+## A custom page can name the object it shows
+
+Nothing was removed. `CustomPageV1.definition` is new and optional: the `kind`, `tile`, `identity` and `list` of a detail page's definition, for a custom page of scope `connection` that is the page of one object.
+
+| Without it | With it |
+| --- | --- |
+| every tab of the page is called by its `title`, with its `icon` | `{name} · {Kind}`, with the shortest qualifier and the type's glyph |
+| the path ends in the `title` | the path links to the list and ends in the object's name |
+| no entry of the sidebar is current | the list's entry is |
+| a connection chosen on the tab keeps the page and drops its parameters | the list opens in that connection |
+
+`list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
+
 ## A detail page names the type it shows (BREAKING)
 
 Changes to what a contribution may say, in `@omniviewdev/runtime/ui/pages/v1` and in the admission of a bundle:
@@ -535,7 +549,7 @@ Why: the graph has no answer for a type it does not record, and its answer to a 
 
 Changed, in the host:
 
-- A session that follows its source stays open after its last reader, for as long as the idle sessions of the whole host hold no more than 256 MiB together. There is no timer: the one that was left longest ago closes first when the host needs the room, and a session with a reader never closes for another. One that no reader can ask for again (of an object that a closed window showed, of an agent, or of an older contract) closes with its last reader. `sourceSessionLinger` (30 s) and `maxSourceSessions` (64 for a connection) are gone, and so is the refusal of a list because a connection had 64 sessions (the reason `connection_sessions` of the span `viewdata.open`).
+- A session that follows its source stays open after its last reader, for as long as the idle sessions of the whole host hold no more than 256 MiB together. A list has no timer: the one that was left longest ago closes first when the host needs the room, and a session with a reader never closes for another. A session of one object (an `object` binding, or a scope that names one object by its ID) also closes when it has had no reader for 2 minutes: it holds one row, so the memory never bounds it, and the watches that it keeps at the source would add up with each object that a person passes. One that no reader can ask for again (of an object that a closed window showed, of an agent, or of an older contract) closes with its last reader. `sourceSessionLinger` (30 s) and `maxSourceSessions` (64 for a connection) are gone, and so is the refusal of a list because a connection had 64 sessions (the reason `connection_sessions` of the span `viewdata.open`).
 - What is read in the background (graph ingest and its watches, checks, plugins and agents) has an allowance of its own, as large as that of the pages, for what is open and for the bytes read at once. Neither can use up the other's.
 
 Added:

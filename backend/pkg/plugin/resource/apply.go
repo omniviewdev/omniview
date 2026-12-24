@@ -285,6 +285,10 @@ func (s applyScope) Hidden() bool {
 	return s.named || (s.privacy != nil && s.at.Sensitive())
 }
 
+func (s applyScope) Declares(name string) bool {
+	return s.privacy != nil && s.privacy.Declares(s.at, name)
+}
+
 const applyConflictCode = "CONFLICT"
 
 // applyWritten is a write a plugin was asked for, with what the host read and may show. It is zero where a refusal is of no write.

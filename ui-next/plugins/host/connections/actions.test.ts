@@ -21,6 +21,7 @@ const entry = {
       landing: { kind: 'custom', scope: 'plugin', title: 'Landing' },
       settings: { kind: 'custom', scope: 'connection', title: 'Settings' },
       item: { kind: 'detail', definition: { list: { page: 'items', label: 'Items' } } },
+      sheet: { kind: 'custom', scope: 'connection', title: 'Item', definition: { list: { page: 'items', label: 'Items' } } },
       orphan: { kind: 'detail', definition: {} },
     },
   },
@@ -68,6 +69,14 @@ describe('switching the tab on screen to another connection', () => {
     expect(w.connect).toHaveBeenCalledWith('acme', 'south');
     expect(w.navigate).toHaveBeenCalledWith('t1', { route: route('jobs', 'south') }, { history: 'replace', source: 'connection', reuse: true });
     expect(w.connect.mock.invocationCallOrder[0]).toBeLessThan(w.navigate.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('leaves the page of one object that the plugin draws itself for the list, as it leaves a detail page: the object is the old connection\'s', async () => {
+    const w = world({ ...route('sheet', 'north'), params: { connection: 'north', name: 'a' } });
+
+    await expect(w.actions.switchTab('t1', 'south')).resolves.toEqual({ ok: true });
+
+    expect(w.navigate).toHaveBeenCalledWith('t1', { route: route('items', 'south') }, { history: 'replace', source: 'connection', reuse: true });
   });
 
   it('keeps an overview page when the connection changes: it is the page of a scope, not of an object, so the new connection has its own and the tab does not go to a list', async () => {

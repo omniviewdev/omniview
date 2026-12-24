@@ -11,6 +11,8 @@ import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/
 import type { OpenSubject } from '../../../shell/panel/subject';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
+// The section is a chunk of its own. Loaded here, its first load is not part of the first test's time.
+import './FindingsSection';
 import { FindingsSlot, type FindingsSubject } from './FindingsSlot';
 import { fakeFindingService } from './testing';
 

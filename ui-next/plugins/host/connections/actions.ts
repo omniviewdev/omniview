@@ -1,7 +1,7 @@
 import type { Route, TabId, TabsStore } from '../../../shell';
 import { navigationOrigin, type ExtensionViewRoute, type OpenResult, type TabResult, type TabRoute } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensionAuthority';
-import { connectionOf, readsNoConnection, type PluginSource } from '../contributions';
+import { connectionOf, objectOf, readsNoConnection, type PluginSource } from '../contributions';
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { NO_WINDOWS } from '../windows';
 import type { AskDiscard } from '../useViewNavigation';
@@ -54,8 +54,8 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
   const homeIn = (entry: Ready, key: string): Route => ({ plugin: entry.id, contribution: entry.contribution.home, params: { connection: key } });
 
   /**
-   * Where a tab of the plugin goes when its connection changes: the page it is on, in the new connection, when that page is a list, an overview or a custom page of a connection (the page of a scope, which the new connection has as well); the list an object's page belongs to when it is a detail
-   * page (the object is the old connection's, and the new one has no page for it); the plugin's first page when the tab is on a page the plugin no longer has, and when it is on a page that is read in no connection (the landing: there is no connection to change, and the person chose one).
+   * Where a tab of the plugin goes when its connection changes: the page it is on, in the new connection, when that page is a list, an overview or a custom page of a connection (the page of a scope, which the new connection has as well); the list an object's page belongs to when it is the page of one
+   * object, a detail page or a custom page that names it (the object is the old connection's, and the new one has no page for it); the plugin's first page when the tab is on a page the plugin no longer has, and when it is on a page that is read in no connection (the landing: there is no connection to change, and the person chose one).
    */
   const targetOf = (entry: Ready, from: Route, key: string): Route => {
     const { pages } = entry.contribution;
@@ -63,9 +63,9 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
       return homeIn(entry, key);
     }
 
-    const page = pages[from.contribution];
-    if (page?.kind === 'detail') {
-      const list = page.definition.list?.page;
+    const object = objectOf(pages[from.contribution]);
+    if (object !== undefined) {
+      const list = object.list?.page;
       return list !== undefined && Object.hasOwn(pages, list) ? { plugin: entry.id, contribution: list, params: { connection: key } } : homeIn(entry, key);
     }
 

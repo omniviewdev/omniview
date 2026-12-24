@@ -3857,6 +3857,41 @@ export type PageOperationAction = {
 export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 
 // @public
+export function PaneStack(input: PaneStackProps): JSX.Element;
+
+// @public (undocumented)
+export type PaneStackPane = {
+    readonly id: string;
+    readonly title: string;
+    readonly note?: string | undefined;
+    readonly weight?: number | undefined;
+    readonly defaultWeight: number;
+    readonly collapsed: boolean;
+    readonly status?: {
+        readonly role: StatusRole;
+        readonly label: string;
+    } | undefined;
+    readonly current?: boolean | undefined;
+    readonly actions?: ReactNode;
+    readonly end?: ReactNode;
+    readonly closedTitle?: DataAttributes | undefined;
+    readonly children: ReactNode;
+} & DataAttributes;
+
+// @public (undocumented)
+export type PaneStackProps = {
+    readonly panes: readonly PaneStackPane[];
+    readonly onChange: (next: Readonly<Record<string, PaneStackState>>) => void;
+    readonly onMove?: ((id: string, before: string | undefined) => void) | undefined;
+} & DataAttributes;
+
+// @public
+export type PaneStackState = {
+    readonly weight?: number | undefined;
+    readonly collapsed: boolean;
+};
+
+// @public
 export function parseInstant(text: string): bigint | undefined;
 
 // @public

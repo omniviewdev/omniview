@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 3,
+  "revision": 4,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:96b756c76ece63342613a81bd01f4199bb84c8938503c11cd23060415609a7d6",
+  "digest": "sha256:fb797d1d801941930e371b31e17e6e7148c87257665d138b4e37ee1af106b6a1",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -921,6 +921,10 @@
       "since": 0
     },
     {
+      "key": "member:ContributionV1.pages[kind=custom].definition",
+      "since": 4
+    },
+    {
       "key": "member:ContributionV1.pages[kind=custom].icon",
       "since": 0
     },
@@ -1135,6 +1139,46 @@
     {
       "key": "member:CustomPageV1.Body.context",
       "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.definition",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.identity",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.kind",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.list",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.list.label",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.list.page",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.tile",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.tile.icon",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.tile.tone",
+      "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.definition.tile.type",
+      "since": 4
     },
     {
       "key": "member:CustomPageV1.icon",
@@ -4275,6 +4319,10 @@
     {
       "key": "member:PageV1[kind=custom].Body",
       "since": 0
+    },
+    {
+      "key": "member:PageV1[kind=custom].definition",
+      "since": 4
     },
     {
       "key": "member:PageV1[kind=custom].icon",

@@ -37,6 +37,8 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-clie
   ...await original<Record<string, unknown>>(),
   Contribution: contribution,
 }));
+// The reads rest on the catalog of the page's connection besides; how they follow it is `useLinkedContributions.test.ts`'s to say.
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', () => ({ useResourceCatalog: () => ({ data: 'r1', isFetching: false }) }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
   ...await original<Record<string, unknown>>(),
   GetActions: async () => [],

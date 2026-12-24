@@ -74,6 +74,7 @@ export * from './components/NumberInput';
 export * from './components/ObjectTree';
 export * from './components/PageHeader';
 export * from './components/PagedPicker';
+export * from './components/PaneStack';
 export * from './components/PathTree';
 export * from './components/Pending';
 export * from './components/Pipeline';

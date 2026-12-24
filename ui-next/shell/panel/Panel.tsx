@@ -24,7 +24,7 @@ type PanelProps = { readonly platform: Platform };
 /**
  * The bottom panel (ch16 section H) and its splitter: two items of the window's grid, the 5 px gutter above and the region below it. The region is hidden, not unmounted, when the panel is
  * closed (`display: none`: no layout, no paint, and the bodies of its sessions stay mounted and keep streaming); a closed panel draws no handle. The region's height is the stylesheet's:
- * the default, or the one custom property `--_size` that holds what the user chose. See `./splitter.ts` for what a drag costs.
+ * the default, or the one custom property `--_size` that holds what the user chose. See `@omniviewdev/kit/splitter` for what a drag costs.
  */
 export function Panel({ platform }: PanelProps) {
   const { store, terminalMenuContent } = usePanel();

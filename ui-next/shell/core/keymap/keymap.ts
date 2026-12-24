@@ -37,7 +37,7 @@ import { DEFAULT_ROWS } from './defaults';
 // character and the modifiers, and by nothing else, so a held key and the routes that ask about one press cost one lookup. The router asks first whether the key is bound at all (`binds`): a key that no binding
 // is, with or without Control or Command, ends there, and a chord a person bound without either is a chord of the window like any other, with one rule: a text entry (the router's `WIDGET`: a field, a terminal, an editor, the palette's input) takes every key but a host chord, so a chord with no modifier runs its command only where nothing is typed, and is a character where something is.
 //
-// The keydown listeners that stay, because they are gestures and widgets and not chords: `ui-next/shell/panel/panes/sash.ts`, `shell/splitter.ts` and `shell/stripDrag.ts` (Escape during a drag);
+// The keydown listeners that stay, because they are gestures and widgets and not chords: `ui-next/shell/panel/panes/sash.ts`, `packages/kit/src/splitter/splitter.ts` and `shell/stripDrag.ts` (Escape during a drag);
 // `panel/terminal/gutter/useCommandGutter.tsx`, `terminal/links/useTerminalLinks.tsx` and `terminal/links/fileProvider.ts` (the terminal); `ui-next/consent/ActionConfirm.tsx` (the consent window,
 // its own app); in the kit, `CodeEditor/presentation.ts` and `runtime.ts`, `DataTable/resize.ts` (two), `HoverCard/controller.ts`, `Matrix/MarkDetails.tsx`, `Menu/controller.ts`,
 // `Sortable/sortable.ts` (two) and `TooltipHost/controller.ts`.

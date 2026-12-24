@@ -909,7 +909,8 @@ export class ChangesRequest {
  */
 export class Contribution {
     /**
-     * Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed. Every ask is then unknown.
+     * Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed, or the person records no resource history and nothing declared links it. No ask is then known to
+     * be linked.
      */
     "unrecorded"?: boolean;
     "asks": AskAnswer[];
@@ -1212,6 +1213,11 @@ export class Coverage {
      * Left lists the types the caller may read that the history does not record, whose links a read of another instant than now left out. It is left out when there is none.
      */
     "left"?: LeftOut[];
+
+    /**
+     * HistoryOff says that the person records no resource history, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
+     */
+    "historyOff"?: boolean;
 
     /** Creates a new Coverage instance. */
     constructor($$source: Partial<Coverage> = {}) {

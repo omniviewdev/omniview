@@ -1,5 +1,5 @@
 import { memo, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type Ref, type UIEvent } from 'react';
-import { allGroupIds, flatten, press, revealed, stopOf, toggled, typeahead, type TreeRow } from '../../tree';
+import { allGroupIds, flatten, hasNode, press, revealed, stopOf, toggled, typeahead, type TreeRow } from '../../tree';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { isTyping, TYPING_MS, type Typed } from '../../shared/typeahead';
@@ -252,6 +252,9 @@ export function Tree<Node extends TreeNode = TreeNode>({
   // A row to move to once it is drawn: the keys that move the Tab stop, and the handle, say where, and the layout effect below gets there.
   const pending = useRef<{ readonly id: string; readonly focus: boolean } | undefined>(undefined);
 
+  // The row the focus is on, and its place. The element that has the focus may leave the document, which is told of by no event.
+  const focused = useRef<{ readonly id: string; readonly index: number; readonly element: HTMLElement } | undefined>(undefined);
+
   const base: readonly TreeNode[] = nodes;
   const rows = useMemo(() => flatten(base, open), [base, open]);
   const stop = useMemo(() => stopOf(rows, stopId, selected), [rows, stopId, selected]);
@@ -328,7 +331,42 @@ export function Tree<Node extends TreeNode = TreeNode>({
     }
   }, [rows, rowHeight, topRow, seek]);
 
+  // A row that is scrolled out of what is drawn takes the focus with it, and is still a row: the person went away from it, so it is no more followed.
+  useLayoutEffect(() => {
+    const last = focused.current;
+    const index = last === undefined ? -1 : rows.findIndex((row) => row.id === last.id);
+    if (last !== undefined && index >= 0) {
+      // Rows may have come in above it: its place is the one it has now.
+      focused.current = last.element.isConnected ? { ...last, index } : undefined;
+    }
+  });
+
+  // The row that has the focus may leave with the next nodes: the focus goes to the row that has its place then, else to the last, and stays on the tree while there is none.
+  useLayoutEffect(() => {
+    const last = focused.current;
+    const element = viewport.current;
+    if (last === undefined || element === null || (document.activeElement !== document.body && document.activeElement !== element) || rows.some((row) => row.id === last.id)) {
+      return;
+    }
+
+    const index = Math.min(last.index, rows.length - 1);
+    const next = rows[index];
+    if (next === undefined) {
+      element.focus({ preventScroll: true });
+      return;
+    }
+
+    pending.current = { id: next.id, focus: true };
+    setStopId(next.id);
+    setSeek((count) => count + 1);
+  }, [rows]);
+
   const go = (id: string, focus = true) => {
+    // A row on its way to the focus is reached before anything else is brought into sight.
+    if (!focus && pending.current?.focus === true && hasNode(base, pending.current.id)) {
+      return;
+    }
+
     pending.current = { id, focus };
     setSeek((count) => count + 1);
     if (focus) {
@@ -406,6 +444,11 @@ export function Tree<Node extends TreeNode = TreeNode>({
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
     const found = rowOf(event);
     const row = found?.own === true ? rowAt(found.element) : undefined;
+    // A window that loses the focus keeps the element that has it.
+    if (document.activeElement !== event.target) {
+      focused.current = undefined;
+    }
+
     if (row !== undefined) {
       onIntent?.(row.id, row.node as Node, 'off', 'focus');
     }
@@ -446,6 +489,10 @@ export function Tree<Node extends TreeNode = TreeNode>({
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const found = rowOf(event);
     const row = found?.own === true ? rowAt(found.element) : undefined;
+    if (found !== undefined) {
+      focused.current = row === undefined ? undefined : { id: row.id, index: rows.indexOf(row), element: found.element };
+    }
+
     if (row !== undefined && row.id !== stopId) {
       setStopId(row.id);
     }
@@ -523,6 +570,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
       role="tree"
       aria-label={label}
       data-ov-part="tree"
+      tabIndex={rows.length === 0 ? -1 : undefined}
       data-ov-height={height}
       data-ov-surface={surface}
       data-ov-accent={accent}

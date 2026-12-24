@@ -34,6 +34,7 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"resource/shown/changed",
 		"resource/graph-watch/changed",
 		"resource/estate-inventory/changed",
+		"resource/linked/changed",
 		"settings/changed",
 		"windows/changed",
 		"metric/observation",

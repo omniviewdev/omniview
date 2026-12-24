@@ -392,9 +392,17 @@ func ingestDeclares(catalog resourcev2.Catalog, declared map[string][]resourcev2
 			}
 		}
 		for _, declaration := range declared[one.Type] {
-			if ingestRecordable(catalog.Types[i], declaration, byType) && !slices.Contains(one.Targets, declaration.TargetType) {
+			if !ingestRecordable(catalog.Types[i], declaration, byType) {
+				continue
+			}
+			if !slices.Contains(one.Targets, declaration.TargetType) {
 				one.Targets = append(one.Targets, declaration.TargetType)
 			}
+			rule := graphextract.NewRule(declaration, nil)
+			one.Relations = append(one.Relations, graphquery.TypeRelation{Target: rule.Target, Relationship: string(declaration.Type), Label: rule.Label, Selects: rule.Selecting()})
+		}
+		for _, relation := range catalog.Types[i].Links {
+			one.Relations = append(one.Relations, graphquery.TypeRelation{Target: "", Relationship: relation, Label: "", Selects: false})
 		}
 	}
 	return out

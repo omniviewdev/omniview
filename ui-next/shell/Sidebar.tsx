@@ -50,7 +50,7 @@ export function Sidebar(props: SidebarProps) {
   return panel === null ? <SidebarRegion {...props} /> : <SizedSidebar {...props} store={panel.store} />;
 }
 
-/** The sidebar of a window that sizes it: its layout from the model, fitted to the window, and its separator. A drag costs what `./splitter.ts` says: one inline width a frame, and a render only when it crosses the collapse line, which changes the form drawn. */
+/** The sidebar of a window that sizes it: its layout from the model, fitted to the window, and its separator. A drag costs what `@omniviewdev/kit/splitter` says: one inline width a frame, and a render only when it crosses the collapse line, which changes the form drawn. */
 function SizedSidebar({ store, platform, ...props }: SidebarProps & { readonly store: PanelStore }) {
   const layout = useSyncExternalStore(store.subscribe, () => store.getSnapshot().sidebar);
   const viewport = useViewportWidth();

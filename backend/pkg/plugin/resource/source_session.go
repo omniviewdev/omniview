@@ -58,6 +58,8 @@ type sourceSession struct {
 	// idle is the place of the session among those that have no reader and are kept for one that may come back (source_idle.go), in the order they lost their last; zero while it
 	// has readers. It changes under the coordinator's lock.
 	idle atomic.Uint64
+	// idleStop cancels the end of an idle session of one object (source_idle.go). It changes under the coordinator's lock.
+	idleStop func() bool
 	// warm says that the session holds a committed snapshot: the rows that a reader that joins it is given at once. It is hasSnapshot, which the session's lock guards, where the
 	// coordinator can read it under its own lock alone, to decide whether a session that lost its last reader is worth keeping.
 	warm atomic.Bool

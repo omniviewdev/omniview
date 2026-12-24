@@ -6,6 +6,8 @@ import type { MenuFlyoutTriggerAttributes } from '../Menu';
 import { Count } from '../Count';
 import { PluginIcon, type PluginIconProps } from '../PluginIcon';
 import { ResourceGlyph } from '../ResourceGlyph';
+import { statusRoleOf } from '../Status/refinement';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import styles from './RailItem.module.css';
 
@@ -49,6 +51,7 @@ export type RailItemProps = {
  */
 export function RailItem({ label, icon, visual, brand, image, status, badge, current, problem, 'aria-haspopup': hasPopup, onClick, onPointerOver, onPointerMove, onPointerLeave, ...rest }: RailItemProps) {
   const counted = badge !== undefined && badge.count > 0 ? badge : undefined;
+  const role = statusRoleOf(status);
   const name = counted === undefined ? label : `${label}, ${counted.label}`;
   return (
     <button
@@ -65,7 +68,16 @@ export function RailItem({ label, icon, visual, brand, image, status, badge, cur
     >
       {visual === undefined
         ? <PluginIcon src={image} fallback={icon} brand={brand} size={28} glyph={24} tone="inherit" status={status} />
-        : <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? icon : fallbackOf(visual)} size={20} />}
+        : (
+          <>
+            <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? icon : fallbackOf(visual)} size={20} />
+            {role === undefined ? null : (
+              <span className={statusPaintClass(styles.status, role)} data-ov-role={role} aria-hidden="true">
+                <StatusGlyph role={role} size={12} />
+              </span>
+            )}
+          </>
+        )}
       {counted === undefined ? null : (
         <span className={styles.count} data-ov-part="rail-count" aria-hidden="true">
           <Count value={Math.min(counted.count, 9)} atLeast={counted.count > 9} />
