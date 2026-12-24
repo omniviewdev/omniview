@@ -10,7 +10,7 @@ import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { useHeaderMenu, type Hosted } from './DetailOutlets';
 import { detailTabPoint, useDetailPoints } from './detailPlacements';
-import { detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
+import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, type Contributed, type LinkedObject } from './extensionMenu';
@@ -115,8 +115,7 @@ export type DetailPlacesProps = {
 export function DetailPlaces({ host, entries, at, recorded, answers, layout, relationships, names, publish }: DetailPlacesProps) {
   const authority = useContext(ExtensionAuthorityContext)!;
   const { entry, route, tabId } = host;
-  const page = entry.contribution.pages[route.contribution];
-  const identity = page?.kind === 'detail' ? page.definition.identity : undefined;
+  const identity = useMemo(() => detailIdentityOf(entry.contribution.pages, route.contribution, route.params), [entry.contribution.pages, route]);
   const params = useMemo(() => (identity ? detailResourceParams(identity, route.params) : undefined), [identity, route.params]);
   const named = useNamed(at, recorded, route, answers);
   const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined);
