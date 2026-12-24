@@ -439,9 +439,9 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         <dd><bdi>{visibleText(request.id)}</bdi></dd>
         {request.borrowed !== undefined && <>
           <dt>Plugin that acts</dt>
-          <dd><bdi>{visibleText(request.borrowed.asks)}</bdi></dd>
+          <dd><bdi>{visibleText(request.borrowed.asks)}</bdi> <code><bdi>{visibleText(request.borrowed.asksID)}</bdi></code></dd>
           <dt>Owner of the connection</dt>
-          <dd><bdi>{visibleText(request.borrowed.owner)}</bdi></dd>
+          <dd><bdi>{visibleText(request.borrowed.owner)}</bdi> <code><bdi>{visibleText(request.borrowed.ownerID)}</bdi></code></dd>
         </>}
         <dt>Actor</dt>
         <dd>{isAgent ? 'External agent' : 'You (IDE window, including its plugins)'}</dd>

@@ -42,7 +42,7 @@ func (f *fakeBorrowing) Borrow(ctx context.Context, consumer string, descriptor 
 	defer f.mu.Unlock()
 	f.borrows = append(f.borrows, consumer+" borrows "+descriptor.ConnectionOwner+" "+connection)
 	f.end = end
-	return Loan{Context: loan, PluginName: "Acme\u202e\x07 widgets", OwnerName: "Cogs", Check: func() error {
+	return Loan{Context: loan, PluginName: "Acme\u202e\x07 widgets", OwnerName: "Cogs (p1)", Check: func() error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.check
@@ -117,7 +117,8 @@ func TestAPersonRunsAnActionOnABorrowedConnectionAfterOneQuestion(t *testing.T) 
 		done := r.press(t, "borrow")
 		asked := r.question(t, done)
 		// A read with no confirmation of its own: the loan alone asks, every time.
-		require.Equal(t, &access.Borrowed{Asks: "Acme widgets (p1)", Owner: "Cogs (owner-plugin)", OwnerID: borrowOwner}, asked.Borrowed)
+		// A name that holds another plugin's id stays a name: the id stands apart.
+		require.Equal(t, &access.Borrowed{Asks: "Acme widgets", AsksID: borrowConsumer, Owner: "Cogs (p1)", OwnerID: borrowOwner}, asked.Borrowed)
 		require.Equal(t, borrowConsumer, asked.PluginID)
 		require.Equal(t, borrowedRoute1, asked.ConnectionID)
 		require.Contains(t, asked.ArgumentsJSON, "example", "the person sees what the action was given")
@@ -151,6 +152,27 @@ func TestABorrowedRunThatNoGrantAllowsIsRefusedBeforeTheQuestion(t *testing.T) {
 	}
 	require.Equal(t, "GRANT_DENIED", resourcev2.ErrorCode(<-r.press(t, "borrow")))
 	require.Empty(t, r.person.asked, "the person was asked")
+	r.ranNothing(t)
+}
+
+// The plugin is asked for its actions with the connection's id: a run that no grant allows does not reach that.
+func TestAPluginWithNoGrantIsNotAskedForItsActions(t *testing.T) {
+	declared := newWindowBorrowRig(t).descriptor(t, "borrow")
+	r := newWindowBorrowRig(t)
+	asked := 0
+	list := r.fixture.p.list
+	r.fixture.p.list = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+		asked++
+		return list(ctx, route, typ)
+	}
+	r.lending.may = func(sdkaction.Descriptor) error {
+		return resourcev2.NewError("GRANT_DENIED", "Cross-plugin connection access is not permitted.")
+	}
+	request := r.request("borrow", borrowedRoute1)
+	request.ExpectedDescriptor = declared
+	_, err := r.hub.Action(WithBorrowedRoute(r.windows.caller(1)), borrowConsumer, request)
+	require.Equal(t, "GRANT_DENIED", resourcev2.ErrorCode(err))
+	require.Zero(t, asked, "a plugin with no grant was told of the connection")
 	r.ranNothing(t)
 }
 

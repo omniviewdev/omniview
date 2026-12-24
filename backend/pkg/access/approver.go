@@ -262,10 +262,11 @@ type Confirmation struct {
 
 // Borrowed names the two plugins of a question about an action on a borrowed connection.
 type Borrowed struct {
-	// Asks is the plugin whose action runs, and Owner the plugin whose connection it runs on, each as its name and id.
-	Asks  string `json:"asks"`
-	Owner string `json:"owner"`
-	// OwnerID is the id of the owner: the connection of the question is one of its own.
+	// Asks is the plugin whose action runs, and Owner the plugin whose connection it runs on: each the name its manifest
+	// gives it, which is the plugin's own text and may be empty, and apart from it the id, which no other plugin can claim.
+	Asks    string `json:"asks"`
+	AsksID  string `json:"asksID"`
+	Owner   string `json:"owner"`
 	OwnerID string `json:"ownerID"`
 }
 

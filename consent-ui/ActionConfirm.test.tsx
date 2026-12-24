@@ -769,18 +769,23 @@ describe('next consent window', () => {
   });
 
   it('names both plugins of a question on a borrowed connection, and shows what the action was given', async () => {
-    const borrowed = { asks: 'Acme\u202E (acme)', owner: 'Widgets (widgets)', ownerID: 'widgets' };
+    const borrowed = { asks: 'Acme\u202E', asksID: 'acme', owner: 'Widgets (acme)', ownerID: 'widgets' };
     const { prompt } = await show({ borrowed, argumentsJSON: '{"input":{"name":"node-1"}}' });
-    expect(prompt.getByRole('group', { name: 'Plugins' })).toHaveTextContent('Acme⟦U+202E⟧ (acme) changes a connection of Widgets (widgets).');
+    const plugins = prompt.getByRole('group', { name: 'Plugins' });
+    expect(plugins).toHaveTextContent('Acme⟦U+202E⟧ acme changes a connection of Widgets (acme) widgets.');
+    // Each id is an element of its own, which no name is drawn in: a name cannot pass for one.
+    expect([...plugins.querySelectorAll('code')].map(id => id.textContent)).toEqual(['acme', 'widgets']);
     // Ahead of Details: what the action was given is all that says which object it changes.
     expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
-    expect(prompt.getByText('Omniview does not check which object the action changes. This is all that it was given:')).toBeVisible();
+    expect(prompt.getByText('Omniview does not check which objects the action changes, or how many. This is all that it was given:')).toBeVisible();
     expect(prompt.getByRole('region', { name: 'Parameters given' })).toHaveTextContent('"name":"node-1"');
     cleanup();
 
-    privateChannel(Response.json({ request: { ...userRequest, effect: 'read', borrowed }, challenge }));
+    // A long name is cut, so that two of them never push what the action was given out of the window; an empty one leaves the id.
+    privateChannel(Response.json({ request: { ...userRequest, effect: 'read', borrowed: { ...borrowed, asks: 'a'.repeat(128), owner: '' } }, challenge }));
     render(<ConsentPage Confirm={NextActionConfirm} />);
-    expect(within(await findPrompt()).getByRole('group', { name: 'Plugins' })).toHaveTextContent('reads a connection of Widgets (widgets).');
+    const read = within(await findPrompt()).getByRole('group', { name: 'Plugins' });
+    expect(read).toHaveTextContent(`${'a'.repeat(100)}…28 more characters acme reads a connection of widgets.`);
   });
 
   it('falls back to the action and to Allow when the action declares no wording', async () => {
@@ -1969,9 +1974,9 @@ it.each([
   { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
   { problem: 'an empty page origin', overrides: { pageOf: '' } },
   { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },
-  { problem: 'a borrowed connection on an agent\'s question', overrides: { kind: 'agent', borrowed: { asks: 'a', owner: 'b', ownerID: 'b' } } },
-  { problem: 'a borrowed connection with no owner', overrides: { borrowed: { asks: 'a', owner: '', ownerID: 'b' } } },
-  { problem: 'a borrowed connection with a member of its own', overrides: { borrowed: { asks: 'a', owner: 'b', ownerID: 'b', note: 'c' } } },
+  { problem: 'a borrowed connection on an agent\'s question', overrides: { kind: 'agent', borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
+  { problem: 'a borrowed connection with no owner id', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: '' } } },
+  { problem: 'a borrowed connection with a member of its own', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', note: 'c' } } },
   { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
 ])('offers no approval for a question with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));

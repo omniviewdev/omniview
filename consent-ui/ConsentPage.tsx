@@ -22,7 +22,7 @@ const MAX_NOTES = 4;
 const MAX_WARNINGS = 8;
 const MAX_NOTE_LENGTH = 256;
 // access.Borrowed, as Go encodes it.
-const borrowedFields = ['asks', 'owner', 'ownerID'] as const;
+const borrowedFields = ['asks', 'asksID', 'owner', 'ownerID'] as const;
 const evidenceFields = ['label', 'value'] as const;
 const changeFields = ['path', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
@@ -95,7 +95,7 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly origin?: Origin;
   /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
   readonly pageOf?: string;
-  /** The action runs on a connection of another plugin than its own: the host names the two, each as its name and id. Only a window's question has one. */
+  /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
   readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>>;
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
@@ -184,7 +184,7 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isBorrowed(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, borrowedFields) && borrowedFields.every(field => isText(value[field]) && value[field] !== '');
+  return isJsonObject(value) && hasOnly(value, borrowedFields) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== '';
 }
 
 function decodeChanges(value: unknown): readonly Change[] | undefined {

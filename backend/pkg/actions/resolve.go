@@ -124,7 +124,7 @@ func (h *Hub) GetBorrowedActions(ctx context.Context, pluginID, owner string, ro
 	may := func(effect sdkaction.Effect) bool {
 		var asked sdkaction.Descriptor
 		asked.ConnectionOwner, asked.Effect = owner, effect
-		return h.borrowing != nil && h.borrowing.MayBorrow(pluginID, asked) == nil
+		return h.mayBorrow(pluginID, asked) == nil
 	}
 	if route.Connection == "" || !may(sdkaction.EffectRead) {
 		return []sdkaction.Descriptor{}, nil
@@ -239,6 +239,14 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	source, cleanup, err := h.host.Acquire(resolveCtx, pluginID, request.Route)
 	if err != nil {
 		return preparedAction{}, nil, err
+	}
+	// Resolve asks the plugin for its actions on the route, which tells it the connection's id: a plugin that no grant lets
+	// borrow is not told. The descriptor here is the caller's; the loan below is taken for the registry's own.
+	if pinned := request.ExpectedDescriptor; borrows(pinned) && borrowedRoute(ctx) && !agentCall(ctx) {
+		if err = h.mayBorrow(pluginID, *pinned); err != nil {
+			cleanup()
+			return preparedAction{}, nil, err
+		}
 	}
 	plan, err := h.registry.Resolve(source.Context, source, pluginID, request, streaming)
 	if err == nil {

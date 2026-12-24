@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -57,17 +58,24 @@ func (h *Hub) SetBorrowing(borrowing Borrowing) { h.borrowing = borrowing }
 
 type loanKey struct{}
 
-// lentRun is what a window's run keeps of its loan: the check of it, and the two plugins and the connection as a person is told
-// of them. It travels in the run's context, which every lane keeps as far as the call.
+// lentRun is what a window's run keeps of its loan: the check of it, the two plugins as the question names them, and the owner
+// and its connection as the record does. It travels in the run's context, which every lane keeps as far as the call.
 type lentRun struct {
-	check       func() error
-	asks, owner string
-	record      recordedOwner
+	check   func() error
+	plugins access.Borrowed
+	record  recordedOwner
 }
 
 func loanOf(ctx context.Context) *lentRun {
 	lent, _ := ctx.Value(loanKey{}).(*lentRun)
 	return lent
+}
+
+func (h *Hub) mayBorrow(consumer string, descriptor sdkaction.Descriptor) error {
+	if h.borrowing == nil {
+		return resourcev2.DelegationNotActive()
+	}
+	return h.borrowing.MayBorrow(consumer, descriptor)
 }
 
 // borrow takes the loan of a window's run, before anything is asked, recorded or dispatched.
@@ -85,17 +93,11 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	}
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
 		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
-		asks: namedPlugin(loan.PluginName, consumer), owner: namedPlugin(loan.OwnerName, descriptor.ConnectionOwner),
+		plugins: access.Borrowed{
+			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
+			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner,
+		},
 	}), nil
-}
-
-// namedPlugin is a plugin as a question and a record say it: what its manifest calls it, cleaned, and its id, which no other
-// plugin can claim.
-func namedPlugin(name, id string) string {
-	if text := consentText(name, subjectLabelRunes); text != "" && text != id {
-		return text + " (" + id + ")"
-	}
-	return id
 }
 
 // agentCall says that the admitted caller is an agent, which the relay asked before the call reached the hub.

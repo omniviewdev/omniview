@@ -204,13 +204,24 @@ function LinkedRollup({ text }: { readonly text: string }) {
   );
 }
 
+// One plugin of a borrowed question. The name is the plugin's own text, cut where it is long; the id is the host's and an element of its own, so that no name passes for one.
+function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
+  const named = cut(name, NAME_LIMIT);
+  return (
+    <>
+      {named.text !== '' && <><bdi>{visibleText(named.text)}</bdi><Cutoff hidden={named.hidden} />{' '}</>}
+      <code className={styles.path}><bdi>{visibleText(id)}</bdi></code>
+    </>
+  );
+}
+
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
 function Given({ verb, parameters }: { readonly verb: string; readonly parameters: string }) {
   const headingId = useId();
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
-      <Text as="p">{`Omniview does not check which object the action ${verb}. This is all that it was given:`}</Text>
+      <Text as="p">{`Omniview does not check which objects the action ${verb}, or how many. This is all that it was given:`}</Text>
       <Quote text={parameters} label="Parameters given" />
     </section>
   );
@@ -342,7 +353,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
           {borrowed !== undefined && (
             <div role="group" aria-label="Plugins">
-              <Text as="p"><bdi>{visibleText(borrowed.asks)}</bdi> {verb} a connection of <bdi>{visibleText(borrowed.owner)}</bdi>.</Text>
+              <Text as="p"><Plugin name={borrowed.asks} id={borrowed.asksID} /> {verb} a connection of <Plugin name={borrowed.owner} id={borrowed.ownerID} />.</Text>
             </div>
           )}
           {page !== undefined && (

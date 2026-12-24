@@ -87,7 +87,8 @@ func TestAWindowRunsABorrowedActionThroughTheController(t *testing.T) {
 		require.NotEmpty(t, ran.DelegationToken)
 	}
 	require.Len(t, asked, 2, "each run is asked about")
-	require.Equal(t, "Widgets (widgets)", asked[0].Borrowed.Owner)
+	require.Equal(t, "Widgets", asked[0].Borrowed.Owner)
+	require.Equal(t, "widgets", asked[0].Borrowed.OwnerID)
 	require.Equal(t, "Production (owner-cluster)", asked[0].Subject.Meta)
 	require.Len(t, granted, 2)
 	require.Equal(t, actionBaselinePlugin+" on widgets owner-cluster", granted[1])
