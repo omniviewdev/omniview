@@ -568,6 +568,15 @@ What a plugin changes: a test that builds a `DataState` with an `error` gives it
 Why: a page could be refused because of work that nobody on it asked for, and the words it was given told the person to change a request that was right.
 
 
+## A custom page can have the control of a scope dimension
+
+Added, optional: `CustomPageV1.dimensions`, the name of the dimension of `ContributionV1.scopes` that a page of scope `connection` follows, in a list of at most one. The host draws its control in the scope lane beside the connection, as a list page has it by a face with a `dimension`, and the page reads the choice in `context.scope`, as before.
+
+Admission refuses a name that `scopes` does not declare, more than one name (the lane has two faces, and the connection is the first), and `dimensions` on a page of scope `plugin`.
+
+What a plugin changes: nothing. A page that reads `context.scope` names the dimension, so that a person can see and change what narrows it. A host that predates the member draws the connection alone.
+
+
 ## A record's body is the JSON it is, and `exactBody` gives the exact value (BREAKING)
 
 Changed: the host tells a window the body of a record as plain JSON. It was a tagged tree that named the kind of every value (`{ kind: 'map', value: { … } }`), more than twice as long, and every reader unwrapped it again. That holds for every record a window is told: of a list, of one object, of a get, of a page of an enumeration and of a native query. What a plugin sends the host, and what an agent reads, is as before.

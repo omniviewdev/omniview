@@ -866,6 +866,26 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
       'the sidebar entry "order" opens a custom page of one object, which needs an object', 'home "order" is a custom page of one object, which needs an object: the window could not open it']));
   });
 
+  /** A page that follows dimensions of a plugin that declares two. */
+  const withDimensions = (dimensions: unknown, over: Loose = {}): Loose => contribution({
+    scopes: ['zone', 'bay'].map((dimension) => ({ dimension, label: 'Zones', icon: 'folder-tree', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } })),
+    pages: { widgets: page(), notes: customPage({ scope: 'connection', dimensions, ...over }) },
+  });
+
+  it.each([[['zone']], [['bay']], [[]], [undefined]])('admits a page of a connection that follows the dimensions %j of the plugin', (dimensions) => {
+    expect(problemsOf(withDimensions(dimensions))).toEqual([]);
+  });
+
+  it.each([
+    ['a dimension of a page read in no connection', withDimensions(['zone'], { scope: 'plugin' }), 'pages.notes.dimensions names the scope of a page of scope "connection"'],
+    ['dimensions that are not a list', withDimensions('zone'), 'pages.notes.dimensions is not a list'],
+    ['a dimension the plugin does not declare', withDimensions(['shelf']), 'pages.notes.dimensions names "shelf", which is not a dimension of scopes'],
+    ['a dimension that is no name', withDimensions([1]), 'pages.notes.dimensions names "1", which is not a dimension of scopes'],
+    ['more dimensions than the lane has room for', withDimensions(['zone', 'bay']), 'pages.notes.dimensions has 2 names: the scope lane has room for 1 beside the connection'],
+  ])('refuses %s', (_name, value, expected) => {
+    expect(problemsOf(value)).toEqual([expected]);
+  });
+
   it.each([
     ['a custom page of a scope this version does not have', customPage({ scope: 'window' }), 'pages.landing.scope is "window", and a custom page is read in the "plugin" or in a "connection"'],
     ['a custom page without a title', customPage({ title: ' ' }), 'pages.landing.title is not a non-empty string'],
