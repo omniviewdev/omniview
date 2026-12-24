@@ -1196,6 +1196,7 @@ export type SidebarV1 = {
     readonly nodes: readonly SidebarNodeV1[];
     readonly useNodes?: ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined) | undefined;
     readonly panes?: readonly SidebarPaneV1[] | undefined;
+    readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
     readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
 

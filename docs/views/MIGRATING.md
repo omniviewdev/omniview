@@ -26,6 +26,20 @@ Nothing was removed. `SidebarV1.panes` is new and optional: more trees under the
 - Such an entry, and a header action, may name the connection of its page: `{ connection, page, params }`. The object is then of that connection, whatever the page on screen is read in. Where the tree is read in no connection (a landing, or a route that names none of several) an entry of an object **must** name it, and is left out when it does not. The press opens the page and does not start the connection.
 - A host from before this change ignores `panes`, so what is in one cannot be reached there. Raise the least host version of the plugin in the release that moves entries to a pane.
 
+## A sidebar's panes can be known at run time, and a person arranges them
+
+Added, optional: `SidebarV1.usePanes(context)`, which answers more panes after those of `panes`, for as many as there are now.
+
+- `undefined` is "not known yet": the panes that were there in this connection stay. A list is what there is: a pane it leaves out goes.
+- The size, the place, the open groups and the choice to hide a pane are kept under its `id`, also while it is away. Take the id from what the pane is of, and not from its place in the list.
+- Give every pane one and the same `useTree`, and read `context.pane` in it. The host keeps the hooks a pane was first answered with, so a pane that had no `useTree` then does not get one while it stays. Data for the header or the tree comes from the hooks, not from a function that is made anew in `usePanes`.
+- `usePanes` is mounted for as long as the sidebar is on the rail, so it reads only what it needs to know which panes there are.
+- A malformed pane is left out and said in the log. It costs no other pane anything.
+
+A person shows, hides and moves the trees of a sidebar: with **Choose views…** in the menu of a header or in the palette, by dragging a header, or with Alt and Up or Down on its title. The main tree can move and cannot be hidden. The choice is kept in the layout document of the host (`sidebars`, by plugin), so every window has it. The hooks of a hidden pane do not run. Where a plugin has more than 16 panes, the first 16 that are not hidden are drawn, and the list says so.
+
+What a plugin changes: nothing. Do not write in a page where a tree stands, because the person may have moved it.
+
 ## A custom page can name the object it shows
 
 Nothing was removed. `CustomPageV1.definition` is new and optional: the `kind`, `tile`, `identity` and `list` of a detail page's definition, for a custom page of scope `connection` that is the page of one object.

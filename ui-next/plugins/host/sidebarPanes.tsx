@@ -1,15 +1,17 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { PlacementBoundary } from '../../page';
-import { PANE_WEIGHT, paneKey, type ShellPaneAction, type ShellSidebarPane } from '../../shell';
-import type { ContributionV1, PaneContextV1, SidebarNodeV1, SidebarPaneActionV1, SidebarPaneHeaderV1, SidebarPaneV1, TreeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { openable, paneHeader, readTree, unconnected, type TreeLimits } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
+import type { SidebarLayoutStore } from '../../page/columnLayout';
+import { MAIN_PANE, PANE_WEIGHT, paneKey, type ShellPaneAction, type ShellSidebar, type ShellSidebarPane } from '../../shell';
+import type { ContributionV1, PaneContextV1, SidebarNodeV1, SidebarPaneActionV1, SidebarPaneHeaderV1, SidebarPaneV1, SidebarV1, TreeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { openable, paneHeader, readPanes, readTree, unconnected, type TreeLimits } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { Published } from './published';
 import { tellAuthor, useSidebarContext, type SidebarHookProps } from './sidebarContext';
+import { arrangeViews } from './sidebarViews';
 
 // The panes under the main tree of a sidebar (`SidebarV1.panes`): what each has to draw, from its plugin's words and from what its hooks answered. A pane's header hook is always mounted. Its tree's hook is in the element the shell mounts in the
 // pane's body or flyout (`ShellSidebarPane.source`), so it runs while the tree can be seen and at no other time. A hook of another pane, or of the main tree, is never touched by what one of them does.
 
-/** What the window draws at most. It is the host's own rule and no reason to refuse a plugin: what is over it is left out, and the author is told. */
+/** What the window draws at most. It is the host's own rule and no reason to refuse a plugin: what is over it is left out and said, and a person can always reach a tree that is, in the list of views. */
 export const SIDEBAR_LIMITS = Object.freeze({ /** Trees of the plugin under its main one. */ panes: 16, tree: Object.freeze<TreeLimits>({ nodes: 1000, levels: 8 }), /** Answers of one tree that are drawn in a second. */ answers: 4 });
 
 type Drawable = ReadonlyArray<Omit<ShellPaneAction, 'onSelect'>>;
@@ -21,10 +23,18 @@ type HeldTree = { readonly run: string } & (
   | { readonly state: 'unavailable'; readonly reason: keyof typeof REASON }
 );
 
+/** The panes that `usePanes` answered, without their hooks, and the run it answered in. */
+type HeldPanes = { readonly run: string; readonly panes: ReadonlyArray<Omit<SidebarPaneV1, 'useTree' | 'useHeader'> & { readonly tree: boolean; readonly header: boolean }> };
+
 /** What the hooks of every pane answered, by `paneKey`, as plain data, and apart from it the functions they gave: a hook makes those anew on every render, and a press runs the last. */
 export type PaneStores = {
   readonly headers: Published<HeldHeader>;
   readonly trees: Published<HeldTree>;
+  /** By plugin; and each pane whole, by `paneKey`, as its plugin first gave it. */
+  readonly found: Published<HeldPanes>;
+  readonly given: Map<string, SidebarPaneV1>;
+  /** The plugin whose list of views is open, under `open`. */
+  readonly choosing: Published<string | null>;
   readonly commands: Record<'header' | 'tree', Map<string, readonly SidebarPaneActionV1[]>>;
   readonly retries: Map<string, () => void>;
   /** The command of a pane's header, from whichever hook gave it. */
@@ -34,7 +44,7 @@ export type PaneStores = {
 export function createPaneStores(): PaneStores {
   const commands = { header: new Map<string, readonly SidebarPaneActionV1[]>(), tree: new Map<string, readonly SidebarPaneActionV1[]>() };
   return {
-    headers: new Published(), trees: new Published(), commands, retries: new Map(),
+    headers: new Published(), trees: new Published(), found: new Published(), given: new Map(), choosing: new Published(), commands, retries: new Map(),
     command: (key, id) => [...commands.header.get(key) ?? [], ...commands.tree.get(key) ?? []].find((one) => one.id === id),
   };
 }
@@ -159,6 +169,41 @@ function TreeSource(props: TreeProps) {
   );
 }
 
+type PanesProps = { readonly hooks: SidebarHookProps; readonly usePanes: NonNullable<SidebarV1['usePanes']>; readonly contribution: ContributionV1; readonly stores: PaneStores; readonly run: string };
+
+/** Runs a sidebar's `usePanes`. What it does not know yet changes nothing. */
+function PanesSource({ hooks: { plugin, route, open, panelHost, graph, connections, selection, dimensions, readIn }, usePanes, contribution, stores, run }: PanesProps) {
+  const answer = usePanes(useSidebarContext(plugin, route, open, panelHost, graph, connections, selection, dimensions, readIn));
+  useLayoutEffect(() => {
+    const read = readPanes(answer, contribution.sidebar.panes?.map(({ id }) => id) ?? []);
+    if (read === undefined) {
+      return;
+    }
+
+    tellAuthor(`${plugin} sidebar`, read.problems, contribution.pages);
+    const last = stores.found.get(plugin);
+    const known = last?.run === run ? last.panes : [];
+    for (const pane of read.panes) {
+      // A pane that was there in this run keeps the hooks it runs: a hook that is another function may call other hooks.
+      if (!known.some(({ id }) => id === pane.id)) {
+        stores.given.set(paneKey(plugin, pane.id), pane);
+      }
+    }
+
+    stores.found.publish(plugin, { run, panes: read.panes.map(({ useTree, useHeader, ...pane }) => ({ ...pane, tree: useTree !== undefined, header: useHeader !== undefined })) });
+  }, [answer, contribution, stores, plugin, run]);
+  return null;
+}
+
+/** The panes of a sidebar whose `usePanes` fails: none but the static ones. */
+function NoPanes({ stores, plugin, run }: { readonly stores: PaneStores; readonly plugin: string; readonly run: string }) {
+  useLayoutEffect(() => {
+    stores.found.publish(plugin, { run, panes: [] });
+  }, [stores, plugin, run]);
+
+  return null;
+}
+
 const loads = new WeakMap<ContributionV1, number>();
 let lastLoad = 0;
 
@@ -213,27 +258,58 @@ function wordsOf(tree: HeldTree | undefined, title: string, skeleton: boolean, o
   }
 }
 
-/** The panes of the sidebar on the rail that have something to draw or somebody to ask, in the plugin's order. `hooksOf` is what the hooks of a tree are called with, by its `paneKey`. */
-export function useSidebarPanes(stores: PaneStores, contribution: ContributionV1 | undefined, place: PlaceOfSidebar, hooksOf: (tree: string) => SidebarHookProps | undefined): readonly DrawnPane[] {
-  const all = contribution?.sidebar.panes ?? NO_PANES;
+/** The panes a plugin has now: its static ones, then what its `usePanes` last answered in this run. */
+function usePanesOf(stores: PaneStores, contribution: ContributionV1 | undefined, plugin: string, run: string | undefined): readonly SidebarPaneV1[] {
+  const found = useSyncExternalStore(stores.found.subscribe, () => stores.found.get(plugin));
+  const fixed = contribution?.sidebar.panes ?? NO_PANES;
+  const live = contribution?.sidebar.usePanes !== undefined && found?.run === run ? found : undefined;
+  return useMemo(() => (live === undefined || live.panes.length === 0 ? fixed : [...fixed, ...live.panes.map(({ tree, header, ...pane }): SidebarPaneV1 => {
+    const { useTree, useHeader } = stores.given.get(paneKey(plugin, pane.id)) ?? {};
+    return { ...pane, ...(tree ? { useTree } : {}), ...(header ? { useHeader } : {}) };
+  })]), [stores, plugin, fixed, live]);
+}
+
+export type SidebarTrees = {
+  /** The panes that are shown and have something to draw or somebody to ask, from the top. */
+  readonly panes: readonly DrawnPane[];
+  /** Their ids with the main tree's among them. */
+  readonly order: readonly string[];
+  readonly views: ShellSidebar['views'];
+  /** What asks which panes there are. */
+  readonly source: ReactElement | null;
+};
+
+const NO_TREES: SidebarTrees = { panes: [], order: [MAIN_PANE], views: undefined, source: null };
+const NONE_KEPT = { trees: [], writable: false } as const;
+const NO_STOP = () => () => undefined;
+
+/** The trees of the sidebar on the rail beside its main one, as the person arranged them. `hooksOf` is what the hooks of a tree are called with, by its `paneKey`, or of the sidebar itself. */
+export function useSidebarPanes(stores: PaneStores, contribution: ContributionV1 | undefined, place: PlaceOfSidebar, layouts: SidebarLayoutStore | undefined, hooksOf: (tree?: string) => SidebarHookProps | undefined): SidebarTrees {
   const { plugin, bare, bound } = place;
-  const panes = useMemo(() => all.slice(0, SIDEBAR_LIMITS.panes), [all]);
-  useEffect(() => {
-    if (contribution !== undefined && all.length > SIDEBAR_LIMITS.panes) {
-      tellAuthor(`${plugin} sidebar`, [`it has ${String(all.length)} panes, and the window draws the first ${String(SIDEBAR_LIMITS.panes)}`], contribution.pages);
-    }
-  }, [contribution, all, plugin]);
+  const run = contribution && runOf(contribution, place);
+  const all = usePanesOf(stores, contribution, plugin, run);
+  const kept = useSyncExternalStore(layouts?.subscribe ?? NO_STOP, layouts?.snapshot ?? (() => NONE_KEPT));
+  const choosing = useSyncExternalStore(stores.choosing.subscribe, () => stores.choosing.get('open') === plugin);
+  const title = (bare ? contribution?.sidebar.pluginScope?.title : undefined) ?? contribution?.sidebar.title ?? '';
+  const { shown, list } = useMemo(() => arrangeViews([{ id: MAIN_PANE, title }, ...all], kept.trees, SIDEBAR_LIMITS.panes, kept.writable ? layouts?.write : undefined), [title, all, kept, layouts]);
+  const panes = useMemo(() => shown.flatMap((id) => all.filter((pane) => pane.id === id)), [shown, all]);
   const keys = panes.map((pane) => paneKey(plugin, pane.id));
   const headers = useHeld(stores.headers, keys);
   const trees = useHeld(stores.trees, keys);
   const skeletons = useMemo(() => (contribution === undefined ? [] : panes.map(({ nodes = [] }) => openable(bare ? unconnected(nodes, contribution.pages) : nodes, contribution.pages, bound))), [contribution, panes, bare, bound]);
-  if (contribution === undefined) {
-    return [];
+  const isOver = list.note !== undefined;
+  useEffect(() => {
+    if (contribution !== undefined && isOver) {
+      tellAuthor(`${plugin} sidebar`, [`it has more than ${String(SIDEBAR_LIMITS.panes)} panes, and the window draws the first ${String(SIDEBAR_LIMITS.panes)}`], contribution.pages);
+    }
+  }, [contribution, isOver, plugin]);
+  if (contribution === undefined || run === undefined) {
+    return NO_TREES;
   }
 
-  const { pages } = contribution;
-  const run = runOf(contribution, place);
-  return panes.flatMap(({ id, title, icon, visual, size, collapsed, useTree, useHeader }, index): readonly DrawnPane[] => {
+  const { pages, sidebar: { usePanes } } = contribution;
+  const hooks = hooksOf();
+  const drawn = panes.flatMap(({ id, title, icon, visual, size, collapsed, useTree, useHeader }, index): readonly DrawnPane[] => {
     const at = keys[index] ?? '';
     const hooks = hooksOf(at);
     const held = trees[index];
@@ -260,4 +336,21 @@ export function useSidebarPanes(stores: PaneStores, contribution: ContributionV1
       ),
     }];
   });
+
+  return {
+    panes: drawn,
+    order: shown.filter((id) => id === MAIN_PANE || drawn.some((pane) => pane.id === id)),
+    views: all.length === 0 ? undefined : { ...list, open: choosing, onOpen: () => {
+      stores.choosing.publish('open', plugin);
+    }, onClose: () => {
+      stores.choosing.publish('open', null);
+    } },
+    source: usePanes === undefined || hooks === undefined ? null : (
+      <PlacementBoundary key={`${plugin} ${run}`} placement={`${plugin} sidebar panes`} plugin={plugin} fallback={() => <NoPanes stores={stores} plugin={plugin} run={run} />}>
+        <Suspense fallback={null}>
+          <PanesSource hooks={hooks} usePanes={usePanes} contribution={contribution} stores={stores} run={run} />
+        </Suspense>
+      </PlacementBoundary>
+    ),
+  };
 }

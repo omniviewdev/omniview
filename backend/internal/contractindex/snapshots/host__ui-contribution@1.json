@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 7,
+  "revision": 8,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:55558da883bd67df796f24a73b585071373055d798b532907f59a5eeeeefcdf8",
+  "digest": "sha256:cec6b935c75dd1cd98c2a20cfc5956ea7b1b276bb93ddad13342b8186b6303ac",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -5587,6 +5587,10 @@
     {
       "key": "member:SidebarV1.useOutletContext",
       "since": 0
+    },
+    {
+      "key": "member:SidebarV1.usePanes",
+      "since": 8
     },
     {
       "key": "member:TerminalMenuOriginV1.connection",
