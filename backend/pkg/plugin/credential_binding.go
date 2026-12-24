@@ -348,7 +348,8 @@ func (pm *pluginManager) changeBinding(
 	defer func() {
 		turn.let()
 		if tell {
-			pm.builtinBindingChanged(pluginID)
+			// A built-in's connections are its datasources.
+			pm.builtinBindingChanged(pluginID, connectionID)
 		}
 	}()
 	for range bindingChangeAttempts {

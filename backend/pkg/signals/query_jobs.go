@@ -48,6 +48,17 @@ type job struct {
 	deadline time.Time
 	received time.Time // Set and read only by run: admission and all cached pairs use the same instant.
 	retired  bool
+	// asked says that the provider was asked. It is guarded by the hub's lock.
+	asked bool
+}
+
+// asking marks that the provider of a job of samples is about to be asked, and says false for a job that is retired or whose time has passed, as after the computer
+// slept: its provider is not asked, and nothing is known of its source.
+func (h *Hub) asking(j *job) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	j.asked = !j.retired && time.Now().Before(j.deadline)
+	return j.asked
 }
 
 func (j *job) retire() {
@@ -170,7 +181,9 @@ func (h *Hub) timeoutLocked(j *job) {
 		h.describedLocked(j.catalog, signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, ClassDeadline)
 		return
 	}
-	h.recordSamplesLocked(j, verdict{good: false, failed: ClassDeadline})
+	if j.asked {
+		h.recordSamplesLocked(j, verdict{good: false, failed: ClassDeadline, unanswered: false})
+	}
 	for _, p := range j.pairs {
 		h.settleLocked(p, nil, ClassDeadline)
 	}
@@ -180,7 +193,12 @@ func (h *Hub) timeoutLocked(j *job) {
 // connection that it is read for.
 func (h *Hub) recordSamplesLocked(j *job, heard verdict) {
 	read := &j.pairs[0].key
-	h.recordLocked(SourceID{Provider: j.key, Datasource: read.source.DatasourceUID}, heard, &read.owner)
+	id := SourceID{Provider: j.key, ProviderID: "", Datasource: read.source.DatasourceUID}
+	// A datasource is one source whoever reads it; the sources of a connection with none are told apart by their provider.
+	if id.Datasource == "" {
+		id.ProviderID = read.source.ProviderID
+	}
+	h.recordLocked(id, heard, &read.owner)
 }
 
 // A turn is charged to the principal whose oldest eligible demand seeds the call. Other principals
@@ -411,8 +429,10 @@ func (h *Hub) run(j *job) {
 		failure = ClassDeadline
 	case j.catalog != nil:
 		catalog, failure = j.catalog.describe(j.ctx, j.provider)
-	default:
+	case h.asking(j):
 		results, failure, heard = j.read()
+	default:
+		failure = ClassDeadline
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -517,13 +537,13 @@ func (j *job) read() (jobResults, Class, verdict) {
 	}
 	cursor := signals.QueryResponse{Frames: nil, NextCursor: response.NextCursor}
 	if cursor.Validate() != nil || (response.NextCursor != "" && request.Window.Rows == nil) {
-		return nil, ClassFailed, verdict{good: false, failed: ClassFailed}
+		return nil, ClassFailed, verdict{good: false, failed: ClassFailed, unanswered: false}
 	}
 	var failure Class
 	if err != nil {
 		failure = ProviderClassOf(err)
 		if failure != ClassDeadline {
-			return nil, failure, verdict{good: false, failed: sourceFailure(err)}
+			return nil, failure, verdict{good: false, failed: sourceFailure(err), unanswered: false}
 		}
 	}
 	// A refused series cannot be attributed reliably to one member of a union. Isolate it before
@@ -534,7 +554,7 @@ func (j *job) read() (jobResults, Class, verdict) {
 	if failure != "" || len(admitted.Refused) != 0 {
 		response.NextCursor = ""
 	}
-	return j.split(admitted, failure, response.NextCursor), failure, judge(admitted.Frames, sourceFailure(err))
+	return j.split(admitted, failure, response.NextCursor), failure, judge(admitted.Frames, sourceFailure(err), ask.Source.Native)
 }
 
 func overLimit(admitted Admitted) bool {

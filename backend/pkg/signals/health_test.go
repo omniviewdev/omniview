@@ -67,18 +67,7 @@ func values1(_ context.Context, request signals.QueryRequest) (signals.QueryResp
 // rows answers a current read with a row of the status for each subject, as a provider does for what it could not read.
 func rows(why signals.Status) func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
 	return func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
-		builder := signals.NewNumeric(signals.NumericSpec{
-			Source: sourceOf(request.Signals[0]), Rows: len(request.Subjects), Signal: request.Signals[0], Unit: "", IdentityScope: signals.ScopeName,
-		})
-		for _, subject := range request.Subjects {
-			n, err := builder.AddSubject(subject.PluginID, subject.Subject)
-			if err != nil {
-				return signals.QueryResponse{}, err
-			}
-			builder.NoValue(n, why, 0)
-		}
-		frame, err := builder.Frame()
-		return respond(frame), err
+		return rowsOf(sourceOf(request.Signals[0]), request, why)
 	}
 }
 
@@ -93,13 +82,40 @@ func (h *health) read(t *testing.T, pod, id string) {
 	advance(hub.DispatchInterval)
 }
 
+// native is a signal of a source of the connection's own, with no datasource.
+func native(id, provider string) signals.Source {
+	out := hubtest.Source(hubtest.Alpha)
+	out.ProviderID, out.DatasourceKind, out.DatasourceUID = provider, "", ""
+	return out
+}
+
+// rowsOf answers a current read with a row of the status for each subject, from a source.
+func rowsOf(from signals.Source, request signals.QueryRequest, why signals.Status) (signals.QueryResponse, error) {
+	builder := signals.NewNumeric(signals.NumericSpec{
+		Source: from, Rows: len(request.Subjects), Signal: request.Signals[0], Unit: "", IdentityScope: signals.ScopeName,
+	})
+	for _, subject := range request.Subjects {
+		n, err := builder.AddSubject(subject.PluginID, subject.Subject)
+		if err != nil {
+			return signals.QueryResponse{}, err
+		}
+		if why == signals.StatusOK {
+			builder.Value(n, 1, time.Now().UnixMicro())
+			continue
+		}
+		builder.NoValue(n, why, 0)
+	}
+	frame, err := builder.Frame()
+	return respond(frame), err
+}
+
 // of is what a window is told of a datasource, and whether it is told anything.
 func (h *health) of(t *testing.T, datasource string) (hub.SourceHealth, bool) {
 	t.Helper()
 	all, err := h.hub.SourceHealth(window())
 	require.NoError(t, err)
 	for _, one := range all {
-		if one.Source == (hub.SourceID{Provider: alphaKey(), Datasource: datasource}) {
+		if one.Source == (hub.SourceID{Provider: alphaKey(), ProviderID: "", Datasource: datasource}) {
 			return one, true
 		}
 	}
@@ -165,6 +181,7 @@ func TestOnlyAFailureOfTheSourceMarksIt(t *testing.T) {
 		"too slow":             {failing(codes.DeadlineExceeded), hub.ClassDeadline},
 		"sign-in refused":      {failing(codes.PermissionDenied), hub.ClassDenied},
 		"the plugin failed":    {failing(codes.Internal), hub.ClassFailed},
+		"no stored sign-in":    {failing(codes.Unauthenticated), hub.ClassIncomplete},
 		"rows sign-in refused": {rows(signals.StatusDenied), hub.ClassDenied},
 		// What the caller did, and what the source rightly refuses of a query, says nothing of the source.
 		"canceled":            {failing(codes.Canceled), ""},
@@ -172,7 +189,6 @@ func TestOnlyAFailureOfTheSourceMarksIt(t *testing.T) {
 		"not served":          {failing(codes.Unimplemented), ""},
 		"not known":           {failing(codes.NotFound), ""},
 		"too much asked":      {failing(codes.ResourceExhausted), ""},
-		"rows of a failure":   {rows(signals.StatusFailed), ""},
 		"rows that are wrong": {rows(signals.StatusInvalidMapping), ""},
 		"nothing at all": {func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
 			return signals.QueryResponse{}, nil
@@ -333,7 +349,7 @@ func TestATestOfASavedDatasourceIsWritten(t *testing.T) {
 		"refused":      {signals.IssueUnauthorized, hub.ClassDenied},
 		"failed":       {signals.IssueFailed, hub.ClassFailed},
 		"wrong":        {signals.IssueInvalid, hub.ClassInvalid},
-		"a value left": {signals.IssueRequired, hub.ClassInvalid},
+		"a value left": {signals.IssueRequired, hub.ClassIncomplete},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -467,25 +483,139 @@ func TestAHundredFailuresAreToldOnceASecondAtMost(t *testing.T) {
 		got, _ := h.of(t, "ds-1")
 		assert.Equal(t, 100, got.Failures)
 
-		advance(time.Hour)
-		assert.Equal(t, int32(1), h.changed.Load(), "nothing changed")
-		_, err := h.do(t, asked()["test saved"])
-		require.NoError(t, err)
-		advance(hub.HealthEventInterval)
-		assert.Equal(t, int32(2), h.changed.Load())
-
-		h.hub.Retire(hubtest.Alpha, "")
-		advance(hub.HealthEventInterval)
-		assert.Equal(t, int32(3), h.changed.Load(), "what goes is a change")
-		h.hub.Retire(hubtest.Alpha, "")
-		advance(hub.HealthEventInterval)
-		assert.Equal(t, int32(3), h.changed.Load(), "there was nothing to drop")
-
-		_, err = h.do(t, asked()["test saved"])
-		require.NoError(t, err)
 		h.hub.Close()
 		advance(hub.HealthEventInterval)
-		assert.Equal(t, int32(3), h.changed.Load(), "a closed hub tells nothing")
+		assert.Equal(t, int32(1), h.changed.Load())
+	})
+}
+
+func TestOnlyAChangeOfWhatASourceIsAreTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHealth(t, "cpu")
+		told := func(pod string, answer func(context.Context, signals.QueryRequest) (signals.QueryResponse, error)) int32 {
+			before := h.changed.Load()
+			h.alpha.OnQuery(answer)
+			h.read(t, pod, "cpu")
+			advance(hub.HealthEventInterval)
+			return h.changed.Load() - before
+		}
+
+		assert.Equal(t, int32(1), told("a", values1), "it appears")
+		assert.Zero(t, told("b", values1), "it still works")
+		assert.Equal(t, int32(1), told("c", rows(signals.StatusFailed)), "it starts to give no answer")
+		assert.Zero(t, told("d", rows(signals.StatusFailed)))
+		assert.Equal(t, int32(1), told("e", failing(codes.Unavailable)), "it starts to fail")
+		assert.Zero(t, told("f", failing(codes.Internal)), "it still fails")
+		assert.Equal(t, int32(1), told("g", values1), "it works again")
+
+		before := h.changed.Load()
+		h.hub.Retire(hubtest.Alpha, "")
+		advance(hub.HealthEventInterval)
+		assert.Equal(t, before+1, h.changed.Load(), "it goes")
+		h.hub.Retire(hubtest.Alpha, "")
+		advance(hub.HealthEventInterval)
+		assert.Equal(t, before+1, h.changed.Load(), "there was nothing to drop")
+	})
+}
+
+func TestRowsThatAllSayFailedAreKeptApartFromAFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHealth(t, "cpu")
+		h.read(t, "a", "cpu")
+		good, _ := h.of(t, "ds-cpu")
+
+		advance(time.Minute)
+		h.alpha.OnQuery(rows(signals.StatusFailed))
+		h.read(t, "b", "cpu")
+		first, _ := h.of(t, "ds-cpu")
+		assert.Equal(t, 1, first.Unanswered)
+		assert.False(t, first.UnansweredSince.IsZero())
+		assert.Zero(t, first.Since, "it is not known to fail")
+		assert.Empty(t, first.Class)
+		assert.Equal(t, good.LastGood, first.LastGood)
+
+		advance(time.Minute)
+		h.read(t, "c", "cpu")
+		next, _ := h.of(t, "ds-cpu")
+		assert.Equal(t, 2, next.Unanswered)
+		assert.Equal(t, first.UnansweredSince, next.UnansweredSince)
+
+		h.alpha.OnQuery(values1)
+		h.read(t, "d", "cpu")
+		again, _ := h.of(t, "ds-cpu")
+		assert.Zero(t, again.Unanswered)
+		assert.Zero(t, again.UnansweredSince)
+	})
+}
+
+func TestTheSourcesOfAConnectionWithNoDatasourceAreApart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHealth(t)
+		cpu, lines := descriptor(hubtest.Alpha, "cpu"), descriptor(hubtest.Alpha, "memory")
+		cpu.Source, lines.Source = native("cpu", "metrics-server"), native("memory", "events")
+		h.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{cpu, lines}})
+		h.alpha.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+			if request.Signals[0] == "cpu" {
+				return signals.QueryResponse{}, status.Error(codes.Unavailable, serverText)
+			}
+			return rowsOf(lines.Source, request, signals.StatusOK)
+		})
+		h.read(t, "a", "cpu")
+		h.read(t, "a", "memory")
+
+		all, err := h.hub.SourceHealth(window())
+
+		require.NoError(t, err)
+		require.Len(t, all, 2)
+		assert.Equal(t, hub.SourceID{Provider: alphaKey(), ProviderID: "events", Datasource: ""}, all[0].Source)
+		assert.Zero(t, all[0].Since)
+		assert.Equal(t, "metrics-server", all[1].Source.ProviderID)
+		assert.Equal(t, hub.ClassUnavailable, all[1].Class)
+	})
+}
+
+func TestARowThatANativeSourceDeniesIsNotARefusedSignIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHealth(t)
+		cpu := descriptor(hubtest.Alpha, "cpu")
+		cpu.Source = native("cpu", "events")
+		h.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{cpu}})
+		h.alpha.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+			return rowsOf(cpu.Source, request, signals.StatusDenied)
+		})
+
+		h.read(t, "a", "cpu")
+
+		all, err := h.hub.SourceHealth(window())
+		require.NoError(t, err)
+		assert.Empty(t, all, "a denied row is about one resource")
+	})
+}
+
+func TestANewSignInDropsItsDatasourceAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHealth(t, "cpu", "memory")
+		h.alpha.OnQuery(failing(codes.PermissionDenied))
+		h.read(t, "a", "cpu")
+		h.read(t, "a", "memory")
+		gate := make(chan struct{})
+		h.alpha.OnQuery(func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+			<-gate
+			return signals.QueryResponse{}, status.Error(codes.PermissionDenied, serverText)
+		})
+		read := start(t.Context(), h.hub, host(), current("b", "cpu"))
+		advance(time.Second)
+
+		h.hub.SignInChanged(hubtest.Alpha, "ds-cpu")
+		close(gate)
+		<-read
+
+		_, cpu := h.of(t, "ds-cpu")
+		memory, told := h.of(t, "ds-memory")
+		assert.False(t, cpu, "not read yet, and what was asked before writes nothing")
+		require.True(t, told)
+		assert.Equal(t, hub.ClassDenied, memory.Class)
+		assert.Equal(t, []access.Key{alphaKey()}, memory.Stopped)
 	})
 }
 

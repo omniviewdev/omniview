@@ -996,9 +996,9 @@ func (h *Hub) forget(erased erasure) func() error {
 	if h.saved != nil {
 		lost = h.saved.erase(erased)
 	}
-	ended := []func(){h.retireUntold(erased.Plugin, erased.Connection, nil)}
+	ended := []func(){h.retireUntold(erased.Plugin, erased.Connection, nil, "")}
 	for _, subject := range lost {
-		ended = append(ended, h.retireUntold(subject.Plugin, subject.Connection, nil))
+		ended = append(ended, h.retireUntold(subject.Plugin, subject.Connection, nil, ""))
 	}
 	// The sinks are told before the store is written, which may be slow.
 	return func() error {

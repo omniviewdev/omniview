@@ -367,7 +367,7 @@ type pluginManager struct {
 	startupEraseBudget time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers []UninstallObserver
 	// builtinBindingChanged is told of each saved change of a built-in's credential bindings; see OnBuiltinBindingChange.
-	builtinBindingChanged func(pluginID string)
+	builtinBindingChanged func(pluginID, datasource string)
 	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
 	crashReported         func() // tests only: a controller's report is about to wait for the plugin's lock
 	emitter               resource.EventEmitter

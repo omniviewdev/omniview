@@ -39,8 +39,6 @@ type configOp struct {
 	cancel context.CancelFunc
 	// retired is guarded by the hub's lock.
 	retired bool
-	// datasource is the one that the operation wrote, set before the retirement that its write brings.
-	datasource string
 }
 
 func (op *configOp) retire() {
@@ -205,7 +203,7 @@ func (h *Hub) beginConfig(ctx context.Context, key access.Key, also ...access.Ke
 		return nil, &Error{Class: ClassUnavailable, cause: ErrBusy}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false, datasource: ""}
+	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false}
 	h.configuring[key] = op
 	for _, held := range also {
 		h.configuring[held] = op
@@ -304,12 +302,13 @@ func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signa
 	response, err := target.settings.Configure(ctx, request)
 	gone := h.configGone(target.op)
 	if (request.Save != nil || request.Delete != nil) && (err == nil || !refusedUnrun(NewError(ProviderClassOf(err)))) {
+		var written string
 		if request.Save != nil {
-			target.op.datasource = request.Save.ID
+			written = request.Save.ID
 		} else {
-			target.op.datasource = request.Delete.ID
+			written = request.Delete.ID
 		}
-		h.retireExcept(target.op.key.Plugin, target.op.key.Connection, target.op)
+		h.retireExcept(target.op.key.Plugin, target.op.key.Connection, target.op, written)
 	}
 	switch {
 	case gone != nil:

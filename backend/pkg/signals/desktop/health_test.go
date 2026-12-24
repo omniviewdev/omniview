@@ -84,8 +84,8 @@ func TestAWindowIsToldOfTheHealthAndNobodyElse(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, first, second)
 		assert.Equal(t, &desktop.SourceHealthAnswer{Sources: []desktop.SourceHealth{{
-			PluginID: "alpha", Connection: "a", Datasource: "ds-1", LastGood: 0, Since: start, Class: "denied", Failures: 1,
-			Stopped: []desktop.SavedConnection{}, StoppedCut: false,
+			PluginID: "alpha", Connection: "a", ProviderID: "", Datasource: "ds-1", LastGood: 0, Since: start, Class: "denied", Failures: 1,
+			Stopped: []desktop.SavedConnection{}, StoppedCut: false, UnansweredSince: 0, Unanswered: 0,
 		}}}, first)
 	})
 }

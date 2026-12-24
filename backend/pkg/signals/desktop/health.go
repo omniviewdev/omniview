@@ -18,6 +18,8 @@ type SourceHealthAnswer struct {
 type SourceHealth struct {
 	PluginID   string `json:"pluginId"`
 	Connection string `json:"connection"`
+	// ProviderID tells apart the sources of a connection that have no datasource, and is empty for a datasource.
+	ProviderID string `json:"providerId"`
 	Datasource string `json:"datasource"`
 	// LastGood and Since are in microseconds since the Unix epoch, and 0 for never and for no failure.
 	LastGood   int64             `json:"lastGood"`
@@ -26,6 +28,9 @@ type SourceHealth struct {
 	Failures   int               `json:"failures"`
 	Stopped    []SavedConnection `json:"stopped"`
 	StoppedCut bool              `json:"stoppedCut"`
+	// UnansweredSince is in microseconds, and 0 while the source has not given answers of failed rows alone.
+	UnansweredSince int64 `json:"unansweredSince"`
+	Unanswered      int   `json:"unanswered"`
 }
 
 // SourceHealth answers what was last heard of each source that the window may read. It reads no source.
@@ -45,9 +50,10 @@ func (s *Service) SourceHealth(ctx context.Context) (*SourceHealthAnswer, error)
 			stopped = append(stopped, SavedConnection{PluginID: key.Plugin, Connection: key.Connection})
 		}
 		out.Sources = append(out.Sources, SourceHealth{
-			PluginID: one.Source.Provider.Plugin, Connection: one.Source.Provider.Connection, Datasource: one.Source.Datasource,
+			PluginID: one.Source.Provider.Plugin, Connection: one.Source.Provider.Connection,
+			ProviderID: one.Source.ProviderID, Datasource: one.Source.Datasource,
 			LastGood: microseconds(one.LastGood), Since: microseconds(one.Since), Class: string(one.Class), Failures: one.Failures,
-			Stopped: stopped, StoppedCut: one.StoppedCut,
+			Stopped: stopped, StoppedCut: one.StoppedCut, UnansweredSince: microseconds(one.UnansweredSince), Unanswered: one.Unanswered,
 		})
 	}
 	return out, nil
