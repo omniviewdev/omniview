@@ -269,3 +269,21 @@ func TestARecoveryWhoseEndFailsNeverGivesTheOldVersionTheNewOnesRecord(t *testin
 	}
 	require.Positive(t, restored, "no failure came after the record was restored")
 }
+
+// An entry that names no process, as far as it can be read, is not kept beside the new one, where it would hold recoveries back for good.
+func TestAnEntryThatNamesNoProcessIsDroppedWhenTheNextStarts(t *testing.T) {
+	asRelease(t)
+	h := newCutHost(t)
+	data, err := json.Marshal(map[string]devcontract.ProcessIdentity{cutPlugin: {PID: os.Getpid(), StartIdentity: "another", Role: "plugin-backend"}})
+	require.NoError(t, err)
+	require.NoError(t, h.pm.stateRoot.WriteFile(pluginPIDFileName, data, 0o600))
+	pid, end := otherProcess(t)
+	require.NoError(t, h.pm.pidTracker.RecordOwned(cutPlugin, pid, h.releaseOwner()))
+	require.NoError(t, h.pm.pidTracker.Save())
+
+	end()
+	h.pm.forgetBackendProcess(cutPlugin)
+	require.NoError(t, h.pm.pidTracker.Save())
+
+	require.NoError(t, h.pm.processMayRun(cutPlugin))
+}

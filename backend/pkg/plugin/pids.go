@@ -61,9 +61,10 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 			another := old.PID != record.PID || old.StartIdentity != record.StartIdentity
 			switch {
 			case t.releaseOwned(owner.WorkspaceID):
-				// A release build holds nothing back on an earlier process (releaseID), so the new one takes the plugin's entry. One that may still run keeps its record beside it.
+				// A release build holds nothing back on an earlier process (releaseID), so the new one takes the plugin's entry. One that lives, or cannot be looked at, keeps its record beside it;
+				// one that names no process (ErrOwnership) is dropped, as it would hold recoveries back for good.
 				if err == nil && another {
-					if live, liveErr := devsession.ProcessRecordLive(old); live || liveErr != nil {
+					if live, liveErr := devsession.ProcessRecordLive(old); live || (liveErr != nil && !errors.Is(liveErr, devsession.ErrOwnership)) {
 						t.pids[id+earlierProcess+old.StartIdentity] = old
 					}
 				}

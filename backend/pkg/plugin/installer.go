@@ -794,7 +794,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 	// The window was told the plugin is gone when this uninstall first unloaded it,
 	// before disposal began. Retrying an uninstall that got that far is not a new
 	// stop, so it unloads without telling the window a second time.
-	tellWindow := recovery == nil || !recovery.cleanupStarted
+	tellWindow := recovery.published || !recovery.cleanupStarted
 	if err = pm.unloadForReinstall(id, UnloadUninstalled, tellWindow); err != nil {
 		// The pre-unload ownership marker remains available for a safe retry.
 		return info, err
@@ -866,7 +866,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 	installSpanPhase(ctx, "persisted")
 	// The erase of the credential state kept outside the installation runs inside
 	// this step, before the recovery marker goes: see finishUninstall.
-	if err = pm.removeUninstallRecovery(recovery, func() error { return pm.completeUninstall(ctx, id) }); err != nil {
+	if err = pm.removeUninstallRecovery(recovery, func() error { return pm.completeUninstall(ctx, id, recovery.Stage) }); err != nil {
 		return restore(err, true)
 	}
 	installSpanPhase(ctx, "recovery_removed")
