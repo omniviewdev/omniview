@@ -22,22 +22,24 @@ const tab = '[data-shell-part="tab"]';
 const face = (n) => `[data-shell-part="scopeFace"]:nth-child(${n})`;
 const crumbs = '[data-shell-region="statusBar"] nav';
 
+/** `rail` marks what the rail's track moves or narrows: by the px the shell's track is wider than the mock's 40 px rail (#1013), read from the frame and not written here. */
+export const MOCK_RAIL = 40;
+
 export const TARGETS = [
   { name: 'window', mock: '.app', shell: '[data-shell-part="window"]', cmp: 'abs' },
   { name: 'topRow', mock: '.topbar', shell: topRow, cmp: 'abs' },
   { name: 'safeArea', mock: '.topbar__safe', shell: '[data-shell-part="safeArea"]', cmp: 'abs' },
-  { name: 'dot1', mock: '.topbar__dots > i:nth-child(1)', shell: `${topRow} [data-shell-part="safeArea"] span span:nth-child(1)`, cmp: 'abs' },
-  { name: 'dot3', mock: '.topbar__dots > i:nth-child(3)', shell: `${topRow} [data-shell-part="safeArea"] span span:nth-child(3)`, cmp: 'abs' },
+  // The mock's three window dots are not compared: the shell draws none (#895), the native window draws its own controls in the safe area.
   // A face is 32 px in the 40 px row, where the mock's is 28 px: 2 px more above and below, so what is centred in it is 2 px further from its top.
   { name: 'tab', mock: '.tab-item', shell: tab, cmp: 'abs', adjust: { y: -2, h: 4 } },
   { name: 'tabIcon', mock: '.tab__lead svg', shell: `${tab} svg`, cmp: 'rel:tab', adjust: { y: 2 } },
   { name: 'tabTitle', mock: '.tab__head', shell: `${tab} [data-ov-variant]`, cmp: 'rel:tab', text: true, adjust: { cy: 2 } },
   { name: 'rail', mock: '.frame__rail', shell: '[data-shell-part="rail"]', cmp: 'abs' },
-  { name: 'sidebar', mock: '.frame__sidebar', shell: '[data-shell-region="sidebar"]', cmp: 'abs' },
-  { name: 'sidebarHeader', mock: '.toolheader', shell: '[data-shell-part="sidebarHeader"]', cmp: 'abs' },
+  { name: 'sidebar', mock: '.frame__sidebar', shell: '[data-shell-region="sidebar"]', cmp: 'abs', rail: { x: 1 } },
+  { name: 'sidebarHeader', mock: '.toolheader', shell: '[data-shell-part="sidebarHeader"]', cmp: 'abs', rail: { x: 1 } },
   { name: 'sidebarTitle', mock: '.toolheader__title', shell: '[data-shell-part="sidebarHeader"] h2', cmp: 'rel:sidebarHeader', text: true },
-  { name: 'tree', mock: '.tree', shell: '[role="tree"]', cmp: 'x-w' },
-  { name: 'island', mock: '.frame__island', shell: '[data-shell-region="island"]', cmp: 'abs' },
+  { name: 'tree', mock: '.tree', shell: '[role="tree"]', cmp: 'x-w', rail: { x: 1 } },
+  { name: 'island', mock: '.frame__island', shell: '[data-shell-region="island"]', cmp: 'abs', rail: { x: 1, w: -1 } },
   { name: 'lane', mock: '.frame__lane', shell: '[data-shell-part="lane"]', cmp: 'y-h', adjust: { y: -40 } },
   { name: 'face1', mock: '.frame__lane button:nth-of-type(1)', shell: face(1), cmp: 'rel:lane', adjust: { x: -12, w: -16 } },
   { name: 'face1Icon', mock: '.frame__lane button:nth-of-type(1) > .ic:first-child svg', shell: `${face(1)} svg`, cmp: 'rel:face1' },
@@ -45,7 +47,7 @@ export const TARGETS = [
   { name: 'face2', mock: '.frame__lane button:nth-of-type(2)', shell: face(2), cmp: 'rel:lane', adjust: { x: -28, w: -16 } },
   { name: 'face2Icon', mock: '.frame__lane button:nth-of-type(2) > .ic:first-child svg', shell: `${face(2)} svg`, cmp: 'rel:face2' },
   { name: 'face2Label', mock: '.frame__lane button:nth-of-type(2) [data-scope-label]', shell: `${face(2)} [data-ov-variant]`, cmp: 'rel:face2', text: true },
-  { name: 'page', mock: '.frame__page', shell: '[data-shell-part="page"]', cmp: 'abs', adjust: { y: -40, h: 40 } },
+  { name: 'page', mock: '.frame__page', shell: '[data-shell-part="page"]', cmp: 'abs', adjust: { y: -40, h: 40 }, rail: { x: 1, w: -1 } },
   { name: 'statusBar', mock: '.statusbar', shell: '[data-shell-region="statusBar"]', cmp: 'abs' },
   { name: 'path', mock: '.status-path', shell: crumbs, cmp: 'y-h' },
   { name: 'crumb1', mock: '.status-path > :nth-child(1)', shell: `${crumbs} li:nth-child(1) [data-ov-variant]`, cmp: 'rel:path', text: true },
@@ -62,7 +64,6 @@ const surface = ['backgroundColor', 'borderTopLeftRadius'];
 export const STYLES = [
   { name: 'window', props: ['backgroundColor'] },
   { name: 'topRow', props: ['backgroundColor'], sharedFill: true },
-  { name: 'dot1', props: surface },
   // The fill and the edge of the tab on screen are the shell's own (decision A33), not the mock's: strip-probe.mjs holds them to their tokens.
   { name: 'tab', props: [...surface, 'edge'], own: ['backgroundColor', 'edge'] },
   { name: 'tabTitle', props: text },

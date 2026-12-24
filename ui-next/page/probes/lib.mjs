@@ -155,6 +155,16 @@ export function readInPage(specs) {
 
 export const readRects = (page, specs) => page.evaluate(readInPage, specs);
 
+/** Page side. What the frame takes that the mock does not: `rail`, the px the rail's track is wider than the mock's rail, and `lane`, the px a scrollbar of the page's table takes (0 where the engine overlays it). */
+export function frameAdditions(mockRail) {
+  const rail = parseFloat(getComputedStyle(document.querySelector('[data-shell-part="rail"]').parentElement).gridTemplateColumns) - mockRail;
+  const table = document.querySelector('[data-shell-part="page"] table');
+  let region = table?.parentElement;
+  while (region && !/auto|scroll/.test(getComputedStyle(region).overflowY)) region = region.parentElement;
+  const header = document.querySelector('[data-shell-part="page"] [data-ov-part="header"]');
+  return { rail, lane: region ? region.offsetWidth - region.clientWidth : 0, gap: header === null ? 0 : parseFloat(getComputedStyle(header).columnGap) };
+}
+
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 /* Comparing rectangles.                                                                                                            */
 /* ------------------------------------------------------------------------------------------------------------------------------ */
