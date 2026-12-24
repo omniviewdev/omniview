@@ -192,9 +192,18 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const route = usePageLocation(tabs, tabId)?.route;
   const themesOnly = route?.kind === undefined && route?.params.capability === THEMES_CAPABILITY;
   const params = route?.kind === undefined ? route?.params : undefined;
-  // A route may ask for what there is to get (the empty window's "Browse plugins"): the page opens in Registry, and the route is used up.
+  // A route may ask for what there is to get (the empty window's "Browse plugins"): the page shows Registry, and the route is used up.
   const browse = params?.source === 'registry';
-  const [unfilteredSource, setSource] = useState<Source>(browse ? 'registry' : 'installed');
+  const [unfilteredSource, setSource] = useState<Source>('installed');
+  // Taken as the route says it, by a page that is new and by one that is open already.
+  const [browsing, setBrowsing] = useState(false);
+  if (browse !== browsing) {
+    setBrowsing(browse);
+    if (browse) {
+      setSource('registry');
+    }
+  }
+
   const source = themesOnly ? 'registry' : unfilteredSource;
   useEffect(() => {
     if (browse) {

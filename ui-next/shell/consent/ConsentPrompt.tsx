@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import type { ConsentSheetProps } from './ConsentSheet';
 import { CatalogSheet } from '../settings/view/PrivacySettings';
 import { hostConsent, type ConsentChoice, type ConsentHost } from './consentHost';
@@ -7,7 +7,7 @@ import { consentDue, INTERACTIVE_MS, type ConsentReason, type ConsentRecord, typ
 // Shows the consent sheet in the main window when it is due and this build can send something: once the window has been interactive for 10 s, with no other modal open, and then not again in this run.
 
 // A chunk of its own: the sheet shows at most a few times in the life of an installation. One that cannot be loaded asks nothing.
-const ConsentSheet = lazy<ComponentType<ConsentSheetProps>>(async () => import('./ConsentSheet').then((chunk) => ({ default: chunk.ConsentSheet })).catch(() => ({ default: () => null })));
+const loadConsentSheet = async (): Promise<ComponentType<ConsentSheetProps>> => (await import('./ConsentSheet')).ConsentSheet;
 
 /** A modal that is open in the window: a `Sheet` or a confirm is a `dialog` opened with `showModal()`. */
 export const hostModalOpen = (): boolean => document.querySelector('dialog[open], [aria-modal="true"]') !== null;
@@ -21,11 +21,12 @@ export type ConsentPromptProps = {
   readonly host?: ConsentHost;
   readonly modalOpen?: () => boolean;
   readonly now?: () => number;
+  readonly loadSheet?: typeof loadConsentSheet;
 };
 
-type Due = { readonly reason: ConsentReason; readonly record: ConsentRecord; readonly sends: Sends };
+type Due = { readonly reason: ConsentReason; readonly record: ConsentRecord; readonly sends: Sends; readonly Sheet: ComponentType<ConsentSheetProps> };
 
-export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hostModalOpen, now = Date.now }: ConsentPromptProps) {
+export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hostModalOpen, now = Date.now, loadSheet = loadConsentSheet }: ConsentPromptProps) {
   const [due, setDue] = useState<Due>();
   const [catalog, setCatalog] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,7 +41,7 @@ export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hos
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The record is read when the wait is over, not before: what the person did meanwhile (Settings, a policy) counts.
     const check = (): void => {
-      void Promise.all([host.read(), host.sends()]).then(([record, sends]) => {
+      void Promise.all([host.read(), host.sends()]).then(async ([record, sends]) => {
         if (!live || record === undefined || sends === undefined || (!sends.telemetry && !sends.reports)) {
           return;
         }
@@ -50,12 +51,18 @@ export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hos
           return;
         }
 
+        // The chunk first, the look for a modal last: whatever was opened while it loaded keeps the sheet away.
+        const Sheet = await loadSheet().catch(() => undefined);
+        if (!live || Sheet === undefined) {
+          return;
+        }
+
         if (modalOpen()) {
           timer = setTimeout(check, MODAL_RETRY_MS);
           return;
         }
 
-        setDue({ reason, record, sends });
+        setDue({ reason, record, sends, Sheet });
       });
     };
 
@@ -64,7 +71,7 @@ export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hos
       live = false;
       clearTimeout(timer);
     };
-  }, [interactive, host, modalOpen, now]);
+  }, [interactive, host, modalOpen, now, loadSheet]);
 
   if (due === undefined) {
     return null;
@@ -92,11 +99,9 @@ export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hos
 
   return (
     <>
-      <Suspense fallback={null}>
-        <ConsentSheet reason={due.reason} sends={due.sends} level={due.record.level} changed={due.record.changed} busy={busy} failed={failed} onSave={save} onNotNow={notNow} onCatalog={() => {
-          setCatalog(true);
-        }} />
-      </Suspense>
+      <due.Sheet reason={due.reason} sends={due.sends} level={due.record.level} changed={due.record.changed} busy={busy} failed={failed} onSave={save} onNotNow={notNow} onCatalog={() => {
+        setCatalog(true);
+      }} />
       {catalog ? <CatalogSheet onClose={() => {
         setCatalog(false);
       }} /> : null}

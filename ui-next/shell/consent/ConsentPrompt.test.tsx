@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../palette/testing';
-import { ConsentPrompt, MODAL_RETRY_MS } from './ConsentPrompt';
+import { ConsentPrompt, MODAL_RETRY_MS, type ConsentPromptProps } from './ConsentPrompt';
+import { ConsentSheet } from './ConsentSheet';
 import type { ConsentChoice, ConsentHost } from './consentHost';
 import { INTERACTIVE_MS, RECHECK_MS, type ConsentRecord, type Sends } from './consentRules';
 import { createInteractiveGate } from './windowInteractive';
@@ -59,14 +60,14 @@ async function advance(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
-  // The sheet is a chunk of its own, asked for by the render that says it is due; React draws it once it is here.
+  // The sheet is a chunk of its own, asked for when it is due and drawn once it is here.
   await act(async () => {
     await vi.dynamicImportSettled();
   });
 }
 
-function mount(fake: Fake, extra: { interactive?: boolean; modalOpen?: () => boolean } = {}) {
-  const element = (interactive: boolean) => <ConsentPrompt interactive={interactive} host={fake.host} modalOpen={extra.modalOpen ?? (() => false)} now={clock} />;
+function mount(fake: Fake, extra: { interactive?: boolean; modalOpen?: () => boolean; loadSheet?: ConsentPromptProps['loadSheet'] } = {}) {
+  const element = (interactive: boolean) => <ConsentPrompt interactive={interactive} host={fake.host} modalOpen={extra.modalOpen ?? (() => false)} now={clock} loadSheet={extra.loadSheet} />;
   const view = render(element(extra.interactive ?? true));
   return { ...view, setInteractive: (value: boolean) => {
     view.rerender(element(value)); 
@@ -140,6 +141,29 @@ describe('when the sheet shows', () => {
     const dialog = sheet();
     expect(dialog).not.toBeNull();
     expect(within(dialog!).getByText('Startup timings are now shared at the performance level.')).toBeTruthy();
+  });
+
+  it('waits for a modal that was opened while its chunk was loading', async () => {
+    let arrive!: () => void;
+    const chunk = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    let open = false;
+    mount(fakeHost(fresh), { modalOpen: () => open, loadSheet: async () => {
+      await chunk;
+      return ConsentSheet;
+    } });
+    await advance(INTERACTIVE_MS);
+
+    open = true;
+    await act(async () => {
+      arrive();
+    });
+    expect(sheet()).toBeNull();
+
+    open = false;
+    await advance(MODAL_RETRY_MS);
+    expect(sheet()).not.toBeNull();
   });
 
   it('does not say what changed on the first run', async () => {
