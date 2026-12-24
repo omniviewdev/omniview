@@ -1,0 +1,69 @@
+# Agents and the page you have open
+
+An AI client that is connected to Omniview's agent server can ask what you are looking at. It reads `omniview://context/current`, or calls the tool `omniview_context_current`. Both give the same answer, and neither changes anything.
+
+The rule: **the page never widens what an agent may read.** The answer only says where you are. Every name and value in it passes the same switches as a direct read by the agent.
+
+## What an agent sees
+
+Only while the agent server is on and you have answered what it may be told. The answer can hold:
+
+| Part | What it says |
+| --- | --- |
+| Page | The kind of page, the plugin, the page's title and breadcrumbs |
+| Connection | Its id and name |
+| Subject and focus | The resource, resource type or connection that the page is about, and the row or node you pressed: the address, and the label that the page shows |
+| Selection | How many rows are selected and the first of them. Only when you share "The page and the selection" |
+| Scope | The namespaces or other scope values that the page is read in |
+| Panel | Which tool of the bottom panel is shown, and its resource or connection. Never its output or its title |
+| Unsaved | Whether the page has unsaved edits. Not the edits |
+| Health | For the resource in front of you: how many checks found a problem, how severe, and the ids and titles of up to 5 of them. Never the sentence or the evidence of a finding |
+| Signals | For the resource in front of you: up to 6 current values, and up to 5 recent events of severity warning or worse. Only where the agent may read telemetry |
+
+It also says which window it speaks of, the names of your other visible windows, and when it was read. The window is the one you used last. An answer is at most 8 KiB. What does not fit is cut, and counted.
+
+An agent that subscribes is told when its own answer changes, at most once a second.
+
+## How to turn it off
+
+| To stop | Do this |
+| --- | --- |
+| All of it, now | Press the **Sharing page** or **Sharing selection** item on the status bar, then **Stop sharing** |
+| All of it, or only the selection | Settings, Agent access, **Shared with agents**: Nothing, The page, or The page and the selection |
+| One connection | Set the connection to **Blocked** under Settings, Agent access |
+| Signals of one connection | Turn off the telemetry tools of that connection |
+| One plugin | Switch the plugin off for agents |
+| Everything an agent can do | Switch the agent server off |
+
+With sharing off the answer is `{"sharing":"off","note":"Context sharing is off."}` and nothing else, and Omniview holds no record of your page. Turning it back on shows only what you have open from then on. Stopping does not take back what an agent has already read.
+
+The default level is **The page**. An installation whose agent server was already on shares nothing until you answer the notice that asks.
+
+## What stays hidden
+
+- **A blocked connection, a switched-off plugin, a connection that Omniview does not know.** The answer holds no id, name, title or resource of it: only `"withheld":{"page":1,…}`. The three read the same, and a subscriber is not told when you move around there.
+- **A connection whose resources the agent may not read** (a preset of none, or the read tools switched off). The agent is told the connection and the kind of page, and nothing that is on it.
+- **A type whose values are hidden from agents**, such as a Secret. The agent is told the address of the object (provider, type, scope and id) and no label, part, title, breadcrumb, health or signal.
+- **What you type.** No search text, no form content, no editor content, no terminal or log output.
+- **Credentials and compressed data** in titles, labels and event messages are removed. An id that would have to be changed to be shown is left out and counted.
+
+Omniview keeps the record in memory, one per window. It is not written to disk, logged or traced. Each read by an agent is in the audit log, without its content.
+
+## What this cannot promise
+
+- A name is shown as you see it. If you put a secret in a resource name, a connection name or a namespace, an agent that may read it sees it.
+- An event message of a resource that the agent may read is the cluster's own text. Omniview removes credentials that it can recognise, and a secret of no known shape stays.
+- Whether a check fires can depend on an object or a metric that the agent may not read.
+- A plugin page runs in the same window as Omniview's own code. A hostile plugin can send a false record, or stop the record from being updated. It cannot make any call of an agent succeed that would fail without the record.
+- Events shown to an agent can be up to 15 seconds old.
+
+## For plugin authors
+
+There is nothing to implement, and Omniview sends a plugin nothing for this. What your plugin already declares decides what an agent sees.
+
+- **Hide a type's values.** Set `AgentValues` to hidden on the resource type, or mark its history sensitive and leave `AgentValues` unset. Agents then get the address of an object and nothing else of it. A type that Omniview holds no declaration of is treated the same way.
+- **Titles, breadcrumbs, labels and part names** of your pages are shown to agents that may read the connection. Do not put values of a resource in them. A person who switches off your plugin's agent content hides the title, the breadcrumbs, the names of your signals and checks, and the reason and message of your events.
+- **Check titles** are shown, so keep them static. Finding sentences and evidence are not.
+- **Signals** come from the providers that your plugin or the person has bound, as your pages read them. For agents, the events of one object are read once in 15 seconds at most.
+- **A custom page** has no subject: an agent is told its title and connection only.
+- Ids, scope values and type names that hold control characters or look like credentials are never shown rewritten. The subject that holds one is left out.

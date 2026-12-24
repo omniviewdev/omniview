@@ -10,13 +10,14 @@ func BenchmarkPublish(b *testing.B) {
 	encoded := encode(b, record)
 	r.publish(b, "main", record)
 	window := r.windows["main"]
-	b.ReportMetric(float64(len(encoded)), "record-B")
 	b.ReportAllocs()
 	for b.Loop() {
 		if err := r.store.Publish(window, encoded, live); err != nil {
 			b.Fatal(err)
 		}
 	}
+	// Set after the loop, which drops what was reported before it.
+	b.ReportMetric(float64(len(encoded)), "record-B")
 }
 
 // BenchmarkRead is one read of a detail page with a subject and a focus, and with what one of everything a source says.
@@ -28,13 +29,13 @@ func BenchmarkRead(b *testing.B) {
 	r.saying(factsOf("x"))
 	gate := newGate()
 	body, _ := r.read(b, gate)
-	b.ReportMetric(float64(len(body)), "answer-B")
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := r.view.Read(b.Context(), gate, "", roomFor(8<<10)); err != nil {
 			b.Fatal(err)
 		}
 	}
+	b.ReportMetric(float64(len(body)), "answer-B")
 }
 
 // BenchmarkWatched is what one watch costs a change: the answer computed again and compared.
