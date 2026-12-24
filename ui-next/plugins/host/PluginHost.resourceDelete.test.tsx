@@ -752,7 +752,7 @@ describe('host resource deletion', () => {
       native.fail({ ...refused, code: 'NOT_FOUND', status: 404, notDispatched: true }); 
     });
     expect(refresh).not.toHaveBeenCalled();
-    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+    expect(await screen.findByText('Couldn’t delete resources')).toBeVisible();
     expect(submit).toHaveBeenCalledOnce();
   });
 
