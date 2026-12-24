@@ -121,6 +121,14 @@ func TestAPackedCopyOfALentBodyIsWithheld(t *testing.T) {
 		"urled":  base64.RawURLEncoding.EncodeToString(object),
 		"spaced": base64.StdEncoding.EncodeToString(append([]byte(" \n"), object...)),
 		"array":  base64.StdEncoding.EncodeToString([]byte(`["canary-token"]`)),
+		// Layers of base64, as a Secret holds what a ConfigMap of the same tool holds in one.
+		"twice":  base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(packed.Bytes()))),
+		"thrice": base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(packed.Bytes()))))),
+		"layers": base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(object))),
+		// The object as a quoted string of JSON, plain and packed.
+		"quoted":       `"{\"spec\":{\"token\":\"canary-token\"}}"`,
+		"quotedtwice":  `"\"{\\\"spec\\\":1}\""`,
+		"quotedpacked": base64.StdEncoding.EncodeToString([]byte(`"{\"spec\":{\"token\":\"canary-token\"}}"`)),
 	}
 	// Words that only look like the start of a packed copy are kept.
 	kept := map[string]string{"word": "editor", "path": "Widgets/main", "text": base64.StdEncoding.EncodeToString([]byte("{not json"))}

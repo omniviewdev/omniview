@@ -161,22 +161,23 @@ func (s *answerSet) page() access.Key {
 
 // lendings asks, for a linked row, what the contributor is lent now of the types that the asks name of the page's plugin. An ask that names another plugin is lent nothing and is not asked.
 func (h *Hub) lendings(ctx context.Context, contributor invocation.Principal, set *answerSet) map[string]access.Lending {
-	var lent map[string]access.Lending
 	page := set.page()
+	var kinds []string
 	for i := range set.request.Asks {
-		ask := &set.request.Asks[i]
-		if ask.Of != page.Plugin {
-			continue
-		}
-		for _, kind := range ask.Kinds {
-			if _, asked := lent[kind]; asked {
-				continue
+		if ask := &set.request.Asks[i]; ask.Of == page.Plugin {
+			for _, kind := range ask.Kinds {
+				if !slices.Contains(kinds, kind) {
+					kinds = append(kinds, kind)
+				}
 			}
-			if lent == nil {
-				lent = make(map[string]access.Lending, len(ask.Kinds))
-			}
-			lent[kind] = h.policy.MayRead(ctx, contributor, page, kind, "get")
 		}
+	}
+	if len(kinds) == 0 {
+		return nil
+	}
+	lent := make(map[string]access.Lending, len(kinds))
+	for i, lending := range h.policy.MayReadEach(ctx, contributor, page, "get", kinds) {
+		lent[kinds[i]] = lending
 	}
 	return lent
 }

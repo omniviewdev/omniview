@@ -120,19 +120,21 @@ func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
 		return lending
 	}
 	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
 	borrower, lender := pm.records[consumer], pm.records[owner]
 	if borrower == nil || lender == nil || borrower.Phase != lifecycle.PhaseRunning || lender.Phase != lifecycle.PhaseRunning {
+		pm.recordsMu.RUnlock()
 		return lending
 	}
+	borrowing, lends := borrower.Metadata, lender.Metadata
+	pm.recordsMu.RUnlock()
 	lending.Running = true
-	if requires := borrower.Metadata.Requires; requires != nil {
+	if requires := borrowing.Requires; requires != nil {
 		if at := slices.IndexFunc(requires.Connections, func(one config.ConnectionRequirement) bool { return one.Plugin == owner }); at >= 0 {
 			lending.Requirement = requires.Connections[at]
 		}
 	}
 	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
-	lending.Grant, _ = grantConnections(borrower.Metadata, lender.Metadata)
+	lending.Grant, _ = grantConnections(borrowing, lends)
 	return lending
 }
 

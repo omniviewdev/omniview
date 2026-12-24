@@ -30,7 +30,9 @@ import (
 type lentManifests struct {
 	mu      sync.Mutex
 	stopped bool
-	owner   config.PluginMeta
+	// asked counts how often the manifests of a pair of plugins were asked for.
+	asked int
+	owner config.PluginMeta
 	// borrower is the manifest of p2; every other plugin asks nothing.
 	borrower config.PluginMeta
 }
@@ -39,6 +41,7 @@ func (m *lentManifests) of(contributor, owner string) PluginLending {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var lending PluginLending
+	m.asked++
 	if m.stopped || contributor != m.borrower.ID || owner != m.owner.ID {
 		return lending
 	}
@@ -236,6 +239,23 @@ func TestAReadDoesNotSayWhyATypeIsNotLent(t *testing.T) {
 
 	assert.Equal(t, notExported, sensitive)
 	assert.Equal(t, notExported, anotherPlugin, "`of` names the plugin of the page's connection and nothing else")
+}
+
+// The manifests are validated to make a grant: that is done for a pair of plugins at each check, and not for each type.
+func TestTheManifestsAreAskedForOnceForAllTheTypesOfARead(t *testing.T) {
+	asked := func(t *testing.T, kinds ...string) int {
+		count := 0
+		synctest.Test(t, func(t *testing.T) {
+			page := newLentPage(t)
+			page.manifests.exports("pods", "nodes")
+			page.manifests.asks([]string{"get"}, "pods", "nodes")
+			page.one(t, lentAsk("p1", kinds...))
+			count = page.manifests.asked
+		})
+		return count
+	}
+
+	assert.Equal(t, asked(t, "pods"), asked(t, "pods", "nodes"))
 }
 
 func TestOfTwoKindsTheLentOneAnswers(t *testing.T) {
