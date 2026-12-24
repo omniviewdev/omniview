@@ -16,12 +16,12 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -76,7 +76,9 @@ type borrowedRun struct {
 const borrowedRunConnection = "cluster"
 
 // noInput is the input of an action without parameters.
-var noInput = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}
+func noInput() resourcev2.Value {
+	return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}
+}
 
 func newBorrowedRun(t *testing.T) *borrowedRun {
 	t.Helper()
@@ -87,10 +89,12 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 	rig.ctrl = hostresource.NewController(testLogger(t), nil, state.PluginStore, boundary)
 	rig.ctrl.Run(t.Context()) // Without an app the controller tells nobody.
 	pm.configureConnectionSharing(rig.ctrl, boundary)
-	rig.ctrl.(interface{ SetBroker(*actions.Broker) }).SetBroker(actions.NewBroker(borrowedRunApprover{}))
-
-	resources, ok := rig.ctrl.(connshare.Resources)
+	brokered, ok := rig.ctrl.(interface{ SetBroker(*actions.Broker) })
 	require.True(t, ok)
+	brokered.SetBroker(actions.NewBroker(borrowedRunApprover{}))
+
+	resources, isShared := rig.ctrl.(connshare.Resources)
+	require.True(t, isShared)
 	service := connshare.New("gadgets", resources, boundary)
 	t.Cleanup(service.Close)
 	pm.sharing.processes["gadgets"] = &sharingProcess{service: service, stop: func() {}}
@@ -222,7 +226,7 @@ func TestAPersonsBorrowedRunReadsTheOwnersConnectionThroughTheBroker(t *testing.
 	require.Len(t, options, 1)
 	request, err := json.Marshal(resourcev2.ActionRequest{
 		Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Action: "peek",
-		ExpectedDescriptor: &options[0].Descriptor, Input: noInput,
+		ExpectedDescriptor: &options[0].Descriptor, Input: noInput(),
 	})
 	require.NoError(t, err)
 	_, err = service.Run(owner, "gadgets", "unary", string(request))
@@ -250,7 +254,7 @@ func TestAnAgentsBorrowedRunReadsTheOwnersConnectionThroughTheBroker(t *testing.
 	ctx := invocation.NewScope(invocation.KindAgent).Context(t.Context())
 	ctx = connshare.WithOwnerPin(actions.WithActionObservation(ctx, observation), observed)
 	_, err = actions.DispatchMCPConnectionAction(ctx, hub, "gadgets", resourcev2.ActionRequest{
-		Route: route, Action: "peek", ExpectedDescriptor: &list[0], Input: noInput,
+		Route: route, Action: "peek", ExpectedDescriptor: &list[0], Input: noInput(),
 	})
 	require.NoError(t, err)
 	require.NoError(t, <-rig.read)

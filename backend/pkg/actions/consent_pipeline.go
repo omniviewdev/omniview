@@ -586,7 +586,9 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	}
 	if lent := loanOf(ctx); lent != nil {
 		confirmation.Borrowed = new(lent.plugins)
-		confirmation.Borrowed.Given = givenParameters(action.Request.Input)
+		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
+			return err
+		}
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))

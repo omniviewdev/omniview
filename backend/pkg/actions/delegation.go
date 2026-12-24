@@ -98,54 +98,58 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
-			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner,
+			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Given: nil,
 		},
 	}), nil
 }
 
+// givenTimestampKind is the kind of a value that names an instant.
+const givenTimestampKind = "timestamp"
+
 // givenParameters is what a borrowed run was given as its question lists it: text as it is, everything else as JSON.
-func givenParameters(input resourcev2.Value) []access.Given {
+func givenParameters(input resourcev2.Value) ([]access.Given, error) {
 	values := input.Map
 	switch input.Kind {
 	case "map":
-	case "null":
-		return nil
+	case valueKindNull:
+		return nil, nil
 	default:
-		values = map[string]resourcev2.Value{"input": input}
+		values = map[string]resourcev2.Value{mcpInputArgument: input}
 	}
 	var given []access.Given
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		value := values[name]
 		text := value.String
-		if value.Kind != "string" || text == "" {
+		if value.Kind != applyStringKind || text == "" {
 			var out strings.Builder
 			encoder := json.NewEncoder(&out)
 			encoder.SetEscapeHTML(false)
-			// A value of an admitted request is valid, so it always encodes.
-			_ = encoder.Encode(plainValue(value))
+			if err := encoder.Encode(plainValue(value)); err != nil {
+				return nil, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
+			}
 			text = strings.TrimSuffix(out.String(), "\n")
 		}
 		given = append(given, access.Given{Name: name, Value: text})
 	}
-	return given
+	return given, nil
 }
 
 // plainValue is a value without its tags, as JSON writes it. An integer keeps all its digits.
 func plainValue(value resourcev2.Value) any {
 	switch value.Kind {
-	case "bool":
+	case applyBoolKind:
 		return value.Bool
-	case "string":
+	case applyStringKind:
 		return value.String
-	case "int64":
+	case applyIntKind:
 		return json.Number(value.Int)
-	case "uint64":
+	case applyUintKind:
 		return json.Number(value.Uint)
-	case "double":
+	case applyDoubleKind:
 		return value.Double
-	case "timestamp":
+	case givenTimestampKind:
 		return value.Timestamp
-	case "list":
+	case applyListKind:
 		list := make([]any, len(value.List))
 		for i := range value.List {
 			list[i] = plainValue(value.List[i])
