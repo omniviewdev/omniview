@@ -191,10 +191,17 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const { selected, status } = useList(model);
   const route = usePageLocation(tabs, tabId)?.route;
   const themesOnly = route?.kind === undefined && route?.params.capability === THEMES_CAPABILITY;
-  const [unfilteredSource, setSource] = useState<Source>('installed');
-  const source = themesOnly ? 'registry' : unfilteredSource;
-  // A route may name an installed plugin (a review of its update): it is chosen in Installed, on its Overview, once the list is read. An id the list does not hold leaves the choice as it was.
   const params = route?.kind === undefined ? route?.params : undefined;
+  // A route may ask for what there is to get (the empty window's "Browse plugins"): the page opens in Registry, and the route is used up.
+  const browse = params?.source === 'registry';
+  const [unfilteredSource, setSource] = useState<Source>(browse ? 'registry' : 'installed');
+  const source = themesOnly ? 'registry' : unfilteredSource;
+  useEffect(() => {
+    if (browse) {
+      tabs.replace(tabId, PLUGINS_ROUTE);
+    }
+  }, [browse, tabs, tabId]);
+  // A route may name an installed plugin (a review of its update): it is chosen in Installed, on its Overview, once the list is read. An id the list does not hold leaves the choice as it was.
   const named = params?.plugin;
   const wanted = typeof named === 'string' ? named : undefined;
   const found = wanted !== undefined && status !== 'loading' && model.row(wanted) !== undefined ? wanted : undefined;

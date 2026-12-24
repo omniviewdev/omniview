@@ -1367,7 +1367,7 @@ func main() {
 
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
-	appService.sharing = Sharing{Telemetry: fieldInstall, Reports: crashGateway() != ""}
+	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashGateway())
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
 	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the

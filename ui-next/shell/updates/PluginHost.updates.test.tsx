@@ -83,6 +83,20 @@ describe('the page of an outdated plugin', () => {
     });
   });
 
+  it('says that there is no update for it, once the updates are read and hold none', async () => {
+    const host = fakeHost();
+    open(host);
+    await screen.findByRole('button', { name: 'Check for updates' });
+    await act(async () => {
+      host.emit('plugin/init_complete');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('No update for it is available yet.');
+    });
+    expect(screen.getByRole('button', { name: 'Check for updates' })).toBeInTheDocument();
+  });
+
   it('offers to look for one where none is known', async () => {
     const host = fakeHost();
     open(host);

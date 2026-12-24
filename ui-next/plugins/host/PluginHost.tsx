@@ -3173,7 +3173,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               </ObjectEditorHold>
             )}
           empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
-            userTabs.open({ route: PLUGINS_ROUTE }, { how: 'smart', source: 'home' });
+            userTabs.open({ route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } }, { how: 'smart', source: 'home' });
           }, plugins, connections: hostConnections })}
           onChoose={choose}
           onSidebarOpen={host.reportSidebarOpen}

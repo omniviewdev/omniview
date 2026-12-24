@@ -12,8 +12,18 @@ export type UnreadSetups = Readonly<Record<string, string | undefined>>;
 const EARLIER_TABS_SLOT = 'pages';
 const EARLIER_TOLD_SLOT = 'earlier-told';
 
+/** Whether the old shell's `pages` slot holds a tab the person opened: it always saved one, its own Home (`/`), where there was nothing else. */
+function openedSomething(slot: string | undefined): boolean {
+  if (slot === undefined) {
+    return false;
+  }
+
+  const { tabs = {} } = JSON.parse(slot) as { readonly tabs?: Readonly<Record<string, { readonly path: string }>> };
+  return Object.values(tabs).some(({ path }) => path !== '/');
+}
+
 /**
- * Whether the main window holds the old shell's tabs and nothing has been said of them: an upgrade, before this version saved a session of its own. The answer is taken: a mark is written, so it is `true` one time. Another window says
+ * Whether the main window holds tabs that the person opened in the old shell and nothing has been said of them: an upgrade, before this version saved a session of its own. The answer is taken: a mark is written, so it is `true` one time. Another window says
  * nothing. Never rejects: what cannot be read says nothing.
  */
 export async function takeEarlierTabs({ client, name }: WindowStorageOptions): Promise<boolean> {
@@ -24,7 +34,7 @@ export async function takeEarlierTabs({ client, name }: WindowStorageOptions): P
     }
 
     const slots = await client.GetState(own);
-    if (slots[EARLIER_TABS_SLOT] === undefined || slots[SESSION_SLOT] !== undefined || slots[EARLIER_TOLD_SLOT] !== undefined) {
+    if (slots[SESSION_SLOT] !== undefined || slots[EARLIER_TOLD_SLOT] !== undefined || !openedSomething(slots[EARLIER_TABS_SLOT])) {
       return false;
     }
 

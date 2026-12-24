@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -49,7 +50,9 @@ function mount(initial: readonly PluginEntry[] = [ready()], over: Partial<Plugin
   // A window that was opened on a link has no session of its own to start from: the link opens its first tab. Any other starts from a session with one tab (`startedOn`), and `session: undefined`
   // is the window with none, which is the empty window.
   const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry, onRetryInventory, session: over.link === undefined ? startedOn(initial) : undefined, ...over };
-  const view = render(<PluginHost {...props} />);
+  // The window mounts the query client over the host: the Plugins page reads the registries through it.
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(<PluginHost {...props} />, { wrapper: ({ children }) => <QueryClientProvider client={queries}>{children}</QueryClientProvider> });
   return {
     ...view,
     onRetry,
@@ -785,6 +788,8 @@ describe('with no plugin to show', () => {
     await act(async () => user.click(screen.getByRole('button', { name: 'Browse plugins' })));
 
     expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Plugins')]);
+    // What there is to get, not the list of what is installed, which is empty.
+    expect(await screen.findByRole('radio', { name: /^Registry/ })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('says the list could not be read, with a Retry that asks for it again', async () => {

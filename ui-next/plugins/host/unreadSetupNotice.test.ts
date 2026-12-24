@@ -51,6 +51,10 @@ describe('the notice of a setup of an earlier Omniview that is not read', () => 
 });
 
 describe('the tabs an earlier Omniview left in the main window', () => {
+  /** The `pages` slot as 0.36 saved it: it always had a tab, its own Home where the person opened nothing. */
+  const pages = (...paths: readonly string[]) => JSON.stringify({ version: 1, tabs: Object.fromEntries(paths.map((path, index) => [`t${index}`, { id: `t${index}`, path }])), panes: [] });
+  const opened = pages('/', '/resources/acme/north');
+
   async function left(slots: Record<string, string>, own = 'main') {
     const client: WindowState = {
       GetState: async () => ({ ...slots }),
@@ -62,14 +66,18 @@ describe('the tabs an earlier Omniview left in the main window', () => {
   }
 
   it('are told of once', async () => {
-    const slots = { pages: '{"tabs":[]}' };
+    const slots = { pages: opened };
     expect(await left(slots)).toBe(true);
     expect(await left(slots)).toBe(false);
   });
 
+  it('are not told of where Home was all there was', async () => {
+    expect(await left({ pages: pages('/') })).toBe(false);
+  });
+
   it('are not told of where there were none, where this version has run already, or in another window', async () => {
     expect(await left({})).toBe(false);
-    expect(await left({ pages: '{}', session: '{}' })).toBe(false);
-    expect(await left({ pages: '{}' }, 'w-2')).toBe(false);
+    expect(await left({ pages: opened, session: '{}' })).toBe(false);
+    expect(await left({ pages: opened }, 'w-2')).toBe(false);
   });
 });

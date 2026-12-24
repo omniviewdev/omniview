@@ -32,6 +32,11 @@ type Sharing struct {
 	Reports   bool `json:"reports"`
 }
 
+// sharingOf is what this build, under this machine's policy, can send. A policy that names a collector of its own sends usage data there, from any build.
+func sharingOf(fieldInstall bool, policy *telemetry.Policy, crashGateway string) Sharing {
+	return Sharing{Telemetry: fieldInstall || policy.Get().Endpoint != "", Reports: crashGateway != ""}
+}
+
 // GetSharing says what this build can send, so that the consent sheet does not ask about what never leaves.
 func (a *AppService) GetSharing() Sharing { return a.sharing }
 

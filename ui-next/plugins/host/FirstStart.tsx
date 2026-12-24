@@ -3,6 +3,7 @@ import { useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { useReportSettled } from '../../shell';
 import { UpdatesContext } from '../../shell/updates/context';
 import type { Updates } from '../../shell/updates/store';
+import { NO_PLUGIN_UPDATES } from '../../shell/updates/types';
 import type { LoadFailure } from '../loader/failure';
 
 // The two states a person can meet on a first start that lead somewhere: no plugin yet, and a plugin built for another Omniview. A chunk of their own: most windows show neither.
@@ -43,7 +44,13 @@ function OutdatedPlugin({ id, name, failure, updates }: Outdated & { readonly up
   const waitsFor = failure.incompatibility?.waitsFor;
   const known = plugins.available.some((offer) => offer.pluginID === id || offer.pluginID === waitsFor);
   // The other two sentences say what to update already.
-  const next = failure.kind === 'incompatible' || waitsFor !== undefined ? '' : known ? ' Update the plugin to use it.' : ' Check for updates to use it.';
+  const told = failure.kind === 'incompatible' || waitsFor !== undefined;
+  let next = told ? '' : known ? ' Update the plugin to use it.' : ' Check for updates to use it.';
+  // The updates were read and hold none for it.
+  if (!known && plugins !== NO_PLUGIN_UPDATES) {
+    next = ' No update for it is available yet.';
+  }
+
   return (
     <StatePage title={name}>
       <ErrorBody title={`Couldn't load ${name}`} message={`${failure.message}${next}`} action={{
