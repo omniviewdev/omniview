@@ -13,7 +13,7 @@ const wave = (index: number, base: number, swing: number, period: number) => Mat
 const megabytes = (value: number) => `${String(value)} MB/s`;
 
 const windowMs = { startMs: END - HOUR, endMs: END };
-const OBJECTIVE = [{ value: 200, label: 'Objective 200 ms', tone: 'error' }] as const;
+const OBJECTIVE = [{ value: 200, label: 'p99 objective 200 ms', tone: 'error' }] as const;
 const BUDGET = [{ value: 1500, label: 'Budget $1,500', tone: 'warning' }] as const;
 const events: readonly ChartAnnotation[] = [
   { id: 'maint', startMs: END - 65 * MINUTE, endMs: END - 50 * MINUTE, label: '10:55–11:10 Maintenance', tone: 'info' },
@@ -67,7 +67,7 @@ export function Linked() {
   );
 }
 
-const VIEWS = [{ value: 'chart', icon: 'activity', tip: 'Chart' }, { value: 'table', icon: 'table', tip: 'Table' }] as const;
+const VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }] as const;
 
 const quantile = (base: number, late: number) => samples(61, MINUTE, i => i >= 21 && i < 25 ? null : wave(i, i < 36 ? base : late, base / 8, 13));
 const quantiles = [
@@ -101,12 +101,14 @@ export function Quantiles() {
 const dollars = (value: number) => `$${value.toLocaleString('en-US')}`;
 const DAY = 24 * HOUR;
 const LAST_DAY = Math.floor(END / DAY) * DAY;
-const month = { startMs: LAST_DAY - 30 * DAY, endMs: LAST_DAY };
+const month = { startMs: LAST_DAY - 29 * DAY, endMs: LAST_DAY };
 const days = (first: number, last: number, value: (index: number) => number | null): LineChartPoint[] =>
   Array.from({ length: last - first + 1 }, (_, i) => ({ timeMs: month.startMs + (first + i) * DAY, value: value(first + i) }));
+// A slow rise with cheaper weekends; the forecast continues it.
+const cost = (i: number) => 1180 + i * 9 - (new Date(month.startMs + i * DAY).getUTCDay() % 6 === 0 ? 260 : 0);
 const spend = [
-  { id: 'actual', label: 'Actual', tone: 'green', area: true, points: days(0, 30, i => i > 27 ? null : Math.round(1180 + i * 9 + (i % 7 < 2 ? -260 : 0))) },
-  { id: 'forecast', label: 'Forecast', tone: 'amber', dashed: true, points: days(27, 30, i => 1423 + (i - 27) * 44) },
+  { id: 'actual', label: 'Actual', tone: 'green', area: true, points: days(0, 29, i => i > 26 ? null : cost(i)) },
+  { id: 'forecast', label: 'Forecast', tone: 'blue', dashed: true, points: days(27, 29, cost) },
 ] as const;
 
 /** Daily cost on a fixed scale from zero with a budget. The provider reports the last days late: they are a gap in the actual series, and the forecast is another series, never a guess drawn as a fact. */

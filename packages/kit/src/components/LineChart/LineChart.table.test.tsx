@@ -1,7 +1,8 @@
 // The readings of a chart as a table: the same instants, values and words as the drawing, and nothing sampled. jsdom has no layout, so the region's size is stubbed.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { LineChart, type LineChartProps } from './LineChart';
+import { timeWords } from './timeWords';
 
 const size = { clientHeight: 600, clientWidth: 800 };
 const restore: Array<() => void> = [];
@@ -67,21 +68,17 @@ it('prints seconds when an instant needs them, so that no two rows read the same
   expect(rows().map((row) => row[0])).toEqual(['Dec 14, 11:00:00', 'Dec 14, 11:00:15']);
 });
 
-const times = (zone: string, instants: readonly number[]) => {
-  render(chart({ zone, range: undefined, series: [{ ...series[0], points: instants.map((timeMs) => ({ timeMs, value: 1 })) }] }));
-  return rows().map((row) => row[0]);
-};
+const times = (zone: string, instants: readonly number[]) => instants.map(timeWords(instants, zone).text);
 
 it('tells a repeated hour, two years and parts of a second apart', () => {
   const change = Date.UTC(2026, 10, 1, 5, 30);
   expect(times('America/New_York', [change, change + 60 * MINUTE])).toEqual(['Nov 1, 01:30 EDT', 'Nov 1, 01:30 EST']);
-  cleanup();
-  expect(times('utc', [Date.UTC(2025, 11, 14), Date.UTC(2026, 11, 14)])).toEqual(['Dec 14, 2025', 'Dec 14, 2026']);
-  cleanup();
-  expect(times('utc', [START, START + 250])).toEqual(['Dec 14, 11:00:00.000', 'Dec 14, 11:00:00.250']);
-  cleanup();
+  expect(times('UTC', [Date.UTC(2025, 11, 14), Date.UTC(2026, 11, 14)])).toEqual(['Dec 14, 2025', 'Dec 14, 2026']);
+  expect(times('UTC', [START, START + 250])).toEqual(['Dec 14, 11:00:00.000', 'Dec 14, 11:00:00.250']);
   // One reading at midnight is not a daily figure.
-  expect(times('utc', [Date.UTC(2026, 11, 14)])).toEqual(['Dec 14, 00:00']);
+  expect(times('UTC', [Date.UTC(2026, 11, 14)])).toEqual(['Dec 14, 00:00']);
+  // Local midnights on both sides of a clock change are still dates.
+  expect(times('America/New_York', [Date.UTC(2026, 10, 1, 4), Date.UTC(2026, 10, 2, 5)])).toEqual(['Nov 1', 'Nov 2']);
 });
 
 it('keeps the sort through an empty answer and the chart, and names a table with no instant', () => {

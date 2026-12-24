@@ -1,14 +1,16 @@
-import { useCallback, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
+import type { DataTableSort } from '../DataTable';
 import { Legend, type LegendItem } from '../Legend';
 import { Notice } from '../Notice';
 import { MONTHS } from '../TimeAxis/format';
 import { civilMillis, civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { tip } from '../TooltipHost';
 import { annotationLayers, Cursor, readingAt, tallestReading, type ChartAnnotations, type ChartInspection } from './inspection';
-import { ReadingsTable, type ReadingRow } from './ReadingsTable';
+import { BY_TIME, ReadingsTable, type ReadingRow } from './ReadingsTable';
+import { timeWords } from './timeWords';
 import styles from './LineChart.module.css';
 
 export type LineChartPoint = {
@@ -164,10 +166,9 @@ const edgeOf = (at: number) => {
   return at > 0.96 ? 'end' : undefined;
 };
 
-const momentText = (millis: number, timeZone: string, precision: 'day' | 'minute' | 'second' = 'minute') => {
+const momentText = (millis: number, timeZone: string) => {
   const civil = civilOf(millis, timeZone);
-  const day = `${MONTHS[civil.month - 1] ?? ''} ${String(civil.day)}`;
-  return precision === 'day' ? day : `${day}, ${two(civil.hour)}:${two(civil.minute)}${precision === 'second' ? `:${two(civil.second)}` : ''}`;
+  return `${MONTHS[civil.month - 1] ?? ''} ${String(civil.day)}, ${two(civil.hour)}:${two(civil.minute)}`;
 };
 
 /** The line of a series as runs between its gaps (a run of one sample is a dot), and the area under each run of two or more down to `base`. */
@@ -280,13 +281,15 @@ function summaryOf(one: LineChartSeries, format: (value: number) => string): str
  * @icon activity
  */
 export function LineChart(props: LineChartProps) {
-  return props.view === 'table' ? <Readings chart={props} /> : <Drawing chart={props} />;
+  // Kept here, so that a look at the chart does not lose it.
+  const [sort, setSort] = useState(BY_TIME);
+  return props.view === 'table' ? <Readings chart={props} sort={sort} onSortChange={setSort} /> : <Drawing chart={props} />;
 }
 
-/** A line of the chart beside its plot, its gap included: the time axis, and the reading. The table has the height of all, so little moves when the view changes. */
+/** A line of the chart beside its plot, its gap included: the time axis, and the reading. The table has the height of all of them. */
 const LINE_HEIGHT = 20;
 
-function Readings({ chart }: { readonly chart: LineChartProps }) {
+function Readings({ chart, sort, onSortChange }: { readonly chart: LineChartProps; readonly sort: DataTableSort; readonly onSortChange: (sort: DataTableSort) => void }) {
   const { label, series, range, format = plain, thresholds = NO_THRESHOLDS, height = 160, zone = 'local', annotations, inspection } = chart;
   const { start, end } = useMemo(() => windowOf(range, ...spanOf(series)), [range, series]);
   const rows = useMemo(() => {
@@ -294,23 +297,12 @@ function Readings({ chart }: { readonly chart: LineChartProps }) {
     return all.map((timeMs): ReadingRow => ({ timeMs, values: values.map((known) => known.get(timeMs)) }));
   }, [series, start, end]);
   const timeZone = resolveZone(zone, undefined);
-  // The coarsest words that tell the instants apart: dates for daily readings, seconds when one is off a whole minute.
-  const precision = useMemo(() => {
-    if (rows.some((row) => row.timeMs % MINUTE !== 0)) {
-      return 'second';
-    }
-
-    return rows.every((row) => {
-      const { hour, minute } = civilOf(row.timeMs, timeZone);
-      return hour === 0 && minute === 0;
-    }) ? 'day' : 'minute';
-  }, [rows, timeZone]);
-  const timeText = useCallback((timeMs: number) => momentText(timeMs, timeZone, precision), [timeZone, precision]);
+  const words = useMemo(() => timeWords(rows.map((row) => row.timeMs), timeZone), [rows, timeZone]);
   // A new answer brings a new `series`: the columns stay while its names do.
   const heads = JSON.stringify(series.map(({ id, label: name }) => ({ id, label: name })));
   const names = useMemo(() => JSON.parse(heads) as ReadonlyArray<{ readonly id: string; readonly label: string }>, [heads]);
   const marks = annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) });
-  const words: LegendItem[] = [
+  const context: LegendItem[] = [
     ...thresholds.map((threshold): LegendItem => ({ label: threshold.label, tone: threshold.tone ?? 'warning', mark: 'dashed' })),
     ...(marks?.visible ?? []).map((event): LegendItem => ({ label: event.label, tone: event.tone, mark: event.endMs === undefined ? 'dashed' : 'ring' })),
   ];
@@ -318,10 +310,19 @@ function Readings({ chart }: { readonly chart: LineChartProps }) {
   return (
     <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
       {rows.length > 0
-        ? <ReadingsTable label={label} rows={rows} names={names} format={format} timeText={timeText} maxHeight={height + (inspection ? 2 : 1) * LINE_HEIGHT} />
-        : <span className={styles.none} data-ov-part="empty">No data</span>}
+        ? (
+          <ReadingsTable label={label} rows={rows} names={names} format={format} timeHeader={words.daily ? 'Date' : 'Time'} timeText={words.text}
+            maxHeight={height + (inspection ? 2 : 1) * LINE_HEIGHT} sort={sort} onSortChange={onSortChange} />
+        )
+        : (
+          <div className={styles.chart} role="img" aria-label={`${label}: no data`}>
+            <div className={styles.plot} data-ov-height={height}>
+              <span className={styles.empty} data-ov-part="empty">No data</span>
+            </div>
+          </div>
+        )}
       {marks && !marks.visible ? marks.key : null}
-      {words.length > 0 ? <Legend items={words} /> : null}
+      {context.length > 0 ? <Legend label={`${label}: limits and events`} items={context} /> : null}
     </div>
   );
 }
