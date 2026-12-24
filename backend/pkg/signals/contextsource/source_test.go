@@ -208,7 +208,7 @@ func newFixtureOf(t *testing.T, preferences hub.Preferences, serves bool, reads 
 	require.NoError(t, err)
 	store := agentcontext.NewStore()
 	store.SetSharing(agentcontext.SharingPage)
-	source := contextsource.New(contextsource.Config{Hub: h, Serves: func(string) bool { return serves }})
+	source := contextsource.New(contextsource.Config{Hub: h, Serves: func(string) bool { return serves }, Now: time.Now})
 	f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
 	t.Cleanup(f.view.Close)
 	f.publish(t, store, "widgets")
@@ -608,6 +608,46 @@ func TestAWarningIsFoundBehindManyNewerEvents(t *testing.T) {
 	})
 }
 
+// An agent that polls asks the source for the rows of the events once in a step of the grid, for each object. Every read
+// still passes the gate of its own call.
+func TestTheRowsOfEventsAreReadOnceInAStep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		rowReads := func() int {
+			count := 0
+			for _, query := range f.alpha.Queries() {
+				if query.Window.Rows != nil {
+					count++
+				}
+			}
+			return count
+		}
+
+		_, first := f.agent(t, newGate())
+		synctest.Wait()
+		time.Sleep(time.Second)
+		_, again := f.agent(t, newGate())
+
+		assert.Equal(t, 1, rowReads(), "one read of rows for one object in one step")
+		_, warnings := told(t, first)
+		_, reused := told(t, again)
+		assert.Equal(t, warnings, reused)
+		assert.Equal(t, first.MoreEvents, again.MoreEvents)
+
+		// A gate that may not read the source is given nothing of what another was given.
+		gate := newGate()
+		gate.untold[own()] = true
+		body, _ := f.agent(t, gate)
+		assert.NotContains(t, body, "warning")
+
+		synctest.Wait()
+		time.Sleep(hub.CurrentStep)
+		f.agent(t, newGate())
+		assert.Equal(t, 2, rowReads(), "the next step reads again")
+	})
+}
+
 // recorded are two claims of one signal, of which the page reads the bound source's: the plugin's own is not native.
 func (f *fixture) recorded() {
 	own := descriptor(hubtest.Alpha, "shared", signals.KindNumeric)
@@ -735,7 +775,7 @@ func TestARefusedSourceIsNotQueriedWhenTheChoiceTurnsToItDuringARead(t *testing.
 		f.beta.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Beta, "shared", signals.KindNumeric)}})
 		f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{"shared": 1.0}, nil))
 		source := contextsource.New(contextsource.Config{
-			Hub: changingHub{Hub: f.hub, after: func() { choice.plugin.Store(hubtest.Beta) }}, Serves: func(string) bool { return true },
+			Hub: changingHub{Hub: f.hub, after: func() { choice.plugin.Store(hubtest.Beta) }}, Serves: func(string) bool { return true }, Now: time.Now,
 		})
 		store := agentcontext.NewStore()
 		store.SetSharing(agentcontext.SharingPage)
@@ -773,7 +813,7 @@ func TestNoProviderIsAskedOfWhatAnAgentMayNotRead(t *testing.T) {
 					store := agentcontext.NewStore()
 					store.SetSharing(agentcontext.SharingPage)
 					f.view = agentcontext.NewView(store, host{}, host{}, host{},
-						contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }}), host{}, readAt)
+						contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }, Now: time.Now}), host{}, readAt)
 					t.Cleanup(f.view.Close)
 					f.publish(t, store, item.typ)
 				}
@@ -839,7 +879,7 @@ func TestTheSubjectAndTheFocusAreReadAtOnce(t *testing.T) {
 		f.differential()
 		store := agentcontext.NewStore()
 		store.SetSharing(agentcontext.SharingPage)
-		source := contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }})
+		source := contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }, Now: time.Now})
 		f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
 		t.Cleanup(f.view.Close)
 		f.publish(t, store, "widgets", `,"focus":`+resourceOf("widgets", "b"))

@@ -4,6 +4,10 @@
 //
 // The reads are under rules of their own, the agent's telemetry permission, and not under the hub's policy for agents,
 // which is that of the graph: the object is on the page already, and no graph is walked.
+//
+// The hub keeps no rows, and an agent that polls a page would have the source read the events of its object on every read.
+// The warnings of one object are therefore read once in a step of the grid of the values, [hub.CurrentStep], and kept
+// for that step in memory. Each call still asks the hub under its own rules which source it may read.
 package contextsource
 
 import (
@@ -18,6 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -37,15 +42,36 @@ type Config struct {
 	Hub Hub
 	// Serves says whether the plugin serves signals at all.
 	Serves func(plugin string) bool
+	// Now is the clock of the steps for which the events of an object are kept.
+	Now func() time.Time
 }
 
+// keptRows is the most reads of events that are kept for one step.
+const keptRows = 32
+
 // Source is the [agentcontext.Signals] of the host.
-type Source struct{ config Config }
+type Source struct {
+	config Config
+
+	mu sync.Mutex
+	// step is the step of the grid whose reads are in rows: a later step drops them.
+	step time.Time
+	rows map[rowsKey]agentcontext.SignalFacts
+}
+
+// rowsKey is one read of the events of one resource: the object, or the part of it, and the claim of the source.
+type rowsKey struct {
+	provider                                                        access.Key
+	source                                                          signals.Source
+	signal, plugin, connection, address, incarnation, kind, partName string
+}
 
 var _ agentcontext.Signals = (*Source)(nil)
 
 // New returns a source over the ports of config.
-func New(config Config) *Source { return &Source{config: config} }
+func New(config Config) *Source {
+	return &Source{config: config, rows: make(map[rowsKey]agentcontext.SignalFacts)}
+}
 
 // picked are the signals of a catalog that are told of: the number and series ones, and the first of the events ones.
 type picked struct {
@@ -247,7 +273,8 @@ const (
 	numericObservedAt = 3
 )
 
-// events adds the newest events of severity warning or worse.
+// events adds the newest events of severity warning or worse: those that were read in this step, or else what the source
+// answers now.
 func (r *reading) events(ctx context.Context, claim *signal, out *agentcontext.SignalFacts) {
 	if claim == nil {
 		return
@@ -261,6 +288,63 @@ func (r *reading) events(ctx context.Context, claim *signal, out *agentcontext.S
 		out.EventsNotRead = string(claim.Status)
 		return
 	}
+	key, step := r.rowsKey(claim), r.source.config.Now().Truncate(hub.CurrentStep)
+	read, kept := r.source.kept(key, step)
+	if !kept {
+		read = r.readEvents(ctx, claim)
+		if read.EventsNotRead == "" {
+			r.source.keep(key, step, read)
+		}
+	}
+	out.Events, out.MoreEvents = read.Events, read.MoreEvents
+	out.EventsAsked, out.EventsNotRead, out.EventsNoData, out.EventsPartial =
+		read.EventsAsked, read.EventsNotRead, read.EventsNoData, read.EventsPartial
+}
+
+func (r *reading) rowsKey(claim *signal) rowsKey {
+	subject := &r.request.Subject
+	// The record that names the subject was taken only with an address that has a key.
+	address, _ := resourcev2.AddressKey(subject.Reference.Address)
+	key := rowsKey{
+		provider: claim.Provider, source: claim.Descriptor.Source, signal: claim.Descriptor.ID, plugin: r.request.Plugin,
+		connection: subject.Route.Connection, address: address, incarnation: "", kind: "", partName: "",
+	}
+	if incarnation := subject.Reference.Incarnation; incarnation != nil {
+		key.incarnation = *incarnation
+	}
+	if part := subject.Part; part != nil {
+		key.kind, key.partName = part.Kind, part.Name
+	}
+	return key
+}
+
+// kept is what was read under key in step. What it answers is shared and is not changed.
+func (s *Source) kept(key rowsKey, step time.Time) (agentcontext.SignalFacts, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	read, found := s.rows[key]
+	return read, found && s.step.Equal(step)
+}
+
+func (s *Source) keep(key rowsKey, step time.Time, read agentcontext.SignalFacts) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if step.Before(s.step) {
+		return
+	}
+	if step.After(s.step) {
+		s.step = step
+		clear(s.rows)
+	}
+	if len(s.rows) < keptRows {
+		s.rows[key] = read
+	}
+}
+
+// readEvents reads the newest events of the resource from the source of the claim.
+func (r *reading) readEvents(ctx context.Context, claim *signal) agentcontext.SignalFacts {
+	var out agentcontext.SignalFacts
+	out.EventsAsked = true
 	var read hub.ReadRequest
 	read.Subjects, read.Signals = []signals.QuerySubject{r.subject}, []string{claim.Descriptor.ID}
 	read.Current, read.Rules = r.request.Current, r.of(claim.Provider)
@@ -269,7 +353,7 @@ func (r *reading) events(ctx context.Context, claim *signal, out *agentcontext.S
 	if failed := classOrNone(ctx, err); failed != "" {
 		out.EventsNotRead = failed
 		out.EventsAsked = failed != string(hub.ClassUnsupported)
-		return
+		return out
 	}
 	out.EventsPartial = answer.NextCursor != "" || answer.Truncated.Truncated
 	for f := range answer.Frames {
@@ -283,9 +367,10 @@ func (r *reading) events(ctx context.Context, claim *signal, out *agentcontext.S
 			out.EventsNotRead = string(status)
 		case frame.Meta.Kind == signals.KindEvents && frame.Meta.Source == claim.Descriptor.Source:
 			out.EventsPartial = out.EventsPartial || frame.Meta.Truncated.Truncated
-			newest(frame, claim.Provider.Plugin, out)
+			newest(frame, claim.Provider.Plugin, &out)
 		}
 	}
+	return out
 }
 
 // newest adds the events of the frame that are warnings or worse to those of out, which holds the newest of them. No text
