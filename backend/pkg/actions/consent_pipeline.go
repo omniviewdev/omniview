@@ -742,6 +742,16 @@ func (a *batchApproval) check(ctx context.Context) error {
 	return recheckActionPolicy(ctx)
 }
 
+// renew gives a question that is asked again the time of a fresh one, for its answer and the read after it: it is not charged what the person took before.
+func (a *batchApproval) renew() {
+	ctx, stop := context.WithTimeout(a.pending.ctx, confirmationTimeout)
+	cleanup := a.cleanup
+	a.ctx, a.cleanup = ctx, func() {
+		stop()
+		cleanup()
+	}
+}
+
 // commit must follow a recheck of the whole set. Parent task cancellation
 // remains effective even after the request can no longer revoke admission.
 func (a *batchApproval) commit() (context.Context, error) {

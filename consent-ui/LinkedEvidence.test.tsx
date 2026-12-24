@@ -138,7 +138,7 @@ const batchOf = (stage: 'action-batch' | 'resource-delete', targets: readonly un
 const PLACES = {
   'the question': (value: unknown) => ({ linkedEvidence: value }),
   'a batch target': (value: unknown) => batchOf('action-batch', [{ ...target('a'), linkedEvidence: value }, target('b')]),
-  'a delete\'s evidence': (value: unknown) => batchOf('resource-delete', [{ ...target('a'), expectedRevision: '1', evidence: { linkedEvidence: value } }, { ...target('b'), expectedRevision: '1' }]),
+  'a delete\'s evidence': (value: unknown) => batchOf('resource-delete', [{ ...target('a'), evidence: { linkedEvidence: value } }, target('b')]),
 };
 
 const BAD = [
@@ -195,8 +195,8 @@ describe('a batch that names linked resources', () => {
     { stage: 'action-batch' as const, first: { ...target('a'), linkedEvidence: named('first-claim') }, second: { ...target('b'), linkedEvidence: notChecked } },
     {
       stage: 'resource-delete' as const,
-      first: { ...target('a'), expectedRevision: '1', evidence: { linkedEvidence: named('first-claim') } },
-      second: { ...target('b'), expectedRevision: '1', evidence: { warnings: ['last one'], linkedEvidence: notChecked } },
+      first: { ...target('a'), evidence: { linkedEvidence: named('first-claim') } },
+      second: { ...target('b'), evidence: { warnings: ['last one'], linkedEvidence: notChecked } },
     },
   ])('says of each target of a $stage what links to it', async ({ stage, first, second }) => {
     ask(batchOf(stage, [first, second]));

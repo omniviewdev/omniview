@@ -240,7 +240,7 @@ func TestDeleteReviewReadsAllItsEvidenceBeforeItCountsAnything(t *testing.T) {
 	defer mu.Unlock()
 	firstCount := slices.Index(log, "count")
 	require.Positive(t, firstCount)
-	require.Equal(t, 7, strings.Count(strings.Join(log, ","), "count"))
+	require.Equal(t, 14, strings.Count(strings.Join(log, ","), "count"), "each target once before the question and once after the yes")
 	require.NotContains(t, log[:firstCount], "count")
 	for _, what := range log[firstCount:] {
 		if what == "read" {
