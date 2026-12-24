@@ -1,3 +1,4 @@
+import type { LinkedResource } from '@omniviewdev/kit';
 import type { PluginGraphClient } from '@omniviewdev/runtime/api';
 import type { GraphEdge, GraphNode } from '@omniviewdev/runtime/models';
 import type { LinkedRowV2 } from '@omniviewdev/runtime/ui/extensions/v2';
@@ -8,14 +9,16 @@ import type { LinkedAnswer } from './extensionLinked';
 const NO_ROWS: readonly LinkedRowV2[] = Object.freeze([]);
 const NOT_RECORDED: LinkedAnswer = Object.freeze({ state: 'not-recorded' });
 
-function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, connection: string) => string, handleOf: (object: string, handle: string) => string): LinkedRowV2 | undefined {
+type Row = { readonly row: LinkedRowV2; readonly target: LinkedResource };
+
+function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, connection: string) => string, handleOf: (object: string, handle: string) => string): Row | undefined {
   const { pluginID, route, reference, handle } = node.resource;
   if (!handle || !reference) {
     return undefined;
   }
 
   const via = edge.via;
-  return Object.freeze({
+  const shown: LinkedRowV2 = Object.freeze({
     relationship: edge.type,
     // The subject is the first position of the answer.
     sense: edge.source === 0 ? 'outgoing' as const : 'incoming' as const,
@@ -27,6 +30,7 @@ function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, conne
     displayName: reference.address.id,
     handle: handleOf(JSON.stringify([pluginID, route.connection, reference]), handle),
   });
+  return { row: shown, target: { plugin: pluginID, connection: route.connection, reference } };
 }
 
 /**
@@ -49,8 +53,10 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
   return Object.freeze({
     state: 'ready',
     asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated, coverage, refused }) => {
-      const rows = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf, handleOf) ?? []);
-      return [id, Object.freeze({ linked, truncated, coverage, refused, rows: rows.length ? Object.freeze(rows) : NO_ROWS })] as const;
+      const read = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf, handleOf) ?? []);
+      const rows = read.length ? Object.freeze(read.map(one => one.row)) : NO_ROWS;
+      const targets = new Map(read.map(one => [one.row.handle, one.target]));
+      return [id, Object.freeze({ linked, truncated, coverage, refused, rows, targets })] as const;
     })),
   });
 }

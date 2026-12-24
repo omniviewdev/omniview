@@ -39,8 +39,8 @@ var (
 )
 
 // Decode reads the JSON of one record. It takes what the window's deriver writes and nothing else: an unknown member, a
-// member spelt in another case, a repeated or a null member, a text or a list over its bound and a subject that the SDK
-// refuses each refuse the whole record.
+// member spelt in another case, a repeated or a null member, a text or a list over its bound, a subject that the SDK
+// refuses and a subject or a selection of another connection than the page's each refuse the whole record.
 func Decode(encoded string) (*Record, error) {
 	if len(encoded) > MaxRecordBytes {
 		return nil, ErrTooLarge
@@ -164,7 +164,16 @@ func (d *decoding) record(tree any) *Record {
 	if value, has := object["panel"]; has {
 		record.Panel = d.panel(value)
 	}
+	d.ofThePage(record)
 	return record
+}
+
+// ofThePage holds the subject and the selection to the connection that the page is read in, as the deriver does whatever
+// the page is. What reaches across connections is the focus of the graph page and the panel's session.
+func (d *decoding) ofThePage(record *Record) {
+	elsewhere := func(subject Subject) bool { return subject.Route.Connection != record.Connection }
+	d.require(record.Subject == nil || !elsewhere(*record.Subject))
+	d.require(record.Selection == nil || !slices.ContainsFunc(record.Selection.Subjects, elsewhere))
 }
 
 func (d *decoding) page(value any) Page {

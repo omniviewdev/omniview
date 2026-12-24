@@ -7,21 +7,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
-// numbered is a window of which only the number is read: the identity of a window is its type and its ID.
-type numbered struct {
-	application.Window
-	id uint
-}
-
-func (n numbered) ID() uint { return n.id }
-
+// window is an open window, with a scope of its own.
 func window(id uint) Window {
-	return Window{ID: invocation.IdentityOf(numbered{id: id}), Name: fmt.Sprintf("w%d", id)}
+	return Window{Name: fmt.Sprintf("w%d", id), Scope: invocation.NewScope(invocation.KindWindow)}
 }
 
 func live() bool { return true }
@@ -94,23 +86,24 @@ func TestARefusedRecordDropsTheOneThatTheWindowHad(t *testing.T) {
 
 func TestARetiredWindowsRecordIsDropped(t *testing.T) {
 	store := sharing(SharingPage)
-	require.NoError(t, store.Publish(window(1), titled(t, "one"), live))
+	closed := window(1)
+	require.NoError(t, store.Publish(closed, titled(t, "one"), live))
 
-	store.Retire(window(1).ID)
+	store.Retire(closed.Scope)
 	holdsNothing(t, store, "w1")
 
 	// A call that was admitted before its window closed arrives after it.
-	require.ErrorIs(t, store.Publish(window(1), titled(t, "late"), func() bool { return false }), invocation.ErrWindowUnavailable)
+	require.ErrorIs(t, store.Publish(closed, titled(t, "late"), func() bool { return false }), invocation.ErrWindowUnavailable)
 	holdsNothing(t, store, "w1")
 }
 
 func TestARetirementLeavesTheWindowThatTookTheName(t *testing.T) {
 	store := sharing(SharingPage)
-	old, next := window(1), Window{ID: window(2).ID, Name: "w1"}
+	old, next := window(1), window(1)
 	require.NoError(t, store.Publish(old, titled(t, "old"), live))
 	require.NoError(t, store.Publish(next, titled(t, "next"), live))
 
-	store.Retire(old.ID)
+	store.Retire(old.Scope)
 
 	assert.Equal(t, "next", title(t, store, "w1"))
 }
@@ -118,9 +111,10 @@ func TestARetirementLeavesTheWindowThatTookTheName(t *testing.T) {
 func TestWindowsOpenedAndClosedLeaveNothing(t *testing.T) {
 	store := sharing(SharingPage)
 	for id := range uint(100) {
-		require.NoError(t, store.Publish(window(id+1), titled(t, "open"), live))
+		open := window(id + 1)
+		require.NoError(t, store.Publish(open, titled(t, "open"), live))
 		require.Equal(t, 1, held(store))
-		store.Retire(window(id + 1).ID)
+		store.Retire(open.Scope)
 	}
 	assert.Zero(t, held(store))
 }
@@ -197,4 +191,66 @@ func TestALevelThatIsNotOneSharesNothing(t *testing.T) {
 	assert.Zero(t, held(store))
 	require.NoError(t, store.Publish(window(1), selecting(t), live))
 	assert.Zero(t, held(store))
+}
+
+// A record that was on its way when sharing was turned off, or narrowed, is from before the person took it back.
+func TestARecordSentBeforeSharingWasTakenBackIsNotHeld(t *testing.T) {
+	for name, levels := range map[string][]Sharing{
+		"turned off":        {SharingOff},
+		"turned off and on": {SharingOff, SharingSelection},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := sharing(SharingSelection)
+			taken := store.read(selecting(t))
+			for _, level := range levels {
+				store.SetSharing(level)
+			}
+
+			require.NoError(t, store.hold(window(1), taken, live))
+
+			holdsNothing(t, store, "w1")
+		})
+	}
+}
+
+func TestASelectionSentBeforeTheLevelWasNarrowedIsNotHeld(t *testing.T) {
+	store := sharing(SharingSelection)
+	taken := store.read(selecting(t))
+	store.SetSharing(SharingPage)
+	store.SetSharing(SharingSelection)
+
+	require.NoError(t, store.hold(window(1), taken, live))
+
+	kept, ok := store.Get("w1")
+	require.True(t, ok, "the page may still be shared")
+	assert.Nil(t, kept.Record.Selection)
+}
+
+// The relay sets the level at each change of its policy, most of which leave it as it was.
+func TestSettingTheSameLevelAgainTakesNothingBack(t *testing.T) {
+	store := sharing(SharingSelection)
+	taken := store.read(selecting(t))
+	store.SetSharing(SharingSelection)
+
+	require.NoError(t, store.hold(window(1), taken, live))
+
+	kept, ok := store.Get("w1")
+	require.True(t, ok)
+	assert.NotNil(t, kept.Record.Selection)
+}
+
+func TestWhetherTheWindowIsOpenIsAskedUnderTheStoresLock(t *testing.T) {
+	store := sharing(SharingPage)
+	asked := false
+
+	require.NoError(t, store.Publish(window(1), titled(t, "one"), func() bool {
+		asked = true
+		if store.mu.TryLock() {
+			store.mu.Unlock()
+			t.Error("asked with no lock: a window that closes now is retired before its record is held")
+		}
+		return true
+	}))
+
+	assert.True(t, asked)
 }

@@ -180,3 +180,44 @@ func TestDecodeRefusesTextThatIsNotOneRecord(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeTakesTheLargestWholeNumberThatTheWindowHolds(t *testing.T) {
+	tree := detail()
+	tree["visit"] = int64(9007199254740991)
+	record, err := Decode(encode(t, tree))
+	require.NoError(t, err)
+	assert.Equal(t, int64(9007199254740991), record.Visit)
+
+	tree["visit"] = int64(9007199254740992)
+	_, err = Decode(encode(t, tree))
+	require.ErrorIs(t, err, ErrInvalid)
+}
+
+// The deriver makes no subject and no selection of another connection than the page's, whatever the page is: only the
+// focus of the graph page and the panel's session reach across.
+func TestDecodeRefusesASubjectOfAnotherConnectionThanThePage(t *testing.T) {
+	elsewhere := func() members {
+		subject := resourceSubject("g-2")
+		subject["route"] = members{"connection": "c2"}
+		return subject
+	}
+	for _, kind := range []string{"list", "filter-list", "detail", "overview", "custom", "graph", "extension-view", "host"} {
+		for name, change := range map[string]func(r members){
+			"subject": func(r members) { r["subject"] = elsewhere() },
+			"selection": func(r members) {
+				r["selection"] = members{"count": 2, "subjects": []any{resourceSubject("g-1"), elsewhere()}}
+			},
+			"subject of no connection": func(r members) { delete(r, "connection") },
+		} {
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				tree := detail()
+				at(tree, "page")["kind"] = kind
+				change(tree)
+
+				_, err := Decode(encode(t, tree))
+
+				require.ErrorIs(t, err, ErrInvalid)
+			})
+		}
+	}
+}

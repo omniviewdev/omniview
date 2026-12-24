@@ -1,0 +1,45 @@
+import { ErrorBody, SectionCard } from '@omniviewdev/kit';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { PlacementBoundary } from '../../page/PlacementBoundary';
+import { afterFrames } from './afterFrames';
+
+// What a detail page is given to draw a section of the host's own with: the section in a boundary of its own, so that what it does while it draws is its failure and no other part of the page's, and read after the page's
+// first paint, so that the entry of the window does not carry it and its reads are no part of the page's first commit. A resolved lazy import mounts at once on later visits, which the wait for the paint holds back too.
+//
+// The slots are not memoized by the compiler: the page that gives them their props makes their elements again only when those change, and what the compiler would add is carried by the entry of the window.
+
+type HostSectionProps = {
+  /** The name a host section is told apart by, as a plugin's section is by its `id`. */
+  readonly id: string;
+  readonly title: string;
+  /** What the section is for: another is another section, which reads once when it is drawn and carries no failure over. */
+  readonly identity: string;
+  /** The section's lazy component. */
+  readonly children: ReactNode;
+};
+
+function AfterDetailPaint({ children }: { readonly children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => afterFrames(() => {
+    setReady(true);
+  }), []);
+  return ready ? <Suspense fallback={null}>{children}</Suspense> : null;
+}
+
+export function HostSection({ id, title, identity, children }: HostSectionProps) {
+  'use no memo';
+
+  return (
+    <PlacementBoundary
+      placement={id}
+      resetKey={identity}
+      fallback={(retry) => (
+        <SectionCard title={title} data-detail-section={id}>
+          <ErrorBody title={`${title} failed to display.`} onRetry={retry} />
+        </SectionCard>
+      )}
+    >
+      <AfterDetailPaint key={identity}>{children}</AfterDetailPaint>
+    </PlacementBoundary>
+  );
+}

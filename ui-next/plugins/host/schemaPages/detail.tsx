@@ -13,6 +13,7 @@ import { useGraphShow, type WindowGraph } from '../graphHost';
 import { detailAbout, listAbout } from '../pageAbout';
 import { SelectionCleared } from '../pageSelection';
 import { createRefreshes } from '../relationships/refreshes';
+import { FindingsSlot, type FindingsSlotProps } from '../checks/FindingsSlot';
 import { RelationshipsSlot } from '../relationships/RelationshipsSlot';
 import { useRouteGeneration } from '../useRouteGeneration';
 import { cellAt, hasStatus, readWhole, statusCell, valueAt } from './cells';
@@ -54,9 +55,10 @@ type ObjectPageProps = {
   readonly frames: PageFrames;
   readonly graph: WindowGraph | undefined;
   readonly memory: PageMemory;
+  readonly findings: Omit<FindingsSlotProps, 'subject'>;
 };
 
-function ObjectPage({ plugin, contribution, route, connection, connectionName, type, target, object, frames, graph, memory }: ObjectPageProps) {
+function ObjectPage({ plugin, contribution, route, connection, connectionName, type, target, object, frames, graph, memory, findings }: ObjectPageProps) {
   const address: ResourceAddress = { provider: target.provider, authority: target.authority, type: type.type, ...object };
   const withheld = type.history?.sensitive === true ? SENSITIVE : type.queryDimensions.some(({ selectsId }) => selectsId === true) ? undefined : NOT_BY_ID;
   // The catalog held here may be older than the host's: the host is told what it has to find in its own, at every open.
@@ -164,6 +166,9 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
     <RelationshipsSlot source={relationshipsSource} request={{ plugin, connection, reference: record.record.reference }} refreshes={refreshes} show={state.phase === 'ready' ? show : undefined} />
   );
 
+  // The object by the address its record says it has; one whose values are not read has none, and is named by the route.
+  const subject = record?.record.reference.address ?? (withheld === undefined ? undefined : address);
+
   const pluginName = contribution.plugin.name;
   const face = useMemo(() => {
     const listed = listOf(contribution.pages, target.provider, type);
@@ -197,6 +202,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
             {body === undefined ? null : <ObjectSections body={body} presentation={type.presentation} />}
+            {subject === undefined ? null : <FindingsSlot {...findings} subject={{ plugin, connection, address: subject }} />}
           </>
         )}
         relationships={relationships}
@@ -205,7 +211,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   );
 }
 
-export type SchemaObjectProps = Pick<ObjectPageProps, 'plugin' | 'contribution' | 'route' | 'connectionName' | 'frames' | 'graph' | 'memory'> & {
+export type SchemaObjectProps = Pick<ObjectPageProps, 'plugin' | 'contribution' | 'route' | 'connectionName' | 'frames' | 'graph' | 'memory' | 'findings'> & {
   /** The connection the page is read in. */
   readonly connection: string | undefined;
 };

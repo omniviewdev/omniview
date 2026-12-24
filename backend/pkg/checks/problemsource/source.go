@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -312,6 +313,12 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		state = problems.StateSuppressed
 	}
 	reference := f.Reference
+	// A page asks for its problems by the key of its address. The finding's own subject key is another text for an object
+	// with a durable identity. A reference that names no address has no key, and no page is of it.
+	address, err := resourcev2.AddressKey(reference.Address)
+	if err != nil {
+		address = ""
+	}
 	var digest string
 	if len(f.Evidence) != 0 {
 		// Evidence is JSON values and words, which always encode.
@@ -322,7 +329,7 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 	return problems.Record{ //nolint:exhaustruct // The registry sets the rest.
 		Key: FindingKey + f.ID,
 		Subject: problems.Subject{ //nolint:exhaustruct // Of a resource.
-			Kind: problems.SubjectResource, Plugin: of.plugin, Connection: of.id, Reference: &reference, AddressKey: f.Key, Part: f.Part,
+			Kind: problems.SubjectResource, Plugin: of.plugin, Connection: of.id, Reference: &reference, AddressKey: address, Part: f.Part,
 		},
 		Severity: f.Severity, Category: string(loaded.Data.Category), Class: loaded.Data.Class,
 		Label: clean(cmp.Or(loaded.Data.Title, f.Check)), Title: clean(f.Message),
