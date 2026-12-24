@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/ownservers"
+	"github.com/omniviewdev/omniview/internal/telemetry"
 )
 
 // AppService is the main application service for Wails v3.
