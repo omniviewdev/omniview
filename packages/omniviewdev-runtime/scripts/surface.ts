@@ -568,14 +568,14 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
   {
     surface: 'host/ui-runtime@2',
     exports: ['GraphChangeRun.paramsHash', 'GraphWatchRunChange.paramsHash'],
-    pr: 1844,
+    pr: 1846,
     reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
     revision: 36,
   },
   {
     surface: 'host/ui-extensions@2',
     exports: ['GraphChangeRun.paramsHash', 'GraphWatchRunChange.paramsHash'],
-    pr: 1844,
+    pr: 1846,
     reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
     revision: 6,
   },
