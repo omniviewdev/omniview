@@ -82,6 +82,22 @@ describe('offers that read links', () => {
     expect(offers()).toEqual(['peer/plain']);
   });
 
+  it('says to the person that the page’s plugin does not share a type an offer reads, and nothing of a plugin the page is not of', async () => {
+    const lending = source('peer', [], [{ ...related, linked: { of: 'owner', kinds: ['groups'] } }, { ...plain, linked: { of: 'third', kinds: ['volumes'] } }],
+      [{ offer: 'related', target: point }, { offer: 'plain', target: point }]);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, lending]);
+    const placement = authority.setPlacement({}, {
+      point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'west', visit, scopeKey: 'first', context: { kind: 'item' },
+    })!;
+    authority.eligible(placement);
+    const [{ load, asks }] = authority.linkedWants(visit) as [LinkedWant];
+    expect(asks.map(({ of, kinds }) => [of, kinds])).toEqual([['third', ['volumes']], ['owner', ['groups']]]);
+    authority.setLinked(visit, 'peer', load, { state: 'ready', asks: new Map(asks.map(({ id, kinds }) => [id, { linked: 'no' as const, truncated: false, coverage, rows: [], targets: new Map(), notLent: kinds }])) });
+
+    expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual(['owner does not share groups.']);
+  });
+
   it('gives a point of another plugin that reads no links no offer that does', async () => {
     const menu = { ...tabs, id: 'menu', kind: 'view', placement: 'sidebar', label: 'Menu' } as unknown as ExtensionPoint;
     const external = source('peer', [], [related, plain], [{ offer: 'related', target: 'owner/menu' }, { offer: 'plain', target: 'owner/menu' }]);

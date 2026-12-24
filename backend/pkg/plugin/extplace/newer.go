@@ -224,7 +224,7 @@ func (r *reading) cut(manifest *extmanifest.Manifest) error {
 	if taken := r.checkExports(); taken != nil {
 		return taken
 	}
-	read := r.offers()
+	read := r.offers(manifest.ID)
 	read.bindings = r.bindings(manifest.ID, read.offers, points)
 
 	// What is left out takes with it what needs it, and then what the parts that are left make together is held to its bounds, in the order they are written: a part
@@ -279,10 +279,11 @@ const (
 	maxLinkedAsks  = 32
 )
 
-// linkedRead is one selection of links: the types, the relationships it keeps them to, and whether it asks for the links of weak keys.
+// linkedRead is one selection of links: the types, the relationships it keeps them to, whether it asks for the links of weak keys, and whose types they are.
 type linkedRead struct {
 	Kinds, Relationships []string
 	Weak                 bool
+	Of                   *string
 }
 
 // linkedTotals is what the parts taken so far read links of.
@@ -298,7 +299,7 @@ func (t *linkedTotals) take(where string, reads []linkedRead) error {
 		for _, kind := range read.Kinds {
 			kinds[kind] = true
 		}
-		sorted := linkedRead{Kinds: slices.Sorted(slices.Values(read.Kinds)), Relationships: slices.Sorted(slices.Values(read.Relationships)), Weak: read.Weak}
+		sorted := linkedRead{Kinds: slices.Sorted(slices.Values(read.Kinds)), Relationships: slices.Sorted(slices.Values(read.Relationships)), Weak: read.Weak, Of: read.Of}
 		key, err := json.Marshal(sorted)
 		if err != nil {
 			return refuse(where, "a selection of links")
@@ -323,7 +324,7 @@ func (r *reading) bound(read *kept) {
 		held := read.offers[id]
 		var reads []linkedRead
 		if linked := held.offer.Linked; linked != nil {
-			reads = append(reads, linkedRead{Kinds: linked.Kinds, Relationships: linked.Relationships, Weak: weak(linked)})
+			reads = append(reads, linkedRead{Kinds: linked.Kinds, Relationships: linked.Relationships, Weak: weak(linked), Of: linked.Of})
 		}
 		if over := totals.take("linked of "+held.found.name, reads); over != nil {
 			dropped = append(dropped, id)
@@ -336,7 +337,7 @@ func (r *reading) bound(read *kept) {
 		var reads []linkedRead
 		for _, test := range held.binding.When {
 			if test.Linked != nil {
-				reads = append(reads, linkedRead{Kinds: []string{*test.Linked}, Relationships: nil, Weak: weak(offer.offer.Linked)})
+				reads = append(reads, linkedRead{Kinds: []string{*test.Linked}, Relationships: nil, Weak: weak(offer.offer.Linked), Of: test.Of})
 			}
 		}
 		over := totals.take("conditions of "+offer.found.name, reads)
@@ -378,7 +379,7 @@ func (r *reading) points(manifest *extmanifest.Manifest) (map[string]string, err
 }
 
 // offers reads the offers, by their ids, in the order they are written.
-func (r *reading) offers() kept {
+func (r *reading) offers(source string) kept {
 	read := kept{offers: map[string]keptOffer{}, order: nil, bindings: nil}
 	for i, held := range r.written[memberOffers] {
 		offer, misfit := extmanifest.Item[extmanifest.Offer](held.raw)
@@ -387,7 +388,7 @@ func (r *reading) offers() kept {
 			r.add(memberOffers, i, misfit.Path, misfit)
 			continue
 		}
-		found, err := checkOffer(named("offer", i, offer.ID), offer)
+		found, err := checkOffer(source, named("offer", i, offer.ID), offer)
 		if err != nil {
 			r.lost[offer.ID] = true
 			r.add(memberOffers, i, pathOf(err), err)

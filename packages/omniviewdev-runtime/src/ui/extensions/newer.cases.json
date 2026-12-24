@@ -1,6 +1,7 @@
 {
  "$comment": "What a manifest from a later Omniview is to this one, read by the window (newer.test.ts) and by the host (backend/pkg/plugin/extplace/newer_test.go). `unread` are the places left out, `kept` what loads; `refused` are refused whole.",
  "cases": [
+  {"name": "linked of the plugin itself beside linked of another", "manifest": {"schemaVersion": 2, "id": "acme", "points": [], "offers": [{"id": "own", "label": "Own", "kind": "view", "protocol": "peer/view@1", "fields": {}, "requests": [], "linked": {"of": "acme", "kinds": ["widgets"]}}, {"id": "lent", "label": "Lent", "kind": "view", "protocol": "peer/view@1", "fields": {}, "requests": [], "linked": {"of": "peer", "kinds": ["widgets"]}}], "bindings": [{"offer": "own", "target": "peer/place"}, {"offer": "lent", "target": "peer/place"}, {"offer": "lent", "target": "peer/other", "when": [{"linked": "widgets", "of": "host"}]}]}, "unread": ["offers.own.linked.of", "offers.lent.targets[1].when[0]"], "kept": {"points": [], "offers": ["lent"], "bindings": 1}},
   {
    "name": "a test of the type at a point of a plugin, beside one at the host's point",
    "manifest": {

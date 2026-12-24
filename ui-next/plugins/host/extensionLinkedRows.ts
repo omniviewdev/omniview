@@ -52,11 +52,11 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
 
   return Object.freeze({
     state: 'ready',
-    asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated, coverage, refused }) => {
+    asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated, coverage, refused, notLent }) => {
       const read = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf, handleOf) ?? []);
       const rows = read.length ? Object.freeze(read.map(one => one.row)) : NO_ROWS;
       const targets = new Map(read.map(one => [one.row.handle, one.target]));
-      return [id, Object.freeze({ linked, truncated, coverage, refused, rows, targets })] as const;
+      return [id, Object.freeze({ linked, truncated, coverage, refused, rows, targets, ...(notLent?.length ? { notLent: Object.freeze([...notLent]) } : {}) })] as const;
     })),
   });
 }

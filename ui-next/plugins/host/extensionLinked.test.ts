@@ -69,6 +69,27 @@ describe('the rows of a contribution', () => {
   });
 });
 
+describe('an ask of the types that the page’s plugin lends', () => {
+  const uses = [{ contributor: 'peer', load: 'one', linked: { of: 'acme', kinds: ['groups'] } as const, when: [{ linked: 'groups', of: 'acme' }, { linked: 'groups' }] }];
+  const lent = askId(['groups'], undefined, false, 'acme');
+
+  it('names the plugin, and is another ask than that of the contributor’s own type of the same name', () => {
+    expect(wantsOf(uses)).toEqual([{ contributor: 'peer', load: 'one', asks: [{ id: lent, of: 'acme', kinds: ['groups'] }, { id: groups, kinds: ['groups'] }] }]);
+  });
+
+  it('shows the offer the rows of its own ask and the types that are not shared', () => {
+    const answer = linkedAnswerOf(answered([
+      { id: groups, linked: 'yes', truncated: false, nodes: [node('peer', 'north', 'groups', 'own', 'h1')], edges: [edge(0, 1, 'uses')] },
+      { id: lent, linked: 'no', truncated: false, nodes: [], edges: [], notLent: ['groups'] },
+    ]), labelOf);
+
+    expect(linkedFor(answer, { of: 'acme', kinds: ['groups'] })).toMatchObject({ state: 'ready', rows: [], notLent: ['groups'] });
+    expect(linkedFor(answer, { kinds: ['groups'] })).not.toHaveProperty('notLent');
+    expect(holdsLink(answer, 'groups', false, 'acme')).toBe(false);
+    expect(holdsLink(answer, 'groups', false)).toBe(true);
+  });
+});
+
 describe('when a subject is linked', () => {
   const verdict = (linked: 'yes' | 'no' | 'unknown') => linkedAnswerOf(answered([{ id: groups, linked, truncated: false, nodes: [], edges: [] }]), labelOf);
 

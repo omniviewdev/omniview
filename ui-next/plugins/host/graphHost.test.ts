@@ -87,6 +87,22 @@ describe('a page’s graph handle and the handle of a row', () => {
     expect(path.mock.calls[0]).toEqual(['acme', { from: own, to: own, direction: 'down' }]);
   });
 
+  it('reads nothing of a row of another plugin’s type, which its handle opens for the person alone', async () => {
+    const neighbourhood = vi.fn<PageGraphSource['reads']['neighbourhood']>();
+    const history = vi.fn<PageGraphSource['reads']['history']>();
+    const resolve = vi.fn<PageGraphSource['authority']['resolve']>();
+    const reads = { open: () => answered(foreign), neighbourhood, history } as unknown as PageGraphSource['reads'];
+    const graph = pageGraphsOf({ reads, authority: { resolve } }, () => ({ ok: true }))('acme');
+
+    for (const read of [graph.neighbourhood({ target: { handle: 'h1' } }), graph.history({ target: { handle: 'h1' } })]) {
+      expect(parseAppError(await read.then(() => undefined, (error: unknown) => error))).toMatchObject({ code: 'INVALID_REQUEST' });
+    }
+
+    expect(resolve).not.toHaveBeenCalled();
+    expect(neighbourhood).not.toHaveBeenCalled();
+    expect(history).not.toHaveBeenCalled();
+  });
+
   it('asks nothing more of a handle that does not open', async () => {
     const refused = Object.assign(Promise.reject(new Error('refused')), { cancel: () => undefined });
     refused.catch(() => undefined);

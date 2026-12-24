@@ -163,7 +163,8 @@ export function useLinkedContributions(
       reads.current.set(key, current);
       Promise.resolve(call).then((result) => {
         if (reads.current.get(key) === current) {
-          authority.setLinked(visit, contributor, load, linkedAnswerOf(result, labelOf, current.handles));
+          // A contributor is told the name of a connection of its own plugin alone: that of the page's plugin, which lends it rows, it has not been told.
+          authority.setLinked(visit, contributor, load, linkedAnswerOf(result, (plugin, connection) => (plugin === contributor ? labelOf(plugin, connection) : ''), current.handles));
         }
       }, (error: unknown) => {
         if (reads.current.get(key) !== current) {

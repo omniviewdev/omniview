@@ -700,7 +700,7 @@ describe('a menu item that opens what the subject is linked to', () => {
     await import('./openLinked');
   });
 
-  const offer = (id: string, ...kinds: readonly string[]) => ({ offer: { ...menu, id, label: 'Open', requests: [], action: { kind: 'openLinked' } }, binding: { offer: id, target: 'owner/actions', when: kinds.map(linked => ({ linked })) } });
+  const offer = (id: string, ...kinds: readonly string[]) => ({ offer: { ...menu, id, label: 'Open', requests: [], action: { kind: 'openLinked' } }, binding: { offer: id, target: 'owner/actions', when: kinds.map((linked): { linked: string; of?: string } => ({ linked })) } });
   const opener = (id: string, ...offers: ReadonlyArray<ReturnType<typeof offer>>): ExtensionSource => ({ id, generation: `${id}-life`, ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: offers.map(one => one.offer), bindings: offers.map(one => one.binding) }) });
   const alpha = opener('alpha', offer('open', 'widgets'));
@@ -809,6 +809,19 @@ describe('a menu item that opens what the subject is linked to', () => {
   it('says that nothing is linked unless every type that the item names is', async () => {
     const both = opener('alpha', offer('open', 'widgets', 'gadgets'));
     await listed(answer(kind => (kind === 'widgets' ? { linked: 'yes', nodes: [resource('w1')] } : { linked: 'no', nodes: [] })), ['Nothing linked'], [both]);
+  });
+
+  it('tells two rows of one name of a lent type apart with no connection', async () => {
+    const lending = opener('alpha', { offer: offer('open').offer, binding: { offer: 'open', target: 'owner/actions', when: [{ linked: 'widgets', of: 'owner' }] } });
+    const lent = (scope: string) => ({ ...resource('w', 'widgets', 'secret', [scope]), pluginID: 'owner' });
+    await listed(found(lent('one'), lent('two')), ['Open w', 'Open w'], [lending]);
+    expect(within(screen.getByRole('menu', { name: 'Open linked' })).getAllByRole('menuitem').map(row => row.getAttribute('aria-description'))).toEqual(['widgets · one', 'widgets · two']);
+  });
+
+  it('asks for the types of the page’s plugin by its name, and says where one is not shared', async () => {
+    const lending = opener('alpha', { offer: offer('open').offer, binding: { offer: 'open', target: 'owner/actions', when: [{ linked: 'widgets', of: 'owner' }] } });
+    await listed(async (_contributor, _subject, { asks }) => ({ asks: asks.map(({ id }) => ({ id, linked: 'no', nodes: [], truncated: false, notLent: ['widgets'] })) }), ['Not shared'], [lending]);
+    expect(contribution.mock.calls[0]?.[2]).toEqual({ asks: [{ id: '0', of: 'owner', kinds: ['widgets'] }] });
   });
 
   it('says that it could not be read of a read that failed, and that it is not read yet where the links are not known', async () => {

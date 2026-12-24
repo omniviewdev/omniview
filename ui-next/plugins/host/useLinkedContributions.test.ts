@@ -126,6 +126,23 @@ describe('the reads of what a subject is linked to', () => {
     expect(handles()).toEqual(before);
   });
 
+  it('names the connection of a row to the plugin whose resource it is, and to no other', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve({
+      asks: request.asks.map(({ id }) => ({
+        id, linked: 'yes', truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+        nodes: ['peer', 'acme'].map(plugin => ({ resource: { pluginID: plugin, route: { connection: 'north' }, reference: { address: { provider: plugin, authority: 'a', type: 'groups', scope: [], id: plugin } }, handle: `h-${plugin}` }, depth: 1, state: 'live', unresolved: false })),
+        edges: [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }, { source: 0, target: 2, type: 'uses', label: '', from: '', to: '' }],
+      })),
+    } as unknown as PluginGraphClient.ContributionAnswer), { cancel: () => undefined });
+    const { authority, binding, visit } = await page(read);
+    const answer = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
+    const rows = answer?.state === 'ready' ? [...answer.asks.values()][0].rows : [];
+
+    expect(binding).toBeDefined();
+    expect(rows.map(row => [row.plugin, row.connectionLabel])).toEqual([['peer', 'north'], ['acme', '']]);
+  });
+
   it('reads again when the page watch says the neighbourhood changed, and not otherwise', async () => {
     const { asked, binding } = await page();
     asked.length = 0;

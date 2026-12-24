@@ -298,6 +298,25 @@ func TestALentResourceThatThePersonsWindowMayNotReachIsNoRow(t *testing.T) {
 	})
 }
 
+// With the recording of the page's connection off, a read of a lent type says what a read of the contributor's own says: nothing is recorded of the subject. It gives no row and no verdict.
+func TestALentReadWhereRecordingIsOffSaysThatNothingIsRecorded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := newLentPage(t)
+		require.Equal(t, []string{"held"}, rowNames(page.one(t, lentAsk("p1", "pods"))), "while it is recorded")
+		page.rig.settings.silence("p1", "busy", true)
+		page.rig.ingest.SettingsChanged()
+		page.rig.settleState()
+
+		got, err := page.ask(lentAsk("p1", "pods"))
+
+		require.NoError(t, err)
+		assert.True(t, got.Unrecorded)
+		require.Len(t, got.Asks, 1)
+		assert.Equal(t, graphquery.LinkedUnknown, got.Asks[0].Linked)
+		assert.Empty(t, got.Asks[0].Nodes)
+	})
+}
+
 // A type that the owner's connection does not serve has nothing to link to: it is no, and not forever loading.
 func TestALentTypeThatTheConnectionDoesNotServeIsNotLinked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
