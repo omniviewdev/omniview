@@ -74,6 +74,7 @@ function SuggestedBlock({ row, snapshot, store, onAccept }: BlockProps) {
         setAsked({ answer });
       }
     };
+
     void store.suggestions(plugin, connection).then(answered, () => {
       answered(undefined);
     });

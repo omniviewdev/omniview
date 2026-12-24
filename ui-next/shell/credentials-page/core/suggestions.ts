@@ -39,7 +39,7 @@ export const SUGGESTED = Object.freeze({
   reading: 'Reading suggestions\u2026',
   none: 'Nothing is suggested for this slot.',
   unread: 'Couldn\'t read suggestions.',
-  use: (label: string): string => `Use ${label}`,
+  held: (label: string): string => `Use ${label}`,
   through: (plugin: string, connection: string): string => `Sign in through ${plugin} ${connection}`,
   why: {
     audience: 'Its issuer says it is for the server of this connection.',
@@ -129,7 +129,7 @@ export function offeredOf(way: Way, naming: Naming): Offered | undefined {
   const issuerTitle = issuer?.title ?? plain(way.issuer, BOUNDS.issuer);
   return {
     way,
-    title: bound !== undefined ? SUGGESTED.use(bound.label) : SUGGESTED.through(pluginName, holder ?? candidate),
+    title: bound !== undefined ? SUGGESTED.held(bound.label) : SUGGESTED.through(pluginName, holder ?? candidate),
     why: SUGGESTED.why[way.reason],
     name: plain(candidate, BOUNDS.candidate),
     facts: [

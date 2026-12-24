@@ -2817,6 +2817,7 @@ describe('the slots of each connection', () => {
       });
       await flush();
     };
+
     /** The button of the way of a title. */
     const reviewOf = (title: string | RegExp) => within(within(slotDetail()).getByRole('group', { name: title })).getByRole('button', { name: 'Review\u2026' });
     const through = () => reviewOf(/^Sign in through .+ Payments account$/);
@@ -2836,6 +2837,7 @@ describe('the slots of each connection', () => {
       for (const said of [/delta-vault/, 'Payments account', 'prod-profile', 'payments', ROLE, 'euwest-1']) {
         expect(within(detail).getAllByText(said).length).toBeGreaterThan(0);
       }
+
       expect(within(detail).getByText('3 more ways are not shown.')).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(changes(twin)).toEqual([]);
