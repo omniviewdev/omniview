@@ -11,10 +11,9 @@
     pointer-events: none;
   }
 
-  /* Spin one piece of artwork around its artboard. The SVG keeps its exact bounds for layout, overlays and hit testing. */
-  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-icon-motion='spin'] > * {
-    transform-box: view-box;
-    transform-origin: center;
+  /* Spin the svg box itself, never a shape inside it. An engine can composite the transform of a box; a transform on an svg
+     child costs a style recalculation and a layout on every frame while anything is in progress. The layout box stays still. */
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-icon-motion='spin'] {
     animation: spin 1.2s linear infinite;
   }
 
@@ -39,7 +38,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion='spin'] > * {
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-icon-motion='spin'] {
       animation: none;
     }
 
