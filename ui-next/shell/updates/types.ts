@@ -1,3 +1,5 @@
+import type { AppError } from '@omniviewdev/runtime/ui/v2';
+
 // What this window reads of the host's update service and plugin manager. The types are the window's own and every value off the wire is parsed: a missing member is its empty value.
 
 export type UpdateStatus = {
@@ -28,9 +30,11 @@ export type DownloadProgress = { readonly written: number; readonly total: numbe
 export type ActiveWork = { readonly kind: string; readonly description: string };
 
 /** `release` is the host's selection of this update, handed back to it as it came. */
-export type PluginUpdate = { readonly pluginID: string; readonly name: string; readonly installedVersion: string; readonly version: string; readonly channel: string; readonly release: unknown };
+export type PluginUpdate = { readonly pluginID: string; readonly name: string; readonly installedVersion: string; readonly version: string; readonly channel: string; readonly registry: string; readonly release: unknown };
 export type PluginAutoUpdate = { readonly pluginID: string; readonly name: string; readonly fromVersion: string; readonly version: string };
 export type PluginUpdateFailure = { readonly pluginID: string; readonly name: string; readonly message: string };
+/** A plugin that a press on "Update all" could not update, and the host's error. */
+export type PluginUpdateRefusal = { readonly pluginID: string; readonly name: string; readonly problem: AppError };
 export type PluginUpdateBlocked = { readonly pluginID: string; readonly name: string; readonly version: string; readonly message: string };
 export type PluginUpdates = { readonly available: readonly PluginUpdate[]; readonly applied: readonly PluginAutoUpdate[]; readonly failed: readonly PluginUpdateFailure[]; readonly blocked: readonly PluginUpdateBlocked[] };
 
@@ -86,7 +90,7 @@ export function parseStatus(value: unknown): UpdateStatus {
 export function parsePluginUpdates(value: unknown): PluginUpdates {
   const wire = record(value);
   return {
-    available: list(wire.available, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), installedVersion: text(item.installedVersion), version: text(item.version), channel: text(item.channel), release: item.release })),
+    available: list(wire.available, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), installedVersion: text(item.installedVersion), version: text(item.version), channel: text(item.channel), registry: text(item.registry), release: item.release })),
     applied: list(wire.applied, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), fromVersion: text(item.fromVersion), version: text(item.version) })),
     failed: list(wire.failed, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), message: text(item.message) })),
     blocked: list(wire.blocked, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), version: text(item.version), message: text(item.message) })),

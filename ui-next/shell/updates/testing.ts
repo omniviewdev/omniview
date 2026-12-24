@@ -9,7 +9,7 @@ export function wireStatus(over: Readonly<Record<string, unknown>> = {}): Record
 
 export const available = (over: Readonly<Record<string, unknown>> = {}) => wireStatus({ state: 'available', availableVersion: '1.1.0', ...over });
 
-export const gadgetUpdate = { pluginID: 'gadget', name: 'Gadget', installedVersion: '1.0.0', version: '1.2.0', channel: 'stable', release: { version: '1.2.0', previousRevision: 'r1' } };
+export const gadgetUpdate = { pluginID: 'gadget', name: 'Gadget', installedVersion: '1.0.0', version: '1.2.0', channel: 'stable', registry: 'Omniview Registry', release: { version: '1.2.0', previousRevision: 'r1' } };
 
 export type FakeHost = ReturnType<typeof fakeHost>;
 

@@ -128,9 +128,10 @@ func TestPluginUpdatesComeFromOneBatch(t *testing.T) {
 	source, _ := pm.registryClient.SourceSnapshot()
 	require.Equal(t, []PluginUpdate{{
 		PluginID: "g-replaced", Name: "g-replaced", InstalledVersion: "1.0.0", Version: "1.1.0", Channel: "stable",
+		Registry: "Omniview Registry",
 		Release: RegistryRelease{
 			PreviousVersion: &installed, PreviousRevision: "revision-g-replaced", Version: "1.1.0", Channel: "stable",
-			RegistrySource: source, ArtifactChecksum: reviewTestChecksum,
+			RegistrySource: source, ArtifactChecksum: reviewTestChecksum, Unreviewed: true,
 		},
 	}}, updates.Available, "a pinned plugin never leaves its channel")
 	require.Empty(t, updates.Failed)

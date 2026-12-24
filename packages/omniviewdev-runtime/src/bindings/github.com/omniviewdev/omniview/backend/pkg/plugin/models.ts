@@ -2540,6 +2540,11 @@ export class PluginUpdate {
     "channel": string;
 
     /**
+     * The name of the registry that offers it.
+     */
+    "registry": string;
+
+    /**
      * Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
      * offered for.
      */
@@ -2562,6 +2567,9 @@ export class PluginUpdate {
         if (!("channel" in $$source)) {
             this["channel"] = "";
         }
+        if (!("registry" in $$source)) {
+            this["registry"] = "";
+        }
         if (!("release" in $$source)) {
             this["release"] = (new RegistryRelease());
         }
@@ -2573,10 +2581,10 @@ export class PluginUpdate {
      * Creates a new PluginUpdate instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginUpdate {
-        const $$createField5_0 = $$createType30;
+        const $$createField6_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("release" in $$parsedSource) {
-            $$parsedSource["release"] = $$createField5_0($$parsedSource["release"]);
+            $$parsedSource["release"] = $$createField6_0($$parsedSource["release"]);
         }
         return new PluginUpdate($$parsedSource as Partial<PluginUpdate>);
     }
@@ -2793,6 +2801,11 @@ export class RegistryRelease {
     "previousChannel": string;
     "previousRevision": string;
     "pinChannel": boolean;
+
+    /**
+     * Unreviewed is set on a release that no one chose in a review: it gives no process to a plugin that has none.
+     */
+    "unreviewed"?: boolean;
 
     /** Creates a new RegistryRelease instance. */
     constructor($$source: Partial<RegistryRelease> = {}) {
