@@ -302,7 +302,10 @@ func (t *compatibilityTransport) RoundTrip(req *http.Request) (*http.Response, e
 		attribute.String("http.request.method", req.Method),
 		attribute.Bool("artifact", isArtifact))
 	started := time.Now()
-	resp, err := t.roundTrip(req.WithContext(ctx))
+	// A RoundTripper must not modify the caller's request.
+	traced := req.Clone(ctx)
+	traced.Header.Set("User-Agent", version.UserAgent())
+	resp, err := t.roundTrip(traced)
 	if err == nil && artifact != nil && artifact.digest != nil &&
 		req.Header.Get("Range") != "" && resp.StatusCode == http.StatusPartialContent {
 		if artifact.maxBytes > 0 {
