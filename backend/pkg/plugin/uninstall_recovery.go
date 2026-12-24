@@ -37,7 +37,9 @@ type uninstallRecovery struct {
 	StageIdentity   appstate.FilesystemIdentity `json:"stageIdentity"`
 	OwnedIdentity   appstate.FilesystemIdentity `json:"ownedIdentity"`
 	markerIdentity  appstate.FilesystemIdentity
-	cleanupStarted  bool
+	// foreign says that the marker was written over other directories than this host's: nothing is finished from it by itself.
+	foreign        bool
+	cleanupStarted bool
 }
 
 func uninstallRecoveryName(id string) string {
@@ -92,24 +94,16 @@ func (pm *pluginManager) readUninstallRecovery(id string) (*uninstallRecovery, e
 		return nil, errors.New("uninstall recovery disposal phase changed or is invalid")
 	}
 	recovery.cleanupStarted = started
-	profile, err := filepath.EvalSymlinks(pm.stateRoot.ResolvePath(""))
-	if err != nil {
-		return nil, err
-	}
-	profileIdentity, err := pm.stateRoot.DirectoryIdentity(".")
-	if err != nil {
-		return nil, err
-	}
-	pluginsIdentity, err := pm.pluginsRoot.DirectoryIdentity(".")
-	if err != nil {
-		return nil, err
-	}
 	if recovery.Version != 1 || recovery.Plugin.ID != id || recovery.Plugin.Metadata.ID != id ||
-		recovery.ProfileRoot != profile || recovery.ProfileIdentity != profileIdentity || recovery.PluginsIdentity != pluginsIdentity ||
-		filepath.Base(recovery.Stage) != recovery.Stage || !strings.HasPrefix(recovery.Stage, ".uninstall-"+id+"-") ||
-		recovery.OwnedIdentity == (appstate.FilesystemIdentity{}) || recovery.StageIdentity == (appstate.FilesystemIdentity{}) {
-		return nil, errors.New("uninstall recovery ownership does not match this profile and plugin")
+		filepath.Base(recovery.Stage) != recovery.Stage || !stagedFor(recovery.Stage, ".uninstall-", id) ||
+		recovery.OwnedIdentity.IsZero() || recovery.StageIdentity.IsZero() {
+		return nil, errors.New("uninstall recovery ownership does not match this plugin")
 	}
+	here, err := pm.recordedHere(recovery.ProfileRoot, &recovery.ProfileIdentity, &recovery.PluginsIdentity, &recovery.StageIdentity, &recovery.OwnedIdentity)
+	if err != nil {
+		return nil, err
+	}
+	recovery.foreign = !here
 	recovery.markerIdentity = identity
 	return recovery, nil
 }
@@ -130,6 +124,10 @@ func syncUninstallDirectory(root *appstate.ScopedRoot, name string) error {
 
 func (pm *pluginManager) prepareUninstallRecovery(id string, record *plugintypes.PluginRecord) (*uninstallRecovery, error) {
 	recovery, err := pm.readUninstallRecovery(id)
+	if err == nil && recovery != nil && recovery.foreign {
+		// The person asks again. What the other copy had staged is moved out of the way, and this uninstall starts over what is here.
+		recovery, err = nil, pm.setAsideForeignUninstall(recovery)
+	}
 	if err != nil || recovery != nil {
 		return recovery, err
 	}
@@ -190,6 +188,17 @@ func (pm *pluginManager) prepareUninstallRecovery(id string, record *plugintypes
 	return pm.readUninstallRecovery(id)
 }
 
+func (pm *pluginManager) setAsideForeignUninstall(recovery *uninstallRecovery) error {
+	aside := &setAside{pm: pm, id: recovery.Plugin.ID, directory: ""}
+	if err := aside.move(recovery.Stage, "transaction"); err != nil {
+		return err
+	}
+	if _, err := pm.stateRoot.Quarantine(uninstallRecoveryName(recovery.Plugin.ID)); err != nil {
+		return err
+	}
+	return syncUninstallDirectory(pm.stateRoot, ".")
+}
+
 // locateUninstallRecovery never establishes ownership from a newly observed
 // canonical directory. Every existing object must match the pre-unload proof.
 func (pm *pluginManager) locateUninstallRecovery(recovery *uninstallRecovery) (canonical, staged bool, err error) {
@@ -202,7 +211,7 @@ func (pm *pluginManager) locateUninstallRecovery(recovery *uninstallRecovery) (c
 		if recovery.cleanupStarted {
 			return false, false, errors.New("canonical entry appeared after uninstall disposal began")
 		}
-		if identity != recovery.OwnedIdentity {
+		if !identity.Same(recovery.OwnedIdentity) {
 			return false, false, errors.New("canonical plugin directory is a foreign replacement")
 		}
 		canonical = true
@@ -216,7 +225,7 @@ func (pm *pluginManager) locateUninstallRecovery(recovery *uninstallRecovery) (c
 		}
 		return false, false, nil // Cleanup may have completed before marker removal.
 	}
-	if statErr != nil || stageIdentity != recovery.StageIdentity {
+	if statErr != nil || !stageIdentity.Same(recovery.StageIdentity) {
 		return false, false, errors.Join(statErr, errors.New("uninstall staging directory identity changed"))
 	}
 	info, statErr := pm.pluginsRoot.Stat(recovery.Stage)
@@ -232,7 +241,7 @@ func (pm *pluginManager) locateUninstallRecovery(recovery *uninstallRecovery) (c
 			return false, false, errors.New("uninstall staging contains an unowned entry")
 		}
 		identity, statErr = pm.pluginsRoot.DirectoryIdentity(filepath.Join(recovery.Stage, "plugin"))
-		if statErr != nil || identity != recovery.OwnedIdentity {
+		if statErr != nil || !identity.Same(recovery.OwnedIdentity) {
 			return false, false, errors.Join(statErr, errors.New("staged plugin directory identity changed"))
 		}
 		staged = true
@@ -401,7 +410,11 @@ func (pm *pluginManager) restoreUninstallRecovery(ctx context.Context, id string
 	if recovery != nil {
 		stage = recovery.Stage
 		detail = fmt.Sprintf("pending uninstall; owned recovery files at %s", pm.pluginsRoot.ResolvePath(stage))
-		_, _, err = pm.locateUninstallRecovery(recovery)
+		if recovery.foreign {
+			err = errForeignRecovery
+		} else {
+			_, _, err = pm.locateUninstallRecovery(recovery)
+		}
 	}
 	if err != nil {
 		detail += ": " + err.Error()

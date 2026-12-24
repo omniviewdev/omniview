@@ -1,5 +1,6 @@
 import type { ResourceReference } from '../resource/v2/domain';
 import type {
+  GraphActionRun,
   GraphActionRunsResult,
   GraphCatalogRequest,
   GraphCatalogResult,
@@ -49,6 +50,14 @@ export type GraphPageChangesRequest = Omit<GraphChangesRequest, 'target' | 'conn
 
 /** What a page asks of the runs of actions: those that touched one resource. */
 export type GraphPageActionRunsRequest = Omit<GraphHistoryRequest, 'target'> & { readonly target: GraphResourceTarget };
+
+/**
+ * A run as a page is told it: with the title of its action where the window knows it, or with `removed` where the action is proven to be offered no longer. A run with neither says nothing of its action: show `actionID`.
+ */
+export type GraphPageActionRun = GraphActionRun & { readonly title?: string; readonly removed?: true };
+
+/** A page of the runs of one resource, as a page is told it. */
+export type GraphPageActionRunsResult = Omit<GraphActionRunsResult, 'runs'> & { readonly runs: GraphPageActionRun[] };
 
 /** The resource that the handle of a linked row names, in place of a target: the host opens it for the plugin the row was given to, and answers a handle that is not its own as a resource that is not found. */
 export type GraphHandleTargetV1 = { readonly handle: string };
@@ -110,7 +119,7 @@ export type GraphHostV1 = {
   /** The types, relationships and label keys the history of a connection holds. */
   readonly catalog: (request: GraphByHandleV1<GraphCatalogRequest>, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
   /** The completed action runs of one resource's incarnation, newest first, without the session or the parameters of a run. */
-  readonly actionRuns: (request: GraphByHandleV1<GraphPageActionRunsRequest>, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
+  readonly actionRuns: (request: GraphByHandleV1<GraphPageActionRunsRequest>, options?: GraphReadOptionsV1) => Promise<GraphPageActionRunsResult>;
   /** Opens the window's Graph page on a resource, in a new tab. For a person's action (a press, a menu item), not for an effect. It never throws: a window that cannot open the page answers why not. */
   readonly show: (request: GraphShowRequestV1) => GraphShowResultV1;
 };

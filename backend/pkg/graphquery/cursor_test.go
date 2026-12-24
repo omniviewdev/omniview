@@ -32,7 +32,7 @@ func (f *fixture) recordSecondRun() {
 	stamp := f.ref.Clock()
 	digest := strings.Repeat("a", 64)
 	require.NoError(f.t, f.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: f.env, RunID: "run-2", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person",
+		Environment: f.env, RunID: "run-2", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "person",
 		Outcome: "succeeded", Started: stamp, Finished: stamp,
 		Links: []graphhistory.ActionLink{{Node: podRef(f.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))

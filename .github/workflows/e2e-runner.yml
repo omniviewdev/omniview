@@ -16,9 +16,10 @@ on:
         type: string
         default: omniviewdev/omniview-plugin-kubernetes
       kubernetes-ref:
-        description: Kubernetes source ref; empty selects its default branch
+        # The plugin's `main` keeps the old UI and SDK until the flip, and this host refuses that plugin (#1790).
+        description: Kubernetes source ref; defaults to the branch that is built for this host
         type: string
-        default: ''
+        default: feature/ui-next
       kubernetes-checks:
         description: Include Kubernetes UI checks in the source integration invocation
         type: boolean

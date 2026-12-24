@@ -23,12 +23,12 @@ import (
 // AgentRecorder persists admitted relay operations before consent or dispatch.
 type AgentRecorder struct {
 	service          *hostactivity.Service
-	history          *keyedRunHistory
+	history          RunHistory
 	traceStageFilter TraceStageFilter
 }
 
 func NewAgentRecorder(service *hostactivity.Service, history RunHistory) *AgentRecorder {
-	return &AgentRecorder{service: service, history: keyRunHistory(history), traceStageFilter: nil}
+	return &AgentRecorder{service: service, history: history, traceStageFilter: nil}
 }
 
 // SetTraceStageFilter configures stage tracing before the recorder serves requests.
@@ -152,7 +152,7 @@ func agentOperationTitleVia(title string, lent recordedOwner) string {
 // terminal outcome first. It never retains a provider presentation or result.
 type AgentRun struct {
 	ownedRecording
-	history          *keyedRunHistory
+	history          RunHistory
 	sessionLabel     string
 	origin           *access.Origin
 	consent          *agentFixConsent
@@ -219,7 +219,7 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 	evidence.PluginID, evidence.ActorKind, evidence.SessionLabel, evidence.Request = plugin, runActorAgent, r.sessionLabel, input
 	evidence.Origin = r.origin
 	evidence.Dispatched = r.dispatched.Load
-	observer := history.bind(ctx, started, evidence)
+	observer := bindRun(ctx, history, started, evidence)
 	if span != nil {
 		span.SetAttributes(attribute.Bool("graph_bound", observer != nil))
 	}

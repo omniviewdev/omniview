@@ -25,6 +25,11 @@ export function actionsOf(installed: Installed, state: State, op: Operation | nu
   const working = op !== null ? 'Wait for the running operation to finish.' : state.busy ? 'Wait for it to finish.' : undefined;
   const gate = (allowed: boolean, why: string): Availability => (working !== undefined ? { available: false, reason: working } : allowed ? CAN : { available: false, reason: why });
   const refused = state.cause === 'id-refused';
+  if (state.cause === 'interrupted') {
+    const held = gate(false, 'It is held back.');
+    return { retry: held, reload: held, enable: held, disable: held, uninstall: gate(true, '') };
+  }
+
   const reloadWhy = !installed.enabled ? 'Enable it first.' : state.kind === 'failed' && !refused ? 'Use Retry.' : 'It is not running.';
   const retryWhy = refused
     ? 'The id is refused; asking again cannot help. Uninstall it, or install a release whose id follows the rule.'

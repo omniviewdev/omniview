@@ -20,13 +20,17 @@ import (
 // nothing, asks a person nothing and asks no issuer for a lease. A person accepts one with CreateIssuedCredential and
 // SetCredentialBinding, which ask what they always ask. There are two reasons to suggest a way:
 //
-//  1. The audience. A credential that a plugin issues, whose lease that is served to this plugin names the server that
-//     the connection reaches (its configured http.origin). Only this plugin's own leases are read.
-//  2. The sign-in. The configuration of the connection says what it signs in with (types.Connection.SignIn), a connection
+//  1. The sign-in. The configuration of the connection says what it signs in with (types.Connection.SignIn), a connection
 //     of another plugin holds that value as a configured key, and that plugin has an issuer that the host serves, that
 //     reads no credential, makes a type that the slot takes, takes every setting that the sign-in states and needs none
 //     that it does not, and offers that connection as a candidate. A recipe that the host already holds of exactly that is
 //     offered to be bound, and no other is made.
+//  2. The audience. A credential that a plugin issues, whose lease that is served to this plugin now names the server that
+//     the connection reaches (its configured http.origin). Only this plugin's own leases are read.
+//
+// The sign-in comes first: an audience says which server a credential is for and not who it signs in as, so that of
+// several roles on one server it would put another identity before the one that the configuration states. A credential
+// that fits for both is one way, of the sign-in.
 //
 // Every way that fits counts, and a slot is given up to maxSuggestionsPerSlot of them with the number left out: none is
 // picked over another. So that no plugin takes the places of another, each issuing plugin is given one place before any is
@@ -359,7 +363,7 @@ type suggestionSources struct {
 	holders map[signInKey]signInSet
 	// order are the holders in the order of their plugin and connection.
 	order []signInKey
-	// attested are the recipes that are suggested for their audience, in the order the host lists them.
+	// attested are the recipes whose audience holds the server of the connection, in the order the host lists them.
 	attested []IssuedCredentialInfo
 	// made are the recipes of each issuer and candidate.
 	made map[recipeOf][]IssuedCredentialInfo
@@ -393,19 +397,19 @@ func (s *CredentialService) waysFor(ctx context.Context, slot CredentialSlotDecl
 			return s.manager.CheckCredentialBinding(ctx, from.plugin, slot.Name, id) == nil
 		},
 	}
+	// The sign-ins come first, and say which recipes they suggested: an audience does not suggest one again.
 	suggested := map[credentialhost.CredentialID]bool{}
-	for _, recipe := range from.attested {
-		if slices.Contains(slot.Accepts, recipe.Type) {
-			suggested[recipe.ID] = true
-			ways.bind(recipe, CredentialSuggestionAudience, "", "")
-		}
-	}
 	for _, holder := range from.order {
 		for _, issuer := range from.issuers {
 			if issuer.plugin != holder.plugin || !issuer.offered[holder.connection] || !slices.Contains(slot.Accepts, issuer.produces) {
 				continue
 			}
 			ways.signIn(issuer, holder.connection, from.settingsOf(holder, issuer), from.made, suggested)
+		}
+	}
+	for _, recipe := range from.attested {
+		if slices.Contains(slot.Accepts, recipe.Type) && !suggested[recipe.ID] {
+			ways.bind(recipe, CredentialSuggestionAudience, "", "")
 		}
 	}
 	return ways.pick()
@@ -464,7 +468,7 @@ func (w *slotWays) bind(recipe IssuedCredentialInfo, reason CredentialSuggestion
 }
 
 // signIn adds, for each of the settings, the recipes that the host holds of the issuer's connection with them, to be
-// bound, and when it holds none, the way that makes one. A recipe that is suggested already is not added again.
+// bound, and when it holds none, the way that makes one. suggested is told each recipe that fits.
 func (w *slotWays) signIn(
 	issuer fittingIssuer, connection string, settings []map[string]string, made map[recipeOf][]IssuedCredentialInfo,
 	suggested map[credentialhost.CredentialID]bool,
@@ -475,10 +479,8 @@ func (w *slotWays) signIn(
 			if recipe.Type != issuer.produces || !maps.Equal(recipe.Parameters, parameters) {
 				continue
 			}
-			held = true
-			if !suggested[recipe.ID] {
-				w.bind(recipe, CredentialSuggestionSignIn, issuer.plugin, connection)
-			}
+			held, suggested[recipe.ID] = true, true
+			w.bind(recipe, CredentialSuggestionSignIn, issuer.plugin, connection)
 		}
 		if !held {
 			w.add(CredentialSuggestion{

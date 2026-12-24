@@ -219,12 +219,12 @@ func selectPort(state registryState, key ServiceKey, preferred int, strict bool,
 }
 
 func leaseLive(lease Lease) (bool, error) {
-	live, err := processRecordLive(lease.Owner)
+	live, err := ProcessRecordLive(lease.Owner)
 	if err != nil || live {
 		return live, err
 	}
 	if lease.Process != nil {
-		return processRecordLive(*lease.Process)
+		return ProcessRecordLive(*lease.Process)
 	}
 	return false, nil
 }

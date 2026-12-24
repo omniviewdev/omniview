@@ -239,7 +239,7 @@ import { SHARED_SPECIFIERS_V1 } from '../loader/specifiers.ts';
 import { AGAIN_LABEL, buildConnectionsProcess, buildPortsProcess, buildProcess, buildSignalsProcess, CONNECTIONS_ID, EXTENSION_OWNER_CONNECTION, EXTENSION_OWNER_ID, EXTENSION_PEER_CONNECTION, EXTENSION_PEER_ID, FORWARD_LABEL, PORTS_CONNECTION_KEY, PORTS_CONNECTION_NAME, PORTS_ID, STOP_LABEL, TARGET_GREETING, TARGET_ID, TARGET_PORT, writeAll, writeConnectionsPlugin, writeExtensionPair, writePlugin, writePortsPlugin, writeSignalsPlugin } from '../fixture/build.mjs';
 import { ASKED, LAPSE_MS, LAPSE_WORDS, LAPSED_LABEL, LONG_ID_LABEL, MANY_LABEL, STOP_ALL_LABEL } from '../fixture/src/ports.ts';
 import { startWithPortRetry } from './hostStart.mjs';
-import { uninstallWords } from '../../shell/plugins-page/core/words.ts';
+import { uninstallWords } from '../../shell/plugins-page/core/uninstallWords.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const server = path.join(root, 'bin/Omniview-server');

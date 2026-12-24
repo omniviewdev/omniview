@@ -3,7 +3,8 @@ import type { PluginUpdate, PluginUpdateRefusal, UpdateClient } from './types';
 
 // The pass of "Update all": a chunk of its own, loaded at the press.
 
-export type UpdatePass = { readonly updated: number; readonly refused: readonly PluginUpdateRefusal[] };
+/** `installed` are the offers that the pass installed. */
+export type UpdatePass = { readonly updated: number; readonly refused: readonly PluginUpdateRefusal[]; readonly installed: ReadonlySet<PluginUpdate> };
 
 export type Pass = {
   readonly install: UpdateClient['install'];
@@ -21,6 +22,7 @@ export type Pass = {
  */
 export async function updateEach(listed: readonly PluginUpdate[], { install, read, offers, at }: Pass): Promise<UpdatePass> {
   const refused = new Map<string, PluginUpdateRefusal>();
+  const installed = new Set<PluginUpdate>();
   let pending = listed;
   let updated = 0;
   let progressed = true;
@@ -30,13 +32,15 @@ export async function updateEach(listed: readonly PluginUpdate[], { install, rea
     for (const [index, shown] of pending.entries()) {
       at(shown.name, pending.length - index + again.length);
       await read();
-      const offer = offers().find(({ pluginID, version, channel, registry }) => pluginID === shown.pluginID && version === shown.version && channel === shown.channel && registry === shown.registry);
+      const offer = offers().find(({ pluginID, version, channel, registry, artifactChecksum }) =>
+        pluginID === shown.pluginID && version === shown.version && channel === shown.channel && registry === shown.registry && artifactChecksum === shown.artifactChecksum);
       if (offer === undefined) {
         continue;
       }
 
       try {
         await install(offer.pluginID, offer.release);
+        installed.add(offer);
         updated += 1;
         progressed = true;
         refused.delete(shown.pluginID);
@@ -53,5 +57,5 @@ export async function updateEach(listed: readonly PluginUpdate[], { install, rea
   await read();
   const still = new Set(offers().map(({ pluginID }) => pluginID));
   // One that changed under the pass and is not offered any more was updated, or removed, elsewhere: it is no failure.
-  return { updated, refused: [...refused.values()].filter(({ pluginID, problem }) => problem.type !== 'omniview:plugin/selection-changed' || still.has(pluginID)) };
+  return { updated, installed, refused: [...refused.values()].filter(({ pluginID, problem }) => problem.type !== 'omniview:plugin/selection-changed' || still.has(pluginID)) };
 }

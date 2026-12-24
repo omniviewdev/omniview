@@ -312,7 +312,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     const held = new Map(plugins.map((plugin) => [plugin.id, plugin]));
     plugins = [...list].sort(byName).map((plugin) => {
       const before = held.get(plugin.id);
-      return { id: plugin.id, name: plugin.name, running: plugin.running, icon: plugin.icon, iconUrl: plugin.iconUrl, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
+      return { id: plugin.id, name: plugin.name, running: plugin.running, builtin: plugin.builtin, icon: plugin.icon, iconUrl: plugin.iconUrl, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
     });
   };
 
@@ -988,9 +988,10 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   const movedTo = (plugin: string, id: string): Moved => ({ moved: true, now: id === '' ? undefined : (current().rows.find((candidate) => candidate.plugin === plugin && candidate.id === id)?.label ?? id) });
 
   /** What a change that the host accepted says; a bind that took the slot off another credential names both. */
-  const boundOutcome = (verb: Verb, answered: WireBindingResult, replaced: Replaced | undefined): ChangeOutcome => {
+  const boundOutcome = (plugin: string, verb: Verb, answered: WireBindingResult, replaced: Replaced | undefined): ChangeOutcome => {
     const answer = bindAnswerOf(answered);
-    return outcomeOf(verb, answer.result, answer.stopped, answer.restart === undefined ? undefined : { code: parseAppError(answer.restart).code ?? '' }, replaced);
+    const builtIn = plugins.find((candidate) => candidate.id === plugin)?.builtin === true;
+    return outcomeOf(verb, answer.result, answer.stopped, answer.restart === undefined ? undefined : { code: parseAppError(answer.restart).code ?? '' }, replaced, builtIn);
   };
 
   /**
@@ -1094,7 +1095,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
         const answered = await client.bind(plugin, connection, slot, id, apply);
         const from = before === '' || before === id ? undefined : nameOf(plugin, before);
         const to = nameOf(plugin, id);
-        return boundOutcome('bind', answered, from === undefined || to === undefined ? undefined : { from, to });
+        return boundOutcome(plugin, 'bind', answered, from === undefined || to === undefined ? undefined : { from, to });
       }),
     unbind: async (plugin, connection, slot, apply, expected) =>
       settle(plugin, async () => {
@@ -1105,7 +1106,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
           }
         }
 
-        return boundOutcome('clear', await client.unbind(plugin, connection, slot, apply), undefined);
+        return boundOutcome(plugin, 'clear', await client.unbind(plugin, connection, slot, apply), undefined);
       }),
     suggestions: async (plugin, connection, signal) => client.suggestions(plugin, connection, signal).catch(() => undefined),
     issuers: async () => {

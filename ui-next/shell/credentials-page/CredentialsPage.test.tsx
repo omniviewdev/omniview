@@ -2405,6 +2405,16 @@ describe('binding a credential to a slot of a connection', () => {
     expect(offered(again, /^Slot/)).toEqual(['api', 'deploy']);
   });
 
+  it('says of a binding of a built-in that it is used from now on', async () => {
+    const world = filled(NOW);
+    const { notices } = await drawn({ ...world, plugins: world.plugins.map((plugin) => (plugin.id === 'atlas' ? { ...plugin, builtin: true } : plugin)) });
+    const sheet = await openBind('ci-token');
+    choose(sheet, /^Connection/, 'Review apps');
+    choose(sheet, /^Slot/, 'deploy');
+    await confirm(sheet, 'Bind');
+    expect(told(notices)).toEqual(['success Bound: The connection uses it from now on.']);
+  });
+
   it('binds at the next start unless the person chooses otherwise: Now is off for a connection that does not run, the host is asked once with what was chosen, and a short confirmation says how it ended while the list and the detail stay', async () => {
     const { twin, notices } = await drawn();
     const sheet = await openBind('ci-token');

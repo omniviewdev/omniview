@@ -19,6 +19,8 @@ const backend = "github.com/omniviewdev/omniview/backend/pkg/"
 func allowedImports() []string {
 	return []string{
 		"github.com/omniviewdev/plugin-sdk/pkg/resource/v2",
+		// Only for ident.HostPlugin, the source that the envelope of the resource names.
+		"github.com/omniviewdev/plugin-sdk/pkg/ident",
 		backend + "agentout",
 		// The principal of a call and the identity of a window.
 		backend + "invocation",

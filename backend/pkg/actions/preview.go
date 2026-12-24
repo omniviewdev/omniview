@@ -33,7 +33,7 @@ func (h *Hub) Preview(ctx context.Context, pluginID string, input resourcev2.Act
 	preview, observation, err := h.previewAdmitted(ctx, pluginID, input)
 	h.host.Finish(ctx, &err)
 	if err != nil {
-		if actionOutcomeUnknown(err) {
+		if OutcomeUnknown(err) {
 			err = previewObservationLost(ctx, err)
 		}
 		return sdkaction.Preview{}, ActionObservation{}, err
@@ -49,7 +49,7 @@ func previewObservationLost(ctx context.Context, err error) error {
 }
 
 func lostPreviewReply(err error) bool {
-	return err != nil && actionOutcomeUnknown(err) && unexpectedPreviewResult(err)
+	return err != nil && OutcomeUnknown(err) && unexpectedPreviewResult(err)
 }
 
 // Window previews have the same per-owner bound as runs but never allocate a

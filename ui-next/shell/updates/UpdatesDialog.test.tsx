@@ -285,6 +285,7 @@ describe('the Software update dialog', () => {
     ['a package whose signature is wrong', refusal('omniview:plugin/verification-failed', 'Package verification failed', 'The package signature is not valid. Nothing was installed.'), 'Package verification failed', 'The package signature is not valid. Nothing was installed.'],
     ['a release that is in, with its cleanup left', refusal('omniview:plugin/committed-cleanup-pending', 'Plugin committed; backup cleanup pending', 'candidate commit is confirmed; recovery files at /state/stage', 500), 'Release applied; cleanup pending', 'The host installed the selected release. Installation cleanup remains.'],
     ['an error whose sentence is not the host’s own', refusal('omniview:plugin/install-failed', 'Plugin archive rollback requires recovery', 'open https://signed.example/?token=x', 500), 'Plugin archive rollback requires recovery', ''],
+    ['a plugin whose owner still needs its update', refusal('omniview:plugin/owner-update-needed', 'Update not installed', 'This plugin needs the Cedar update first.'), 'Update not installed', 'This plugin needs the Cedar update first.'],
   ])('says of %s what the host says, and no more', async (_case, error, title, detail) => {
     const host = fakeHost();
     host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
@@ -314,6 +315,37 @@ describe('the Software update dialog', () => {
     await vi.waitFor(() => expect(section).toHaveTextContent('1 plugin updated'));
     expect(within(section).queryByRole('alert')).toBeNull();
     warned.mockRestore();
+  });
+
+  it('says once, what the press met, of a plugin that the automatic update had failed on too', async () => {
+    const host = fakeHost();
+    host.held.plugins = {
+      available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate],
+      failed: [{ pluginID: 'cog', name: 'Cog', message: 'The registry did not answer in time.' }, { pluginID: 'sprocket', name: 'Sprocket', message: 'The signature did not match.' }],
+    };
+    host.client.install.mockImplementation(async (id) => {
+      if (id === 'cog') {
+        throw refusal('omniview:plugin/verification-failed', 'Package verification failed', 'The package signature is not valid.');
+      }
+    });
+    const { section, warned } = await pressUpdateAll(host);
+    await within(section).findByRole('alert');
+    expect(section).toHaveTextContent('Cog: Package verification failed');
+    expect(section).not.toHaveTextContent('Cog was not updated.');
+    expect(section).toHaveTextContent('Sprocket was not updated.');
+    warned.mockRestore();
+  });
+
+  it('gives the focus to Close when the press’s button goes and nothing was updated', async () => {
+    const host = fakeHost();
+    host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
+    const { updates, user } = await mount(host);
+    await updates.check();
+    const press = within(await screen.findByRole('region', { name: 'Plugins' })).getByRole('button', { name: 'Update 2 plugins' });
+    // Both were updated elsewhere since the list was read.
+    host.held.plugins = {};
+    await user.click(press);
+    await vi.waitFor(() => expect(button('Close', 'footer')).toHaveFocus());
   });
 
   it('offers no step for all where one plugin has an update', async () => {

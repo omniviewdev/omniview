@@ -41,7 +41,7 @@ func (w *hubWorld) ranActionAfter(wait time.Duration, action string, touched ...
 		}
 	}
 	require.NoError(w.t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: w.envs[touched[0].Environment], RunID: action, PluginID: touched[0].Plugin, ActionID: action, DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person",
+		Environment: w.envs[touched[0].Environment], RunID: action, PluginID: touched[0].Plugin, ActionID: action, DescriptorDigest: digest, ActorKind: "person",
 		Outcome: "succeeded", Started: stamp, Finished: stamp, Links: links,
 	}))
 }
@@ -251,7 +251,7 @@ func (f *fixture) recordRunOn(id string, nodes ...graphhistory.Ref) {
 		links[i] = graphhistory.ActionLink{Node: node, Incarnation: "", Role: graphhistory.ActionRoleTarget, Disposition: ""}
 	}
 	require.NoError(f.t, f.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: f.env, RunID: id, PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", Outcome: "succeeded",
+		Environment: f.env, RunID: id, PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ActorKind: "person", Outcome: "succeeded",
 		Started: stamp, Finished: stamp, Links: links,
 	}))
 }
@@ -294,7 +294,6 @@ func TestADiffCarriesTheRunsOfItsWindowThatTouchedItsNeighbourhood(t *testing.T)
 	require.Len(t, trimmed.Runs, len(alone.Runs))
 	assert.NotEqual(t, "run-1", trimmed.Runs[0].RunID, "without a request for the whole of a run the hub names it for the caller")
 	assert.Empty(t, trimmed.Runs[0].SessionLabel)
-	assert.Empty(t, trimmed.Runs[0].ParamsHash)
 }
 
 func TestADiffSaysWhenItLeavesRunsOut(t *testing.T) {
@@ -353,7 +352,6 @@ func TestChangeRunsRequireOptInAndAllowLessDetail(t *testing.T) {
 		require.Len(t, answer.Runs, 1)
 		assert.NotEqual(t, "run-1", answer.Runs[0].RunID)
 		assert.Empty(t, answer.Runs[0].SessionLabel)
-		assert.Empty(t, answer.Runs[0].ParamsHash)
 	}
 }
 
@@ -482,7 +480,7 @@ func TestPopulationRollbackNamesOnlyAnIndependentlyAdmittedRun(t *testing.T) {
 	f.ref.Advance(time.Second)
 	stamp, digest := f.ref.Clock(), strings.Repeat("a", 64)
 	require.NoError(t, f.ref.RecordActionRun(f.ctx, graphhistory.ActionRun{
-		Environment: f.env, RunID: "undo", PluginID: "kubernetes", ActionID: "undo", DescriptorDigest: digest, ParamsHash: digest,
+		Environment: f.env, RunID: "undo", PluginID: "kubernetes", ActionID: "undo", DescriptorDigest: digest,
 		ActorKind: "person", Outcome: "succeeded", Started: stamp, Finished: stamp,
 		Origin: &graphhistory.ActionOrigin{Kind: "rollback", CheckID: "fixture-check", CheckVersion: "1", FindingID: "finding-1", FixID: "repair", EvidenceHash: digest, OfRun: "prior"},
 		Links:  []graphhistory.ActionLink{{Node: podRef(f.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
@@ -531,7 +529,7 @@ func TestAWindowOfPopulationsThatNamesNoConnectionIsHeldToWhatItsWindowMayRead(t
 		r.ref.Advance(time.Second)
 		stamp, digest := r.ref.Clock(), strings.Repeat("a", 64)
 		require.NoError(t, r.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-			Environment: node.Environment, RunID: action, PluginID: "kubernetes", ActionID: action, DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", Outcome: "succeeded",
+			Environment: node.Environment, RunID: action, PluginID: "kubernetes", ActionID: action, DescriptorDigest: digest, ActorKind: "person", Outcome: "succeeded",
 			Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{{Node: node, Incarnation: "", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 		}))
 	}

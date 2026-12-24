@@ -291,7 +291,7 @@ func newWorldWith(t testing.TB, withOutside bool, admit func(context.Context, st
 	ref.Advance(time.Second)
 	stamp, digest := ref.Clock(), strings.Repeat("a", 64)
 	require.NoError(t, ref.RecordActionRun(ctx, graphhistory.ActionRun{
-		Environment: env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+		Environment: env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
 		Outcome: "succeeded", Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{{Node: podRef(env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))
 	if withOutside {
@@ -304,7 +304,7 @@ func newWorldWith(t testing.TB, withOutside bool, admit func(context.Context, st
 		ref.Advance(time.Second)
 		hiddenRun := ref.Clock()
 		require.NoError(t, ref.RecordActionRun(ctx, graphhistory.ActionRun{
-			Environment: env, RunID: "run-hidden", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", SessionLabel: "",
+			Environment: env, RunID: "run-hidden", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ActorKind: "person", SessionLabel: "",
 			Outcome: "succeeded", Started: hiddenRun, Finished: hiddenRun, Links: []graphhistory.ActionLink{
 				{Node: secret, Incarnation: "uid-token", Role: graphhistory.ActionRoleTarget, Disposition: ""},
 				{Node: podRef(env, "web-1"), Incarnation: "uid-web-1", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},

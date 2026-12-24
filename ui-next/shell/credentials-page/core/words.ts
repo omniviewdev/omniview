@@ -233,6 +233,8 @@ export const BIND = Object.freeze({
   outcome: {
     unchanged: { bind: { title: 'Nothing changed', line: 'It was bound this way already.' }, clear: { title: 'Nothing changed', line: 'Nothing was bound there.' } },
     next: { bind: { title: 'Bound', line: 'The connection uses it from its next start.' }, clear: { title: 'Cleared', line: 'The connection has none from its next start.' } },
+    /** A built-in has no process to start again: what was saved is what its connection uses. */
+    used: { bind: { title: 'Bound', line: 'The connection uses it from now on.' }, clear: { title: 'Cleared', line: 'The connection has none from now on.' } },
     stopped: { bind: { title: 'Saved', line: 'The connection stopped first. It uses it when started.' }, clear: { title: 'Saved', line: 'The connection stopped first. It starts with none.' } },
     restarted: { bind: { title: 'Restarted', line: 'The connection restarted on this credential.' }, clear: { title: 'Restarted', line: 'The connection restarted with none.' } },
     saved: { title: 'Saved', line: 'The host did not say when it applies.' },
@@ -241,6 +243,7 @@ export const BIND = Object.freeze({
     /** A bind that took a slot off another credential names both: the one it has now and the one it had. Each name is cut (`bindings.ts`), so a title and one line stay short. */
     replaced: {
       next: { title: 'Replaced', line: (to: string, from: string): string => `${to} replaces ${from} from its next start.` },
+      used: { title: 'Replaced', line: (to: string, from: string): string => `${to} replaces ${from} from now on.` },
       stopped: { title: 'Saved', line: (to: string, from: string): string => `${to} replaces ${from}. The connection stopped first.` },
       restarted: { title: 'Restarted', line: (to: string, from: string): string => `${to} replaced ${from}. The connection restarted.` },
       failed: (why: string, to: string, from: string): string => `${why}. ${to} replaced ${from}.`,
