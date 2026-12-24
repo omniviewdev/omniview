@@ -499,6 +499,7 @@
     background: transparent;
     cursor: default;
     font-family: inherit;
+    font-feature-settings: var(--ov-font-features);
     line-height: inherit;
   }
 
