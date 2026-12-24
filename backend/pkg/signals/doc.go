@@ -62,6 +62,16 @@
 // and flags the characters that are not ASCII in the value of a setting that has no origin: nothing else says that a host is not the one it looks like. The audit gateway
 // keeps these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
 //
+// # Health
+//
+// The hub keeps in memory, for each source (a provider's connection and a datasource of it), what it has heard of it ([SourceHealth]): when it last answered; since
+// then, the first failure, the class of the last one, their count and the connections whose reads failed; and, apart from those, the answers that held only rows that
+// say "failed". It is written by the answers of the reads that the hub makes anyway and by the test of a saved datasource; the hub reads no source to learn it, keeps
+// no text of a plugin or a server, and saves none of it. docs/signals/decisions.md holds the table of what each answer is. A retirement drops the records of what it
+// retires, so an answer that comes after it writes nothing, and the source is not read yet again; a save or a delete of a datasource, and [Hub.SignInChanged], drop
+// that datasource's alone. At most [MaxSourceRecords] are kept. [Hub.SourceHealth] answers a window, and [Hub.OnHealthChanged] is told at most once each
+// [HealthEventInterval].
+//
 // # Saved routes
 //
 // [Saved] holds what a person saved: bindings, which give a connection further sources, and preferences, which choose among them. It reads its two documents once, and

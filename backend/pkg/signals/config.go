@@ -302,18 +302,26 @@ func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signa
 	response, err := target.settings.Configure(ctx, request)
 	gone := h.configGone(target.op)
 	if (request.Save != nil || request.Delete != nil) && (err == nil || !refusedUnrun(NewError(ProviderClassOf(err)))) {
-		h.retireExcept(target.op.key.Plugin, target.op.key.Connection, target.op)
+		var written string
+		if request.Save != nil {
+			written = request.Save.ID
+		} else {
+			written = request.Delete.ID
+		}
+		h.retireExcept(target.op.key.Plugin, target.op.key.Connection, target.op, written)
 	}
 	switch {
 	case gone != nil:
 		return none, gone
 	case err != nil:
+		h.recordTest(target.op, request.Test, verdict{good: false, failed: sourceFailure(err, false), unanswered: false})
 		return none, NewError(ProviderClassOf(err))
 	}
 	response = response.Redacted()
 	if response.Validate(request) != nil {
 		return none, NewError(ClassFailed)
 	}
+	h.recordTest(target.op, request.Test, testVerdict(response.Test))
 	if request.Preview != nil {
 		response.Preview = admitPreview(target.op.key, request.Preview, response.Preview, time.Now())
 	}

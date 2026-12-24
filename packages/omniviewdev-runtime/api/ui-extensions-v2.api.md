@@ -296,6 +296,9 @@ type FactSchema = {
 type Fields = Readonly<Record<string, 'number' | 'string' | 'list'>>;
 
 // @public
+export type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
+
+// @public
 type GraphActionRun = {
     readonly runID: string;
     readonly actionID: string;
@@ -1599,6 +1602,7 @@ type MenuAction = {
 export type MenuActionItemV1 = {
     readonly kind: 'action';
     readonly id: string;
+    readonly fill?: Readonly<Record<string, FilledFactV1>>;
 };
 
 // Warning: (ae-forgotten-export) The symbol "OutletBuilder" needs to be exported by the entry point v2.d.ts
@@ -2534,23 +2538,23 @@ export type ViewProps<O extends Offer> = O extends {
 // dist/ui-v2/ui/extensions/v2.d.ts:152:9 - (ae-forgotten-export) The symbol "Scalar" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:167:5 - (ae-forgotten-export) The symbol "Selectors" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:182:5 - (ae-forgotten-export) The symbol "NamingPointId" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:216:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:223:5 - (ae-forgotten-export) The symbol "NonEmpty" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:271:5 - (ae-forgotten-export) The symbol "Conditions" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:306:5 - (ae-forgotten-export) The symbol "CheckedTargets" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:329:5 - (ae-forgotten-export) The symbol "MenuAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:338:5 - (ae-forgotten-export) The symbol "OneToFour" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:338:5 - (ae-forgotten-export) The symbol "Match" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:338:5 - (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:342:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:483:5 - (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:531:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:541:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:545:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:547:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:549:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:592:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:642:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:227:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:234:5 - (ae-forgotten-export) The symbol "NonEmpty" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:282:5 - (ae-forgotten-export) The symbol "Conditions" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:317:5 - (ae-forgotten-export) The symbol "CheckedTargets" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:340:5 - (ae-forgotten-export) The symbol "MenuAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:349:5 - (ae-forgotten-export) The symbol "OneToFour" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:349:5 - (ae-forgotten-export) The symbol "Match" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:349:5 - (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:353:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:494:5 - (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:542:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:552:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:556:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:558:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:560:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:603:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:653:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageActionRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:79:5 - (ae-forgotten-export) The symbol "GraphByHandleV1" needs to be exported by the entry point v2.d.ts

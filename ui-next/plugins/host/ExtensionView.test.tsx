@@ -241,7 +241,8 @@ describe('selected owner sidebar Body', () => {
       a.setLinked(visit, 'peer', 'peer-1', answer);
     });
 
-    const link = screen.getByRole('link', { name: 'second' });
+    // The rows can be on screen before their view listens for the answer: it is then read as the view begins to listen.
+    const link = await screen.findByRole('link', { name: 'second' });
     expect(link).toHaveAttribute('href', '#/peer/item?connection=north');
     // The page of another plugin's resource is opened by the press, and the view's document holds no address of it.
     const foreign = screen.getByRole('link', { name: 'lent one' });

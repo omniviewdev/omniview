@@ -126,6 +126,39 @@ undecided: S0 records the proposal and builds nothing on it.
 | 117 | How does the Grafana built-in serve metrics? | Decided Dec 23 (S5) | As a signals provider with no signal of its own, behind the SDK's server and client in memory, on the one connection `grafana/default` that the host fixes. Each saved datasource is an evaluator of `promql`, its token a credential slot bound per datasource and read at each request. A save that changes the address, kind, datasource UID or username forgets the bound token, as the old provider asked for it again. The old `connections.json` is neither read nor deleted. |
 | 118 | What may a read that nobody asked for reach, such as one for a check? | Decided Dec 23 (S9) | A connection that is connected, its own or a saved source, decided by one wrapper on the hub's policy; the host's own connection of a built-in source counts while its plugin serves signals. It reads as the host, at most 2 calls at once and 1 read a second, and never asks a question (S9-2, S9-3 and S9-7 of `docs/checks/DECISIONS.md`) |
 | 119 | How does the host follow the events that checks read? | Decided Dec 23 (S9) | One live session for each events signal of a connection, at most 32 at once. A list that may lack an event is unknown, never empty (S9-10 and S9-11) |
+| 120 | When does a source count as failing? | Decided Dec 24 (data sources) | The host writes what the reads that it makes anyway and the tests of a saved datasource answer, and never reads a source to learn it. One table says what each answer is: [the health of a source](#the-health-of-a-source). |
+| 121 | What is kept, and when does it go? | Decided Dec 24 (data sources) | In memory, for at most 1024 sources, the one written longest ago going first. A source is a provider's connection and a datasource; the sources of a connection that have no datasource are told apart by their provider id. Kept: last good read; first failure since, class, count and at most 16 connections whose reads failed; apart from those, since when and how often answers held only failed rows. No text of a plugin or a server. A retirement of the connection or the plugin (a change of the connection, a plugin's start, stop or uninstall) drops it; a save or delete of a datasource, and a new sign-in of a built-in's datasource, drop that one alone. An answer that was asked before writes nothing, and nor does a read whose time was over before its provider was asked. |
+| 122 | Who is told? | Decided Dec 24 (data sources) | `SourceHealth` answers a window, with the connections its rules let it read, among the stopped ones too. A plugin, its UI, an agent and an automation are refused, and the audit gateway denies it. The event `signals/health` is sent when a source appears or goes, or starts or stops failing or giving no answer, at most once a second. It carries `{}`, since every window and socket is sent every event. |
+
+## The health of a source
+
+One rule set, in `backend/pkg/signals/health.go`; the Grafana built-in says its failures as the table reads them.
+
+| What happened | A provider says it as | The record |
+|---------------|-----------------------|------------|
+| Data, or a row or frame that says there is none | status `ok` or `missing`; a test that passed | good read: clears everything |
+| Not reached | `Unavailable`; test `unreachable` | `unavailable` |
+| No answer in the time given, also from a provider that does not return | `DeadlineExceeded`, of a read and of a test of a saved datasource | `deadline` |
+| The source refused the sign-in | `PermissionDenied`, or only rows and frames of `denied`; test `unauthorized` | `denied` |
+| The source was not asked: its stored sign-in cannot be read, or a test finds a required setting empty | the gRPC code `Unauthenticated`; test `required` | `incomplete` |
+| A setting that the source does not take | test `invalid` | `invalid` |
+| It answered, and not as a source of its kind does (5xx, 404, 429, a redirect, a page that is no answer), or its plugin failed | `Internal` or an unknown code; test `failed` | `failed` |
+| Rows and frames that all say `failed` | status `failed` | no failure: `unansweredSince` and `unanswered`. A page can say that reads give no answer, and offer a test |
+| A `denied` from a native source, of rows, frames or the whole call | status `denied`; `PermissionDenied` | nothing: it is about what was asked for |
+| The caller gave up, the host's own refusal, a query that is wrong or not served, too large an answer | `Canceled`, `InvalidArgument`, `Unimplemented`, `NotFound`, `ResourceExhausted`, statuses `invalid_context`, `invalid_mapping`, `ambiguous`, `unsupported` | nothing |
+
+A refused query is what a server answers with an error answer of the Prometheus API and HTTP 400 or 422, or with an error of type `bad_data`; the built-in says it with `invalid_context`. A test
+asks a query of the host's own, `vector(1)`, which no source refuses: a test that is answered so is `failed`, and so is one that is answered with more than a
+response may be. Otherwise a read and a test of one answer give one class.
+
+429 (asked too often) is `failed`: the server was reached and gave no data, and what a person looks at is empty; written as nothing, a source that answers
+every read so would read as working. The next good read clears it.
+
+A sign-in is new, and the source not read yet, when a binding of a built-in's datasource is saved or cleared; when the secret of a credential is replaced
+or removed, for every datasource and connection that is bound to it, or to a credential issued from it; and when a person signs a connection in, for it and
+for what is bound to a credential issued for it. A reset of the credential store, and a list of what is bound that cannot be read, drop everything. A rename
+changes nothing.
+Live sessions, previews, discoveries and catalog reads write nothing.
 
 ## The listeners of the per-line plugin log event
 

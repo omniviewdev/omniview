@@ -439,6 +439,15 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dt>Owner of the connection</dt>
           <dd><bdi>{visibleText(request.borrowed.owner)}</bdi> <code><bdi>{visibleText(request.borrowed.ownerID)}</bdi></code></dd>
         </>}
+        {request.borrowed?.object !== undefined && <>
+          <dt>Object</dt>
+          <dd>
+            <bdi>{visibleText(request.borrowed.object.kind)}</bdi> <code><bdi>{visibleText(request.borrowed.object.id)}</bdi></code>
+            {request.borrowed.object.scope?.map(entry => <Fragment key={entry}>, <code><bdi>{visibleText(entry)}</bdi></code></Fragment>)}
+          </dd>
+          <dt>Taken by Omniview from the object</dt>
+          <dd>{request.borrowed.given?.filter(parameter => parameter.filled).map(({ name }, index) => <Fragment key={name}>{index > 0 && ', '}<code><bdi>{visibleText(name)}</bdi></code></Fragment>)}</dd>
+        </>}
         <dt>Actor</dt>
         <dd>{isAgent ? 'External agent' : 'You (IDE window, including its plugins)'}</dd>
         <dt>Session</dt>

@@ -201,6 +201,23 @@ func (c *controller) ReadShown(ctx context.Context, pluginID, connection, key st
 	return c.shownAnswers(ask), nil
 }
 
+// HeldIncarnation is the incarnation of the resource at key as the host itself holds it on connection of pluginID now, and
+// false where it holds none that was read under that connection's authority. It asks no plugin.
+func (c *controller) HeldIncarnation(pluginID, connection, key string) (string, bool) {
+	if c.visuals == nil {
+		return "", false
+	}
+	held, holding := c.visuals.Held(key)
+	if !holding {
+		return "", false
+	}
+	c.finite.mu.Lock()
+	authorities := c.catalogAuthorityResolverLocked(pluginID)
+	c.finite.mu.Unlock()
+	authority, bound := authorities.Bound(pluginID, connection, held.Provider, held.Type)
+	return held.Incarnation, bound && authority == held.Authority && held.Incarnation != ""
+}
+
 // shownBounds says whether a resource may be asked about with these tests, before anything of them is copied.
 func shownBounds(key string, tests []LabelTest) bool {
 	if len(tests) > maxLabelTests || key == "" || len(key) > maxShownKeyBytes {

@@ -159,14 +159,21 @@ export function tallestReading(stops: readonly ChartStop[], start: number, end: 
 }
 
 /** The stop at the inspected instant, else the nearest one (the last with no instant), which is where a key starts and is not a reading of that instant. */
-export function readingAt({ stops, timeMs }: ReadInspection) {
+export function readingAt({ stops, timeMs }: ReadInspection, bucketMs?: number) {
+  if (bucketMs !== undefined && timeMs !== null) {
+    // A bucket is the reading of every instant in it, so a finer chart can share its time. The half breaks the tie at a start for the bucket that starts.
+    const index = nearest(stops, timeMs - bucketMs / 2 + 0.5);
+    const { text, timeMs: from } = stops[index]!;
+    return { index, text, exact: from <= timeMs && timeMs < from + bucketMs };
+  }
+
   const index = timeMs === null ? stops.length - 1 : nearest(stops, timeMs);
   return { index, text: stops[index]!.text, exact: stops[index]!.timeMs === timeMs };
 }
 
-type CursorProps = { readonly label: string; readonly plot: Plot; readonly inspection: ReadInspection; readonly reading: ReturnType<typeof readingAt> };
+type CursorProps = { readonly label: string; readonly plot: Plot; readonly bucketMs?: number | undefined; readonly inspection: ReadInspection; readonly reading: ReturnType<typeof readingAt> };
 
-export function Cursor({ label, plot, inspection, reading: { index, text, exact } }: CursorProps) {
+export function Cursor({ label, plot, bucketMs, inspection, reading: { index, text, exact } }: CursorProps) {
   const { start, end, xOf, scale } = plot;
   const { stops, timeMs, onChange } = inspection;
   const frame = useRef<number | null>(null);
@@ -191,12 +198,16 @@ export function Cursor({ label, plot, inspection, reading: { index, text, exact 
   const point = (element: HTMLElement, x: number) => {
     const box = element.getBoundingClientRect();
     if (box.width > 0) {
-      select(nearest(stops, start + (x - box.left) / box.width * (end - start)));
+      // A bucket is taken anywhere on it, so the distance is to its middle.
+      select(nearest(stops, start + (x - box.left) / box.width * (end - start) - (bucketMs ?? 0) / 2));
     }
   };
 
   // With no reading shown, the first step shows the nearest one.
   const step = (count: number) => (exact ? Math.min(last, Math.max(0, index + count)) : index);
+
+  const at = Math.max(0, xOf(stops[index]!.timeMs) / scale);
+  const width = bucketMs === undefined ? undefined : Math.min(1, xOf(stops[index]!.timeMs + bucketMs) / scale) - at;
 
   return (
     <div role="slider" tabIndex={0} className={styles.cursor} aria-label={`${label}, time cursor`} aria-valuemin={0} aria-valuemax={last} aria-valuenow={index} aria-valuetext={exact ? text : 'No reading selected'}
@@ -277,7 +288,7 @@ export function Cursor({ label, plot, inspection, reading: { index, text, exact 
         }
       }}
       onPointerCancel={cancel}>
-      {exact ? <span className={styles.guide} style={{ '--_at': xOf(stops[index]!.timeMs) / scale }} data-ov-part="guide" /> : null}
+      {exact ? <span className={styles.guide} style={{ '--_at': at, '--_width': width }} data-ov-part="guide" data-ov-bucket={width === undefined ? undefined : true} /> : null}
     </div>
   );
 }

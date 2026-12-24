@@ -1,3 +1,5 @@
+import type { FilledBy } from './actions/filled';
+import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
@@ -76,6 +78,8 @@ type Source = {
   refusal?: string;
   pending?: Promise<void>;
   prepared?: PreparedSource;
+  /** `filledFrom` of `actions/filled`, with what the source requires: an item that fills is offered only with it. */
+  filler?: FilledBy;
   /** Ends when the window withdraws this load of the plugin (`contributorOf`): what runs for the contributor's code stops with it. */
   readonly life: AbortController;
   /** What the contributor's code asked of its runtime during this load (`backendCalls`). */
@@ -605,7 +609,7 @@ export class ExtensionAuthority {
   }
 
   /** The named backend action comes from the installed contributor, never the owner placement. */
-  backendActionOf(binding: ExtensionBinding): { readonly pluginID: string; readonly id: string } | undefined {
+  backendActionOf(binding: ExtensionBinding): { readonly pluginID: string; readonly id: string; readonly fill?: ChosenObject['fill']; readonly filler: Source['filler'] } | undefined {
     const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
     if (row?.binding !== binding) {
       return undefined;
@@ -616,8 +620,8 @@ export class ExtensionAuthority {
       return undefined;
     }
 
-    const { row: source, life } = row.peer.source;
-    return source.backend === false || life.signal.aborted ? undefined : { pluginID: source.id, id: declaration.action.id };
+    const { row: source, life, filler } = row.peer.source;
+    return source.backend === false || life.signal.aborted ? undefined : { pluginID: source.id, ...declaration.action, filler };
   }
 
   /** What one plugin's code has asked of its runtime since this load of it began (`RuntimeCalls`): a live count that tells nobody when it moves, so the Extensions page shows it as of the last time it built its rows (it builds them again for every change it is told of), in the details of an extension's row. Nothing for a plugin that has no source. */
@@ -1422,6 +1426,13 @@ export class ExtensionAuthority {
 
     source.prepared = prepared;
     this.#refresh(this.#index(source, prepared));
+    // What a menu item that fills needs is a chunk of its own, so that the window's entry does not carry it. Nothing of the source waits for it.
+    if (prepared.edges.some(edge => (edge.offer as { readonly action?: { readonly fill?: unknown } }).action?.fill)) {
+      void import('./actions/filled').then((module) => {
+        source.filler = module.filledFrom.bind(null, source.row);
+        this.#changed();
+      }, () => undefined);
+    }
   }
 
   /** Enters what a source declares and offers in the index of points and edges, and answers the points whose rows may have changed. */
