@@ -1,4 +1,4 @@
-import { LinkProvider, PENDING_DELAY_MS, SLOW_PENDING_MS } from '@omniviewdev/kit';
+import { LinkProvider, PENDING_DELAY_MS, SLOW_PENDING_MS, type ResourceLinkHandler } from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { QueryClient, QueryClientContext, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -10,7 +10,8 @@ import { useMaybeRenaming } from '../../shell/panel/renaming';
 import { staticPanel } from '../../shell/panel/testing';
 import type * as SharedModule from '../loader/shared';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { askId } from './extensionLinked';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { ExtensionView } from './ExtensionView';
@@ -193,6 +194,50 @@ describe('selected owner sidebar Body', () => {
       a.dispose();
     });
     expect(screen.queryByText(/Changed/)).toBeNull();
+  });
+
+  it('opens a row of its linked resources by the handle it was given, through the window, and nothing it was not given', async () => {
+    const a = new ExtensionAuthority();
+    const proto = { kind: 'view', protocol: 'workspace/object@1', fields: {} };
+    const target = 'workspace/object';
+    const owner = { ...pointSource('detail-tab'), manifest: JSON.stringify({ schemaVersion: 2, id: 'workspace', offers: [], bindings: [], points: [{
+      ...proto, id: 'object', label: 'Object', placement: 'detail-tab', contract: { package: '@test/points', version: '1.0.0', export: 'object' },
+    }] }) };
+    const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: peer.id, points: [],
+      offers: [{ ...proto, id: 'rows', label: 'Rows', requests: [], linked: { kinds: ['widgets'] } }], bindings: [{ offer: 'rows', target }] }) };
+    await a.replaceSources([owner, source]);
+    const visit = {};
+    const placement = a.setPlacement({}, { owner: owner.id, point: target, placement: 'detail-tab' as const, visit, visible: true, ready: true,
+      scopeKey: 'object-incarnation', subject: 'private-subject', connection: 'private-connection', context: {} })!;
+    native.read.mockReturnValueOnce(cancellable(Promise.resolve(`System.register(['react/jsx-runtime','@omniviewdev/kit'],function(ex){var jsx,Link;return{
+      setters:[function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){ex({rows:Rows});function Rows(props){
+        const rows=props.linked.state==='ready'?props.linked.rows:[];
+        return jsx('ul',{children:rows.concat([{handle:'made-up',displayName:'invented'}]).map(function(row){return jsx('li',{children:jsx(Link,{to:{linked:row.handle},children:row.displayName})},row.handle);})});
+      }}};});`)));
+    const second = { plugin: 'workspace', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
+    const unshown = { plugin: 'peer', connection: 'north', reference: { address: { provider: 'peer', type: 'widgets', scope: [], id: 'w1' } } };
+    const links = { hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin }) => (plugin === 'workspace' ? '#/workspace/item?name=second' : undefined)), onOpen: vi.fn<ResourceLinkHandler['onOpen']>() };
+    render(<ContributorLinksContext value={links}>
+      <ExtensionAuthorityContext.Provider value={a}>
+        <ExtensionView placement={placement} binding={a.eligible(placement)[0]} />
+      </ExtensionAuthorityContext.Provider>
+    </ContributorLinksContext>);
+    expect(await screen.findByText('invented')).toBeVisible();
+    const row = (handle: string, displayName: string) => ({ relationship: 'uses', sense: 'outgoing' as const, plugin: 'peer', type: 'widgets', connectionLabel: 'West', name: displayName, displayName, handle });
+    act(() => {
+      a.setLinked(visit, 'peer', 'peer-1', { state: 'ready', asks: new Map([[askId(['widgets'], undefined, false), {
+        linked: 'yes', rows: [row('h1', 'second'), row('h2', 'w1')], targets: new Map([['h1', second], ['h2', unshown]]), truncated: false,
+        coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, refused: undefined,
+      }]]) });
+    });
+
+    const link = screen.getByRole('link', { name: 'second' });
+    expect(link).toHaveAttribute('href', '#/workspace/item?name=second');
+    fireEvent.click(link);
+    expect(links.onOpen).toHaveBeenCalledWith(second, expect.objectContaining({ type: 'click', button: 0 }));
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByText('(No page shows it.)', { exact: false })).toBeVisible();
+    expect(screen.getByText('(Not one of the rows this view was given.)', { exact: false })).toBeInTheDocument();
   });
 
   it('keeps a committed detail Body, its local state and focus when another surface selects information', async () => {

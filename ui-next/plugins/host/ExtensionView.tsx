@@ -1,4 +1,4 @@
-import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
+import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler, type ResourceLinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensions/v2';
@@ -12,11 +12,11 @@ import { PanelProvider } from '../../shell/panel/context';
 import { SettingsProvider } from '../../shell/settings/context';
 import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
-import { linkedFor } from './extensionLinked';
+import { linkedFor, linkedTargetsFor } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 
 type Props = {
@@ -36,6 +36,27 @@ type State = { readonly mount: Mount | null };
 
 // A view can use kit presentation, not the surrounding page's link handler. Even a copied href has no owner locator.
 const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
+
+/**
+ * The links of one mounted view: a press on a row it was given opens the resource the row names, as a link to it would. A view names a row by its handle alone, so it opens nothing that the host did not tell it here.
+ */
+function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, resources: ResourceLinkHandler | undefined): LinkHandler {
+  const offer = linkedOfferOf(demand.binding.declaration);
+  return {
+    ...isolatedLinks,
+    linked: handle => {
+      const target = offer && linkedTargetsFor(authority.linkedOf(demand), offer).get(handle);
+      if (target === undefined) {
+        return 'Not one of the rows this view was given.';
+      }
+
+      const href = resources?.hrefOf(target);
+      return href === undefined ? 'No page shows it.' : { href, onOpen: activation => {
+        resources!.onOpen(target, activation);
+      } };
+    },
+  };
+}
 
 /** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
 function LinkedBody({ authority, demand, offer, reads, Body }: {
@@ -74,6 +95,8 @@ function LiveBody({ authority, demand, onCommit, body }: { readonly authority: E
     };
   }, [signal]);
   const isWithdrawn = useSyncExternalStore(subscribe, () => signal.aborted);
+  const resources = useContext(ContributorLinksContext);
+  const links = useMemo(() => linksOf(authority, demand, resources), [authority, demand, resources]);
   useLayoutEffect(() => {
     onCommit(demand);
   }, [demand, onCommit]);
@@ -87,7 +110,7 @@ function LiveBody({ authority, demand, onCommit, body }: { readonly authority: E
               <PaletteProvider palette={null}>
                 <SettingsProvider settings={null}>
                   <NoticesProvider notices={null}>
-                    <LinkProvider handler={isolatedLinks}><Attributed authority={authority} binding={demand.binding}>{body}</Attributed></LinkProvider>
+                    <LinkProvider handler={links}><Attributed authority={authority} binding={demand.binding}>{body}</Attributed></LinkProvider>
                   </NoticesProvider>
                 </SettingsProvider>
               </PaletteProvider>

@@ -730,3 +730,30 @@ describe('the Link stylesheet', () => {
     }
   });
 });
+
+describe('a link to a linked row', () => {
+  const onOpen = vi.fn<(activation: LinkActivation) => void>();
+  const handler: LinkHandler = { ...handlerOf().handler, linked: (handle) => (handle === 'h1' ? { href: '#/owner/item?name=second', onOpen } : 'No page shows it.') };
+  const row = (handle: string) => render(<LinkProvider handler={handler}><Link to={{ linked: handle }}>second</Link></LinkProvider>);
+
+  it('is a native anchor at the address the host gives the row, and opens with what the person did', () => {
+    row('h1');
+    const link = screen.getByRole('link', { name: 'second' });
+    expect(link.getAttribute('href')).toBe('#/owner/item?name=second');
+    fireEvent.click(link, { metaKey: true });
+    expect(onOpen).toHaveBeenCalledWith({ ...FACTS, metaKey: true });
+  });
+
+  it('is its text, with why it opens nothing, where the host opens nothing', () => {
+    const { container } = row('h2');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toBe('second (No page shows it.)');
+    expect(container.querySelector('[data-ov-tip="No page shows it."]')).not.toBeNull();
+  });
+
+  it('is its text alone under a host that hands out no rows', () => {
+    const { container } = render(<LinkProvider handler={handlerOf().handler}><Link to={{ linked: 'h1' }}>second</Link></LinkProvider>);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toBe('second');
+  });
+});

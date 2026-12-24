@@ -34,11 +34,14 @@ export type LinkedResource = {
 /** A resource of any plugin, for the host to find the page that shows it. */
 export type ResourceLinkTarget = { readonly resource: LinkedResource };
 
+/** A resource that the host named to the code that draws the link by a handle alone, with no address: a row of `linked` in a view contributed to another plugin's page. */
+export type LinkedRowLinkTarget = { readonly linked: string };
+
 /**
- * Where a link goes: one of the pages of the plugin the link is in (`page`, `params`), or a resource of any plugin (`resource`). The kit reads neither: it hands the one to the provider's page handler and the other to its `resources` handler.
+ * Where a link goes: one of the pages of the plugin the link is in (`page`, `params`), a resource of any plugin (`resource`), or a resource the host named by a handle (`linked`). The kit reads none of them: each goes to the provider's handler of its kind.
  * A plugin's own mapping of a record to a page is a page target; a reference to a resource that may be in another plugin is a resource target.
  */
-export type LinkTarget = PageLinkTarget | ResourceLinkTarget;
+export type LinkTarget = PageLinkTarget | ResourceLinkTarget | LinkedRowLinkTarget;
 
 /** What the person did, as the facts of the event: the host maps them to where the destination opens. Structurally a `ModifierEvent` of the shell. */
 export type LinkActivation = {
@@ -58,6 +61,9 @@ export type ResourceLinkHandler = {
   readonly onOpen: (resource: LinkedResource, activation: LinkActivation) => void;
 };
 
+/** Where a row that the host named by a handle goes: its address, the link's `href`, and the opening. */
+export type LinkedRowOpening = { readonly href: string; readonly onOpen: (activation: LinkActivation) => void };
+
 export type LinkHandler = {
   /** The address a target stands for: the link's `href` (a real anchor: the platform shows it, "Copy Link" copies it). */
   readonly hrefOf: (target: PageLinkTarget) => string;
@@ -65,6 +71,10 @@ export type LinkHandler = {
   readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
   /** How a resource is opened. Absent: a link to a resource is drawn as plain text, because this host has no page to take it to. */
   readonly resources?: ResourceLinkHandler | undefined;
+  /**
+   * Where the row of a handle goes, or why it opens nothing, in words a person is told. Absent: a link to a row is drawn as its text, because this host handed out no rows.
+   */
+  readonly linked?: ((handle: string) => LinkedRowOpening | string) | undefined;
   /**
    * Pointer intent starts when a mouse or pen moves over the link without a button held. Entry alone (such as a row scrolling under a stationary pointer) does not start it. Leaving, pressing, or opening the context menu ends pointer intent.
    * Focus starts a separate intent that ends on blur. Unmounting the link or hiding its tab ends both, with `off` sent for the same target and to the same handler as `on`. The host decides how long each intent must last before acting.
@@ -152,8 +162,16 @@ function endIntent(told: ToldBy, how: IntentHow): void {
 /** What choosing a link does, once the host has said where it goes: its address, and the opening. */
 type Opening = { readonly href: string; readonly open: (activation: LinkActivation) => void };
 
-/** Where the host takes a target, or `undefined` for a resource that it has no page for (or no way to open: a host without `resources`). A page target always goes somewhere. */
-function openingOf(handler: LinkHandler, to: LinkTarget): Opening | undefined {
+/**
+ * Where the host takes a target. A page target always goes somewhere. `undefined` for a resource that it has no page for (or no way to open: a host without `resources`), and for a row under a host that handed none out; a row that
+ * the host opens nothing for has the reason.
+ */
+function openingOf(handler: LinkHandler, to: LinkTarget): Opening | string | undefined {
+  if ('linked' in to) {
+    const row = handler.linked?.(to.linked);
+    return typeof row === 'object' ? { href: row.href, open: row.onOpen } : row;
+  }
+
   if ('page' in to) {
     return {
       href: handler.hrefOf(to),
@@ -183,7 +201,7 @@ function openingOf(handler: LinkHandler, to: LinkTarget): Opening | undefined {
  */
 export function useOpens(to: LinkTarget | undefined): boolean {
   const handler = useContext(LinkContext);
-  return to !== undefined && handler !== null && openingOf(handler, to) !== undefined;
+  return to !== undefined && handler !== null && typeof openingOf(handler, to) === 'object';
 }
 
 /**
@@ -214,6 +232,10 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
   const opening = openingOf(handler, to);
   if (opening === undefined) {
     return <>{children}</>;
+  }
+
+  if (typeof opening === 'string') {
+    return <span {...dataAttributes(rest)} data-ov-tip={opening}>{children}<span className={styles.hidden}> ({opening})</span></span>;
   }
 
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {

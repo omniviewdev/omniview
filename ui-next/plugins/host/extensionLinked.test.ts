@@ -1,7 +1,7 @@
 import type { PluginGraphClient } from '@omniviewdev/runtime/api';
 import type { GraphCoverage, GraphEdge, GraphNode } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
-import { askId, holdsLink, linkedFor, wantsOf, type LinkedAnswer } from './extensionLinked';
+import { askId, holdsLink, linkedFor, linkedTargetsFor, wantsOf, type LinkedAnswer } from './extensionLinked';
 import { linkedAnswerOf } from './extensionLinkedRows';
 
 const covered: GraphCoverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
@@ -28,6 +28,8 @@ describe('the rows of a contribution', () => {
       { relationship: 'serves', sense: 'incoming', via: { kind: 'dns', rule: 'named', strength: 'weak' }, plugin: 'acme', type: 'groups', connectionLabel: 'south', name: 'db', displayName: 'db', handle: 'h3' },
     ]);
     expect(JSON.stringify(linked)).not.toMatch(/authority|addressKey|reference|route/);
+    // What each handle names stays with the host: it is what a press on the row opens.
+    expect(linkedTargetsFor(answer, { kinds: ['groups'] }).get('h3')).toStrictEqual({ plugin: 'acme', connection: 'south', reference: { address: { provider: 'acme', authority: 'a', type: 'groups', scope: [], id: 'db' } } });
   });
 
   it('keeps the handle a row had while a later answer names the same object', () => {

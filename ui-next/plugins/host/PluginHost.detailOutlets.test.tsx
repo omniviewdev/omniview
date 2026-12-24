@@ -16,6 +16,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
+import { askId } from './extensionLinked';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { DetailFocus } from './DetailFocus';
@@ -132,7 +133,8 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
   const page: DetailPageV1 = { kind: 'detail', resourceType: 'type:acme/items', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
     tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: '~view/owner/panels/peer/inspect', label: 'Owner reserved' }] }, usePage };
   const landing: OverviewPageV1 = { kind: 'overview', definition: { title: 'Overview', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }] }, usePage };
-  const contribution = acme({ pages: { ...acme().pages, item: page, landing } });
+  // The owner says where one of its resources is shown, which is what opening a resource asks of it.
+  const contribution = acme({ pages: { ...acme().pages, item: page, landing }, palette: { ...acme().palette, resourceTarget: ({ id }) => ({ page: 'item', params: { name: id } }) } });
   const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }]);
   const here = kind === 'detail' ? route : { plugin: 'owner', contribution: 'landing', params: { connection: 'west' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
@@ -262,6 +264,30 @@ it('offers on the page of a resource what opens its links, read for the contribu
   await waitFor(() => {
     expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(document.querySelector('[data-detail-section="host/relationships"]'));
+  });
+});
+
+it('opens a row of a contributed view in the window that draws it, as a link to the resource does', async () => {
+  const rows = `System.register(['react/jsx-runtime','@omniviewdev/kit'],function(ex){var jsx,Link;return {setters:[function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
+    ex('inspect',function Inspect(){return null;});
+    ex('notes',function Notes(p){return jsx('ul',{children:(p.linked.state==='ready'?p.linked.rows:[]).map(function(row){return jsx('li',{children:jsx(Link,{to:{linked:row.handle},children:row.displayName})},row.handle);})});});
+  }};});`;
+  readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : rows));
+  const mounted = await mount();
+  const second = { plugin: 'owner', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
+  const row = { relationship: 'uses', sense: 'outgoing' as const, plugin: 'owner', type: 'widgets', connectionLabel: 'West', name: 'second', displayName: 'second', handle: 'h1' };
+  vi.spyOn(mounted.authority, 'linkedOf').mockReturnValue({ state: 'ready', asks: new Map([[askId(['widgets'], undefined, false), {
+    linked: 'yes', rows: [row], targets: new Map([['h1', second]]), truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+  }]]) });
+
+  fireEvent.click(tab('Peer panel (peer/notes)'));
+  const link = await screen.findByRole('link', { name: 'second' });
+  expect(link.getAttribute('href')).toContain('second');
+  fireEvent.click(link);
+
+  await waitFor(() => {
+    const { active, tabs } = mounted.tabs.getSnapshot();
+    expect(tabs[active!]?.location.route).toMatchObject({ plugin: 'owner', contribution: 'item', params: { name: 'second', connection: 'west' } });
   });
 });
 

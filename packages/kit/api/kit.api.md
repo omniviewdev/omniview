@@ -2827,11 +2827,23 @@ export type LinkedResource = {
     } | undefined;
 };
 
+// @public
+export type LinkedRowLinkTarget = {
+    readonly linked: string;
+};
+
+// @public
+export type LinkedRowOpening = {
+    readonly href: string;
+    readonly onOpen: (activation: LinkActivation) => void;
+};
+
 // @public (undocumented)
 export type LinkHandler = {
     readonly hrefOf: (target: PageLinkTarget) => string;
     readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
     readonly resources?: ResourceLinkHandler | undefined;
+    readonly linked?: ((handle: string) => LinkedRowOpening | string) | undefined;
     readonly onIntent?: ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
 
@@ -2853,7 +2865,7 @@ export type LinkProviderProps = {
 };
 
 // @public
-export type LinkTarget = PageLinkTarget | ResourceLinkTarget;
+export type LinkTarget = PageLinkTarget | ResourceLinkTarget | LinkedRowLinkTarget;
 
 // @public
 export function ListFilterBar(props: ListFilterBarProps): JSX.Element;
