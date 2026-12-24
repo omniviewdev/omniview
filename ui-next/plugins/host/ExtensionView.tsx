@@ -25,7 +25,7 @@ type Props = {
   readonly binding: ExtensionBinding | undefined;
   /** What the Body reads the graph through (`ViewProps`), made by the page for the view's contributor and held for as long as both are what they are. */
   readonly reads?: ViewGraphV2 | undefined;
-} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab'; readonly onBack?: never });
+} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
   /** When the Body arrived: its render is timed from here to its first commit, which is the commit of the wait that stands for it when it suspends, so a wait for its data is never render time. Unset once timed. */

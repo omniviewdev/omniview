@@ -1,6 +1,6 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import { useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useMaybeNotices } from '../../shell';
@@ -12,9 +12,14 @@ import { triggerAction } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
+import { useResourceOffers } from './DetailOutlets';
 import { useGuardedHeader } from './pageFailures';
 import { useListHeaderMenu, useRowMenu } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
+import type { RowExtension, RowPlacesProps } from './resourcePlaces';
+
+// Typed once for every row type: what the lazy module takes is generic in it.
+const RowPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.RowPlaces }))) as <TRow>(props: RowPlacesProps<TRow>) => ReactElement | null;
 
 type Props<TRow> = {
   readonly definition: ListPageDefinition<TRow>;
@@ -121,7 +126,15 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
   const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
   const announcer = useMaybeNotices()?.announcer.polite;
-  const extendContributions = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
+  const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
+  // The host's own points of a row's resource, where something is offered at them and the list vouches for its rows with a record.
+  const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
+  const [placed, setPlaced] = useState<RowExtension<TRow>>();
+  const hosted = wanted ? placed : undefined;
+  const extendContributions = useMemo<ListPageProps<TRow>['extendRowMenu']>(
+    () => hosted === undefined ? owned : (row, own) => hosted.extend(row, owned?.(row, own) ?? own, own),
+    [hosted, owned],
+  );
   const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
     const menu = extendContributions?.(row, own) ?? own;
     const displayed = committed.read();
@@ -256,6 +269,9 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   }, [committed, actionScope, extendContributions, entry, route, tabs, tabId, connections, plugins, announcer]);
   const extendMenu = useListHeaderMenu(host, entries, rows === undefined ? undefined : view, definition.title, menuScope);
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
-  const tableData = extendContributions === undefined ? undefined : { 'data-extension-slot': entry.id };
-  return children({ commands, extendRowMenu: actionScope === undefined ? extendContributions : appendActions, extendMenu, tableData });
+  const tableData = extendContributions === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
+  return <>
+    {children({ commands, extendRowMenu: actionScope === undefined ? extendContributions : appendActions, extendMenu, tableData })}
+    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
+  </>;
 }

@@ -53,6 +53,9 @@ export function menuDestination(menu: ExtensionBinding, candidates: readonly Ext
     candidate.placement === placement && (!own || candidate.ownerGeneration === menu.ownerGeneration) && candidate.contributorGeneration === menu.contributorGeneration);
 }
 
+/** Where a menu's item opens a tab: the host's own tab for a menu of the host, else a tab of the owner's page. */
+export const tabPlacementOf = (menu: ExtensionBinding): 'resource-tab' | 'detail-tab' => (menu.placement === 'resource-item' ? 'resource-tab' : 'detail-tab');
+
 type Locator = {
   readonly route: Route;
   readonly detail: DetailOrigin;
@@ -79,7 +82,7 @@ function detailLocator(origin: DetailLaunch): Locator | undefined {
   return { detail: { owner: entry.id, connection, extensionScopeKey, route: { page, params: keys } },
     route: { plugin: entry.id, contribution: page, params: { ...keys, connection } },
     object: nameOf(definition.definition, keys),
-    places: point => definition.definition.tabPoints?.some(local => `${entry.id}/${local}` === point) ?? true };
+    places: point => point.startsWith('host/') || (definition.definition.tabPoints?.some(local => `${entry.id}/${local}` === point) ?? true) };
 }
 
 type Intent = {
@@ -126,11 +129,11 @@ export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAut
     function resolve(menu: ExtensionBinding, origin: DetailLaunch) {
       const declaration = menu.declaration;
       if (!authority || declaration.kind !== 'menu' || declaration.action.kind !== 'openView' ||
-          !menu.point.startsWith(`${origin.entry.id}/`) || !authority.point(menu.point).includes(menu)) {
+          !(menu.placement === 'resource-item' || menu.point.startsWith(`${origin.entry.id}/`)) || !authority.point(menu.point).includes(menu)) {
         return undefined;
       }
 
-      const binding = menuDestination(menu, authority.point(declaration.action.point), 'detail-tab');
+      const binding = menuDestination(menu, authority.point(declaration.action.point), tabPlacementOf(menu));
       const locator = binding && detailLocator(origin);
       const from = navigationOrigin(tabs.getSnapshot());
       if (!binding || !locator || !from.id || !from.location || !locator.places(binding.point)) {
@@ -206,7 +209,7 @@ export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAut
 
         // The page is ready and settled and does not show the view that was chosen: the page names another object than the surface did (the developer's mistake, said once for the page), or does not place that tab for this object.
         const page = `${intent.detail.owner}/${intent.detail.route.page}`;
-        if (detail !== undefined && detail.extensionScopeKey !== wanted && !told.has(page)) {
+        if (detail !== undefined && binding.placement === 'detail-tab' && detail.extensionScopeKey !== wanted && !told.has(page)) {
           told.add(page);
           console.warn(`[plugins] ${page}: a view was chosen for the object "${wanted}", which is not the key this page gives its object ("${detail.extensionScopeKey}"), so no tab was selected. A list states the page's key in rowDetail's key.`);
         }

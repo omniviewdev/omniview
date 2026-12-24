@@ -98,8 +98,8 @@ function configure() {
         "resource/catalog/revision": $$createType30,
         "resource/connection/metadata": $$createType31,
         "resource/graph-watch/changed": $$createType32,
-        "resource/labels/changed": $$createType33,
-        "resource/scope-values/changed": $$createType34,
+        "resource/scope-values/changed": $$createType33,
+        "resource/shown/changed": $$createType34,
         "settings/changed": $$createType35,
         "settings/state": $$createType36,
         "source/STATE": $$createType37,
@@ -153,8 +153,8 @@ const $$createType29 = resource$0.CatalogPresentationChange.createFrom;
 const $$createType30 = resource$0.CatalogRevisionChange.createFrom;
 const $$createType31 = resource$0.HostConnectionMetadata.createFrom;
 const $$createType32 = graphquery$0.Nudge.createFrom;
-const $$createType33 = resource$0.LabelsChange.createFrom;
-const $$createType34 = resource$0.ScopeValuesChangedPayload.createFrom;
+const $$createType33 = resource$0.ScopeValuesChangedPayload.createFrom;
+const $$createType34 = resource$0.ShownChange.createFrom;
 const $$createType35 = settings$0.Change.createFrom;
 const $$createType36 = window$0.SettingsState.createFrom;
 const $$createType37 = resource$0.HostSourceStateEvent.createFrom;

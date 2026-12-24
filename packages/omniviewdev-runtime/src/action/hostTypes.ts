@@ -63,6 +63,8 @@ export interface ConfirmExtensionCommandRequest {
     readonly scopeKey: string;
     readonly connection?: string;
     readonly label?: string;
+    /** The resource a menu of one is chosen on: the host reads it itself. */
+    readonly resource?: { readonly plugin: string; readonly key: string };
   };
   readonly input: Readonly<Record<string, string | number | readonly string[]>>;
 }

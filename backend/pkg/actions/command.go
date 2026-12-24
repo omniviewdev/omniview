@@ -35,6 +35,15 @@ type CommandTarget struct {
 	ScopeKey   string `json:"scopeKey"`
 	Connection string `json:"connection,omitempty"`
 	Label      string `json:"label,omitempty"`
+	// Resource is the resource a menu of one is chosen on: the host reads it itself, and takes nothing else of it from
+	// the window.
+	Resource *CommandResource `json:"resource,omitempty"`
+}
+
+// CommandResource names a resource of the target's connection: the plugin whose it is and its address key.
+type CommandResource struct {
+	Plugin string `json:"plugin"`
+	Key    string `json:"key"`
 }
 
 // CommandRequest names the menu offer and its exact choice, not dialog copy.
@@ -51,7 +60,7 @@ type CommandRequest struct {
 // CommandResolver supplies consent metadata only from the matching live loads.
 // It verifies the binding and projected facts, and returns no execution grant.
 type CommandResolver interface {
-	ResolveExtensionCommand(CommandRequest) (CommandContract, bool)
+	ResolveExtensionCommand(context.Context, CommandRequest) (CommandContract, bool)
 }
 
 // CommandContract is native-only metadata for a declared command question.
@@ -62,6 +71,9 @@ type CommandContract struct {
 	Label           string
 	ContributorName string
 	Destructive     bool
+	// TargetLabel is the host's own name for what the command is chosen on, which the question says in place of the
+	// window's words. It is empty where the host has no reading of its own.
+	TargetLabel     string
 	ManifestDigest  [2][sha256.Size]byte // Owner and contributor, respectively.
 	OwnerLife       context.Context
 	ContributorLife context.Context
@@ -73,7 +85,7 @@ func (c CommandContract) live() bool {
 
 func (c CommandContract) sameQuestion(other CommandContract) bool {
 	return c.ManifestDigest == other.ManifestDigest && c.Title == other.Title && c.Body == other.Body &&
-		c.Verb == other.Verb && c.Label == other.Label && c.ContributorName == other.ContributorName && c.Destructive == other.Destructive
+		c.Verb == other.Verb && c.Label == other.Label && c.TargetLabel == other.TargetLabel && c.ContributorName == other.ContributorName && c.Destructive == other.Destructive
 }
 
 // ConfirmExtensionCommand requests one private decision for an authenticated
@@ -111,7 +123,7 @@ func (h *Hub) confirmAdmittedCommand(
 	deadline := time.Now().Add(confirmationTimeout)
 	wait, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	contract, resolved := resolver.ResolveExtensionCommand(input)
+	contract, resolved := resolver.ResolveExtensionCommand(wait, input)
 	if err := wait.Err(); err != nil {
 		return false, err
 	}
@@ -153,7 +165,7 @@ func recheckCommandReply(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	current, resolved := resolver.ResolveExtensionCommand(input)
+	current, resolved := resolver.ResolveExtensionCommand(ctx, input)
 	if !resolved || !contract.live() || !current.live() || !contract.sameQuestion(current) {
 		return context.Canceled
 	}
@@ -181,7 +193,7 @@ func (r *CommandRequest) own(pluginID string) bool {
 		!boundedCommandString(r.Target.Subject, commandTargetLimit, true) ||
 		!boundedCommandString(r.Target.ScopeKey, commandTargetLimit, true) ||
 		!boundedCommandString(r.Target.Connection, commandTargetLimit, false) ||
-		!boundedCommandString(r.Target.Label, commandTargetLabelMax, false) || r.Input == nil || len(r.Input) > commandFieldsLimit {
+		!boundedCommandString(r.Target.Label, commandTargetLabelMax, false) || !r.ownResource() || r.Input == nil || len(r.Input) > commandFieldsLimit {
 		return false
 	}
 	// Compact JSON has braces, a separator between fields, and three bytes
@@ -205,6 +217,16 @@ func (r *CommandRequest) own(pluginID string) bool {
 	return true
 }
 
+// ownResource bounds the resource a command names and takes its own copy of it.
+func (r *CommandRequest) ownResource() bool {
+	if r.Target.Resource == nil {
+		return true
+	}
+	named := *r.Target.Resource
+	r.Target.Resource = &named
+	return boundedCommandString(named.Plugin, commandEndpointLimit, true) && boundedCommandString(named.Key, commandTargetLimit, true)
+}
+
 func boundedCommandString(value string, limit int, required bool) bool {
 	return (!required || value != "") && len(value) <= limit && utf8.ValidString(value)
 }
@@ -218,6 +240,9 @@ type commandConsentArguments struct {
 }
 
 func commandConfirmation(input CommandRequest, target invocation.Target, contract CommandContract) (access.Confirmation, error) {
+	if contract.TargetLabel != "" {
+		input.Target.Label = contract.TargetLabel
+	}
 	arguments, err := json.Marshal(commandConsentArguments{
 		Point: input.Point, Offer: input.Offer, Label: contract.Label, Target: input.Target, Input: input.Input,
 	})

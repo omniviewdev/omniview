@@ -1,11 +1,13 @@
 package plugin
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,6 +16,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // The bounds of a command's facts, which arrive from the window and not from a manifest.
@@ -22,6 +27,11 @@ const (
 	commandFactListLimit   = 64
 	commandFactItemLimit   = 256
 )
+
+// resourceReading is the host's own reading of a resource a window shows, and each label test of it.
+type resourceReading interface {
+	ReadShown(ctx context.Context, pluginID, connectionID, key string, tests []resource.LabelTest) (resource.ShownAnswers, error)
+}
 
 // commandDefinition is what a point and an offer both say that a command's question depends on.
 type commandDefinition struct {
@@ -45,10 +55,10 @@ func offerDefinition(offer *extmanifest.Offer) commandDefinition {
 // ResolveExtensionCommand ties a command offer to the owner's live menu point
 // and checks that its projected input is eligible for the binding. It reads no
 // contributor code and cannot dispatch a command or grant resource authority.
-func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest) (actions.CommandContract, bool) {
+func (pm *pluginManager) ResolveExtensionCommand(ctx context.Context, request actions.CommandRequest) (actions.CommandContract, bool) {
 	var denied actions.CommandContract
 	if owner, _, _ := strings.Cut(request.Point, "/"); owner == extplace.HostOwner {
-		return pm.resolveHostCommand(request)
+		return pm.resolveHostCommand(ctx, request)
 	}
 	ownerID, pointID, ok := extensionEndpoint(request.Point)
 	if !ok {
@@ -67,12 +77,9 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 	if !ok {
 		return denied, false
 	}
-	contributorManifest, contributorDigest := ownerManifest, ownerDigest
-	if owner != contributor {
-		contributorManifest, contributorDigest, ok = pm.extensionCommandManifest(contributor)
-		if !ok {
-			return denied, false
-		}
+	contributorManifest, contributorDigest, ok := pm.contributorCommandManifest(owner, contributor, ownerManifest, ownerDigest)
+	if !ok {
+		return denied, false
 	}
 	point := extensionOne(ownerManifest.Points, func(p *extmanifest.Point) bool { return p.ID == pointID })
 	offer := extensionOne(contributorManifest.Offers, func(o *extmanifest.Offer) bool { return o.ID == offerID })
@@ -111,10 +118,20 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 	return contract, true
 }
 
+// contributorCommandManifest is the manifest of the contributor, which is the owner's where one plugin is both.
+func (pm *pluginManager) contributorCommandManifest(
+	owner, contributor *extensionInstall, held *extmanifest.Manifest, digest [sha256.Size]byte,
+) (*extmanifest.Manifest, [sha256.Size]byte, bool) {
+	if owner == contributor {
+		return held, digest, true
+	}
+	return pm.extensionCommandManifest(contributor)
+}
+
 // resolveHostCommand is ResolveExtensionCommand for an offer at a point the host declares. The host has no manifest: the catalogue defines the point, so the facts it supplies and
 // which of them are optional are its entry's, and the generation of the build of the catalogue is the owner's, so that a question confirmed for one build is not one for another. An item
 // offer carries no definition of its own (extplace.Read leaves one out), and one that does is not the offer the host publishes. The owner lives as long as the plugin manager.
-func (pm *pluginManager) resolveHostCommand(request actions.CommandRequest) (actions.CommandContract, bool) {
+func (pm *pluginManager) resolveHostCommand(ctx context.Context, request actions.CommandRequest) (actions.CommandContract, bool) {
 	var denied actions.CommandContract
 	entry, ok := extplace.LookupHostPoint(request.Point)
 	contributorID, offerID, valid := extensionEndpoint(request.Offer)
@@ -147,6 +164,14 @@ func (pm *pluginManager) resolveHostCommand(request actions.CommandRequest) (act
 	if question == nil || !extensionCommandInput(offer, optional, binding, request.Input) {
 		return denied, false
 	}
+	// The menu of a resource is chosen on one, which the host reads itself. It is read before the lock: the read may ask
+	// the resource's plugin for its catalog.
+	named := ""
+	if entry.Kind == extplace.KindMenu && entry.Names != "" {
+		if named, ok = pm.commandResource(ctx, binding, request); !ok {
+			return denied, false
+		}
+	}
 
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
@@ -154,6 +179,7 @@ func (pm *pluginManager) resolveHostCommand(request actions.CommandRequest) (act
 		return denied, false
 	}
 	contract := commandContract(offer, question, pm.records[contributorID].Metadata.Name)
+	contract.TargetLabel = named
 	contract.ManifestDigest = [2][sha256.Size]byte{sha256.Sum256([]byte(extplace.HostGeneration)), digest}
 	contract.OwnerLife, contract.ContributorLife = life, contributor.life
 	return contract, true
@@ -404,4 +430,93 @@ func extensionEndpoint(name string) (string, string, bool) {
 	}
 	owner, local, ok := strings.Cut(name, "/")
 	return owner, local, ok && extensionOwnerID(owner) && extensionSegment(local)
+}
+
+// commandResource holds a command of a resource's menu to what the host itself reads of the resource: the window names
+// the resource by its address key and every fact it sends has to be the host's, the `type` and `label` tests of the
+// binding are tested again, and what comes back is the host's name for the resource, which the question says. A `serves`
+// or `linked` test stays the window's: it decides what a menu offers and grants nothing.
+func (pm *pluginManager) commandResource(ctx context.Context, binding *extmanifest.Binding, request actions.CommandRequest) (string, bool) {
+	at := request.Target.Resource
+	if pm.resources == nil || at == nil || request.Target.Connection == "" {
+		return "", false
+	}
+	tests, ok := commandLabelTests(binding)
+	if !ok {
+		return "", false
+	}
+	answers, err := pm.resources.ReadShown(ctx, at.Plugin, request.Target.Connection, at.Key, tests)
+	if err != nil || answers.Resource == nil || len(answers.Labels) != len(tests) ||
+		slices.ContainsFunc(answers.Labels, func(answer resource.LabelAnswer) bool { return answer != resource.LabelYes }) {
+		return "", false
+	}
+	held := answers.Resource
+	incarnation := held.Reference.Incarnation
+	if incarnation == nil || request.Target.ScopeKey != *incarnation || !commandTypeHolds(binding, held.Reference.Address) {
+		return "", false
+	}
+	facts := resourceCommandFacts(at, request.Target.Connection, held)
+	for field, data := range request.Input {
+		var said any
+		if jsonv2.Unmarshal(data, &said) != nil || !reflect.DeepEqual(said, facts[field]) {
+			return "", false
+		}
+	}
+	return held.Name, true
+}
+
+// commandLabelTests are the label tests of a binding, as the host is asked them.
+func commandLabelTests(binding *extmanifest.Binding) ([]resource.LabelTest, bool) {
+	var tests []resource.LabelTest
+	for _, condition := range binding.When {
+		if condition.Label == nil {
+			continue
+		}
+		test := resource.LabelTest{Label: *condition.Label, Equals: nil}
+		if condition.Equals != nil {
+			var value string
+			if jsonv2.Unmarshal(condition.Equals, &value) != nil {
+				return nil, false
+			}
+			test.Equals = &value
+		}
+		tests = append(tests, test)
+	}
+	return tests, true
+}
+
+// commandTypeHolds reports whether the type of the resource is one that each `type` test of a binding names.
+func commandTypeHolds(binding *extmanifest.Binding, address resourcev2.ResourceAddress) bool {
+	for _, condition := range binding.When {
+		if condition.Type != nil && !slices.ContainsFunc(condition.Type, func(s extmanifest.Selector) bool {
+			return s.Provider == address.Provider && typeselect.Matches(s.Type, address.Type)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// resourceCommandFacts are the facts of a point of a resource from the host's own reading, as a command's input decodes:
+// what the host has none of is absent.
+func resourceCommandFacts(at *actions.CommandResource, connection string, held *resource.ShownResource) map[string]any {
+	address := held.Reference.Address
+	facts := map[string]any{
+		"plugin": at.Plugin, "connection": connection, "resourceKey": at.Key,
+		"resourceType": "type:" + address.Provider + "/" + address.Type, "provider": address.Provider, "type": address.Type, "id": address.ID,
+	}
+	if held.Name != "" {
+		facts["name"] = held.Name
+	}
+	if held.Version != "" {
+		facts["version"] = held.Version
+	}
+	if held.Scope != nil {
+		scope := make([]any, len(held.Scope))
+		for i, item := range held.Scope {
+			scope[i] = item
+		}
+		facts["scope"] = scope
+	}
+	return facts
 }

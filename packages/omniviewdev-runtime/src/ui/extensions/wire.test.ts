@@ -409,6 +409,11 @@ describe('offers at the points the host declares', () => {
   const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...edge }] });
   const decodePeer = (changes: Record<string, unknown>) => decode(changes, 'peer');
 
+  it('says which placements a plugin\'s point of that kind may have, and none of the host\'s', () => {
+    const point = { id: 'own', label: 'Own', kind: 'view', placement: 'resource-tab', protocol: 'owner/own@1', fields: {}, contract: { package: '@unit/points', version: '1.0.0', export: 'own' } };
+    expect(() => decode({ points: [point] })).toThrow(/points\[0\]\.placement: expected (?!.*resource-).*for a view$/);
+  });
+
   it('has host points to hold these to', () => {
     expect(hostEntries.length).toBeGreaterThan(0);
   });

@@ -114,7 +114,7 @@ func (w *hintWindow) record(into *[]string, name string, data any) {
 	if name == "resource/catalog/revision" && err == nil {
 		w.revisions = append(w.revisions, string(encoded))
 	}
-	if name == "resource/labels/changed" && err == nil {
+	if name == "resource/shown/changed" && err == nil {
 		w.labels = append(w.labels, string(encoded))
 	}
 }

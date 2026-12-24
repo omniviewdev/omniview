@@ -445,6 +445,21 @@ func checkBound(held keptOffer, offers map[string]keptOffer, targets map[string]
 	if !slices.Contains(targets[*action.Offer], *action.Point) {
 		return refuse(where+".action.point", "an explicit binding of the destination view offer to this exact point")
 	}
+	return checkOpener(named("offer", held.index, held.offer.ID), *action.Point, targets[held.offer.ID])
+}
+
+// checkOpener refuses an offer that opens a tab of a resource from a place that has no page to open it on: only the menu of a
+// resource has one, and an item of a bar that named such a tab would do nothing.
+func checkOpener(name, opened string, targets []string) error {
+	view, ok := LookupHostPoint(opened)
+	if !ok || view.Names == "" {
+		return nil
+	}
+	for _, target := range targets {
+		if from, found := LookupHostPoint(target); !found || from.Kind != KindMenu || from.Names != view.Names {
+			return refuse("target of the binding of "+name, "host/resource-item, the menu of the resource whose tab it opens")
+		}
+	}
 	return nil
 }
 

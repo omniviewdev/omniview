@@ -11,6 +11,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const commandOwnerManifest = `{
@@ -55,7 +57,7 @@ func commandPluginFixtureOwnedBy(t *testing.T, ownerManifest string) (*pluginMan
 
 func TestResolveExtensionCommandRequiresTheExactManifestBinding(t *testing.T) {
 	pm, request := commandPluginFixture(t)
-	contract, ok := pm.ResolveExtensionCommand(request)
+	contract, ok := pm.ResolveExtensionCommand(t.Context(), request)
 	require.True(t, ok)
 	require.Equal(t, "Purge task?", contract.Title)
 	require.Equal(t, "This removes queued work.", contract.Body)
@@ -82,7 +84,7 @@ func TestResolveExtensionCommandRequiresTheExactManifestBinding(t *testing.T) {
 			probe := request
 			probe.Input = map[string]json.RawMessage{"rank": request.Input["rank"], "tags": request.Input["tags"]}
 			test.change(&probe)
-			_, current := pm.ResolveExtensionCommand(probe)
+			_, current := pm.ResolveExtensionCommand(t.Context(), probe)
 			require.False(t, current)
 		})
 	}
@@ -110,7 +112,7 @@ func TestResolveExtensionCommandResolvesOnlyAtThePlacementsThatTakeACommand(t *t
 		t.Run(probe.placement, func(t *testing.T) {
 			owner := strings.ReplaceAll(commandOwnerManifest, `"placement":"context-menu"`, `"placement":"`+probe.placement+`"`)
 			pm, request := commandPluginFixtureOwnedBy(t, owner)
-			_, ok := pm.ResolveExtensionCommand(request)
+			_, ok := pm.ResolveExtensionCommand(t.Context(), request)
 			require.Equal(t, probe.takes, ok)
 		})
 	}
@@ -141,11 +143,20 @@ func hostCommandPlugin(t *testing.T, entry extplace.Entry, change func(offer map
 	pm.ctx = life
 	_, err = pm.InstallPluginFromPath(extensionPackage(t, "peer", string(manifest)))
 	require.NoError(t, err)
-	return pm, actions.CommandRequest{
+	request := actions.CommandRequest{
 		Point: point, Offer: "peer/sweep", OwnerGeneration: extplace.HostGeneration, ContributorGeneration: extensionGeneration(t, pm, "peer"),
 		Target: actions.CommandTarget{Subject: extplace.HostOwner, ScopeKey: entry.Placement, Connection: "west"},
 		Input:  map[string]json.RawMessage{"connection": json.RawMessage(`"west"`)},
-	}, cancel
+	}
+	// The menu of a resource is chosen on one, which the host reads itself.
+	if entry.Kind == extplace.KindMenu && entry.Names != "" {
+		uid := "uid-1"
+		pm.resources = &heldResources{labels: resource.LabelYes, answers: resource.ShownAnswers{Resource: &resource.ShownResource{Reference: resourcev2.ResourceReference{
+			Address: resourcev2.ResourceAddress{Provider: "acme", Authority: "a1", Type: "v1/widgets", ID: "w1"}, Incarnation: &uid,
+		}}}}
+		request.Target.ScopeKey, request.Target.Resource = uid, &actions.CommandResource{Plugin: "owner", Key: "the key"}
+	}
+	return pm, request, cancel
 }
 
 // A point the host declares has no manifest of an owner: the catalogue is its definition, the build of the catalogue is its generation and the manager's own life is the owner's. Every point the catalogue gives
@@ -158,7 +169,7 @@ func TestResolveExtensionCommandResolvesAnItemAtEachPointOfTheHost(t *testing.T)
 		}
 		t.Run(entry.Placement, func(t *testing.T) {
 			pm, request, cancel := hostCommandPlugin(t, entry, nil)
-			contract, ok := pm.ResolveExtensionCommand(request)
+			contract, ok := pm.ResolveExtensionCommand(t.Context(), request)
 			require.Equal(t, entry.Takes(extplace.ActionCommand), ok)
 			if !ok {
 				return
@@ -187,7 +198,7 @@ func TestResolveExtensionCommandRefusesAnItemOfTheHostThatDoesNotMatchTheCatalog
 	other, ok := extplace.Lookup(extplace.PlacementTopBar)
 	require.True(t, ok)
 	pm, request, _ := hostCommandPlugin(t, entry, nil)
-	_, ok = pm.ResolveExtensionCommand(request)
+	_, ok = pm.ResolveExtensionCommand(t.Context(), request)
 	require.True(t, ok)
 	for _, test := range []struct {
 		name   string
@@ -207,13 +218,13 @@ func TestResolveExtensionCommandRefusesAnItemOfTheHostThatDoesNotMatchTheCatalog
 			probe := request
 			probe.Input = map[string]json.RawMessage{"connection": request.Input["connection"]}
 			test.change(&probe)
-			_, current := pm.ResolveExtensionCommand(probe)
+			_, current := pm.ResolveExtensionCommand(t.Context(), probe)
 			require.False(t, current)
 		})
 	}
 	// The manager has no life of its own until it starts: nothing is asked before.
 	pm.ctx = nil
-	_, ok = pm.ResolveExtensionCommand(request)
+	_, ok = pm.ResolveExtensionCommand(t.Context(), request)
 	require.False(t, ok)
 }
 
@@ -234,7 +245,7 @@ func TestResolveExtensionCommandRefusesAnItemOfTheHostThatIsNotTheOfferTheHostPu
 	} {
 		t.Run(name, func(t *testing.T) {
 			pm, request, _ := hostCommandPlugin(t, entry, change)
-			_, resolved := pm.ResolveExtensionCommand(request)
+			_, resolved := pm.ResolveExtensionCommand(t.Context(), request)
 			require.False(t, resolved)
 		})
 	}
@@ -243,11 +254,11 @@ func TestResolveExtensionCommandRefusesAnItemOfTheHostThatIsNotTheOfferTheHostPu
 func TestResolveExtensionCommandRetiresEitherInstallation(t *testing.T) {
 	pm, request := commandPluginFixture(t)
 	for _, pluginID := range []string{"peer", "owner"} {
-		before, ok := pm.ResolveExtensionCommand(request)
+		before, ok := pm.ResolveExtensionCommand(t.Context(), request)
 		require.True(t, ok)
 		_, err := pm.ReloadPlugin(pluginID)
 		require.NoError(t, err)
-		_, ok = pm.ResolveExtensionCommand(request)
+		_, ok = pm.ResolveExtensionCommand(t.Context(), request)
 		require.False(t, ok, "old manifest generation cannot be prompted")
 		if pluginID == "peer" {
 			require.ErrorIs(t, before.ContributorLife.Err(), context.Canceled)
@@ -259,7 +270,7 @@ func TestResolveExtensionCommandRetiresEitherInstallation(t *testing.T) {
 			request.OwnerGeneration = extensionGeneration(t, pm, pluginID)
 		}
 	}
-	_, ok := pm.ResolveExtensionCommand(request)
+	_, ok := pm.ResolveExtensionCommand(t.Context(), request)
 	require.True(t, ok)
 }
 
@@ -280,7 +291,7 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 	} {
 		t.Run("host point, "+name, func(t *testing.T) {
 			pm, request, _ := hostCommandPlugin(t, entry, nil, probe.condition)
-			_, resolved := pm.ResolveExtensionCommand(request)
+			_, resolved := pm.ResolveExtensionCommand(t.Context(), request)
 			require.Equal(t, probe.resolves, resolved)
 		})
 		t.Run("menu, "+name, func(t *testing.T) {
@@ -292,7 +303,7 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 			_, err = pm.ReloadPlugin("peer")
 			require.NoError(t, err)
 			request.ContributorGeneration = extensionGeneration(t, pm, "peer")
-			_, resolved := pm.ResolveExtensionCommand(request)
+			_, resolved := pm.ResolveExtensionCommand(t.Context(), request)
 			// A type or label test can never hold at a point a plugin declares: the offer is left out of the manifest.
 			require.Equal(t, name == "serves", resolved)
 		})
@@ -318,7 +329,7 @@ func TestResolveExtensionCommandRefusesMalformedQuestionAndIncompatiblePoint(t *
 		t.Run(name, func(t *testing.T) {
 			require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(bad), 0644))
 			reloadPeer(t)
-			_, ok := pm.ResolveExtensionCommand(request)
+			_, ok := pm.ResolveExtensionCommand(t.Context(), request)
 			require.False(t, ok)
 		})
 	}
@@ -333,7 +344,7 @@ func TestResolveExtensionCommandRefusesMalformedQuestionAndIncompatiblePoint(t *
 		require.NoError(t, err)
 		request.OwnerGeneration = extensionGeneration(t, pm, "owner")
 		reloadPeer(t)
-		_, ok := pm.ResolveExtensionCommand(request)
+		_, ok := pm.ResolveExtensionCommand(t.Context(), request)
 		return ok
 	}
 	none := func(manifest string) string {
@@ -347,7 +358,7 @@ func TestResolveExtensionCommandRefusesMalformedQuestionAndIncompatiblePoint(t *
 	_, err := pm.ReloadPlugin("owner")
 	require.NoError(t, err)
 	request.OwnerGeneration = extensionGeneration(t, pm, "owner")
-	_, ok := pm.ResolveExtensionCommand(request)
+	_, ok := pm.ResolveExtensionCommand(t.Context(), request)
 	require.False(t, ok, "the contributor's protocol must match the owner's actual point")
 }
 
@@ -365,7 +376,7 @@ func TestResolveExtensionCommandRejectsMutationAfterInventoryPublication(t *test
 			// The UI has the original manifest and generation from inventory.
 			// A first native request must not admit a new question under it.
 			require.NoError(t, pm.pluginsRoot.WriteFile(pluginID+"/assets/"+extensionManifestFile, []byte(updated), 0644))
-			_, ok := pm.ResolveExtensionCommand(request)
+			_, ok := pm.ResolveExtensionCommand(t.Context(), request)
 			require.False(t, ok, "inventory pins the bytes even before the first native confirmation")
 
 			published := listedPlugin(t, pm, pluginID).Extension
@@ -373,7 +384,7 @@ func TestResolveExtensionCommandRejectsMutationAfterInventoryPublication(t *test
 			require.Equal(t, generation, published.Generation)
 			require.Empty(t, published.Manifest, "relisting must not publish different bytes under an already published generation")
 			require.NotEmpty(t, published.Error)
-			_, ok = pm.ResolveExtensionCommand(request)
+			_, ok = pm.ResolveExtensionCommand(t.Context(), request)
 			require.False(t, ok, "relisting must not repin the old generation")
 
 			_, err := pm.ReloadPlugin(pluginID)
@@ -387,7 +398,7 @@ func TestResolveExtensionCommandRejectsMutationAfterInventoryPublication(t *test
 			} else {
 				request.ContributorGeneration = published.Generation
 			}
-			_, ok = pm.ResolveExtensionCommand(request)
+			_, ok = pm.ResolveExtensionCommand(t.Context(), request)
 			require.True(t, ok, "a new generation can publish the new manifest")
 		})
 	}

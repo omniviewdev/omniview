@@ -33,6 +33,8 @@ export type DetailScope = DetailOrigin & {
   readonly identity: DetailIdentity | undefined;
   /** Where the person's arrangement of this page's tabs is kept, when the window keeps one. */
   readonly layout: DetailLayoutBinding | undefined;
+  /** The resource the host's own points are at, as the host names it. */
+  readonly resource?: { readonly plugin: string; readonly key: string };
   readonly visit: Record<string, unknown>;
   readonly current: () => boolean;
   readonly watch: (notify: () => void) => () => void;
@@ -165,7 +167,7 @@ export function heldOf({ entry, route, connections }: Pick<PlaceHost, 'entry' | 
 type Wanted = { readonly scopeKey: string; readonly params: Readonly<Record<string, string>>; readonly identity: DetailIdentity | undefined; readonly layout: DetailLayoutBinding | undefined };
 
 /** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation, for a page that wants one. */
-function useScope({ entry, route, tabs, tabId, connections }: PlaceHost, wanted: Wanted | undefined): OwnerScope {
+export function useScopeAt({ entry, route, tabs, tabId, connections }: PlaceHost, wanted: Wanted | undefined): OwnerScope {
   const authority = useContext(ExtensionAuthorityContext);
   const { generation } = entry;
   const scopeKey = authority && generation ? wanted?.scopeKey : undefined;
@@ -216,10 +218,10 @@ export function useOwnerScope({ source, layout, ...host }: DetailHost): OwnerSco
   }, [identity, overview, route.params]);
   const key = params && source.state.kind === 'ready' && !source.refreshing ? ownData(source.view, 'extensionScopeKey') : undefined;
   const scopeKey = typeof key === 'string' && key.length > 0 && key.length <= 256 ? key : undefined;
-  return useScope(host, params && scopeKey ? { scopeKey, params, identity, layout } : undefined);
+  return useScopeAt(host, params && scopeKey ? { scopeKey, params, identity, layout } : undefined);
 }
 
 /** A list page's scope, for the menu of its header: the page on screen in a connected connection, keyed by the page itself. Nothing is watched while `wanted` is false. */
 export function useListScope(host: PlaceHost, wanted: boolean): OwnerScope {
-  return useScope(host, wanted ? { scopeKey: host.route.contribution, params: NO_PARAMS, identity: undefined, layout: undefined } : undefined);
+  return useScopeAt(host, wanted ? { scopeKey: host.route.contribution, params: NO_PARAMS, identity: undefined, layout: undefined } : undefined);
 }
