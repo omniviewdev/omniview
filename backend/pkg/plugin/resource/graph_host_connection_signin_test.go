@@ -121,3 +121,40 @@ func TestTheSettingsOfASignInReachNothingOfTheHistory(t *testing.T) {
 	require.Contains(t, string(seen), `"relationship":"authenticates_with"`, "what was searched holds what the connection refers to")
 	assert.NotContains(t, string(seen), signInSetting)
 }
+
+// A connection that begins to say how it signs in, with nothing else of it changed, gives the history the rule that links it.
+func TestAListingInWhichOnlyTheSignInChangesSendsItsNewRule(t *testing.T) {
+	rig := startKeysRig(t, "acme")
+	rig.settings.set(true, "acme/north")
+	rig.connections("acme", acmeConnection("north", configuredKey(link.KindHTTPOrigin, northOrigin)))
+	rig.ctrl.emitConnectionSync("acme")
+	rig.waitEvents(t, 1)
+	rig.settle()
+	require.NotContains(t, ruleNames(rig.ingest.ruleSet.rules()), profileRule)
+
+	saying := acmeConnection("north", configuredKey(link.KindHTTPOrigin, northOrigin))
+	saying.SignIn = link.SignIns{{Kind: link.KindAWSProfile, Value: signInProfile, Parameters: nil}}
+	rig.connections("acme", saying)
+	rig.ctrl.emitConnectionSync("acme")
+	rig.waitEvents(t, 1)
+	rig.settle()
+
+	assert.Contains(t, ruleNames(rig.ingest.ruleSet.rules()), profileRule)
+}
+
+// A value that a connection signs in with is counted as a key is when the host leaves it out: refused when its kind does not
+// accept it, and withheld when its kind is sensitive and no key hashes it.
+func TestTheReferencesThatAreLeftOutAreCounted(t *testing.T) {
+	rig := startKeysRig(t, "acme")
+	rig.ingest.SetKeyPolicy(NewGraphKeyPolicy(&fakeKeyHasher{ready: false}, func(kind string) bool { return kind == link.KindAWSProfile }))
+	rig.settings.set(true, "acme/north")
+	connection := signingIn("north")
+	connection.SignIn[1].Value = "not-an-arn"
+	rig.connections("acme", connection)
+
+	rig.ctrl.emitConnectionSync("acme")
+	rig.waitEvents(t, 1)
+	rig.settle()
+
+	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 1, Invalid: 0, KeysRefused: 1}, rig.ingest.HostMarks())
+}

@@ -9,6 +9,8 @@ const host = vi.hoisted(() => ({
   types: ['acme:cogs/Cog'],
   revision: '1',
   connected: true,
+  /** The catalog cannot be read. */
+  fails: false,
   readers: new Set<() => void>(),
   told: new Map<string, (event: { data: unknown }) => void>(),
 }));
@@ -37,6 +39,10 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (o
   ...await original<Record<string, unknown>>(),
   Catalog: async (plugin: string, request: { route: { connection: string } }) => {
     host.reads.push(`${plugin}/${request.route.connection}`);
+    if (host.fails) {
+      throw new Error('out of reach');
+    }
+
     return { provider: 'acme', revision: host.revision, coverage: { kind: 'complete' }, types: host.types.map((type) => ({ type })) };
   },
 }));
@@ -91,7 +97,7 @@ vi.mock('./servedNeeds', () => ({
 describe('the labels that conditions ask about', () => {
   it('asks a resource once for all its tests, again when told they changed, and releases it', async () => {
     host.connected = true;
-    const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const asking = (needs: string) => ({ needs, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
     const lines = [JSON.stringify(['owner', 'c1', 'one', 'app', null]), JSON.stringify(['owner', 'c1', 'one', 'tier', 'web'])];
     const client = new QueryClient();
     const shown = render(<QueryClientProvider client={client}><ServesFollowers authority={asking(lines.join('\n'))} /></QueryClientProvider>);
@@ -138,7 +144,7 @@ describe('the labels that conditions ask about', () => {
     host.connected = true;
     host.revision = '1';
     asked.answer = 'unknown';
-    const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const asking = (needs: string) => ({ needs, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
     const lines = Array.from({ length: 65 }, (_, at) => JSON.stringify(['owner', 'c1', 'one', `label${at}`, null]));
     const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={asking(lines.join('\n'))} /></QueryClientProvider>);
     // 'unknown' is no answer, which is not 'no'.
@@ -179,7 +185,7 @@ describe('the labels that conditions ask about', () => {
   it('takes back what it was answered when the connection ends, and asks of no connection that is not open', async () => {
     host.connected = true;
     asked.answer = 'yes';
-    const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const asking = (needs: string) => ({ needs, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
     const line = JSON.stringify(['owner', 'c1', 'one', 'app', null]);
     const client = new QueryClient();
     const authority = asking(line);
@@ -198,13 +204,125 @@ describe('the labels that conditions ask about', () => {
   });
 });
 
+describe('the labels of a resource while the offers that ask change', () => {
+  it('takes back the answer of a test that went, and of no other', async () => {
+    host.connected = true;
+    asked.answer = 'yes';
+    const [app, tier] = [JSON.stringify(['owner', 'c1', 'kept', 'app', null]), JSON.stringify(['owner', 'c1', 'kept', 'tier', 'web'])];
+    const client = new QueryClient();
+    const slots = new Set<() => void>();
+    let needs: readonly string[] = [app];
+    const one = { get needs() {
+      return needs.join('\n');
+    }, retries: () => 0, subscribeSlots: (changed: () => void) => {
+      slots.add(changed);
+      return () => slots.delete(changed);
+    } } as unknown as ExtensionAuthority;
+    const change = async (next: readonly string[]) => {
+      needs = next;
+      await act(async () => {
+        slots.forEach((changed) => {
+          changed();
+        });
+      });
+    };
+
+    const shown = render(<QueryClientProvider client={client}><ServesFollowers authority={one} /></QueryClientProvider>);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(app, true);
+    });
+    setServed.mockClear();
+
+    await change([app, tier]);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenCalledWith(tier, true);
+    });
+    expect(setServed).not.toHaveBeenCalledWith(app, undefined);
+
+    setServed.mockClear();
+    await change([app]);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenCalledWith(app, true);
+    });
+    expect(setServed).toHaveBeenCalledWith(tier, undefined);
+    expect(setServed).not.toHaveBeenCalledWith(app, undefined);
+
+    setServed.mockClear();
+    shown.unmount();
+    expect(setServed).toHaveBeenCalledWith(app, undefined);
+  });
+});
+
+describe('the 64 label tests of a resource', () => {
+  it('takes back the answer of a test that another pushed past them', async () => {
+    host.connected = true;
+    asked.answer = 'yes';
+    const line = (label: string) => JSON.stringify(['owner', 'c1', 'full', label, null]);
+    const lines = Array.from({ length: 64 }, (_, at) => line(`label${at}`));
+    const slots = new Set<() => void>();
+    let needs = lines;
+    const authority = { get needs() {
+      return needs.join('\n');
+    }, retries: () => 0, subscribeSlots: (changed: () => void) => {
+      slots.add(changed);
+      return () => slots.delete(changed);
+    } } as unknown as ExtensionAuthority;
+    const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={authority} /></QueryClientProvider>);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenCalledWith(lines[63], true);
+    });
+    setServed.mockClear();
+    needs = [line('first'), ...lines];
+    await act(async () => {
+      slots.forEach((changed) => {
+        changed();
+      });
+    });
+    expect(setServed).toHaveBeenCalledWith(lines[63], undefined);
+    expect(setServed).not.toHaveBeenCalledWith(lines[62], undefined);
+    shown.unmount();
+  });
+});
+
+describe('a catalog that cannot be read', () => {
+  it('is passed on as such, and read again when it is asked to be', async () => {
+    host.reads.length = 0;
+    host.connected = true;
+    host.fails = true;
+    setServed.mockClear();
+    const slots = new Set<() => void>();
+    let retries = 0;
+    const key = JSON.stringify(['owner', 'c3']);
+    const authority = { needs: key, retries: () => retries, subscribeSlots: (changed: () => void) => {
+      slots.add(changed);
+      return () => slots.delete(changed);
+    } } as unknown as ExtensionAuthority;
+    const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={authority} /></QueryClientProvider>);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(key, null);
+    });
+    host.fails = false;
+    retries = 1;
+    await act(async () => {
+      slots.forEach((changed) => {
+        changed();
+      });
+    });
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(key, { provider: 'acme', types: host.types, unread: [] });
+    });
+    expect(host.reads).toEqual(['owner/c3', 'owner/c3']);
+    shown.unmount();
+  });
+});
+
 describe('an ask that ends after its page is gone', () => {
   it('is released when its answer comes, and answers nothing', async () => {
     host.connected = true;
     asked.hold = true;
     asked.held.length = 0;
     const line = JSON.stringify(['owner', 'c1', 'gone', 'app', null]);
-    const authority = { needs: line, subscribeSlots: () => () => undefined } as unknown as ExtensionAuthority;
+    const authority = { needs: line, retries: () => 0, subscribeSlots: () => () => undefined } as unknown as ExtensionAuthority;
     const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={authority} /></QueryClientProvider>);
     await waitFor(() => {
       expect(asked.held).toHaveLength(1);
@@ -226,7 +344,7 @@ describe('the catalogs that conditions ask about', () => {
   it('reads one catalog for a connection, reads it again when told another revision, and reads none that is not open', async () => {
     host.reads.length = 0;
     host.connected = true;
-    const asking = (needs: string) => ({ needs, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const asking = (needs: string) => ({ needs, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
     const client = new QueryClient();
     const key = JSON.stringify(['owner', 'c1']);
     const shown = render(<QueryClientProvider client={client}><ServesFollowers authority={asking(key)} /></QueryClientProvider>);

@@ -454,6 +454,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         working={running !== null && running.id === id ? RELEASE_WORK[running.verb] : undefined}
         ownerWorking={running !== null && running.id === waitsFor ? RELEASE_WORK[running.verb] : undefined}
         failure={releaseFailure}
+        registryMissing={missingRegistry && registries !== undefined}
         published={id === null || registryClient === undefined ? undefined : {
           entry, catalog, client: registryClient,
           onChoose: (release, channel, keepChannel, other) => {

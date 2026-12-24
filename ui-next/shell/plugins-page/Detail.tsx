@@ -1,7 +1,7 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { lazy, Suspense, useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
-import { waitsSentence } from '../../plugins/loader/failure';
+import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
 import { availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
@@ -10,7 +10,7 @@ import { DetailsCard } from './DetailsCard';
 import { ExtensionsCard } from './ExtensionsCard';
 import { Development, type DevelopmentClient } from './Development';
 import { Header, RegistryHeader } from './Header';
-import { useRow } from './hooks';
+import { useRow, useWaitedOn } from './hooks';
 import { useOfferedRelease, useRecommendation, useReleaseHistory, type Catalog, type OfferedRelease } from './registry';
 import { ChannelVersions, Changelog, InstalledReadme, MoreReleases, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
 import type OutdatedLaneView from './OutdatedLane';
@@ -58,6 +58,8 @@ export type DetailProps = {
   readonly ownerWorking?: string | undefined;
   readonly releaseBusy?: boolean | undefined;
   readonly failure?: ReleaseFailure | undefined;
+  /** The registry that the installed package came from is not configured any more. */
+  readonly registryMissing?: boolean | undefined;
   readonly onOpenPlugin?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly development?: DevelopmentClient | undefined;
@@ -68,7 +70,7 @@ export type DetailProps = {
 
 type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | undefined };
 
-function DetailPane({ id, source, row, model, onUninstall, published, offered, themePreview, working, ownerWorking, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
+function DetailPane({ id, source, row, model, onUninstall, published, registryMissing, offered, themePreview, working, ownerWorking, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
   const [choosing, setChoosing] = useState(false);
@@ -99,6 +101,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
   const readingHistory = choosing || tab === 'versions' || tab === 'changelog';
   const history = useReleaseHistory(readingHistory ? registry : undefined, id, installedChannel);
   const offeredRead = useOfferedRelease(registry, id, offered);
+  const waitsFor = health?.state.waitsFor;
+  const owner = useWaitedOn(model, waitsFor);
   const plugin = browse ? entry : local;
   if (plugin === undefined) {
     return null;
@@ -150,9 +154,9 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
     </div>
   );
   // A plugin that waits names the other, also before the lane's own chunk is there and without it.
-  const waitsFor = health?.state.waitsFor;
-  const waitsOn = waitsFor === undefined ? undefined : model.row(waitsFor)?.plugin.name ?? waitsFor;
-  const state = health === undefined || waitsOn === undefined ? health?.state : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: waitsSentence(waitsOn) };
+  const waitsOn = waitsFor === undefined ? undefined : owner?.plugin.name ?? waitsFor;
+  const state = health === undefined || waitsOn === undefined ? health?.state
+    : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: owner === undefined ? waitsUnavailableSentence(waitsOn) : waitsSentence(waitsOn) };
   const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} /> : (
     <div className={styles.offerLane} data-pl-part="lane" role="status">
       <Text as="p" variant="title">{working ?? (otherSource === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
@@ -204,7 +208,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
             <div><dt>Version</dt><dd>{health.plugin.version}</dd></div>
             <div><dt>Enabled</dt><dd>{health.plugin.enabled ? 'Yes' : 'No'}</dd></div>
           </dl>
-          <Text>{health.state.sentence}</Text>
+          <Text>{state?.sentence}</Text>
           {health.plugin.undeclaredCapabilities.length === 0 ? null : <Text data-pl-part="undeclared-capabilities">{undeclaredCapabilitiesSentence(health.plugin.undeclaredCapabilities)}</Text>}
           {open === undefined ? null : <Button icon="external-link" onClick={open}>{`Open ${health.plugin.name}`}</Button>}
           {development === undefined || !health.plugin.devMode ? null : <Development client={development} id={health.id} events={events} />}
@@ -263,7 +267,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, offered, t
       )}
       {health === undefined || state?.kind !== 'incompatible' ? failed ?? lane : (
         <Suspense fallback={failed ?? lane}>
-          <OutdatedLane health={health} state={state} model={model} published={published} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
+          <OutdatedLane health={health} state={state} model={model} published={published} registryMissing={registryMissing === true} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
             releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} plain={failed ?? lane} />
         </Suspense>
       )}
