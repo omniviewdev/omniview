@@ -1,12 +1,12 @@
 {
   "id": "host/extension-manifest@2",
   "native": "extensions.v2.json",
-  "revision": 1,
+  "revision": 2,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:286cebdf0965076a5066e23baf87a9cd696fb46db6791c015fce36e3c304d668",
+  "digest": "sha256:b5f2dc5dc735c02eabd6c0ab8916d9d180b410e64d1fbb61d3abd918174c6642",
   "items": [
     {
       "key": "key:bindings",
@@ -43,6 +43,10 @@
     {
       "key": "key:bindings[].when[].linked",
       "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].of",
+      "since": 2
     },
     {
       "key": "key:bindings[].when[].serves",
@@ -143,6 +147,10 @@
     {
       "key": "key:offers[].linked.kinds",
       "since": 0
+    },
+    {
+      "key": "key:offers[].linked.of",
+      "since": 2
     },
     {
       "key": "key:offers[].linked.relationships",

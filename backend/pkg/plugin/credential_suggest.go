@@ -70,6 +70,9 @@ type CredentialSlotSuggestions struct {
 	Ways []CredentialSuggestion `json:"ways"`
 	// LeftOut is how many more ways fit the slot than Ways holds.
 	LeftOut int `json:"leftOut"`
+	// Unanswered says that an issuer that could have had a way for the slot did not say what it offers, so that Ways may
+	// lack one. A slot with no way and no such issuer is not listed.
+	Unanswered bool `json:"unanswered"`
 }
 
 // CredentialSuggestion is one way to fill a slot. It holds ids and settings, and no material.
@@ -132,13 +135,15 @@ func (s *CredentialService) suggestions(ctx context.Context, pluginID, connectio
 	if err != nil {
 		return nil, err
 	}
-	issuers := issued.issuersThatFit(ctx, slots, evidence.signIns, holdingPlugins(s.manager, pluginID, evidence.signIns))
+	issuers, unanswered := issued.issuersThatFit(ctx, slots, evidence.signIns, holdingPlugins(s.manager, pluginID, evidence.signIns))
 	found := newSuggestionSources(pluginID, evidence, recipes, issuers, holdersAmong(s.manager, pluginID, evidence.signIns, issuers), issued)
 
 	suggestions := none
 	for _, slot := range slots {
-		if ways, leftOut := s.waysFor(ctx, slot, found); len(ways) != 0 {
-			suggestions = append(suggestions, CredentialSlotSuggestions{Slot: slot.Name, Ways: ways, LeftOut: leftOut})
+		ways, leftOut := s.waysFor(ctx, slot, found)
+		silent := slices.ContainsFunc(unanswered, func(produces string) bool { return slices.Contains(slot.Accepts, produces) })
+		if len(ways) != 0 || silent {
+			suggestions = append(suggestions, CredentialSlotSuggestions{Slot: slot.Name, Ways: ways, LeftOut: leftOut, Unanswered: silent})
 		}
 	}
 	// A recipe or a binding that could not be checked because the caller gave up is not a slot with nothing to suggest.
@@ -264,13 +269,15 @@ type fittingIssuer struct {
 
 // issuersThatFit are the issuers of the holding plugins that the host serves, that read no credential, make a type that a
 // slot takes and take the settings of a sign-in, in the order of their plugin and declaration. Each is asked once what it
-// offers, all at once, under the host's deadline of an ask; one that fails or does not answer is left out.
+// offers, all at once, under the host's deadline of an ask. One that fails or does not answer is left out, and the type
+// that it makes is among the second answer.
 func (s *IssuedCredentials) issuersThatFit(
 	ctx context.Context, slots []CredentialSlotDeclaration, signIns []signInEvidence, holding map[string]signInSet,
-) []fittingIssuer {
+) ([]fittingIssuer, []string) {
 	var (
 		fitting  []fittingIssuer
 		asked    []credentialProcess
+		silent   []string
 		answered sync.WaitGroup
 	)
 	for _, plugin := range slices.Sorted(maps.Keys(holding)) {
@@ -293,7 +300,12 @@ func (s *IssuedCredentials) issuersThatFit(
 		answered.Go(func() { fitting[i].offered = s.offeredBy(ctx, asked[i], fitting[i]) })
 	}
 	answered.Wait()
-	return slices.DeleteFunc(fitting, func(issuer fittingIssuer) bool { return len(issuer.offered) == 0 })
+	for _, issuer := range fitting {
+		if issuer.offered == nil {
+			silent = append(silent, issuer.produces)
+		}
+	}
+	return slices.DeleteFunc(fitting, func(issuer fittingIssuer) bool { return len(issuer.offered) == 0 }), silent
 }
 
 // settingsTaken are the sign-ins, of those in held, whose settings the issuer takes: every one that is stated, and it

@@ -9,7 +9,8 @@ import { chromium } from 'playwright';
 import { build, preview } from 'vite';
 import ts from 'typescript';
 import { parse } from 'yaml';
-import { archiveUI, requirePluginBundle } from './plugin-bundle.mjs';
+import { archiveUI } from './archive-ui.mjs';
+import { requirePluginBundle } from './plugin-bundle.mjs';
 
 // Use a completed production artifact: extracted release assets or an owned source build.
 const { values } = parseArgs({ options: { directory: { type: 'string' }, screenshot: { type: 'string' } } });
@@ -20,7 +21,7 @@ requirePluginBundle(assets);
 const metadata = parse(await readFile(path.join(directory, 'plugin.yaml'), 'utf8'));
 assert.equal(metadata.id, 'kubernetes');
 assert.equal(typeof metadata.version, 'string');
-const ui = archiveUI(process.env.GITHUB_REF, metadata.version);
+const ui = archiveUI(directory, process.env.GITHUB_REF);
 console.log(`Kubernetes ${metadata.version}: testing the ${ui} production shell`);
 
 // Rollup externalizes shared imports, so tsc cannot verify the host ABI.

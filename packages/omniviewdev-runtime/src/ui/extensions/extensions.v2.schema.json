@@ -64,6 +64,7 @@
       "required": [],
       "properties": {
         "linked": { "type": "string", "maxLength": 256 },
+        "of": { "type": "string", "maxLength": 128 },
         "field": { "type": "string", "maxLength": 128 },
         "equals": { "type": ["string", "number"], "maxLength": 256 },
         "includes": { "type": "string", "maxLength": 256 },
@@ -96,6 +97,7 @@
       "additionalProperties": false,
       "required": ["kinds"],
       "properties": {
+        "of": { "type": "string", "maxLength": 128 },
         "kinds": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 256 } },
         "relationships": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 128 } },
         "includeWeak": { "type": "boolean" }

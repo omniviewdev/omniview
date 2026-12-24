@@ -60,6 +60,10 @@ const related = defineViewOffer(neighbors.protocol, {
   linked: { kinds: ['groups', 'certificates'], relationships: ['uses'], includeWeak: true },
 });
 const unlinked = defineViewOffer(neighbors.protocol, { label: 'Static', requests: [], targets: [neighbors] });
+// A type of the contributor's own whose name reads as a plugin and a type is another test than that type of that plugin.
+defineViewOffer(neighbors.protocol, { label: 'Both', requests: [], targets: [{ point: neighbors, when: [{ linked: 'acme/groups' }, { linked: 'groups', of: 'acme' }] }] });
+// @ts-expect-error One condition cannot ask for the same lent link twice.
+defineViewOffer(neighbors.protocol, { label: 'Twice', requests: [], targets: [{ point: neighbors, when: [{ linked: 'groups', of: 'acme' }, { linked: 'groups', of: 'acme' }] }] });
 const relatedCard = defineOffer(section.protocol, { label: 'Related usage', requests: ['used'], targets: [section], linked: { kinds: ['groups'] } });
 const menuOpts = {
   label: 'Action', requests: ['kind', 'count'], targets: [{ point: menu, when: [{ field: 'kind', equals: '' }, { field: 'count', equals: 1 }] }],

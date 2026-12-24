@@ -12,6 +12,8 @@ const LISTED = 5;
 /** The longest name an entry says whole; a longer one keeps both its ends, the end the longer: it is where an ARN names its object. */
 const WHOLE = 40;
 
+const keyOf = ({ kind, of }: { readonly kind: string; readonly of?: string | undefined }): string => JSON.stringify([of ?? null, kind]);
+
 /** A row of the submenu that says how the read stands. */
 const state = (label: string): readonly MenuItem[] => [{ id: 'extension:linked:state', kind: 'action', label, disabled: true, onSelect: () => undefined }];
 
@@ -60,7 +62,7 @@ function revealRelationships(tabId: string): void {
 const middle = (text: string): string => (text.length <= WHOLE ? text : `${text.slice(0, 9)}…${text.slice(-29)}`);
 
 /**
- * The entries of a contributor's submenu: the resources of its own that the object is linked to, of the types of each of its items (`bindings`) all of whose types are linked, or the one row that says there are none. It throws where that
+ * The entries of a contributor's submenu: the resources of its own, or of the types the object's plugin lends it, that the object is linked to, of the types of each of its items (`bindings`) all of whose types are linked, or the one row that says there are none. It throws where that
  * could not be told.
  */
 export async function linkedEntries({ linked, opens }: MenuActs, authority: ExtensionAuthority, bindings: readonly ExtensionBinding[], choose: (binding: ExtensionBinding, open: () => void) => void): Promise<readonly MenuItem[]> {
@@ -73,15 +75,16 @@ export async function linkedEntries({ linked, opens }: MenuActs, authority: Exte
     throw new Error('the menu names no object');
   }
 
-  const kinds = [...new Set(offers.flatMap(offer => offer.kinds))];
-  const { asks } = await PluginGraphClient.Contribution(contributor, { pluginID: plugin, route: { connection }, reference }, { asks: kinds.map((kind, index) => ({ id: String(index), kinds: [kind] })) });
-  const answers = new Map(asks.map(ask => [kinds[Number(ask.id)], ask]));
-  const held = offers.filter(offer => offer.kinds.every(kind => answers.get(kind)?.linked === 'yes'));
+  // Each type once: one of the contributor's own and one of the same name of another plugin are two.
+  const kinds = [...new Map(offers.flatMap(offer => offer.kinds).map(one => [keyOf(one), one])).values()];
+  const { asks } = await PluginGraphClient.Contribution(contributor, { pluginID: plugin, route: { connection }, reference }, { asks: kinds.map(({ kind, of }, index) => ({ id: String(index), ...(of === undefined ? {} : { of }), kinds: [kind] })) });
+  const answers = new Map(asks.map(ask => [keyOf(kinds[Number(ask.id)]), ask]));
+  const held = offers.filter(offer => offer.kinds.every(one => answers.get(keyOf(one))?.linked === 'yes'));
   // Each type once, chosen through the first item that holds it.
-  const listed = new Map(held.flatMap(offer => offer.kinds.map(kind => [kind, offer.binding] as const)).reverse());
+  const listed = new Map(held.flatMap(offer => offer.kinds.map(one => [keyOf(one), offer.binding] as const)).reverse());
   const nodes = [...listed].reverse().flatMap(([kind, binding]) => answers.get(kind)!.nodes.map(({ resource }) => ({ resource, binding, name: line(resource.reference.address.id, 512) })));
   if (nodes.length === 0) {
-    return state(asks.some(ask => ask.linked === 'unknown') ? 'Not read yet' : 'Nothing linked');
+    return state(asks.some(ask => ask.linked === 'unknown') ? 'Not read yet' : asks.some(ask => ask.notLent?.length) ? 'Not shared' : 'Nothing linked');
   }
 
   const shown = nodes.slice(0, LISTED);
@@ -93,7 +96,8 @@ export async function linkedEntries({ linked, opens }: MenuActs, authority: Exte
     return {
       id: `extension:linked:${contributor}:${String(index)}`, kind: 'action', label: `Open ${label}`, tip: label === name ? undefined : name, disabled: unopened ? 'No page shows it.' : undefined,
       // Two of one name are told apart by what else they are.
-      metadata: shown.some((one, at) => at !== index && one.name === name) ? line([type, ...scope.map(entry => entry.value), other.connection].filter(Boolean).join(' · '), 128) : undefined,
+      // The menu is of a contributor's item: a connection of the page's plugin is not named in it.
+      metadata: shown.some((one, at) => at !== index && one.name === name) ? line([type, ...scope.map(entry => entry.value), other.plugin === contributor ? other.connection : ''].filter(Boolean).join(' · '), 128) : undefined,
       onSelect: () => {
         choose(binding, () => {
           openResource(other);
@@ -102,7 +106,7 @@ export async function linkedEntries({ linked, opens }: MenuActs, authority: Exte
     };
   });
   const beyond = nodes.length - LISTED;
-  const cut = held.some(offer => offer.kinds.some(kind => answers.get(kind)!.truncated));
+  const cut = held.some(offer => offer.kinds.some(one => answers.get(keyOf(one))!.truncated));
   if (cut || beyond > 0) {
     // The rest are in a section of the object's own page, which a list's menu has to open first.
     const own = typeof tab === 'function' ? { plugin, connection, reference } : undefined;

@@ -13,9 +13,6 @@ import (
 
 // What a recovery sets aside is a person's, so it stays until they say: the Plugins page names the folders and offers to delete them, and uninstalling the plugin deletes them with it.
 
-// stagedPlugin is what an uninstall's staging calls the installation.
-const stagedPlugin = "plugin"
-
 // keptDirMode is that of a folder that holds what is kept.
 const keptDirMode = 0o700
 
@@ -67,7 +64,7 @@ func (pm *pluginManager) ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, e
 
 // keptName is the plugin's name as a package that was set aside says it, or "" where the folder holds none that reads.
 func (pm *pluginManager) keptName(folder string) string {
-	for _, place := range []string{"installed", stagedPlugin, filepath.Join("transaction", "previous"), filepath.Join("transaction", "candidate")} {
+	for _, place := range []string{"installed", stagedPluginDirectory, filepath.Join("transaction", "previous"), filepath.Join("transaction", "candidate")} {
 		manifest, err := pm.pluginsRoot.ReadFile(filepath.Join(folder, place, pluginMetaFile))
 		if err != nil {
 			continue // What was set aside may hold no package: only the data a plugin wrote.

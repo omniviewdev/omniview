@@ -23,6 +23,9 @@ import (
 
 const uninstallRecoveryPrefix = ".uninstall-recovery-"
 
+// stagedPluginDirectory is the plugin itself in the staging of its uninstall.
+const stagedPluginDirectory = "plugin"
+
 // A fixed JSON envelope permits advancing one byte through the validated marker
 // FD. No pathname replacement can overwrite another owner's recovery record.
 const uninstallRecoveryHeader = "{\"cleanupStarted\":0,\"record\":"
@@ -148,7 +151,7 @@ func (pm *pluginManager) prepareUninstallRecovery(id string, record *plugintypes
 		stage, err = foreign.Stage, pm.takeOverStaging(id, foreign.Stage, disposing)
 	}
 	if err == nil && disposing {
-		owned, err = pm.identityOf(filepath.Join(stage, stagedPlugin)) // What another copy had staged, if anything.
+		owned, err = pm.identityOf(filepath.Join(stage, stagedPluginDirectory)) // What another copy had staged, if anything.
 	}
 	if err != nil {
 		return nil, err
@@ -175,7 +178,7 @@ func (pm *pluginManager) takeOverStaging(id, stage string, keepPlugin bool) erro
 			return readErr
 		}
 		for _, entry := range entries {
-			if keepPlugin && entry.Name() == stagedPlugin && entry.IsDir() {
+			if keepPlugin && entry.Name() == stagedPluginDirectory && entry.IsDir() {
 				continue
 			}
 			if err = aside.move(filepath.Join(stage, entry.Name()), entry.Name()); err != nil {
@@ -264,10 +267,10 @@ func (pm *pluginManager) locateUninstallRecovery(recovery *uninstallRecovery) (c
 		return false, false, statErr
 	}
 	for _, entry := range entries {
-		if entry.Name() != "plugin" {
+		if entry.Name() != stagedPluginDirectory {
 			return false, false, errors.New("uninstall staging contains an unowned entry")
 		}
-		identity, statErr = pm.pluginsRoot.DirectoryIdentity(filepath.Join(recovery.Stage, "plugin"))
+		identity, statErr = pm.pluginsRoot.DirectoryIdentity(filepath.Join(recovery.Stage, stagedPluginDirectory))
 		if statErr != nil || !identity.Same(recovery.OwnedIdentity) {
 			return false, false, errors.Join(statErr, errors.New("staged plugin directory identity changed"))
 		}
