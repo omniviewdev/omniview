@@ -638,6 +638,15 @@ function containerExisted(key: string, history: ReadonlyMap<string, number>): bo
 }
 
 /**
+ * Whether only branches that the union did not have require this member of the union as a whole. A plugin built before
+ * builds none of them. A branch that the union had is held to its own item, `State[kind=ready].message`.
+ */
+function onlyInNewBranches(key: string, required: ReadonlySet<string>, history: ReadonlyMap<string, number>): boolean {
+  const inBranches = [...required].filter((other) => other !== key && other.replace(branchTags, '') === key);
+  return inBranches.length > 0 && inBranches.every((other) => !history.has(other) && !containerExisted(other, history));
+}
+
+/**
  * Whether a plugin is who supplies a new member. A type the host supplies turns round at each function parameter (`(0)`):
  * what a plugin passes to a host function is the plugin's to supply, and what the host passes to a callback is not.
  */
@@ -686,7 +695,7 @@ export function contractSurface(
     }
     if (direction === 'produced') {
       for (const key of required) {
-        assert.ok(history.has(key) || !containerExisted(key, history) || !pluginSupplies(key, hostSupplied),
+        assert.ok(history.has(key) || !containerExisted(key, history) || !pluginSupplies(key, hostSupplied) || onlyInNewBranches(key, required, history),
           `New required member ${key} in ${id}; a plugin built before it does not supply it`);
       }
     }

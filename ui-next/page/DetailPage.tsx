@@ -1,4 +1,5 @@
 import {
+  BarChart,
   Button,
   DataTable,
   Donut,
@@ -30,6 +31,7 @@ import {
   type TabsProps,
   usePendingVisible,
   ViewFrame,
+  type BarChartProps,
 } from '@omniviewdev/kit';
 import { createContext, use, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
@@ -39,7 +41,7 @@ import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabConten
 import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
-import { limitSections, own, type Cut } from './sectionLimits';
+import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
 import { PlacementBoundary } from './PlacementBoundary';
@@ -116,6 +118,15 @@ function LinkedChart(props: LineChartProps) {
   return <LineChart {...props} inspection={props.view === 'table' ? NO_TIME : use(InspectedTimeContext)} />;
 }
 
+/** The same for bars, which show the bucket that holds the time. */
+function LinkedBars(props: BarChartProps) {
+  if (!Number.isFinite(props.bucketMs) || props.bucketMs <= 0) {
+    throw new Error('bucketMs of a buckets section is not a number of milliseconds above zero');
+  }
+
+  return <BarChart {...props} inspection={props.view === 'table' ? NO_TIME : use(InspectedTimeContext)} />;
+}
+
 /** Holds the inspected time beside the sections and not above them: they are its children, which it does not draw again, so a move of the pointer draws the charts and nothing else. */
 function LinkedCharts({ children }: { readonly children: ReactNode }) {
   const [timeMs, onChange] = useState<number | null>(null);
@@ -123,34 +134,35 @@ function LinkedCharts({ children }: { readonly children: ReactNode }) {
   return <InspectedTimeContext value={value}>{children}</InspectedTimeContext>;
 }
 
-/** A chart section, with the switch between its lines and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
-function ChartSection({ section, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' }>; readonly actions: ReactNode }) {
+/** A chart or a buckets section, with the switch between its drawing and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
+function ChartSection({ section, cut, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' | 'buckets' }>; readonly cut: Cut | undefined; readonly actions: ReactNode }) {
   const [view, setView] = useState<LineChartView>('chart');
-  const chart: LineChartProps = {
-    label: section.label ?? section.title,
-    view,
-    series: section.series,
-    range: section.range,
-    format: section.format,
-    min: section.min,
-    max: section.max,
-    thresholds: section.thresholds,
-    height: section.height,
-  };
+  const { range, format, max, thresholds, height } = section;
+  const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height };
+  if (cut?.unstackable !== undefined) {
+    return (
+      <SectionCard title={section.title} count={section.count} actions={actions} pad data-detail-section={section.id}>
+        <Text tone="muted">{`Not drawn: it stacks ${String(cut.unstackable)} series, and a chart holds ${String(SECTION_LIMITS.series)}.`}</Text>
+      </SectionCard>
+    );
+  }
 
   return (
     <SectionCard title={section.title} count={section.count} actions={<>{actions}<SegmentedControl label={`${section.title} view`} options={CHART_VIEWS} value={view} onValueChange={setView} /></>} pad data-detail-section={section.id}>
-      <LinkedChart {...chart} />
+      {section.kind === 'buckets' ? <LinkedBars {...shared} series={section.series} bucketMs={section.bucketMs} /> : <LinkedChart {...shared} series={section.series} min={section.min} />}
+      <More cut={cut} />
     </SectionCard>
   );
 }
 
-/** The fixed lines of a section the limits cut: how many rows and how many columns it left out, and no more. */
+/** The fixed lines of a section the limits cut: what it left out, and no more. */
 function More({ cut }: { readonly cut: Cut | undefined }) {
   return cut === undefined ? null : (
     <div className={styles.more}>
       {cut.hiddenRows === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenRows)} more not shown`}</Text>}
       {cut.hiddenColumns === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenColumns)} more columns not shown`}</Text>}
+      {cut.hiddenSeries === undefined ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenSeries)} more series not shown`}</Text>}
+      {cut.latest === undefined ? null : <Text tone="muted" variant="caption">{`Only the latest ${cut.latest.toLocaleString('en-US')} readings of each series are shown`}</Text>}
     </div>
   );
 }
@@ -206,7 +218,8 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
         </SectionCard>
       );
     case 'chart':
-      return <ChartSection section={section} actions={actions} />;
+    case 'buckets':
+      return <ChartSection section={section} cut={cut} actions={actions} />;
     case 'donut':
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
@@ -251,7 +264,7 @@ type OverviewProps = {
 };
 
 /** The kinds that take a whole row of the main column: their columns or their axis read across. The others (facts, tags, a list, a bar, a ring) share a row with their neighbours where the width holds two. */
-const WIDE: ReadonlySet<DetailSection['kind']> = new Set(['table', 'stats', 'chart']);
+const WIDE: ReadonlySet<DetailSection['kind']> = new Set(['table', 'stats', 'chart', 'buckets']);
 
 /**
  * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip

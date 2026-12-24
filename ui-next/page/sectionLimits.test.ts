@@ -92,3 +92,63 @@ describe('limitSections', () => {
     expect(sections.map((section) => (section.kind === 'kv' || section.kind === 'list' ? section.rows : 'other'))).toEqual([undefined, Array.prototype.slice.call(rows, 0, SECTION_LIMITS.pairs), undefined]);
   });
 });
+
+describe('the series and points of a chart', () => {
+  const line = (id: number, count: number) => ({ id: String(id), label: `s${String(id)}`, tone: 'blue' as const, points: Array.from({ length: count }, (_, i) => ({ timeMs: i, value: i })) });
+  const lines = (count: number, points: number) => Array.from({ length: count }, (_, id) => line(id, points));
+  const chart = (series: ReturnType<typeof lines>, id = 'c'): DetailSection => ({ id, kind: 'chart', title: id, series });
+  const buckets = (series: ReturnType<typeof lines>): DetailSection => ({ id: 'b', kind: 'buckets', title: 'b', bucketMs: 1, series });
+  const one = (section: DetailSection) => {
+    const { sections, cuts } = limitSections([section]);
+    const kept = sections[0];
+    if (kept?.kind !== 'chart' && kept?.kind !== 'buckets') {
+      throw new Error('no chart');
+    }
+
+    return { series: kept.series, cut: cuts.get(kept) };
+  };
+
+  it('hands on the plugin\'s own series while they are within the limits, so that a chart is not prepared again', () => {
+    const series = lines(SECTION_LIMITS.series, 3);
+    expect(one(chart(series))).toEqual({ series, cut: undefined });
+    expect(one(chart(series)).series).toBe(series);
+  });
+
+  it('keeps the first lines, and says how many it left out', () => {
+    const { series, cut } = one(chart(lines(SECTION_LIMITS.series + 3, 1)));
+    expect(series.map(({ id }) => id)).toEqual(Array.from({ length: SECTION_LIMITS.series }, (_, id) => String(id)));
+    expect(cut).toMatchObject({ hiddenSeries: 3 });
+  });
+
+  it('keeps the latest points of a long series and every point of a short one, as the same lists each time', () => {
+    const given = [line(0, SECTION_LIMITS.points + 5), line(1, 2)];
+    const { series, cut } = one(chart(given));
+    expect(series[0]?.points).toHaveLength(SECTION_LIMITS.points);
+    expect(series[0]?.points[0]?.timeMs).toBe(5);
+    expect(series[1]?.points).toEqual(given[1]?.points);
+    expect(series[0]).toMatchObject({ id: '0', label: 's0', tone: 'blue' });
+    expect(cut).toMatchObject({ latest: SECTION_LIMITS.points });
+    expect(one(chart(given)).series).toBe(series);
+  });
+
+  it('does not draw a stack without some of its parts: a bar would be shorter than its amount', () => {
+    expect(one(buckets(lines(SECTION_LIMITS.series + 1, 1))).cut).toMatchObject({ unstackable: SECTION_LIMITS.series + 1 });
+    expect(one(buckets(lines(SECTION_LIMITS.series, 1))).cut).toBeUndefined();
+  });
+
+  it('shares one number of points among the charts of a view: a later chart keeps fewer of its latest', () => {
+    const full = lines(5, SECTION_LIMITS.points);
+    const { sections, cuts } = limitSections(Array.from({ length: 7 }, (_, i) => chart(full, String(i))));
+    expect(sections.map((section) => cuts.get(section)?.latest)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    const { sections: some, cuts: cut } = limitSections([...Array.from({ length: 4 }, (_, i) => chart(full, String(i))), chart(lines(3, 100), 'small'), chart(full, 'last')]);
+    expect(some.map(({ id }) => id)).toEqual(['0', '1', '2', '3', 'small', 'last']);
+    expect(cut.get(some[4])).toBeUndefined();
+    expect(cut.get(some[5])?.latest).toBe(Math.floor((SECTION_LIMITS.viewPoints - 4 * 5 * SECTION_LIMITS.points - 300) / 5));
+  });
+
+  it('leaves series and points that are not lists to the card, which says that it failed', () => {
+    expect(one({ id: 'c', kind: 'chart', title: 'c', series: { length: 90 } } as unknown as DetailSection).series).toEqual({ length: 90 });
+    const odd = [null, { id: 'a', label: 'a', tone: 'blue', points: 'x' }];
+    expect(one({ id: 'c', kind: 'chart', title: 'c', series: odd } as unknown as DetailSection).series).toBe(odd);
+  });
+});

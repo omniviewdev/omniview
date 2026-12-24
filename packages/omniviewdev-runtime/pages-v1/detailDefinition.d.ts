@@ -1,4 +1,5 @@
 import type {
+  BarChartSeries,
   Cell,
   DataTableAlign,
   FindingCell,
@@ -220,7 +221,8 @@ export type DetailStatsSection = DetailSectionBase & {
 
 /**
  * Values over time, with their key (the mock's `H.line`): egress, utilization against an alarm, desired against in service. Drawn with the kit's `LineChart`, an image named by `label` and each series' latest, lowest and highest
- * value, with a tip over each instant. A series' points are the runtime's prepared metric points as they are (a range result's `points`): a `null` is a gap, drawn as one and never as a zero.
+ * value. The page adds the switch to the same readings as a table, and one inspected time that every chart of the Overview shares. A series' points are the runtime's prepared metric points as they are (a range result's `points`): a `null` is a gap, drawn as one and never as a zero.
+ * The page draws the first 24 series and the latest 10,000 points of each, and says what it left out; the charts of one view share 250,000 points.
  */
 export type DetailChartSection = DetailSectionBase & {
   readonly kind: 'chart';
@@ -237,6 +239,34 @@ export type DetailChartSection = DetailSectionBase & {
   readonly min?: number | undefined;
   readonly max?: number | undefined;
   /** Dashed lines across the plot, with their words: an alarm, a budget, an objective. */
+  readonly thresholds?: readonly LineChartThreshold[] | undefined;
+  /** Of the plot: 120, 160 (the default) or 200 px. */
+  readonly height?: LineChartHeight | undefined;
+};
+
+/**
+ * Amounts per bucket of time, with their key: restarts each 15 minutes, failed requests by class, deployments each day. Drawn with the kit's `BarChart`, as a `chart` section is with its `LineChart`: the same switch to a table, and the same
+ * inspected time, at which it shows the bucket that holds the moment. The buckets come made: the page adds nothing up over time. Use `chart` for a level or a rate that is sampled.
+ */
+export type DetailBucketsSection = DetailSectionBase & {
+  readonly kind: 'buckets';
+  readonly placement?: DetailPlacement | undefined;
+  /** What the chart counts over which span ("Restarts, last 3 hours"): the start of its accessible name. Default: the section's title. */
+  readonly label?: string | undefined;
+  /** How long a bucket is, in milliseconds: more than zero, and the same for all of them. */
+  readonly bucketMs: number;
+  /**
+   * One series, or the parts of one amount, stacked in this order from the bottom. A point's `timeMs` is the start of its bucket and its `value` the amount, zero or more; `null` is a bucket that was not recorded, drawn as such and never as a zero.
+   * At most 24: a stack without some of its parts would say less than the amount, so one with more is not drawn and its card says why. The points are bounded as those of a `chart` section.
+   */
+  readonly series: readonly BarChartSeries[];
+  /** The span of the time axis in epoch milliseconds: the window the page asked for, so that buckets missing at its ends show as missing. Default: the first bucket to the end of the last. */
+  readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
+  /** An amount in words with its unit ("3 restarts"). Default: the number, grouped. */
+  readonly format?: ((value: number) => string) | undefined;
+  /** The top of the value axis, which starts at zero. Default: a round number at or above the tallest stack. */
+  readonly max?: number | undefined;
+  /** Dashed lines across the plot, with their words: a budget, a target. */
   readonly thresholds?: readonly LineChartThreshold[] | undefined;
   /** Of the plot: 120, 160 (the default) or 200 px. */
   readonly height?: LineChartHeight | undefined;
@@ -281,7 +311,7 @@ export type DetailBarSection = DetailSectionBase & {
  * A section of the Overview. A table's rows are of one type the plugin knows and the page does not, so a section of any row type is held under the one erased type here, as a
  * contribution's pages are (`PageV1`): each section is typed with its rows where the plugin writes it (`satisfies DetailTableSection<Row>`).
  */
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
