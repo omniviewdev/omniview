@@ -379,6 +379,31 @@ func TestWhatIsKeptFromAnAgentLeavesNoTrace(t *testing.T) {
 			// A watch reads no signal, whoever may read it: [TestContextUpdatesCoalesce] holds that.
 		},
 		{
+			name: "resource reads are off",
+			keep: func(t *testing.T, r *proofRig) {
+				require.NoError(t, r.pageRig.service.SetToolOverride(r.settingsCtx, Scope{PluginID: contextPlugin, ConnectionID: contextConnection},
+					ident.MCPName(contextPlugin, "resource_"+resourceReadGroup), ToolOverride{Enabled: new(false)}))
+			},
+			// The agent is told where the person is, and nothing that is on the connection.
+			marks:   []string{"canary-connection", "canary-plugin"},
+			absent:  []string{`"title"`, `"crumbs"`, `"subject"`, `"focus"`, `"scope"`, `"health"`, `"signals"`},
+			changes: everything,
+		},
+		{
+			name: "the plugin's agent content is off",
+			keep: func(t *testing.T, r *proofRig) {
+				require.NoError(t, r.pageRig.service.SetAgentContent(r.settingsCtx, contextPlugin, false))
+			},
+			// The plugin's words go: titles, check titles, signal names and the texts of events. The names of resources stay.
+			marks: []string{
+				"canary-connection", "canary-focus", "canary-label", "canary-object", "canary-panel", "canary-part",
+				"canary-plugin", "canary-scope", "canary-second", "canary-third", "canary.cpu",
+			},
+			absent:  []string{`"title"`, `"crumbs"`, `"contribution"`, `"findings"`, `"reason"`, `"message"`},
+			signals: 2,
+			changes: everything,
+		},
+		{
 			name:   "the type is hidden",
 			keep:   func(_ *testing.T, r *proofRig) { r.types.hidden.Store(true); r.view.Changed() },
 			marks:  addresses,

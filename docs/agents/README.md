@@ -42,12 +42,14 @@ The default level is **The page**. An installation whose agent server was alread
 ## What stays hidden
 
 - **A blocked connection, a switched-off plugin, a connection that Omniview does not know.** The answer holds no id, name, title or resource of it: only `"withheld":{"page":1,…}`. The three read the same, and a subscriber is not told when you move around there.
-- **A connection whose resources the agent may not read** (a preset of none, or the read tools switched off). The agent is told the connection and the kind of page, and nothing that is on it.
+- **A connection whose resources the agent may not read** (a preset of none, or the read tools switched off). The agent is told the connection, the plugin, the kind of page, whether the page has unsaved edits and which tool the bottom panel shows, and nothing that is on the connection.
 - **A type whose values are hidden from agents**, such as a Secret. The agent is told the address of the object (provider, type, scope and id) and no label, part, title, breadcrumb, health or signal.
 - **What you type.** No search text, no form content, no editor content, no terminal or log output.
 - **Credentials and compressed data** in titles, labels and event messages are removed. An id that would have to be changed to be shown is left out and counted.
 
 Omniview keeps the record in memory, one per window. It is not written to disk, logged or traced. Each read by an agent is in the audit log, without its content.
+
+The events that are read for an agent are also kept in memory, so that an agent that asks again does not make the cluster answer again: at most 5 for a resource, credentials removed, each reason and message cut to 512 bytes. They are dropped at the end of the 15 seconds in which they were read, also when you switch sharing off in between. Nothing is read from them without the same checks as the first read.
 
 ## What this cannot promise
 
@@ -62,8 +64,8 @@ Omniview keeps the record in memory, one per window. It is not written to disk, 
 There is nothing to implement, and Omniview sends a plugin nothing for this. What your plugin already declares decides what an agent sees.
 
 - **Hide a type's values.** Set `AgentValues` to hidden on the resource type, or mark its history sensitive and leave `AgentValues` unset. Agents then get the address of an object and nothing else of it. A type that Omniview holds no declaration of is treated the same way.
-- **Titles, breadcrumbs, labels and part names** of your pages are shown to agents that may read the connection. Do not put values of a resource in them. Where your plugin's agent content is off, an agent gets neither the title, the breadcrumbs, the names of your signals, the titles of your checks, or the reason and message of your events.
+- **Titles, breadcrumbs, labels and part names** of your pages are shown to agents that may read the connection. Do not put values of a resource in them. Where your plugin's agent content is off, an agent gets neither the title, the breadcrumbs, the names of your signals, the titles of your checks, or the reason and message of your events. The names and labels of resources stay.
 - **Check titles** are shown, so keep them static. Finding sentences and evidence are not.
 - **Signals** come from the providers that your plugin or the person has bound, as your pages read them. For agents, the events of one object are read once in 15 seconds at most.
-- **A custom page** has no subject: an agent is told its title and connection only.
+- **A custom page** has no subject. An agent is told your plugin, the title and breadcrumbs, the connection, the scope, the bottom panel, and the row or node that the page says it has in focus.
 - Ids, scope values and type names that hold control characters or look like credentials are never shown rewritten. The subject that holds one is left out.
