@@ -21,14 +21,16 @@ function Follow({ authority, need, retries }: { readonly authority: ExtensionAut
     setServed(authority, need, said);
   }, [authority, need, said]);
   const tried = useRef(retries);
+  // What a person can ask to have read again: a read that failed, and a catalog that came without some of its types.
+  const partial = isError || (data !== undefined && data.unread.length > 0);
   useEffect(() => {
     if (tried.current !== retries) {
       tried.current = retries;
-      if (isError) {
+      if (partial) {
         void refetch();
       }
     }
-  }, [retries, isError, refetch]);
+  }, [retries, partial, refetch]);
   useEffect(() => () => {
     setServed(authority, need, undefined);
   }, [authority, need]);

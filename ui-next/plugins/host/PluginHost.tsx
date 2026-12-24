@@ -2018,7 +2018,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const row = known?.connections.find(c => c.plugin === route.plugin && c.key === route.connection);
   const closed = owner !== undefined && scope === undefined && row !== undefined && row.state !== 'connected' && row.state !== 'connecting';
   const opening = owner !== undefined && scope === undefined && connectionComing(route, known);
-  // A restored view is neither listed nor refused while an answer is on its way, of its connection or of its owner's hook: that is loading, not unavailable. A read that failed is not on its way.
+  // A restored view is neither listed nor refused while an answer is on its way, of its connection or of its owner's hook: that is loading, not unavailable. A read that failed, or that did not say whether the type is there, is not on its way.
   const unread = !binding && !closed && unshown?.startsWith('!') === true;
   const loading = !binding && !unread && (opening || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
   const why = binding !== undefined || row === undefined ? undefined : closed ? isNotConnected(row.name) : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;

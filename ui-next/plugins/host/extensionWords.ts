@@ -78,6 +78,7 @@ export const factsLine = (fields: readonly string[]): string => (fields.length =
 
 // What a place or a saved view says of a connection, which is named (`connectionName.ts`).
 export const DOES_NOT_APPLY = 'Does not apply here';
+export const NOT_KNOWN_YET = 'Not known yet';
 export const waitingToHear = (connection: string): string => `Waiting to hear what ${connection} serves`;
 export const doesNotServe = (connection: string): string => `${connection} does not serve this.`;
 export const isNotConnected = (connection: string): string => `${connection} is not connected.`;

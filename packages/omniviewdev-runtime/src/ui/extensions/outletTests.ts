@@ -57,21 +57,27 @@ function answerAt(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected
 
 /**
  * Why the `type`, `label` and `serves` tests of a condition keep an offer off an outlet: `unserved`, its connection does not serve what is asked; `away`, another of them says no; else the connection that has yet to say what it
- * serves, as its key of `neededBy`, with a `!` in front where the read of it failed. Nothing where none says anything against the offer.
+ * serves, as its key of `neededBy`, with a `!` in front where no answer is on its way (the read failed, or the catalog came without saying whether the type is there); else `unknown`, where a label of the resource is not known.
+ * Nothing where none says anything against the offer.
  */
 export function unshown(when: readonly Asked[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>): string | undefined {
   let waiting: string | undefined;
+  let unknown: 'unknown' | undefined;
   for (const test of when ?? []) {
     if ((test.type ?? test.serves ?? test.label) === undefined) continue;
     const answer = answerAt(test, at, served);
     if (answer === false) return test.serves ? 'unserved' : 'away';
-    if (answer === undefined && test.serves && waiting === undefined) {
-      const [key] = neededBy([test], at);
-      // A read that failed is not on its way any more.
-      waiting = key !== undefined && served.get(key)?.catalog === null ? `!${key}` : key;
+    // A `type` test has no key, and a `label` test none where the outlet is at no resource: neither is ever answered there.
+    const key = answer === undefined ? keyOf(test, at) : undefined;
+    if (key === undefined) continue;
+    if (test.serves) {
+      // A connection that was answered, also by a read that failed, is not on its way any more.
+      waiting ??= served.get(key)?.catalog === undefined ? key : `!${key}`;
+    } else {
+      unknown = 'unknown';
     }
   }
-  return waiting;
+  return waiting ?? unknown;
 }
 
 /**

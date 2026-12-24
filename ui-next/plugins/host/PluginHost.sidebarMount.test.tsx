@@ -32,7 +32,7 @@ vi.mock('@omniviewdev/runtime/api', async (load) => {
   return { ...api, PluginManager: { ...api.PluginManager, ReadExtensionAsset: readRole } };
 });
 // The real followers read the catalog of a connection: what it says, that it cannot be read, and that the connection is closed are the test's to choose.
-const catalog = vi.hoisted(() => ({ types: [] as string[], fails: false, held: undefined as Promise<void> | undefined, closed: false, revision: 1, reads: 0 }));
+const catalog = vi.hoisted(() => ({ types: [] as string[], unread: [] as string[], fails: false, held: undefined as Promise<void> | undefined, closed: false, revision: 1, reads: 0 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (original) => ({
   ...await original<Record<string, unknown>>(),
   Catalog: async () => {
@@ -42,7 +42,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (o
       throw new Error('the catalog is out of reach');
     }
 
-    return { provider: 'acme', revision: String(catalog.revision), coverage: { kind: 'complete' }, types: catalog.types.map(type => ({ type })) };
+    return { provider: 'acme', revision: String(catalog.revision), coverage: { kind: 'complete' }, types: catalog.types.map(type => ({ type })), unread: catalog.unread };
   },
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: catalog.closed ? 'disconnected' : 'connected' }) }));
@@ -117,7 +117,7 @@ afterAll(() => {
   teardown();
 });
 beforeEach(() => {
-  Object.assign(catalog, { types: ['acme:cogs/Cog'], fails: false, held: undefined, closed: false, revision: 1, reads: 0 });
+  Object.assign(catalog, { types: ['acme:cogs/Cog'], unread: [], fails: false, held: undefined, closed: false, revision: 1, reads: 0 });
   readRole.mockReset().mockReturnValue(Object.assign(Promise.resolve(moduleText), { cancel: async () => undefined }));
 });
 afterEach(cleanup);
@@ -1002,6 +1002,16 @@ describe('a sidebar entry that asks what its connection serves', () => {
     await told('Couldn\'t read what West cluster serves.');
     expect(busy()).toBeNull();
     catalog.fails = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('says that what a saved view asks could not be read where the catalog came without it, and reads it again on Retry', async () => {
+    Object.assign(catalog, { types: ['acme:widgets/Widget'], unread: ['acme:cogs/*'] });
+    await serving();
+    await told('Couldn\'t read what West cluster serves.');
+    expect(busy()).toBeNull();
+    Object.assign(catalog, { types: ['acme:cogs/Cog'], unread: [], revision: 2 });
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText(managerBody)).toBeVisible();
   });

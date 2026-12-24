@@ -78,7 +78,7 @@ describe('what a place says of an offer that asks what its connection serves', (
     const authority = new ExtensionAuthority();
     const id = (label: string) => label.toLowerCase();
     await authority.replaceSources([{ id: 'peer', generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
-      offers: offers.map(([label]) => ({ ...item, id: id(label), label })), bindings: offers.map(([label, when]) => ({ offer: id(label), target: 'host/status-bar', when })) }) }]);
+      offers: offers.map(([label]) => ({ ...item, id: id(label), label, requests: ['connection'] })), bindings: offers.map(([label, when]) => ({ offer: id(label), target: 'host/status-bar', when })) }) }]);
     authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit: {}, subject: 'host', context: facts_ });
     return { authority, said: () => labelOf('host/status-bar', facts(authority.slots())).fill };
   }
@@ -88,7 +88,7 @@ describe('what a place says of an offer that asks what its connection serves', (
   it.each([
     ['its type is another', [{ type: [{ provider: 'acme', type: 'acme:cogs/*' }] }], { plugin: 'owner', connection: 'c1', resourceType: 'type:acme/acme:widgets/Widget' }],
     ['the page is at no resource', [{ type: [{ provider: 'acme', type: 'acme:cogs/*' }] }], undefined],
-    ['the label is not answered', [{ label: 'app' }], { plugin: 'owner', connection: 'c1', resourceKey: 'one' }],
+    ['the page has no resource to have a label', [{ label: 'app' }], { plugin: 'owner', connection: 'c1' }],
   ] as const)('says that an offer does not apply when %s', async (_what, when, context) => {
     const { authority, said } = await bar([['Pulse', when]], context);
     expect(said()).toBe('Does not apply here');
@@ -102,9 +102,43 @@ describe('what a place says of an offer that asks what its connection serves', (
     authority.dispose();
   });
 
-  it('does not wait for a connection on behalf of an offer that another test already rules out', async () => {
-    const { authority, said } = await bar([['Pulse', [cogs, { type: [{ provider: 'acme', type: 'acme:cogs/*' }] }]]], { plugin: 'owner', connection: 'c1', resourceType: 'type:acme/acme:widgets/Widget' });
+  it.each([
+    ['its type', { type: [{ provider: 'acme', type: 'acme:cogs/*' }] }],
+    ['a fact', { field: 'connection', equals: 'c2' }],
+  ])('does not wait for a connection on behalf of an offer that %s already rules out', async (_what, out) => {
+    const { authority, said } = await bar([['Pulse', [cogs, out]]], { plugin: 'owner', connection: 'c1', resourceType: 'type:acme/acme:widgets/Widget' });
     expect(said()).toBe('Does not apply here');
+    authority.dispose();
+  });
+
+  it('says that it is not known yet while a label is not answered, and that the offer does not apply once it is answered no', async () => {
+    const { authority, said } = await bar([['Pulse', [{ label: 'app' }]]], { plugin: 'owner', connection: 'c1', resourceKey: 'one' });
+    const answer = (has: boolean | null) => {
+      setServed(authority, JSON.stringify(['owner', 'c1', 'one', 'app', null]), has);
+    };
+
+    expect(said()).toBe('Not known yet');
+    // The host holds nothing of the resource: still not a no.
+    answer(null);
+    expect(said()).toBe('Not known yet');
+    answer(false);
+    expect(said()).toBe('Does not apply here');
+    authority.dispose();
+  });
+
+  it('names a connection that has yet to answer before what is not known of a label, and that before another offer\'s no', async () => {
+    const { authority, said } = await bar([['Gear', [{ type: [{ provider: 'acme', type: 'acme:cogs/*' }] }]], ['Mark', [{ label: 'app' }]], ['Pulse', [cogs]]],
+      { plugin: 'owner', connection: 'c1', resourceKey: 'one', resourceType: 'type:acme/acme:widgets/Widget' });
+    expect(said()).toBe('Waiting to hear what owner:c1 serves');
+    setServed(authority, JSON.stringify(['owner', 'c1']), { provider: 'acme', types: ['acme:widgets/Widget'], unread: [] });
+    expect(said()).toBe('Not known yet');
+    authority.dispose();
+  });
+
+  it('says that what the connection serves cannot be read where its catalog came without the type', async () => {
+    const { authority, said } = await bar([['Pulse', [cogs]]]);
+    setServed(authority, JSON.stringify(['owner', 'c1']), { provider: 'acme', types: ['acme:widgets/Widget'], unread: ['acme:cogs/*'] });
+    expect(said()).toBe('Couldn\'t read what owner:c1 serves.');
     authority.dispose();
   });
 

@@ -213,7 +213,7 @@ export type LiveSlot = {
   /** Whether a placement of it stands now: what is filled is what that placement shows. A point that is watched and has no contributor has none. */
   readonly placed: boolean;
   readonly filledBy: ReadonlyArray<{ readonly offer: string; readonly contributor: string; readonly label: string }>;
-  /** Why nothing shows where offers are bound: `away`, their tests say no; else the connection that is not answered yet, `[plugin, connection]` as text, with a `!` in front where the read of it failed. */
+  /** Why nothing shows where offers are bound: `away`, their tests say no; `unknown`, a label is not known; else the connection that is not answered yet, `[plugin, connection]` as text, with a `!` in front where no answer is on its way. */
   readonly unfilled?: string | undefined;
 };
 
@@ -814,10 +814,14 @@ export class ExtensionAuthority {
       let unfilled: string | undefined;
       for (const lease of filledBy.length ? [] : leases ?? []) {
         for (const row of this.#view(lease, this.#snapshot(point))) {
-          // Offers are bound here and none is drawn. A connection that is still to answer, or could not be read, is said before a no.
-          if ((unfilled ?? 'away') === 'away') {
+          // Offers are bound here and none is drawn. A connection that is still to answer, or could not be read, is said first, then what is not known, and a no last.
+          if (unfilled === undefined || unfilled === 'away' || unfilled === 'unknown') {
             const why = this.#unshown(lease, row);
-            unfilled = why?.startsWith('[') === true || why?.startsWith('!') === true ? why : 'away';
+            if (why === 'unknown' || why?.startsWith('[') === true || why?.startsWith('!') === true) {
+              unfilled = why;
+            } else {
+              unfilled ??= 'away';
+            }
           }
         }
       }
