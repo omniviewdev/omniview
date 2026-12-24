@@ -18,9 +18,9 @@ import (
 // cutWhere cuts the installation off at the first change after which what is left is what holds asks for.
 func cutWhere(t *testing.T, from, to string, holds func(h *cutHost, recovery *archiveRecovery) bool) (*cutHost, *archiveRecovery) {
 	t.Helper()
-	_, changes := cut(t, from, to, -1)
+	_, changes := cutInstall(t, from, to, -1)
 	for n := range changes {
-		h, _ := cut(t, from, to, n)
+		h, _ := cutInstall(t, from, to, n)
 		recovery, err := h.pm.readArchiveRecovery(cutPlugin)
 		require.NoError(t, err)
 		if recovery != nil && holds(h, recovery) {

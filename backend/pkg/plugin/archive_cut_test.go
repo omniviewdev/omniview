@@ -177,8 +177,8 @@ func cutScenarios() []cutScenario {
 	return []cutScenario{{"first installation", "", "1.0.0"}, {"update", "1.0.0", "2.0.0"}}
 }
 
-// cut makes a host that was cut off after n changes of its transaction, and answers how many changes it asked for. A negative n cuts nothing.
-func cut(t *testing.T, from, to string, n int) (*cutHost, int) {
+// cutInstall makes a host that was cut off after n changes of its transaction, and answers how many changes it asked for. A negative n cuts nothing.
+func cutInstall(t *testing.T, from, to string, n int) (*cutHost, int) {
 	t.Helper()
 	h := newCutHost(t)
 	if from != "" {
@@ -194,11 +194,11 @@ func cut(t *testing.T, from, to string, n int) (*cutHost, int) {
 
 func TestAnInstallationCutOffAtAnyChangeIsWholeAfterTheNextStart(t *testing.T) {
 	for _, scenario := range cutScenarios() {
-		_, changes := cut(t, scenario.from, scenario.to, -1)
+		_, changes := cutInstall(t, scenario.from, scenario.to, -1)
 		require.Positive(t, changes)
 		for n := range changes {
 			t.Run(fmt.Sprintf("%s/%d changes", scenario.name, n), func(t *testing.T) {
-				h, _ := cut(t, scenario.from, scenario.to, n)
+				h, _ := cutInstall(t, scenario.from, scenario.to, n)
 				due := h.due(scenario.from, scenario.to)
 
 				require.NoError(t, h.start())
@@ -215,9 +215,9 @@ func TestARecoveryCutOffAtAnyChangeIsFinishedByTheStartAfter(t *testing.T) {
 		t.Skip("slow: every pair of a cut of the installation and a cut of its recovery")
 	}
 	for _, scenario := range cutScenarios() {
-		_, changes := cut(t, scenario.from, scenario.to, -1)
+		_, changes := cutInstall(t, scenario.from, scenario.to, -1)
 		for n := range changes {
-			measured, _ := cut(t, scenario.from, scenario.to, n)
+			measured, _ := cutInstall(t, scenario.from, scenario.to, n)
 			recovery, err := measured.pm.readArchiveRecovery(cutPlugin)
 			require.NoError(t, err)
 			if recovery == nil {
@@ -228,7 +228,7 @@ func TestARecoveryCutOffAtAnyChangeIsFinishedByTheStartAfter(t *testing.T) {
 			measured.svc.InterruptChanges(nil)
 			for m := range *starting {
 				t.Run(fmt.Sprintf("%s/%d changes then %d", scenario.name, n, m), func(t *testing.T) {
-					h, _ := cut(t, scenario.from, scenario.to, n)
+					h, _ := cutInstall(t, scenario.from, scenario.to, n)
 					due := h.due(scenario.from, scenario.to)
 					h.cutAfter(m)
 					_ = h.start()
