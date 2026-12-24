@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 14,
+  "revision": 15,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:e08b763e9c8a58511804fafeecd84c5de9abe62430373a93714f423af5b84de6",
+  "digest": "sha256:7ef4ed0e4ab080e7d962a5f981d32098889309b2200cdebc2a5ff5fe27ace6f1",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1440,6 +1440,18 @@
     {
       "key": "export:LOG_ORIGINS",
       "since": 0
+    },
+    {
+      "key": "export:LayoutOption",
+      "since": 15
+    },
+    {
+      "key": "export:LayoutSwitch",
+      "since": 15
+    },
+    {
+      "key": "export:LayoutSwitchProps",
+      "since": 15
     },
     {
       "key": "export:Legend",
@@ -9198,6 +9210,38 @@
       "since": 0
     },
     {
+      "key": "member:LayoutOption.hint",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.icon",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.label",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutOption.value",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.layouts",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.onValueChange",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.page",
+      "since": 15
+    },
+    {
+      "key": "member:LayoutSwitchProps.value",
+      "since": 15
+    },
+    {
       "key": "member:LegendItem.label",
       "since": 0
     },
@@ -11430,8 +11474,16 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderProps.tile.brand",
+      "since": 15
+    },
+    {
       "key": "member:PageHeaderProps.tile.icon",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderProps.tile.image",
+      "since": 15
     },
     {
       "key": "member:PageHeaderProps.tile.tone",
@@ -11522,8 +11574,16 @@
       "since": 13
     },
     {
+      "key": "member:PageTileProvider.(0).tile.brand",
+      "since": 15
+    },
+    {
       "key": "member:PageTileProvider.(0).tile.icon",
       "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.image",
+      "since": 15
     },
     {
       "key": "member:PageTileProvider.(0).tile.tone",
