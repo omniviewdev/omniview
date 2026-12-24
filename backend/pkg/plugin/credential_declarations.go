@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The credential types that a user may enter for a plugin, and the slots of its connections, as a form needs them (the declarations
@@ -207,4 +208,12 @@ func slotDeclarations(inventory credential.Inventory) []CredentialSlotDeclaratio
 		slots = append(slots, CredentialSlotDeclaration{Name: slot.Name, Accepts: accepts, Title: slot.Title, Description: slot.Description})
 	}
 	return slots
+}
+
+// VisitConnections calls visit with each connection that the plugins list, with the keys and the sign-ins that no window
+// reads (resource.Controller). The credential service reads it, and it is not a Wails method.
+func (pm *pluginManager) VisitConnections(visit func(pluginID string, connection *types.Connection)) {
+	if listed := pm.credentialBinds.listed; listed != nil {
+		listed.VisitConnections(visit)
+	}
 }
