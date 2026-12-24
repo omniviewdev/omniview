@@ -35,13 +35,17 @@ func (nothing) PluginName(string) (string, bool)     { return "", false }
 func (nothing) Name(string, string) (string, bool)   { return "", false }
 func (nothing) Owners(string) []string               { return nil }
 func (nothing) Workspaces() []agentcontext.Workspace { return nil }
+func (nothing) Follow(func()) func()                 { return func() {} }
+func (nothing) Findings(string, string, string, string, func(string) bool) agentcontext.Findings {
+	return agentcontext.Findings{}
+}
 func (nothing) HeldType(string, string, string) (resourcev2.ResourceType, bool) {
 	var none resourcev2.ResourceType
 	return none, false
 }
 
 func TestOnlyAnAgentsCallIsAnswered(t *testing.T) {
-	view := agentcontext.NewView(agentcontext.NewStore(), nothing{}, nothing{}, nothing{}, time.Now)
+	view := agentcontext.NewView(agentcontext.NewStore(), nothing{}, nothing{}, nothing{}, nothing{}, time.Now)
 	t.Cleanup(view.Close)
 	tool := New(view).Tools()[0]
 

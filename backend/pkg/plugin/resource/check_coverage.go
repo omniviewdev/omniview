@@ -35,6 +35,10 @@ const (
 	CheckCoverageNoProvider CheckCoverageReason = "no-provider"
 	// CheckCoverageNotConnected says a source that a person saved for the connection is not connected.
 	CheckCoverageNotConnected CheckCoverageReason = "not-connected"
+	// CheckCoverageOff says no check runs on the connection. Only [CheckConnectionCoverage.Uncovered] says it.
+	CheckCoverageOff CheckCoverageReason = "off"
+	// CheckCoverageTurnedOff says every check of the type is turned off. Only [CheckConnectionCoverage.Uncovered] says it.
+	CheckCoverageTurnedOff CheckCoverageReason = "turned-off"
 )
 
 // CheckTypeCoverage is a type that checks read and that is not fully read.
@@ -380,4 +384,41 @@ func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower,
 	}
 	slices.SortFunc(skips, func(a, b CheckTypeSkip) int { return cmp.Compare(a.Type, b.Type) })
 	return skips
+}
+
+// Uncovered says why the checks of the connection do not cover a type, and is empty where they do, which alone lets no
+// finding of an object of it read as nothing wrong: checks are on for the connection, what it holds is read, some check
+// of the type is on, and no gap names the type. The findings section of a resource asks the same (coverage.ts).
+func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
+	switch {
+	case c.Off:
+		return CheckCoverageOff
+	case c.Unread != "":
+		return c.Unread
+	case slices.Contains(c.TurnedOff, typ):
+		return CheckCoverageTurnedOff
+	}
+	for _, one := range c.Types {
+		if one.Type == typ {
+			return one.Reason
+		}
+	}
+	return ""
+}
+
+// Unjudged counts the checks of a type that are known not to have judged an object of it: the ones that are stopped or
+// refused, or that judged nothing of the type. judged says whether a check has a finding on the object, and so judged it.
+// The engine counts by type and check since the last full pass and holds nothing of an object that no check found
+// anything on: an object that a check missed among others that it judged is not known here.
+func (c *CheckConnectionCoverage) Unjudged(typ string, judged func(check string) bool) int {
+	count := 0
+	for i := range c.Engine.Rows {
+		row := &c.Engine.Rows[i]
+		missed := row.Quarantined || len(row.Refused) > 0 ||
+			row.Cleared == 0 && row.Fired == 0 && (row.Skipped > 0 || len(row.Unknown) > 0)
+		if row.Type == typ && missed && !judged(row.Check) {
+			count++
+		}
+	}
+	return count
 }

@@ -29,6 +29,7 @@ type View struct {
 	store       *Store
 	connections Connections
 	types       Types
+	health      Health
 	windows     Windows
 	now         func() time.Time
 
@@ -40,12 +41,14 @@ type View struct {
 	wake    chan struct{}
 	stop    chan struct{}
 	stopped chan struct{}
+	// unfollow ends the following of the findings, which starts with the goroutine.
+	unfollow func()
 }
 
 // NewView makes a view of what store holds, with now as its clock. A store has one view.
-func NewView(store *Store, connections Connections, types Types, windows Windows, now func() time.Time) *View {
+func NewView(store *Store, connections Connections, types Types, health Health, windows Windows, now func() time.Time) *View {
 	v := new(View)
-	v.store, v.connections, v.types, v.windows, v.now = store, connections, types, windows, now
+	v.store, v.connections, v.types, v.health, v.windows, v.now = store, connections, types, health, windows, now
 	v.watches = make(map[*watch]struct{})
 	v.wake, v.stop = make(chan struct{}, 1), make(chan struct{})
 	store.observe(v.Changed)
@@ -198,6 +201,7 @@ func (r *pageReading) subjects() bool {
 	if record.Subject != nil {
 		r.out.Subject = r.own(record.Subject)
 		named = r.out.Subject.named()
+		r.health(r.out.Subject, record.Subject)
 	}
 	if focus := record.Focus; focus != nil {
 		// The links of a graph, also of a page's, reach across connections, and a node can be of another plugin's
@@ -208,6 +212,7 @@ func (r *pageReading) subjects() bool {
 			r.out.Focus = r.own(focus)
 		}
 		named = named && r.out.Focus.named()
+		r.health(r.out.Focus, focus)
 	}
 	if selection != nil {
 		served := &answerSelection{Count: selection.Count, Subjects: []*answerSubject{}}
@@ -262,6 +267,9 @@ func (r *pageReading) subject(subject *Subject, owners []string) *answerSubject 
 	}
 	out := new(answerSubject)
 	out.Kind = subject.Kind
+	if len(owners) == 1 {
+		out.plugin = owners[0]
+	}
 	if r.out.Connection == nil || r.out.Connection.ID != connection {
 		out.Connection = connection
 	}
