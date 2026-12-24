@@ -86,7 +86,13 @@ func verifyLifecycleClient(client *lc.Client, id string, protocol int) error {
 
 // ReloadManagedPlugin revalidates cancellation and exact managed source after
 // acquiring the lifecycle lock; a queued old watcher cannot reload a rebound ID.
-func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, generation string) error {
+func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, generation string) (resultErr error) {
+	// Deferred before the lock is taken, so it runs after the lock is released.
+	defer func() {
+		if resultErr == nil {
+			pm.loadWaiting(id)
+		}
+	}()
 	lock := pm.pluginOpsLock(id)
 	lock.Lock()
 	defer lock.Unlock()

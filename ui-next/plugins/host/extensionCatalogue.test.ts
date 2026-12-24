@@ -37,9 +37,11 @@ describe('the catalogue', () => {
     const a = new ExtensionAuthority();
     const second = source('aaa', [], [{ ...offer, label: 'Other' }], [edge], { name: 'Aaa' });
     await a.replaceSources([peer, owner, second]);
-    // The host declares two points of its own, which no plugin offers to here: they come first, as the owner `host` sorts before any plugin's.
+    // The host declares points of its own, which no plugin offers to here: they come first, as the owner `host` sorts before any plugin's.
     const own = (a.catalogue().points).filter((candidate) => candidate.owner === 'host');
     expect(own.map((candidate) => [candidate.point, candidate.label, candidate.placement, candidate.protocol, candidate.entries.length])).toEqual([
+      ['host/resource-item', 'Resource item', 'resource-item', 'host/resource-item@1', 0], ['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
+      ['host/resource-tab', 'Resource tab', 'resource-tab', 'host/resource-tab@1', 0],
       ['host/status-bar', 'Status bar', 'status-bar', 'host/status-item@1', 0], ['host/top-bar', 'Top bar', 'top-bar', 'host/top-item@1', 0],
     ]);
     expect({ ...a.catalogue(), points: a.catalogue().points.filter((candidate) => candidate.owner !== 'host') }).toEqual({
@@ -52,6 +54,27 @@ describe('the catalogue', () => {
       newer: new Map(),
       notRunning: [],
     });
+    a.dispose();
+  });
+
+  it('lists an offer at a point of a resource as waiting, since nothing places it yet, beside an item of a bar that is placed', async () => {
+    const offers = [
+      { id: 'tab', label: 'Tab', kind: 'view', protocol: 'host/resource-tab@1', requests: ['type'] },
+      { id: 'run', label: 'Run', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } },
+      { id: 'card', label: 'Card', kind: 'section', protocol: 'host/resource-section@1', requests: [] },
+      { id: 'pulse', label: 'Pulse', kind: 'item', protocol: 'host/status-item@1', requests: [] },
+    ] as const satisfies readonly ExtensionOffer[];
+    const bound = [
+      { offer: 'tab', target: 'host/resource-tab' }, { offer: 'run', target: 'host/resource-item' },
+      { offer: 'card', target: 'host/resource-section' }, { offer: 'pulse', target: 'host/status-bar' },
+    ];
+    const a = new ExtensionAuthority();
+    await a.replaceSources([source('peer', [], offers, bound, { name: 'Peer' })]);
+    expect(['tab', 'item', 'section'].map((name) => entriesOf(a, `host/resource-${name}`).map((e) => [e.offer, e.state, e.brief?.problem]))).toEqual([
+      [['peer/tab', 'waiting', 'Nothing places it yet.']], [['peer/run', 'waiting', 'Nothing places it yet.']], [['peer/card', 'waiting', 'Nothing places it yet.']],
+    ]);
+    expect(entriesOf(a, 'host/resource-tab')[0]?.sentence).toBe('Peer › Tab is listed, and Omniview places nothing at Resource tab yet.');
+    expect(states(entriesOf(a, 'host/status-bar'))).toEqual([['peer/pulse', 'active']]);
     a.dispose();
   });
 

@@ -177,9 +177,8 @@ func TestArchiveReceiptTracksInstallRatherThanIdenticalBytes(t *testing.T) {
 	pm := newTestManager(t)
 	archive := themeArchive(t, "1.0.0", themeFamily("#81A1C1"))
 	local := plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveLocal}
-	pick, err := pm.previewLocalPlugin(archive, false)
-	require.NoError(t, err)
-	require.NoError(t, pm.InstallNewLocalPlugin(pick.Token), "no registry, custom trust setting, or signing key for local installs")
+	_, err := pm.installPickedFile(t.Context(), archive, (&person{allow: true}).ask)
+	require.NoError(t, err, "no registry, custom trust setting, or signing key for local installs")
 	require.Equal(t, local, listedPlugin(t, pm, themeOwner).ArchiveProvenance, "a picker digest is not a signature")
 
 	release, key := signedTestRelease(t, archive)

@@ -149,6 +149,22 @@ export { Detail as detail };
 | `menu` | `context-menu` | An action: `info`, `openView`, `openLinked` or `command` | |
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view or an `overview-section` offer may declare `linked`. |
 | `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
+| `view`, `menu`, `section` | `resource-tab`, `resource-item`, `resource-section`, the host's points of a resource (`hostPoints.resourceTab`, `.resourceItem`, `.resourceSection`) | A Body, an action, or a feature returning `{ label, value }`, built with `defineViewOffer`, `defineMenuOffer` or `defineOffer` at the point | See [The host's points of a resource](#the-hosts-points-of-a-resource). |
+
+### The host's points of a resource
+
+A tab on the page of a resource, an item in its ⋯ menu and in a row's menu, and a card in its Overview, on every page of a type, also where the type's owner declares no point. An offer names the point and nothing of a plugin:
+
+```ts
+const tab = defineViewOffer(hostPoints.resourceTab, {
+  label: 'Versions', requests: ['type', 'id'],
+  when: [{ type: types({ provider: 'acme', type: 'widgets:/cogs' }) }],
+});
+```
+
+**Nothing places these points yet.** The packager takes the offer and the Extensions page lists it as waiting.
+
+The facts are `plugin`, `connection`, `resourceType` and `resourceKey` (as in the bars), `provider` and `type` (the resource's own, plain: what a selector names), `id`, `name`, `scope` (a list of `<dimension>=<value>`) and `version`. All but `plugin` and `connection` are optional, and no fact is added to them. An offer may give an `order` (0 to 100, 50 where there is none); a tab and a card may declare `linked`. A menu item that opens a view names one of its own plugin's, bound to `hostPoints.resourceTab`. Each point counts its own limits: 4 tabs, 12 items and 6 cards on a page, and 3, 3 and 2 of one plugin.
 
 **Facts.** A protocol declares `fields` with the tags `'string'`, `'number'` and `'list'` (a list of strings). A fact is a string, a finite number or a list of at most 64 strings of at most 256 UTF-16 units: no resources, nested objects, `null`, functions or credentials. A contributor is handed *owner-declared ∩ offer-requested*, copied into a frozen snapshot; a key outside that set is absent, not `undefined`. `0`, `''` and `[]` are real values. The type of what the owner hands is exact (`PointContext<typeof point>`); what the contributor is handed is a subset (`OfferInput<typeof offer>`).
 
@@ -162,15 +178,15 @@ The same three states apply to a sidebar point's facts, which the owner's hook `
 
 | Test | Holds when | At which points |
 | --- | --- | --- |
-| `{ type: selector or list }` | the resource of the point is of a type that matches | those at a resource: the status bar and the top bar |
+| `{ type: selector or list }` | the resource of the point is of a type that matches | the host's points that name a resource: the status bar, the top bar and the three points of a resource. Never a point a plugin declares |
 | `{ label: key }`, `{ label: key, equals: value }` | the resource has the label, or has it with the value | the same |
 | `{ serves: selector or list }` | the connection the point is read in has a type that matches | every point read in a connection, those that plugins declare too |
 
-A selector is `{ provider, type }`: one provider, with no wildcard, and a type that is exact, `<prefix>/*` (every type that begins with the prefix and a slash) or `*`, compared byte for byte. A list is 1 to 16 selectors of one provider and holds where one does; `types(selector)` names a selector once for several tests. `type` and `serves` come at most once in a condition, and each label once. The packager and both decoders refuse a test where it can never hold, such as `type` at a point a plugin declares. The manifest writes the selectors as a list.
+A selector is `{ provider, type }`: one provider, with no wildcard, and a type that is exact, `<prefix>/*` (every type that begins with the prefix and a slash) or `*`, compared byte for byte. A list is 1 to 16 selectors of one provider and holds where one does; `types(selector)` names a selector once for several tests. `type` and `serves` come at most once in a condition, and each label once. The packager and both decoders refuse a test where it can never hold, such as `type` at a point a plugin declares, whoever declares it and whatever its placement: the rule is asked of the point a binding names. An owner whose own page should be tested by type has the host's point on the same page. The manifest writes the selectors as a list.
 
 `type` and `serves` have three answers: yes, no and not known. `type` is not known where the page has no resource. `serves` is not known while the connection is not connected or its catalog is not read, and where no listed type matches and a selector of the catalog's `unread` overlaps the test. An offer whose answer is not known is not drawn; one that is already drawn stays until there is an answer. A connection that ends, or starts again, takes its answers with it. The catalog is read once for each connection that a drawn point or the menus of a page on screen ask about, again when the host tells a new catalog revision, and never for a connection that is not open. For a connection that nothing else reads, the host reads the catalog again when the plugin publishes facts of the connection, which it does when its catalog changes.
 
-A `label` test works in the status bar and the top bar only: a menu, a tab, a section and a point a plugin declares refuse it (on a list of Nodes, use a fact the owner publishes, such as `labelKeys`). `label` has the same three answers, and is asked only of a resource the window shows while its connection is connected. It is yes where the resource has the label (with that value, for `equals`) and the host may record it: a label whose key or value names a credential, and every label of a sensitive type, is no, also for the key alone. It is not known while the host holds nothing of the resource: the host opens no source for it. The window is given yes or no, never a value or a list of labels, and is told when an answer changes.
+A `label` test works at the host's points only, as `type` does: a menu, a tab, a section and any other point a plugin declares refuse it (on a list of Nodes, use a fact the owner publishes, such as `labelKeys`). `label` has the same three answers, and is asked only of a resource the window shows while its connection is connected. It is yes where the resource has the label (with that value, for `equals`) and the host may record it: a label whose key or value names a credential, and every label of a sensitive type, is no, also for the key alone. It is not known while the host holds nothing of the resource: the host opens no source for it. The window is given yes or no, never a value or a list of labels, and is told when an answer changes.
 
 **A later version.** A host never refuses an installed plugin for what it does not know. A manifest made for a later Omniview loads as far as this one understands it: a point, offer or binding with an unknown member, word or test is left out, with what depends on it, and the Extensions page lists its place as "Needs a newer Omniview". So a new test is not there on an older host, and the rest of your plugin is. Omniview 0.37 is the first release that reads `extensions.v2.json`. What a later version may add is in [the contract](../../contract/extensions.md).
 

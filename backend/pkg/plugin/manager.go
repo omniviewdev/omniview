@@ -93,11 +93,11 @@ type Manager interface {
 	InstallInDevMode() (*config.PluginMeta, error)
 	InstallDevPluginFromPath(path string) (plugintypes.PluginInfo, error)
 	UnlinkDevPlugin(id string) (plugintypes.PluginInfo, error)
-	InstallFromPathPrompt() (*config.PluginMeta, error)
+	InstallFromPathPrompt(context.Context, InstallApproval) (*config.PluginMeta, error)
 	InstallPluginFromPath(path string) (*config.PluginMeta, error)
 	InstallPluginVersion(pluginID string, version string) (*config.PluginMeta, error)
 	InstallRegistryRelease(pluginID string, selection RegistryRelease) (*config.PluginMeta, error)
-	PickNewLocalPlugin(dev bool) (*LocalPluginPreview, error)
+	PickNewLocalPlugin() (*LocalPluginPreview, error)
 	InstallNewLocalPlugin(token string) error
 
 	LoadPlugin(id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error)
@@ -382,6 +382,9 @@ type pluginManager struct {
 	startTimeout time.Duration
 
 	quit pluginQuit
+
+	// borrowerStarts are the loads of plugins that waited for an owner to have an update (loadWaiting). Shutdown joins them.
+	borrowerStarts sync.WaitGroup
 
 	// devTicker is the clock of the watchers of development links (extension_dev.go). Nil is a time.Ticker of devExtensionInterval: only a test holds another.
 	devTicker func() (<-chan time.Time, func())
@@ -732,6 +735,8 @@ func (pm *pluginManager) Shutdown() {
 		shutdownSpan.SetAttributes(attribute.String("outcome", "success"))
 	}
 	shutdownSpan.End()
+	// A borrower's load that was under way has ended with its process; one that had not begun is refused by the quit.
+	pm.borrowerStarts.Wait()
 
 	// The lease cache of the recipes ends when the plugins have: nothing asks it for a lease any more, and its timers and attempts end.
 	pm.credentialBinds.closeIssued()

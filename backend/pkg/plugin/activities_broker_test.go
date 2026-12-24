@@ -174,6 +174,9 @@ func TestActivityBrokerChildProcess(t *testing.T) {
 				if metadata, ok := response.(*lifecyclepb.GetInfoResponse); ok && err == nil && mode == "host-wire1" {
 					metadata.HostConnectionsVersion = 1
 				}
+				if metadata, ok := response.(*lifecyclepb.GetInfoResponse); ok && err == nil && mode == "host-wire-newer" {
+					metadata.HostConnectionsVersion = contract.HostConnectionsWire + 1
+				}
 				if _, binding := request.(*activitypb.BindRequest); binding && err == nil && bindsThenReports {
 					record, reportErr := implementation.binding.BeginTask(ctx, sdkactivity.BeginTaskRequest{
 						Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Accepted before negotiation failed"}},

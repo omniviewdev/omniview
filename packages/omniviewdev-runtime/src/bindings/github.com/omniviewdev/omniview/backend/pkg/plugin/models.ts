@@ -2341,7 +2341,7 @@ export class LoadPluginOptions {
 }
 
 /**
- * LocalPluginPreview is the host's inspection of a new package or live project.
+ * LocalPluginPreview is the host's inspection of a new development folder.
  * Its token is a one-use reference to the selection, not a filesystem path.
  */
 export class LocalPluginPreview {
@@ -2351,7 +2351,6 @@ export class LocalPluginPreview {
     "version": string;
     "description": string;
     "path": string;
-    "dev": boolean;
 
     /** Creates a new LocalPluginPreview instance. */
     constructor($$source: Partial<LocalPluginPreview> = {}) {
@@ -2372,9 +2371,6 @@ export class LocalPluginPreview {
         }
         if (!("path" in $$source)) {
             this["path"] = "";
-        }
-        if (!("dev" in $$source)) {
-            this["dev"] = false;
         }
 
         Object.assign(this, $$source);

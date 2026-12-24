@@ -31,6 +31,10 @@ const stageCopy = {
     label: 'Host settings change',
     description: 'Allows the specified change to host settings.',
   },
+  'plugin-install': {
+    label: 'Plugin installation from a file',
+    description: 'Allows this package to be installed and its code to run.',
+  },
   credential: {
     label: 'Copy bearer credential to clipboard',
     description: 'Anyone with the copied credential can use the relay as allowed by its policy.',
@@ -407,7 +411,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
   const isAgent = request.kind === 'agent';
   const stage = stageCopy[request.stage];
   // Effect classification does not attest who authored the display text.
-  const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete';
+  const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete' || request.stage === 'plugin-install';
   const hasProse = request.title !== '' || request.message !== '';
   const hasDisplayNames = request.pluginName !== '' || request.connectionName !== '';
   const details = request.stage === 'action-batch' || request.stage === 'resource-delete' || request.stage === 'command'

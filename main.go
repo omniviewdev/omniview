@@ -1376,7 +1376,10 @@ func main() {
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
-	pluginManagerSvc := &plugin.ServiceWrapper{Mgr: pluginManager}
+	pluginManagerSvc := &plugin.ServiceWrapper{
+		Mgr: pluginManager, AuthorizePrivateRegistry: nil, AuthorizeLocalInstall: nil,
+		ApproveInstall: pluginInstallApproval(authenticatedWindows, broker),
+	}
 	// A plugin page's telemetry is accepted only under the names its running plugin's manifest declares.
 	telemetryBinding := telemetry.NewTelemetryBinding(telemetrySvc)
 	telemetry.WirePluginUITelemetry(telemetryBinding, pluginManager.UITelemetry)

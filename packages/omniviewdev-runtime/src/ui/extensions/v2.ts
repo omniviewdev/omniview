@@ -31,11 +31,14 @@ type Definition = OwnerDefinition | { readonly kind: 'item'; readonly fields: Fi
 
 /** A protocol the host publishes (the catalogue is its definition), or the complete definition of a private protocol. Preserve literals in named point exports. */
 export type Protocol = PublishedProtocol | (OwnerDefinition & { readonly id: string; readonly published: false });
-type OwnerProtocol = Extract<Protocol, { readonly kind: OwnerDefinition['kind'] }>;
+/** A protocol a plugin defines: what the host publishes is a point of its own, and no plugin declares a point with it. */
+type OwnerProtocol = Extract<Protocol, { readonly published: false }>;
 type Kind = Protocol['kind'];
 type ProtocolOf<K extends Kind> = Extract<Protocol, { readonly kind: K }>;
 // Where each kind of protocol can be placed is the catalogue's (`placements.v2.json`), not a list of this file's.
 type Placements = { [K in Kind]: { readonly placement: PlacementOf<K> } };
+/** Where a point of a plugin can be: the placement of a point the host declares is the host's alone. */
+type OwnerPointOptions<P extends Protocol> = { readonly label: string; readonly placement: Exclude<PlacementOf<P['kind']>, HostPoint['placement']> };
 type PointOptions<P extends Protocol> = { readonly label: string } & Placements[P['kind']];
 
 /** A reference, not a handle. Annotations of this broad type erase a point's public contract. */
@@ -56,7 +59,7 @@ type Distinct<Tuple extends readonly string[], Seen extends string = never> = nu
     ? First extends Seen ? never : Distinct<Rest, Seen | First>
     : unknown;
 
-type CheckedDefinition<D extends Definition, Extra extends PropertyKey = never> = Declaration<D, Extra | keyof Extract<Definition, { readonly kind: D['kind'] }>>
+type CheckedDefinition<D extends Definition | PublishedProtocol, Extra extends PropertyKey = never> = Declaration<D, Extra | keyof Extract<Definition, { readonly kind: D['kind'] }>>
   & { readonly fields: ClosedMap<D['fields']> }
   & (D extends { readonly schema: infer S } ? { readonly schema: Declaration<S, keyof FactSchema> } : unknown)
   & (D extends { readonly optional: infer O extends readonly string[] }
@@ -69,10 +72,10 @@ export function defineProtocol<const Id extends Versioned, const D extends Owner
 }
 
 export function definePoint<
-  const Owner extends string, const Id extends string, const P extends OwnerProtocol, const A extends PointOptions<NoInfer<P>>,
+  const Owner extends string, const Id extends string, const P extends OwnerProtocol, const A extends OwnerPointOptions<NoInfer<P>>,
 >(
   owner: Owner & Literal<NoInfer<Owner>>, id: Id & Literal<NoInfer<Id>>, protocol: P & ConcreteProtocol<NoInfer<P>>,
-  options: A & Declaration<NoInfer<A>, keyof PointOptions<NoInfer<P>>>,
+  options: A & Declaration<NoInfer<A>, keyof OwnerPointOptions<NoInfer<P>>>,
 ): A & { readonly owner: Owner; readonly id: Id; readonly protocol: P } {
   return { owner, id, protocol, ...options };
 }
@@ -98,9 +101,9 @@ function place<T extends PointRef, C extends object>(point: T, context: C): { re
   return { point: point.id, context };
 }
 
-export const outlet: OutletBuilder<PointRef<ProtocolOf<'section'>>> = place;
-export const tabOutlet: OutletBuilder<PointRef<ProtocolOf<'view'>> & { readonly placement: 'detail-tab' }> = place;
-export const menuOutlet: OutletBuilder<PointRef<ProtocolOf<'menu'>>> = place;
+export const outlet: OutletBuilder<PointRef<Extract<OwnerProtocol, { readonly kind: 'section' }>>> = place;
+export const tabOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, { readonly kind: 'view' }>> & { readonly placement: 'detail-tab' }> = place;
+export const menuOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, { readonly kind: 'menu' }>>> = place;
 
 type NonEmpty<T> = readonly [T, ...T[]];
 type OneToFour<T> = readonly [T] | readonly [T, T] | readonly [T, T, T] | readonly [T, T, T, T];
@@ -124,8 +127,8 @@ export type LabelConditionV2 = { readonly label: string; readonly equals?: strin
 export function types<const S extends SelectorV2>(selector: S): S {
   return selector;
 }
-/** A test of the resource an outlet is at. Only the points of the host are at one, and they are the ones that take items. */
-type ResourceTest<P extends Protocol> = P extends ProtocolOf<'item'> ? TypeConditionV2 | LabelConditionV2 : never;
+/** A test of the resource an outlet is at. Only points of the host are at one, and they are the ones that have the protocols the host publishes. */
+type ResourceTest<P extends Protocol> = P extends PublishedProtocol ? TypeConditionV2 | LabelConditionV2 : never;
 type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
   readonly point: PointRef<P>;
   readonly when: OneToFour<Match<P['fields'], K> | ResourceTest<P>>;
@@ -141,8 +144,8 @@ type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; reado
   | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 }
   | { readonly kind: 'openLinked' }
   | MenuActionItemV1;
-// The kinds of action an item may carry are the catalogue's (`actions`) at the point its protocol is published for.
-type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, { readonly kind: (typeof PLACEMENTS)[Extract<HostPoint, { readonly protocol: P }>['placement']]['actions'][number] }>;
+// The kinds of action an item may carry are the catalogue's (`actions`) at the point its protocol is published for. The choice is among the points of items alone: before the point is known the compiler reads it as any of those it is chosen among.
+type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, { readonly kind: (typeof PLACEMENTS)[Extract<HostPointOf<'item'>, { readonly protocol: P }>['placement']]['actions'][number] }>;
 type Options<P extends Protocol> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
@@ -150,7 +153,9 @@ type Options<P extends Protocol> = {
 } & (P extends ProtocolOf<'menu'> ? { readonly action: MenuAction }
   : P extends ProtocolOf<'view'> | ProtocolOf<'section'> ? { readonly linked?: OfferLinkedV2 }
   : P extends ProtocolOf<'item'> ? { readonly order?: number; readonly action?: ItemAction<P> }
-  : unknown);
+  : unknown)
+  // What is offered to a point of the host has a place among the offers there.
+  & (P extends PublishedProtocol ? { readonly order?: number } : unknown);
 
 type CheckedPoint<T extends PointRef> = ConcretePoint<T>
   & Declaration<T, 'id' | 'owner' | 'protocol' | keyof PointOptions<T['protocol']>>;
@@ -194,16 +199,52 @@ type OfferBuilder<Base extends Protocol> = <const P extends Base, const A extend
   options: A & Declaration<NoInfer<A>, keyof Options<NoInfer<P>>> & CheckOptions<NoInfer<P>, NoInfer<A>>,
 ) => A & { readonly protocol: P };
 
-function offer<P extends Protocol, A extends object>(protocol: P, options: A): A & { readonly protocol: P } {
-  return { protocol, ...options };
+/** The points the host declares of one kind. */
+type HostPointOf<K extends Kind> = Extract<HostPoint, { readonly protocol: { readonly kind: K } }>;
+type HostOptions<P extends PublishedProtocol> = {
+  readonly label: string;
+  readonly requests: readonly Key<P['fields']>[];
+  /** A point of the host is at a resource and in a connection, so a condition here may test the type and the labels besides. */
+  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | TypeConditionV2 | LabelConditionV2>;
+  /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
+  readonly order?: number;
+} & (P['kind'] extends 'menu' ? { readonly action: MenuAction } : { readonly linked?: OfferLinkedV2 });
+// Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
+type CheckHost<P extends PublishedProtocol, A extends { readonly requests: readonly string[] }> = Distinct<A['requests']>
+  & (A extends { readonly when: infer W extends readonly unknown[] }
+    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | TypeConditionV2 | LabelConditionV2> } & Distinct<MatchFields<W>>
+    : unknown)
+  & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
+type HostOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
+  readonly protocol: T['protocol'];
+  readonly targets: readonly [A extends { readonly when: infer W } ? { readonly point: T; readonly when: W } : T];
+};
+type HostBuilder<K extends Kind> = <const T extends HostPointOf<K>, const A extends HostOptions<NoInfer<T>['protocol']>>(
+  point: T,
+  options: A & Declaration<NoInfer<A>, keyof HostOptions<NoInfer<T>['protocol']>> & CheckHost<NoInfer<T>['protocol'], NoInfer<A>>,
+) => HostOffer<T, A>;
+/** A builder of the offers of one kind: at a point the host declares, which it is given, or to a protocol of a plugin and the points it names. */
+type KindBuilder<K extends OwnerDefinition['kind']> = HostBuilder<K> & OfferBuilder<Extract<OwnerProtocol, { readonly kind: K }>>;
+
+// A point of the host gives its offer the protocol and the one binding, so there is nothing to name twice.
+function atHost(point: HostPoint, { when, ...rest }: Readonly<Record<string, unknown>>): object {
+  return { protocol: point.protocol, targets: [when === undefined ? point : { point, when }], ...rest };
 }
 
-export const defineOffer: OfferBuilder<ProtocolOf<'section'>> = offer;
-export const defineViewOffer: OfferBuilder<ProtocolOf<'view'>> = offer;
-export const defineMenuOffer: OfferBuilder<ProtocolOf<'menu'>> = offer;
+function offer(to: Protocol | HostPoint, options: Readonly<Record<string, unknown>>): object {
+  return 'owner' in to ? atHost(to, options) : { protocol: to, ...options };
+}
 
-/** The points the host declares, which an item offer binds to (`defineItemOffer(hostPoints.statusBar, …)`). Generated from the catalogue, so a point added there is here. A plugin declares none of them. */
-export const hostPoints = HOST_POINTS satisfies { readonly [name: string]: PointRef<ProtocolOf<'item'>> };
+/**
+ * An offer of a card, a view or a menu item. At a point the host declares (`defineViewOffer(hostPoints.resourceTab, …)`) `when` narrows what the offer applies to, as a target's does, and `order` places it among the others;
+ * to a protocol of a plugin it names its `targets`. A view's Body and a section's feature are exported under the offer's id.
+ */
+export const defineOffer = offer as unknown as KindBuilder<'section'>;
+export const defineViewOffer = offer as unknown as KindBuilder<'view'>;
+export const defineMenuOffer = offer as unknown as KindBuilder<'menu'>;
+
+/** The points the host declares (`defineItemOffer(hostPoints.statusBar, …)`, `defineViewOffer(hostPoints.resourceTab, …)`). Generated from the catalogue, so a point added there is here. A plugin declares none of them. */
+export const hostPoints = HOST_POINTS satisfies { readonly [name: string]: PointRef };
 
 type ItemOptions<P extends ProtocolOf<'item'>> = {
   readonly label: string;
@@ -230,12 +271,11 @@ type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
  * Its feature is exported under its id and is an `ItemWatchV1`. An item whose action is a `command` exports the command too, under `<id>Command`, as an `ItemCommandV1`. An item whose action is `openView` names a view offer of its own plugin, bound to the sidebar point it names, and
  * the window opens it in the sidebar it has mounted, for the connection of the tab on screen, when the item is pressed; where it has none the item is a mark. It exports nothing for the view.
  */
-export function defineItemOffer<const T extends HostPoint, const A extends ItemOptions<NoInfer<T>['protocol']>>(
+export function defineItemOffer<const T extends HostPointOf<'item'>, const A extends ItemOptions<NoInfer<T>['protocol']>>(
   point: T,
   options: A & Declaration<NoInfer<A>, keyof ItemOptions<NoInfer<T>['protocol']>> & CheckItem<NoInfer<T>['protocol'], NoInfer<A>>,
 ): ItemOffer<T, A> {
-  const { when, ...rest } = options;
-  return { protocol: point.protocol, targets: [when === undefined ? point : { point, when }], ...rest } as unknown as ItemOffer<T, A>;
+  return atHost(point, options) as ItemOffer<T, A>;
 }
 
 type Offer = RequestTargets & { readonly label: string; readonly protocol: Protocol };

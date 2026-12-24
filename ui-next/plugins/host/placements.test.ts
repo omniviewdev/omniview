@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
-import { AT_RESOURCE, IN_CONNECTION } from '../../../packages/omniviewdev-runtime/src/ui/extensions/outlets.gen';
+import { IN_CONNECTION, NAMING_POINTS } from '../../../packages/omniviewdev-runtime/src/ui/extensions/outlets.gen';
 // @ts-expect-error The generator is a plain script with no declarations: what it checks is called with what the test reads.
 import { readCatalogue } from '../../../scripts/gen-placements.mjs';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
@@ -53,7 +53,7 @@ describe('the placement catalogue', () => {
       const placement = entry.placement as keyof typeof PLACEMENTS;
       expect(PLACEMENTS[placement]).toEqual(entry);
       // What an outlet has is generated apart, for the rules of the tests that ask of it.
-      expect([AT_RESOURCE.has(placement), IN_CONNECTION.has(placement)]).toEqual([names !== undefined, connection === true]);
+      expect([NAMING_POINTS.has(`host/${entry.hostPoint?.id ?? placement}`), IN_CONNECTION.has(placement)]).toEqual([names !== undefined, connection === true]);
     }
   });
 
@@ -288,7 +288,7 @@ describe('the generator', () => {
   });
 
   it.each([
-    ['a kind that an owner declares', { kind: 'view', actions: [] }, 'kind', 'one of item, cell: those are the kinds of a host point'],
+    ['a result on a kind that answers none', { kind: 'view', actions: [] }, 'result', 'no such member'],
     ['a point that another has', { hostPoint: { id: 'status-bar', protocol: 'host/added-item@1' } }, 'hostPoint.id', 'one host point for "status-bar"'],
     ['a protocol that another publishes', { hostPoint: { id: 'added', protocol: 'host/status-item@1' } }, 'hostPoint.protocol', 'one host point for "host/status-item@1"'],
     ['a protocol of another owner', { hostPoint: { id: 'added', protocol: 'owner/added-item@1' } }, 'hostPoint.protocol', 'a host/name@major protocol id'],

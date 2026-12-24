@@ -167,6 +167,28 @@ describe('canRetry', () => {
   });
 });
 
+describe('a refused resource wire', () => {
+  const wire = { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, wire: true };
+
+  it('is read as such, and says the sentence with no numbers: the protocol is one this Omniview runs', () => {
+    const facts = readIncompatibility(wire);
+
+    expect(facts).toEqual(wire);
+    expect(facts === undefined ? undefined : incompatibleFailure(facts).message).toBe(SENTENCE);
+  });
+});
+
+describe('a plugin that waits for another', () => {
+  const waiting = { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, waitsFor: 'cedar' };
+
+  it('is read with the owner it waits for, and says so', () => {
+    const facts = readIncompatibility(waiting);
+
+    expect(facts).toEqual(waiting);
+    expect(facts === undefined ? undefined : incompatibleFailure(facts).message).toBe('Waits for cedar, which needs an update.');
+  });
+});
+
 describe('readIncompatibility', () => {
   it('reads the plugin\'s protocol and the range the host accepts, as whole numbers from 1', () => {
     expect(readIncompatibility({ pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } })).toEqual(PROTOCOL_TWO);

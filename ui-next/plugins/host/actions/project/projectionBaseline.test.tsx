@@ -279,8 +279,12 @@ async function openWindow() {
 }
 
 it('keeps selected bulk controls, a firing alert fix and Retry warm during visible task progress', async () => {
+  // A keymap host that answers: with none, the failed read of the settings is asked again on a timer, which a slow run counts as traffic of the progress.
+  const keymap = await memoryBindings();
+  provideKeymapBindings(window, keymap.bindings);
   const workspace = await openWindow();
   const calls = workspace.traffic();
+  const keymapReads = keymap.host.reads();
   fireEvent.click(workspace.selectAll);
   expect(workspace.selectAll).toBeChecked();
   const bulk = screen.getByRole('button', { name: restart.label });
@@ -322,6 +326,7 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   // Task progress reads no record again.
   expect(workspace.recordOf).toHaveBeenCalledTimes(2);
   expect(workspace.traffic()).toEqual(calls);
+  expect(keymap.host.reads()).toBe(keymapReads);
 });
 
 it('filters warm palette actions without rendering the list or dispatching the binding from its search box', async () => {
