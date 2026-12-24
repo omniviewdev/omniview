@@ -775,11 +775,25 @@ describe('next consent window', () => {
     const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
     // Said whichever fact was filled: a UID alone names nothing to a person. The owner's word for the type is cut.
     expect(prompt.getByRole('group', { name: 'Object' })).toHaveTextContent(`Object: Node⟦U+202E⟧${'k'.repeat(43)}…17 more characters ip-10-0-1-7, zone=west, rack=r1`);
+    // The id and each entry of the scope are elements of their own, so that no value of one passes for another entry.
+    expect([...prompt.getByRole('group', { name: 'Object' }).querySelectorAll('code')].map(code => code.textContent)).toEqual(['ip-10-0-1-7', 'zone=west', 'rack=r1']);
     const lines = (name: string) => within(prompt.getByRole('region', { name })).getAllByRole('listitem').map(line => line.textContent);
     expect(lines('Parameters taken from the object')).toEqual(['node: uid-1']);
     // A value that says the host's words stands under the other heading.
     expect(lines('Parameters given')).toEqual(['note: x, taken by Omniview from the object']);
     expect(within(prompt.getByRole('region', { name: 'Parameters' })).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Taken by Omniview from the object', 'Given to the action']);
+  });
+
+  it('says in the current window, which draws Details alone, what object a run was filled from and which parameters it took', async () => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node\u202E', id: 'ip-10-0-1-7', scope: ['zone=west', 'rack=r1'] },
+      given: [{ name: 'node', value: 'uid-1', filled: true as const }, { name: 'note', value: 'drain' }, { name: 'zone', value: 'west', filled: true as const }] };
+    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
+    render(<ConsentPage Confirm={CurrentActionConfirm} />);
+    const dialog = within(await findLegacyDialog());
+    const row = (term: string) => dialog.getByText(term, { selector: 'dt' }).nextElementSibling;
+    expect(row('Object')).toHaveTextContent('Node⟦U+202E⟧ ip-10-0-1-7, zone=west, rack=r1');
+    expect(row('Taken by Omniview from the object')).toHaveTextContent('node, zone');
+    expect(row('Taken by Omniview from the object')).not.toHaveTextContent('note');
   });
 
   it('names both plugins and the lent connection of a question, and lists what the action was given', async () => {
@@ -798,6 +812,8 @@ describe('next consent window', () => {
     expect(prompt.getByText('Omniview does not check which objects the action changes, or how many. This is all that it was given:')).toBeVisible();
     const lines = within(prompt.getByRole('region', { name: 'Parameters given' })).getAllByRole('listitem').map(line => line.textContent);
     expect(lines).toEqual(['node: ip-10-0-1-7⟦U+000A⟧force: true', `labels: ["${'a'.repeat(298)}…104 more characters`]);
+    // Named as given also where the host filled nothing.
+    expect(within(prompt.getByRole('region', { name: 'Parameters' })).getByRole('heading', { level: 3 })).toHaveTextContent('Given to the action');
     cleanup();
 
     // A long name is cut, so that two of them never push what the action was given out of the window; an empty one leaves the id.

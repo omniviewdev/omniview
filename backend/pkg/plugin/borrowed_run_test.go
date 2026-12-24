@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
@@ -412,6 +413,13 @@ func TestTheHostFillsAParameterFromTheChosenObject(t *testing.T) {
 	}
 	require.Empty(t, rig.asked, "nothing is asked of what is refused")
 	require.Empty(t, rig.given)
+
+	// The window knows the refusal of an object that changed by these, and says it in its own words.
+	var refused *apperror.AppError
+	require.ErrorAs(t, run(noInput(), tampered(func(r *resourcev2.ResourceReference) { r.Address.ID = "ip-10-0-9-9" }), "id"), &refused)
+	require.Equal(t, "CONFLICT", refused.Code)
+	require.Equal(t, "The object you chose is gone, or another one is in its place. Choose it again.", refused.Detail)
+	require.True(t, refused.NotDispatched)
 }
 
 // The object is held to the incarnation it had when the person was asked: another one in its place at the answer is not acted on.

@@ -242,13 +242,15 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
 function FilledObject({ object }: { readonly object: NonNullable<Borrowed['object']> }) {
   const kind = cut(object.kind, KIND_LIMIT);
   const id = cut(object.id, MESSAGE_LIMIT);
-  const scope = cut((object.scope ?? []).map(entry => `, ${entry}`).join(''), MESSAGE_LIMIT);
   return (
     <div role="group" aria-label="Object">
       <Text as="p">
         Object: <bdi>{visibleText(kind.text)}</bdi><Cutoff hidden={kind.hidden} />{' '}
         <code className={styles.path}><bdi>{visibleText(id.text)}</bdi></code><Cutoff hidden={id.hidden} />
-        <bdi>{visibleText(scope.text)}</bdi><Cutoff hidden={scope.hidden} />
+        {object.scope?.map(entry => {
+          const shown = cut(entry, MESSAGE_LIMIT);
+          return <Fragment key={entry}>, <code className={styles.path}><bdi>{visibleText(shown.text)}</bdi></code><Cutoff hidden={shown.hidden} /></Fragment>;
+        })}
       </Text>
     </div>
   );
@@ -270,8 +272,10 @@ function Given({ verb, object, parameters }: { readonly verb: string; readonly o
         <Text as="h3" variant="body">Taken by Omniview from the object</Text>
         <ParameterList label="Parameters taken from the object" parameters={taken} />
       </>}
-      {taken.length > 0 && given.length > 0 && <Text as="h3" variant="body">Given to the action</Text>}
-      {given.length > 0 && <ParameterList label="Parameters given" parameters={given} />}
+      {given.length > 0 && <>
+        <Text as="h3" variant="body">Given to the action</Text>
+        <ParameterList label="Parameters given" parameters={given} />
+      </>}
     </section>
   );
 }

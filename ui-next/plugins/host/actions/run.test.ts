@@ -4,6 +4,7 @@ import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { filledFrom } from './filled';
 import { createActionRunner, triggerAction, type Followed } from './run';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_DELETE_ENTRY, type ActionItemV1 } from './types';
@@ -450,6 +451,27 @@ describe('window action runner', () => {
       expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action could not be completed.' }); 
     });
     expect(native.callHostAction).toHaveBeenCalledTimes(2);
+    runner.dispose();
+  });
+
+  it('says why the host refused an object that changed, in the window’s own words', async () => {
+    const sentence = 'The object you chose is gone, or another one is in its place. Choose it again.';
+    const conflict = (detail: string, notDispatched?: boolean) => JSON.stringify({ type: 'omniview:resource/conflict', title: 'Conflict', status: 409, detail, code: 'CONFLICT', requestId: 'request-1', notDispatched });
+    const { runner } = setup();
+    const action = item();
+    const object = { plugin: 'owner', connection: 'west', reference: () => ({ address: { provider: 'p', authority: 'a', type: 'nodes', scope: [], id: 'one' } }) };
+    const filling = filledFrom({ requires: { connections: [{ plugin: 'owner', resource_types: ['nodes'] }] } }, { ...action, descriptor: { ...action.descriptor, paramsSchema: { type: 'object', additionalProperties: false, properties: { node: { type: 'string' } } } } },
+      { node: 'id' }, { owner: 'owner', connection: 'west' }, object);
+    const options = filling && { filling: filling.filling };
+    native.callHostAction.mockRejectedValueOnce(conflict(sentence, true));
+    await expect(runner.runAction(action, options)).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: sentence });
+    // A conflict of the plugin's own, before or after it was called, keeps the fixed words.
+    for (const other of [conflict('Changed.', true), conflict(sentence)]) {
+      native.callHostAction.mockRejectedValueOnce(other);
+      await expect(runner.runAction(action, options)).rejects.toThrow('The action could not be completed.');
+    }
+
     runner.dispose();
   });
 

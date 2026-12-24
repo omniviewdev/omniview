@@ -6,7 +6,7 @@ import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
 import { projectExtensionAction, type LentConnection } from './actions/project/extension';
 import type { ActionItemV1 } from './actions/types';
-import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
+import type { Filling } from './actions/filled';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
@@ -39,7 +39,7 @@ export type MenuOpening = {
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
 /** A backend action as an item of a menu has it: what runs, and the object the host fills parameters from, where the item says so. */
-type BackendItem = { readonly item: ActionItemV1; readonly chosen?: ChosenObject };
+type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling };
 type BackendActions = {
   /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. `object` is what the menu is on. */
   readonly resolve: (binding: ExtensionBinding, lent?: LentConnection, object?: LinkedObject) => BackendItem | undefined;
@@ -474,22 +474,6 @@ export function commandActs(authority: ExtensionAuthority, notices: NoticesStore
   } };
 }
 
-/** The object and the facts that fill `item`'s parameters, where the menu is on an object of the lent connection that has each, and the action takes each as text. */
-function filledFrom(item: ActionItemV1, fill: ChosenObject['fill'], lent: LentConnection | undefined, object: LinkedObject | undefined): ChosenObject | undefined {
-  const reference = lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
-  const properties = item.descriptor.paramsSchema?.properties;
-  const has = (fact: string) => fact === 'key' || (fact === 'id' ? reference?.address.id : fact === 'incarnation' ? reference?.incarnation
-    : reference?.address.scope.find(({ dimension }) => `scope.${dimension}` === fact)?.value);
-  if (!reference || !Object.entries(fill).every(([name, fact]) => properties && Object.hasOwn(properties, name) && properties[name]?.type === 'string' && has(fact))) {
-    return undefined;
-  }
-
-  // The host reads a reference strictly, and a page's may hold more: only its own members are sent.
-  const { address: { provider, authority, type, scope, id }, incarnation } = reference;
-  const address = { provider, authority, type, scope: scope.map(({ dimension, value }) => ({ dimension, value })), id };
-  return { reference: incarnation === undefined ? { address } : { address, incarnation }, fill };
-}
-
 /** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
 export function backendActionActs(authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, current: () => boolean, origin?: ActionOrigin): BackendActions {
   return {
@@ -499,20 +483,15 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         return undefined;
       }
 
-      const { pluginID, id, fill } = action;
+      const { pluginID, id, fill, filledFrom } = action;
       // The host fills only an action on a lent connection: its question says where each value came from.
       const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
         : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
-      if (!item || !fill) {
-        return item && { item };
-      }
-
-      const chosen = filledFrom(item, fill, lent, object);
-      return chosen && { item, chosen };
+      return item && fill ? filledFrom?.(item, fill, lent, object) : item && { item };
     },
     retained: store.current,
     subscribe: store.subscribe,
-    async run(binding, demand, { item, chosen }) {
+    async run(binding, demand, { item, filling }) {
       const release = () => {
         authority.endDemand(demand); 
       };
@@ -530,7 +509,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, ...(chosen && { chosen }),
+          current: allowed, signal: demand.signal, release, filling,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {

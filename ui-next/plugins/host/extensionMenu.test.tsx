@@ -47,12 +47,12 @@ const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinary
   ] }) };
 /** `opens` targets the contributor panel; `command` runs code; `action` names a backend action. `only` limits an item to one tag. */
 type Item = { readonly id: string; readonly label: string; readonly opens?: true; readonly command?: true; readonly action?: string; readonly fill?: Readonly<Record<string, string>>; readonly only?: string };
-function contributor(id: string, items: readonly Item[]): ExtensionSource {
+function contributor(id: string, items: readonly Item[], requires?: ExtensionSource['requires']): ExtensionSource {
   const offers = items.map(item => ({ ...menu, id: item.id, label: item.label, requests: ['tag'],
     action: item.opens ? { kind: 'openView', point: 'owner/panels', offer: 'panel' } : item.command ? { kind: 'command' }
       : item.action !== undefined ? { kind: 'action', id: item.action, fill: item.fill } : { kind: 'info' } }));
   const view = items.some(item => item.opens);
-  return { id, generation: `${id}-life`, ordinaryReady: false,
+  return { id, generation: `${id}-life`, ordinaryReady: false, ...(requires && { requires }),
     manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [...offers, ...(view ? [{ ...panel, id: 'panel', label: 'Panel', requests: [] }] : [])],
       bindings: [...items.map(item => ({ offer: item.id, target: 'owner/actions', ...(item.only === undefined ? {} : { when: [{ field: 'tag', equals: item.only }] }) })),
         ...(view ? [{ offer: 'panel', target: 'owner/panels' }] : [])] }) };
@@ -507,6 +507,7 @@ describe('a named backend action', () => {
     // A page may hand the menu more than a reference holds: the host reads a reference strictly, so only its members are sent.
     const handed = { address: { ...reference.address, title: 'Node' }, shownAt: 1 };
     const standing = surface();
+    const asked = (...types: string[]) => ({ connections: [{ plugin: 'owner', resource_types: types }] });
     const { user, show } = await trigger(
       [contributor('alpha', [
         { id: 'fits', label: 'Mark this', action: 'mark', fill: { node: 'id' } },
@@ -522,15 +523,28 @@ describe('a named backend action', () => {
     await user.keyboard('{Escape}');
     cleanup();
 
-    const onObject = await trigger(
-      [contributor('alpha', [
-        { id: 'fits', label: 'Mark this', action: 'mark', fill: { node: 'id' } },
-        { id: 'no-fact', label: 'No incarnation', action: 'mark', fill: { node: 'incarnation' } },
-        { id: 'no-parameter', label: 'No parameter', action: 'mark', fill: { other: 'id' } },
-      ])],
-      authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => handed } }),
-    );
-    await onObject.show();
+    const at = async (requires: ExtensionSource['requires']) => {
+      const shown = await trigger(
+        [contributor('alpha', [
+          { id: 'fits', label: 'Mark this', action: 'mark', fill: { node: 'id' } },
+          { id: 'no-fact', label: 'No incarnation', action: 'mark', fill: { node: 'incarnation' } },
+          { id: 'no-parameter', label: 'No parameter', action: 'mark', fill: { other: 'id' } },
+        ], requires)],
+        authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => handed } }),
+      );
+      await shown.show();
+      return shown;
+    };
+
+    // A type that the contributor does not ask the page's plugin for is not offered on: it could not be lent.
+    for (const requires of [undefined, asked('others', 'nodes.example/*'), { connections: [{ plugin: 'another', resource_types: ['nodes'] }] }]) {
+      const none = await at(requires);
+      expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
+      await none.user.keyboard('{Escape}');
+      cleanup();
+    }
+
+    const onObject = await at(asked('others', 'nodes'));
     expect(drawn()).toEqual(['Copy name', 'Describe', 'Mark this']);
     await onObject.user.click(screen.getByRole('menuitem', { name: 'Mark this' }));
     await waitFor(() => {
