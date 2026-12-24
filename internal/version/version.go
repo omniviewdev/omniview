@@ -1,6 +1,8 @@
 package version
 
 import (
+	"fmt"
+	"runtime"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -38,4 +40,22 @@ func resolveCompatibilityVersion(build string, development bool) string {
 		}
 	}
 	return sourceCompatibilityVersion
+}
+
+// UserAgent identifies this build to the update and registry services:
+// "Omniview/<version> (<os>; <arch>)".
+func UserAgent() string {
+	return fmt.Sprintf("Omniview/%s (%s; %s)", productToken(Version), runtime.GOOS, runtime.GOARCH)
+}
+
+// productToken replaces each byte that an HTTP product token does not permit.
+func productToken(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			strings.ContainsRune("!#$%&'*+-.^_`|~", r):
+			return r
+		}
+		return '-'
+	}, s)
 }

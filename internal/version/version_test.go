@@ -1,6 +1,9 @@
 package version
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestResolveCompatibilityVersion(t *testing.T) {
 	for _, tc := range []struct {
@@ -24,5 +27,22 @@ func TestResolveCompatibilityVersion(t *testing.T) {
 				t.Fatalf("build=%q development=%v: compatibility=%q, want %q", tc.build, tc.development, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestUserAgent(t *testing.T) {
+	old := Version
+	defer func() { Version = old }()
+	for in, want := range map[string]string{
+		"1.2.3":                    "1.2.3",
+		"0.0.0-nightly.20261110+x": "0.0.0-nightly.20261110+x",
+		"pr build/7 (a)":           "pr-build-7--a-",
+	} {
+		Version = in
+		got := UserAgent()
+		prefix := "Omniview/" + want + " (" + runtime.GOOS + "; " + runtime.GOARCH + ")"
+		if got != prefix {
+			t.Errorf("Version=%q: got %q, want %q", in, got, prefix)
+		}
 	}
 }

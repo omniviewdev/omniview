@@ -642,3 +642,59 @@ func TestUpdateCheckFollowsAMoveToHTTPS(t *testing.T) {
 		t.Fatalf("updates=%v err=%v", updates, err)
 	}
 }
+
+func TestRegistryRequestsCarryUserAgent(t *testing.T) {
+	want := version.UserAgent()
+	var server *httptest.Server
+	agents := map[string]string{}
+	const artifactPath = "/v1/artifacts/plugin"
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agents[r.URL.Path] = r.Header.Get("User-Agent")
+		switch {
+		case r.URL.Path == artifactPath:
+			http.ServeContent(w, r, "plugin", time.Time{}, strings.NewReader("artifact bytes"))
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, server.URL+artifactPath, http.StatusFound)
+		case r.URL.Path == "/v1/plugins":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"version": "0.9.0", "artifacts": map[string]any{regclient.CurrentPlatform(): map[string]string{"checksum": strings.Repeat("0", 64)}}}})
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+	if _, err := client.ListPlugins(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _ = client.DownloadPlugin(context.Background(), "plugin", "0.9.0")
+	if agents["/v1/plugins"] != want {
+		t.Errorf("catalog call: User-Agent %q, want %q", agents["/v1/plugins"], want)
+	}
+	if got, ok := agents[artifactPath]; !ok || got != want {
+		t.Errorf("artifact call: User-Agent %q (seen=%v), want %q", got, ok, want)
+	}
+}
+
+func TestCompatibilityTransportKeepsCallerUserAgent(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	base, _ := url.Parse(server.URL)
+	transport := &compatibilityTransport{base: base, next: http.DefaultTransport}
+	req, _ := http.NewRequest(http.MethodGet, server.URL+"/v1/plugins", nil)
+	req.Header.Set("User-Agent", "caller")
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got != version.UserAgent() {
+		t.Fatalf("sent %q", got)
+	}
+	if req.Header.Get("User-Agent") != "caller" {
+		t.Fatalf("caller header changed: %q", req.Header.Get("User-Agent"))
+	}
+}

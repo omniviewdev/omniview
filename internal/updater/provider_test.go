@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/releasechannel"
+	"github.com/omniviewdev/omniview/internal/version"
 	wails "github.com/wailsapp/wails/v3/pkg/updater"
 )
 
@@ -349,5 +350,36 @@ func TestDownloadRanges(t *testing.T) {
 	invalid = true
 	if err := p.Download(context.Background(), r, io.Discard, nil); err == nil {
 		t.Fatal("server ignoring Range accepted")
+	}
+}
+
+func TestRequestsCarryUserAgent(t *testing.T) {
+	want := version.UserAgent()
+	body := bytes.Repeat([]byte("x"), (16<<20)+3)
+	var agents []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agents = append(agents, r.Header.Get("User-Agent"))
+		if r.URL.Path == "/channels/index.json" {
+			_, _ = io.WriteString(w, `{"schema":"omniview-channel-index/v1","generatedAt":"2026-11-13T00:00:00Z","channels":[]}`)
+			return
+		}
+		http.ServeContent(w, r, "artifact", time.Time{}, bytes.NewReader(body))
+	}))
+	defer srv.Close()
+	p := &Provider{channel: "stable", base: srv.URL, client: srv.Client()}
+	if _, err := p.FetchIndex(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r := &wails.Release{Channel: "stable", Version: "1.2.3", Artifact: wails.Artifact{Platform: "linux", Arch: "amd64", Filename: "Omniview_1.2.3_linux_amd64", Size: int64(len(body))}}
+	if err := p.Download(context.Background(), r, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 3 {
+		t.Fatalf("requests: %v", agents)
+	}
+	for i, got := range agents {
+		if got != want {
+			t.Errorf("request %d: User-Agent %q, want %q", i, got, want)
+		}
 	}
 }
