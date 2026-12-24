@@ -114,9 +114,6 @@ func (h *Hub) query(ctx context.Context, caller invocation.Principal, request Qu
 	return answer, nil
 }
 
-// admitted asks a caller that admitted the subjects before the call whether what admitted them is still there. The reader
-// holds the providers of the call by now and is registered, so a plugin that is replaced after this is retired from under
-// the reader, and one that was replaced before it is told nothing of the subjects. It is a port: no lock is held.
 // atInstant is window with an instant for a current read that names none: now, brought down to [CurrentStep]. A source
 // is asked as of that instant, and one that is given none would answer for the first instant there is. The window of the
 // caller is not changed.
@@ -127,6 +124,9 @@ func atInstant(window signals.ReadWindow) signals.ReadWindow {
 	return window
 }
 
+// admitted asks a caller that admitted the subjects before the call whether what admitted them is still there. The reader
+// holds the providers of the call by now and is registered, so a plugin that is replaced after this is retired from under
+// the reader, and one that was replaced before it is told nothing of the subjects. It is a port: no lock is held.
 func (h *Hub) admitted(r *reader, current func() error) error {
 	if current == nil || current() == nil {
 		return nil

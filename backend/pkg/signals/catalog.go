@@ -3,6 +3,7 @@ package signals
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -50,6 +51,10 @@ type Choice struct {
 	Alternatives []Claim
 	// Cut says that there are more claims than the alternatives list.
 	Cut bool
+	// Refused says that a source that the call's rules refuse would be chosen, as far as the hub knows without asking it.
+	// It is said only to a call that gave rules of its own ([CatalogRequest.Rules]): Selected and the alternatives are
+	// claims of the sources that the call reached.
+	Refused bool
 }
 
 // Claim is a validated descriptor and the connection that served it. Recipes go only to the evaluator.
@@ -116,10 +121,83 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject, narrow func([]
 			}
 		}
 		if !revoked {
+			h.contest(r, subject, narrow, allowed, out.Descriptors)
 			out.Failures = slices.Clip(slices.DeleteFunc(out.Failures, func(f CatalogFailure) bool { return !allowed[f.Provider] }))
 			return out, nil
 		}
 	}
+}
+
+// contest marks the choices that a source that the call's rules refuse would take from those that were made. It asks
+// no source: what a refused one serves is the last catalog that the hub holds for it, expired or not, which a page that
+// reads it has usually put there, and for one of which it holds none, the source that the person chose for the signal.
+func (h *Hub) contest(
+	r *reader, subject signals.QuerySubject, narrow func([]candidate) []candidate, allowed map[access.Key]bool, choices []Choice,
+) {
+	owner := ownerOf(subject)
+	route := r.routes[owner]
+	if len(route.refused) == 0 {
+		return
+	}
+	// The read as it would be if the refused sources had been reached.
+	full := *r
+	full.routes, full.catalogs = maps.Clone(r.routes), maps.Clone(r.catalogs)
+	permitted := maps.Clone(allowed)
+	route.sources, route.chosen = slices.Clone(route.sources), nil
+	for _, held := range h.heldCatalogs(route.refused) {
+		route.sources = append(route.sources, held.key)
+		full.catalogs[held.key], permitted[held.key] = held, true
+	}
+	full.routes[owner] = route
+	all := full.choicesFor(subject, full.publishedFor(subject), permitted, narrow)
+	chosen, _ := r.preferences.(ChosenSources)
+	for i := range choices {
+		id := choices[i].Selected.Descriptor.ID
+		at := slices.IndexFunc(all, func(one Choice) bool { return one.Selected.Descriptor.ID == id })
+		choices[i].Refused = at >= 0 && slices.Contains(route.refused, all[at].Selected.Provider)
+		if chosen == nil {
+			continue
+		}
+		if source, named := chosen.Chosen(owner, id); named && slices.Contains(route.refused, source) && full.catalogs[source] == nil {
+			choices[i].Refused = true
+		}
+	}
+}
+
+// heldCatalogs are the descriptions of what the hub holds of the catalogs of keys, in their order, apart from the reads
+// that may be refreshing them.
+func (h *Hub) heldCatalogs(keys []access.Key) []*description {
+	var out []*description
+	h.mu.Lock()
+	for _, key := range keys {
+		if d := h.catalogs[key]; d != nil && len(d.catalog.Descriptors)+len(d.catalog.Evaluators) != 0 {
+			held := new(description)
+			held.key, held.catalog = key, d.catalog
+			out = append(out, held)
+		}
+	}
+	h.mu.Unlock()
+	for _, held := range out {
+		held.index()
+	}
+	return out
+}
+
+// index finds the descriptors of the catalog by signal.
+func (d *description) index() {
+	// Use the immutable catalog storage directly. A broad query must not scan the entire catalog
+	// again for every one of its subject/signal pairs.
+	d.bySignal = make(map[string][]*signals.Descriptor, len(d.catalog.Descriptors))
+	for i := range d.catalog.Descriptors {
+		desc := &d.catalog.Descriptors[i]
+		// A descriptor with a recipe is no claim of its provider, and one whose recipe the client dropped is none either:
+		// the provider does not serve the signal itself, and asked without the recipe it would answer for something else, or
+		// in place of a source that works.
+		if desc.Recipe == nil && !desc.RecipeDropped {
+			d.bySignal[desc.ID] = append(d.bySignal[desc.ID], desc)
+		}
+	}
+	d.recipes = publishedRecipes(d.catalog.Descriptors)
 }
 
 // failuresOf says which providers of the owner's route could not be described.
@@ -191,7 +269,7 @@ func (r *reader) choicesFor(
 					claim.Message = sentenceNeedsSource
 				}
 			}
-			out = append(out, Choice{Selected: claim, Alternatives: nil, Cut: false})
+			out = append(out, Choice{Selected: claim, Alternatives: nil, Cut: false, Refused: false})
 			continue
 		}
 		// The claims that the grant lets be read come first, and are the ones chosen from when there are any.
@@ -202,7 +280,7 @@ func (r *reader) choicesFor(
 		}
 		best := choose(r.preferences, owner, id, options[:readable])
 		others, cut := alternatives(options, best)
-		out = append(out, Choice{Selected: options[best].claim(), Alternatives: others, Cut: cut})
+		out = append(out, Choice{Selected: options[best].claim(), Alternatives: others, Cut: cut, Refused: false})
 	}
 	return slices.Clip(out)
 }
@@ -307,6 +385,8 @@ type routes struct {
 	chosen map[derivation]selection
 	// bound are the bindings of the owner's connection as the read took them, once.
 	bound []Binding
+	// refused are the additional sources that the call's own rules refused.
+	refused []access.Key
 }
 
 // A reader stays registered through projection and the last permission check, including on a cache hit.
@@ -370,7 +450,7 @@ func (h *Hub) subjects(r *reader, subjects []signals.QuerySubject) error {
 			if err != nil && ClassOf(err) != ClassDenied && ClassOf(err) != ClassUnavailable {
 				return err
 			}
-			r.routes[key] = routes{sources: []access.Key{key}, err: err, chosen: nil, bound: nil}
+			r.routes[key] = routes{sources: []access.Key{key}, err: err, chosen: nil, bound: nil, refused: nil}
 			if err == nil {
 				r.serving[key] = provider
 			}
@@ -525,6 +605,10 @@ func (h *Hub) resolve(r *reader, owner access.Key, route routes) error {
 		if r.serving[key] == nil {
 			provider, err := h.reach(r, key)
 			if err != nil {
+				// What a call's own rules refuse still takes part in the choice, from what is held of it.
+				if ClassOf(err) == ClassDenied && r.rules != nil && !slices.Contains(route.refused, key) {
+					route.refused = append(route.refused, key)
+				}
 				if ClassOf(err) == ClassDenied || ClassOf(err) == ClassUnavailable {
 					continue
 				}
@@ -726,19 +810,7 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 		d.failure = failure
 		d.expires = time.Now()
 	}
-	// Use the immutable catalog storage directly. A broad query must not scan the entire catalog
-	// again for every one of its subject/signal pairs.
-	d.bySignal = make(map[string][]*signals.Descriptor, len(d.catalog.Descriptors))
-	for i := range d.catalog.Descriptors {
-		desc := &d.catalog.Descriptors[i]
-		// A descriptor with a recipe is no claim of its provider, and one whose recipe the client dropped is none either:
-		// the provider does not serve the signal itself, and asked without the recipe it would answer for something else, or
-		// in place of a source that works.
-		if desc.Recipe == nil && !desc.RecipeDropped {
-			d.bySignal[desc.ID] = append(d.bySignal[desc.ID], desc)
-		}
-	}
-	d.recipes = publishedRecipes(d.catalog.Descriptors)
+	d.index()
 	d.job, d.provider = nil, nil
 	close(d.done)
 }

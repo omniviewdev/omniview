@@ -608,46 +608,97 @@ func TestAWarningIsFoundBehindManyNewerEvents(t *testing.T) {
 	})
 }
 
-// Where the page reads a signal from a source that the agent may not read, the agent is told that it was not read: never
-// the number that another source holds under the same name.
-func TestASignalWhoseSelectedSourceIsRefusedIsNotReadFromAnother(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newFixture(t, true, own(), bound())
-		// The bound source's claim is native and the plugin's own is not, so that the page reads the bound one.
-		recorded := descriptor(hubtest.Alpha, "shared", signals.KindNumeric)
-		recorded.Source.Native = false
-		f.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{recorded}})
-		f.beta.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Beta, "shared", signals.KindNumeric)}})
-		f.alpha.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
-			builder := signals.NewNumeric(signals.NumericSpec{Source: recorded.Source, Signal: "shared", Unit: unit.None})
-			n, err := builder.AddSubject(request.Subjects[0].PluginID, request.Subjects[0].Subject)
-			if err != nil {
-				return signals.QueryResponse{}, err
-			}
-			builder.Value(n, 1, measured())
-			frame, err := builder.Frame()
-			return signals.QueryResponse{Frames: []signals.Frame{frame}}, err
-		})
-		f.beta.OnQuery(answering(hubtest.Beta, map[string]any{"shared": 2.0}, nil))
-		page, from, _ := f.shown(t)
-		require.Equal(t, map[string]string{"shared": "2"}, page)
-		require.Equal(t, hubtest.Beta, from["shared"])
-		synctest.Wait()
-		time.Sleep(hub.CacheTTL)
-		queried := len(f.beta.Queries())
-		gate := newGate()
-		gate.untold[bound()] = true
-
-		body, got := f.agent(t, gate)
-
-		values, _ := told(t, got)
-		assert.Equal(t, map[string]string{"shared": "not read "}, values, "%s", body)
-		assert.Len(t, f.beta.Queries(), queried, "nothing is read of it")
-		for _, trace := range []string{"beta", "c2"} {
-			assert.NotContains(t, body, trace)
+// recorded are two claims of one signal, of which the page reads the bound source's: the plugin's own is not native.
+func (f *fixture) recorded() {
+	own := descriptor(hubtest.Alpha, "shared", signals.KindNumeric)
+	own.Source.Native = false
+	f.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{own}})
+	f.beta.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Beta, "shared", signals.KindNumeric)}})
+	f.alpha.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+		builder := signals.NewNumeric(signals.NumericSpec{Source: own.Source, Signal: "shared", Unit: unit.None})
+		n, err := builder.AddSubject(request.Subjects[0].PluginID, request.Subjects[0].Subject)
+		if err != nil {
+			return signals.QueryResponse{}, err
 		}
+		builder.Value(n, 1, measured())
+		frame, err := builder.Frame()
+		return signals.QueryResponse{Frames: []signals.Frame{frame}}, err
 	})
+	f.beta.OnQuery(answering(hubtest.Beta, map[string]any{"shared": 2.0}, nil))
 }
+
+// evaluated is a signal that the plugin only defines and that the bound source computes.
+func (f *fixture) evaluated() {
+	defined := descriptor(hubtest.Alpha, "shared", signals.KindSeries)
+	defined.Recipe = &signals.Recipe{ID: "shared", Unit: unit.None, Evaluator: "beta", Expression: "up"}
+	f.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{defined}})
+	f.beta.SetCatalog(signals.Catalog{Evaluators: []signals.Evaluator{{Name: "beta", Source: hubtest.Source(hubtest.Beta)}}})
+	f.beta.OnQuery(answering(hubtest.Beta, map[string]any{"shared": 2.0}, nil))
+}
+
+// A source that the agent may not read is not asked at all, not even which signals it serves. Where the hub knows without
+// a call that the page reads it, from the catalog that it holds or from what the person chose, the signal is not read,
+// and never the number that another source holds under the same name. Where nothing is known, the agent is given the
+// value of a source that it may read, which says its name.
+func TestABlockedSourceIsAskedNothing(t *testing.T) {
+	for name, item := range map[string]struct {
+		serve  func(*fixture)
+		opened bool
+		chosen bool
+		want   map[string]string
+	}{
+		"its catalog held":             {serve: (*fixture).recorded, opened: true, want: map[string]string{"shared": "not read "}},
+		"its catalog held, a recipe":   {serve: (*fixture).evaluated, opened: true, want: map[string]string{"shared": "not read "}},
+		"the person's choice":          {serve: (*fixture).recorded, chosen: true, want: map[string]string{"shared": "not read "}},
+		"nothing known":                {serve: (*fixture).recorded, want: map[string]string{"shared": "1"}},
+		"nothing known, only a recipe": {serve: (*fixture).evaluated, want: map[string]string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var preferences hub.Preferences
+				if item.chosen {
+					preferences = chosenSource{bound()}
+				}
+				f := newFixtureOf(t, preferences, true, own(), bound())
+				item.serve(f)
+				if item.opened {
+					page, from, _ := f.shown(t)
+					require.Equal(t, map[string]string{"shared": "2"}, page)
+					require.Equal(t, hubtest.Beta, from["shared"])
+					synctest.Wait()
+					time.Sleep(hub.CacheTTL)
+				}
+				calls := len(f.beta.Calls())
+				gate := newGate()
+				gate.untold[bound()] = true
+
+				body, got := f.agent(t, gate)
+
+				values := map[string]string{}
+				if got != nil {
+					values, _ = told(t, got)
+				}
+				assert.Equal(t, item.want, values, "%s", body)
+				assert.Len(t, f.beta.Calls(), calls, "nothing is asked of it")
+				for _, trace := range []string{"beta", "c2"} {
+					assert.NotContains(t, body, trace)
+				}
+				if item.want["shared"] == "1" {
+					assert.Equal(t, "Lab", got.Values[0].Source)
+				}
+			})
+		})
+	}
+}
+
+// chosenSource is what a person chose for every signal: the source of one connection.
+type chosenSource struct{ source access.Key }
+
+func (c chosenSource) Prefer(_ access.Key, _ string, candidates []signals.Source) int {
+	return slices.IndexFunc(candidates, func(s signals.Source) bool { return s.PluginID == c.source.Plugin })
+}
+
+func (c chosenSource) Chosen(access.Key, string) (access.Key, bool) { return c.source, true }
 
 // preferred chooses the source of one plugin, which a test can change.
 type preferred struct{ plugin atomic.Value }

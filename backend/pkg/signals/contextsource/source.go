@@ -72,21 +72,17 @@ func (s *Source) Facts(ctx context.Context, request agentcontext.SignalRequest) 
 		owner:  access.Key{Plugin: request.Plugin, Connection: request.Subject.Route.Connection},
 		window: signals.ReadWindow{Current: new(signals.CurrentRead), Range: nil, Rows: nil},
 	}
-	// The catalog names the claim of each signal that a current read takes. It is asked of every source, as the page asks
-	// it, so that the claim is the page's: what the agent may not be shown is left out of what is read and said below.
+	// The catalog names the claim of each signal that a current read takes. It asks no source that the agent may not be
+	// shown, and says of a claim where such a source would be read in its place, from what the hub already holds.
 	catalog, err := s.config.Hub.Catalog(ctx, request.Caller, hub.CatalogRequest{
-		Subject: one.subject, Current: request.Current, Rules: func(access.Key) bool { return true }, Window: &one.window, Live: false,
+		Subject: one.subject, Current: request.Current, Rules: one.shown, Window: &one.window, Live: false,
 	})
 	if err != nil {
 		out.NotRead = classOf(ctx, err)
 		return out
 	}
-	for _, failure := range catalog.Failures {
-		if one.shown(failure.Provider) {
-			out.SourcesNotRead++
-		}
-	}
-	chosen := pick(catalog.Descriptors, one.shown, &out)
+	out.SourcesNotRead = len(catalog.Failures)
+	chosen := pick(catalog.Descriptors, &out)
 	// Each source and the events are read at once, so that one that does not answer takes nothing of the others' time.
 	var reads sync.WaitGroup
 	values := one.values(ctx, &reads, chosen.values)
@@ -120,21 +116,13 @@ func (r *reading) of(provider access.Key) func(access.Key) bool {
 
 // pick keeps the signals that are told of, in the order of the catalog, and counts the value signals beyond them. A
 // signal that no source serves is left out. Where the page reads a source that may not be shown, the signal is told as
-// not read under what another source that may be shown says of it, and where none does, not at all.
-func pick(choices []hub.Choice, shown func(access.Key) bool, out *agentcontext.SignalFacts) picked {
+// not read under what a source that may be shown says of it.
+func pick(choices []hub.Choice, out *agentcontext.SignalFacts) picked {
 	var chosen picked
 	for i := range choices {
-		if choices[i].Selected.Status == signals.StatusUnsupported {
+		one := signal{Claim: choices[i].Selected, refused: choices[i].Refused}
+		if !one.refused && one.Status == signals.StatusUnsupported {
 			continue
-		}
-		one := signal{Claim: choices[i].Selected, refused: !shown(choices[i].Selected.Provider)}
-		if one.refused {
-			others := choices[i].Alternatives
-			other := slices.IndexFunc(others, func(claim hub.Claim) bool { return shown(claim.Provider) })
-			if other < 0 {
-				continue
-			}
-			one.Claim = others[other]
 		}
 		switch one.Descriptor.Kind {
 		case signals.KindNumeric, signals.KindSeries:
