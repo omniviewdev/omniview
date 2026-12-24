@@ -192,7 +192,8 @@ func (s *CredentialService) CreateCredential(ctx context.Context, request Create
 // credential without its material, at its new revision. The plugin that declares its type must be running, because what it declares is what
 // the material is checked against (CREDENTIAL_TYPE_INVALID otherwise). It keeps its type, and the material is checked against it as a new
 // credential's is. Every connection of every plugin that a target rejected it for is served it again. A connection that runs on it reads the
-// replacement without a restart. A credential that a plugin issues holds no material, and is not found here.
+// replacement without a restart, and the signal reads and live
+// signal sessions of everything bound to it end, to be made again (OnBoundSecretChange). A credential that a plugin issues holds no material, and is not found here.
 func (s *CredentialService) ReplaceCredentialMaterial(ctx context.Context, credentialID string, material CredentialMaterial) (CredentialInfo, error) {
 	stored, err := s.stored()
 	if err != nil {
@@ -207,6 +208,7 @@ func (s *CredentialService) ReplaceCredentialMaterial(ctx context.Context, crede
 	if !made(err) {
 		return CredentialInfo{}, s.failure(err)
 	}
+	s.secretChanged(context.WithoutCancel(ctx), id)
 	known.ID, known.Updated, known.Revision, known.Status = id, time.Now().UTC(), revision, CredentialReady
 	known.Kind = CredentialKindStored
 	return s.readBack(ctx, stored, id, known), nil
@@ -246,6 +248,7 @@ func (s *CredentialService) DeleteCredential(ctx context.Context, credentialID s
 	if !made(err) {
 		return s.failure(err)
 	}
+	s.secretChanged(context.WithoutCancel(ctx), credentialhost.CredentialID(credentialID))
 	return nil
 }
 
@@ -256,7 +259,7 @@ func (s *CredentialService) DeleteCredential(ctx context.Context, credentialID s
 // answer of the keychain, and a keychain that is locked or fails is no obstacle to it. erase must be CredentialStoreEraseEverything,
 // which names what is erased: anything else is refused with CREDENTIAL_RESET_NOT_CONFIRMED, and nothing is erased.
 //
-// Nothing is stopped. A connection that runs on a stored credential keeps what its plugin holds and the set that was attached to it;
+// No connection is stopped, and every signal read and live signal session ends (OnBoundSecretChange). A connection that runs on a stored credential keeps what its plugin holds and the set that was attached to it;
 // once the reset has finished, its plugin's next lease of the credential finds it not configured, and the next start of the connection
 // finds nothing bound to it: bind credentials that are entered again. A reset that failed may have left the store file, and a store that
 // can be read again can still supply what it holds until the reset is made again. The credential and binding lists of the windows are
@@ -279,6 +282,7 @@ func (s *CredentialService) ResetCredentialStore(ctx context.Context, erase Cred
 	}
 	reset, err := s.manager.ResetCredentialStore(ctx)
 	if reset.Began {
+		s.secretStoreErased()
 		s.emitter.Emit(EventCredentialStoreReset)
 	}
 	status, ok := s.refreshStatus(ctx)

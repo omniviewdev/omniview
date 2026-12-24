@@ -27,6 +27,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   194970279: '_resource_servicewrapper.Get',
   238981985: '_desktop_service.Watch',
   242585811: 'PluginManager.ReadExtensionAsset',
+  243838993: '_desktop_service.SourceHealth',
   254696115: '_resource_servicewrapper.RenameConnection',
   259461654: '_resource_graphhistoryadminservice.StopClearing',
   265791345: '_exec_servicewrapper.ListSessions',
