@@ -111,7 +111,7 @@ func (h *Hub) ShutdownActions(ctx context.Context) error {
 	case <-ctx.Done():
 	}
 	if recorder, ok := h.recorder.(*nativeRecorder); ok && recorder.history != nil {
-		if joined, queued := recorder.history.RunHistory.(*joinedRunHistory); queued {
+		if joined, queued := recorder.history.(*joinedRunHistory); queued {
 			return joined.shutdown(ctx)
 		}
 	}

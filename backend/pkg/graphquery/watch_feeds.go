@@ -1210,11 +1210,11 @@ func (c *call) runChangesOf(ctx context.Context, page *graphhistory.PopulationAc
 	for i := range page.Runs {
 		run := &page.Runs[i]
 		change := RunChange{
-			Recorded: Instant(run.Recorded), RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Started: Instant(run.Started), Finished: Instant(run.Finished),
+			Recorded: Instant(run.Recorded), RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", Started: Instant(run.Started), Finished: Instant(run.Finished),
 			Outcome: run.Outcome, Incomplete: run.Incomplete, Links: make([]RunLink, 0, min(len(run.Links), linkLimit)),
 		}
 		if detail == DetailFull {
-			change.RunID, change.SessionLabel, change.ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
+			change.RunID, change.SessionLabel = run.RunID, run.SessionLabel
 		} else {
 			change.RunID = rowKeyOf(names, run.RunID)
 		}

@@ -320,16 +320,14 @@ type ActionRun struct {
 	ActionID  string `json:"actionID"`
 	ActorKind string `json:"actorKind"`
 	// SessionLabel is the short label of the agent session or automation grant, empty for a person or in a trimmed answer.
-	SessionLabel string `json:"sessionLabel"`
-	// ParamsHash is a keyed digest of the parameters of the run, empty in a trimmed answer.
-	ParamsHash  string        `json:"paramsHash"`
-	Origin      *ActionOrigin `json:"origin,omitempty"`
-	Started     Instant       `json:"started"`
-	Finished    Instant       `json:"finished"`
-	Outcome     string        `json:"outcome"`
-	Role        string        `json:"role"`
-	Disposition string        `json:"disposition"`
-	Incomplete  bool          `json:"incomplete"`
+	SessionLabel string        `json:"sessionLabel"`
+	Origin       *ActionOrigin `json:"origin,omitempty"`
+	Started      Instant       `json:"started"`
+	Finished     Instant       `json:"finished"`
+	Outcome      string        `json:"outcome"`
+	Role         string        `json:"role"`
+	Disposition  string        `json:"disposition"`
+	Incomplete   bool          `json:"incomplete"`
 	// Links are the resources of the populations asked about that the run touched, at most MaxWatchRunLinks, and are told only of a run that a read of populations returned: a run
 	// of one resource says its Role and Disposition for that resource and no more.
 	Links []RunLink `json:"links,omitempty"`

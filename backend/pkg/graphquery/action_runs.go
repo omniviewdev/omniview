@@ -246,11 +246,11 @@ func (c *call) projectRuns(ctx context.Context, out graphhistory.ActionRunsResul
 			}
 		}
 		runs[i] = ActionRun{
-			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Origin: origins.project(run, names),
+			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", Origin: origins.project(run, names),
 			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete, Links: nil,
 		}
 		if detail == DetailFull {
-			runs[i].RunID, runs[i].SessionLabel, runs[i].ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
+			runs[i].RunID, runs[i].SessionLabel = run.RunID, run.SessionLabel
 		} else {
 			runs[i].RunID = rowKeyOf(names, run.RunID)
 		}
