@@ -57,12 +57,14 @@ func (f *Family) Subscribe(func()) func() { return func() {} }
 // current is omniview/context.current.v1. It asks the invocation boundary for no native operation: it reads what the host
 // holds, as the gate of the call lets it.
 func (f *Family) current() toolcatalog.HostTool {
-	params := sdkaction.Schema{AdditionalProperties: new(false), Properties: map[string]sdkaction.SchemaProperty{
-		windowArgument: {
-			Type:        sdkaction.SchemaString,
-			Description: "The name of one window, from an earlier answer, of at most 64 bytes. Without it, the window the person used last.",
-		},
-	}}
+	window := sdkaction.SchemaProperty{
+		Type:        sdkaction.SchemaString,
+		Description: "The name of one window, from an earlier answer, of at most 64 bytes. Without it, the window the person used last.",
+		Enum:        nil, Minimum: nil, Maximum: nil, MinLength: nil, Properties: nil, Required: nil, AdditionalProperties: nil, Items: nil,
+	}
+	params := sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{windowArgument: window}, Required: nil, Description: "", AdditionalProperties: new(false),
+	}
 	return toolcatalog.HostTool{
 		Descriptor: sdkaction.Descriptor{
 			ID:    ident.HostActionID{Area: "context", Verb: "current", Major: 1}.String(),
@@ -87,24 +89,37 @@ func (f *Family) read(ctx context.Context, arguments json.RawMessage) (toolcatal
 	if !ok || gate.Principal().Kind() != invocation.KindAgent {
 		return refused(refusedCaller), nil
 	}
+	window, ok := windowOf(arguments)
+	if !ok {
+		return refused(refusedWindow), nil
+	}
+	return f.answer(ctx, gate, window), nil
+}
+
+// windowOf is the window that the arguments of a call ask of, none for the current one, and false for arguments that
+// name no window that the host can have.
+func windowOf(arguments json.RawMessage) (string, bool) {
 	var args struct {
 		Window string `json:"window"`
 	}
-	if err := json.Unmarshal(arguments, &args); err != nil || len(args.Window) > agentcontext.MaxWindowNameBytes {
-		return refused(refusedWindow), nil
-	}
+	decoded := json.Unmarshal(arguments, &args) == nil
+	return args.Window, decoded && len(args.Window) <= agentcontext.MaxWindowNameBytes
+}
+
+// answer is what gate is shown of the window, cut to the room that the reply of the call has.
+func (f *Family) answer(ctx context.Context, gate agentcontext.Gate, window string) toolcatalog.HostResult {
 	room := agentout.BodyBytesFrom(ctx)
-	body, err := f.view.Read(gate, args.Window, func(body []byte) bool { return agentout.BodyCost(body) <= room })
+	body, err := f.view.Read(gate, window, func(body []byte) bool { return agentout.BodyCost(body) <= room })
 	switch {
 	case errors.Is(err, agentcontext.ErrNoWindow):
-		return refused(refusedWindow), nil
+		return refused(refusedWindow)
 	case err != nil:
-		return refused(refusedContext), nil
+		return refused(refusedContext)
 	}
 	return toolcatalog.HostResult{
 		Reply:   &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: string(body)}}, StructuredContent: body, IsError: false, ErrorCode: ""},
 		Outcome: sdkaction.OutcomeSucceeded,
-	}, nil
+	}
 }
 
 func refused(sentence string) toolcatalog.HostResult {

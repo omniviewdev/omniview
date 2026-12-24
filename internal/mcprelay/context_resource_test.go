@@ -71,9 +71,11 @@ func pagePort(t *testing.T, connectionName, pluginName string) resource.PageCont
 	require.NoError(t, ctrl.OnPluginStart(contextPlugin, config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{
 		Providers: map[string]any{"resource": provider},
 	})))
+	shutdown, ok := ctrl.(interface{ ServiceShutdown() error })
+	require.True(t, ok)
 	t.Cleanup(func() {
 		require.NoError(t, ctrl.OnPluginStop(contextPlugin, config.PluginMeta{}))
-		require.NoError(t, ctrl.(interface{ ServiceShutdown() error }).ServiceShutdown())
+		require.NoError(t, shutdown.ServiceShutdown())
 	})
 	// The host holds a catalog only of a live connection.
 	_, err = ctrl.StartConnection(invocation.HostContext(t.Context()), contextPlugin, contextConnection)
@@ -209,6 +211,23 @@ func structuredJSON(t *testing.T, result *mcp.CallToolResult) string {
 	return string(encoded)
 }
 
+// membersOf is a member of a record that is an object.
+func membersOf(t *testing.T, value any) map[string]any {
+	t.Helper()
+	members, ok := value.(map[string]any)
+	require.True(t, ok, "%T is no object", value)
+	return members
+}
+
+// textOf is the one text of a result of a tool.
+func textOf(t *testing.T, result *mcp.CallToolResult) string {
+	t.Helper()
+	require.Len(t, result.Content, 1)
+	content, ok := result.Content[0].(*mcp.TextContent)
+	require.True(t, ok, "%T is no text", result.Content[0])
+	return content.Text
+}
+
 // body is the JSON inside the one envelope of the text of the resource.
 func body(t *testing.T, text string) string {
 	t.Helper()
@@ -262,7 +281,7 @@ func TestAnAgentReadsThePageAndIsToldWhenItChanges(t *testing.T) {
 	result := callContext(t, c.ClientSession, map[string]any{})
 	require.False(t, result.IsError)
 	require.JSONEq(t, current, structuredJSON(t, result))
-	require.Equal(t, current, body(t, result.Content[0].(*mcp.TextContent).Text))
+	require.Equal(t, current, body(t, textOf(t, result)))
 
 	c.subscribe(t, contextCurrent)
 	r.clock.Advance(resourceUpdateInterval)
@@ -326,8 +345,8 @@ func TestPageContextWithSharingOffSaysSoAndNothingElse(t *testing.T) {
 	session := r.connect(t, nil)
 
 	const off = `{"sharing":"off","note":"Context sharing is off."}`
-	require.Equal(t, off, body(t, readContext(t, session, contextCurrent)))
-	require.Equal(t, off, body(t, readContext(t, session, "omniview://context/window/other")))
+	require.JSONEq(t, off, body(t, readContext(t, session, contextCurrent)))
+	require.JSONEq(t, off, body(t, readContext(t, session, "omniview://context/window/other")))
 	require.JSONEq(t, off, structuredJSON(t, callContext(t, session, map[string]any{"window": "other"})))
 	_, held := r.store.Get("main")
 	require.False(t, held, "nothing is held while sharing is off")
@@ -341,7 +360,7 @@ func TestThePageContextToolRefusesWhatItDoesNotServe(t *testing.T) {
 	for _, window := range []string{"other", strings.Repeat("w", 65), strings.Repeat("é", 33)} {
 		result := callContext(t, session, map[string]any{"window": window})
 		require.True(t, result.IsError, window)
-		require.NotContains(t, result.Content[0].(*mcp.TextContent).Text, window)
+		require.NotContains(t, textOf(t, result), window)
 	}
 	require.False(t, callContext(t, session, map[string]any{"window": "main"}).IsError)
 
@@ -387,8 +406,8 @@ func TestAPageWidensNoRead(t *testing.T) {
 			if tool.Name == contextToolName || tool.Name == "alpha_ping" {
 				continue
 			}
-			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool.Name, Arguments: map[string]any{}})
-			text, failed := toolText(t, result, err)
+			result, callErr := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool.Name, Arguments: map[string]any{}})
+			text, failed := toolText(t, result, callErr)
 			// The id of one call is in no other.
 			answers[tool.Name] = fmt.Sprint(failed, " ", callIDs.ReplaceAllString(text, "id"))
 		}
@@ -399,8 +418,8 @@ func TestAPageWidensNoRead(t *testing.T) {
 	before := everyCall()
 	record := detail("alpha")
 	record["connection"] = "prod"
-	record["page"].(map[string]any)["plugin"] = "kubernetes"
-	record["subject"].(map[string]any)["route"] = map[string]any{"connection": "prod"}
+	membersOf(t, record["page"])["plugin"] = "kubernetes"
+	membersOf(t, record["subject"])["route"] = map[string]any{"connection": "prod"}
 	r.publish(t, record)
 	require.Equal(t, before, everyCall())
 	r.publish(t, detail("alpha"))
@@ -422,9 +441,9 @@ func TestTheTextOfAPageStaysInsideItsEnvelope(t *testing.T) {
 			text := shortened(attempt.Text)
 			r := newPageRig(t, text, text)
 			record := detail("alpha")
-			page := record["page"].(map[string]any)
+			page := membersOf(t, record["page"])
 			page["title"], page["crumbs"] = text, []any{text}
-			record["subject"].(map[string]any)["label"] = text
+			membersOf(t, record["subject"])["label"] = text
 			r.publish(t, record)
 			session := r.connect(t, nil)
 
@@ -432,7 +451,7 @@ func TestTheTextOfAPageStaysInsideItsEnvelope(t *testing.T) {
 			require.True(t, json.Valid([]byte(body(t, read))), read)
 			result := callContext(t, session, map[string]any{})
 			require.False(t, result.IsError)
-			require.Equal(t, body(t, read), body(t, result.Content[0].(*mcp.TextContent).Text))
+			require.Equal(t, body(t, read), body(t, textOf(t, result)))
 		})
 	}
 }
@@ -459,6 +478,6 @@ func TestAPageAtTheLeastReplySizeIsCutAndNotRefused(t *testing.T) {
 		require.NotContains(t, result.Contents[0].Text, `"truncated":{"subjects":0}`)
 	}
 	result := callContext(t, session, map[string]any{})
-	require.False(t, result.IsError, result.Content[0].(*mcp.TextContent).Text)
+	require.False(t, result.IsError, textOf(t, result))
 	require.Contains(t, structuredJSON(t, result), `"truncated":{"subjects":`)
 }
