@@ -22,9 +22,16 @@ import (
 // What the start must not do to an installation that was cut off, and what it must still do when the directories look different from how they were recorded.
 
 // erasures is what the host was told to erase of its plugins' credentials.
-type erasures struct{ ids []string }
+type erasures struct {
+	ids []string
+	// gone says that the process that would erase is no more: it erases nothing.
+	gone bool
+}
 
 func (e *erasures) OnPluginUninstalled(_ context.Context, id string) error {
+	if e.gone {
+		return errCut
+	}
 	e.ids = append(e.ids, id)
 	return nil
 }
@@ -275,7 +282,7 @@ func TestAPuttingBackInACopyOfTheHomeCutOffAtAnyChangeCanBeFinished(t *testing.T
 		h := strand()
 		h.cutAfter(n)
 		_, _ = h.pm.ResolveInterruptedInstall(cutPlugin, true)
-		h.svc.InterruptChanges(nil)
+		h.uncut()
 
 		require.NoError(t, h.start())
 		if listed := h.pm.ListPlugins(); len(listed) == 1 && listed[0].Interrupted != "" {
@@ -296,7 +303,7 @@ func cutUninstall(t *testing.T) *cutHost {
 		h.use()
 		h.cutAfter(n)
 		_, _ = h.pm.UninstallPlugin(cutPlugin)
-		h.svc.InterruptChanges(nil)
+		h.uncut()
 		recovery, err := h.pm.readUninstallRecovery(cutPlugin)
 		require.NoError(t, err)
 		if recovery != nil && h.exists(recovery.Stage, "plugin") {
@@ -351,7 +358,9 @@ func TestADirectoryThatTookTheNumberOfARemovedOneIsNotTheTransactions(t *testing
 	require.NoError(t, h.pm.pluginsRoot.WriteFile(filepath.Join(cutPlugin, "mine"), []byte("mine"), 0o600))
 	theirsNow, err := h.pm.pluginsRoot.DirectoryIdentity(cutPlugin)
 	require.NoError(t, err)
-	require.NotZero(t, theirsNow.Born, "the filesystem of this test keeps when a directory was made")
+	if theirsNow.Born == 0 {
+		t.Skip("the filesystem of this test does not keep when a directory was made")
+	}
 	h.rewriteMarker(archiveRecoveryName(cutPlugin), func(record map[string]any) {
 		file := make([]any, len(theirsNow.File))
 		for i, b := range theirsNow.File {
