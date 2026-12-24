@@ -13,7 +13,6 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 )
 
@@ -33,13 +32,13 @@ const keptPrefix = ".kept-"
 const uninstallStagePrefix = ".uninstall-"
 
 // finishArchiveRecoveries ends what it can of the installations that were cut off, and answers whether it set about any: the files and the state file may have changed then, whether or not it got to the end.
-// left is, by plugin, the running process that one stopped at, which awaitLeftovers waits for. It is what this look saw: the process may have ended by the next one. skip names the plugins that another recovery holds.
-func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) (bool, map[string]devcontract.ProcessIdentity) {
+// left is, by plugin, why one stopped at a process (MayRun), which awaitLeftovers goes by. It is what this look saw: the process may have ended by the next one. skip names the plugins that another recovery holds.
+func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) (bool, map[string]*processStillThereError) {
 	entries, err := pm.stateRoot.ReadDir(".")
 	if err != nil {
 		return false, nil // reconcileArchiveRecoveries reads the same directory and fails the start on this.
 	}
-	tried, left := false, make(map[string]devcontract.ProcessIdentity)
+	tried, left := false, make(map[string]*processStillThereError)
 	for _, entry := range entries {
 		name, found := strings.CutPrefix(entry.Name(), archiveRecoveryPrefix)
 		if !found {
@@ -64,8 +63,9 @@ func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) (bool, ma
 		if finishErr := pm.finishArchiveRecovery(recovery); finishErr != nil {
 			pm.installLogger().Warnw(pm.installBaseContext(), "interrupted installation was not recovered", "pluginID", id,
 				"committed", recovery.committed, "errorClass", telemetryutil.ErrorClass(finishErr))
-			if process, running := runningProcess(finishErr); running {
-				left[id] = process
+			var there *processStillThereError
+			if errors.As(finishErr, &there) {
+				left[id] = there
 			}
 			continue
 		}

@@ -324,16 +324,6 @@ func (e *processStillThereError) Error() string {
 
 func (e *processStillThereError) Unwrap() error { return e.cause }
 
-// runningProcess is the process that an error of MayRun says is running. One that cannot be looked at may not be, and cannot be waited for.
-func runningProcess(mayRun error) (devcontract.ProcessIdentity, bool) {
-	var there *processStillThereError
-	if !errors.As(mayRun, &there) || there.cause != nil {
-		var none devcontract.ProcessIdentity
-		return none, false
-	}
-	return there.record, true
-}
-
 // interruptedProcess is which process an error of MayRun is about; empty where the record could not be read.
 func interruptedProcess(mayRun error) *plugintypes.InterruptedProcess {
 	var there *processStillThereError

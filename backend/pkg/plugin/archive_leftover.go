@@ -19,13 +19,18 @@ import (
 // leftoverProcessGrace is how long that wait lasts.
 const leftoverProcessGrace = 5 * time.Second
 
-// awaitLeftovers lists as starting each held plugin whose installation stopped at a running process, and ends its installation once that process has ended. It is called when the start has listed and loaded the rest.
-func (pm *pluginManager) awaitLeftovers(ctx context.Context, left map[string]devcontract.ProcessIdentity) {
-	for id, process := range left {
+// awaitLeftovers lists as starting each held plugin whose installation stopped at a process, and ends its installation once that process has ended. It is called when the start has listed and loaded the rest.
+func (pm *pluginManager) awaitLeftovers(ctx context.Context, left map[string]*processStillThereError) {
+	for id, stopped := range left {
 		pm.recordsMu.RLock()
 		held := pm.records[id]
 		pm.recordsMu.RUnlock()
-		if held == nil {
+		// A marker that can no longer be read leaves nothing that is held on it, and nothing to end.
+		if held == nil || held.Interrupted == "" {
+			continue
+		}
+		process, waitable := pm.processToWaitFor(id, stopped)
+		if !waitable {
 			continue
 		}
 		waiting := *held
@@ -45,6 +50,49 @@ func (pm *pluginManager) awaitLeftovers(ctx context.Context, left map[string]dev
 	}
 }
 
+// processToWaitFor is the running process to wait for before the installation of id is ended, or none where no process runs by now. One that could not be looked at is asked after once more; where it still
+// cannot be, there is nothing to wait for and the plugin stays held.
+func (pm *pluginManager) processToWaitFor(id string, stopped *processStillThereError) (*devcontract.ProcessIdentity, bool) {
+	if stopped.cause != nil {
+		err := pm.processMayRun(id)
+		if err == nil {
+			return nil, true
+		}
+		if !errors.As(err, &stopped) || stopped.cause != nil {
+			return nil, false
+		}
+	}
+	return &stopped.record, true
+}
+
+// awaitProcesses waits, within ctx, for process to end, and then for every other process that the plugin left.
+func (pm *pluginManager) awaitProcesses(ctx context.Context, id string, process *devcontract.ProcessIdentity) error {
+	await := devsession.AwaitProcessEnd
+	if pm.leftoverEnd != nil {
+		await = pm.leftoverEnd
+	}
+	for process != nil {
+		if err := await(ctx, *process); err != nil {
+			return err
+		}
+		// The system's word that this very process ended is proof: its process table can list it a moment longer.
+		if err := pm.pidTracker.Ended(*process); err != nil {
+			return err
+		}
+		process = pm.runningLeftover(id)
+	}
+	return nil
+}
+
+// runningLeftover is a process of the plugin that is running, or none. One that cannot be looked at cannot be waited for.
+func (pm *pluginManager) runningLeftover(id string) *devcontract.ProcessIdentity {
+	var there *processStillThereError
+	if !errors.As(pm.processMayRun(id), &there) || there.cause != nil {
+		return nil
+	}
+	return &there.record
+}
+
 // leftoverContext bounds one wait.
 func (pm *pluginManager) leftoverContext(parent context.Context) (context.Context, context.CancelFunc) {
 	if pm.leftoverBound != nil {
@@ -53,17 +101,9 @@ func (pm *pluginManager) leftoverContext(parent context.Context) (context.Contex
 	return context.WithTimeout(parent, leftoverProcessGrace)
 }
 
-// recoverOnceGone ends the installation of id once process has ended within waitCtx. held is the plugin as the start held it back, which it goes back to being where the installation cannot be ended.
-func (pm *pluginManager) recoverOnceGone(ctx, waitCtx context.Context, id string, process devcontract.ProcessIdentity, held *plugintypes.PluginRecord) {
-	await := devsession.AwaitProcessEnd
-	if pm.leftoverEnd != nil {
-		await = pm.leftoverEnd
-	}
-	// The system's word that this very process ended is proof: its process table can list it a moment longer.
-	waitErr := await(waitCtx, process)
-	if waitErr == nil {
-		waitErr = pm.pidTracker.Ended(process)
-	}
+// recoverOnceGone ends the installation of id once process, and any other that the plugin left, have ended within waitCtx. held is the plugin as the start held it back, which it goes back to being where the installation cannot be ended.
+func (pm *pluginManager) recoverOnceGone(ctx, waitCtx context.Context, id string, process *devcontract.ProcessIdentity, held *plugintypes.PluginRecord) {
+	waitErr := pm.awaitProcesses(waitCtx, id, process)
 	// A host that is quitting leaves the installation to the next start.
 	if ctx.Err() != nil || pm.quit.started.Load() {
 		return
