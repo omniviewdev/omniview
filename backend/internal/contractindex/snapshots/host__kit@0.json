@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 13,
+  "revision": 14,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:527441dc4a67dc5c967ee54b341b841a297fb4e6d3206c9312cedf6764614613",
+  "digest": "sha256:e08b763e9c8a58511804fafeecd84c5de9abe62430373a93714f423af5b84de6",
   "items": [
     {
       "key": "export:AccessChip",
@@ -72,6 +72,18 @@
     {
       "key": "export:BadgeProps",
       "since": 0
+    },
+    {
+      "key": "export:BarChart",
+      "since": 14
+    },
+    {
+      "key": "export:BarChartProps",
+      "since": 14
+    },
+    {
+      "key": "export:BarChartSeries",
+      "since": 14
     },
     {
       "key": "export:BarList",
@@ -3792,6 +3804,82 @@
     {
       "key": "member:BadgeProps.tone",
       "since": 0
+    },
+    {
+      "key": "member:BarChartProps.annotations",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.bucketMs",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.format",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.height",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.inspection",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.label",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.legend",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.max",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.range",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.range.endMs",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.range.startMs",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.series",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.thresholds",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.view",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartProps.zone",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartSeries.id",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartSeries.label",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartSeries.points",
+      "since": 14
+    },
+    {
+      "key": "member:BarChartSeries.tone",
+      "since": 14
     },
     {
       "key": "member:BarListPart.label",
