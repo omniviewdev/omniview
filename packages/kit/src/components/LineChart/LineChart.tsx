@@ -8,7 +8,7 @@ import { Notice } from '../Notice';
 import { MONTHS } from '../TimeAxis/format';
 import { civilMillis, civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { tip } from '../TooltipHost';
-import { barsOf, bucketWords, stacksOf } from './bars';
+import { alignBuckets, barsOf, bucketWords, stacksOf } from './bars';
 import { annotationLayers, Cursor, readingAt, tallestReading, type ChartAnnotations, type ChartInspection, type ChartStop } from './inspection';
 import { BY_TIME, ReadingsTable, type ReadingRow } from './ReadingsTable';
 import { timeWords } from './timeWords';
@@ -242,7 +242,8 @@ function readingsOf(series: readonly LineChartSeries[], start: number, end: numb
 
     return readings;
   });
-  return { all: [...instants].sort((a, b) => a - b), values };
+  const all = [...instants].sort((a, b) => a - b);
+  return { all: bucketMs === undefined ? all : alignBuckets(all, values, bucketMs), values };
 }
 
 const wordsOf = (instants: readonly number[], timeZone: string, bucketMs: number | undefined) => (bucketMs === undefined ? timeWords(instants, timeZone) : bucketWords(instants, bucketMs, timeZone));
@@ -251,7 +252,7 @@ const wordsOf = (instants: readonly number[], timeZone: string, bucketMs: number
 function stopsOf(series: readonly LineChartSeries[], start: number, end: number, format: (value: number) => string, zone: TimeZoneMode, bucketMs: number | undefined): ChartStop[] {
   const { all, values } = readingsOf(series, start, end, bucketMs);
   const words = wordsOf(all, resolveZone(zone, undefined), bucketMs);
-  return all.map((timeMs) => {
+  const textAt = (timeMs: number) => {
     let text = words.text(timeMs);
     for (const [which, one] of series.entries()) {
       const value = values[which]?.get(timeMs);
@@ -260,8 +261,18 @@ function stopsOf(series: readonly LineChartSeries[], start: number, end: number,
       }
     }
 
-    return { timeMs, text };
-  });
+    return text;
+  };
+
+  // Worded when it is read: a chart shows one of its thousands of readings at a time.
+  return all.map((timeMs) => ({ timeMs, get text() {
+    return textAt(timeMs); 
+  } }));
+}
+
+/** Up to `count` of a list, its ends included and evenly apart. */
+function sampleOf<T>(list: readonly T[], count: number): readonly T[] {
+  return list.length <= count ? list : Array.from({ length: count }, (_, index) => list[Math.round((index * (list.length - 1)) / (count - 1))]!);
 }
 
 type Column = { readonly left: number; readonly width: number; readonly guide: number; readonly text: string };
@@ -269,7 +280,7 @@ type Column = { readonly left: number; readonly width: number; readonly guide: n
 /** A tip column for each instant any series has (or for the instants nearest the middles of `MAX_COLUMNS` columns): its time and each series' value at it. */
 function columnsOf(series: readonly LineChartSeries[], start: number, end: number, format: (value: number) => string, timeZone: string, bucketMs: number | undefined): Column[] {
   const { all, values } = readingsOf(series, start, end, bucketMs);
-  const times = all.length <= MAX_COLUMNS ? all : [...new Set(Array.from({ length: MAX_COLUMNS }, (_, index) => all[Math.round((index * (all.length - 1)) / (MAX_COLUMNS - 1))] ?? 0))];
+  const times = sampleOf(all, MAX_COLUMNS);
   // The tip of a bucket stands on its middle, so the tips of two buckets meet where the buckets do.
   const middle = (bucketMs ?? 0) / 2;
   const at = (time: number) => (time + middle - start) / (end - start);
@@ -335,6 +346,8 @@ export function TimeChart({ chart, bucketMs }: TimeChartProps) {
 
 /** A line of the chart beside its plot, its gap included: the time axis, and the reading. The table has the height of all of them. */
 const LINE_HEIGHT = 20;
+/** The words of a threshold: under the line when the plot has no room for them over it. */
+const LABEL_HEIGHT = 16;
 /** One line of the key under the plot, its gap included. */
 const KEY_HEIGHT = 24;
 
@@ -385,13 +398,14 @@ function Drawing({ chart, bucketMs }: TimeChartProps) {
   const { label, series, range, format, min, max, thresholds, height = 160, legend, zone, annotations, inspection } = chart;
   const inspected = inspection !== undefined;
   const summary = inspection?.summary;
-  const plot = useMemo(() => preparePlot({ label, series, range, format, min, max, thresholds, legend, zone }, bucketMs, inspected, summary),
-    [label, series, range, format, min, max, thresholds, legend, zone, bucketMs, inspected, summary]);
+  const plot = useMemo(() => preparePlot({ label, series, range, format, min, max, thresholds, height, legend, zone }, bucketMs, inspected, summary),
+    [label, series, range, format, min, max, thresholds, height, legend, zone, bucketMs, inspected, summary]);
   const { start, end } = plot;
   const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }), [label, annotations, start, end]);
   const given = inspection?.stops;
   const stops = useMemo(() => (inspected ? given ?? stopsOf(series, start, end, format ?? plain, zone ?? 'local', bucketMs) : undefined), [inspected, given, series, start, end, format, zone, bucketMs]);
-  const tallest = useMemo(() => (stops === undefined ? '' : tallestReading(stops, start - (bucketMs ?? 0), end)), [stops, start, end, bucketMs]);
+  // Given readings are each checked. Of the chart's own a sample is enough to know the room they need.
+  const tallest = useMemo(() => (stops === undefined ? '' : tallestReading(given ?? sampleOf(stops, MAX_COLUMNS), start - (bucketMs ?? 0), end)), [stops, given, start, end, bucketMs]);
   const read = inspection && stops && tallest ? { ...inspection, stops } : undefined;
   const reading = read && readingAt(read, bucketMs);
 
@@ -399,10 +413,10 @@ function Drawing({ chart, bucketMs }: TimeChartProps) {
     <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
       <div className={styles.chart} role={inspection ? undefined : 'img'} aria-label={inspection ? undefined : plot.name} data-ov-part="chart" data-ov-inspection={inspection ? true : undefined}>
         {/* Above the plot, so that no reading hides a peak, a gap or a threshold. The tallest one keeps the room, so the plot stands still. The slider says the same words. */}
-        {reading && (
+        {inspected && tallest !== null && (
           <div className={styles.reading} aria-hidden="true" data-ov-part="reading">
-            <span className={styles.room} data-ov-room="">{tallest}</span>
-            {reading.exact ? <span>{reading.text}</span> : null}
+            <span className={styles.room} data-ov-room="">{tallest || '\u00a0'}</span>
+            {reading?.exact ? <span>{reading.text}</span> : null}
           </div>
         )}
         {plot.values}
@@ -448,7 +462,7 @@ function windowOf(range: LineChartProps['range'], first: number, last: number): 
 const projectTime = (start: number, end: number) => (time: number) => ((time - start) / (end - start)) * SCALE;
 
 // Keep the series scan, ticks, traces and legend independent of both controlled selections.
-function preparePlot({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, legend, zone = 'local' }: LineChartProps, bucketMs: number | undefined, inspected: boolean, summary: string | undefined) {
+function preparePlot({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, height = 160, legend, zone = 'local' }: LineChartProps, bucketMs: number | undefined, inspected: boolean, summary: string | undefined) {
   const timeZone = resolveZone(zone, undefined);
   let first = Infinity;
   let last = -Infinity;
@@ -523,26 +537,27 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
           {series.map((one, index) => {
             if (bars) {
               const d = bars.paths[index];
-              return d ? <path key={one.id} className={`${styles.series} ${styles.bar}`} d={d} data-ov-part="bar" data-ov-tone={one.tone} /> : null;
+              return d ? <path key={index} className={`${styles.series} ${styles.bar}`} d={d} data-ov-part="bar" data-ov-tone={one.tone} /> : null;
             }
 
             const trace = traceOf(one, xOf, yOf, base);
             return (
-              <g key={one.id} className={styles.series} data-ov-part="series" data-ov-tone={one.tone}>
+              <g key={index} className={styles.series} data-ov-part="series" data-ov-tone={one.tone}>
                 {trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
                 <path className={styles.line} d={trace.line} vectorEffect="non-scaling-stroke" data-ov-part="line" data-ov-dashed={one.dashed === true ? true : undefined} />
               </g>
             );
           })}
           {bars && bars.zero !== '' ? <path className={styles.zero} d={bars.zero} vectorEffect="non-scaling-stroke" data-ov-part="zero" /> : null}
-          {thresholds.map((threshold) => (
-            <g key={threshold.label} className={styles.series} data-ov-tone={threshold.tone ?? 'warning'}>
+          {thresholds.map((threshold, index) => (
+            <g key={index} className={styles.series} data-ov-tone={threshold.tone ?? 'warning'}>
               <line className={styles.threshold} x1={0} x2={SCALE} y1={round(yOf(threshold.value))} y2={round(yOf(threshold.value))} vectorEffect="non-scaling-stroke" data-ov-part="threshold" />
             </g>
           ))}
         </svg>
-        {thresholds.map((threshold) => (
-          <span key={threshold.label} className={styles.thresholdLabel} style={{ '--_at': at(threshold.value) }} data-ov-part="threshold-label">
+        {thresholds.map((threshold, index) => (
+          <span key={index} className={styles.thresholdLabel} style={{ '--_at': at(threshold.value) }} data-ov-part="threshold-label"
+            data-ov-under={(1 - at(threshold.value)) * height < LABEL_HEIGHT ? true : undefined}>
             {threshold.label}
           </span>
         ))}

@@ -110,8 +110,11 @@ export type ChartInspection = {
   readonly stops?: readonly ChartStop[] | undefined;
   /** The inspected instant, shared by linked charts. `null`, or an instant with no stop here, shows no reading; the next key or pointer move selects one. */
   readonly timeMs: number | null;
-  /** Share one stable callback across linked plots to coordinate pending pointer input. */
-  readonly onChange: (timeMs: number) => void;
+  /**
+   * The instant under the pointer, or `null` when the pointer leaves. A click or a key holds the instant while the chart has the focus, and Escape lets it go with `null`. Share one stable callback across linked charts: what is
+   * held on one is held on all.
+   */
+  readonly onChange: (timeMs: number | null) => void;
 };
 
 /** An inspection with its readings, given or made from the series. */
@@ -119,6 +122,12 @@ export type ReadInspection = ChartInspection & { readonly stops: readonly ChartS
 
 // Each controlled group owns at most one queued hover. A key press wins even at an endpoint.
 const pending = new WeakMap<ChartInspection['onChange'], () => void>();
+// The cursor of each group that holds its instant, after a click or a key. It holds while it has the focus.
+const holders = new WeakMap<ChartInspection['onChange'], HTMLElement>();
+const isHeld = (onChange: ChartInspection['onChange']) => {
+  const holder = holders.get(onChange);
+  return holder?.ownerDocument.activeElement === holder && holder !== undefined;
+};
 
 function nearest(stops: readonly ChartStop[], time: number) {
   let low = 0;
@@ -160,15 +169,15 @@ export function tallestReading(stops: readonly ChartStop[], start: number, end: 
 
 /** The stop at the inspected instant, else the nearest one (the last with no instant), which is where a key starts and is not a reading of that instant. */
 export function readingAt({ stops, timeMs }: ReadInspection, bucketMs?: number) {
+  const near = timeMs === null ? stops.length - 1 : nearest(stops, timeMs);
   if (bucketMs !== undefined && timeMs !== null) {
-    // A bucket is the reading of every instant in it, so a finer chart can share its time. The half breaks the tie at a start for the bucket that starts.
-    const index = nearest(stops, timeMs - bucketMs / 2 + 0.5);
+    // A bucket is the reading of every instant in it, so a finer chart can share its time.
+    const index = near > 0 && stops[near]!.timeMs > timeMs ? near - 1 : near;
     const { text, timeMs: from } = stops[index]!;
     return { index, text, exact: from <= timeMs && timeMs < from + bucketMs };
   }
 
-  const index = timeMs === null ? stops.length - 1 : nearest(stops, timeMs);
-  return { index, text: stops[index]!.text, exact: stops[index]!.timeMs === timeMs };
+  return { index: near, text: stops[near]!.text, exact: stops[near]!.timeMs === timeMs };
 }
 
 type CursorProps = { readonly label: string; readonly plot: Plot; readonly bucketMs?: number | undefined; readonly inspection: ReadInspection; readonly reading: ReturnType<typeof readingAt> };
@@ -186,11 +195,16 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
       pending.delete(onChange);
     }
   }, [onChange]);
-  useLayoutEffect(() => cancel, [cancel, timeMs, stops, start, end]);
+  useLayoutEffect(() => cancel, [cancel, stops, start, end]);
+  // A queued move is answered after the time it was queued at was drawn anew.
+  const shown = useRef({ index, exact });
+  useLayoutEffect(() => {
+    shown.current = { index, exact };
+  }, [index, exact]);
 
   const last = stops.length - 1;
   const select = (next: number) => {
-    if (!exact || next !== index) {
+    if (!shown.current.exact || next !== shown.current.index) {
       onChange(stops[next]!.timeMs);
     }
   };
@@ -198,8 +212,9 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
   const point = (element: HTMLElement, x: number) => {
     const box = element.getBoundingClientRect();
     if (box.width > 0) {
-      // A bucket is taken anywhere on it, so the distance is to its middle.
-      select(nearest(stops, start + (x - box.left) / box.width * (end - start) - (bucketMs ?? 0) / 2));
+      const time = start + (x - box.left) / box.width * (end - start);
+      const under = bucketMs === undefined ? undefined : readingAt({ stops, timeMs: time, onChange }, bucketMs);
+      select(under?.exact ? under.index : nearest(stops, time));
     }
   };
 
@@ -207,12 +222,25 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
   const step = (count: number) => (exact ? Math.min(last, Math.max(0, index + count)) : index);
 
   const at = Math.max(0, xOf(stops[index]!.timeMs) / scale);
-  const width = bucketMs === undefined ? undefined : Math.min(1, xOf(stops[index]!.timeMs + bucketMs) / scale) - at;
+  const width = bucketMs === undefined ? undefined : Math.min(1, xOf(Math.min(stops[index]!.timeMs + bucketMs, stops[index + 1]?.timeMs ?? Infinity)) / scale) - at;
 
   return (
     <div role="slider" tabIndex={0} className={styles.cursor} aria-label={`${label}, time cursor`} aria-valuemin={0} aria-valuemax={last} aria-valuenow={index} aria-valuetext={exact ? text : 'No reading selected'}
       onKeyDown={event => {
         if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+          return;
+        }
+
+        if (event.key === 'Escape') {
+          pending.get(onChange)?.();
+          holders.delete(onChange);
+          // With nothing to let go the key is the page's.
+          if (timeMs !== null) {
+            event.preventDefault();
+            event.stopPropagation();
+            onChange(null);
+          }
+
           return;
         }
 
@@ -234,6 +262,7 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
 
         event.preventDefault();
         pending.get(onChange)?.();
+        holders.set(onChange, event.currentTarget);
         select(next);
       }}
       onPointerDown={event => {
@@ -248,8 +277,11 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
           return;
         }
 
+        // Or a drag selects the text beside the chart.
+        event.preventDefault();
         const element = event.currentTarget;
         element.focus({ preventScroll: true });
+        holders.set(onChange, element);
         // A drag keeps its chart beyond the plot, to the first and the last stop.
         if (typeof element.setPointerCapture === 'function') {
           element.setPointerCapture(event.pointerId);
@@ -259,6 +291,11 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
       }}
       onPointerMove={event => {
         if (event.pointerType === 'touch' && Math.abs(event.clientX - touched.current.x) <= Math.abs(event.clientY - touched.current.y)) {
+          return;
+        }
+
+        // Only a drag moves a held instant.
+        if (event.pointerType !== 'touch' && event.buttons !== 1 && isHeld(onChange)) {
           return;
         }
 
@@ -281,10 +318,15 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
         }
       }}
       onPointerLeave={event => {
-        // The last move inside the plot counts, also when the pointer leaves before its frame.
-        if (frame.current !== null) {
+        if (event.pointerType === 'touch') {
+          // The last move inside the plot counts, also when the finger leaves before its frame.
+          if (frame.current !== null) {
+            cancel();
+            point(event.currentTarget, clientX.current);
+          }
+        } else if (!isHeld(onChange)) {
           cancel();
-          point(event.currentTarget, clientX.current);
+          onChange(null);
         }
       }}
       onPointerCancel={cancel}>

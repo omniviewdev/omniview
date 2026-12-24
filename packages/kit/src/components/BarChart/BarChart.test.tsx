@@ -106,6 +106,33 @@ it('ends a week that holds a clock change on its own last day', () => {
   expect([words.text(Date.UTC(2026, 10, 1, 4)), words.text(Date.UTC(2026, 10, 8, 5))]).toEqual(['Nov 1–Nov 7', 'Nov 8–Nov 14']);
 });
 
+it('reaches the day after one of 23 hours, by key and by pointer', () => {
+  // New York, March 8, 2026.
+  const starts = [Date.UTC(2026, 2, 7, 5), Date.UTC(2026, 2, 8, 5), Date.UTC(2026, 2, 9, 4), Date.UTC(2026, 2, 10, 4)];
+  const onChange = vi.fn();
+  const draw = (timeMs: number) => chart({ bucketMs: DAY, series: [{ ...restarts[0], points: starts.map((timeMs, i) => ({ timeMs, value: i })) }], inspection: { timeMs, onChange } });
+  const view = render(draw(starts[1]!));
+  const slider = screen.getByRole('slider');
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
+  fireEvent.keyDown(slider, { key: 'ArrowRight' });
+  expect(onChange).toHaveBeenLastCalledWith(starts[2]);
+  view.rerender(draw(starts[2]!));
+  expect(slider.getAttribute('aria-valuetext')).toMatch(/Restarts 2$/);
+  fireEvent.pointerDown(slider, { button: 0, clientX: 95 });
+  expect(onChange).toHaveBeenLastCalledWith(starts[3]);
+});
+
+it('stacks buckets of two series whose starts differ by a moment', () => {
+  const late = (points: ReadonlyArray<{ readonly timeMs: number; readonly value: number | null }>) => points.map((point) => ({ ...point, timeMs: point.timeMs + 3 }));
+  render(chart({ series: [
+    { id: 'ok', label: 'ok', tone: 'green', points: [at(0, 3), at(15, 3)] },
+    { id: 'err', label: 'err', tone: 'red', points: late([at(0, 1), at(15, 1)]) },
+  ] }));
+  const drawn = boxes('bar');
+  expect(drawn.every(([left, right]) => right! - left! > 300)).toBe(true);
+  expect(texts('value-tick')).toEqual(['0', '2', '4']);
+});
+
 it('ends the tip of a bucket where the bucket ends, also when the window cuts it', () => {
   render(chart({ range: { startMs: START + 14 * MINUTE, endMs: START + 46 * MINUTE }, series: [{ ...restarts[0], points: [at(0, 1), at(15, 2), at(30, 3), at(45, 4)] }] }));
   const columns = [...document.querySelectorAll<HTMLElement>('[data-ov-part="column"]')].map(({ style }) => [Number(style.getPropertyValue('--_left')), Number(style.getPropertyValue('--_width'))]);

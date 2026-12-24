@@ -4,4 +4,5 @@ Worktree `../worktrees/vis-treemap`, branch `feat/kit-bar-chart`. `BarChart` in 
 
 - 2026-12-24: One path for each series, whatever the number of buckets. Zero is a mark on the baseline, `null` a dashed band, no sample nothing. A stack with a reported gap in one part has the band too, since its height is not the whole. The cursor takes a whole bucket and its words are the span.
 - 2026-12-24: Independent review. Fixed: false times under one or two daily bars, a wrong date and a week cut short after a clock change, and a tip that named the neighbour of a bucket the window cuts. A linked bar chart shows the bucket that holds the shared time.
+- 2026-12-24: Bug hunt. Fixed: the day after one of 23 hours could not be inspected, and two series whose buckets start milliseconds apart hid one another.
 - Not here: buckets of unequal length (months), and amounts below zero.
