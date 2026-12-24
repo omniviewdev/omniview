@@ -124,8 +124,16 @@ func TestPluginUpdatesComeFromOneBatch(t *testing.T) {
 	require.Len(t, server.askedIDs()[0], 9)
 	require.Zero(t, server.others)
 	require.Contains(t, server.asked[0], regclient.InstalledPlugin{ID: "h-pinned", Version: "1.0.0", Channel: "feature-abc", Pinned: true})
-	require.Equal(t, []PluginUpdate{{PluginID: "g-replaced", Name: "g-replaced", InstalledVersion: "1.0.0", Version: "1.1.0", Channel: "stable"}},
-		updates.Available, "a pinned plugin never leaves its channel")
+	installed := "1.0.0"
+	source, _ := pm.registryClient.SourceSnapshot()
+	require.Equal(t, []PluginUpdate{{
+		PluginID: "g-replaced", Name: "g-replaced", InstalledVersion: "1.0.0", Version: "1.1.0", Channel: "stable",
+		Registry: "Omniview Registry",
+		Release: RegistryRelease{
+			PreviousVersion: &installed, PreviousRevision: "revision-g-replaced", Version: "1.1.0", Channel: "stable",
+			RegistrySource: source, ArtifactChecksum: reviewTestChecksum, Unreviewed: true,
+		},
+	}}, updates.Available, "a pinned plugin never leaves its channel")
 	require.Empty(t, updates.Failed)
 	entry := func(id, version, message string) PluginUpdateBlocked {
 		return PluginUpdateBlocked{PluginID: id, Name: id, Version: version, Message: message}
