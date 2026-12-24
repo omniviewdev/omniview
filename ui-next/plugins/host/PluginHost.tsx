@@ -1,4 +1,4 @@
-import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omniviewdev/kit';
+import { ErrorBody, LinkProvider, LoadingRegion, ViewFrame, type PageOperation } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import { useRecordingActivity } from '../../graph/recordingActivity';
@@ -120,8 +120,9 @@ import { askedPage, askedParams, connectionOf, createContributions, describeCust
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
+import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
+import { couldNotRead, doesNotServe, isNotConnected } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
@@ -192,7 +193,7 @@ import { extensionsPage } from './extensions-page';
 import { devPluginsPage } from '../../shell/dev-plugins-page';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { graphPage } from '../../graph';
-import { SlotOverlay } from './SlotOverlay';
+import { SlotOverlayGate } from './SlotOverlayGate';
 import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
 import { useSlotsChord } from './useSlotsChord';
 
@@ -2019,8 +2020,16 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
       live = false; stopTab(); stopScope?.(); stopNodes();
     };
   }, [authority, placement, owner, binding, tabs, tabId, focus, location, host, route, nodes]);
-  // A restored view whose entry has a condition is neither listed nor refused until the owner's hook has first answered: that is loading, not unavailable.
-  const loading = pending && !binding;
+  const subscribeSlots = useCallback((notify: () => void) => authority?.subscribeSlots(notify) ?? (() => undefined), [authority]);
+  const unshown = useSyncExternalStore(subscribeSlots, () => (authority && placement ? authority.unshown(placement, route.offer) : undefined));
+  // With no scope the view's connection may be the reason: the list of connections is on its way, or says the connection is not open. Nothing here opens it.
+  const row = known?.connections.find(c => c.plugin === route.plugin && c.key === route.connection);
+  const closed = owner !== undefined && scope === undefined && row !== undefined && row.state !== 'connected' && row.state !== 'connecting';
+  const opening = owner !== undefined && scope === undefined && connectionComing(route, known);
+  // A restored view is neither listed nor refused while an answer is on its way, of its connection or of its owner's hook: that is loading, not unavailable. A read that failed, or that did not say whether the type is there, is not on its way.
+  const unread = !binding && !closed && unshown?.startsWith('!') === true;
+  const loading = !binding && !unread && (opening || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
+  const why = binding !== undefined || row === undefined ? undefined : closed ? isNotConnected(row.name) : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;
   const label = loading && owner ? viewLeaf(authority, owner, route, published)?.node.label : undefined;
   return <>
     {owner && scope !== undefined && pageRoute && useFacts ? (
@@ -2029,8 +2038,10 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     ) : null}
     <ViewFrame label="View content">
       <div hidden={entry?.phase !== 'ready'}>
-        {loading ? <PlaceholderPage title={label ?? 'this view'} state={{ kind: 'loading' }} /> : (
-          <ExtensionView surface="sidebar" placement={placement} binding={binding} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} onBack={tabs.canBack(tabId) ? () => {
+        {loading ? <LoadingRegion label={label ?? 'view'} /> : (
+          <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} onReread={unread ? () => {
+            authority?.retryServed();
+          } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} onBack={tabs.canBack(tabId) ? () => {
             tabs.back(tabId, { origin: visit });
           } : undefined} />
         )}
@@ -3181,7 +3192,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
         {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
         <WindowActionDialogs actions={host.actions} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
-        <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
+        <SlotOverlayGate slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} connection={(plugin, connection) => host.names.named(plugin, connection) ?? 'the connection'} onUnloaded={() => {
+          host.notices.store.notify({ severity: 'error', title: 'Extension slots did not load', detail: 'Turn them on again to retry.', initiator: 'user' });
+        }} />
         {updates === undefined ? null : <UpdatesHost updates={updates} isMain={isMainWindow} notices={host.notices.store} onReview={reviewPlugin} />}
       </WindowProviders>
     </UpdatesContext></ContributorLinksContext>

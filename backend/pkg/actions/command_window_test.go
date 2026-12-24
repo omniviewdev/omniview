@@ -89,7 +89,23 @@ func TestTheQuestionNamesTheResourceInItsHeader(t *testing.T) {
 		return prompt.Subject
 	}
 	north, south := asked("region=north", "Widget"), asked("region=south", "Widget")
-	assert.Equal(t, &access.Subject{Name: "Wheel", Kind: "Widget", Meta: "region=north, account=a1 · West cluster (west)"}, north)
+	assert.Equal(t, &access.Subject{Name: "Wheel", Kind: "Widget", Meta: "West cluster (west) · region=north, account=a1"}, north)
 	assert.NotEqual(t, north, south)
 	assert.Equal(t, "v1/widgets", asked("region=north", "").Kind, "a type that has no name is said by its ID")
+}
+
+// The header of a question is cut where it is long: the connection is said first, so that a long scope never takes its
+// place, and a scope that the host could not carry is said to be too long rather than left out.
+func TestTheConnectionIsSaidBeforeTheScope(t *testing.T) {
+	hub := newDiagnosticHub(t, nil)
+	hub.host = namingHost{diagnosticHost: diagnosticHost{}, name: "West cluster"}
+	long := "namespace=" + strings.Repeat("n", 63)
+	for scope, meta := range map[string]string{long: "West cluster (west) · " + long, "": "West cluster (west) · its scope is too long to show"} {
+		contract := testCommandContract(t.Context(), t.Context())
+		contract.TargetPlugin, contract.TargetType, contract.TargetScope = "owner", "v1/widgets", nil
+		if scope != "" {
+			contract.TargetScope = []string{scope}
+		}
+		assert.Equal(t, meta, hub.resourceQuestionSubject("west", contract).Meta)
+	}
 }

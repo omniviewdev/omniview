@@ -837,7 +837,7 @@ describe('a command whose question cannot be asked', () => {
     await openHeader();
     await userEvent.click(item('Purge cog'));
     await waitFor(() => {
-      expect(told(notices())).toEqual([['cogs', 'Omniview could not ask you to confirm this, so it did not run.']]);
+      expect(told(notices())).toEqual([['cogs', 'This was not confirmed, so it did not run.']]);
     });
   });
 });
