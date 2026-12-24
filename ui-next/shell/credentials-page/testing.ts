@@ -1,6 +1,6 @@
 import type { ConnectionState, HostConnection } from '../../plugins/host/connections';
 import { REASON_CODES } from './core/words';
-import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireBindingResult, WireCandidate, WireCredential, WireDeclarations, WireIssuer, WireLease, WireRevocation, WireStatus } from './core/types';
+import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireBindingResult, WireCandidate, WireCredential, WireDeclarations, WireIssuer, WireLease, WireRevocation, WireStatus, WireSlotSuggestions } from './core/types';
 import type { ConnectionSource, Schedule } from './store';
 
 // The credential service in memory, for tests and probes; nothing in the product imports this file. It answers as the host's service does where the page depends on it: the status never waits on a prompt and a list may; a store that cannot be used
@@ -187,10 +187,12 @@ export type World = {
   readonly issuers?: readonly WireIssuer[] | undefined;
   /** What each issuer offers, by `plugin/issuer`; absent, the twin's own table. */
   readonly candidates?: Readonly<Record<string, readonly WireCandidate[]>> | undefined;
+  /** What the host suggests for the slots of a connection, by `plugin/connection`; absent, nothing. */
+  readonly suggestions?: Readonly<Record<string, readonly WireSlotSuggestions[]>> | undefined;
 };
 
 export type Call = {
-  readonly name: 'status' | 'credentials' | 'allCredentials' | 'allBindings' | 'bindings' | 'revocations' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'plainFields' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe';
+  readonly name: 'status' | 'credentials' | 'allCredentials' | 'allBindings' | 'bindings' | 'revocations' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'plainFields' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe' | 'suggestions';
   readonly plugin?: string | undefined;
   readonly connection?: string | undefined;
   readonly id?: string | undefined;
@@ -467,6 +469,7 @@ export function createTwin(initial: World): Twin {
 
         return landed(plugin, connection, slot, undefined, apply);
       }),
+    suggestions: async (plugin, connection, signal) => serve({ name: 'suggestions', plugin, connection }, signal, () => world.suggestions?.[`${plugin}/${connection}`] ?? []),
     // The issuers of the plugins that run, as the host lists them.
     issuers: async (signal) => serve({ name: 'issuers' }, signal, () => (world.issuers ?? ISSUERS).filter((issuer) => running(issuer.plugin))),
     // What an issuer offers: it is asked, so the plugin must run and the issuer be one the host serves (a refusal of the host's fixed code, and nothing the issuer said).
