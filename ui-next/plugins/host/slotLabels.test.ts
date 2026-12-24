@@ -72,4 +72,48 @@ describe('what a place says of an offer that asks what its connection serves', (
     expect(said()).toBe('Does not apply here');
     authority.dispose();
   });
+
+  /** A status bar with the offers of `peer`, each bound with its tests, at a resource of `owner`. */
+  async function bar(offers: ReadonlyArray<readonly [label: string, when: ReadonlyArray<Record<string, unknown>>]>, facts_: Record<string, string> = { plugin: 'owner', connection: 'c1' }) {
+    const authority = new ExtensionAuthority();
+    const id = (label: string) => label.toLowerCase();
+    await authority.replaceSources([{ id: 'peer', generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
+      offers: offers.map(([label]) => ({ ...item, id: id(label), label })), bindings: offers.map(([label, when]) => ({ offer: id(label), target: 'host/status-bar', when })) }) }]);
+    authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit: {}, subject: 'host', context: facts_ });
+    return { authority, said: () => labelOf('host/status-bar', facts(authority.slots())).fill };
+  }
+
+  const cogs = { serves: [{ provider: 'acme', type: 'acme:cogs/*' }] };
+
+  it.each([
+    ['its type is another', [{ type: [{ provider: 'acme', type: 'acme:cogs/*' }] }], { plugin: 'owner', connection: 'c1', resourceType: 'type:acme/acme:widgets/Widget' }],
+    ['the page is at no resource', [{ type: [{ provider: 'acme', type: 'acme:cogs/*' }] }], undefined],
+    ['the label is not answered', [{ label: 'app' }], { plugin: 'owner', connection: 'c1', resourceKey: 'one' }],
+  ] as const)('says that an offer does not apply when %s', async (_what, when, context) => {
+    const { authority, said } = await bar([['Pulse', when]], context);
+    expect(said()).toBe('Does not apply here');
+    authority.dispose();
+  });
+
+  it('says who fills a place where another offer does not apply', async () => {
+    const { authority, said } = await bar([['Pulse', [cogs]], ['Gear', [{ type: [{ provider: 'acme', type: 'acme:cogs/*' }] }]]]);
+    setServed(authority, JSON.stringify(['owner', 'c1']), { provider: 'acme', types: ['acme:cogs/Cog'], unread: [] });
+    expect(said()).toBe('peer › Pulse');
+    authority.dispose();
+  });
+
+  it('does not wait for a connection on behalf of an offer that another test already rules out', async () => {
+    const { authority, said } = await bar([['Pulse', [cogs, { type: [{ provider: 'acme', type: 'acme:cogs/*' }] }]]], { plugin: 'owner', connection: 'c1', resourceType: 'type:acme/acme:widgets/Widget' });
+    expect(said()).toBe('Does not apply here');
+    authority.dispose();
+  });
+
+  it('says that what the connection serves cannot be read, and waits again when it is read again', async () => {
+    const { authority, said } = await bar([['Pulse', [cogs]]]);
+    setServed(authority, JSON.stringify(['owner', 'c1']), null);
+    expect(said()).toBe('Couldn\'t read what owner:c1 serves.');
+    setServed(authority, JSON.stringify(['owner', 'c1']), undefined);
+    expect(said()).toBe('Waiting to hear what owner:c1 serves');
+    authority.dispose();
+  });
 });

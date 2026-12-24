@@ -57,7 +57,7 @@ function answerAt(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected
 
 /**
  * Why the `type`, `label` and `serves` tests of a condition keep an offer off an outlet: `unserved`, its connection does not serve what is asked; `away`, another of them says no; else the connection that has yet to say what it
- * serves, as its key of `neededBy`. Nothing where none says anything against the offer.
+ * serves, as its key of `neededBy`, with a `!` in front where the read of it failed. Nothing where none says anything against the offer.
  */
 export function unshown(when: readonly Asked[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>): string | undefined {
   let waiting: string | undefined;
@@ -65,7 +65,11 @@ export function unshown(when: readonly Asked[] | undefined, at: Outlet, served: 
     if ((test.type ?? test.serves ?? test.label) === undefined) continue;
     const answer = answerAt(test, at, served);
     if (answer === false) return test.serves ? 'unserved' : 'away';
-    if (answer === undefined && test.serves) waiting ??= neededBy([test], at)[0];
+    if (answer === undefined && test.serves && waiting === undefined) {
+      const [key] = neededBy([test], at);
+      // A read that failed is not on its way any more.
+      waiting = key !== undefined && served.get(key)?.catalog === null ? `!${key}` : key;
+    }
   }
   return waiting;
 }

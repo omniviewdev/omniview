@@ -173,8 +173,9 @@ export function viewLeaf(authority: ExtensionAuthority | null, entry: PluginEntr
 
 export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, known: ConnectionsState | undefined, dynamic: Nodes): Description {
   const ownerName = entry?.phase === 'ready' ? entry.contribution.plugin.name : entry?.name ?? route.plugin;
-  // A view whose connection is still to be heard of is called by its own name: nothing is refused yet.
-  const leaf = entry?.phase === 'ready' && (sidebarScope(entry, route, known) !== undefined || connectionComing(route, known)) ? viewLeaf(authority, entry, route, dynamic) : undefined;
+  // A view of a connection that the window lists, or has yet to hear of, is called by its entry's name: what keeps it from showing is said in its place.
+  const listed = known?.connections.some(row => row.plugin === route.plugin && row.key === route.connection) === true;
+  const leaf = entry?.phase === 'ready' && (listed || connectionComing(route, known) || sidebarScope(entry, route, known) !== undefined) ? viewLeaf(authority, entry, route, dynamic) : undefined;
   const connectionName = known?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name;
   const title = leaf?.node.label ?? 'View unavailable';
   return { title, icon: 'box', pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), title],

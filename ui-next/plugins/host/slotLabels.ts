@@ -1,7 +1,7 @@
 import { isPlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionCatalogue, LiveSlot } from './extensionAuthority';
 import { pluginOf } from './extensionDeclarations';
-import { DOES_NOT_APPLY, PLACEMENT_WORD, waitingToHear } from './extensionWords';
+import { couldNotRead, DOES_NOT_APPLY, PLACEMENT_WORD, waitingToHear } from './extensionWords';
 
 // What the slot overlay says of a place (EX5b): which point it is (`<owner>/<point>`), what kind of place, and who fills it, in the names of the plugins, or that nobody does. Pure: the layer reads the authority and gives this the facts.
 
@@ -51,7 +51,13 @@ export function labelOf(point: string, { live, catalogue, name, connection }: Sl
       return label;
     }
 
-    return { ...label, fill: unfilled === 'away' ? DOES_NOT_APPLY : waitingToHear(connection(...JSON.parse(unfilled) as [string, string])) };
+    if (unfilled === 'away') {
+      return { ...label, fill: DOES_NOT_APPLY };
+    }
+
+    const failed = unfilled.startsWith('!');
+    const named = connection(...JSON.parse(failed ? unfilled.slice(1) : unfilled) as [string, string]);
+    return { ...label, fill: failed ? couldNotRead(named) : waitingToHear(named) };
   }
 
   const declared = catalogue.points.find((candidate) => candidate.point === point);

@@ -260,7 +260,7 @@ describe('the layer', () => {
   it('is loaded when the switch is turned on, by the gate the window draws it through', async () => {
     const authority = new ExtensionAuthority();
     const slots = createSlotSwitch();
-    render(<SlotOverlayGate slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
+    render(<SlotOverlayGate slots={slots} authority={authority} name={called(authority)} connection={connectionKey} onUnloaded={() => undefined} />);
     expect(screen.queryByRole('region', { name: 'Extension slots' })).toBeNull();
     act(() => {
       slots.set(true);

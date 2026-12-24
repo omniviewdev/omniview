@@ -1,5 +1,5 @@
 import { Events } from '@wailsio/runtime';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useConnectionReadiness } from '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness';
 import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
@@ -12,12 +12,23 @@ import { servedNeeds, setReading, setServed } from './servedNeeds';
 
 const served = (catalog: Catalog) => ({ provider: catalog.provider, types: catalog.types.map(type => type.type), unread: catalog.unread ?? [] });
 
-function Follow({ authority, need }: { readonly authority: ExtensionAuthority; readonly need: string }) {
+function Follow({ authority, need, retries }: { readonly authority: ExtensionAuthority; readonly need: string; readonly retries: number }) {
   const [plugin, connection] = JSON.parse(need) as [string, string];
-  const { data } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: served });
+  const { data, isError, isFetching, refetch } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: served });
+  // A read that failed is passed on as such (`null`), not as one that is on its way.
+  const said = data ?? (isError && !isFetching ? null : undefined);
   useEffect(() => {
-    setServed(authority, need, data);
-  }, [authority, need, data]);
+    setServed(authority, need, said);
+  }, [authority, need, said]);
+  const tried = useRef(retries);
+  useEffect(() => {
+    if (tried.current !== retries) {
+      tried.current = retries;
+      if (isError) {
+        void refetch();
+      }
+    }
+  }, [retries, isError, refetch]);
   useEffect(() => () => {
     setServed(authority, need, undefined);
   }, [authority, need]);
@@ -133,7 +144,9 @@ function FollowResource({ authority, resource, lines, wanted }: { readonly autho
 
 /** A reader for each line of `servedNeeds`, and one for each resource: nothing is read while no placement or page asks. */
 export default function ServesFollowers({ authority }: { readonly authority: ExtensionAuthority }) {
-  const needs = useSyncExternalStore(useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]), () => servedNeeds(authority));
+  const subscribe = useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]);
+  const needs = useSyncExternalStore(subscribe, () => servedNeeds(authority));
+  const retries = useSyncExternalStore(subscribe, () => authority.retries());
   const catalogs: string[] = [];
   const resources = new Map<string, { readonly labels: string[]; wanted: boolean }>();
   for (const need of needs === '' ? [] : needs.split('\n')) {
@@ -154,7 +167,7 @@ export default function ServesFollowers({ authority }: { readonly authority: Ext
   }
 
   return <>
-    {catalogs.map(need => <Follow key={need} authority={authority} need={need} />)}
+    {catalogs.map(need => <Follow key={need} authority={authority} need={need} retries={retries} />)}
     {[...resources].map(([resource, { labels, wanted }]) => <FollowResource key={resource} authority={authority} resource={resource} lines={labels.join('\n')} wanted={wanted} />)}
   </>;
 }

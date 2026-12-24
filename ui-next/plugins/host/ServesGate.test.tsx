@@ -24,7 +24,8 @@ class Failed extends Component<{ readonly children: ReactElement }, { readonly f
   }
 }
 
-const asking = (asks: boolean) => ({ subscribeSlots: () => () => undefined, asks: () => asks }) as unknown as ExtensionAuthority;
+const unloaded = vi.fn();
+const asking = (asks: boolean) => ({ subscribeSlots: () => () => undefined, asks: () => asks, loads: () => 0, servedUnloaded: unloaded }) as unknown as ExtensionAuthority;
 
 describe('the followers of what placements ask of catalogs', () => {
   it('are loaded only when something asks, and take nothing with them when they fail', async () => {
@@ -40,6 +41,8 @@ describe('the followers of what placements ask of catalogs', () => {
     </>);
     expect(await screen.findByText('the chunk failed')).toBeTruthy();
     expect(screen.getByText('the window')).toBeTruthy();
+    // What waits for them is told that they will not come.
+    expect(unloaded).toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 });
