@@ -4,6 +4,7 @@ import type { TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { clipText } from '../../page/sectionClip';
 import { CELL_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
@@ -368,7 +369,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       // A schema page has no definition of the plugin's: until it has published its own words, it is called by what its route names (a type, or an object).
       const named = isSchemaPage(page) ? (route.params.id ?? route.params.type) : undefined;
       const title = frame?.tab.title ?? found?.definition.title ?? (typeof named === 'string' && named !== '' ? clipText(named, CELL_LIMITS.word) : entry.name);
-      const opener = openerOf(contribution.sidebar.nodes, page);
+      const opener = openerOf(skeletonOf(contribution.sidebar), page);
       const icon = frame?.tab.icon ?? opener?.icon ?? 'box';
       const visual = frame?.tab.visual ?? opener?.visual;
       const type = found?.kind === 'list' || found?.kind === 'filter-list' ? found.definition.tile?.type : undefined;

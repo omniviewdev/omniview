@@ -46,17 +46,17 @@ export type ShellProps = {
   /** What the island shows while no tab is on screen: the plugins are loading, or none is installed. */
   readonly empty: ReactNode;
   /**
-   * An entry of the sidebar's tree was chosen (a click, Enter or Space on an entry, not a group): its id, and the click when it was one. The registration stays plain data and the shell
+   * An entry of the sidebar's tree was chosen (a click, Enter or Space on an entry, not a group): its id, the click when it was one, and the pane its tree is in when that is not the main one: the id of an entry is unique in its own tree. The registration stays plain data and the shell
    * does not navigate: the host opens a tab through the model, and the page it shows registers with that entry as `current`, and only then is it selected.
    */
-  readonly onChoose?: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
+  readonly onChoose?: ((id: string, event: ModifierEvent | undefined, pane?: string) => void) | undefined;
   /**
    * The groups of the sidebar's tree that are open on screen, and the rail entry whose tree it is (the owner): told when the tree mounts, each time the user opens or closes a group, and as none when the tree goes away.
    * The host tells the plugin's sidebar hook, which asks for the counts of the entries that are on screen. Absent: nobody listens.
    */
-  readonly onSidebarOpen?: ((owner: string | undefined, open: readonly string[]) => void) | undefined;
+  readonly onSidebarOpen?: ((owner: string | undefined, open: readonly string[], pane?: string) => void) | undefined;
   /**
-   * An entry of the sidebar's tree may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), with its id and which of the two it was (the host waits longer for a focus). Told before the choice so that the host can get the page ready; the shell keeps no
+   * An entry of the sidebar's tree may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), with its id, which of the two it was (the host waits longer for a focus) and the pane of its tree when that is not the main one. Told before the choice so that the host can get the page ready; the shell keeps no
    * timer for it, and the host does the timing. The tree says `off` for what is still on when it goes away, for neither a leave nor a blur comes. Absent: nobody listens.
    */
   readonly onSidebarIntent?: TreeIntent | undefined;
