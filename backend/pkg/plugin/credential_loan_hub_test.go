@@ -62,6 +62,7 @@ func TestASourceIsTriedAndSetUpThroughTheRealPortAndStore(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(h.Close)
 		h.SetSignIns(t.Context(), NewDatasourceSignIns(f.pm))
+		OnBoundSecretChange(f.pm, h.SignInChanged)
 		return h
 	}
 	window := invocation.NewScope(invocation.KindWindow).Principal()

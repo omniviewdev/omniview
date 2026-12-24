@@ -975,3 +975,17 @@ func toText(t *testing.T, value any) string {
 	require.NoError(t, err)
 	return string(encoded)
 }
+
+// The bind of a set-up is told to the hub as any change of a bound sign-in is, which retires the plugin: not the set-up that makes it.
+func TestTheBindOfASetUpDoesNotEndIt(t *testing.T) {
+	d := newDrafting(t)
+	d.signIns.at = func(step string) error {
+		if step == "bind" {
+			d.hub.SignInChanged(hubtest.Alpha, "", d.plugin.datasources()[0].ID)
+		}
+		return nil
+	}
+	_, err := d.setUp(t, withSaved(), shares())
+	require.NoError(t, err)
+	require.Len(t, d.bindings(t), 1)
+}

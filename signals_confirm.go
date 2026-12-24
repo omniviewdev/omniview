@@ -330,7 +330,9 @@ func writeSignIn(out *questionLines, q *hubsignals.ConfigQuestion) {
 	case q.Operation == hubsignals.ConfigSetUp && signIn.Typed:
 		out.addf("It saves the typed sign-in as %s and uses it.", quoted(signIn.Name))
 	case q.Operation == hubsignals.ConfigSetUp:
+		// The question is the grant of the credential to the plugin, as the one about a binding of a slot is.
 		out.addf("Saved sign-in: %s", quoted(signIn.Name))
+		out.addf("The plugin is then let read it.")
 	default:
 		out.addf("It sends the sign-in that was typed.")
 	}

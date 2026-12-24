@@ -61,7 +61,7 @@ func TestTheQuestionOfASetUpSaysEverythingThatIsDone(t *testing.T) {
 	assert.Equal(t, "Add a datasource?", title)
 	read := plain(message)
 	for _, said := range []string{
-		"asks to add a datasource", `New datasource: "main"`, `Saved sign-in: "Prod token"`, `"https://metrics.example/api"`,
+		"asks to add a datasource", `New datasource: "main"`, `Saved sign-in: "Prod token"`, "The plugin is then let read it.", `"https://metrics.example/api"`,
 		"names, kinds and scopes", "runs queries", `"Kubernetes"`, `"prod-eu"`, `"c-1"`, `"cluster": "prod"`,
 		"ends the sharing of every datasource",
 	} {
