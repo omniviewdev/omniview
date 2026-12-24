@@ -47,6 +47,11 @@ export class ConfigView {
     "looserToolChoices": number;
 
     /**
+     * ResetChangesPreset says that a reset would give the global policy another preset.
+     */
+    "resetChangesPreset": boolean;
+
+    /**
      * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
      * switch is off shows no content to agents whatever it says.
      */
@@ -103,6 +108,9 @@ export class ConfigView {
         if (!("looserToolChoices" in $$source)) {
             this["looserToolChoices"] = 0;
         }
+        if (!("resetChangesPreset" in $$source)) {
+            this["resetChangesPreset"] = false;
+        }
         if (!("agentContentOff" in $$source)) {
             this["agentContentOff"] = [];
         }
@@ -121,17 +129,17 @@ export class ConfigView {
      */
     static createFrom($$source: any = {}): ConfigView {
         const $$createField6_0 = $$createType0;
-        const $$createField13_0 = $$createType0;
-        const $$createField14_0 = $$createType2;
+        const $$createField14_0 = $$createType0;
+        const $$createField15_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
             $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
-            $$parsedSource["agentContentOff"] = $$createField13_0($$parsedSource["agentContentOff"]);
+            $$parsedSource["agentContentOff"] = $$createField14_0($$parsedSource["agentContentOff"]);
         }
         if ("quarantined" in $$parsedSource) {
-            $$parsedSource["quarantined"] = $$createField14_0($$parsedSource["quarantined"]);
+            $$parsedSource["quarantined"] = $$createField15_0($$parsedSource["quarantined"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }

@@ -68,7 +68,7 @@ type BoundRead struct {
 	operation ReadOperation
 	config    *Config
 	reach     *access.Policy
-	// policy is the revision of the policy that the read was admitted under (see [Authority.UpdatePolicy]).
+	// policy is the revision that the read was admitted under (see [Authority.policyRevision]).
 	policy uint64
 }
 
@@ -178,6 +178,7 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 		read: &readBinding{operation: operation, subject: subject, plugin: plugin}}
 	a.mu.Lock()
 	c.epoch, c.policy, c.config = a.epoch, a.policy, a.cfg
+	revision := a.revisionLocked()
 	var refusal error
 	switch {
 	case !a.allowedLocked(parent) || session.epoch != a.epoch || session.ctx.Err() != nil:
@@ -196,7 +197,7 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 	a.mu.Unlock()
 	a.record(c, auditAdmitted)
 	return context.WithValue(callCtx, authorityContextKey{}, c),
-		BoundRead{principal: c.principal, operation: operation, config: &c.config, reach: reach, policy: c.policy}, nil
+		BoundRead{principal: c.principal, operation: operation, config: &c.config, reach: reach, policy: revision}, nil
 }
 
 // EndRead releases a bound read and audits how it ended. err is what the provider answered. The reply of a read that was

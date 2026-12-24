@@ -155,7 +155,8 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, context.Canceled
 	}
 	loadStarted := time.Now()
-	if opts != nil && opts.waitingFor != "" {
+	startedAgain := opts != nil && opts.waitingFor != ""
+	if startedAgain {
 		current, waits := pm.stillWaiting(id, opts.waitingFor)
 		if !waits {
 			var none plugintypes.PluginInfo
@@ -341,9 +342,12 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		}
 		return plugintypes.PluginInfo{}, err
 	}
-	// Remove stale entry under write lock.
+	// Remove stale entry under write lock. A borrower that is started again for its owner keeps its entry until the load
+	// replaces it, so that it does not leave the inventory, and with it the list of updates, while it starts.
 	pm.recordsMu.Lock()
-	delete(pm.records, id)
+	if !startedAgain {
+		delete(pm.records, id)
+	}
 	pm.replaceExtensionLocked(id, nil)
 	pm.recordsMu.Unlock()
 

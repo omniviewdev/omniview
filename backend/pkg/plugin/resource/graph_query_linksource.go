@@ -148,12 +148,16 @@ func (s graphLinkSource) Declared(allowed []access.Key) []graphquery.ConnectionD
 }
 
 // Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those it left out, of which the host cannot say
-// that they do not. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet.
+// that they do not. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet: also while the catalog that the host holds of it is another than the
+// plan's, before the ingest has heard of it, for what that catalog added is not known to bear no key.
 func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 	connections := s.ingest.held()
 	out := make([]graphquery.KeyBearing, 0, len(connections))
 	for _, held := range connections {
 		plan, planned := held.currentPlan()
+		if revision, read := s.ingest.ctrl.heldRevision(held.key.pluginID, held.key.connection); read && revision != plan.revision {
+			planned = false
+		}
 		bearing := graphquery.KeyBearing{Plugin: held.key.pluginID, Connection: held.key.connection, Planned: planned, Types: nil}
 		if bearing.Planned {
 			for i := range plan.types {

@@ -315,3 +315,26 @@ func TestABorrowerOfAWaitingOwnerWaitsForTheSamePlugin(t *testing.T) {
 	require.True(t, waits, "%v", err)
 	assert.Equal(t, "first", facts.WaitsFor)
 }
+
+// A borrower that is started again for its owner stays in the inventory: an update offered for it is still there while it
+// starts, which is when one press for all reaches it.
+func TestABorrowerThatIsStartedAgainStaysListed(t *testing.T) {
+	refused := map[string]bool{}
+	pm := borrowingManager(t, "supported", refused)
+	waitingBorrower(t, pm, refused)
+	stuck := &stuckController{idRefusingController: &idRefusingController{refused: refused}, stuck: borrowerID, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	pm.connfullControllers[capability.Resource] = stuck
+	t.Cleanup(func() {
+		close(stuck.release)
+		pm.borrowerStarts.Wait()
+	})
+	revision := pm.records[borrowerID].Revision
+
+	_, err := pm.LoadPlugin("owner", nil)
+	require.NoError(t, err)
+	<-stuck.entered
+
+	listed, err := pm.GetPlugin(borrowerID)
+	require.NoError(t, err)
+	assert.Equal(t, revision, listed.Revision)
+}

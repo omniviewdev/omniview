@@ -226,6 +226,15 @@ export function SetRailEntryHidden(id: string, hidden: boolean): $CancellablePro
     });
 }
 
+/**
+ * TakeUnreadSetups is for the main window alone, which keeps the history of notices: what is answered is not answered again.
+ */
+export function TakeUnreadSetups(): $CancellablePromise<{ [_ in string]?: string }> {
+    return $Call.ByID(130566758).then(($result: any) => {
+        return $$createType21($result);
+    });
+}
+
 export function UninstallPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(1369550929, id).then(($result: any) => {
         return $$createType1($result);
@@ -260,3 +269,4 @@ const $$createType17 = $models.PluginUpdates.createFrom;
 const $$createType18 = $Create.Array($$createType1);
 const $$createType19 = $models.LocalPluginPreview.createFrom;
 const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = $Create.Map($Create.Any, $Create.Any);
