@@ -311,7 +311,9 @@
     background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
+  /* A layer of its own: WebKit otherwise paints every line of the chart again for each move of the guide. */
   .cursor {
+    will-change: transform;
     cursor: crosshair;
     touch-action: pan-y pinch-zoom;
   }
