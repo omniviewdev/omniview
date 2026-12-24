@@ -75,7 +75,7 @@ export function publishedProtocolOf(published: PublishedProtocol): Protocol {
 
 function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
   // The decoder permits an omitted definition only for what the host publishes, and forbids overriding it: the catalogue holds that definition, not the manifest.
-  if (definition.kind === 'item') {
+  if (definition.fields === undefined) {
     return publishedProtocolOf(PUBLISHED[definition.protocol]);
   }
 

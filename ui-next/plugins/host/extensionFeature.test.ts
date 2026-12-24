@@ -499,7 +499,7 @@ describe('a feature at each placement of the catalogue', () => {
   });
 
   // An item at a point the host declares has two exports at most: its own, which is its watch, and a command where the catalogue lists the command action and its offer carries one. No other name is loaded for it, whatever else its module exports.
-  it.each(Object.values(PLACEMENTS).filter((entry) => 'hostPoint' in entry))('loads the watch of an item at $placement, and its command exactly where the catalogue lists the command action, and no export that is not the item\'s own', async (entry) => {
+  it.each(Object.values(PLACEMENTS).filter((entry) => entry.kind === 'item'))('loads the watch of an item at $placement, and its command exactly where the catalogue lists the command action, and no export that is not the item\'s own', async (entry) => {
     const asksOf = { watch: { kind: 'item', id: 'offer' }, commanding: { kind: 'item', id: 'offer', action: { kind: 'command' } }, informing: { kind: 'item', id: 'offer', action: { kind: 'info' } } };
     const wanted = [
       ['watch', 'watch', 'offer', true], ['commanding', 'watch', 'offer', true], ['informing', 'watch', 'offer', true], ['watch', 'command', 'offerCommand'], ['informing', 'command', 'offerCommand'],
