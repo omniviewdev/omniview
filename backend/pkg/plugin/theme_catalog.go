@@ -26,6 +26,7 @@ const (
 	themeModeSystem   = "system"
 	themeSchemeDark   = "dark"
 	themeSchemeLight  = "light"
+	themeDefaultID    = "void"
 	themeContrastHigh = "high"
 )
 
@@ -103,6 +104,34 @@ func (pm *pluginManager) ThemeAppearance(id string) ThemeMaterialPolicy {
 	return ThemeMaterialPolicy{Contrast: "", Material: "", Pending: current.variant != nil}
 }
 
+func (pm *pluginManager) BuiltinTheme(id, scheme string) string {
+	own, contrast := builtinThemeScheme(id), ""
+	if own == "" {
+		pm.recordsMu.RLock()
+		current, accepted := pm.themeCandidatesLocked(id)
+		if accepted.variant != nil {
+			current = accepted
+		}
+		if current.variant != nil {
+			own, contrast = current.variant.Paint.Scheme, current.variant.Contrast
+		}
+		pm.recordsMu.RUnlock()
+	} else if scheme == "" || scheme == own {
+		return id
+	}
+	if scheme == "" {
+		scheme = own
+	}
+	switch {
+	case contrast == themeContrastHigh && scheme == own:
+		return "high-contrast-" + scheme
+	case scheme == themeSchemeLight:
+		return themeSchemeLight
+	default:
+		return themeDefaultID
+	}
+}
+
 // ConfirmThemeAppearance validates the effective paint for a committed slot.
 // Only newly admitted plugin paint can change the catalog's last-good entry.
 func (pm *pluginManager) ConfirmThemeAppearance(id, revision string, selection settings.ThemeSelection, admitted bool) bool {
@@ -166,14 +195,14 @@ func (pm *pluginManager) themeChoiceAllowedLocked(configured, effective, scheme 
 	if known := builtinThemeScheme(configured); known != "" && (scheme == "" || scheme == known) {
 		return false
 	}
-	return (effective == "void" && scheme != themeSchemeLight) || (effective == themeSchemeLight && scheme != themeSchemeDark)
+	return (effective == themeDefaultID && scheme != themeSchemeLight) || (effective == themeSchemeLight && scheme != themeSchemeDark)
 }
 
 func builtinThemeScheme(id string) string {
 	switch id {
 	case themeSchemeLight, "solarized-light", "high-contrast-light":
 		return themeSchemeLight
-	case "void", themeSchemeDark, "obsidian", "carbon", "solarized-dark", "high-contrast-dark":
+	case themeDefaultID, themeSchemeDark, "obsidian", "carbon", "solarized-dark", "high-contrast-dark":
 		return themeSchemeDark
 	default:
 		return ""

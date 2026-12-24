@@ -6,40 +6,16 @@ export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
 export const CONSENT_ALLOW = 'Allow';
 
-const stageCopy = {
-  group: {
-    label: 'Connection and resolution',
-    description: 'Allows the agent to start the connection and resolve the request. It does not approve an exact action.',
-  },
-  exact: {
-    label: 'Exact action',
-    description: 'Allows the requested action on the target shown below.',
-  },
-  'action-batch': {
-    label: 'Exact action batch',
-    description: 'Allows the requested action with these parameters on every listed target.',
-  },
-  'resource-delete': {
-    label: 'Resource deletion',
-    description: 'Allows deletion of every listed target with provider defaults. Review the available warnings before approving.',
-  },
-  command: {
-    label: 'Extension command',
-    description: 'Allows the named command to run in the context shown below.',
-  },
-  settings: {
-    label: 'Host settings change',
-    description: 'Allows the specified change to host settings.',
-  },
-  'plugin-install': {
-    label: 'Plugin installation from a file',
-    description: 'Allows this package to be installed and its code to run.',
-  },
-  credential: {
-    label: 'Copy bearer credential to clipboard',
-    description: 'Anyone with the copied credential can use the relay as allowed by its policy.',
-  },
-} as const;
+const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { readonly label: string; readonly note?: string }>> = {
+  group: { label: 'Connection and resolution', note: 'Does not approve an exact action' },
+  exact: { label: 'Exact action' },
+  'action-batch': { label: 'Exact action batch', note: 'Same parameters for every target' },
+  'resource-delete': { label: 'Resource deletion', note: 'Provider defaults' },
+  command: { label: 'Extension command' },
+  settings: { label: 'Host settings change' },
+  'plugin-install': { label: 'Plugin installation from a file', note: 'Its code will run' },
+  credential: { label: 'Copy bearer credential to clipboard', note: 'Anyone with it can use the relay as its policy allows' },
+};
 const REQUEST_DETAILS = 'Request details (may include provider text)';
 // A run of no-break spaces shows too: it sets text apart as the page's own layout would. One alone is how a number holds to its unit.
 const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[\u00a0\u2007\u202f]{2,}/gu;
@@ -68,86 +44,84 @@ export function cut(value: string, limit: number): Cut {
   return { text: value.slice(0, end), hidden: value.length - end };
 }
 
+/** A fact in as few words as it takes. `isUnknown` marks one that is not known: it is never drawn as none, as zero or left out. */
+export type Fact = { readonly text: string; readonly isUnknown: boolean };
+
+const known = (text: string): Fact => ({ text, isUnknown: false });
+const unknown = (text = 'Unknown'): Fact => ({ text, isUnknown: true });
+
 /**
- * What the graph counted of what depends on a target, in the host's own words. The graph's absence of a count is never put as a count of none, and a count of none that the graph could not
- * fully read is never put as "nothing depends on this". The number is of dependency links: the graph can reach one resource in two ways, so the words never say how many resources there are.
- * Nothing of a plugin is in these words: the resource types it names are drawn apart, by `DependentTypes`.
+ * How many dependency links the graph counted to a target. No count, and a none that was not read in full, are unknown and never none; a number that was read in part or to a bound is a least number.
+ * Nothing of a plugin is in these words: the resource types are drawn apart.
  */
-export function dependentsSummary({ total, partial = false }: DependentCounts): string {
-  if (total === undefined) {
-    return 'The graph gave no count of what depends on this, so nothing can be said about it.';
+export function dependentsFact({ total, partial = false }: DependentCounts): Fact {
+  const isOpen = partial || total?.atLeast === true;
+  if (total === undefined || (total.n === 0 && isOpen)) {
+    return unknown();
   }
 
-  const incomplete = partial ? ' The graph does not cover everything that could depend on this.' : '';
-  if (total.n === 0 && total.atLeast !== true) {
-    return `The graph counted no dependency links to this.${incomplete}`;
-  }
-
-  const number = `${total.atLeast === true ? 'at least ' : ''}${String(total.n)}`;
-  return `The graph counted ${number} dependency ${total.n === 1 && total.atLeast !== true ? 'link' : 'links'} to this.${incomplete}`;
+  return known(total.n === 0 ? 'None' : `${isOpen ? 'At least ' : ''}${String(total.n)}`);
 }
 
-/** What a count is, said once: advisory, from the moment the review was made. */
-export const DEPENDENTS_ADVISORY = 'Counted when this was asked. A resource may be counted more than once.';
+/** How many resources keys link to a target, under the same rule. */
+export function linkedFact({ items = [], omitted = 0, partial = false, reason }: LinkedEvidence): Fact {
+  const linked = items.length + omitted;
+  return reason !== undefined || linked === 0 ? unknown() : known(`${partial ? 'At least ' : ''}${String(linked)}`);
+}
 
-/** What a change list the host computed itself says: from the stored object and the edited copy, with no answer from the plugin's server. */
-export const CHANGES_UNCHECKED = 'The server has not checked this change.';
+/** The same fact for the details, with what the number counts and why it is not known. The number is of links: the graph can reach one resource in two ways. */
+export function dependentsSummary(counts: DependentCounts): string {
+  const { total, partial } = counts;
+  if (total === undefined) {
+    return 'Unknown: no count from the graph';
+  }
+
+  if (total.n === 0) {
+    return dependentsFact(counts).isUnknown ? 'Unknown: none found, not everything was read' : 'None';
+  }
+
+  return `${dependentsFact(counts).text} dependency ${total.n === 1 ? 'link' : 'links'}${partial === true ? '; not everything was read' : ''}`;
+}
+
+/** What a count is, said once in the details: advisory, from the moment the review was made. */
+export const DEPENDENTS_ADVISORY = 'Counted when asked. A resource can count twice.';
 
 /**
- * What the counts of several targets say together, for the part of the page that is read before the details. Each target is in the tallies it earns, and a target can be in two:
- * - confirmed with links: the graph counted at least one dependency link to it, whatever else it did not read. A positive count that was read in part or to a bound is here.
- * - confirmed none: the graph counted none, read all of what could hold one, and was stopped by no bound. Only an exact and complete zero is here.
- * - incomplete: the graph gave no count, or counted in part or to a bound. A positive count that was read in part is here as well as above; a zero that was read in part is only here.
- * Nothing that is incomplete is ever added up as none. With any incomplete target the number of targets with links is a least number, and the words say so; when no target could be counted at all, the
- * words say that and give no number.
+ * What the facts of several targets say together. `withLinks` targets have at least one link, whatever else was not read; `open` were not read in full, and a target can be in both.
+ * Nothing that is open is ever added up as none: with any open target the number is a least number, and where none is known to have a link the fact is unknown.
  */
-export function dependentsRollup(all: ReadonlyArray<DependentCounts | undefined>): string | undefined {
+function rollup(withLinks: number, open: number, all: number): Fact {
+  const targets = `of ${String(all)} targets`;
+  if (open === 0) {
+    return known(withLinks === 0 ? 'None' : `${String(withLinks)} ${targets}`);
+  }
+
+  if (withLinks === 0) {
+    return unknown(open === all ? undefined : `Unknown on ${String(open)} ${targets}`);
+  }
+
+  return known(`At least ${String(withLinks)} ${targets} · ${String(open)} incomplete`);
+}
+
+/** The counts of several targets, said together. Undefined where no target carries one. */
+export function dependentsRollup(all: ReadonlyArray<DependentCounts | undefined>): Fact | undefined {
   if (all.every(counts => counts === undefined)) {
     return undefined;
   }
 
-  let confirmedWithLinks = 0;
-  let incomplete = 0;
-  let assessed = 0;
-  for (const counts of all) {
-    if (counts?.total === undefined) {
-      incomplete++;
-      continue;
-    }
-
-    assessed++;
-    if (counts.total.n > 0) {
-      confirmedWithLinks++;
-    }
-
-    if (counts.partial === true || counts.total.atLeast === true) {
-      incomplete++;
-    }
-  }
-
-  if (assessed === 0) {
-    return 'No targets could be assessed.';
-  }
-
-  if (incomplete === 0) {
-    return `${String(confirmedWithLinks)} of ${String(all.length)} targets have dependency links.`;
-  }
-
-  // Not "at least 0": a number that stands for nothing is not a lower bound a person can use.
-  const open = `${String(incomplete)} not counted in full`;
-  return confirmedWithLinks === 0
-    ? `No target is confirmed to have dependency links; ${open}.`
-    : `At least ${String(confirmedWithLinks)} of ${String(all.length)} targets have dependency links; ${open}.`;
+  const withLinks = all.filter(counts => (counts?.total?.n ?? 0) > 0).length;
+  const open = all.filter(counts => counts?.total === undefined || counts.partial === true || counts.total.atLeast === true).length;
+  return rollup(withLinks, open, all.length);
 }
 
-/** The counts by resource type. The type names are a plugin's, so each is drawn as data and never inside a sentence. `labelled` is false where a quotation around the list already has the name. */
-export function DependentTypes({ counts: { byType = [], omittedTypes = 0 }, labelled = true }: { readonly counts: DependentCounts; readonly labelled?: boolean }) {
+/** The counts by resource type. The type names are a plugin's, so each is drawn as data and never inside a sentence. */
+function DependentTypes({ counts: { byType = [], omittedTypes = 0 } }: { readonly counts: DependentCounts }) {
   if (byType.length === 0 && omittedTypes === 0) {
     return null;
   }
 
   return (
-    <ul aria-label={labelled ? 'Dependents by type' : undefined}>
+    <ul aria-label="Dependents by type">
       {byType.map(({ type, n, atLeast }) => (
         <li key={type}><bdi>{visibleText(type)}</bdi>: {atLeast === true ? 'at least ' : ''}{n}</li>
       ))}
@@ -166,42 +140,25 @@ function Dependents({ counts }: { readonly counts: DependentCounts }) {
   );
 }
 
-/** What was read of the resources that keys link to a target, in the host's own words. Nothing that was not read is ever put as nothing linked. */
-export function linkedSummary({ items = [], omitted = 0, partial = false, reason }: LinkedEvidence): string {
-  if (reason !== undefined) {
-    return 'The graph could not check what links to this, so nothing can be said about it.';
+/** The same fact for the details, with why it is not known. */
+export function linkedSummary(evidence: LinkedEvidence): string {
+  if (evidence.reason !== undefined) {
+    return 'Unknown: not checked';
   }
 
-  const linked = items.length + omitted;
-  if (linked === 0) {
-    return 'Not every linked resource was read, so nothing can be said about what links to this.';
-  }
-
-  return `${partial ? 'At least ' : ''}${String(linked)} ${linked === 1 ? 'resource is' : 'resources are'} linked to this.`;
+  const { text, isUnknown } = linkedFact(evidence);
+  return isUnknown ? 'Unknown: not everything was read' : `${text} linked`;
 }
 
-/**
- * What the evidence of several targets says together, for the part of the page that is read before the details. A target with none was read whole and has no link. Nothing that was not read in full is ever added up as none, and where no
- * target carries the member there is nothing to say.
- */
-export function linkedRollup(all: ReadonlyArray<LinkedEvidence | undefined>): string | undefined {
+/** The evidence of several targets, said together. A target with none was read whole and has no link. Undefined where no target carries the member. */
+export function linkedRollup(all: ReadonlyArray<LinkedEvidence | undefined>): Fact | undefined {
   if (all.every(evidence => evidence === undefined)) {
     return undefined;
   }
 
-  const linked = all.filter(evidence => (evidence?.items?.length ?? 0) + (evidence?.omitted ?? 0) > 0).length;
-  const unread = all.filter(evidence => evidence?.reason !== undefined).length;
+  const withLinks = all.filter(evidence => (evidence?.items?.length ?? 0) + (evidence?.omitted ?? 0) > 0).length;
   const open = all.filter(evidence => evidence?.reason !== undefined || evidence?.partial === true).length;
-  if (unread === all.length) {
-    return 'No target could be checked for linked resources.';
-  }
-
-  if (open === 0) {
-    return `${String(linked)} of ${String(all.length)} targets have linked resources.`;
-  }
-
-  const rest = `${String(open)} not checked`;
-  return linked === 0 ? `No target is confirmed to have linked resources; ${rest}.` : `${String(linked)} of ${String(all.length)} targets have linked resources; ${rest}.`;
+  return rollup(withLinks, open, all.length);
 }
 
 /**
@@ -234,38 +191,20 @@ function Values({ pairs }: { readonly pairs: ReadonlyArray<readonly [string, str
   );
 }
 
-function LinkedName({ name, limit }: { readonly name: string; readonly limit: number }) {
-  const { text, hidden } = cut(name, limit);
-  return (
-    <>
-      <bdi>{visibleText(text)}</bdi>
-      {hidden > 0 && <span data-cut="">{`…${String(hidden)} more characters`}</span>}
-    </>
-  );
-}
-
-type LinkedListProps = {
-  readonly evidence: LinkedEvidence;
-  /** False where a quotation around the list already has the name. */
-  readonly labelled?: boolean;
-  /** Where a long name is cut. The details draw it whole. */
-  readonly nameLimit?: number;
-};
-
 /** The linked resources themselves. Every word of one but the sentence of its direction and its labels is a plugin's, so each is drawn as data. */
-export function LinkedList({ evidence: { items = [], omitted = 0 }, labelled = true, nameLimit = Number.POSITIVE_INFINITY }: LinkedListProps) {
+function LinkedList({ evidence: { items = [], omitted = 0 } }: { readonly evidence: LinkedEvidence }) {
   if (items.length === 0 && omitted === 0) {
     return null;
   }
 
   return (
-    <ul aria-label={labelled ? 'Linked resource list' : undefined}>
+    <ul aria-label="Linked resource list">
       {items.map((item, index) => {
         const { relationship, plugin, type, connection, name, hidden } = item;
         const [before, after] = wordsOf(item);
         return (
           <li key={index}>
-            <div>{before}{hidden === true ? 'a resource you cannot read' : name !== undefined && <LinkedName name={name} limit={nameLimit} />}{after}</div>
+            <div>{before}{hidden === true ? 'a resource you cannot read' : name !== undefined && <bdi>{visibleText(name)}</bdi>}{after}</div>
             <Values pairs={[['Type', type], ['Plugin', plugin], ['Connection', connection], ['Relationship', relationship]]} />
           </li>
         );
@@ -377,7 +316,7 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
   return (
     <>
       <h2>Affected targets ({targets.length})</h2>
-      {deleting && <p>Warnings may include provider text. This preview may not include every dependent or finalizer.</p>}
+      {deleting && <p>Provider preview, may be incomplete</p>}
       <ol aria-label="Affected targets">
         {targets.map(({ reference, evidence, dependentCounts, linkedEvidence }, index) => (
           <li key={index}>
@@ -416,7 +355,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
     <>
       <dl>
         <dt>Approval stage</dt>
-        <dd><strong>{stage.label}</strong><br />{stage.description}</dd>
+        <dd><strong>{stage.label}</strong>{stage.note !== undefined && <><br />{stage.note}</>}</dd>
         <dt>Action ID</dt>
         <dd><bdi>{visibleText(request.target.Action) || 'Not resolved'}</bdi></dd>
         {details?.kind === 'command' && <>
@@ -438,6 +377,8 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dd><bdi>{visibleText(request.borrowed.asks)}</bdi> <code><bdi>{visibleText(request.borrowed.asksID)}</bdi></code></dd>
           <dt>Owner of the connection</dt>
           <dd><bdi>{visibleText(request.borrowed.owner)}</bdi> <code><bdi>{visibleText(request.borrowed.ownerID)}</bdi></code></dd>
+          <dt>{request.effect === 'read' ? 'Objects read' : 'Objects changed'}</dt>
+          <dd>Unknown: Omniview checks neither which nor how many</dd>
         </>}
         {request.borrowed?.object !== undefined && <>
           <dt>Object</dt>
@@ -458,8 +399,8 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <bdi>{visibleText(request.effect)}</bdi>
         </dd>
         {isAgent && <>
-          <dt>Credential</dt>
-          <dd><bdi>{visibleText(request.credentialID)}</bdi> (authenticates access, not a person or client name)</dd>
+          <dt>Access credential</dt>
+          <dd><bdi>{visibleText(request.credentialID)}</bdi></dd>
         </>}
         {request.mcpName && request.mcpName !== request.target.Action && <>
           <dt>Tool ID</dt>
@@ -488,6 +429,16 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
             <dt>Subject connection</dt>
             <dd><bdi>{visibleText(request.subject.meta)}</bdi></dd>
           </>}
+          {request.subject.scope?.map(({ dimension, value }) => (
+            <Fragment key={dimension}>
+              <dt>Scope: <bdi>{visibleText(dimension)}</bdi></dt>
+              <dd>{value === '' ? <em>Empty value</em> : <bdi>{visibleText(value)}</bdi>}</dd>
+            </Fragment>
+          ))}
+        </>}
+        {request.target.Connection && <>
+          <dt>Connection ID</dt>
+          <dd><bdi>{visibleText(request.target.Connection)}</bdi></dd>
         </>}
         {request.origin && <>
           <dt>Origin</dt>

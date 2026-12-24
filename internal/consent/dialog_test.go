@@ -48,6 +48,7 @@ func testFrame() promptFrame {
 		Request:   access.Confirmation{ID: "request", ArgumentsJSON: testArguments},
 		Challenge: "private-nonce",
 		Deadline:  time.Now().Add(time.Minute),
+		Theme:     Theme{Fixed: "light", Dark: "", Light: ""},
 	}, Anchor: nil}
 }
 

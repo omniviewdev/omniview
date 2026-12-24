@@ -285,7 +285,7 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	require.Equal(t, "exact", confirmation.Stage)
 	require.False(t, confirmation.ProviderDeclared)
 	require.Equal(t, "original-instance", confirmation.Incarnation)
-	require.Equal(t, &access.Subject{Name: "pod-1", Kind: "Fixture Pod", Meta: "Cached name (conn-1)"}, confirmation.Subject)
+	require.Equal(t, &access.Subject{Name: "pod-1", Kind: "Fixture Pod", Meta: "Cached name"}, confirmation.Subject)
 	require.Equal(t, "conn-1", confirmation.Target.Connection)
 	require.Equal(t, "delete", confirmation.Target.Action)
 	require.Equal(t, request.Reference.Address.ID, confirmation.Target.Object)

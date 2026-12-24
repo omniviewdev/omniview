@@ -897,7 +897,10 @@ func main() {
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
 	actionTraceFilter := telemetrySvc.TraceExportFilter()
 	resourceController.SetTraceStageFilter(actionTraceFilter)
-	broker := actions.NewBroker(consent.NewPresenter(app))
+	var pluginManager plugin.Manager
+	broker := actions.NewBroker(consent.NewPresenter(app, func() consent.Theme {
+		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
+	}))
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
 	windowLog := invocation.WithLogger(log.Named("window-realm"))
@@ -979,7 +982,6 @@ func main() {
 	// which connections are recorded, and the transport which windows it authenticated. An agent reads the connections that the relay's settings allow its session, which the relay's
 	// authority says for each call, and every other rule of the policy holds for it as it holds for any caller: the tools of the graph family are what asks.
 	// The plugin manager, which is built below, knows the manifests that the windows of one plugin are lent another's types by.
-	var pluginManager plugin.Manager
 	lenders := resource.NewLenders(func(consumer, owner string) resource.PluginLending {
 		return plugin.LendingOf(pluginManager, consumer, owner)
 	}, resourceController)

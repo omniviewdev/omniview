@@ -169,7 +169,7 @@ func TestPersonsDeleteAsksAgainForWhatTheQuestionDidNotShow(t *testing.T) {
 
 				require.Len(t, w.asked, 2)
 				require.Equal(t, "Changed since you were asked", w.asked[1].Title)
-				require.Equal(t, tc.changed+" Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", w.asked[1].Message)
+				require.Equal(t, tc.changed+" This cannot be undone.", w.asked[1].Message)
 				require.NotEqual(t, w.asked[0].ArgumentsJSON, w.asked[1].ArgumentsJSON, "the second question shows the new evidence")
 				if approve {
 					require.NoError(t, err)

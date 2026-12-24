@@ -112,7 +112,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.Equal(t, "resource-delete", confirmation.Stage)
 	require.Equal(t, "omniview/resource.delete.v1", confirmation.Target.Action)
 	require.Empty(t, confirmation.Target.Object)
-	require.Equal(t, &access.Subject{Name: "3 resources of Fixture Pod", Kind: "Fixture Pod", Meta: "conn-1"}, confirmation.Subject)
+	require.Equal(t, &access.Subject{Name: "3 resources", Kind: "Fixture Pod", Meta: "conn-1"}, confirmation.Subject)
 	require.NotContains(t, confirmation.ArgumentsJSON, "never render an entire source body")
 	var display struct {
 		Targets []struct {

@@ -89,23 +89,36 @@ func TestTheQuestionNamesTheResourceInItsHeader(t *testing.T) {
 		return prompt.Subject
 	}
 	north, south := asked("region=north", "Widget"), asked("region=south", "Widget")
-	assert.Equal(t, &access.Subject{Name: "Wheel", Kind: "Widget", Meta: "West cluster (west) · region=north, account=a1"}, north)
+	assert.Equal(t, &access.Subject{Name: "Wheel", Kind: "Widget", Meta: "West cluster", Scope: []access.SubjectScope{{Dimension: "region", Value: "north"}, {Dimension: "account", Value: "a1"}}}, north)
 	assert.NotEqual(t, north, south)
 	assert.Equal(t, "v1/widgets", asked("region=north", "").Kind, "a type that has no name is said by its ID")
 }
 
-// The header of a question is cut where it is long: the connection is said first, so that a long scope never takes its
-// place, and a scope that the host could not carry is said to be too long rather than left out.
-func TestTheConnectionIsSaidBeforeTheScope(t *testing.T) {
+// A scope that the host could not carry is said to be unknown rather than left out, and the id of the connection stands
+// beside a name that does not say which one it is.
+func TestTheQuestionOfACommandSaysWhatItDoesNotKnow(t *testing.T) {
 	hub := newDiagnosticHub(t, nil)
-	hub.host = namingHost{diagnosticHost: diagnosticHost{}, name: "West cluster"}
-	long := "namespace=" + strings.Repeat("n", 63)
-	for scope, meta := range map[string]string{long: "West cluster (west) · " + long, "": "West cluster (west) · its scope is too long to show"} {
-		contract := testCommandContract(t.Context(), t.Context())
-		contract.TargetPlugin, contract.TargetType, contract.TargetScope = "owner", "v1/widgets", nil
-		if scope != "" {
-			contract.TargetScope = []string{scope}
-		}
-		assert.Equal(t, meta, hub.resourceQuestionSubject("west", contract).Meta)
+	hub.host = namingHost{diagnosticHost: diagnosticHost{}, name: "West cluster", shared: true}
+	contract := testCommandContract(t.Context(), t.Context())
+	contract.TargetPlugin, contract.TargetType, contract.TargetScope = "owner", "v1/widgets", nil
+	subject, needsID := hub.resourceQuestionSubject("west", contract)
+	assert.True(t, subject.ScopeUnknown)
+	assert.Equal(t, "West cluster", subject.Meta)
+	assert.True(t, needsID)
+
+	contract.TargetScope = []string{}
+	subject, _ = hub.resourceQuestionSubject("west", contract)
+	assert.False(t, subject.ScopeUnknown, "a type with no dimension has no scope to say")
+}
+
+// The host marks a question whose connection's name is not enough, and never writes the id into the name.
+func TestAQuestionIsMarkedWhereItsConnectionNeedsItsID(t *testing.T) {
+	hub := newDiagnosticHub(t, nil)
+	for _, shared := range []bool{false, true} {
+		hub.host = namingHost{diagnosticHost: diagnosticHost{}, name: "West cluster", shared: shared}
+		question := access.Confirmation{PluginID: "owner", ConnectionID: "west", Stage: "exact", Subject: &access.Subject{Name: "w", Meta: "west"}}
+		require.NoError(t, hub.cleanSubject(&question))
+		assert.Equal(t, "West cluster", question.Subject.Meta)
+		assert.Equal(t, shared, question.ShowConnectionID)
 	}
 }
