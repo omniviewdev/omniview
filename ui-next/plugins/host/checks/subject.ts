@@ -1,4 +1,5 @@
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
+import type { CoverageAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import type { Condition } from '../../../shell/panel/problems/types';
 import { conditionOfRow, sourceNameOf } from '../problems/condition';
@@ -109,12 +110,12 @@ export function followed<Snapshot>(host: HostProblems, initial: Snapshot, read: 
   };
 }
 
-/** What the host holds of one object, as its page and its plugin are told it: its findings of every state, what the checks of its connection cover, and why its type is not covered where it is not. */
-export async function readSubject(api: FindingApi, { plugin, connection, type, addressKey: key }: { readonly plugin: string; readonly connection: string; readonly type: string; readonly addressKey: string }) {
-  const [answer, coverage] = await Promise.all([
-    api.subject(JSON.stringify({ plugin, connection, addressKey: key })),
-    api.coverage(JSON.stringify({ plugin, connection })),
-  ]);
+/**
+ * What the host holds of one object, as its page and its plugin are told it: its findings of every state, what the checks of its connection cover, and why its type is not covered where it is not. `covered` is the read of that coverage, which the
+ * caller asks: of one object alone, or once for many of its connection.
+ */
+export async function readSubject(api: FindingApi, { plugin, connection, type, addressKey: key }: { readonly plugin: string; readonly connection: string; readonly type: string; readonly addressKey: string }, covered: PromiseLike<CoverageAnswer | null>) {
+  const [answer, coverage] = await Promise.all([api.subject(JSON.stringify({ plugin, connection, addressKey: key })), covered]);
   if (answer === null || coverage === null) {
     throw new Error('The host did not answer.');
   }
@@ -127,7 +128,7 @@ export async function readSubject(api: FindingApi, { plugin, connection, type, a
 
 export function createSubjectFindings(host: HostProblems, { plugin, connection, address }: FindingsSubject): Followed<SubjectSnapshot> {
   return followed<SubjectSnapshot>(host, { rows: [], gap: undefined, unjudged: 0, failed: false }, async (api) => {
-    const { findings, found, coverage, gap } = await readSubject(api, { plugin, connection, type: address.type, addressKey: addressKey(address) ?? '' });
+    const { findings, found, coverage, gap } = await readSubject(api, { plugin, connection, type: address.type, addressKey: addressKey(address) ?? '' }, api.coverage(JSON.stringify({ plugin, connection })));
     const rows = findings.filter((row) => row.state === 'open').map((row) => conditionOfRow(row, sourceNameOf(host, row), undefined));
     return { rows, gap, unjudged: gap === undefined ? unjudged(coverage, address.type, found) : 0, failed: false };
   }, (held) => ({ ...held, failed: true }));

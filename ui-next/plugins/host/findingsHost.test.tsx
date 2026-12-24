@@ -265,6 +265,46 @@ describe('what a page reads of the findings of its own objects', () => {
     expect(findings.subjects).toHaveLength(2);
   });
 
+  it('reads the coverage and the checks of a connection once for all its objects, and asks for no document', async () => {
+    const { findings, handle } = host();
+    const other: GraphResourceTarget = { pluginID: 'alpha', route: { connection: 'c-1' }, reference: { address: { ...address, id: 'w-2' } } };
+    function Reads({ of }: { readonly of: GraphResourceTarget }) {
+      useFindings(handle, of);
+      return null;
+    }
+
+    render(<><Reads of={target()} /><Reads of={other} /></>);
+    await settle();
+
+    expect(findings.subjects).toHaveLength(2);
+    expect(findings.coverageReads).toHaveLength(1);
+    expect(findings.checkReads.map((asked) => JSON.parse(asked) as unknown)).toEqual([{ plugin: 'alpha', connection: 'c-1', withoutDocs: true }]);
+
+    findings.changed();
+    await settle();
+
+    expect(findings.subjects).toHaveLength(4);
+    expect(findings.coverageReads).toHaveLength(2);
+    expect(findings.checkReads).toHaveLength(2);
+  });
+
+  it('answers what changed while the read of the connection was out', async () => {
+    let release = (): void => undefined;
+    const { findings, handle } = host((held) => {
+      release = held.waitsCoverage();
+    });
+    const { answer } = await reading(handle);
+
+    findings.covers({ off: true });
+    findings.changed();
+    await act(async () => {
+      release();
+    });
+    await settle();
+
+    expect(why(answer())).toBe('off');
+  });
+
   it('is unavailable on a host that gives the page no handle, and loading while the page names no resource', async () => {
     const said: FindingsV1[] = [];
     const { handle } = host();

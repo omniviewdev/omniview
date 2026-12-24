@@ -48,6 +48,11 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   let subjectFails = 0;
   let subjectAnswersNothing = false;
   const subjects: Array<{ plugin: string; connection: string; addressKey: string }> = [];
+  /** The reads of a connection's coverage and of its checks, each as it was asked. */
+  const coverageReads: string[] = [];
+  const checkReads: string[] = [];
+  /** A read of the coverage that is out until a test ends it, answered with what was held when it was asked. */
+  let holdCoverage: PromiseWithResolvers<void> | undefined;
   const refusals: Error[] = [];
   const opened: string[] = [];
   const asked: string[] = [];
@@ -82,12 +87,22 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
         && subject.reference !== undefined && subject.reference !== null && addressKey(subject.reference.address as ResourceAddress) === wanted.addressKey);
       return { rows };
     },
-    coverage: async () => ({ off: false, types: [], skipped: [], turnedOff: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage }),
-    checks: async () => ({
-      checks: loaded.map((check) => ({
-        id: '', version: '1', title: '', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', ...check,
-      })), notLoaded: [], unreadable: false,
-    }),
+    coverage: async (encoded) => {
+      coverageReads.push(encoded);
+      const answer = { off: false, types: [], skipped: [], turnedOff: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage };
+      const held = holdCoverage;
+      holdCoverage = undefined;
+      await held?.promise;
+      return answer;
+    },
+    checks: async (encoded) => {
+      checkReads.push(encoded);
+      return {
+        checks: loaded.map((check) => ({
+          id: '', version: '1', title: '', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', ...check,
+        })), notLoaded: [], unreadable: false,
+      };
+    },
     suppressions: async () => ({ suppressions: [...suppressions], next: '' }),
     problem: async () => {
       if (problem === undefined) {
@@ -161,6 +176,14 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     },
     searched,
     subjects,
+    coverageReads,
+    checkReads,
+    /** The next read of the coverage is out until the function this answers is called. */
+    waitsCoverage: (): (() => void) => {
+      const held = Promise.withResolvers<void>();
+      holdCoverage = held;
+      return held.resolve;
+    },
     changed,
     /** The host now holds these rows of resources, and says that findings changed. */
     ofResources: (next: readonly Row[]): void => {

@@ -1,6 +1,7 @@
 import { addressKey, type FindingsV1, type FindingV1, type GraphResourceTarget } from '@omniviewdev/runtime/ui/v2';
-import type { Check, CoverageAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { Check, ChecksAnswer, CoverageAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import { withLimit } from '../problems/reading';
 import type { HostProblems } from '../problems/store';
 import type { FindingApi } from './api';
 import { unjudged } from './coverage';
@@ -54,12 +55,50 @@ function judgement(coverage: CoverageAnswer, checks: readonly Check[], type: str
 /** One object as the host is asked about it. */
 type Asked = { readonly plugin: string; readonly connection: string; readonly type: string; readonly addressKey: string };
 
+/** What every object of a connection needs of it: what its checks cover, and which checks there are. */
+type OfConnection = readonly [CoverageAnswer | null, ChecksAnswer | null];
+
+const reads = new WeakMap<FindingApi, Map<string, () => Promise<OfConnection>>>();
+
+/**
+ * The read of a connection that all its objects share: at most one is out and one waits, so whoever asks is answered by a read that began after it asked, and all who ask meanwhile by the same one. Nothing of an answer is kept.
+ */
+function readOfConnection(api: FindingApi, plugin: string, connection: string): () => Promise<OfConnection> {
+  let held = reads.get(api);
+  if (held === undefined) {
+    held = new Map();
+    reads.set(api, held);
+  }
+
+  const key = JSON.stringify([plugin, connection]);
+  let shared = held.get(key);
+  if (shared === undefined) {
+    let out: Promise<unknown> = Promise.resolve();
+    let next: Promise<OfConnection> | undefined;
+    const read = async (): Promise<OfConnection> => {
+      await out;
+      next = undefined;
+      const answered = Promise.all([
+        api.coverage(JSON.stringify({ plugin, connection })),
+        // No document of a check: a page is told none, and they are large.
+        api.checks(JSON.stringify({ plugin, connection, withoutDocs: true })),
+      ]);
+      // A read that never answers holds back the next one no longer than it may.
+      out = withLimit(answered).catch(() => undefined);
+      return answered;
+    };
+
+    shared = async () => (next ??= read());
+    held.set(key, shared);
+  }
+
+  return shared;
+}
+
 async function readObject(api: FindingApi, object: Asked): Promise<FindingsV1> {
   const { plugin, connection, type } = object;
-  const [{ findings, coverage, gap }, listed] = await Promise.all([
-    readSubject(api, object),
-    api.checks(JSON.stringify({ plugin, connection })),
-  ]);
+  const both = readOfConnection(api, plugin, connection)();
+  const [{ findings, coverage, gap }, [, listed]] = await Promise.all([readSubject(api, object, both.then(([covered]) => covered)), both]);
   if (listed === null) {
     throw new Error('The host did not answer.');
   }

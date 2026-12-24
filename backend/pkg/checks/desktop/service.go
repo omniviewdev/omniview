@@ -180,7 +180,7 @@ func browserPage(ctx context.Context) bool {
 
 // ListChecks answers the loaded checks of a connection's plugin, as the connection runs them.
 func (s *Service) ListChecks(ctx context.Context, request string) (*ChecksAnswer, error) {
-	var in connectionRequest
+	var in checksRequest
 	if err := s.admit(ctx, request, &in); err != nil {
 		return nil, err
 	}
@@ -205,7 +205,9 @@ func (s *Service) ListChecks(ctx context.Context, request string) (*ChecksAnswer
 		answer.NotLoaded[i] = NotLoaded{Check: refused.Check, Field: refused.Field, Message: refused.Message}
 	}
 	for i := range answer.Checks {
-		answer.Checks[i].Docs = report.Docs[answer.Checks[i].ID]
+		if !in.WithoutDocs {
+			answer.Checks[i].Docs = report.Docs[answer.Checks[i].ID]
+		}
 	}
 	if browserPage(ctx) {
 		for i := range answer.Checks {

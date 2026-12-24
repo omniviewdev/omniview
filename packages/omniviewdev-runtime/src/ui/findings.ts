@@ -2,7 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { GraphResourceTarget } from './graphHost';
 
 // What a plugin's page reads of what its own checks found on one of its own objects (`ContextV1.findings`). It is what the Findings section of the object's page shows, narrowed to the checks of the plugin: the open findings, and whether the empty list
-// means anything. It reads and never writes, and holds no evidence.
+// means anything. It reads and never writes, and holds no evidence. The Findings section can still show findings of a person's or another plugin's checks.
 
 /** One open finding of a check of the plugin on the object. */
 export type FindingV1 = {
@@ -21,7 +21,7 @@ export type FindingV1 = {
 };
 
 /**
- * What is known of the findings of one object.
+ * What is known of the findings of the plugin's own checks on one object. The Findings section can still show findings of a person's or another plugin's checks.
  *
  * - `loading`: not read yet.
  * - `unavailable`: not known, because the host did not answer, has no checks or does not serve this object to this plugin. It never means that nothing is wrong.
