@@ -23,11 +23,11 @@ func valueOf(number float64) *float64 { return &number }
 func factsOf(canary string) SignalFacts {
 	return SignalFacts{
 		Values: []SignalValue{
-			{Plugin: "fixture-plugin", ID: "cpu.usage", Name: "CPU " + canary, Unit: "cores", Value: valueOf(0.25), ObservedAt: stamp().Add(-12 * time.Second)},
-			{Plugin: "fixture-plugin", ID: "old", Value: valueOf(1), ObservedAt: stamp().Add(-2 * time.Hour)},
-			{Plugin: "fixture-plugin", ID: "undated", Value: valueOf(2)},
-			{Plugin: "fixture-plugin", ID: "empty"},
-			{Plugin: "fixture-plugin", ID: "refused", NotRead: "unsupported"},
+			{Plugin: "fixture-plugin", Connection: "c1", ID: "cpu.usage", Name: "CPU " + canary, Unit: "cores", Value: valueOf(0.25), ObservedAt: stamp().Add(-12 * time.Second)},
+			{Plugin: "fixture-plugin", Connection: "c1", ID: "old", Value: valueOf(1), ObservedAt: stamp().Add(-2 * time.Hour)},
+			{Plugin: "fixture-plugin", Connection: "c1", ID: "undated", Value: valueOf(2)},
+			{Plugin: "fixture-plugin", Connection: "c1", ID: "empty"},
+			{Plugin: "fixture-plugin", Connection: "c1", ID: "refused", NotRead: "unsupported"},
 		},
 		More: 3,
 		Events: []SignalEvent{{
@@ -62,11 +62,11 @@ func TestASubjectSaysItsSignals(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"values":[
-			{"signal":"cpu.usage","name":"CPU x","unit":"cores","value":0.25,"age":"12s"},
-			{"signal":"old","value":1,"age":"2h0m0s"},
-			{"signal":"undated","value":2,"age":"not known"},
-			{"signal":"empty","state":"no data"},
-			{"signal":"refused","state":"not read","why":"unsupported"}
+			{"signal":"cpu.usage","source":"Lab","name":"CPU x","unit":"cores","value":0.25,"age":"12s"},
+			{"signal":"old","source":"Lab","value":1,"age":"2h0m0s"},
+			{"signal":"undated","source":"Lab","value":2,"age":"not known"},
+			{"signal":"empty","source":"Lab","state":"no data"},
+			{"signal":"refused","source":"Lab","state":"not read","why":"unsupported"}
 		],
 		"moreSignals":3,
 		"events":[{"at":"2026-03-01T09:58:30Z","age":"1m30s","severity":"warning","reason":"BackOff x","message":"restarting x","count":4}],
@@ -199,7 +199,7 @@ func TestTheWordsOfAPluginInSignalsNeedItsContent(t *testing.T) {
 	body, _ := r.read(t, gate)
 
 	assert.NotContains(t, body, "canary")
-	assert.Contains(t, body, `"signal":"cpu.usage","unit":"cores","value":0.25`)
+	assert.Contains(t, body, `"signal":"cpu.usage","source":"Lab","unit":"cores","value":0.25`)
 	assert.Contains(t, body, `"severity":"warning","count":4`)
 }
 
@@ -254,7 +254,7 @@ func TestSignalsAreCutForRoomAndCounted(t *testing.T) {
 	var facts SignalFacts
 	facts.EventsAsked = true
 	for i := range MaxSignalValues {
-		facts.Values = append(facts.Values, SignalValue{Plugin: "fixture-plugin", ID: fmt.Sprintf("value.%d", i), Value: valueOf(float64(i))})
+		facts.Values = append(facts.Values, SignalValue{Plugin: "fixture-plugin", Connection: "c1", ID: fmt.Sprintf("value.%d", i), Value: valueOf(float64(i))})
 	}
 	for range MaxSignalEvents {
 		facts.Events = append(facts.Events, SignalEvent{Plugin: "fixture-plugin", Severity: severity.Error, Reason: strings.Repeat("r", 4000), Message: strings.Repeat("m", 4000)})
@@ -264,8 +264,11 @@ func TestSignalsAreCutForRoomAndCounted(t *testing.T) {
 	whole, tree := r.read(t, newGate())
 
 	assert.LessOrEqual(t, len(whole), maxAnswerBytes)
-	assert.Equal(t, 2*MaxSignalEvents, len(entries(t, tree, "subject", "signals", "events"))+
-		len(entries(t, tree, "focus", "signals", "events"))+number(t, tree, "truncated", "events"))
+	listed := len(entries(t, tree, "subject", "signals", "events"))
+	if events, ok := at(tree, "focus", "signals")["events"].([]any); ok {
+		listed += len(events)
+	}
+	assert.Equal(t, 2*MaxSignalEvents, listed+number(t, tree, "truncated", "events"))
 	assert.Len(t, entries(t, tree, "subject", "signals", "values"), MaxSignalValues, "no value is cut before every event")
 
 	small, tree := r.readOf(t, newGate(), "", roomFor(1200))

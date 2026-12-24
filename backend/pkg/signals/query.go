@@ -25,10 +25,11 @@ type QueryRequest struct {
 	// providers of the call and before it sends them anything about a subject, and on each read of an observation. An error ends the call as unavailable, which the caller may
 	// try again: it admits the subjects anew. It is a port, asked under no lock.
 	Current func() error
-	// Allows, when not nil, narrows what the rules let the caller read for this call: a connection that it refuses is as one
-	// that the rules refuse, so that nothing is asked of it, not even which signals it serves. It is a port, asked under no
-	// lock.
-	Allows func(access.Key) bool
+	// Rules, when not nil, decide in place of the hub's policy which connections this call reads, and a connection that
+	// they refuse is as one that the policy refuses. Only the host sets them, for a call that it has gated itself: the
+	// signals of the object that an agent is shown of a page are read under the agent's telemetry permission, and walk no
+	// graph. It is a port, asked under no lock.
+	Rules func(access.Key) bool
 	// Background says that no one waits for the answer: the host reads on a schedule of its own. No other caller may say so;
 	// the reads of agents and automations are background ones whatever they ask. What only such reads asked for is cached in
 	// the share of the cache that theirs is, at most half of it, and takes no ordinary entry for room in the pair cache. It
@@ -60,7 +61,9 @@ func (h *Hub) Query(ctx context.Context, caller invocation.Principal, request Qu
 	return answer, err
 }
 
-func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, request QueryRequest) (*reader, error) {
+// openQuery admits the reader of a request, and gives a current read that names no instant the instant of now.
+func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, request *QueryRequest) (*reader, error) {
+	request.Window = atInstant(request.Window)
 	if len(request.Subjects) > signals.MaxSubjects || len(request.Signals) > signals.MaxSignals {
 		return nil, NewError(ClassTooLarge)
 	}
@@ -70,7 +73,7 @@ func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, reques
 	if request.Background && caller.Kind() != invocation.KindHost {
 		return nil, NewError(ClassDenied)
 	}
-	r, err := h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals), request.Allows)
+	r, err := h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals), request.Rules)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +83,7 @@ func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, reques
 }
 
 func (h *Hub) query(ctx context.Context, caller invocation.Principal, request QueryRequest) (Answer, error) {
-	r, err := h.openQuery(ctx, caller, request)
+	r, err := h.openQuery(ctx, caller, &request)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -114,6 +117,16 @@ func (h *Hub) query(ctx context.Context, caller invocation.Principal, request Qu
 // admitted asks a caller that admitted the subjects before the call whether what admitted them is still there. The reader
 // holds the providers of the call by now and is registered, so a plugin that is replaced after this is retired from under
 // the reader, and one that was replaced before it is told nothing of the subjects. It is a port: no lock is held.
+// atInstant is window with an instant for a current read that names none: now, brought down to [CurrentStep]. A source
+// is asked as of that instant, and one that is given none would answer for the first instant there is. The window of the
+// caller is not changed.
+func atInstant(window signals.ReadWindow) signals.ReadWindow {
+	if current := window.Current; current != nil && current.At == 0 {
+		window.Current = &signals.CurrentRead{At: time.Now().Truncate(CurrentStep).UnixMicro(), MaxSampleAge: current.MaxSampleAge}
+	}
+	return window
+}
+
 func (h *Hub) admitted(r *reader, current func() error) error {
 	if current == nil || current() == nil {
 		return nil

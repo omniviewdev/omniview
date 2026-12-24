@@ -15,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
@@ -72,7 +74,7 @@ func answering(plugin string, values map[string]any, events []scripted) func(con
 			if err != nil {
 				return response, err
 			}
-			for i, one := range events {
+			for i, one := range events[:min(len(events), request.Window.Rows.Limit)] {
 				builder.Event(signals.Event{
 					Time: readAt().Add(-one.ago).UnixMicro(), Severity: one.level, Reason: "Reason", Message: one.message, Subject: n,
 					ID: fmt.Sprintf("event-%d", i), Count: int64(i + 1),
@@ -231,6 +233,7 @@ func (f *fixture) publish(t *testing.T, store *agentcontext.Store, typ string, m
 type said struct {
 	Values []struct {
 		Signal string   `json:"signal"`
+		Source string   `json:"source"`
 		State  string   `json:"state"`
 		Why    string   `json:"why"`
 		Age    string   `json:"age"`
@@ -420,6 +423,200 @@ func TestAnAgentGetsWhatThePageShowsLessWhatItMayNotRead(t *testing.T) {
 	})
 }
 
+// The telemetry permission is what reads the signals of the object on the page: no graph is walked, and the graph switch,
+// which the hub's policy asks of an agent, decides nothing of it.
+func TestTheGraphSwitchDecidesNothingOfTheSignalsOfTheObjectShown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// The policy of the hub lets the agent read no connection, as with the switch off.
+		f := newFixture(t, true)
+		f.differential()
+
+		body, got := f.agent(t, newGate())
+
+		values, events := told(t, got)
+		assert.Equal(t, "0.25", values["cpu"], "%s", body)
+		assert.Equal(t, "7", values["remote"])
+		assert.Len(t, events, 2)
+	})
+}
+
+// A current read names its instant, through page context and through a window's own read of no instant: a source is never
+// asked for the values of the first instant there is.
+func TestASourceIsAskedForTheValuesOfNow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		time.Sleep(7 * time.Second)
+		now := func() int64 { return time.Now().Truncate(hub.CurrentStep).UnixMicro() }
+		instants := func() []int64 {
+			var at []int64
+			for _, query := range f.alpha.Queries() {
+				if query.Window.Current != nil {
+					at = append(at, query.Window.Current.At)
+				}
+			}
+			return at
+		}
+		want := now()
+
+		f.agent(t, newGate())
+
+		require.Equal(t, []int64{want}, instants())
+		time.Sleep(hub.CacheTTL)
+		want = now()
+
+		f.shown(t)
+
+		require.Len(t, instants(), 2)
+		assert.Equal(t, want, instants()[1])
+	})
+}
+
+// A source that does not answer takes nothing of what the others and the events say.
+func TestASourceThatHangsHidesNothingOfTheOthers(t *testing.T) {
+	for name, item := range map[string]struct {
+		hangs                    string
+		cpu, remote, eventsState string
+	}{
+		"the bound source":    {hangs: "beta", cpu: "0.25", remote: "not read deadline"},
+		"the object's values": {hangs: "alpha", cpu: "not read deadline", remote: "7"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own(), bound())
+				f.differential()
+				hang := func(fake *hubtest.Fake, plugin string) {
+					answer := answering(plugin, map[string]any{}, nil)
+					events := []scripted{{severity.Warning, time.Minute, "a warning"}}
+					fake.OnQuery(func(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+						if request.Window.Rows != nil {
+							return answering(plugin, nil, events)(ctx, request)
+						}
+						if plugin == item.hangs {
+							<-ctx.Done()
+							return signals.QueryResponse{}, ctx.Err()
+						}
+						if plugin == hubtest.Alpha {
+							return answering(plugin, map[string]any{"cpu": 0.25}, nil)(ctx, request)
+						}
+						return answer(ctx, request)
+					})
+				}
+				hang(f.alpha, hubtest.Alpha)
+				if item.hangs == hubtest.Beta {
+					hang(f.beta, hubtest.Beta)
+				} else {
+					f.beta.OnQuery(answering(hubtest.Beta, map[string]any{"remote": 7.0}, nil))
+				}
+				start := time.Now()
+
+				body, got := f.agent(t, newGate())
+
+				assert.LessOrEqual(t, time.Since(start), 2*time.Second)
+				values, events := told(t, got)
+				assert.Equal(t, item.cpu, values["cpu"], "%s", body)
+				assert.Equal(t, item.remote, values["remote"])
+				assert.Equal(t, []string{"a warning"}, events)
+			})
+		})
+	}
+}
+
+// What the source of an object refuses is said as not read and denied: the agent may read the source, and the refusal is
+// the cluster's own.
+func TestARefusalOfASourceIsSaid(t *testing.T) {
+	for name, refuse := range map[string]func(*hubtest.Fake){
+		// As a plugin's refusal arrives over its transport.
+		"an error": func(f *hubtest.Fake) { f.FailQuery(status.Error(codes.PermissionDenied, "canary-of-the-provider")) },
+		"a status": func(f *hubtest.Fake) {
+			f.OnQuery(func(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+				if request.Window.Rows != nil {
+					none := signals.NoData(signals.KindEvents, signals.StatusDenied, "canary-of-the-provider")
+					return signals.QueryResponse{Frames: []signals.Frame{none}}, nil
+				}
+				values := map[string]any{}
+				for _, id := range request.Signals {
+					values[id] = signals.StatusDenied
+				}
+				return answering(hubtest.Alpha, values, nil)(ctx, request)
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own())
+				f.differential()
+				refuse(f.alpha)
+
+				body, got := f.agent(t, newGate())
+
+				values, _ := told(t, got)
+				assert.Equal(t, "not read denied", values["cpu"], "%s", body)
+				assert.Equal(t, "not read: denied", got.EventsState)
+				assert.NotContains(t, body, "canary")
+			})
+		})
+	}
+}
+
+// A signal that no source serves is not listed and not counted.
+func TestASignalThatNothingServesIsLeftOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		var catalog signals.Catalog
+		for i := range 8 {
+			defined := descriptor(hubtest.Alpha, fmt.Sprintf("defined_%d", i), signals.KindSeries)
+			defined.Recipe = &signals.Recipe{ID: defined.ID, Unit: unit.None, Evaluator: "nothing-here", Expression: "up"}
+			catalog.Descriptors = append(catalog.Descriptors, defined)
+		}
+		catalog.Descriptors = append(catalog.Descriptors, descriptor(hubtest.Alpha, "cpu", signals.KindNumeric),
+			descriptor(hubtest.Alpha, "elsewhere", signals.KindNumeric))
+		f.alpha.SetCatalog(catalog)
+		f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{"cpu": 0.25, "elsewhere": signals.StatusUnsupported}, nil))
+
+		body, got := f.agent(t, newGate())
+
+		values, _ := told(t, got)
+		assert.Equal(t, map[string]string{"cpu": "0.25"}, values, "%s", body)
+		assert.Zero(t, got.MoreSignals)
+	})
+}
+
+// Each value says which source it is from, and one that was refused says none.
+func TestAValueSaysTheNameOfItsSource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own(), bound())
+		f.differential()
+
+		_, got := f.agent(t, newGate())
+
+		names := map[string]string{}
+		for _, value := range got.Values {
+			names[value.Signal] = value.Source
+		}
+		assert.Equal(t, map[string]string{"cpu": "Lab", "memory": "Lab", "broken": "Lab", "remote": "beta"}, names)
+	})
+}
+
+// A warning is found behind many newer events of other severities.
+func TestAWarningIsFoundBehindManyNewerEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		var events []scripted
+		for i := range 620 {
+			events = append(events, scripted{severity.Info, time.Duration(i) * time.Millisecond, "noise"})
+		}
+		events = append(events, scripted{severity.Warning, time.Minute, "the warning"})
+		f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{}, events))
+
+		body, got := f.agent(t, newGate())
+
+		_, warnings := told(t, got)
+		assert.Equal(t, []string{"the warning"}, warnings, "%.600s", body)
+	})
+}
+
 // Where the page reads a signal from a source that the agent may not read, the agent is told that it was not read: never
 // the number that another source holds under the same name.
 func TestASignalWhoseSelectedSourceIsRefusedIsNotReadFromAnother(t *testing.T) {
@@ -508,23 +705,6 @@ func TestARefusedSourceIsNotQueriedWhenTheChoiceTurnsToItDuringARead(t *testing.
 	})
 }
 
-// A connection that the relay blocks is one that the hub's own rule refuses: nothing is asked of it at all.
-func TestABlockedSourceIsAskedNothing(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newFixture(t, true, own())
-		f.differential()
-		gate := newGate()
-		gate.untold[bound()] = true
-
-		body, got := f.agent(t, gate)
-
-		values, _ := told(t, got)
-		assert.NotContains(t, values, "remote")
-		assert.NotContains(t, body, "beta")
-		assert.Empty(t, f.beta.Calls())
-	})
-}
-
 func TestNoProviderIsAskedOfWhatAnAgentMayNotRead(t *testing.T) {
 	for name, item := range map[string]struct {
 		reads  []access.Key
@@ -532,8 +712,6 @@ func TestNoProviderIsAskedOfWhatAnAgentMayNotRead(t *testing.T) {
 		typ    string
 		deny   func(agentGate)
 	}{
-		// The graph switch and a blocked connection are the hub's own rule.
-		"graph switch off":      {serves: true, typ: "widgets", deny: func(agentGate) {}},
 		"telemetry off":         {reads: []access.Key{own(), bound()}, serves: true, typ: "widgets", deny: func(g agentGate) { g.untold[own()] = true }},
 		"plugin off":            {reads: []access.Key{own(), bound()}, serves: true, typ: "widgets", deny: func(g agentGate) { g.pluginNo[access.Key{Plugin: own().Plugin}] = true }},
 		"withheld type":         {reads: []access.Key{own(), bound()}, serves: true, typ: "gadgets", deny: func(agentGate) {}},
@@ -620,7 +798,7 @@ func TestTheSubjectAndTheFocusAreReadAtOnce(t *testing.T) {
 
 		body, _ := f.agent(t, newGate())
 
-		assert.Equal(t, 2, strings.Count(body, `"signal":"cpu","name":"Signal cpu","unit":"none","value":0.25`), "%s", body)
+		assert.Equal(t, 2, strings.Count(body, `"signal":"cpu","source":"Lab","name":"Signal cpu","unit":"none","value":0.25`), "%s", body)
 		assert.Len(t, f.alpha.Describes(), 1)
 		var values [][]string
 		for _, query := range f.alpha.Queries() {

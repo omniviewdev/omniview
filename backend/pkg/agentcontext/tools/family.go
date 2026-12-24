@@ -76,7 +76,8 @@ func (f *Family) current() toolcatalog.HostTool {
 				"not-yet, gone (the object is not there), could-not-judge, off, turned-off, incomplete means only part of the type " +
 				"was listed, and any other word why the type cannot be read. A subject's signals are its current values and newest " +
 				"events of severity warning or worse, where telemetry may be read: age says how long ago a value was measured " +
-				"or not known, state no data means its source holds no value and not read that it could not be asked.",
+				"or not known, state no data means its source holds no value and not read that it could not be asked. eventsPartial " +
+				"means only the newest events were looked at, so there may be older warnings: eventsState none then says nothing of them.",
 			Keywords: []string{"context", "page", "screen", "looking", "open", "selection", "window"},
 			Icon:     "", Scope: sdkaction.ScopePlugin, Streaming: false, Effect: sdkaction.EffectRead,
 			ParamsSchema: params.Ptr(), OutputSchema: nil, Hidden: false, Group: "", Order: 0, Confirmation: nil, Availability: nil, Cancellation: "",

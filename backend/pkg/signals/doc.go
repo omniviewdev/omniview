@@ -8,8 +8,10 @@
 // ([access.Policy.Permits]), and it holds no rule of its own. The question is asked first and in a fixed order: the rule of the caller's kind, then the rules for
 // the connection, then whether a provider is there to answer, and only then a cache, a queue or a read. A connection that the caller may not read has one answer, whether it
 // exists or not. An additional source configured by the host needs permission of its own. Both permissions are checked again on delivery, including a cache hit, a reused
-// range and every poll. A caller sees only its own subjects and signals, even when it shares work with a caller of wider reach. A caller may narrow what the rules let it read for one call
-// ([QueryRequest.Allows]): a connection that it refuses is asked nothing.
+// range and every poll. A caller sees only its own subjects and signals, even when it shares work with a caller of wider reach. The host may give one call that it has
+// gated itself rules of its own in place of the policy ([QueryRequest.Rules]).
+//
+// A current read that names no instant is of now, on the grid of [CurrentStep].
 //
 // # What a provider sends
 //

@@ -84,8 +84,9 @@ type SignalFacts struct {
 
 // SignalValue is one signal and its current value.
 type SignalValue struct {
-	// Plugin is the plugin that serves the signal.
+	// Plugin is the plugin that serves the signal, and Connection the connection of it that does.
 	Plugin     string
+	Connection string
 	ID         string
 	Name, Unit string
 	// Value is nil where there is none: NotRead then says why the signal could not be read, and empty, that its source
@@ -127,7 +128,9 @@ type answerSignals struct {
 }
 
 type answerValue struct {
-	Signal string   `json:"signal"`
+	Signal string `json:"signal"`
+	// Source is the name of the connection that serves the signal, and empty for one that may not be shown.
+	Source string   `json:"source,omitempty"`
 	Name   string   `json:"name,omitempty"`
 	Unit   string   `json:"unit,omitempty"`
 	Value  *float64 `json:"value,omitempty"`
@@ -217,6 +220,9 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 		if content(held.Plugin) {
 			value.Name = shownText(held.Name)
 		}
+		if !held.Refused {
+			value.Source = v.sourceName(held.Plugin, held.Connection)
+		}
 		switch {
 		case held.Value != nil:
 			value.Age = ageOf(now, held.ObservedAt)
@@ -256,6 +262,16 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 		return nil
 	}
 	return out
+}
+
+// sourceName is what a person calls the connection of a source: its name, or for one that the host fixes and no plugin
+// lists, the name of its plugin.
+func (v *View) sourceName(plugin, connection string) string {
+	name, listed := v.connections.Name(plugin, connection)
+	if !listed {
+		name, _ = v.connections.PluginName(plugin)
+	}
+	return shownText(name)
 }
 
 // ageOf is how long before now a source says that something was, in whole seconds, and that it is not known where it does

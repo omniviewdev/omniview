@@ -1,6 +1,9 @@
 // Package contextsource reads for page context the signals of one resource: what the page of the resource reads of the
-// same hub, with a catalog of the subject, one read of the current values and one of the newest events. It chooses no
-// source and evaluates no recipe: the hub does, under the rules of the caller.
+// same hub, with a catalog of the subject, one read of the current values of each source and one of the newest events.
+// It chooses no source and evaluates no recipe: the hub does.
+//
+// The reads are under rules of their own, the agent's telemetry permission, and not under the hub's policy for agents,
+// which is that of the graph: the object is on the page already, and no graph is walked.
 package contextsource
 
 import (
@@ -8,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -18,8 +22,9 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// eventRows is how many of the newest events are looked at for a warning, as many as the watch of a page's events holds.
-const eventRows = 500
+// eventRows is how many of the newest events are looked at for a warning: no signal of the events of one object narrows
+// them to warnings, so that the rows are as many as one read of the hub keeps.
+const eventRows = hub.ReadRows
 
 // Hub is what the source asks. [hub.Hub] implements it.
 type Hub interface {
@@ -55,44 +60,73 @@ type signal struct {
 	refused bool
 }
 
-// Facts reads the signals of one resource. A plugin that serves none, a caller that the hub refuses and a resource of
-// which the caller may be shown no signal all answer that there is nothing to say.
+// Facts reads the signals of one resource. A plugin that serves none and a resource of which the caller may be shown no
+// signal both answer that there is nothing to say.
 func (s *Source) Facts(ctx context.Context, request agentcontext.SignalRequest) agentcontext.SignalFacts {
 	var out agentcontext.SignalFacts
 	if !s.config.Serves(request.Plugin) {
 		return out
 	}
-	subject := signals.QuerySubject{PluginID: request.Plugin, Subject: request.Subject}
-	current := signals.ReadWindow{Current: new(signals.CurrentRead), Range: nil, Rows: nil}
-	// The catalog of a current read names the claim of each signal that the read takes. It is asked of every source, as
-	// the page asks it, so that the claim is the page's.
+	one := reading{
+		source: s, request: request, subject: signals.QuerySubject{PluginID: request.Plugin, Subject: request.Subject},
+		owner:  access.Key{Plugin: request.Plugin, Connection: request.Subject.Route.Connection},
+		window: signals.ReadWindow{Current: new(signals.CurrentRead), Range: nil, Rows: nil},
+	}
+	// The catalog names the claim of each signal that a current read takes. It is asked of every source, as the page asks
+	// it, so that the claim is the page's: what the agent may not be shown is left out of what is read and said below.
 	catalog, err := s.config.Hub.Catalog(ctx, request.Caller, hub.CatalogRequest{
-		Subject: subject, Current: request.Current, Window: &current, Live: false,
+		Subject: one.subject, Current: request.Current, Rules: func(access.Key) bool { return true }, Window: &one.window, Live: false,
 	})
 	if err != nil {
-		if class := classOf(ctx, err); class != string(hub.ClassDenied) {
-			out.NotRead = class
-		}
+		out.NotRead = classOf(ctx, err)
 		return out
 	}
-	shown := func(key access.Key) bool { return request.Source(key.Plugin, key.Connection) }
 	for _, failure := range catalog.Failures {
-		if shown(failure.Provider) {
+		if one.shown(failure.Provider) {
 			out.SourcesNotRead++
 		}
 	}
-	chosen := pick(catalog.Descriptors, shown, &out)
-	s.values(ctx, request, shown, subject, current, chosen.values, &out)
-	s.events(ctx, request, shown, subject, chosen.events, &out)
+	chosen := pick(catalog.Descriptors, one.shown, &out)
+	// Each source and the events are read at once, so that one that does not answer takes nothing of the others' time.
+	var reads sync.WaitGroup
+	values := one.values(ctx, &reads, chosen.values)
+	reads.Go(func() { one.events(ctx, chosen.events, &out) })
+	reads.Wait()
+	// What a source answers that it does not serve is left out, as what no source serves is.
+	out.Values = slices.DeleteFunc(values, func(value agentcontext.SignalValue) bool {
+		return value.NotRead == string(signals.StatusUnsupported)
+	})
 	return out
 }
 
-// pick keeps the signals that are told of, in the order of the catalog, and counts the value signals beyond them.
-// Where the page reads a source that may not be shown, the signal is told as not read under what another source that may
-// be shown says of it, and where none does, not at all.
+// reading is the reads of the signals of one resource.
+type reading struct {
+	source  *Source
+	request agentcontext.SignalRequest
+	subject signals.QuerySubject
+	// owner is the connection of the resource.
+	owner  access.Key
+	window signals.ReadWindow
+}
+
+// shown says whether the agent may be shown what a connection serves.
+func (r *reading) shown(key access.Key) bool { return r.request.Source(key.Plugin, key.Connection) }
+
+// of are the rules of a read of one source: the connection of the resource and that source, each where the agent may read
+// its telemetry. No other source is waited for.
+func (r *reading) of(provider access.Key) func(access.Key) bool {
+	return func(key access.Key) bool { return (key == r.owner || key == provider) && r.shown(key) }
+}
+
+// pick keeps the signals that are told of, in the order of the catalog, and counts the value signals beyond them. A
+// signal that no source serves is left out. Where the page reads a source that may not be shown, the signal is told as
+// not read under what another source that may be shown says of it, and where none does, not at all.
 func pick(choices []hub.Choice, shown func(access.Key) bool, out *agentcontext.SignalFacts) picked {
 	var chosen picked
 	for i := range choices {
+		if choices[i].Selected.Status == signals.StatusUnsupported {
+			continue
+		}
 		one := signal{Claim: choices[i].Selected, refused: !shown(choices[i].Selected.Provider)}
 		if one.refused {
 			others := choices[i].Alternatives
@@ -119,22 +153,23 @@ func pick(choices []hub.Choice, shown func(access.Key) bool, out *agentcontext.S
 	return chosen
 }
 
-// values adds the current value of each claim, in the order of the catalog, with one read for those that can be read.
-func (s *Source) values(
-	ctx context.Context, request agentcontext.SignalRequest, allows func(access.Key) bool, subject signals.QuerySubject,
-	window signals.ReadWindow, claims []signal, out *agentcontext.SignalFacts,
-) {
-	if len(claims) == 0 {
-		return
-	}
+// batch is the signals that one source is asked for, and the place of each among the values.
+type batch struct {
+	provider access.Key
+	ids      []string
+	places   []int
+}
+
+// values is the value of each claim, in the order of the catalog. Those that can be read are filled by one read of each
+// source, which reads does: they are whole when it is done.
+func (r *reading) values(ctx context.Context, reads *sync.WaitGroup, claims []signal) []agentcontext.SignalValue {
 	held := make([]agentcontext.SignalValue, len(claims))
-	var ids []string
-	var asked []int
+	var batches []batch
 	for i := range claims {
 		claim := &claims[i]
 		held[i] = agentcontext.SignalValue{
-			Plugin: claim.Provider.Plugin, ID: claim.Descriptor.ID, Name: claim.Descriptor.Display, Unit: string(claim.Descriptor.Unit),
-			Value: nil, NotRead: "", Refused: claim.refused, ObservedAt: time.Time{},
+			Plugin: claim.Provider.Plugin, Connection: claim.Provider.Connection, ID: claim.Descriptor.ID, Name: claim.Descriptor.Display,
+			Unit: string(claim.Descriptor.Unit), Value: nil, NotRead: "", Refused: claim.refused, ObservedAt: time.Time{},
 		}
 		if claim.refused {
 			continue
@@ -143,37 +178,38 @@ func (s *Source) values(
 			held[i].NotRead = string(claim.Status)
 			continue
 		}
-		ids, asked = append(ids, claim.Descriptor.ID), append(asked, i)
+		at := slices.IndexFunc(batches, func(b batch) bool { return b.provider == claim.Provider })
+		if at < 0 {
+			at, batches = len(batches), append(batches, batch{provider: claim.Provider, ids: nil, places: nil})
+		}
+		batches[at].ids, batches[at].places = append(batches[at].ids, claim.Descriptor.ID), append(batches[at].places, i)
 	}
-	if len(ids) != 0 {
-		var read hub.ReadRequest
-		read.Subjects, read.Signals, read.Window = []signals.QuerySubject{subject}, ids, window
-		read.Current, read.Allows = request.Current, allows
-		answer, err := s.config.Hub.Read(ctx, request.Caller, read)
-		denied := fill(held, claims, asked, &answer, classOrNone(ctx, err))
-		// What the hub refuses is left out as if it were not there.
-		index := 0
-		held = slices.DeleteFunc(held, func(agentcontext.SignalValue) bool { index++; return denied[index-1] })
+	for _, asked := range batches {
+		reads.Go(func() {
+			var read hub.ReadRequest
+			read.Subjects, read.Signals, read.Window = []signals.QuerySubject{r.subject}, asked.ids, r.window
+			read.Current, read.Rules = r.request.Current, r.of(asked.provider)
+			answer, err := r.source.config.Hub.Read(ctx, r.request.Caller, read)
+			fill(held, claims, asked.places, &answer, classOrNone(ctx, err))
+		})
 	}
-	out.Values = held
+	return held
 }
 
-// fill puts into held what the answer says of the signals that were asked, and answers which of held the hub refused.
-func fill(held []agentcontext.SignalValue, claims []signal, asked []int, answer *hub.ReadAnswer, failed string) []bool {
-	denied := make([]bool, len(held))
+// fill puts into held what the answer says of the signals at places, which are those that were asked. No other place is
+// written: the reads of other sources write theirs at the same time.
+func fill(held []agentcontext.SignalValue, claims []signal, places []int, answer *hub.ReadAnswer, failed string) {
 	if failed != "" {
-		for _, i := range asked {
-			held[i].NotRead, denied[i] = failed, failed == string(hub.ClassDenied)
+		for _, i := range places {
+			held[i].NotRead = failed
 		}
-		return denied
+		return
 	}
-	answered := make([]bool, len(held))
+	answered := make([]bool, len(claims))
 	// take puts what the source says of one signal: a value, or why there is none.
 	take := func(i int, status signals.Status, frame *signals.Frame) {
 		answered[i] = true
 		switch {
-		case status == signals.StatusDenied:
-			denied[i] = true
 		case status == signals.StatusOK && frame != nil:
 			setValue(&held[i], frame)
 		case status != signals.StatusOK && status != signals.StatusMissing:
@@ -181,27 +217,26 @@ func fill(held []agentcontext.SignalValue, claims []signal, asked []int, answer 
 		}
 	}
 	for _, none := range answer.NoData {
-		take(asked[none.Signal], answer.Frames[none.Frame].Meta.Status, nil)
+		take(places[none.Signal], answer.Frames[none.Frame].Meta.Status, nil)
 	}
 	for f := range answer.Frames {
 		frame := &answer.Frames[f]
 		if frame.Meta.Status != signals.StatusOK || frame.Meta.Kind != signals.KindNumeric || frame.Rows == 0 {
 			continue
 		}
-		i := slices.IndexFunc(claims, func(claim signal) bool { return claim.Descriptor.ID == frame.Fields[numericValue].Name })
+		at := slices.IndexFunc(places, func(i int) bool { return claims[i].Descriptor.ID == frame.Fields[numericValue].Name })
 		// A frame of another source than the claim's is not shown under it: the claim says whose words its name is.
-		if i < 0 || frame.Meta.Source != claims[i].Descriptor.Source {
+		if at < 0 || frame.Meta.Source != claims[places[at]].Descriptor.Source {
 			continue
 		}
-		take(i, signals.StatusFromCode(int(frame.Fields[numericStatus].Codes[0])), frame)
+		take(places[at], signals.StatusFromCode(int(frame.Fields[numericStatus].Codes[0])), frame)
 	}
 	// A signal that nothing of the answer is about was not read.
-	for _, i := range asked {
+	for _, i := range places {
 		if !answered[i] {
 			held[i].NotRead = string(hub.ClassFailed)
 		}
 	}
-	return denied
 }
 
 // setValue puts the value of the one row of a numeric frame, and when the source measured it.
@@ -225,40 +260,35 @@ const (
 )
 
 // events adds the newest events of severity warning or worse.
-func (s *Source) events(
-	ctx context.Context, request agentcontext.SignalRequest, allows func(access.Key) bool, subject signals.QuerySubject,
-	claim *signal, out *agentcontext.SignalFacts,
-) {
+func (r *reading) events(ctx context.Context, claim *signal, out *agentcontext.SignalFacts) {
 	if claim == nil {
 		return
 	}
+	out.EventsAsked = true
 	if claim.refused {
-		out.EventsAsked, out.EventsRefused = true, true
+		out.EventsRefused = true
 		return
 	}
 	if claim.Status != signals.StatusOK {
-		out.EventsAsked, out.EventsNotRead = true, string(claim.Status)
+		out.EventsNotRead = string(claim.Status)
 		return
 	}
 	var read hub.ReadRequest
-	read.Subjects, read.Signals = []signals.QuerySubject{subject}, []string{claim.Descriptor.ID}
-	read.Current, read.Allows = request.Current, allows
+	read.Subjects, read.Signals = []signals.QuerySubject{r.subject}, []string{claim.Descriptor.ID}
+	read.Current, read.Rules = r.request.Current, r.of(claim.Provider)
 	read.Window.Rows = &signals.RowsRead{Since: 0, Until: 0, Limit: eventRows, Cursor: "", Order: signals.OrderNewestFirst}
-	answer, err := s.config.Hub.Read(ctx, request.Caller, read)
+	answer, err := r.source.config.Hub.Read(ctx, r.request.Caller, read)
 	if failed := classOrNone(ctx, err); failed != "" {
-		out.EventsAsked = failed != string(hub.ClassDenied)
-		if out.EventsAsked {
-			out.EventsNotRead = failed
-		}
+		out.EventsNotRead = failed
+		out.EventsAsked = failed != string(hub.ClassUnsupported)
 		return
 	}
-	out.EventsAsked, out.EventsPartial = true, answer.NextCursor != "" || answer.Truncated.Truncated
+	out.EventsPartial = answer.NextCursor != "" || answer.Truncated.Truncated
 	for f := range answer.Frames {
 		frame := &answer.Frames[f]
 		switch status := frame.Meta.Status; {
-		case status == signals.StatusDenied:
-			out.EventsAsked, out.Events, out.MoreEvents = false, nil, 0
-			return
+		case status == signals.StatusUnsupported:
+			out.EventsAsked = false
 		case status == signals.StatusMissing:
 			out.EventsNoData = true
 		case status != signals.StatusOK:
