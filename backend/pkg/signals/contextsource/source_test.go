@@ -1,0 +1,542 @@
+package contextsource_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
+)
+
+// The subject's connection is alpha's, and beta's connection is bound to it as a further source.
+var (
+	own   = access.Key{Plugin: hubtest.Alpha, Connection: "c1"}
+	bound = access.Key{Plugin: hubtest.Beta, Connection: "c2"}
+)
+
+// read is when the answer is made: the values are measured 90 seconds before it.
+func readAt() time.Time { return time.Date(2000, time.January, 1, 0, 10, 0, 0, time.UTC) }
+
+func measured() int64 { return readAt().Add(-90 * time.Second).UnixMicro() }
+
+func descriptor(plugin, id string, kind signals.Kind) signals.Descriptor {
+	d := signals.Descriptor{
+		ID: id, Kind: kind, Display: "Signal " + id, Source: hubtest.Source(plugin),
+		Applies: signals.Applies{Connection: true, Targets: []signals.Target{{Provider: hubtest.Alpha, Type: "*"}}},
+	}
+	if kind == signals.KindSeries || kind == signals.KindNumeric {
+		d.Unit = unit.None
+	}
+	if kind == signals.KindSeries {
+		d.MinInterval = 30 * time.Second
+	}
+	return d
+}
+
+// scripted is one event of the fake's source.
+type scripted struct {
+	level   severity.Severity
+	ago     time.Duration
+	message string
+}
+
+// answering answers reads of current values from values, where a signal that has none is missing and one of a status says
+// it, and reads of rows from events.
+func answering(plugin string, values map[string]any, events []scripted) func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+	return func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+		var response signals.QueryResponse
+		if request.Window.Rows != nil {
+			builder := signals.NewEvents(signals.EventsSpec{Source: hubtest.Source(plugin)})
+			n, err := builder.AddSubject(request.Subjects[0].PluginID, request.Subjects[0].Subject)
+			if err != nil {
+				return response, err
+			}
+			for i, one := range events {
+				builder.Event(signals.Event{
+					Time: readAt().Add(-one.ago).UnixMicro(), Severity: one.level, Reason: "Reason", Message: one.message, Subject: n,
+					ID: fmt.Sprintf("event-%d", i), Count: int64(i + 1),
+				})
+			}
+			frame, err := builder.Frame()
+			response.Frames = []signals.Frame{frame}
+			return response, err
+		}
+		for _, id := range request.Signals {
+			builder := signals.NewNumeric(signals.NumericSpec{Source: hubtest.Source(plugin), Signal: id, Display: "Signal " + id, Unit: unit.None})
+			for _, subject := range request.Subjects {
+				n, err := builder.AddSubject(subject.PluginID, subject.Subject)
+				if err != nil {
+					return response, err
+				}
+				switch value := values[id].(type) {
+				case float64:
+					builder.Value(n, value, measured())
+				case signals.Status:
+					builder.NoValue(n, value, 0)
+				default:
+					builder.NoValue(n, signals.StatusMissing, 0)
+				}
+			}
+			frame, err := builder.Frame()
+			if err != nil {
+				return response, err
+			}
+			response.Frames = append(response.Frames, frame)
+		}
+		return response, nil
+	}
+}
+
+// agentGate lets everything be read but what a test takes away.
+type agentGate struct {
+	principal        invocation.Principal
+	untold, pluginNo map[access.Key]bool
+}
+
+func newGate() agentGate {
+	return agentGate{principal: invocation.ForAgent("session").Principal(), untold: map[access.Key]bool{}, pluginNo: map[access.Key]bool{}}
+}
+
+func (g agentGate) Principal() invocation.Principal { return g.principal }
+func (agentGate) Sharing() agentcontext.Sharing     { return agentcontext.SharingPage }
+func (g agentGate) PluginOn(plugin string) bool     { return !g.pluginNo[access.Key{Plugin: plugin}] }
+func (agentGate) PluginContent(string) bool         { return true }
+func (agentGate) Sees(string, string) bool          { return true }
+func (agentGate) ReadsResources(string, string) bool {
+	return true
+}
+func (g agentGate) ReadsTelemetry(plugin, connection string) bool {
+	return !g.untold[access.Key{Plugin: plugin, Connection: connection}]
+}
+func (agentGate) Withholds(kind resourcev2.ResourceType) bool { return kind.HiddenFromAgents() }
+func (agentGate) Budget() agentout.Budget {
+	return agentout.Budget{ResponseBytes: agentout.DefaultResponseBytes}
+}
+
+// host is the rest of what a view asks: one window, the two connections and two types.
+type host struct{}
+
+func (host) PluginName(plugin string) (string, bool) { return plugin, true }
+func (host) Name(plugin, connection string) (string, bool) {
+	return "Lab", plugin == own.Plugin && connection == own.Connection
+}
+func (host) Owners(string) []string { return nil }
+func (host) HeldType(_, _, typ string) (resourcev2.ResourceType, bool) {
+	var kind resourcev2.ResourceType
+	kind.Type = typ
+	if typ == "gadgets" {
+		kind.AgentValues = resourcev2.AgentValuesHidden
+	}
+	return kind, true
+}
+func (host) Workspaces() []agentcontext.Workspace {
+	return []agentcontext.Workspace{{Name: "main", Visible: true}}
+}
+func (host) Follow(func()) func() { return func() {} }
+func (host) Findings(string, string, string, string, string, func(string) bool) agentcontext.Findings {
+	return agentcontext.Findings{}
+}
+
+type fixture struct {
+	alpha, beta *hubtest.Fake
+	hub         *hub.Hub
+	view        *agentcontext.View
+	page        *desktop.Service
+	windows     *accesstest.Windows
+}
+
+// newFixture is one hub over two providers, read by a window's service and by page context, with the agent's graph rule
+// over reads.
+func newFixture(t *testing.T, serves bool, reads ...access.Key) *fixture {
+	t.Helper()
+	// The hub takes a source's time ahead of its own clock for its own: the fake clock is brought to the time of the read.
+	time.Sleep(time.Until(readAt()))
+	f := &fixture{alpha: hubtest.NewFake(), beta: hubtest.NewFake(), windows: accesstest.NewWindows()}
+	h, err := hub.New(hub.Config{
+		Providers: hubtest.Providers{hubtest.Alpha: f.alpha, hubtest.Beta: f.beta}, Policy: hubtest.Policy(nil, reads...),
+		Sources: func(key access.Key) []access.Key {
+			if key == own {
+				return []access.Key{bound}
+			}
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(h.Close)
+	f.hub = h
+	f.page, err = desktop.New(desktop.Config{
+		Hub: h, Windows: f.windows, Emit: func(string, string) {}, Retired: func(func(*invocation.Scope)) {},
+		Admit: func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+			return ctx, nil
+		},
+		Current: func(context.Context) error { return nil },
+		Batch:   func(ctx context.Context) (context.Context, func()) { return ctx, func() {} },
+	})
+	require.NoError(t, err)
+	store := agentcontext.NewStore()
+	store.SetSharing(agentcontext.SharingPage)
+	source := contextsource.New(contextsource.Config{Hub: h, Serves: func(string) bool { return serves }})
+	f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
+	t.Cleanup(f.view.Close)
+	f.publish(t, store, "widgets")
+	return f
+}
+
+func (f *fixture) publish(t *testing.T, store *agentcontext.Store, typ string) {
+	t.Helper()
+	record := fmt.Sprintf(`{"v":1,"visit":1,"unsaved":false,"connection":"c1",
+		"page":{"plugin":"alpha","contribution":"widgets","kind":"detail","title":"a","crumbs":[]},
+		"subject":{"kind":"resource","route":{"connection":"c1"},"reference":{"address":
+		{"provider":"alpha","authority":"authority-of-c1","type":%q,"scope":[],"id":"a"}}}}`, typ)
+	window := agentcontext.Window{Name: "main", Scope: invocation.NewScope(invocation.KindWindow)}
+	require.NoError(t, store.Publish(window, record, func() bool { return true }))
+}
+
+type said struct {
+	Values []struct {
+		Signal, State, Why, Age string
+		Value                   *float64
+	}
+	Events []struct {
+		Severity, Message, Age string
+		Count                  int64
+	}
+	NotRead, EventsState    string
+	MoreSignals, MoreEvents int
+	SourcesNotRead          int
+}
+
+// agent is the body that gate is answered, and what it says of the subject's signals, nil where it says nothing.
+func (f *fixture) agent(t *testing.T, gate agentcontext.Gate) (string, *said) {
+	t.Helper()
+	body, err := f.view.Read(t.Context(), gate, "", func([]byte) bool { return true })
+	require.NoError(t, err)
+	var answer struct {
+		Subject struct{ Signals *said }
+	}
+	require.NoError(t, json.Unmarshal(body, &answer))
+	return string(body), answer.Subject.Signals
+}
+
+const pageSubject = `{"pluginId":"alpha","route":{"connection":"c1"},"reference":{"address":
+	{"provider":"alpha","authority":"authority-of-c1","type":"widgets","scope":[],"id":"a"}}}`
+
+func frames(t *testing.T, raw []json.RawMessage) []signals.Frame {
+	t.Helper()
+	out := make([]signals.Frame, len(raw))
+	for i := range raw {
+		var err error
+		out[i], err = signals.FromJSON(raw[i])
+		require.NoError(t, err)
+	}
+	return out
+}
+
+// shown is what the window of the resource's page is answered: the value of each signal by id, the source of each, and
+// the warnings and worse of its events, newest first.
+func (f *fixture) shown(t *testing.T) (values map[string]string, from map[string]string, warnings []string) {
+	t.Helper()
+	ctx := f.windows.Authenticate(t.Context())
+	catalog, err := f.page.Catalog(ctx, `{"subject":`+pageSubject+`}`)
+	require.NoError(t, err)
+	values, from = map[string]string{}, map[string]string{}
+	var ids []string
+	var events string
+	for _, signal := range catalog.Signals {
+		from[signal.ID] = signal.Provider.PluginID
+		switch signal.Kind {
+		case string(signals.KindNumeric), string(signals.KindSeries):
+			ids = append(ids, signal.ID)
+		case string(signals.KindEvents):
+			events = signal.ID
+		}
+	}
+	asked, err := json.Marshal(ids)
+	require.NoError(t, err)
+	current, err := f.page.Query(ctx, `{"subjects":[`+pageSubject+`],"signals":`+string(asked)+`,"window":{"current":{"at":0,"maxSampleAge":0}}}`)
+	require.NoError(t, err)
+	for _, none := range current.NoData {
+		status := frames(t, current.Frames[none.Frame:none.Frame+1])[0].Meta.Status
+		values[ids[none.Signal]] = "not read " + string(status)
+		if status == signals.StatusMissing {
+			values[ids[none.Signal]] = "no data"
+		}
+	}
+	for _, frame := range frames(t, current.Frames) {
+		if frame.Meta.Status != signals.StatusOK {
+			continue
+		}
+		field := frame.Fields[1]
+		switch word := signals.StatusFromCode(int(frame.Fields[2].Codes[0])); word {
+		case signals.StatusOK:
+			values[field.Name] = fmt.Sprint(field.Numbers[0])
+		case signals.StatusMissing:
+			values[field.Name] = "no data"
+		default:
+			values[field.Name] = "not read " + string(word)
+		}
+	}
+	if events == "" {
+		return values, from, nil
+	}
+	rows, err := f.page.Read(ctx, `{"subjects":[`+pageSubject+`],"signals":["`+events+`"],"window":{"rows":{"since":0,"until":0,"limit":500,"order":"newestFirst"}}}`)
+	require.NoError(t, err)
+	for _, frame := range frames(t, rows.Frames) {
+		for row := range frame.Rows {
+			if int(frame.Fields[2].Codes[row]) >= severity.Warning.Rank() && len(warnings) < agentcontext.MaxSignalEvents {
+				warnings = append(warnings, string(frame.Fields[4].Bytes(row)))
+			}
+		}
+	}
+	return values, from, warnings
+}
+
+func told(t *testing.T, got *said) (map[string]string, []string) {
+	t.Helper()
+	require.NotNil(t, got)
+	values := map[string]string{}
+	for _, one := range got.Values {
+		switch {
+		case one.Value != nil:
+			values[one.Signal] = fmt.Sprint(*one.Value)
+			assert.Equal(t, "1m30s", one.Age, "an old value says its age")
+		case one.State == "not read":
+			values[one.Signal] = "not read " + one.Why
+		default:
+			values[one.Signal] = one.State
+		}
+	}
+	var messages []string
+	for _, event := range got.Events {
+		messages = append(messages, event.Message)
+	}
+	return values, messages
+}
+
+func (f *fixture) differential() {
+	f.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{
+		descriptor(hubtest.Alpha, "cpu", signals.KindSeries),
+		descriptor(hubtest.Alpha, "memory", signals.KindNumeric),
+		descriptor(hubtest.Alpha, "broken", signals.KindNumeric),
+		descriptor(hubtest.Alpha, "events", signals.KindEvents),
+		descriptor(hubtest.Alpha, "lines", signals.KindLogs),
+	}})
+	f.beta.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Beta, "remote", signals.KindNumeric)}})
+	f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{"cpu": 0.25, "broken": signals.StatusFailed}, []scripted{
+		{severity.Info, time.Second, "fine"}, {severity.Warning, 2 * time.Minute, "older warning"},
+		{severity.Error, time.Minute, "newer error"},
+	}))
+	f.beta.OnQuery(answering(hubtest.Beta, map[string]any{"remote": 7.0}, nil))
+}
+
+// What an agent gets is what the page's signals show for the same object at the same time, less what it may not read.
+func TestAnAgentGetsWhatThePageShowsLessWhatItMayNotRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own, bound)
+		f.differential()
+		start := time.Now()
+
+		_, got := f.agent(t, newGate())
+
+		t.Logf("the read took %s of the fake clock", time.Since(start))
+		values, events := told(t, got)
+		page, from, warnings := f.shown(t)
+		require.Equal(t, map[string]string{"cpu": "0.25", "memory": "no data", "broken": "not read failed", "remote": "7"}, page)
+		assert.Equal(t, page, values)
+		assert.Equal(t, []string{"newer error", "older warning"}, warnings)
+		assert.Equal(t, warnings, events)
+		assert.Equal(t, "1m0s", got.Events[0].Age)
+
+		// The same, with the telemetry of the bound source's connection switched off: its signal leaves no trace.
+		synctest.Wait()
+		time.Sleep(hub.CacheTTL)
+		queried := len(f.beta.Queries())
+		gate := newGate()
+		gate.untold[bound] = true
+
+		body, got := f.agent(t, gate)
+
+		values, events = told(t, got)
+		for id, source := range from {
+			if source == bound.Plugin {
+				delete(page, id)
+			}
+		}
+		assert.Equal(t, page, values)
+		assert.Equal(t, warnings, events)
+		assert.Len(t, f.beta.Queries(), queried, "nothing is read of it")
+		for _, trace := range []string{"remote", "beta", "c2", "moreSignals", "sourcesNotRead"} {
+			assert.NotContains(t, body, trace)
+		}
+	})
+}
+
+// A connection that the relay blocks is one that the hub's own rule refuses: nothing is asked of it at all.
+func TestABlockedSourceIsAskedNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own)
+		f.differential()
+		gate := newGate()
+		gate.untold[bound] = true
+
+		body, got := f.agent(t, gate)
+
+		values, _ := told(t, got)
+		assert.NotContains(t, values, "remote")
+		assert.NotContains(t, body, "beta")
+		assert.Empty(t, f.beta.Calls())
+	})
+}
+
+func TestNoProviderIsAskedOfWhatAnAgentMayNotRead(t *testing.T) {
+	for name, item := range map[string]struct {
+		reads  []access.Key
+		serves bool
+		typ    string
+		deny   func(agentGate)
+	}{
+		// The graph switch and a blocked connection are the hub's own rule.
+		"graph switch off":      {serves: true, typ: "widgets", deny: func(agentGate) {}},
+		"telemetry off":         {reads: []access.Key{own, bound}, serves: true, typ: "widgets", deny: func(g agentGate) { g.untold[own] = true }},
+		"plugin off":            {reads: []access.Key{own, bound}, serves: true, typ: "widgets", deny: func(g agentGate) { g.pluginNo[access.Key{Plugin: own.Plugin}] = true }},
+		"withheld type":         {reads: []access.Key{own, bound}, serves: true, typ: "gadgets", deny: func(agentGate) {}},
+		"a plugin of no signal": {reads: []access.Key{own, bound}, typ: "widgets", deny: func(agentGate) {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, item.serves, item.reads...)
+				f.differential()
+				if item.typ != "widgets" {
+					store := agentcontext.NewStore()
+					store.SetSharing(agentcontext.SharingPage)
+					f.view = agentcontext.NewView(store, host{}, host{}, host{},
+						contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }}), host{}, readAt)
+					t.Cleanup(f.view.Close)
+					f.publish(t, store, item.typ)
+				}
+				gate := newGate()
+				item.deny(gate)
+
+				body, got := f.agent(t, gate)
+
+				assert.Nil(t, got)
+				assert.NotContains(t, body, "signals")
+				assert.Empty(t, f.alpha.Calls())
+				assert.Empty(t, f.beta.Calls())
+			})
+		})
+	}
+}
+
+// Many signals and many events: the first six in the order of the catalog, the five newest warnings, one catalog and one
+// read for each of the two, and an answer within its cap.
+func TestManySignalsAreCutBeforeTheyAreRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own)
+		var catalog signals.Catalog
+		values := map[string]any{}
+		for i := range 40 {
+			id := fmt.Sprintf("value_%02d", i)
+			catalog.Descriptors = append(catalog.Descriptors, descriptor(hubtest.Alpha, id, signals.KindNumeric))
+			values[id] = float64(i)
+		}
+		catalog.Descriptors = append(catalog.Descriptors, descriptor(hubtest.Alpha, "events", signals.KindEvents),
+			descriptor(hubtest.Alpha, "more_events", signals.KindEvents))
+		var events []scripted
+		for i := range 30 {
+			events = append(events, scripted{severity.Warning, time.Duration(30-i) * time.Second, fmt.Sprintf("warning %02d %s", i, strings.Repeat("m", 2000))})
+		}
+		f.alpha.SetCatalog(catalog)
+		f.alpha.OnQuery(answering(hubtest.Alpha, values, events))
+
+		body, got := f.agent(t, newGate())
+
+		assert.LessOrEqual(t, len(body), 8<<10)
+		require.Len(t, got.Values, agentcontext.MaxSignalValues)
+		assert.Equal(t, "value_00", got.Values[0].Signal)
+		assert.Equal(t, "value_05", got.Values[5].Signal)
+		assert.Equal(t, 34, got.MoreSignals)
+		require.Len(t, got.Events, agentcontext.MaxSignalEvents)
+		assert.True(t, strings.HasPrefix(got.Events[0].Message, "warning 29"), "newest first")
+		assert.True(t, strings.HasPrefix(got.Events[4].Message, "warning 25"))
+		assert.Equal(t, 25, got.MoreEvents)
+		assert.Len(t, f.alpha.Describes(), 1)
+		queries := f.alpha.Queries()
+		require.Len(t, queries, 2)
+		asked := slices.Concat(queries[0].Signals, queries[1].Signals)
+		assert.Len(t, asked, agentcontext.MaxSignalValues+1, "no signal beyond the cap is read")
+	})
+}
+
+// A source that does not answer ends at the deadline with the class of the error, and says nothing of its own.
+func TestABlockedProviderEndsAtTheDeadline(t *testing.T) {
+	for _, stage := range []string{"catalog", "read"} {
+		t.Run(stage, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own)
+				f.differential()
+				if stage == "catalog" {
+					release := f.alpha.Hold()
+					defer release()
+				} else {
+					f.alpha.OnQuery(func(ctx context.Context, _ signals.QueryRequest) (signals.QueryResponse, error) {
+						<-ctx.Done()
+						return signals.QueryResponse{}, ctx.Err()
+					})
+				}
+				start := time.Now()
+
+				body, got := f.agent(t, newGate())
+
+				assert.LessOrEqual(t, time.Since(start), 2*time.Second)
+				require.NotNil(t, got)
+				if stage == "catalog" {
+					assert.Contains(t, []string{got.NotRead, fmt.Sprint(got.SourcesNotRead)}, "deadline")
+				} else {
+					values, _ := told(t, got)
+					assert.Equal(t, "not read deadline", values["cpu"], "%s", body)
+					assert.Equal(t, "not read: deadline", got.EventsState)
+				}
+			})
+		})
+	}
+}
+
+func TestAProvidersWordsAreNeverSaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own)
+		f.differential()
+		f.alpha.FailQuery(errors.New("token=canary-of-the-provider"))
+
+		body, got := f.agent(t, newGate())
+
+		require.NotNil(t, got)
+		assert.NotContains(t, body, "canary")
+		values, _ := told(t, got)
+		assert.Equal(t, "not read failed", values["cpu"], "%s", body)
+		assert.Equal(t, "not read: failed", got.EventsState)
+	})
+}
+
+var _ agentcontext.Gate = agentGate{}
