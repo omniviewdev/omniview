@@ -13,9 +13,15 @@ import { commandsOf, type CommandChosen } from './extensionCommand';
 import { contributedMenu, infoNotice, sidebarActs, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
-const { startResourceAction, callHostAction } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn() }));
+const { startResourceAction, callHostAction, readyIn } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn(), readyIn: vi.fn() }));
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: evaluate }));
-vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction }));
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction,
+  withHostActionConnectionReady: async (plugin: string, route: { connection: string }, run: () => Promise<unknown>) => {
+    readyIn(plugin, route.connection);
+    return run();
+  },
+  watchHostActionReadiness: () => () => undefined,
+}));
 
 // The composition every menu shares, over the real authority and the kit's real menu: the owner's items, a separator, then the contributors' in the authority's order; what is chosen goes back to the surface's own acts.
 
@@ -431,6 +437,32 @@ describe('a named backend action', () => {
     expect(evaluate).not.toHaveBeenCalled();
     actions.runner.dispose();
     actions.store.dispose();
+  });
+
+  it('runs a contributor\'s action on the connection that the page\'s plugin lends it, and no other plugin\'s', async () => {
+    const borrowed: ActionDescriptor = { id: 'mark', label: 'Mark', description: '', icon: '', scope: 'connection', effect: 'write', streaming: false, connectionOwner: 'owner' };
+    const load = vi.fn(async (_plugin: string, route: { connection: string; owner?: string }): Promise<readonly ActionDescriptor[]> =>
+      route.owner === 'owner' ? [borrowed, { ...borrowed, id: 'elsewhere', connectionOwner: 'stranger' }] : []);
+    const store = createActionStore(load);
+    const runner = createActionRunner(store);
+    store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
+    await Promise.resolve();
+    startResourceAction.mockResolvedValue({ id: 'recorded' });
+    const standing = surface();
+    const { user, show } = await trigger(
+      [contributor('alpha', [{ id: 'mine', label: 'Mark it', action: 'mark' }, { id: 'theirs', label: 'Elsewhere', action: 'elsewhere' }])],
+      authority => sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }),
+    );
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Mark it']);
+    await user.click(screen.getByRole('menuitem', { name: 'Mark it' }));
+    // The route is the owner's connection, and it is the owner's that must be ready.
+    expect(readyIn).toHaveBeenCalledWith('owner', 'west');
+    expect(startResourceAction.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      pluginID: 'alpha', request: { route: { connection: 'west' }, action: 'mark', input: { kind: 'null' }, expectedDescriptor: borrowed },
+    }));
+    runner.dispose();
+    store.dispose();
   });
 
   it('dismisses an open menu when its catalog observation ends, and only a new opening can use its replacement', async () => {

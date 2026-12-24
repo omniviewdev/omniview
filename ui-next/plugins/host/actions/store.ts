@@ -90,6 +90,8 @@ type Access = { readonly observation: Observation; readonly abort: AbortControll
 type Catalog = {
   readonly pluginID: string;
   readonly route: AccessRoute;
+  /** What the catalog is read by: `route`, with the owner of a borrowed connection. */
+  readonly from: AccessRoute;
   readonly type: string;
   users: number;
   observation: Observation;
@@ -127,8 +129,8 @@ function catalogType({ route, reference, typeTarget }: ActionTargetV1): string |
   return reference?.address.type ?? typeTarget?.type ?? '';
 }
 
-function catalogKey(pluginID: string, connection: string, type: string): string {
-  return JSON.stringify([pluginID, connection, type]);
+function catalogKey(pluginID: string, connection: string, type: string, owner?: string): string {
+  return JSON.stringify([pluginID, connection, type, owner]);
 }
 
 /** Own the invocation identity without retaining the record or any of its body. */
@@ -412,7 +414,7 @@ export function createActionStore(
       }
 
       try {
-        descriptors = await load(entry.pluginID, entry.route, entry.type);
+        descriptors = await load(entry.pluginID, entry.from, entry.type);
         break;
       } catch (error) {
         // A discovery reset can retire the native cache. Try that read once
@@ -474,9 +476,13 @@ export function createActionStore(
         return noop;
       }
 
-      const { pluginID, route: { connection } } = target;
-      const key = catalogKey(pluginID, connection, type);
-      const entry: Catalog = catalogs.get(key) ?? { pluginID, route: Object.freeze({ connection }), type, users: 0, observation: { key } };
+      const { pluginID, route: { connection }, owner } = target;
+      const key = catalogKey(pluginID, connection, type, owner);
+      let entry = catalogs.get(key);
+      if (entry === undefined) {
+        const route = Object.freeze({ connection });
+        entry = { pluginID, route, from: owner === undefined ? route : Object.freeze({ connection, owner }), type, users: 0, observation: { key } };
+      }
       const first = entry.users++ === 0;
       if (first) {
         catalogs.set(key, entry);
@@ -655,7 +661,7 @@ export function createActionStore(
         return EMPTY;
       }
 
-      const entry = catalogs.get(catalogKey(target.pluginID, target.route.connection, type));
+      const entry = catalogs.get(catalogKey(target.pluginID, target.route.connection, type, target.owner));
       const scope = scopeOf(target);
       const descriptors = entry?.actions?.[scope];
       if (!entry || !descriptors) {

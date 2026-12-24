@@ -84,14 +84,14 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
   const connections = connectionStore([north, south]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
   const requests: Array<{
-    pluginID: string; connection: string; type: string;
+    pluginID: string; connection: string; type: string; lentBy: string | undefined;
     resolve: (list: readonly ActionDescriptor[]) => void;
     reject: (reason: Error) => void;
   }> = [];
   const facts = factsOf({ tabs, plugins, connections });
   const actions = createActionHost({ plugins, connections, tabs, facts, contributors, load: async (pluginID, route, type) => {
     const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
-    requests.push({ pluginID, connection: route.connection, type, resolve, reject });
+    requests.push({ pluginID, connection: route.connection, type, lentBy: (route as { readonly owner?: string }).owner, resolve, reject });
     return promise;
   } });
   const route = (connection: string): Route => ({ plugin: owner.id, contribution: 'widgets', params: { connection } });
@@ -607,6 +607,34 @@ it('preloads a backend-only contributor and fences each generation before its me
   second.abort();
   expect(actions.store.current(item)).toBe(false);
   expect(actions.store.items(target)).toEqual([]);
+});
+
+it('asks a contributor for what it runs on the connection of the page on screen, and on no other', async () => {
+  const pluginID = 'route-less-peer';
+  const load = new AbortController();
+  const { actions, requests, open } = windowHost({
+    actionProviders: () => [{ pluginID, signal: load.signal, generation: 'first' }],
+    subscribeCatalogue: () => () => undefined,
+  });
+  const lent = () => requests.filter(request => request.lentBy !== undefined).map(request => [request.pluginID, request.connection, request.lentBy]);
+  // Nothing is on screen: a contributor is told of no connection.
+  expect(lent()).toEqual([]);
+  open('north');
+  expect(lent()).toEqual([[pluginID, 'north', owner.id]]);
+
+  requests.at(-1)?.resolve([{ ...descriptor('Mark', 'connection'), connectionOwner: owner.id }]);
+  await nextTurn();
+  const borrowed = { pluginID, route: { connection: 'north' }, owner: owner.id };
+  const [item] = actions.store.items(borrowed);
+  expect(item?.ref.target).toEqual({ pluginID, route: { connection: 'north' } });
+  // The contributor's own connection of the same name is another catalog.
+  expect(actions.store.items({ pluginID, route: { connection: 'north' } })).toEqual([]);
+
+  open('south');
+  expect(actions.store.current(item)).toBe(false);
+  expect(actions.store.items(borrowed)).toEqual([]);
+  expect(lent()).toEqual([[pluginID, 'north', owner.id], [pluginID, 'south', owner.id]]);
+  load.abort();
 });
 
 it('releases a window and can attach with new stores on StrictMode replay', async () => {

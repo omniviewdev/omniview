@@ -347,9 +347,11 @@ type MutationEnvelope = Extract<HostActionBudgetRequest, { lane: 'tracked' | 'bu
 async function admitMutation(
   pluginID: string, route: AccessRoute, signal: AbortSignal, envelope: MutationEnvelope,
   dispatch: () => void, beforeDispatch?: () => Promise<void>,
+  // The plugin whose connection `route` names: another than `pluginID` for an action that borrows one.
+  readyIn = pluginID,
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
-  const work = withHostActionConnectionReady(pluginID, route, async () => {
+  const work = withHostActionConnectionReady(readyIn, route, async () => {
     let settled = false;
     // A raw Wails reply can already have queued its projection when readiness invalidates.
     const stop = () => {
@@ -495,7 +497,7 @@ type Intent = {
   readonly signal: AbortSignal;
   readonly current: () => boolean;
   readonly check: () => void;
-  readonly sent: (pluginID: string, route: AccessRoute) => void;
+  readonly sent: (pluginID: string, route: AccessRoute, readyIn?: string) => void;
   readonly cancel: () => void;
 };
 
@@ -637,14 +639,14 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     let unwatchReadiness: (() => void) | undefined;
     let dispatched = false;
     let owner = catalogItem?.ref.target.pluginID;
-    const sent = (pluginID: string, route: AccessRoute) => {
+    const sent = (pluginID: string, route: AccessRoute, readyIn = pluginID) => {
       dispatched = true;
       owner = pluginID;
       // Native retry admission publishes a successor before consent, retiring the predecessor.
       preflight = undefined;
       // A form that a run sent back is run again.
       unwatchReadiness?.();
-      unwatchReadiness = watchHostActionReadiness(pluginID, route, () => {
+      unwatchReadiness = watchHostActionReadiness(readyIn, route, () => {
         ready = false;
         changed();
       });
@@ -761,11 +763,12 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
         if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
           const { route } = envelope.request.request;
+          const readyIn = item.descriptor.connectionOwner || pluginID;
           await admitMutation(pluginID, route, signal, envelope, () => {
             check();
-            sent(pluginID, route);
+            sent(pluginID, route, readyIn);
             signal.throwIfAborted();
-          }, beforeDispatch);
+          }, beforeDispatch, readyIn);
           // Admission is not completion. The operation's host-owned activity reports its outcome.
           show(null);
           return;
@@ -786,7 +789,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
                 return false;
               }
 
-              sent(pluginID, request.route);
+              sent(pluginID, request.route, item.descriptor.connectionOwner || pluginID);
               return !signal.aborted;
             } });
         } catch (error) {
