@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -173,11 +174,17 @@ type fixture struct {
 // over reads.
 func newFixture(t *testing.T, serves bool, reads ...access.Key) *fixture {
 	t.Helper()
+	return newFixtureOf(t, nil, serves, reads...)
+}
+
+// newFixtureOf is newFixture with the choice between sources that a person has saved.
+func newFixtureOf(t *testing.T, preferences hub.Preferences, serves bool, reads ...access.Key) *fixture {
+	t.Helper()
 	// The hub takes a source's time ahead of its own clock for its own: the fake clock is brought to the time of the read.
 	time.Sleep(time.Until(readAt()))
 	f := &fixture{alpha: hubtest.NewFake(), beta: hubtest.NewFake(), windows: accesstest.NewWindows()}
 	h, err := hub.New(hub.Config{
-		Providers: hubtest.Providers{hubtest.Alpha: f.alpha, hubtest.Beta: f.beta}, Policy: hubtest.Policy(nil, reads...),
+		Providers: hubtest.Providers{hubtest.Alpha: f.alpha, hubtest.Beta: f.beta}, Policy: hubtest.Policy(nil, reads...), Preferences: preferences,
 		Sources: func(key access.Key) []access.Key {
 			if key == own() {
 				return []access.Key{bound()}
@@ -413,23 +420,91 @@ func TestAnAgentGetsWhatThePageShowsLessWhatItMayNotRead(t *testing.T) {
 	})
 }
 
-// A source whose telemetry the agent may not read is not even asked to describe its signals, also where the hub's own
-// rule would let it be read: one that does not answer then takes nothing of the time of the others.
-func TestASourceWithoutTelemetryIsNotAskedToDescribe(t *testing.T) {
+// Where the page reads a signal from a source that the agent may not read, the agent is told that it was not read: never
+// the number that another source holds under the same name.
+func TestASignalWhoseSelectedSourceIsRefusedIsNotReadFromAnother(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, true, own(), bound())
-		f.differential()
-		release := f.beta.Hold()
-		defer release()
+		// The bound source's claim is native and the plugin's own is not, so that the page reads the bound one.
+		recorded := descriptor(hubtest.Alpha, "shared", signals.KindNumeric)
+		recorded.Source.Native = false
+		f.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{recorded}})
+		f.beta.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Beta, "shared", signals.KindNumeric)}})
+		f.alpha.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+			builder := signals.NewNumeric(signals.NumericSpec{Source: recorded.Source, Signal: "shared", Unit: unit.None})
+			n, err := builder.AddSubject(request.Subjects[0].PluginID, request.Subjects[0].Subject)
+			if err != nil {
+				return signals.QueryResponse{}, err
+			}
+			builder.Value(n, 1, measured())
+			frame, err := builder.Frame()
+			return signals.QueryResponse{Frames: []signals.Frame{frame}}, err
+		})
+		f.beta.OnQuery(answering(hubtest.Beta, map[string]any{"shared": 2.0}, nil))
+		page, from, _ := f.shown(t)
+		require.Equal(t, map[string]string{"shared": "2"}, page)
+		require.Equal(t, hubtest.Beta, from["shared"])
+		synctest.Wait()
+		time.Sleep(hub.CacheTTL)
+		queried := len(f.beta.Queries())
 		gate := newGate()
 		gate.untold[bound()] = true
 
 		body, got := f.agent(t, gate)
 
-		values, events := told(t, got)
-		assert.Equal(t, "0.25", values["cpu"], "%s", body)
-		assert.Len(t, events, 2)
-		assert.Empty(t, f.beta.Calls())
+		values, _ := told(t, got)
+		assert.Equal(t, map[string]string{"shared": "not read "}, values, "%s", body)
+		assert.Len(t, f.beta.Queries(), queried, "nothing is read of it")
+		for _, trace := range []string{"beta", "c2"} {
+			assert.NotContains(t, body, trace)
+		}
+	})
+}
+
+// preferred chooses the source of one plugin, which a test can change.
+type preferred struct{ plugin atomic.Value }
+
+func (p *preferred) Prefer(_ access.Key, _ string, candidates []signals.Source) int {
+	return slices.IndexFunc(candidates, func(c signals.Source) bool { return c.PluginID == p.plugin.Load() })
+}
+
+// changingHub has a choice change between the catalog and the reads.
+type changingHub struct {
+	*hub.Hub
+	after func()
+}
+
+func (h changingHub) Catalog(ctx context.Context, caller invocation.Principal, request hub.CatalogRequest) (hub.Catalog, error) {
+	out, err := h.Hub.Catalog(ctx, caller, request)
+	h.after()
+	return out, err
+}
+
+// A source that may not be read is not asked for a value, also when the person's choice turns to it during the call.
+func TestARefusedSourceIsNotQueriedWhenTheChoiceTurnsToItDuringARead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		choice := new(preferred)
+		choice.plugin.Store(hubtest.Alpha)
+		f := newFixtureOf(t, choice, true, own(), bound())
+		f.alpha.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Alpha, "shared", signals.KindNumeric)}})
+		f.beta.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Beta, "shared", signals.KindNumeric)}})
+		f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{"shared": 1.0}, nil))
+		source := contextsource.New(contextsource.Config{
+			Hub: changingHub{Hub: f.hub, after: func() { choice.plugin.Store(hubtest.Beta) }}, Serves: func(string) bool { return true },
+		})
+		store := agentcontext.NewStore()
+		store.SetSharing(agentcontext.SharingPage)
+		f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
+		t.Cleanup(f.view.Close)
+		f.publish(t, store, "widgets")
+		gate := newGate()
+		gate.untold[bound()] = true
+
+		body, got := f.agent(t, gate)
+
+		values, _ := told(t, got)
+		assert.Equal(t, map[string]string{"shared": "1"}, values, "%s", body)
+		assert.Empty(t, f.beta.Queries())
 	})
 }
 

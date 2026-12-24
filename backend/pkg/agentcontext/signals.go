@@ -50,8 +50,8 @@ type SignalRequest struct {
 	// Plugin owns the connection of the resource.
 	Plugin  string
 	Subject resourcev2.Subject
-	// Source says whether the agent may be shown what a connection serves. It is asked of every source of a signal, and
-	// nothing is asked of one that it refuses, nor is anything of it counted.
+	// Source says whether the agent may be shown what a connection serves. It is asked of every source of a signal:
+	// nothing is read of one that it refuses, nothing that only it serves is said, and nothing of it is counted.
 	Source func(plugin, connection string) bool
 	// Current says whether what admitted the request is still there.
 	Current func() error
@@ -75,6 +75,8 @@ type SignalFacts struct {
 	EventsAsked   bool
 	EventsNotRead string
 	EventsNoData  bool
+	// EventsRefused says that the page reads the events from a source that may not be shown: they are not read.
+	EventsRefused bool
 	EventsPartial bool
 	// SourcesNotRead counts the sources that could not say which signals they serve.
 	SourcesNotRead int
@@ -90,6 +92,9 @@ type SignalValue struct {
 	// holds no value.
 	Value   *float64
 	NotRead string
+	// Refused says that the page reads the signal from a source that may not be shown: it is not read, and no word says
+	// why.
+	Refused bool
 	// ObservedAt is when the source measured the value, and zero where it does not say.
 	ObservedAt time.Time
 }
@@ -215,6 +220,8 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 		switch {
 		case held.Value != nil:
 			value.Age = ageOf(now, held.ObservedAt)
+		case held.Refused:
+			value.State = stateNotRead
 		case held.NotRead != "":
 			value.State, value.Why = stateNotRead, held.NotRead
 		default:
@@ -236,6 +243,8 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 	out.MoreEvents, out.EventsPartial = facts.MoreEvents, facts.EventsPartial
 	switch {
 	case !facts.EventsAsked || len(out.Events) != 0:
+	case facts.EventsRefused:
+		out.EventsState = stateNotRead
 	case facts.EventsNotRead != "":
 		out.EventsState = stateNotRead + ": " + facts.EventsNotRead
 	case facts.EventsNoData:
