@@ -1143,9 +1143,6 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     readonly onBrowse: () => void;
   };
 
-/** The glyph of the states of the plugins themselves, which the window draws while there is no tab: the Plugins page's. */
-const NO_PLUGIN_TILE = { icon: 'puzzle' } as const;
-
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
 function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections }: EmptyInputs): ReactNode {
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
@@ -1443,24 +1440,19 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     return <><SelectionCleared /><StatePage title={page.definition.title} state={{ kind: 'loading' }} /></>;
   }
 
+  let list: ReactNode;
   if (page.kind === 'filter-list') {
     if (!isFilterListSource(source)) {
       return <><SelectionCleared /><ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} /></>;
     }
 
-    return (
-      <PageTileProvider tile={tile}>
-        <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
-          selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />
-      </PageTileProvider>
-    );
+    list = <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
+      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
+  } else {
+    list = <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
   }
 
-  return (
-    <PageTileProvider tile={tile}>
-      <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />
-    </PageTileProvider>
-  );
+  return <PageTileProvider tile={tile}>{list}</PageTileProvider>;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
@@ -3210,11 +3202,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               </ObjectEditorHold>
             )}
           empty={(
-            <PageTileProvider tile={NO_PLUGIN_TILE}>
+            <RouteTile entries={entries} route={{ ...PLUGINS_ROUTE, params: NO_PARAMS }}>
               {emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
                 userTabs.open({ route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } }, { how: 'smart', source: 'home' });
               }, plugins, connections: hostConnections })}
-            </PageTileProvider>
+            </RouteTile>
           )}
           onChoose={choose}
           onSidebarOpen={host.reportSidebarOpen}

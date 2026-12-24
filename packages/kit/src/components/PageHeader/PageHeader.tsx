@@ -363,7 +363,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, stat
       )}
       <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''} data-ov-slot-row={inRow ? '' : undefined}>
         {tile === undefined ? null : (
-          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20} decorative={named === undefined}
+          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20} decorative={!named}
             label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
         )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">

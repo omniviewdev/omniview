@@ -105,7 +105,7 @@ function Badged({ source, badge, ...tile }: Omit<KindTileProps, 'badge'> & { rea
 function Glyph({ visual, type, fallback, brand, tone, size, label, decorative, badge, ...rest }: ResourceGlyphProps) {
   const source = useContext(VisualSourceContext);
   const resolved = useResolved(source, visual, type);
-  const visualLabel = decorative === true ? undefined : spoken(resolved?.identity, label);
+  const visualLabel = decorative ? undefined : spoken(resolved?.identity, label);
   if (resolved === undefined && badge === undefined && size !== 32 && isBrandMarkId(brand)) {
     return <BrandMark {...dataAttributes(rest)} brand={brand} icon={fallback} tone={tone} size={size} />;
   }
