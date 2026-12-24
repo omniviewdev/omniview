@@ -721,6 +721,112 @@ func TestAReadOfEventsThatWasNotAnsweredIsAskedOnceInAStep(t *testing.T) {
 	}
 }
 
+// Whatever a read asks a source for is asked once in a step, also when the source refuses or fails all of it: the list of
+// its signals, each value and the events.
+func TestASourceIsAskedOnceInAStepWhateverItAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		for _, fake := range []*hubtest.Fake{f.alpha, f.beta} {
+			fake.OnQuery(func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+				return signals.QueryResponse{}, status.Error(codes.PermissionDenied, "canary-words")
+			})
+		}
+
+		var bodies []string
+		for range 4 {
+			body, _ := f.agent(t, newGate())
+			assert.NotContains(t, body, "canary-words")
+			bodies = append(bodies, body)
+			synctest.Wait()
+		}
+
+		asked := map[string]int{}
+		for _, query := range append(f.alpha.Queries(), f.beta.Queries()...) {
+			for _, id := range query.Signals {
+				asked[id]++
+			}
+		}
+		assert.Equal(t, map[string]int{"cpu": 1, "memory": 1, "broken": 1, "remote": 1, "events": 1}, asked)
+		assert.Equal(t, [2]int{1, 1}, [2]int{len(f.alpha.Describes()), len(f.beta.Describes())})
+		assert.Contains(t, bodies[0], `"why":"denied"`)
+		assert.Equal(t, []string{bodies[0], bodies[0], bodies[0]}, bodies[1:])
+	})
+}
+
+// A source that fails the list of its signals is asked for it no more often by four reads in a step than by one.
+func TestAListThatFailsIsNotAskedAgainInTheStep(t *testing.T) {
+	for name, item := range map[string]struct {
+		source func(*fixture) *hubtest.Fake
+		asked  int
+	}{
+		// The hub asks the resource's own source for its list again as it reads another source.
+		"the resource's own source": {source: func(f *fixture) *hubtest.Fake { return f.alpha }, asked: 2},
+		"a bound source":            {source: func(f *fixture) *hubtest.Fake { return f.beta }, asked: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own())
+				f.differential()
+				failing := item.source(f)
+				failing.FailDescribe(status.Error(codes.PermissionDenied, "canary-words"))
+
+				for range 4 {
+					body, got := f.agent(t, newGate())
+					assert.Equal(t, 1, got.SourcesNotRead, "%s", body)
+					synctest.Wait()
+				}
+
+				assert.Len(t, failing.Describes(), item.asked)
+				time.Sleep(hub.CurrentStep)
+				f.agent(t, newGate())
+				assert.Len(t, failing.Describes(), 2*item.asked, "the next step asks again")
+			})
+		})
+	}
+}
+
+// What is kept is shown only to a gate that says of every source what the gate said that had it read: a permission that
+// is taken away or given within the step holds at once.
+func TestTheGateIsAskedBeforeWhatIsKeptIsShown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		_, got := f.agent(t, newGate())
+		values, _ := told(t, got)
+		require.Equal(t, "7", values["remote"])
+		synctest.Wait()
+		queried := len(f.beta.Queries())
+
+		gate := newGate()
+		gate.untold[bound()] = true
+		body, got := f.agent(t, gate)
+
+		values, _ = told(t, got)
+		assert.Equal(t, "0.25", values["cpu"])
+		for _, trace := range []string{"remote", "beta", "c2"} {
+			assert.NotContains(t, body, trace)
+		}
+		assert.Len(t, f.beta.Queries(), queried, "nothing is read of it")
+
+		synctest.Wait()
+		gate = newGate()
+		gate.pluginNo[access.Key{Plugin: hubtest.Beta}] = true
+		body, _ = f.agent(t, gate)
+		assert.NotContains(t, body, "remote", "a plugin that is switched off")
+
+		synctest.Wait()
+		_, got = f.agent(t, newGate())
+		values, _ = told(t, got)
+		assert.Equal(t, "7", values["remote"], "given back")
+
+		gate = newGate()
+		gate.untold[own()] = true
+		body, got = f.agent(t, gate)
+		assert.Nil(t, got, "%s", body)
+	})
+}
+
 // A caller that goes away while the source is read says nothing of the source: the next one has it read.
 func TestAReadThatItsCallerEndedIsNotKept(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

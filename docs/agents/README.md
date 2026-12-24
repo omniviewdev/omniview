@@ -49,7 +49,7 @@ The default level is **The page**. An installation whose agent server was alread
 
 Omniview keeps the record in memory, one per window. It is not written to disk, logged or traced. Each read by an agent is in the audit log, without its content.
 
-What came of a read of events for an agent is also kept in memory, so that an agent that asks again does not make the cluster answer again: at most 5 events of a resource, credentials removed, each reason and message cut to 512 bytes, or the word for why they were not read. It is dropped at the end of the 15 seconds in which it was read, also when you switch sharing off in between. Nothing is read from it without the same checks as the first read.
+What came of reading the signals of a resource for an agent is also kept in memory, so that an agent that asks again does not make the cluster answer again: the names of up to 6 signals with their values, and at most 5 events, credentials removed, each reason and message cut to 512 bytes. What could not be read is kept as the word for why, never the source's own text. It is dropped at the end of the 15 seconds in which it was read, also when you switch sharing off in between. It is shown only after the same permissions are asked again, so a permission that you take away holds at once.
 
 ## What this cannot promise
 
@@ -57,7 +57,7 @@ What came of a read of events for an agent is also kept in memory, so that an ag
 - An event message of a resource that the agent may read is the cluster's own text. Omniview removes credentials that it can recognise, and a secret of no known shape stays.
 - Whether a check fires can depend on an object or a metric that the agent may not read.
 - A plugin page runs in the same window as Omniview's own code. A hostile plugin can send a false record, or stop the record from being updated. It cannot make any call of an agent succeed that would fail without the record.
-- Events shown to an agent can be up to 15 seconds old.
+- Current values and events shown to an agent can be up to 15 seconds old.
 
 ## For plugin authors
 
@@ -66,6 +66,6 @@ There is nothing to implement, and Omniview sends a plugin nothing for this. Wha
 - **Hide a type's values.** Set `AgentValues` to hidden on the resource type, or mark its history sensitive and leave `AgentValues` unset. Agents then get the address of an object and nothing else of it. A type that Omniview holds no declaration of is treated the same way.
 - **Titles, breadcrumbs, labels and part names** of your pages are shown to agents that may read the connection. Do not put values of a resource in them. Where your plugin's agent content is off, an agent gets neither the title, the breadcrumbs, the names of your signals, the titles of your checks, or the reason and message of your events. The names and labels of resources stay.
 - **Check titles** are shown, so keep them static. Finding sentences and evidence are not.
-- **Signals** come from the providers that your plugin or the person has bound, as your pages read them. For agents, the events of one object are read at most once in each 15-second step of the clock, whether the read is answered, refused, fails or does not end in time. A call that the agent cancels does not count.
+- **Signals** come from the providers that your plugin or the person has bound, as your pages read them. For agents, the signals of one object (their list, their values and the events) are read at most once in each 15-second step of the clock, whether a read is answered, refused, fails or does not end in time. A call that the agent cancels does not count. One case differs: where your plugin fails the list of its signals and another source serves the resource too, your plugin is asked for the list twice in the step.
 - **A custom page** has no subject. An agent is told your plugin, the title and breadcrumbs, the connection, the scope, the bottom panel, and the row or node that the page says it has in focus.
 - Ids, scope values and type names that hold control characters or look like credentials are never shown rewritten. The subject that holds one is left out.
