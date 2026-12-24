@@ -450,6 +450,7 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	cancelWrites := g.stopActionRecording()
 	g.cancel()
 	g.closeWatches()
+	g.linked.close()
 	done := make(chan struct{})
 	go func() {
 		g.work.Wait()

@@ -75,8 +75,8 @@ export function useLinkedContributions(
   // Counts the times that a read came to be owed, so that the reads are looked at again.
   const [owed, setOwed] = useState(0);
   useEffect(() => (needed && held ? latest.current!.changes((plugin, connection) => {
-    // The page's connection concerns every contributor, and another one the contributor of its plugin alone.
-    const page = plugin === held.plugin && connection === held.connection;
+    // The page's connection concerns every contributor, and another one the contributor of its plugin alone. A page of a browser is told no names: any connection may have changed.
+    const page = plugin === '' || (plugin === held.plugin && connection === held.connection);
     let concerned = false;
     for (const read of reads.current.values()) {
       if (page || read.contributor === plugin) {

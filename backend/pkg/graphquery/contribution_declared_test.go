@@ -22,6 +22,9 @@ import (
 // What a contributor is linked to by the relationships that the page's plugin declares: one hop from the subject, both ways, those alone that name their other end.
 
 // lender lends every type that is asked of it, but those that a test takes away.
+// cluster is the key of the one connection of the declared world.
+func cluster() access.Key { return access.Key{Plugin: ofCluster, Connection: "c-k"} }
+
 type lender struct {
 	never, unread map[string]bool
 	gone          bool
@@ -561,4 +564,114 @@ func TestWithTheHistoryOffTheDeclaredRowsAreReadAndNoKeyIsFollowed(t *testing.T)
 	assert.Equal(t, LinkedUnknown, got.Asks[1].Linked, "a key is followed by nothing, and so says nothing")
 	assert.Empty(t, got.Asks[1].Nodes)
 	assert.True(t, w.hub.Stands(ctx, contributor, &got))
+}
+
+// A lent type whose catalog the host does not hold just now is named as one that is on its way, so that a card keeps the rows it shows of it.
+func TestALentTypeWhoseCatalogIsNotHeldIsNamedAsOnItsWay(t *testing.T) {
+	w := newDeclaredWorld(t, 1, true)
+	w.lends.unread["claims"] = true
+
+	answer := w.of(t, "nodes/n1", "claims")[0]
+
+	require.Len(t, answer.Coverage.Indexing, 1)
+	assert.Equal(t, "claims", answer.Coverage.Indexing[0].Type)
+	assert.Equal(t, ofCluster, answer.Coverage.Indexing[0].Plugin)
+	assert.Empty(t, answer.Coverage.Indexing[0].Connection)
+}
+
+// historyOffWorld is a node that declares its claim and refers by a key to a volume, with the person's resource history off and the host planning nothing.
+func historyOffWorld(t *testing.T) *hubWorld {
+	t.Helper()
+	key := func(relationship string) []linktest.Key {
+		return []linktest.Key{{Key: link.Key{Kind: "arn", Value: "one", Relationship: relationship}, From: 0, Until: 0}}
+	}
+	rules := []linktest.Rule{{Name: "uses-arn", Join: linktest.RuleReference, Kind: "arn", With: "", Agree: nil, Relationship: "uses", Sense: linktest.SenseForward, Strength: link.Strong}}
+	lends := &lender{never: map[string]bool{"secrets": true}, unread: map[string]bool{}, gone: false}
+	w := newHubWorld(t, rules, nil, []linktest.Resource{
+		clusterResource("nodes", "n1", true, key("uses")...), clusterResource("claims", "c1", true), clusterResource("volumes", "v1", true, key("")...),
+	}, 0, access.WithLending(lends))
+	w.wholly()
+	w.hub.gate = offGate{w.gate}
+	w.src.unplanned[cluster()] = true
+	w.hub.live = typedLive{worldLive{w: w, declared: map[string][]string{"nodes/n1": {"claims/c1"}}, asked: nil}}
+	return w
+}
+
+func askedOff(t *testing.T, w *hubWorld, contributor string, asks ...LinkedAsk) Contribution {
+	t.Helper()
+	window := invocation.ForWindow(nil, "", nil)
+	principal, ctx := w.callerFor(OperationLinked, window, w.byID("nodes/n1"))
+	got, err := w.hub.Contributed(ctx, principal, invocation.ForPluginUI(contributor, principal).Principal(), w.target(w.byID("nodes/n1")), ContributionRequest{Links: "", Asks: asks})
+	require.NoError(t, err)
+	return got
+}
+
+// Keys that are not followed leave nothing out that will come: the answer skips no connection, so that a row that a key made before leaves, and it says why it is partial.
+func TestWithTheHistoryOffNoConnectionIsSaidToBeSkipped(t *testing.T) {
+	ask := func(id, of, kind string) LinkedAsk {
+		return LinkedAsk{ID: id, Of: of, Kinds: []string{kind}, Relationships: nil, Weak: false}
+	}
+	lent := askedOff(t, historyOffWorld(t), "karpenter", ask("claims", ofCluster, "claims"), ask("volumes", ofCluster, "volumes"))
+	own := askedOff(t, historyOffWorld(t), ofCluster, ask("claims", "", "claims"), ask("volumes", "", "volumes"))
+
+	for _, got := range []Contribution{lent, own} {
+		assert.False(t, got.Unrecorded, "an ask has a row")
+		for _, answer := range got.Asks {
+			assert.Empty(t, answer.Coverage.Skipped, answer.ID)
+			assert.Empty(t, answer.Coverage.Indexing, answer.ID)
+			assert.True(t, answer.Coverage.HistoryOff, answer.ID)
+		}
+		assert.True(t, got.Asks[1].Coverage.Partial)
+	}
+}
+
+// With no declared row for any ask nothing is known of the subject, and that is what is said. A type that is not lent is said so in both cases.
+func TestWithTheHistoryOffAndNoDeclaredRowNothingIsRecorded(t *testing.T) {
+	volumes := LinkedAsk{ID: "volumes", Of: ofCluster, Kinds: []string{"volumes"}, Relationships: nil, Weak: false}
+	secrets := LinkedAsk{ID: "secrets", Of: ofCluster, Kinds: []string{"secrets"}, Relationships: nil, Weak: false}
+
+	got := askedOff(t, historyOffWorld(t), "karpenter", volumes)
+
+	assert.True(t, got.Unrecorded)
+
+	// The window shows nothing of the asks of an answer that says so, and a condition on a type that is not lent must not hold.
+	got = askedOff(t, historyOffWorld(t), "karpenter", volumes, secrets)
+
+	assert.False(t, got.Unrecorded)
+	assert.Equal(t, []string{"secrets"}, got.Asks[1].NotLent)
+	assert.Equal(t, LinkedNo, got.Asks[1].Linked)
+	assert.True(t, got.Asks[0].Coverage.HistoryOff)
+}
+
+// A list that the connection fails with "not found" is a type that could not be listed, and not a subject that is gone.
+func TestAListThatIsNotFoundIsNotASubjectThatIsGone(t *testing.T) {
+	w := newDeclaredWorld(t, 0, false)
+	w.hub.live = missingLive{typedLive{worldLive{w: w.hubWorld, declared: nil, asked: nil}}}
+
+	answer := w.of(t, "nodes/n1", "claims")[0]
+
+	assert.Equal(t, LinkedUnknown, answer.Linked)
+}
+
+// missingLive is a walk whose list of the claims is answered "not found".
+type missingLive struct{ typedLive }
+
+func (l missingLive) Linked(ctx context.Context, request LiveRequest, roots []resourcev2.ResourceReference, types []string) (LiveLinked, error) {
+	if slices.Contains(types, "claims") {
+		return LiveLinked{}, ReadPopulationIncomplete.Wrap(resourcev2.NewError("NOT_FOUND", "no such list"))
+	}
+	return l.typedLive.Linked(ctx, request, roots, types)
+}
+
+// The cut of a list is known before the reach narrows what is said of it.
+func TestACutListOfANarrowedReachIsNotAnsweredNo(t *testing.T) {
+	w := newDeclaredWorld(t, MaxLinkedPerRoot+50, true)
+	w.hub.wholePopulation = func(context.Context, string, access.Location) bool { return false }
+	for i := range MaxLinkedPerRoot {
+		w.denied[fmt.Sprintf("pods/p%04d", i)] = true
+	}
+
+	answer := w.of(t, "nodes/n1", "pods")[0]
+
+	assert.Equal(t, LinkedUnknown, answer.Linked)
 }

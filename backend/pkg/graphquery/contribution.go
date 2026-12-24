@@ -82,7 +82,8 @@ type AskAnswer struct {
 
 // Contribution is the answer to a [ContributionRequest], one entry for each ask, in the order of the request.
 type Contribution struct {
-	// Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed. Every ask is then unknown.
+	// Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed, or the person records no resource history and nothing declared links it. No ask is then known to
+	// be linked.
 	Unrecorded bool        `json:"unrecorded,omitempty"`
 	Asks       []AskAnswer `json:"asks"`
 	// rests is what the answer was joined from; nil for an answer that rests on nothing of the index.
@@ -134,13 +135,12 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	}
 	// With the history off no key is followed, as the window follows none: what is declared is still read.
 	if rests.unfollowed = !h.asksForLinks(ctx, principal, LinksStrong); rests.unfollowed {
-		if !rests.anyDeclared() {
-			return answer, nil
-		}
 		rests.unfollow(&rests.of)
 	}
 	answer, err = h.joinContribution(ctx, contributor, rests)
 	answer.rests = rests
+	// With no key followed and nothing declared, nothing is known of the subject, which is said of the answer. What is not lent is said even so, ask by ask.
+	answer.Unrecorded = err == nil && rests.unfollowed && !slices.ContainsFunc(answer.Asks, func(one AskAnswer) bool { return len(one.Nodes) > 0 || len(one.NotLent) > 0 })
 	return answer, err
 }
 
@@ -166,15 +166,6 @@ func (s *answerSet) unfollow(of *subjectKeys) {
 	of.keys, of.known = nil, false
 }
 
-// anyDeclared says whether a declared relationship gave any ask a resource.
-func (s *answerSet) anyDeclared() bool {
-	for _, one := range s.declared {
-		if len(one.ends) > 0 {
-			return true
-		}
-	}
-	return false
-}
 
 // heldState is what an answer read of the listing of a type.
 type heldState struct {
@@ -702,7 +693,7 @@ func (h *Hub) joinAsks(contributor invocation.Principal, set *answerSet, of *sub
 	join := askJoin{
 		reached: nil, key: nil, of: of, have: &set.have, own: joinedEnds{ends: nil, found: nil}, lentEnds: joinedEnds{ends: nil, found: nil},
 		page: set.page(), lent: set.lent, listed: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false},
-		admitted: set.admitted, probable: set.request.Links == LinksAll, declared: set.declared,
+		admitted: set.admitted, probable: set.request.Links == LinksAll, declared: set.declared, unfollowed: set.unfollowed,
 	}
 	// The rules of the subject's connection and of what is asked about, never of every plugin (see [LinkSource.RulesFor]).
 	ends := func(of *subjectKeys, connections []access.Key, wanted func(links.Resource) bool) (joinedEnds, bool) {
@@ -716,7 +707,9 @@ func (h *Hub) joinAsks(contributor invocation.Principal, set *answerSet, of *sub
 		})
 	}
 	if len(set.lent) > 0 {
-		join.listed = h.listingOf(h.links.States(nil), []access.Key{join.page})
+		if !set.unfollowed {
+			join.listed = h.listingOf(h.links.States(nil), []access.Key{join.page})
+		}
 		join.lentEnds, movedLent = ends(of, []access.Key{join.page}, func(far links.Resource) bool { return lends(set.lent, join.page, far) })
 	}
 	return join, movedOwn || movedLent
@@ -733,6 +726,10 @@ func (h *Hub) joinContribution(ctx context.Context, contributor invocation.Princ
 		return answer, notFound()
 	}
 	set.have, set.admitted = h.ownTypesOf(reached, set.kinds), make(map[links.Resource]namedEnd)
+	if set.unfollowed {
+		// Keys that are not followed leave nothing out that will come: no type is said to be still listed, and no connection skipped.
+		set.have.bearing, set.have.unplanned = nil, nil
+	}
 	// What moved during this join is found by the last comparison, which looks every value up again.
 	join, _ := h.joinAsks(contributor, set, &set.of)
 	join.reached, join.key = reached, key
@@ -773,8 +770,9 @@ type askJoin struct {
 	lent     map[string]access.Lending
 	listed   ownTypes
 	admitted map[links.Resource]namedEnd
-	probable bool
-	declared map[string]*declaredEnds
+	probable   bool
+	declared   map[string]*declaredEnds
+	unfollowed bool
 }
 
 func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) error {
@@ -795,6 +793,7 @@ func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) er
 	out.Coverage.Indexing = j.have.pending(ask.Kinds)
 	out.Coverage.Skipped = append(out.Coverage.Skipped, j.have.unplanned...)
 	out.Coverage.Partial = unread || !j.of.known || len(out.Coverage.Indexing) > 0 || len(j.have.unplanned) > 0
+	out.Coverage.HistoryOff = j.unfollowed
 	declared.cover(j.page.Plugin, j.page.Connection, out)
 	out.Linked = verdictOf(out)
 	return nil
@@ -814,7 +813,11 @@ func (j *askJoin) answerLent(ctx context.Context, ask *LinkedAsk, out *AskAnswer
 		case access.Lent:
 			lent = append(lent, kind)
 		case access.LendingUnknown:
+			// A type whose marks are not known just now is on its way, so that a card keeps the rows it shows of it.
 			unknown = true
+			out.Coverage.Indexing = append(out.Coverage.Indexing, Indexing{
+				Plugin: j.page.Plugin, Connection: "", Type: kind, State: IndexCold, Polled: false, Stale: false, ListedAt: "", Dropped: 0,
+			})
 		case access.LendingRefused, "":
 			// The empty state is that of an ask of another plugin than the page's, which nothing was asked of.
 			out.NotLent = append(out.NotLent, kind)
@@ -836,6 +839,7 @@ func (j *askJoin) answerLent(ctx context.Context, ask *LinkedAsk, out *AskAnswer
 			out.Coverage.Skipped = append(out.Coverage.Skipped, skipped)
 		}
 		out.Coverage.Partial = unknown || unread || !j.of.known || len(out.Coverage.Indexing) > 0 || len(out.Coverage.Skipped) > 0
+		out.Coverage.HistoryOff = j.unfollowed
 		declared.cover(j.page.Plugin, "", out)
 	}
 	out.Linked = verdictOf(out)

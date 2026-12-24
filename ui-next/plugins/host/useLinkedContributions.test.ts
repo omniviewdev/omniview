@@ -395,6 +395,30 @@ describe('the reads of what a subject is linked to', () => {
     expect(await askedAfter('acme', 'north')).toEqual(['other', 'peer']);
   });
 
+  it('reads for every contributor when a change names no connection, as a page of a browser is told it', async () => {
+    const { asked, connectionChanged } = await page();
+    asked.length = 0;
+    await act(async () => {
+      connectionChanged('', '');
+    });
+    await act(async () => undefined);
+    expect(asked.map(([contributor]) => contributor)).toEqual(['other', 'peer']);
+  });
+
+  it('keeps the answer it holds when a read says the same, so that nothing is drawn again', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve(answering(request.asks, 'yes', 'h1')), { cancel: () => undefined });
+    const { authority, visit, asked, connectionChanged } = await page(read);
+    const before = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
+    asked.length = 0;
+    await act(async () => {
+      connectionChanged();
+    });
+    await act(async () => undefined);
+    expect(asked).toHaveLength(2);
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toBe(before);
+  });
+
   it('keeps one read running and one owed while connections change', async () => {
     const running: Array<() => void> = [];
     let cancelled = 0;

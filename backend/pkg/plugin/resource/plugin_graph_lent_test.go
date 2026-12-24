@@ -77,7 +77,8 @@ type lentPage struct {
 	reads     pageReads
 	manifests *lentManifests
 	// ctx is what the transport says of a call of the person's own window, and no identity of the host's.
-	ctx context.Context
+	ctx    context.Context
+	window application.Window
 }
 
 // vpcHeld is the key that the subject refers to.
@@ -107,7 +108,7 @@ func newLentPage(t *testing.T) lentPage {
 	index.End(nodes, "", true, time.Unix(1, 0))
 	indexOf(rig, "busy", "nodes", "held-node", vpcHeld())
 	ctx := invocation.WithNativeWindowID(context.WithValue(context.Background(), application.WindowKey, host.window), host.window.ID())
-	return lentPage{rig: rig, reads: reads, manifests: manifests, ctx: ctx}
+	return lentPage{rig: rig, reads: reads, manifests: manifests, ctx: ctx, window: host.window}
 }
 
 func indexOf(rig *graphArmRig, connection, typ, name string, keys ...graphhistory.Key) {

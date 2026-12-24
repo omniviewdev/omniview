@@ -56,9 +56,6 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 			return Linked{}, err
 		}
 	}
-	if request.exact != nil {
-		request.exact.listed(&out)
-	}
 	answer, err := c.linkedOf(ctx, &batch, &asked, &out)
 	if err != nil || c.link == nil {
 		return answer, err
@@ -100,6 +97,10 @@ func (c *call) readLinked(ctx context.Context, request *LinkedRequest, asked *gr
 	}
 	if err = checkLinked(asked, &out); err != nil {
 		return out, err
+	}
+	// Before what follows narrows what is said of the list.
+	if request.exact != nil {
+		request.exact.listed(&out)
 	}
 	if err = c.checkLinkedRules(&out); err != nil {
 		return out, err

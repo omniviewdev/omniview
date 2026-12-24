@@ -185,8 +185,8 @@ func (h *Hub) declaredOf(ctx context.Context, principal, contributor invocation.
 			ends, err = h.readDeclared(ctx, principal, subject, set.of.self, exact, kinds, relationships, declarations)
 			switch {
 			case err == nil:
-			// The end of the call, and a subject that is gone, are of every ask.
-			case ctx.Err() != nil || resourcev2.ErrorCode(err) == codeNotFound:
+			// The end of the call, and a subject that is gone, are of every ask. A list that failed says why it did, and one that the connection answers "not found" is no subject that is gone.
+			case ctx.Err() != nil || ReadReasonOf(err) == "" && resourcev2.ErrorCode(err) == codeNotFound:
 				return nil, err
 			default:
 				// One type that cannot be listed is not known, and takes no other ask with it.

@@ -356,7 +356,7 @@ export type LinkedRowV2 = {
   readonly handle: string;
   /** Since when the link holds, and until when for one that has ended. Both are empty for a link that no history records. */
 };
-/** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it. `not-recorded` says that nothing is recorded or listed of the page's resource. */
+/** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it, or `historyOff`: the person records no resource history, so that links that keys make are not followed. `not-recorded` says that nothing is recorded or listed of the page's resource, or that resource history is off and nothing that is declared links it. */
 export type LinkedV2 = { readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' } | {
   readonly state: 'ready';
   readonly rows: readonly LinkedRowV2[];

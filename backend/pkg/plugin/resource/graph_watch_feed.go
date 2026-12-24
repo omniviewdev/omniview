@@ -64,7 +64,7 @@ func (g *GraphIngest) stateChanged() {
 func (g *GraphIngest) stateChangedOf(key ingestConnectionKey) {
 	if g.ctrl != nil {
 		g.ctrl.countViews.graphChanged(key.pluginID, key.connection)
-		g.linked.changed(key, g.ctrl.emitter)
+		g.linkedChanged(key)
 	}
 	if feed := g.watchFeed(); feed != nil {
 		feed.state.pokeConn(key)
@@ -110,6 +110,9 @@ func (g *GraphIngest) watchMaintained(change graphquery.Maintenance) {
 // retireWatches lets go of the watches of a window whose scope the realm retired, and of the window that its nudges were told to. The window goes first: it is gone, so the nudges that
 // tell its watches that they ended have nobody to be told to.
 func (g *GraphIngest) retireWatches(owner string) {
+	if g != nil {
+		g.linked.forget(owner)
+	}
 	if feed := g.watchFeed(); feed != nil {
 		feed.windows.forget(owner)
 		feed.upkeep.RetireOwner(owner)

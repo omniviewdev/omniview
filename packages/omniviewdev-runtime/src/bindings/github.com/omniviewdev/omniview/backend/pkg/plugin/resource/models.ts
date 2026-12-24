@@ -1980,6 +1980,9 @@ export class LabelTest {
  * LinkedChangedPayload names the connection of an [EventLinkedChanged].
  */
 export class LinkedChangedPayload {
+    /**
+     * Both are empty in what a page of a browser is told: any connection may have changed.
+     */
     "pluginID": string;
     "connectionID": string;
 

@@ -4,15 +4,16 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -261,19 +262,6 @@ func TestALentReadTakesNoMatchOfASelector(t *testing.T) {
 // What a card was not told is asked again when the host says that what a linked read rests on changed: a plan of what the types declare, and the end of a listing. Neither changes anything of the
 // neighbourhood of the page's resource, so the watch of it says nothing.
 func TestTheWindowIsToldWhenWhatAnUnknownAnswerRestsOnSettles(t *testing.T) {
-	// told counts the notices of the connection of the page.
-	told := func(t *testing.T, c declaredCluster) int {
-		t.Helper()
-		emitter, recorded := c.rig.ingest.ctrl.emitter.(*recordingEmitter)
-		require.True(t, recorded)
-		count := 0
-		for _, event := range emitter.EventsWithKey("resource/linked/changed") {
-			if strings.Contains(fmt.Sprintf("%+v", event.Data), "busy") {
-				count++
-			}
-		}
-		return count
-	}
 	neighbours := func(t *testing.T, c declaredCluster) []string {
 		t.Helper()
 		subject := c.reads.busy
@@ -309,13 +297,14 @@ func TestTheWindowIsToldWhenWhatAnUnknownAnswerRestsOnSettles(t *testing.T) {
 			cluster.recatalog(t, "r2", addType("claims"))
 			synctest.Wait()
 			require.Equal(t, graphquery.LinkedUnknown, cluster.on(t, "pods", "pod-busy", "claims")[0].Linked)
-			before, shown := told(t, cluster), neighbours(t, cluster)
+			before, shown := linkedNoticesOf(t, cluster), neighbours(t, cluster)
 
 			close(planning)
 			cluster.serve(nil)
+			time.Sleep(time.Second)
 			synctest.Wait()
 
-			assert.Greater(t, told(t, cluster), before)
+			assert.Greater(t, linkedNoticesOf(t, cluster), before)
 			assert.Equal(t, shown, neighbours(t, cluster))
 			assert.Equal(t, graphquery.LinkedNo, cluster.on(t, "pods", "pod-busy", "claims")[0].Linked)
 		})
@@ -338,13 +327,14 @@ func TestTheWindowIsToldWhenWhatAnUnknownAnswerRestsOnSettles(t *testing.T) {
 			}
 			cluster.serve(nil)
 			require.Equal(t, graphquery.LinkedUnknown, cluster.on(t, "pods", "pod-busy", "claims")[0].Linked, "being listed")
-			before, shown := told(t, cluster), neighbours(t, cluster)
+			before, shown := linkedNoticesOf(t, cluster), neighbours(t, cluster)
 
 			ingestSnapshot(claims, resourcev2.EnumerationExhausted)
+			time.Sleep(time.Second)
 			synctest.Wait()
 			require.True(t, cluster.rig.history.Drain(0))
 
-			assert.Greater(t, told(t, cluster), before)
+			assert.Greater(t, linkedNoticesOf(t, cluster), before)
 			assert.Equal(t, shown, neighbours(t, cluster))
 			assert.Equal(t, graphquery.LinkedNo, cluster.on(t, "pods", "pod-busy", "claims")[0].Linked)
 		})
@@ -412,4 +402,89 @@ func TestATypeThatTheHistoryDoesNotFollowIsNotKeptPendingByTheLinksOfAnother(t *
 		assert.False(t, answer.Coverage.Partial)
 		assert.Empty(t, answer.Coverage.Indexing)
 	})
+}
+
+// The catalog of a connection changes, and for a moment the host holds none that lends: a card is told that its type is on its way, and is asked to read again once the host holds the catalog.
+func TestACatalogThatIsNotHeldForAMomentIsAskedAgainOnceItIs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := declaredCluster{lentPage: newLentPage(t), members: map[string][]declaredMember{}}
+		cluster.manifests.exports("pods")
+		cluster.manifests.asks([]string{"get"}, "pods")
+		require.Equal(t, []string{"held"}, rowNames(cluster.on(t, "pods", "pod-busy", "pods")[0]))
+		planning := make(chan struct{})
+		defer close(planning)
+		declared := cluster.rig.provider.GetRelationshipsFunc
+		cluster.rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+			<-planning
+			return declared(ctx, route, typ)
+		}
+		ctrl := cluster.rig.ingest.ctrl
+		read := cluster.rig.provider.currentCatalog()
+		cluster.rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := read(ctx, request)
+			addType("cogs")(&catalog)
+			return catalog, err
+		})
+		cluster.rig.provider.set("r2", nil)
+		route := cluster.reads.busy.Route
+		ctx := invocation.HostContext(t.Context())
+		// The host keeps the catalog, and has not bound the connection to it yet: it holds none that says what a type is.
+		admission, catalog, err := ctrl.routeCatalog(ctx, "p1", route)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		between := cluster.on(t, "pods", "pod-busy", "pods")[0]
+
+		assert.Equal(t, graphquery.LinkedUnknown, between.Linked)
+		if assert.Len(t, between.Coverage.Indexing, 1) {
+			assert.Equal(t, "pods", between.Coverage.Indexing[0].Type)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		before := linkedNoticesOf(t, cluster)
+
+		_, err = ctrl.resolveCatalogAuthorities(ctx, "p1", route, catalog, admission)
+		require.NoError(t, err)
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		assert.Greater(t, linkedNoticesOf(t, cluster), before)
+		assert.Equal(t, []string{"held"}, rowNames(cluster.on(t, "pods", "pod-busy", "pods")[0]))
+	})
+}
+
+// The changes of a connection that is being listed are told together.
+func TestTheChangesOfAConnectionWithinAMomentAreToldOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := declaredCluster{lentPage: newLentPage(t), members: map[string][]declaredMember{}}
+		cluster.on(t, "pods", "pod-busy", "pods")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		before := linkedNoticesOf(t, cluster)
+
+		for range 5 {
+			cluster.rig.ingest.stateChangedOf(ingestConnectionKey{pluginID: "p1", connection: "busy"})
+			synctest.Wait()
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		assert.Equal(t, before+1, linkedNoticesOf(t, cluster))
+	})
+}
+
+// linkedNoticesOf counts what was told of the linked reads of busy.
+func linkedNoticesOf(t *testing.T, c declaredCluster) int {
+	t.Helper()
+	window, recorded := c.window.(*estatePerfWindow)
+	require.True(t, recorded)
+	window.mu.Lock()
+	defer window.mu.Unlock()
+	count := 0
+	for _, event := range window.told {
+		if payload, linked := event.Data.(LinkedChangedPayload); linked && event.Name == EventLinkedChanged && payload.ConnectionID == "busy" {
+			count++
+		}
+	}
+	return count
 }
