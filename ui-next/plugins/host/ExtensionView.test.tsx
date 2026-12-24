@@ -204,7 +204,8 @@ describe('selected owner sidebar Body', () => {
       ...proto, id: 'object', label: 'Object', placement: 'detail-tab', contract: { package: '@test/points', version: '1.0.0', export: 'object' },
     }] }) };
     const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: peer.id, points: [],
-      offers: [{ ...proto, id: 'rows', label: 'Rows', requests: [], linked: { kinds: ['widgets'] } }], bindings: [{ offer: 'rows', target }] }) };
+      offers: [{ ...proto, id: 'rows', label: 'Rows', requests: [], linked: { kinds: ['widgets'] } }, { ...proto, id: 'other', label: 'Other rows', requests: [], linked: { kinds: ['gadgets'] } }],
+      bindings: [{ offer: 'rows', target }, { offer: 'other', target }] }) };
     await a.replaceSources([owner, source]);
     const visit = {};
     const placement = a.setPlacement({}, { owner: owner.id, point: target, placement: 'detail-tab' as const, visit, visible: true, ready: true,
@@ -213,9 +214,9 @@ describe('selected owner sidebar Body', () => {
     native.read.mockReturnValueOnce(cancellable(Promise.resolve(`System.register(['react','react/jsx-runtime','@omniviewdev/kit'],function(ex){var memo,jsx,Link;return{
       setters:[function(m){memo=m.memo;},function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
         var Row=memo(function Row(p){return jsx('li',{children:jsx(Link,{to:{linked:p.handle},children:p.name})});});
-        ex({rows:Rows});function Rows(props){
+        ex({rows:Rows,other:Rows});function Rows(props){
           const rows=props.linked.state==='ready'?props.linked.rows:[{handle:'h1',displayName:'second'}];
-          return jsx('ul',{children:rows.concat([{handle:'made-up',displayName:'invented'}]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});
+          return jsx('ul',{children:rows.concat([{handle:'made-up',displayName:'invented'},{handle:'g1',displayName:'gadget'}]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});
       }}};});`)));
     const second = { plugin: 'workspace', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
     const unshown = { plugin: 'peer', connection: 'north', reference: { address: { provider: 'peer', type: 'widgets', scope: [], id: 'w1' } } };
@@ -224,15 +225,16 @@ describe('selected owner sidebar Body', () => {
     const links = { hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin }) => (plugin === 'workspace' ? '#/workspace/item?name=second' : undefined)), onOpen: vi.fn<ResourceLinkHandler['onOpen']>(), trusts: person };
     render(<ContributorLinksContext value={links}>
       <ExtensionAuthorityContext.Provider value={a}>
-        <ExtensionView placement={placement} binding={a.eligible(placement)[0]} />
+        <ExtensionView placement={placement} binding={a.eligible(placement).find(one => one.declaration.id === 'rows')} />
       </ExtensionAuthorityContext.Provider>
     </ContributorLinksContext>);
     expect(await screen.findByText('invented')).toBeVisible();
     const row = (handle: string, displayName: string) => ({ relationship: 'uses', sense: 'outgoing' as const, plugin: 'peer', type: 'widgets', connectionLabel: 'West', name: displayName, displayName, handle });
-    const answer = { state: 'ready' as const, asks: new Map([[askId(['widgets'], undefined, false), {
-      linked: 'yes' as const, rows: [row('h1', 'second'), row('h2', 'w1')], targets: new Map([['h1', second], ['h2', unshown]]), truncated: false,
-      coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, refused: undefined,
-    }]]) };
+    const asked = (kind: string, rows: Array<ReturnType<typeof row>>, targets: Map<string, typeof second>) => [askId([kind], undefined, false), {
+      linked: 'yes' as const, rows, targets, truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, refused: undefined,
+    }] as const;
+    // The contributor was told both, by one read; each of its offers opens the rows of its own.
+    const answer = { state: 'ready' as const, asks: new Map([asked('widgets', [row('h1', 'second'), row('h2', 'w1')], new Map([['h1', second], ['h2', unshown]])), asked('gadgets', [row('g1', 'gadget')], new Map([['g1', second]]))]) };
     act(() => {
       a.setLinked(visit, 'peer', 'peer-1', answer);
     });
@@ -245,6 +247,7 @@ describe('selected owner sidebar Body', () => {
     expect(screen.getAllByRole('img')).toHaveLength(1);
     expect(screen.getByRole('img', { name: 'Link: No page shows it.' })).toBeVisible();
     expect(screen.getByText('invented')).toBeVisible();
+    expect(screen.getByText('gadget')).toBeVisible();
 
     // A press that is no person's opens nothing.
     person.mockReturnValueOnce(false);
