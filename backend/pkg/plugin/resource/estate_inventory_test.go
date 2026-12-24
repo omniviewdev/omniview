@@ -110,7 +110,7 @@ func estateTestByNamespace(read func(context.Context, resourcev2.EnumerateReques
 
 func estateTestReport(t *testing.T, inv *EstateInventory, ready func(EstateInventoryReport) bool) EstateInventoryReport {
 	t.Helper()
-	return estateTestReportWithin(t, inv, time.Second, ready)
+	return estateTestReportWithin(t, inv, estateHang, ready)
 }
 
 func estateTestReportWithin(t *testing.T, inv *EstateInventory, budget time.Duration, ready func(EstateInventoryReport) bool) EstateInventoryReport {

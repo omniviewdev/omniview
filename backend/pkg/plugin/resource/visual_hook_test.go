@@ -133,11 +133,11 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
 		tiered(target.Target, "gold", "gold", nil), hostile,
 	}}})
+	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" && len(e.Records) == 2 })
-	records := recordsByID(snapshot.Records)
-	gold := records["gold"]
-	require.NotNil(t, gold.Visuals)
+	records := recordsByID(waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" && len(e.Records) == 2 }).Records)
+	snapshot := waitSourceView(t, events, view.ViewID, toldWithVisuals("gold"))
+	gold := recordsByID(snapshot.Records)["gold"]
 	require.NotNil(t, gold.Visuals.Self)
 	require.Equal(t, visuals.ToneRed, gold.Visuals.Self.Tone)
 	require.Equal(t, "gold", gold.Visuals.Self.Identity)
@@ -178,6 +178,16 @@ func controllerLink(target resourcev2.ReadTarget, id, uid string) resourcev2.Der
 	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: uid, Target: resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: visualOwnerType, ID: id, Scope: []resourcev2.ScopeEntry{}},
 	}}
+}
+
+// toldWithVisuals matches the snapshot event that tells the member id with its visuals. A view is told the rows of a
+// list that is still read without them, and again with them once it is read
+// (TestARowToldWhileItsListLoadsIsToldItsVisualsAtTheEnd).
+func toldWithVisuals(id string) func(viewdata.Event) bool {
+	return func(e viewdata.Event) bool {
+		visuals := recordsByID(e.Records)[id].Visuals
+		return e.Kind == "snapshot" && visuals != nil
+	}
 }
 
 // soleRecord matches a snapshot event that lists only the member id.
@@ -249,9 +259,9 @@ func TestVisualAccessLossDetachesMembers(t *testing.T) {
 	sourceSend(pods.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
 		tiered(target.Target, "web-1", "gold", nil),
 	}}})
+	waitSourceView(t, events, view.ViewID, soleRecord("web-1"))
 	sourceSend(pods.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	web := waitSourceView(t, events, view.ViewID, soleRecord("web-1")).Records[0]
-	require.NotNil(t, web.Visuals)
+	web := waitSourceView(t, events, view.ViewID, toldWithVisuals("web-1")).Records[0]
 
 	sourceSend(pods.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "denied"}})
 	require.Eventually(t, func() bool {
