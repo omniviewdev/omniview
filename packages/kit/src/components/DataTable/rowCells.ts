@@ -4,11 +4,33 @@ export type RowCell = { readonly header: string; readonly text: string };
 /** A missing value draws the dash and nothing else. */
 const MISSING = '\u2014';
 
-/** A row of chips draws the ones that fit and names the rest in its `+N` button. */
+/** A row of chips draws the ones that fit and names the rest in its `+N` button; a `+N` that the page itself draws says them in its tip. */
 function chipWords(chips: Element): string {
-  const shown = Array.from(chips.querySelectorAll(':scope > [data-ov-item]'), (item) => item.textContent.trim());
+  const shown = Array.from(chips.querySelectorAll(':scope > [data-ov-item]'), (item) => {
+    const text = item.textContent.trim();
+    return (/^\+\d+$/.test(text) ? item.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip') : undefined) ?? text;
+  });
   const rest = chips.querySelector(':scope > button')?.getAttribute('aria-label');
   return [...shown, ...(rest == null ? [] : [rest.slice(rest.indexOf(': ') + 2)])].join(', ');
+}
+
+/** The words of an element as a person reads them, a line for each part that is set apart: a button is a command and no value, and an age says its date. */
+function words(element: Element): string[] {
+  if (element.tagName === 'BUTTON') {
+    return [];
+  }
+
+  const at = element.getAttribute('data-ov-at');
+  if (at !== null) {
+    return [new Date(Number(at)).toISOString()];
+  }
+
+  // Text of its own makes one run of an element, with the marks inside it.
+  if (Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '')) {
+    return [element.textContent.trim()];
+  }
+
+  return Array.from(element.children).flatMap(words);
 }
 
 /**
@@ -30,7 +52,7 @@ export function rowCells(trigger: Element): RowCell[] {
 
     const chips = cell.querySelector('[data-ov-part="chip-row"]');
     const header = heads[index]?.textContent.trim() ?? '';
-    const text = chips === null ? cell.textContent.trim() : chipWords(chips);
+    const text = chips === null ? words(cell).filter((word) => word !== '').join('\n') : chipWords(chips);
     return header === '' || text === '' || text === MISSING ? [] : [{ header, text }];
   });
 }

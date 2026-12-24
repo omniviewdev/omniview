@@ -420,6 +420,19 @@
     opacity: 1;
   }
 
+  /* The commands that end a row, with the menu button after them. */
+  .commands {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  /* A control of the end pin is in view wherever the table is scrolled, but the region's scroll padding is for what the pin covers: without this the focus moves the table to clear the pin's own button. WebKit needs more than the pin's width. */
+  .cell[data-ov-pin='end'] button {
+    scroll-margin-inline-end: -9999px;
+  }
+
   .menu:hover {
     background-color: var(--ov-hover-toolbar);
   }

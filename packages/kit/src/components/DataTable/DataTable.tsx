@@ -59,12 +59,15 @@ function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableCo
   return width !== undefined && Number.isFinite(width) && width > 0 ? width : undefined;
 }
 
+/** The width the menu button adds to the commands that end a row. */
+const MENU_ROOM = 30;
+
 /** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
-function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, hasMenu: boolean, sortable: boolean, widths: DataTableLayout['widths']): Array<FitColumn<SortedRow<TRow>>> {
+function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, menu: 'none' | 'own' | 'shared', sortable: boolean, widths: DataTableLayout['widths']): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
-    const trailing = !hasMenu && endsRow(columns, index, sortable);
+    const trailing = menu !== 'own' && endsRow(columns, index, sortable);
     return {
       id: column.id,
       // What the fit remembers about the column is kept under the caller's column, not under this one, which the next list makes again.
@@ -73,7 +76,8 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       // A hidden word takes no room: the planner keeps a column no narrower than its header text, and a word that is not drawn is not text.
       header: column.hideHeader === true && !sorts ? '' : column.header,
       sortable: sorts,
-      width: column.width,
+      // The row's commands make room for the menu button that stands with them.
+      width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM : column.width,
       user: widthGiven(widths, column, trailing),
       lead: column.lead,
       trail: column.trail,
@@ -84,7 +88,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
     };
   });
   const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
-  return hasMenu ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46, trailing: true, text: () => '' }] : led;
+  return menu === 'own' ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46, trailing: true, text: () => '' }] : led;
 }
 
 /** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
@@ -159,8 +163,10 @@ export function DataTable<TRow>({
   const unavailable = selection?.disabledReason;
   const selectReason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const canSort = onSortChange !== undefined;
+  // Rows that end in their own commands keep the menu button in the same cell, so that all of them stay at the end edge.
+  const sharesMenu = hasMenu && endsRow(visible, visible.length - 1, canSort);
   const widths = layout?.widths;
-  const fitted = useMemo(() => fitColumns(visible, hasSelection, hasMenu, canSort, widths), [visible, hasSelection, hasMenu, canSort, widths]);
+  const fitted = useMemo(() => fitColumns(visible, hasSelection, sharesMenu ? 'shared' : hasMenu ? 'own' : 'none', canSort, widths), [visible, hasSelection, hasMenu, sharesMenu, canSort, widths]);
   const first = items?.[0];
   const last = items?.at(-1);
   const { plan, inputs } = useTableFit({
@@ -298,12 +304,13 @@ export function DataTable<TRow>({
       pins={pins}
       menu={rowMenu}
       menuLabel={menuLabel}
+      sharesMenu={sharesMenu}
       groupStart={sort === undefined ? groupStart : undefined}
       span={fitted.length}
       placeholder={placeholder}
       onClick={onBodyClick}
     />
-  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, menuLabel, sort, groupStart, fitted.length, placeholder, onBodyClick]);
+  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, menuLabel, sharesMenu, sort, groupStart, fitted.length, placeholder, onBodyClick]);
 
   // Moving the body window changes none of the header controls or their drag bindings.
   const header = useMemo(() => (
@@ -319,9 +326,9 @@ export function DataTable<TRow>({
       pins={pins}
       sizable={sizable}
       reorder={reorder}
-      menu={hasMenu}
+      menu={hasMenu && !sharesMenu}
     />
-  ), [visible, selection, selectReason, reasonId, sort, onSortChange, pins, sizable, reorder, hasMenu]);
+  ), [visible, selection, selectReason, reasonId, sort, onSortChange, pins, sizable, reorder, hasMenu, sharesMenu]);
 
   return (
     <div

@@ -31,7 +31,7 @@ const definition = {
 } satisfies ListPageDefinition<Item>;
 
 const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({ state: { kind: 'ready' }, rows, complete: true, refreshing: false, refresh: async () => undefined });
-type Extra = Pick<ListPageProps<Item>, 'onCopyValue' | 'onRowMenuClosed' | 'selection'>;
+type Extra = Pick<ListPageProps<Item>, 'onCopyValue' | 'onRowMenuGone' | 'selection'>;
 const page = (extra: Extra = {}, rows?: readonly Item[], shown: ListPageDefinition<Item> = definition) => (
   <MenuHost>
     <ListPage definition={shown} source={source(rows)} {...extra} />
@@ -86,26 +86,54 @@ describe('ListPage: the button of a row and copying from it', () => {
     expect(onCopyValue).toHaveBeenCalledExactlyOnceWith('alpha\ngamma');
   });
 
-  it('says which row went while its menu was open, and says nothing of a row that only changed', async () => {
-    const onRowMenuClosed = vi.fn();
+  it('stays open while its row is the same object, and acts on the newest one at the click', async () => {
     const onCopyValue = vi.fn();
-    const props = { onCopyValue, onRowMenuClosed };
-    const { rerender } = render(page(props));
-    await userEvent.setup().click(button('beta'));
-    rerender(page(props, [ITEMS[0], { ...ITEMS[1], address: '10.0.0.9' }, ITEMS[2]]));
-    expect(onRowMenuClosed).not.toHaveBeenCalled();
-    rerender(page(props, [ITEMS[0], ITEMS[2]]));
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(onRowMenuClosed).toHaveBeenCalledExactlyOnceWith('beta', true);
+    const onRowMenuGone = vi.fn();
+    const chosen = vi.fn();
+    const rowMenu = (row: Item): readonly MenuItem[] => [{ kind: 'action', id: 'open', label: 'Open', onSelect: () => chosen('own', row.address) }];
+    const selection: Extra['selection'] = { actions: [], getRowIdentity: (row) => (row as Item).key, rowItems: (row) => [{ kind: 'action', id: 'remove', label: 'Remove', onSelect: () => chosen('host', row.address) }] };
+    const props = { onCopyValue, onRowMenuGone, selection };
+    const shown = { ...definition, rowMenu };
+    const user = userEvent.setup();
+    const { rerender } = render(page(props, undefined, shown));
+    for (const [item, address] of [['Open', '10.0.0.7'], ['Remove', '10.0.0.8']] as const) {
+      await user.click(button('beta'));
+      rerender(page(props, [ITEMS[0], { ...ITEMS[1], address }, ITEMS[2]], shown));
+      await user.click(screen.getByRole('menuitem', { name: item }));
+    }
+
+    expect(chosen.mock.calls).toEqual([['own', '10.0.0.7'], ['host', '10.0.0.8']]);
+    await user.click(button('beta'));
+    await user.click(screen.getByRole('menuitem', { name: 'Copy' }));
+    rerender(page(props, [ITEMS[0], { ...ITEMS[1], address: '10.0.0.9' }, ITEMS[2]], shown));
+    await user.click(screen.getByRole('menuitem', { name: 'Address' }));
+    expect(onCopyValue).toHaveBeenCalledExactlyOnceWith('10.0.0.9');
+    expect(onRowMenuGone).not.toHaveBeenCalled();
   });
 
-  it('says that a menu bound to its row closed because the row changed', async () => {
-    const onRowMenuClosed = vi.fn();
-    const selection = { actions: [], rowItems: (row: Item): readonly MenuItem[] => [{ kind: 'action', id: 'remove', label: `Remove ${row.name}`, onSelect: () => undefined }] };
-    const { rerender } = render(page({ onRowMenuClosed, selection }));
+  it.each<[string, readonly Item[]]>([
+    ['went', [ITEMS[0]!, ITEMS[2]!]],
+    ['was replaced under its key', [ITEMS[0]!, { ...ITEMS[1]!, address: 'another' }, ITEMS[2]!]],
+  ])('closes and says so when its object %s', async (_how, rows) => {
+    const onRowMenuGone = vi.fn();
+    // An object's identity: here its address says which object it is.
+    const selection: Extra['selection'] = { actions: [], getRowIdentity: (row) => (row as Item).address };
+    const props = { onRowMenuGone, selection, onCopyValue: vi.fn() };
+    const { rerender } = render(page(props));
     await userEvent.setup().click(button('beta'));
-    rerender(page({ onRowMenuClosed, selection }, [ITEMS[0], { ...ITEMS[1], address: '10.0.0.9' }, ITEMS[2]]));
+    rerender(page(props, rows));
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(onRowMenuClosed).toHaveBeenCalledExactlyOnceWith('beta', false);
+    expect(onRowMenuGone).toHaveBeenCalledExactlyOnceWith('beta');
+  });
+
+  it('copies the text a column says of the row, where it says one', async () => {
+    const onCopyValue = vi.fn();
+    const stacked = { ...definition, columns: [{ id: 'name', header: 'Name', fit: 'id' as const, text: (row: Item) => row.name, cell: (row: Item) => <div><span>{row.name}</span><span>{row.key}</span></div> }] };
+    render(page({ onCopyValue }, undefined, stacked));
+    const user = userEvent.setup();
+    await user.click(button('alpha'));
+    await user.click(screen.getByRole('menuitem', { name: 'Copy' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Name' }));
+    expect(onCopyValue).toHaveBeenCalledExactlyOnceWith('alpha');
   });
 });

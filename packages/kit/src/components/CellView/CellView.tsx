@@ -64,7 +64,7 @@ function statusOf(cell: StatusCell): ReactElement {
 function AgeView({ at }: { readonly at: number }): ReactElement {
   const label = useAge(at, compactAge);
   const [mounted] = useState(() => Date.now());
-  return label === '' ? <MissingValue /> : <span data-ov-tip={ageTip(new Date(at), mounted)}>{label}</span>;
+  return label === '' ? <MissingValue /> : <span data-ov-at={at} data-ov-tip={ageTip(new Date(at), mounted)}>{label}</span>;
 }
 
 /** A span that has not ended is kept current by the same clock; a finished one needs none and subscribes to nothing. */

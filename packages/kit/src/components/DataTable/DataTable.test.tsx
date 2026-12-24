@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, type MenuAction } from '../Menu';
+import { CellView } from '../CellView';
 import { DataTable } from './DataTable';
 import { rowCells } from './rowCells';
 import type { DataTableColumn, DataTableSort } from './types';
@@ -729,6 +730,41 @@ describe('a held selection column', () => {
   });
 });
 
+describe('what a row says (rowCells)', () => {
+  type Named = { readonly id: string };
+  const said = (cells: ReadonlyArray<DataTableColumn<Named>>) => {
+    let trigger: Element | undefined;
+    const menus = { rows: (_key: string | undefined, element: HTMLElement) => {
+      trigger = element;
+      return null;
+    } };
+    render(
+      <MenuHost menus={menus}>
+        <DataTable label="Named" rows={[{ id: 'web-1' }]} getRowKey={(row) => row.id} columns={cells} rowMenu="rows" rowMenuLabel={(row) => row.id} />
+      </MenuHost>,
+    );
+    fireEvent.contextMenu(screen.getAllByRole('cell')[0]!, { button: 2 });
+    return Object.fromEntries(rowCells(trigger!).map(({ header, text }) => [header, text]));
+  };
+
+  it('keeps stacked parts apart, gives every tag, the date of an age and no command', () => {
+    const tags = Array.from({ length: 11 }, (_, index) => ({ text: `t${index}` }));
+    const at = Date.UTC(2026, 0, 2, 3, 4, 5);
+    expect(said([
+      { id: 'name', header: 'Name', fit: 'id', cell: (row) => <div><span>{row.id}</span><span>arn:1</span></div> },
+      { id: 'marked', header: 'Marked', fit: 'flex', cell: () => <span>we<mark>b</mark></span> },
+      { id: 'tags', header: 'Tags', fit: 'flex', cell: () => <CellView cell={{ kind: 'tags', items: tags }} /> },
+      { id: 'age', header: 'Age', fit: 'fixed', width: 60, cell: () => <CellView cell={{ kind: 'age', at }} /> },
+      { id: 'commands', header: 'Commands', fit: 'fixed', width: 80, cell: () => <button type="button">Connect</button> },
+    ])).toEqual({
+      Name: 'web-1\narn:1',
+      Marked: 'web',
+      Tags: `${tags.slice(0, 8).map((tag) => tag.text).join(', ')}, t8, t9, t10`,
+      Age: '2026-01-02T03:04:05.000Z',
+    });
+  });
+});
+
 describe('the row menu button', () => {
   const resolver = vi.fn((key: string | undefined): MenuAction[] | null => (key === undefined ? null : [{ kind: 'action', id: 'open', label: `Open ${key}`, onSelect: () => undefined }]));
   const table = (rowCount: number) => (
@@ -766,6 +802,16 @@ describe('the row menu button', () => {
     rerender(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} rowMenu="rows" />);
     expect(screen.queryByRole('button', { name: /^Actions/ })).toBeNull();
     expect(screen.getAllByRole('columnheader')).toHaveLength(columns.length);
+  });
+
+  it('stands with the commands that end a row, so that both stay at the end edge', () => {
+    VIEWPORT.width = 300;
+    const open: DataTableColumn<Item> = { id: 'open', header: 'Open', hideHeader: true, fit: 'fixed', width: 80, cell: () => <button type="button">Open</button> };
+    render(<DataTable label="Items" rows={items(1)} getRowKey={getRowKey} columns={[...columns, open]} rowMenu="rows" rowMenuLabel={(row) => `Actions for ${row.name}`} />);
+    const cell = screen.getByRole('button', { name: 'Open' }).closest('td')!;
+    expect(cell.getAttribute('data-ov-pin')).toBe('end');
+    expect(within(cell).getByRole('button', { name: 'Actions for item-0' })).toBeTruthy();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(columns.length + 1);
   });
 
   it('says what each column of a row says, without the selection, the menu or a missing value', () => {
