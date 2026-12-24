@@ -31,7 +31,6 @@ const (
 type Host interface {
 	Serves(pluginID, connection string) bool
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
-	OnChange(subscriber func(pluginID, connection string)) func()
 	Subject(pluginID, connection, typ, addressKey, incarnation string) (string, resource.CheckPresence)
 	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
 }
@@ -42,10 +41,20 @@ type Registry interface {
 	Subscribe(changed func(revision uint64)) func()
 }
 
+// Published is what takes up into the list of problems what the checks of the connections say.
+// [problemsource.Source] implements it, and follows the changes of the host.
+type Published interface {
+	// Follow calls rebuilt after each rebuild of the list, until the function it answers is called.
+	Follow(rebuilt func()) func()
+	// Behind says that a change waits for a rebuild.
+	Behind() bool
+}
+
 // Config is what the source stands on. Every member is required.
 type Config struct {
-	Host     Host
-	Registry Registry
+	Host      Host
+	Registry  Registry
+	Published Published
 	// Checks lists the loaded checks.
 	Checks func() []checks.LoadedCheck
 }
@@ -161,8 +170,12 @@ func count(out *agentcontext.Findings, record *problems.Record) bool {
 }
 
 // Follow tells changed of every change of the list of problems, and of every change of what the checks of a connection
-// hold, which can change what is covered without changing the list. A burst of them is told once: changed is called at
-// most once in each [quiet], and not after the function that Follow answers has returned.
+// hold, which can change what is covered without changing the list. changed is not called after the function that Follow
+// answers has returned.
+//
+// A change of the checks is told when the list has taken it up, after the rebuild: a moment earlier, an object with a new
+// finding would read as not checked, and then as with the finding. The rebuilds are apart by themselves. A burst of other
+// changes of the list is told once, at most once in each [quiet], and not while a rebuild is waited for, which tells.
 func (s *Source) Follow(changed func()) func() {
 	var (
 		mu     sync.Mutex
@@ -174,6 +187,13 @@ func (s *Source) Follow(changed func()) func() {
 		defer mu.Unlock()
 		timer = nil
 		// changed does not block ([agentcontext.Health]), so that it is called under the lock that stop takes.
+		if !closed && !s.config.Published.Behind() {
+			changed()
+		}
+	}
+	rebuilt := func() {
+		mu.Lock()
+		defer mu.Unlock()
 		if !closed {
 			changed()
 		}
@@ -186,10 +206,10 @@ func (s *Source) Follow(changed func()) func() {
 		}
 	}
 	list := s.config.Registry.Subscribe(func(uint64) { gather() })
-	host := s.config.Host.OnChange(func(string, string) { gather() })
+	published := s.config.Published.Follow(rebuilt)
 	return func() {
 		list()
-		host()
+		published()
 		mu.Lock()
 		defer mu.Unlock()
 		closed = true

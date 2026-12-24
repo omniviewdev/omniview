@@ -1101,7 +1101,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
 		os.Exit(1)
 	}
-	pageHealth := healthsource.New(healthsource.Config{Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks})
+	pageHealth := healthsource.New(healthsource.Config{
+		Host: checkHost, Registry: problemList, Published: checkProblems, Checks: checkHost.Engine().Checks,
+	})
 	pageSignals := contextsource.New(contextsource.Config{
 		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
 		AfterFunc: func(wait time.Duration, run func()) { time.AfterFunc(wait, run) },
