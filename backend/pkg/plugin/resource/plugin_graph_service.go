@@ -175,11 +175,14 @@ func (s *PluginGraphService) Open(ctx context.Context, caller PluginGraphCaller,
 	if !s.queries.ownsWindow(ctx, window) {
 		return none, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
 	}
-	admitted, err := s.queries.boundary.Admit(ctx, graphquery.OperationLinked, noTarget())
-	if err != nil {
-		return none, err
-	}
-	return s.queries.hub.OpenPageHandle(admitted, window, invocation.ForPluginUI(caller.Plugin, window).Principal(), handle)
+	var named, unnamed graphquery.Target
+	// The hub answers from the handle alone: the call reads nothing, and takes no place among the reads.
+	err := s.queries.serveFree(ctx, graphquery.OperationLinked, unnamed, func(ctx context.Context, _ *graphHistoryCall) error {
+		var openErr error
+		named, openErr = s.queries.hub.OpenPageHandle(ctx, window, invocation.ForPluginUI(caller.Plugin, window).Principal(), handle)
+		return openErr
+	})
+	return named, err
 }
 
 // History is [GraphQueryService.History] of a resource of the plugin.

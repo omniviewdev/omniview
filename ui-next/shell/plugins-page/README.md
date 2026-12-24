@@ -9,7 +9,7 @@ The host's singleton Plugins tab (`host:plugins`) shows installed plugins and th
 - Confirm an install, update, reinstall or downgrade for a specific registry release. The confirmation identifies the listing and shows the selected package's declarations, not grants. Omniview refuses a change if the registry or installed package changes after selection.
 - On a feature build, choose **Registry**, select a plugin, and check the version and channel before installing. Use **Refresh the registry** if the build arrived after opening the page. With Settings → General → Updates set to Automatic, an enabled registry installation following the host gets newer compatible releases on startup; otherwise the update is only reported. Choosing a different channel in **Versions** pins it instead.
 - Use the Installed switch to enable or disable a plugin. Reload, retry and uninstall remain available where the host supports them. The header and status lane report what the host actually did.
-- In the desktop app, use Add a plugin to select a local archive or link a development folder. For a linked plugin, Status shows its development state and offers Rebuild and build output. Browser server mode does not expose native pickers.
+- In the desktop app, use Add a plugin to install a package file or link a development folder. For a package file the host shows the file dialog, asks in its own consent window (install, update, downgrade or reinstall) and installs only the bytes it read for that question. For a linked plugin, Status shows its development state and offers Rebuild and build output. Browser server mode does not expose native pickers.
 
 The sidebar belongs to this page. The palette's Plugins command opens the tab.
 

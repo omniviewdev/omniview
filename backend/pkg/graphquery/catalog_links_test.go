@@ -54,6 +54,35 @@ func TestCatalogLinksExcludeDeniedConnectionsBeforeExpansion(t *testing.T) {
 	assert.Empty(t, with.KeyKinds)
 }
 
+// The page of a browser is a window the host did not create: it follows no link. A list asks what can link to its type as soon as it shows, before anything of the connection
+// is recorded, and is answered as it is once something is: a catalog that says nothing of links.
+func TestCatalogOfATypeOfAnUnrecordedConnectionIsEmptyForAWindowThatFollowsNoLink(t *testing.T) {
+	rig := newIngressRig(t)
+	rig.linkSource(nil).rules = canLinkRules()
+	rig.hub.policy = access.New(rig.sources, access.WithWindows(linkWindows{}))
+	rig.hub.gate = worldGate{recorded: nil}
+	read := func(typ string) (CatalogResult, error) {
+		scope := invocation.NewScope(invocation.KindWindow)
+		allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+		ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(t.Context(), scope), OperationCatalog, invocation.Target{
+			Provider: "kubernetes", Connection: "k1", ResourceType: "", Object: "", Action: "", Scope: nil,
+		})
+		require.NoError(t, err)
+		return rig.hub.Catalog(ctx, scope.Principal(), CatalogRequest{Target: Target{PluginID: "kubernetes", Route: connectionRoute("k1"), Reference: nil}, Type: typ})
+	}
+
+	got, err := read("ingresses")
+	require.NoError(t, err)
+	assert.Empty(t, got.Types)
+	assert.Empty(t, got.Relationships)
+	assert.Empty(t, got.LabelKeys)
+	assert.Nil(t, got.LinkedTypes)
+	assert.Nil(t, got.KeyKinds)
+
+	_, err = read("")
+	assert.Equal(t, "UNAVAILABLE", codeOf(err), "a catalog of what is recorded, of a connection with nothing recorded, is still told as such")
+}
+
 func TestCatalogListsTheKeyKindsOfTheConnectionsTheCallerMayRead(t *testing.T) {
 	rig := newIngressRig(t)
 	source := rig.linkSource(nil)
