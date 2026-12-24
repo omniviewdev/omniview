@@ -18,7 +18,7 @@ export {
   startListFilterOptions,
 } from './listFilters';
 export type { AppliedListFilter, CompiledListFilter, ListFilterMatch, ListFilterMemoryChange, ListFilterOptions } from './listFilters';
-export { DetailPage } from './DetailPage';
+export { DetailPage, PageLayer } from './DetailPage';
 export type { DetailPageProps } from './DetailPage';
 export { facetsOf, headingOf, nameOf, titleOf } from './detailIdentity';
 export type { RouteParams } from './detailIdentity';

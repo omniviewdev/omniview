@@ -423,7 +423,7 @@ export class VisualStore {
     if (count > 0) {
       this.#refs.set(style, count);
       if (count === 1 && step === 1) {
-        this.#source(style.src, 1);
+        this.#source(style, 1);
       }
 
       return;
@@ -434,10 +434,10 @@ export class VisualStore {
       this.#byId.delete(style.id);
     }
 
-    this.#source(style.src, -1);
+    this.#source(style, -1);
   }
 
-  #source(src: string | undefined, step: 1 | -1): void {
+  #source({ src, mode }: VisualStyle, step: 1 | -1): void {
     if (src === undefined) {
       return;
     }
@@ -453,6 +453,11 @@ export class VisualStore {
       // Fetched once while a style draws it, before the rows that draw it mount.
       const image = new Image();
       image.decoding = 'async';
+      if (mode === 'mask') {
+        // As the mask will ask (the kit's `KindTile`): WebKit drops a copy asked for in another mode and loads the picture again.
+        image.crossOrigin = 'anonymous';
+      }
+
       image.src = src;
     }
   }

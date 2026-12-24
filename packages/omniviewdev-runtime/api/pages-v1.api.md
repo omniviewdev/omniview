@@ -531,6 +531,7 @@ export type ListPageV1<TRow> = {
 export type ListPageViewV1<TRow> = {
     readonly frame: FrameV1;
     readonly source: ListSource<TRow>;
+    readonly layer?: ReactNode;
     readonly summary?: ListSummaryV1 | undefined;
     readonly headerMenuOutlet?: MenuOutlet | undefined;
     readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;

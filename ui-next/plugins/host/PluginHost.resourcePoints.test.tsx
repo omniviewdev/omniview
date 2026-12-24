@@ -128,6 +128,16 @@ const tags = contributor('tags', [
   { id: 'wipe', label: 'Wipe cog', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'command', confirm: { title: 'Wipe?', body: 'All goes.', verb: 'Wipe', destructive: true } } },
 ], [{ target: 'host/resource-item', offer: 'tagged', when: [{ label: 'app' }] }, { target: 'host/resource-item', offer: 'wipe' }]);
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [], offers: [], bindings: [] }) };
+/** The owner with a sidebar others put a tool in, and a plugin whose menu item of any resource opens its own tool there. */
+const sidebarOwner: ExtensionSource = { ...owner, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [],
+  points: [{ id: 'tools', label: 'Tools', kind: 'view', placement: 'sidebar', protocol: 'owner/tools@1', fields: {}, contract: { package: '@unit/points', version: '1.0.0', export: 'tools' } }] }) };
+const spanners = contributor('spanners', [
+  { id: 'tool', label: 'Spanner tool', kind: 'view', protocol: 'owner/tools@1', fields: {}, requests: [] },
+  { id: 'open-tool', label: 'Open spanners', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'openView', point: 'owner/tools', offer: 'tool' } },
+], [{ target: 'owner/tools', offer: 'tool' }, { target: 'host/resource-item', offer: 'open-tool' }]);
+const toolViews = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
+  ex('tool',function Tool(){return jsx('p',{children:'Tool body'});});
+}};});`;
 
 const NO_LANE: readonly never[] = [];
 const NO_SHELLS: readonly never[] = [];
@@ -167,7 +177,8 @@ type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconne
 
 async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [] }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
-  await authority.replaceSources([...contributors, owner]);
+  const sidebar = contributors.includes(spanners);
+  await authority.replaceSources([...contributors, sidebar ? sidebarOwner : owner]);
   let record: HostRecord | undefined = recordOf('first');
   const listeners = new Set<() => void>();
   const subscribe = (notify: () => void) => {
@@ -265,7 +276,9 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     kind: 'overview', definition: { title: 'Summary', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }] },
     usePage: () => ({ source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: { tabs: { main: OWNED } } } }),
   };
-  const contribution = acme({ pages: { ...acme().pages, item: detail, items: list, summary }, home: 'items' });
+  const nodes = [{ id: 'items', label: 'Items', icon: 'box' }] as const;
+  const contribution = acme({ pages: { ...acme().pages, item: detail, items: list, summary }, home: 'items',
+    ...(sidebar ? { sidebar: { label: 'Owner navigation', title: 'Owner', outlet: 'tools', nodes, useNodes: () => nodes } } : {}) });
   const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }, ...others]);
   const here = kind === 'detail' ? { plugin: 'owner', contribution: 'item', params: { name: 'first', connection: 'west' } } : { plugin: 'owner', contribution: kind === 'list' ? 'items' : 'summary', params: { connection: 'west' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
@@ -335,7 +348,7 @@ beforeEach(async () => {
   host.actions = [];
   host.gate = undefined;
   // As the binding answers: a promise that can be cancelled.
-  readAsset.mockReset().mockImplementation((id: string, _generation, role) => assetRead(role === 'features' ? cardCode.get(id) ?? features : views));
+  readAsset.mockReset().mockImplementation((id: string, _generation, role) => assetRead(role === 'features' ? cardCode.get(id) ?? features : id === 'spanners' ? toolViews : views));
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
 });
 afterEach(() => {
@@ -697,6 +710,24 @@ describe('an item that opens a tab, on a page that is not yet complete', () => {
     });
     expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
     expect(told(notices())).toEqual([]);
+  });
+});
+
+describe('an item of the host\'s menu that opens its own plugin\'s view in the sidebar', () => {
+  it.each([
+    ['the header of the page of a resource', 'detail', async () => {
+      await openHeader();
+    }],
+    ['the menu of a row', 'list', async () => {
+      await rest('row-1');
+      openRow('row-1');
+    }],
+  ] as const)('is offered in %s, where the window has that sidebar, and opens it', async (_where, kind, open) => {
+    await mount(kind, [spanners]);
+    await act(async () => undefined);
+    await open();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open spanners' }));
+    expect(await screen.findByText('Tool body')).toBeVisible();
   });
 });
 

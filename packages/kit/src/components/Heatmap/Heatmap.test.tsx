@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -100,6 +100,16 @@ describe('Heatmap props', () => {
 });
 
 describe('the Heatmap examples', () => {
+  it('makes each rollout state readable without hover, mounting details only while expanded', () => {
+    render(<examples.Rollout />);
+    const trigger = screen.getByRole('button', { name: /ready/u });
+    expect(screen.queryByRole('list')).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toContain('checkout-11: Failed');
+    expect(screen.getAllByRole('listitem')).toHaveLength(cells().length);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('list')).toBeNull();
+  });
   it('render, and axe finds no violation in any of them', async () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
