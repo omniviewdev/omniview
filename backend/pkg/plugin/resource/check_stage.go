@@ -442,24 +442,23 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 	}
 	for address, row := range pass.rows {
 		before, known := f.rows[address]
+		same := known && sameObject(before.subject.Reference.Incarnation, row.subject.Reference.Incarnation)
 		// Another object under the name: the one that was held is gone.
-		if known && !sameObject(before.subject.Reference.Incarnation, row.subject.Reference.Incarnation) {
+		if known && !same {
 			f.rememberLocked(address, before.subject.Reference.Incarnation)
-			known = false
 		}
-		if known {
+		if same {
 			row.since = before.since
 		} else {
 			row.since, entered = f.published+1, true
 		}
-		// before is the zero row of an address that held nothing.
-		if before.subject.Key != row.subject.Key {
-			if before.subject.Key != "" {
+		if !known || before.subject.Key != row.subject.Key {
+			if known {
 				release(before.subject.Key)
 			}
 			f.keys[row.subject.Key]++
 		}
-		if before.held.ref != row.held.ref && before.subject.Key != "" {
+		if known && before.held.ref != row.held.ref {
 			dropped = append(dropped, before.held)
 		}
 		f.rows[address] = row
