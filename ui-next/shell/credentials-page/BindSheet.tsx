@@ -22,7 +22,7 @@ export type Target = { readonly connection: string; readonly slot: string; reado
 export type BindMode =
   | { readonly kind: 'bind'; readonly row: Row }
   /** `meta` is what the sheet says under its title; `current` is what the slot is bound to now, where the page knows it (an unbound slot has none: choosing a credential for it binds). */
-  | { readonly kind: 'change' | 'clear'; readonly plugin: string; readonly meta: string; readonly use: Target; readonly current: Row | undefined };
+  | { readonly kind: 'change' | 'clear'; readonly plugin: string; readonly meta: string; readonly use: Target; readonly current: Row | undefined; /** A credential a person chose elsewhere, for a slot that holds nothing: the sheet starts with it. */ readonly chosen?: string | undefined };
 
 type BindSheetProps = {
   readonly mode: BindMode;
@@ -50,7 +50,7 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose, note, bui
   const [declared, setDeclared] = useState<Declared | undefined | null>(mode.kind === 'clear' ? undefined : null);
   const [connection, setConnection] = useState('');
   const [slot, setSlot] = useState('');
-  const [credential, setCredential] = useState(mode.kind === 'change' && current?.form === 'credential' ? current.id : '');
+  const [credential, setCredential] = useState(mode.kind !== 'change' ? '' : current?.form === 'credential' ? current.id : (mode.chosen ?? ''));
   const [apply, setApply] = useState<ApplyMode>('next-start');
   const [pending, setPending] = useState(false);
   // What the host said the slot holds when the person confirmed and it was not what the sheet showed (`moved` of the store): shown until this window's own read has caught up.

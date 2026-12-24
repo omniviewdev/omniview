@@ -1,4 +1,5 @@
 import { Button, EmptyState, InspectorPanel, KeyValue, Notice, type KeyValueRow } from '@omniviewdev/kit';
+import type { ReactNode } from 'react';
 import type { BindMode, Target } from './BindSheet';
 import type { SlotRow } from './core/slots';
 import { SLOTS } from './core/words';
@@ -9,11 +10,11 @@ import { PluginMarkIcon, useMark } from './marks';
 // The detail of the slot on screen, as the quick-view panel of the window's other pages: the connection by name, where the slot stands, what it takes and what is bound to it, and what a person can do with it: choose a credential for it (which binds an unbound slot and
 // changes a bound one) and clear it. Both go through the sheet that asks first (`BindSheet`); a plugin that does not run is asked nothing, and a damaged record of a connection's bindings has no slot to choose for: it is cleared.
 
-type DetailProps = { readonly row: SlotRow | undefined; readonly onBind: (mode: BindMode) => void; readonly onClose: () => void };
+type DetailProps = { readonly row: SlotRow | undefined; readonly onBind: (mode: BindMode) => void; readonly onClose: () => void; /** What the host suggests for the slot, where nothing is bound to it. */ readonly suggested?: ReactNode };
 
-const targetOf = (row: SlotRow): Target => ({ connection: row.connection, slot: row.slot, slotTitle: row.slotTitle, name: row.name, connected: row.connected });
+export const targetOf = (row: SlotRow): Target => ({ connection: row.connection, slot: row.slot, slotTitle: row.slotTitle, name: row.name, connected: row.connected });
 
-export function SlotDetail({ row, onBind, onClose }: DetailProps) {
+export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
   const mark = useMark(row?.plugin ?? '');
   const status = useCredentialHeader(row?.face);
   const facts: KeyValueRow[] =
@@ -76,6 +77,8 @@ export function SlotDetail({ row, onBind, onClose }: DetailProps) {
               {`${row.refusal.label}. ${row.refusal.line}`}
             </Notice>
           )}
+          {/* Last, so that what arrives in it moves nothing above. */}
+          {suggested}
         </InspectorPanel>
       )}
     </aside>

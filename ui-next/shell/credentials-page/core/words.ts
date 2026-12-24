@@ -263,6 +263,8 @@ export const SLOTS = Object.freeze({
   actions: { choose: 'Choose…', clear: 'Clear' },
   select: { title: 'Select a slot', hint: 'Its details appear here.' },
   reading: 'Reading the slots of each plugin…',
+  /** What the slot's detail holds in the place of the suggestions before their part of the page is loaded, and where it cannot be. */
+  suggested: { title: 'Suggested', reading: 'Reading suggestions…', unloaded: 'Couldn\'t load suggestions. Reload Omniview to try again.' },
 });
 
 /** Why the host does not serve an issuer, in a few words after its name, by the host's word; a word of a newer host is `unknown`. */
