@@ -117,10 +117,10 @@ func reviewWith(
 	go func() {
 		defer close(done)
 		review := deleteReview{source: source, catalog: catalog, descriptor: descriptor, observation: observation}
-		var results []*actions.DeleteEvidence
-		results, readErr = review.read(ctx, []resourcev2.MutationRequest{request})
-		if readErr == nil && results[0] != nil {
-			evidence = *results[0]
+		var result actions.DeleteRecheck
+		result, readErr = review.read(ctx, []resourcev2.MutationRequest{request})
+		if readErr == nil {
+			evidence, readErr = *result.Evidence[0], result.Lost[0]
 		}
 	}()
 	if serve != nil {

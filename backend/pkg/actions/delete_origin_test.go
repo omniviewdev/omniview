@@ -77,12 +77,12 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 				return NativeDeletePlan{
 					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
 					Evidence: make([]*DeleteEvidence, len(requests)), Release: release,
-					Recheck: func(ctx context.Context) error {
+					Recheck: func(ctx context.Context) (DeleteRecheck, error) {
 						f.rechecks.Add(1)
 						if f.recheck != nil {
-							return f.recheck(ctx)
+							return DeleteRecheck{}, f.recheck(ctx)
 						}
-						return invocation.Recheck(ctx)
+						return recheckUnchanged(ctx)
 					},
 					Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 						return f.dispatch(ctx, host, plugin, request, gate)
@@ -145,7 +145,7 @@ type wailsDeleteOriginReceipt struct {
 
 func (f *wailsDeleteOriginFixture) start(token string) <-chan wailsDeleteOriginReceipt {
 	const reference = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"},"incarnation":"uid"}`
-	encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `,"expectedRevision":"v1"}],"token":"` + token + `"}`
+	encoded := `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + token + `"}`
 	done := make(chan wailsDeleteOriginReceipt, 1)
 	go func() {
 		result, err := f.service.Run(f.caller, wailsTestDeletePlugin, laneDelete, encoded)

@@ -45,8 +45,13 @@ func deleteRepresentation(descriptor resourcev2.ResourceType) string {
 	return ""
 }
 
-// The native record can contradict the selected revision, but never replaces
-// it. Delete-only grants still use the provider's exact mutation preconditions.
+// A target that is no longer the object the person chose. The incarnation decides that, never the version.
+var (
+	errDeleteGone     = resourcev2.NewError("NOT_FOUND", "This resource is gone. It was not deleted.")
+	errDeleteReplaced = resourcev2.NewError("RESET_REQUIRED", "This resource was replaced by another one with the same name. It was not deleted.")
+)
+
+// The native record says whether the selected object is still there. Delete-only grants still use the provider's exact mutation preconditions.
 func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
 	var record resourcev2.Record
 	getter, ok := source.provider.(resourcev2.Getter)
@@ -78,6 +83,12 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 	}
 	observed, err := getter.Get(ctx, request)
 	if err != nil {
+		switch apperror.ForResource(err, "").Code {
+		case "NOT_FOUND":
+			return record, errDeleteGone
+		case "RESET_REQUIRED":
+			return record, errDeleteReplaced
+		}
 		return record, optionalDeleteReadError(err)
 	}
 	if err = invocation.Recheck(ctx); err != nil {
@@ -87,13 +98,10 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 		return record, err
 	}
 	if observed.Reference.Incarnation == nil || *observed.Reference.Incarnation != *mutation.Reference.Incarnation {
-		return record, resourcev2.NewError("RESET_REQUIRED", "The selected resource incarnation changed.")
+		return record, errDeleteReplaced
 	}
 	if err = resourcev2.ValidateOperationResult(request, observed, descriptor); err != nil {
 		return record, err
-	}
-	if observed.SourceRevision != nil && *observed.SourceRevision != *mutation.ExpectedRevision {
-		return record, resourcev2.NewError("CONFLICT", "The selected resource revision changed.")
 	}
 	return observed, nil
 }
@@ -124,13 +132,24 @@ type deletePreview struct {
 	limited   bool
 	cited     map[string]struct{}
 	inspected int
+	// lost is why the target is no longer the object that was chosen.
+	lost error
+}
+
+// loses keeps err as the reason the target is lost, where it is one.
+func (p *deletePreview) loses(err error) bool {
+	if err == errDeleteGone || err == errDeleteReplaced { //nolint:errorlint // the two values themselves: the host's own, never wrapped.
+		p.lost = err
+		return true
+	}
+	return false
 }
 
 // read groups the targets in first-seen scope order. Each root is checked before its scope is listed and again before using the listing; the consent stays in request order.
 // The verified evidence (the record reads and the ownership walk) is read first, exactly as it always was, under the whole of the review's deadline. Every target then carries the graph's count
 // of what depends on it, read last and all of them together under one bound of what is left of the review's time: the review always says either the count or that the graph gave none, and the
-// advisory count never takes time that the evidence needs.
-func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationRequest) ([]*actions.DeleteEvidence, error) {
+// advisory count never takes time that the evidence needs. A target that is gone or replaced fails nothing here: it is returned as lost, by its place.
+func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
 	proof, cancel := context.WithTimeout(ctx, deleteReadTimeout)
 	defer cancel()
 	read, stop := context.WithTimeout(proof, deleteReadTimeout-deleteProofTime)
@@ -138,19 +157,25 @@ func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationR
 	previews := make([]deletePreview, len(requests))
 	for _, group := range deleteScopes(requests, previews) {
 		if err := r.readScope(proof, read, group); err != nil {
-			return nil, err
+			return actions.DeleteRecheck{}, err
 		}
 	}
 	r.countDependents(proof, previews)
-	evidence := make([]*actions.DeleteEvidence, len(previews))
+	result := actions.DeleteRecheck{Evidence: make([]*actions.DeleteEvidence, len(previews)), Lost: nil}
 	for i := range previews {
 		p := &previews[i]
 		if p.limited {
 			p.Warnings = append(p.Warnings, deleteEvidenceLimited)
 		}
-		evidence[i] = &p.DeleteEvidence
+		result.Evidence[i] = &p.DeleteEvidence
+		if p.lost != nil {
+			if result.Lost == nil {
+				result.Lost = make(map[int]error)
+			}
+			result.Lost[i] = p.lost
+		}
 	}
-	return evidence, ctx.Err()
+	return result, ctx.Err()
 }
 
 // All targets already share a route, authority and type; only exact scopes may differ.
@@ -210,6 +235,7 @@ func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, erro
 	c := r.source.ctrl
 	record, err := c.observeDeleteRecord(ctx, r.source, r.catalog, r.descriptor, *p.request)
 	switch {
+	case p.loses(err):
 	case missingDeleteRead(ctx, err):
 		c.logDeleteGap(r.descriptor.Type, "root read refused or timed out", err)
 		p.limited = true
@@ -349,6 +375,9 @@ func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deleteP
 	if missingDeleteRead(ctx, err) || (err == nil && again.SourceRevision == nil) {
 		c.logDeleteGap(r.descriptor.Type, "root recheck unavailable", err)
 		p.limited = true
+		return nil
+	}
+	if p.loses(err) {
 		return nil
 	}
 	if err != nil {

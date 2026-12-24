@@ -30,7 +30,7 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 				Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "shared"}, {Dimension: "zone", Value: "central"}},
 			},
 			Incarnation: new(fmt.Sprintf("uid-%d", i)),
-		}, ExpectedRevision: new("revision")}
+		}}
 	}
 	for _, size := range []int{0, 1, 3, 50, 51} {
 		batch := DeleteBatchRequest{Route: input.Route, Targets: input.Targets[:size], Token: ""}
@@ -56,7 +56,7 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 
 	batch.Targets = batch.Targets[:1]
-	batch.Targets[0].ExpectedRevision = nil
+	batch.Targets[0].Reference.Incarnation = nil
 	_, err = ownDeleteBatch(batch)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 }
@@ -64,14 +64,13 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 func TestDeleteTargetRejectsAliasesAndInjectedEvidence(t *testing.T) {
 	const reference = `"reference":{"address":{"provider":"p","authority":"a","type":"t","scope":[],"id":"i"},"incarnation":"uid"}`
 	for _, extra := range []string{
-		`"ExpectedRevision":"revision"`,
-		`"expectedRevision":null`,
-		`"expectedRevision":"first","expectedRevision":"second"`,
-		`"expectedRevision":"revision","evidence":{"warnings":["fake warning"]}`,
-		`"expectedRevision":"revision","label":"Wrong target"`,
-		`"expectedRevision":"revision","displayName":"Wrong target"`,
-		`"expectedRevision":"revision","kind":"Wrong type"`,
-		`"expectedRevision":"revision","qualifier":"Wrong scope"`,
+		`"Reference":{}`,
+		`"expectedRevision":"revision"`,
+		`"evidence":{"warnings":["fake warning"]}`,
+		`"label":"Wrong target"`,
+		`"displayName":"Wrong target"`,
+		`"kind":"Wrong type"`,
+		`"qualifier":"Wrong scope"`,
 	} {
 		var target DeleteBatchTarget
 		require.Error(t, json.Unmarshal([]byte(`{`+reference+`,`+extra+`}`), &target))
