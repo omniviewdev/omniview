@@ -1,0 +1,18 @@
+/* The pages the examples stand in: each is a size container, as the page of a switch is. */
+@layer ov.plugin {
+  .wide,
+  .narrow {
+    container-type: inline-size;
+    width: 640px;
+    max-width: 100%;
+  }
+
+  .narrow {
+    width: 280px;
+  }
+
+  /* The wide page needs the whole row of the parts page. */
+  [data-example='LayoutSwitch/Wide'] {
+    grid-column: 1 / -1;
+  }
+}

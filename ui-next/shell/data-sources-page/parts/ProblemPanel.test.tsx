@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+import { Button } from '@omniviewdev/kit';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProblemPanel } from './ProblemPanel';
+
+afterEach(cleanup);
+
+const FACTS = [
+  { label: 'Reported as', value: 'Access denied' },
+  { label: 'Sign-in', value: 'token '.repeat(80).trim() },
+];
+
+describe('ProblemPanel', () => {
+  it('says the problem in a title of one line and a sentence, beside what to do', () => {
+    const change = vi.fn();
+    render(
+      <ProblemPanel title="Main refused the sign-in" actions={<Button onClick={change}>Change sign-in</Button>}>
+        Since 09:12 today.
+      </ProblemPanel>,
+    );
+    expect(screen.getByText('Main refused the sign-in').hasAttribute('data-ov-clip')).toBe(true);
+    expect(screen.getByText('Since 09:12 today.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Change sign-in' }));
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
+  });
+
+  it('holds the facts back until Details is pressed, each cut to one line', () => {
+    render(<ProblemPanel title="Main refused the sign-in" facts={FACTS} />);
+    expect(screen.queryByText('Access denied')).toBeNull();
+    const details = screen.getByRole('button', { name: 'Details' });
+    fireEvent.click(details);
+    expect(details.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Reported as')).toBeTruthy();
+    expect(screen.getByText('Access denied')).toBeTruthy();
+    expect(screen.getByText(FACTS[1]?.value ?? '').hasAttribute('data-ov-clip')).toBe(true);
+  });
+
+  it('is a live region only when asked', () => {
+    const { rerender } = render(<ProblemPanel title="Gone" />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(<ProblemPanel title="Gone" live="alert" />);
+    expect(screen.getByRole('alert').textContent).toBe('Gone');
+  });
+
+  it('shows the glyph of its tone, so the tint is never the only cue', () => {
+    const { container, rerender } = render(<ProblemPanel title="Gone" />);
+    expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('status-error');
+    rerender(<ProblemPanel title="Off" tone="warning" />);
+    expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('status-warning');
+  });
+});

@@ -123,6 +123,19 @@
     margin-inline-end: var(--ov-spacing-12);
   }
 
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+  }
+
+  .brand[data-ov-size='32'] {
+    width: 32px;
+    height: 32px;
+  }
+
   /* The title: 18/24 semibold with 2 px above and below, one line, an ellipsis (the full name is the tip's while it is cut). */
   .title {
     grid-column: 1;

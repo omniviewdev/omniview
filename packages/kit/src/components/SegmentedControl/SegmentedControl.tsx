@@ -110,7 +110,6 @@ export function SegmentedControl<Value extends string>({ label, options, value, 
         const isChosen = option.value === value;
         const reason = available(option) ? undefined : option.disabledReason;
         const reasonId = `${base}-${index}`;
-        const text = option.label ?? '';
         return (
           <button
             key={option.value}
@@ -131,7 +130,7 @@ export function SegmentedControl<Value extends string>({ label, options, value, 
             }}
           >
             {option.icon === undefined ? null : <Icon name={option.icon} />}
-            {text}
+            {option.label === undefined ? null : <span data-ov-part="label">{option.label}</span>}
             {reason === undefined ? null : (
               <span id={reasonId} hidden>
                 {reason}

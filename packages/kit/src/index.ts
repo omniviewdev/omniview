@@ -54,6 +54,7 @@ export * from './components/KeyHint';
 export * from './components/KeyValue';
 export * from './components/KindLabel';
 export * from './components/KindTile';
+export * from './components/LayoutSwitch';
 export * from './components/Legend';
 export * from './components/LevelMeter';
 export * from './components/Line';
