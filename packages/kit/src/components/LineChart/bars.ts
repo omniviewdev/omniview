@@ -80,7 +80,8 @@ export function barsOf(series: readonly LineChartSeries[], { all, values }: Read
 export function bucketWords(starts: readonly number[], bucketMs: number, timeZone: string): ReturnType<typeof timeWords> {
   const days = timeWords(starts, timeZone);
   if (days.daily && bucketMs >= DAY) {
-    return bucketMs < 2 * DAY ? days : { daily: true, text: (timeMs) => `${days.text(timeMs)}–${days.text(timeMs + bucketMs - DAY)}` };
+    // The middle of the last day, which a clock change does not move to another date.
+    return bucketMs < 2 * DAY ? days : { daily: true, text: (timeMs) => `${days.text(timeMs)}–${days.text(timeMs + bucketMs - DAY / 2)}` };
   }
 
   const { text } = timeWords(starts.flatMap((time) => [time, time + bucketMs]), timeZone);

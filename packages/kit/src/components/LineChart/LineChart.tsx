@@ -158,6 +158,17 @@ function timeTicks(start: number, end: number, timeZone: string): Array<{ readon
   return ticks;
 }
 
+/** The dates of bars of a day or more, from the bars themselves: a day under the middle of its bar, a longer bucket where it starts. */
+function dateTicks(starts: readonly number[], bucketMs: number, start: number, end: number, timeZone: string): ReturnType<typeof timeTicks> {
+  const every = Math.ceil(starts.length / MAX_TIME_TICKS);
+  return starts.filter((_, index) => index % every === 0).map((time) => {
+    const from = Math.max(start, time);
+    const place = bucketMs < 2 * DAY ? (from + Math.min(end, time + bucketMs)) / 2 : from;
+    const { month, day } = civilOf(time, timeZone);
+    return { at: (place - start) / (end - start), text: `${MONTHS[month - 1] ?? ''} ${String(day)}` };
+  });
+}
+
 /** A label at an end of the axis is set inside the plot's width rather than centred on its tick. */
 const edgeOf = (at: number) => {
   if (at < 0.04) {
@@ -261,13 +272,14 @@ function columnsOf(series: readonly LineChartSeries[], start: number, end: numbe
   const times = all.length <= MAX_COLUMNS ? all : [...new Set(Array.from({ length: MAX_COLUMNS }, (_, index) => all[Math.round((index * (all.length - 1)) / (MAX_COLUMNS - 1))] ?? 0))];
   // The tip of a bucket stands on its middle, so the tips of two buckets meet where the buckets do.
   const middle = (bucketMs ?? 0) / 2;
-  const at = (time: number) => Math.min(1, Math.max(0, (time + middle - start) / (end - start)));
+  const at = (time: number) => (time + middle - start) / (end - start);
+  const inside = (place: number) => Math.min(1, Math.max(0, place));
   const nameOf = bucketMs === undefined ? (time: number) => momentText(time, timeZone) : bucketWords(all, bucketMs, timeZone).text;
   return times.map((time, index) => {
     const previous = times[index - 1];
     const next = times[index + 1];
-    const left = previous === undefined ? 0 : (at(previous) + at(time)) / 2;
-    const right = next === undefined ? 1 : (at(time) + at(next)) / 2;
+    const left = previous === undefined ? 0 : inside((at(previous) + at(time)) / 2);
+    const right = next === undefined ? 1 : inside((at(time) + at(next)) / 2);
     let text = nameOf(time);
     for (const [which, one] of series.entries()) {
       const value = values[which]?.get(time);
@@ -276,7 +288,7 @@ function columnsOf(series: readonly LineChartSeries[], start: number, end: numbe
       }
     }
 
-    return { left: share(left), width: share(right - left), guide: right > left ? share((at(time) - left) / (right - left)) : 0, text };
+    return { left: share(left), width: share(right - left), guide: right > left ? share(inside((at(time) - left) / (right - left))) : 0, text };
   });
 }
 
@@ -381,7 +393,7 @@ function Drawing({ chart, bucketMs }: TimeChartProps) {
   const stops = useMemo(() => (inspected ? given ?? stopsOf(series, start, end, format ?? plain, zone ?? 'local', bucketMs) : undefined), [inspected, given, series, start, end, format, zone, bucketMs]);
   const tallest = useMemo(() => (stops === undefined ? '' : tallestReading(stops, start - (bucketMs ?? 0), end)), [stops, start, end, bucketMs]);
   const read = inspection && stops && tallest ? { ...inspection, stops } : undefined;
-  const reading = read && readingAt(read);
+  const reading = read && readingAt(read, bucketMs);
 
   return (
     <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
@@ -477,8 +489,6 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
   const yOf = (value: number) => ((axis.top - value) / (axis.top - axis.bottom)) * SCALE;
   const at = (value: number) => share((value - axis.bottom) / (axis.top - axis.bottom));
   const bars = readings && bucketMs !== undefined ? barsOf(series, readings, bucketMs, { start, end, xOf, yOf }) : undefined;
-  // The date of a bar that is a day stands under the middle of the bar.
-  const dayShift = bucketMs !== undefined && bucketMs >= DAY && bucketMs < 2 * DAY ? DAY / 2 / (end - start) : 0;
   const base = round(yOf(Math.min(Math.max(0, axis.bottom), axis.top)));
   const valueTexts = tickTexts(axis.ticks, format);
   const widest = valueTexts.reduce((longest, text) => (text.length > longest.length ? text : longest), '');
@@ -551,9 +561,9 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
     ),
     times: (
       <div className={styles.times} data-ov-part="time-axis" aria-hidden="true">
-        {timeTicks(start, end, timeZone).filter((tick) => tick.at + dayShift <= 1).map(({ at: tick, text }) => (
-          <span key={tick} className={styles.timeTick} style={{ '--_at': share(tick + dayShift) }} data-ov-edge={edgeOf(tick + dayShift)} data-ov-part="time-tick">
-            {text}
+        {(bucketMs !== undefined && bucketMs >= DAY && readings?.all.length ? dateTicks(readings.all, bucketMs, start, end, timeZone) : timeTicks(start, end, timeZone)).map((tick) => (
+          <span key={tick.at} className={styles.timeTick} style={{ '--_at': share(tick.at) }} data-ov-edge={edgeOf(tick.at)} data-ov-part="time-tick">
+            {tick.text}
           </span>
         ))}
       </div>

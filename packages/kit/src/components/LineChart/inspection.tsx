@@ -159,7 +159,14 @@ export function tallestReading(stops: readonly ChartStop[], start: number, end: 
 }
 
 /** The stop at the inspected instant, else the nearest one (the last with no instant), which is where a key starts and is not a reading of that instant. */
-export function readingAt({ stops, timeMs }: ReadInspection) {
+export function readingAt({ stops, timeMs }: ReadInspection, bucketMs?: number) {
+  if (bucketMs !== undefined && timeMs !== null) {
+    // A bucket is the reading of every instant in it, so a finer chart can share its time. The half breaks the tie at a start for the bucket that starts.
+    const index = nearest(stops, timeMs - bucketMs / 2 + 0.5);
+    const { text, timeMs: from } = stops[index]!;
+    return { index, text, exact: from <= timeMs && timeMs < from + bucketMs };
+  }
+
   const index = timeMs === null ? stops.length - 1 : nearest(stops, timeMs);
   return { index, text: stops[index]!.text, exact: stops[index]!.timeMs === timeMs };
 }

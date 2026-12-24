@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { expect, it, vi } from 'vitest';
+import { bucketWords } from '../LineChart/bars';
 import { BarChart, type BarChartProps } from './BarChart';
 import * as examples from './BarChart.examples';
 
@@ -79,13 +80,48 @@ it.each([
   expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe(words);
 });
 
-it('puts the date of a daily bar under its middle, and a time at its instant', () => {
-  const ticks = () => [...document.querySelectorAll<HTMLElement>('[data-ov-part="time-tick"]')].map((tick) => [tick.textContent, tick.style.getPropertyValue('--_at')]);
+const DAY = 1440 * MINUTE;
+const daily = (starts: readonly number[], bucketMs = DAY) => chart({ bucketMs, series: [{ ...restarts[0], points: starts.map((timeMs) => ({ timeMs, value: 1 })) }] });
+const ticks = () => [...document.querySelectorAll<HTMLElement>('[data-ov-part="time-tick"]')].map((tick) => [tick.textContent, tick.style.getPropertyValue('--_at')]);
+
+it('names daily bars by their own dates, under their middles, however few or many there are', () => {
   const midnight = Date.UTC(2026, 11, 14);
-  const view = render(chart({ bucketMs: 1440 * MINUTE, series: [{ ...restarts[0], points: [0, 1, 2, 3].map((day) => ({ timeMs: midnight + day * 1440 * MINUTE, value: 1 })) }] }));
+  const from = (count: number) => Array.from({ length: count }, (_, day) => midnight + day * DAY);
+  const view = render(daily(from(4)));
   expect(ticks()).toEqual([['Dec 14', '0.125'], ['Dec 15', '0.375'], ['Dec 16', '0.625'], ['Dec 17', '0.875']]);
+  view.rerender(daily(from(1)));
+  expect(ticks()).toEqual([['Dec 14', '0.5']]);
+  view.rerender(daily(from(30)));
+  expect(ticks().map(([text]) => text)).toEqual(['Dec 14', 'Dec 19', 'Dec 24', 'Dec 29', 'Jan 3', 'Jan 8']);
+  // A longer bucket is named where it starts.
+  view.rerender(daily([midnight, midnight + 7 * DAY], 7 * DAY));
+  expect(ticks()).toEqual([['Dec 14', '0'], ['Dec 21', '0.5']]);
   view.rerender(chart());
   expect(ticks()[0]).toEqual(['12:00', '0']);
+});
+
+it('ends a week that holds a clock change on its own last day', () => {
+  // Weeks that start on Sunday in New York; the clocks go back on November 1.
+  const words = bucketWords([Date.UTC(2026, 10, 1, 4), Date.UTC(2026, 10, 8, 5)], 7 * DAY, 'America/New_York');
+  expect([words.text(Date.UTC(2026, 10, 1, 4)), words.text(Date.UTC(2026, 10, 8, 5))]).toEqual(['Nov 1–Nov 7', 'Nov 8–Nov 14']);
+});
+
+it('ends the tip of a bucket where the bucket ends, also when the window cuts it', () => {
+  render(chart({ range: { startMs: START + 14 * MINUTE, endMs: START + 46 * MINUTE }, series: [{ ...restarts[0], points: [at(0, 1), at(15, 2), at(30, 3), at(45, 4)] }] }));
+  const columns = [...document.querySelectorAll<HTMLElement>('[data-ov-part="column"]')].map(({ style }) => [Number(style.getPropertyValue('--_left')), Number(style.getPropertyValue('--_width'))]);
+  expect(columns).toEqual([[0, 0.03125], [0.03125, 0.46875], [0.5, 0.46875], [0.96875, 0.03125]].map((pair) => pair.map((n) => expect.closeTo(n, 4) as number)));
+});
+
+it('shows the bucket that holds the time inspected on a finer chart', () => {
+  const onChange = vi.fn();
+  const view = render(chart({ inspection: { timeMs: START + 14 * MINUTE, onChange } }));
+  const said = () => screen.getByRole('slider').getAttribute('aria-valuetext');
+  expect(said()).toBe('Dec 14, 12:00–12:15 · Restarts 4');
+  view.rerender(chart({ inspection: { timeMs: START + 15 * MINUTE, onChange } }));
+  expect(said()).toBe('Dec 14, 12:15–12:30 · Restarts 0');
+  // 12:50 is in the bucket that has no sample.
+  view.rerender(chart({ inspection: { timeMs: START + 50 * MINUTE, onChange } }));
+  expect(said()).toBe('No reading selected');
 });
 
 it('takes the bucket under the pointer, not the nearest start, and lights the whole of it', () => {
