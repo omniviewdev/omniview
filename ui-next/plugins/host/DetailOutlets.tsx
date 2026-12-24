@@ -14,7 +14,7 @@ import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetai
 import { ownData, useOwnerScope, useRecordShown, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import type { LinkedWant } from './extensionLinked';
-import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
+import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensionMenuNavigation';
 import { contributorName, contributorSignature } from './notices';
@@ -170,7 +170,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
   }, [scope, navigation, notices, entries, actions, object]);
   // Destinations on the strip and backend catalogs can change independently of this point.
   const requests = useMemo(() => scope && outlet && acts
-    ? [{ ...outlet, accept: menuScreen(acts), watch: (rescan: () => void) => {
+    ? [{ ...outlet, accept: menuScreen(acts, undefined, lentTo(scope.resource, scope.owner, scope.connection)), watch: (rescan: () => void) => {
       const stopTarget = subscribeDetailTarget(scope.authority, rescan);
       const stopCatalog = acts.action?.subscribe(rescan);
       return () => {

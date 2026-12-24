@@ -107,6 +107,11 @@ type MenuTargets = {
   actions?: Map<ExtensionBinding, ActionItemV1>;
 };
 
+/** The connection of the page's plugin that a menu on one may lend: the plugin of the resource at a point of the host, else the owner of the point. */
+export function lentTo(resource: MenuOpening['resource'], owner: string, connection: string | undefined): LentConnection | undefined {
+  return connection ? { owner: resource?.plugin ?? owner, connection } : undefined;
+}
+
 /** Screen before applying placement caps. An opening pins its exact destination or catalog observation. */
 export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'command' | 'action' | 'linked'>, pinned?: MenuTargets, lent?: LentConnection): (binding: ExtensionBinding) => boolean {
   return binding => {
@@ -176,7 +181,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   }
 
   const pinned: MenuTargets = { views: new Map() };
-  const screen = menuScreen(acts, pinned, connection ? { owner: resource?.plugin ?? owner, connection } : undefined);
+  const screen = menuScreen(acts, pinned, lentTo(resource, owner, connection));
 
   const offered = authority.eligible(placement, screen);
   if (offered.length === 0) {

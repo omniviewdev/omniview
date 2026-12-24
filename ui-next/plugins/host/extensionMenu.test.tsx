@@ -1,4 +1,4 @@
-import { MenuHost, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { MenuHost, menuTrigger, PageHeader, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { provideResourceOpener } from '@omniviewdev/runtime/api';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -10,6 +10,12 @@ import { createActionRunner } from './actions/run';
 import { createActionStore } from './actions/store';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
 import { commandsOf, type CommandChosen } from './extensionCommand';
+import { NoticesProvider } from '../../shell/notices/context';
+import type { NoticesBindings } from '../../shell/notices/host';
+import { ActionHostContext } from './actions/context';
+import type { ActionHost } from './actions/host';
+import { useHeaderMenu } from './DetailOutlets';
+import type { DetailScope } from './detailScope';
 import { contributedMenu, infoNotice, sidebarActs, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
@@ -461,6 +467,30 @@ describe('a named backend action', () => {
     expect(startResourceAction.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
       pluginID: 'alpha', request: { route: { connection: 'west' }, action: 'mark', input: { kind: 'null' }, expectedDescriptor: borrowed },
     }));
+    runner.dispose();
+    store.dispose();
+  });
+
+  it('offers that action on the header of the page too, where the page has no item of its own', async () => {
+    const borrowed: ActionDescriptor = { id: 'mark', label: 'Mark', description: '', icon: '', scope: 'connection', effect: 'write', streaming: false, connectionOwner: 'owner' };
+    const store = createActionStore(async (_plugin, route: { connection: string; owner?: string }) => (route.owner === 'owner' ? [borrowed] : []));
+    const runner = createActionRunner(store);
+    store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
+    await Promise.resolve();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [{ id: 'mine', label: 'Mark it', action: 'mark' }])]);
+    const scope = { authority, owner: 'owner', generation: 'owner-life', subject: 'owner', connection: 'west', extensionScopeKey: 'first', visit: {},
+      current: () => true, watch: () => () => undefined } as unknown as DetailScope;
+    const outlet = { point: 'actions', context: { tag: 'on' } };
+    const bindings = { store: makeNotices().store, announcer: { announce: vi.fn() } } as unknown as NoticesBindings;
+    function Page() {
+      return <PageHeader title="West" extendMenu={useHeaderMenu(scope, outlet, [], 'West')} />;
+    }
+
+    render(<NoticesProvider notices={bindings}><ActionHostContext value={{ store, runner } as unknown as ActionHost}><MenuHost><Page /></MenuHost></ActionHostContext></NoticesProvider>);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'More actions for West' }));
+    expect(drawn()).toEqual(['Mark it']);
+    cleanup();
     runner.dispose();
     store.dispose();
   });
