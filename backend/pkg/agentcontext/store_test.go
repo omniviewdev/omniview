@@ -27,7 +27,7 @@ func held(store *Store) int {
 func stamp() time.Time { return time.Date(2026, time.March, 1, 10, 0, 0, 0, time.UTC) }
 
 func sharing(level Sharing) *Store {
-	store := NewStore(stamp)
+	store := NewStore()
 	store.SetSharing(level)
 	return store
 }
@@ -48,7 +48,7 @@ func title(t testing.TB, store *Store, name string) string {
 	t.Helper()
 	held, ok := store.Get(name)
 	require.True(t, ok, "%s holds no record", name)
-	return held.Record.Page.Title
+	return held.Page.Title
 }
 
 func holdsNothing(t testing.TB, store *Store, name string) {
@@ -65,8 +65,6 @@ func TestTheStoreKeepsTheLastRecordOfEachWindow(t *testing.T) {
 
 	assert.Equal(t, "three", title(t, store, "w1"))
 	assert.Equal(t, "two", title(t, store, "w2"))
-	first, _ := store.Get("w1")
-	assert.Equal(t, stamp(), first.At)
 
 	require.NoError(t, store.Publish(window(1), "", live))
 	holdsNothing(t, store, "w1")
@@ -134,7 +132,7 @@ func TestTheSixtyFifthWindowIsNotHeldAndNothingIsRefused(t *testing.T) {
 }
 
 func TestANewStoreSharesNothing(t *testing.T) {
-	store := NewStore(stamp)
+	store := NewStore()
 
 	require.NoError(t, store.Publish(window(1), titled(t, "one"), live))
 
@@ -162,24 +160,24 @@ func TestSharingOfThePageHoldsNoSelection(t *testing.T) {
 	require.NoError(t, store.Publish(window(1), selecting(t), live))
 	shown, ok := store.Get("w1")
 	require.True(t, ok)
-	require.NotNil(t, shown.Record.Selection)
-	read := shown.Record
+	require.NotNil(t, shown.Selection)
+	read := shown
 
 	store.SetSharing(SharingPage)
 
 	shown, ok = store.Get("w1")
 	require.True(t, ok)
-	assert.Nil(t, shown.Record.Selection)
-	assert.NotNil(t, shown.Record.Subject)
+	assert.Nil(t, shown.Selection)
+	assert.NotNil(t, shown.Subject)
 	assert.NotNil(t, read.Selection, "a record that was handed out is not changed")
 
 	require.NoError(t, store.Publish(window(1), selecting(t), live))
 	shown, _ = store.Get("w1")
-	assert.Nil(t, shown.Record.Selection)
+	assert.Nil(t, shown.Selection)
 
 	store.SetSharing(SharingSelection)
 	shown, _ = store.Get("w1")
-	assert.Nil(t, shown.Record.Selection, "what was not kept does not come back")
+	assert.Nil(t, shown.Selection, "what was not kept does not come back")
 }
 
 func TestALevelThatIsNotOneSharesNothing(t *testing.T) {
@@ -223,7 +221,7 @@ func TestASelectionSentBeforeTheLevelWasNarrowedIsNotHeld(t *testing.T) {
 
 	kept, ok := store.Get("w1")
 	require.True(t, ok, "the page may still be shared")
-	assert.Nil(t, kept.Record.Selection)
+	assert.Nil(t, kept.Selection)
 }
 
 // The relay sets the level at each change of its policy, most of which leave it as it was.
@@ -236,7 +234,7 @@ func TestSettingTheSameLevelAgainTakesNothingBack(t *testing.T) {
 
 	kept, ok := store.Get("w1")
 	require.True(t, ok)
-	assert.NotNil(t, kept.Record.Selection)
+	assert.NotNil(t, kept.Selection)
 }
 
 func TestWhetherTheWindowIsOpenIsAskedUnderTheStoresLock(t *testing.T) {

@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 const OFF: AgentServerState = {
   enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, blockByDefault: false, globalPreset: 'read-only', graphReads: false,
-  savedToolChoices: 0, widerConnections: 0, looserToolChoices: 0,
+  savedToolChoices: 0, widerConnections: 0, looserToolChoices: 0, resetChangesPreset: false,
 };
 
 const agents: AgentAccessClient = {
@@ -253,6 +253,16 @@ describe('the agent server on the Agent access page', () => {
     // What only restricts stays, and leaves nothing to reset; the button that had the focus is gone.
     expect(screen.queryByRole('button', { name: 'Reset agent tools to read-only' })).not.toBeInTheDocument();
     expect(screen.getByText('Agent tools are read-only.')).toHaveFocus();
+  });
+
+  it.each([
+    ['draws no reset where it would change nothing, also under the preset none', false],
+    ['offers the reset where it would give another preset', true],
+  ])('%s', async (_, resetChangesPreset) => {
+    await page({ ...OFF, globalPreset: 'none', savedToolChoices: 2, resetChangesPreset });
+
+    expect(screen.getByText(/Agents get the tools of the preset/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset agent tools to read-only' }) !== null).toBe(resetChangesPreset);
   });
 
   it('offers the reset for a connection whose own preset gives more, and says that there is one', async () => {
