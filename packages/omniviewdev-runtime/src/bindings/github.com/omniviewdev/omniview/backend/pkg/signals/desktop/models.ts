@@ -1357,6 +1357,98 @@ export class Source {
 }
 
 /**
+ * SourceHealth is what the host has heard of one source.
+ */
+export class SourceHealth {
+    "pluginId": string;
+    "connection": string;
+    "datasource": string;
+
+    /**
+     * LastGood and Since are in microseconds since the Unix epoch, and 0 for never and for no failure.
+     */
+    "lastGood": number;
+    "since": number;
+    "class": string;
+    "failures": number;
+    "stopped": SavedConnection[];
+    "stoppedCut": boolean;
+
+    /** Creates a new SourceHealth instance. */
+    constructor($$source: Partial<SourceHealth> = {}) {
+        if (!("pluginId" in $$source)) {
+            this["pluginId"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("datasource" in $$source)) {
+            this["datasource"] = "";
+        }
+        if (!("lastGood" in $$source)) {
+            this["lastGood"] = 0;
+        }
+        if (!("since" in $$source)) {
+            this["since"] = 0;
+        }
+        if (!("class" in $$source)) {
+            this["class"] = "";
+        }
+        if (!("failures" in $$source)) {
+            this["failures"] = 0;
+        }
+        if (!("stopped" in $$source)) {
+            this["stopped"] = [];
+        }
+        if (!("stoppedCut" in $$source)) {
+            this["stoppedCut"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourceHealth instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourceHealth {
+        const $$createField7_0 = $$createType41;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("stopped" in $$parsedSource) {
+            $$parsedSource["stopped"] = $$createField7_0($$parsedSource["stopped"]);
+        }
+        return new SourceHealth($$parsedSource as Partial<SourceHealth>);
+    }
+}
+
+/**
+ * SourceHealthAnswer is what the host has heard of the sources.
+ */
+export class SourceHealthAnswer {
+    "sources": SourceHealth[];
+
+    /** Creates a new SourceHealthAnswer instance. */
+    constructor($$source: Partial<SourceHealthAnswer> = {}) {
+        if (!("sources" in $$source)) {
+            this["sources"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourceHealthAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourceHealthAnswer {
+        const $$createField0_0 = $$createType43;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("sources" in $$parsedSource) {
+            $$parsedSource["sources"] = $$createField0_0($$parsedSource["sources"]);
+        }
+        return new SourceHealthAnswer($$parsedSource as Partial<SourceHealthAnswer>);
+    }
+}
+
+/**
  * SourcesAnswer is one page of the sources of a session. Total and Matching are left out when the source does not say.
  */
 export class SourcesAnswer {
@@ -1389,8 +1481,8 @@ export class SourcesAnswer {
      * Creates a new SourcesAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SourcesAnswer {
-        const $$createField0_0 = $$createType42;
-        const $$createField5_0 = $$createType44;
+        const $$createField0_0 = $$createType45;
+        const $$createField5_0 = $$createType47;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sources" in $$parsedSource) {
             $$parsedSource["sources"] = $$createField0_0($$parsedSource["sources"]);
@@ -1494,7 +1586,7 @@ export class TestAnswer {
      * Creates a new TestAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): TestAnswer {
-        const $$createField1_0 = $$createType46;
+        const $$createField1_0 = $$createType49;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issues" in $$parsedSource) {
             $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
@@ -1577,9 +1669,12 @@ const $$createType37 = CredentialSlot.createFrom;
 const $$createType38 = $Create.Array($$createType37);
 const $$createType39 = Claim.createFrom;
 const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = SessionSource.createFrom;
-const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = Facet.createFrom;
-const $$createType44 = $Create.Array($$createType43);
-const $$createType45 = Issue.createFrom;
-const $$createType46 = $Create.Array($$createType45);
+const $$createType41 = $Create.Array($$createType31);
+const $$createType42 = SourceHealth.createFrom;
+const $$createType43 = $Create.Array($$createType42);
+const $$createType44 = SessionSource.createFrom;
+const $$createType45 = $Create.Array($$createType44);
+const $$createType46 = Facet.createFrom;
+const $$createType47 = $Create.Array($$createType46);
+const $$createType48 = Issue.createFrom;
+const $$createType49 = $Create.Array($$createType48);
