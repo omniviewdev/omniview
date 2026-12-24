@@ -952,8 +952,13 @@ func main() {
 	// One policy says what a caller may read of the recorded graph: the ingest says what each connection observes and what the host records of itself, the person's switches
 	// which connections are recorded, and the transport which windows it authenticated. An agent reads the connections that the relay's settings allow its session, which the relay's
 	// authority says for each call, and every other rule of the policy holds for it as it holds for any caller: the tools of the graph family are what asks.
+	// The plugin manager, which is built below, knows the manifests that the windows of one plugin are lent another's types by.
+	var pluginManager plugin.Manager
+	lenders := resource.NewLenders(func(consumer, owner string) resource.PluginLending {
+		return plugin.LendingOf(pluginManager, consumer, owner)
+	}, resourceController)
 	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows), access.WithHost(graphIngest),
-		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority))
+		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority), access.WithLending(lenders))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
 	graphLive.SetKeyPolicy(graphKeyPolicy)
@@ -983,8 +988,7 @@ func main() {
 	}
 	// Who answers both: a development instance's approver says yes, and every other instance's puts the question in a dialog, one at a time (credentialApprover).
 	approver := credentialApprover(profile.Descriptor, raiseMainWindow)
-	// The question about a binding names plugins as the plugin manager, which is built below, knows them.
-	var pluginManager plugin.Manager
+	// The question about a binding names plugins as the plugin manager knows them.
 	pluginName := func(id string) (string, error) {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr

@@ -33,9 +33,9 @@ func (r hostWindowRealm) Context(ctx context.Context) context.Context {
 }
 
 // historyWindowPolicy uses the same realm for admission, transport authentication and host ownership.
-func historyWindowPolicy(admission *GraphHistoryAdmission) *access.Policy {
+func historyWindowPolicy(admission *GraphHistoryAdmission, options ...access.Option) *access.Policy {
 	windows, _ := admission.realm.(access.Windows)
-	return access.New(admission.ingest, access.WithWindows(windows), access.WithHostWindows(hostWindowsOf(admission.realm)))
+	return access.New(admission.ingest, append(options, access.WithWindows(windows), access.WithHostWindows(hostWindowsOf(admission.realm)))...)
 }
 
 // adminOver is the admin service over a history that it keeps and that it asks the hub about.
