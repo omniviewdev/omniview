@@ -98,6 +98,21 @@ describe('offers that read links', () => {
     expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual(['owner does not share groups.']);
   });
 
+  it('says at a point of the host too that the page’s plugin does not share a type, though the point is the host’s', async () => {
+    const card = { id: 'card', label: 'Card', kind: 'section', protocol: 'host/resource-section@1', requests: [], linked: { of: 'owner', kinds: ['groups'] } } as const satisfies ExtensionOffer;
+    const lending = source('peer', [], [card], [{ offer: 'card', target: 'host/resource-section' }]);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, lending]);
+    const placement = authority.setPlacement({}, {
+      point: 'host/resource-section', owner: 'host', placement: 'resource-section', ready: true, visible: true, subject: 'owner', connection: 'west', visit, scopeKey: 'first', context: { plugin: 'owner', connection: 'west' },
+    })!;
+    authority.eligible(placement);
+    const [{ load, asks }] = authority.linkedWants(visit) as [LinkedWant];
+    authority.setLinked(visit, 'peer', load, { state: 'ready', asks: new Map(asks.map(({ id, kinds }) => [id, { linked: 'no' as const, truncated: false, coverage, rows: [], targets: new Map(), notLent: kinds }])) });
+
+    expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual(['owner does not share groups.']);
+  });
+
   it('records no fault of an offer some of whose types are shared, and takes what it said once a later answer says nothing of them', async () => {
     const lending = source('peer', [], [{ ...related, linked: { of: 'owner', kinds: ['groups', 'volumes'] } }, { ...plain, linked: { of: 'owner', kinds: ['volumes'] } }],
       [{ offer: 'related', target: point }, { offer: 'plain', target: point }]);

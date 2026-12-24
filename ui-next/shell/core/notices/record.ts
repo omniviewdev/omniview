@@ -29,6 +29,8 @@ export type Rec = {
   /** The highest severity the producer asked for: an operation's severity never goes below it. */
   raised: Severity | undefined;
   severity: Severity;
+  /** A question of the host's (`NoticeInput.asks`). */
+  asks?: boolean;
   fields: readonly Field[];
   decls: readonly ActionDecl[];
   /** How it folds, and the key it is found by: the kind is only said once it has folded something (`count` above one). */
@@ -65,7 +67,7 @@ export type ViewContext = {
   readonly counted: () => void;
 };
 
-export const factsOf = (rec: Rec, action: boolean): Facts => ({ kind: rec.kind, state: rec.state, severity: rec.severity, initiator: rec.initiator, read: rec.read, action });
+export const factsOf = (rec: Rec, action: boolean): Facts => ({ kind: rec.kind, state: rec.state, severity: rec.severity, initiator: rec.initiator, read: rec.read, action, asks: rec.asks === true });
 
 /** Whether two values of plain data say the same: the same object, or the same primitives, arrays and objects, member for member. */
 export function equalPlain(a: unknown, b: unknown): boolean {

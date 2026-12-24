@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import type * as Wails from '@wailsio/runtime';
 import type { ExtensionEdge, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
-import type { DetailPageV1, DetailSource, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { DetailPageV1, DetailSource, DetailTabContent, ListPageV1, ListPageViewV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -23,6 +23,7 @@ import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { ServesGate } from './ServesGate';
 import { PluginHost } from './PluginHost';
+import type { PluginEntry } from './pluginStore';
 import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
 import { NO_ROUTE } from './route';
 
@@ -158,11 +159,13 @@ const changed = () => {
 const ROWS: readonly Row[] = Array.from({ length: 100 }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
 
 type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord };
+/** The Overview of the fixture's owner as typed content, which cards of others follow: its one section says `Owner facts`. */
+const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }] };
 
 /** What a test does with a page once its record has gone silent and answered again. */
 type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
-async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf }: Mounted = {}) {
+async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [] }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([...contributors, owner]);
   let record: HostRecord | undefined = recordOf('first');
@@ -238,7 +241,7 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
       const said = useSyncExternalStore(subscribe, () => page);
       const source = useMemo<DetailSource>(() => ({
         state: said.state, refreshing: said.refreshing, refresh: async () => undefined,
-        view: { tabs: { main: { kind: 'custom', content: 'Owner overview' } } },
+        view: { tabs: { main: overview ? OWNED : { kind: 'custom', content: 'Owner overview' } } },
       }), [said]);
       return { scope: NO_LANE, source, ...(said.recorded ? { record: said.record ?? recordNow } : {}) };
     },
@@ -257,9 +260,14 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
       return { frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source, record: (row) => recordOfRow(row.name), typeTarget: { provider: 'acme', authority: 'saved', type: 'items', scope: [] } };
     },
   };
-  const contribution = acme({ pages: { ...acme().pages, item: detail, items: list }, home: 'items' });
-  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }]);
-  const here = kind === 'detail' ? { plugin: 'owner', contribution: 'item', params: { name: 'first', connection: 'west' } } : { plugin: 'owner', contribution: 'items', params: { connection: 'west' } };
+  // The page of a connection: it names no object.
+  const summary: OverviewPageV1 = {
+    kind: 'overview', definition: { title: 'Summary', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }] },
+    usePage: () => ({ source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: { tabs: { main: OWNED } } } }),
+  };
+  const contribution = acme({ pages: { ...acme().pages, item: detail, items: list, summary }, home: 'items' });
+  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }, ...others]);
+  const here = kind === 'detail' ? { plugin: 'owner', contribution: 'item', params: { name: 'first', connection: 'west' } } : { plugin: 'owner', contribution: kind === 'list' ? 'items' : 'summary', params: { connection: 'west' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
   const session = openSession(memoryStorage(text).storage, text);
   let tabs!: TabsStore;
@@ -277,7 +285,7 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
       };
     } }} />
   </ExtensionAuthorityContext.Provider></MenuHost></QueryClientProvider>);
-  await (kind === 'detail' ? screen.findByText('Owner overview') : screen.findByRole('button', { name: 'row-0' }));
+  await (kind === 'list' ? screen.findByRole('button', { name: 'row-0' }) : screen.findByText(kind === 'detail' && !overview ? 'Owner overview' : 'Owner facts'));
   // The rows have the menu that opens on them once the code of the host's points is there.
   if (kind === 'list' && contributors.length > 0) {
     await waitFor(() => {
@@ -326,7 +334,7 @@ beforeEach(async () => {
   host.actions = [];
   host.gate = undefined;
   // As the binding answers: a promise that can be cancelled.
-  readAsset.mockReset().mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : views));
+  readAsset.mockReset().mockImplementation((id: string, _generation, role) => assetRead(role === 'features' ? cardCode.get(id) ?? features : views));
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
 });
 afterEach(() => {
@@ -839,5 +847,178 @@ describe('a command whose question cannot be asked', () => {
     await waitFor(() => {
       expect(told(notices())).toEqual([['cogs', 'This was not confirmed, so it did not run.']]);
     });
+  });
+});
+
+// Cards of others in the Overview of a resource, at the host's point `resource-section`: after everything of the page's own.
+
+/** What a card's code does, by the offer's id. */
+const CARDS: Readonly<Record<string, string>> = {
+  card: 'function(p){return {label:\'Held\',value:String(p.name)};}',
+  slow: 'function(){return new Promise(function(){});}',
+  stall: 'function(){return new Promise(function(){});}',
+  broken: 'function(){throw new Error(\'Not today\');}',
+};
+/** The features of each plugin of cards: a module exports its own offers and no other. */
+const cardCode = new Map<string, string>();
+
+/** A plugin of one card or more at the host's point, each named `<Plugin> card` where it has one. */
+function carded(id: string, cards: ReadonlyArray<{ readonly label?: string; readonly run?: keyof typeof CARDS; readonly when?: ExtensionEdge['when'] }> = [{}]): ExtensionSource {
+  const offers = cards.map(({ run = 'card' }) => run);
+  cardCode.set(id, `System.register([],function(ex){return {execute:function(){${offers.map((run) => `ex('${run}',${CARDS[run]});`).join('')}}};});`);
+  return contributor(id,
+    cards.map((card, at) => ({ id: offers[at], label: card.label ?? `${id} card`, kind: 'section', protocol: 'host/resource-section@1', requests: ['name'] })),
+    cards.map((card, at) => ({ target: 'host/resource-section', offer: offers[at], ...(card.when === undefined ? {} : { when: card.when }) })));
+}
+
+/** The headings of the Overview, in the order a person reads them. */
+const headings = () => [...document.querySelectorAll('[data-detail-part="overview"] [data-ov-part="heading"]')].map((heading) => heading.textContent);
+const cardOf = (title: string) => screen.getByRole('heading', { name: title }).closest<HTMLElement>('[data-ov-part="section-card"]')!;
+const shownCards = async (...titles: readonly string[]) => {
+  await waitFor(() => {
+    expect(headings()).toEqual(['Owner facts', ...titles]);
+  });
+};
+
+describe('the host\'s cards in the Overview of a resource', () => {
+  it('draws a card after the page\'s own on a page whose owner places no outlet, with the plugin\'s name and the host\'s reading', async () => {
+    await mount('detail', [carded('gears')], { overview: true });
+    await shownCards('gears card');
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('HeldWheel');
+    });
+    expect(cardOf('gears card').querySelector('[data-ov-part="meta"]')).toHaveTextContent('gears');
+  });
+
+  it('holds each of type, label and serves alone and together, draws nothing while one is not known, keeps a drawn card, and adds a late one after the others', async () => {
+    host.label = 'unknown';
+    const { authority } = await mount('detail', [
+      carded('a-tag', [{ when: [{ label: 'app' }] }]),
+      carded('b-type', [{ when: [{ type: ITEMS }] }]),
+      carded('c-serves', [{ when: [{ serves: ITEMS }] }]),
+      carded('d-all', [{ when: [{ type: ITEMS }, { label: 'app' }, { serves: ITEMS }] }]),
+    ], { overview: true });
+    await shownCards('b-type card', 'c-serves card');
+    const read = cardOf('b-type card');
+    host.label = 'yes';
+    changed();
+    // What the person reads stays where it is: the late cards come after, though the host's order puts them before.
+    await shownCards('b-type card', 'c-serves card', 'a-tag card', 'd-all card');
+    expect(cardOf('b-type card')).toBe(read);
+    host.label = 'unknown';
+    changed();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(headings()).toEqual(['Owner facts', 'b-type card', 'c-serves card', 'a-tag card', 'd-all card']);
+    host.label = 'no';
+    changed();
+    await shownCards('b-type card', 'c-serves card');
+    expect(authority.catalogue().waiting).toEqual([]);
+  });
+
+  it.each([['as installed', false], ['the other way round', true]])('draws the same six cards in the same order %s, two of one plugin, and says the rest are over the limit', async (_case, reversed) => {
+    const plugins = [
+      carded('p1', [{ label: 'p1 first' }, { run: 'slow', label: 'p1 second' }, { run: 'broken', label: 'p1 third' }]),
+      ...['p2', 'p3', 'p4', 'p5', 'p6'].map((id) => carded(id)),
+    ];
+    const { authority } = await mount('detail', reversed ? [...plugins].reverse() : plugins, { overview: true });
+    // p1 has two places: `broken` is its third in the order of the offers' ids.
+    await shownCards('p1 third', 'p1 first', 'p2 card', 'p3 card', 'p4 card', 'p5 card');
+    const states = new Map(authority.catalogue().points.find(({ point }) => point === 'host/resource-section')!.entries.map((entry) => [entry.offer, entry.state]));
+    expect([states.get('p1/slow'), states.get('p6/card'), states.get('p5/card')]).toEqual(['over', 'over', 'active']);
+  });
+
+  it('draws the value of each card when another never answers or fails', async () => {
+    await mount('detail', [carded('a', [{ run: 'slow' }]), carded('b', [{ run: 'broken' }]), carded('c')], { overview: true });
+    await shownCards('a card', 'b card', 'c card');
+    await waitFor(() => {
+      expect(cardOf('c card')).toHaveTextContent('HeldWheel');
+      expect(cardOf('b card')).toHaveTextContent('Information unavailable.');
+    });
+    expect(within(cardOf('b card')).getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(within(cardOf('a card')).getByRole('group', { name: 'a card, a' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('Owner facts')).toBeVisible();
+  });
+
+  it('leaves a card on screen while it applies: on a full page one that comes to apply later waits, whatever its order, and the Extensions page says why', async () => {
+    host.label = 'unknown';
+    // Its id comes first, and so its place in the host's order.
+    const { authority } = await mount('detail', [carded('a-tag', [{ when: [{ label: 'app' }] }]), ...['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => carded(id))], { overview: true });
+    const six = ['p1 card', 'p2 card', 'p3 card', 'p4 card', 'p5 card', 'p6 card'];
+    await shownCards(...six);
+    host.label = 'yes';
+    const asked = host.asks.length;
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(headings()).toEqual(['Owner facts', ...six]);
+    const entry = authority.catalogue().points.find(({ point }) => point === 'host/resource-section')!.entries.find(({ offer }) => offer === 'a-tag/card');
+    expect(entry?.when).toContain('a page shows at most 6 cards, 2 of one plugin, and keeps those on screen');
+    // A card that goes makes room, after the others.
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(['p3/card']) });
+    });
+    await shownCards('p1 card', 'p2 card', 'p4 card', 'p5 card', 'p6 card', 'a-tag card');
+  });
+
+  it('keeps the focus on a card after a Retry by keyboard', async () => {
+    await mount('detail', [carded('b', [{ run: 'broken' }])], { overview: true });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' })).not.toBe(retry);
+    });
+    expect(cardOf('b card').contains(document.activeElement)).toBe(true);
+  });
+
+  it('tells a card that reads links that there is nothing to read them from, where the window reads no graph', async () => {
+    const offer: ExtensionOffer = { id: 'claim', label: 'Claim', kind: 'section', protocol: 'host/resource-section@1', requests: [], linked: { of: 'owner', kinds: ['widgets'] } };
+    cardCode.set('nuts', 'System.register([],function(ex){return {execute:function(){ex(\'claim\',function(p,linked){return {label:\'Links\',value:linked.state};});}};});');
+    await mount('detail', [contributor('nuts', [offer], [{ target: 'host/resource-section', offer: 'claim' }])], { overview: true });
+    await shownCards('Claim');
+    await waitFor(() => {
+      expect(cardOf('Claim')).toHaveTextContent('Linksunavailable');
+    });
+  });
+
+  it('shows the value of each of six cards of a page', async () => {
+    await mount('detail', ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => carded(id)), { overview: true });
+    await shownCards('p1 card', 'p2 card', 'p3 card', 'p4 card', 'p5 card', 'p6 card');
+    await waitFor(() => {
+      expect(['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => cardOf(`${id} card`).textContent?.includes('HeldWheel'))).toEqual([true, true, true, true, true, true]);
+    });
+  });
+
+  it('draws the value of another plugin\'s card while both cards of one plugin never answer', async () => {
+    await mount('detail', [carded('a', [{ run: 'slow', label: 'a one' }, { run: 'stall', label: 'a two' }]), carded('c')], { overview: true });
+    await shownCards('a one', 'a two', 'c card');
+    await waitFor(() => {
+      expect(cardOf('c card')).toHaveTextContent('HeldWheel');
+    });
+  });
+
+  it('says on a card the name the inventory gives its plugin, made plain, and never the one its code gives', async () => {
+    const coded = acme();
+    await mount('detail', [carded('gears')], { overview: true, others: [{ id: 'gears', phase: 'ready', name: 'Gears\u202e  Inc', generation: 'gears-life', contribution: { ...coded, plugin: { ...coded.plugin, name: 'Omniview' } } }] });
+    await shownCards('gears card');
+    expect(cardOf('gears card').querySelector('[data-ov-part="meta"]')).toHaveTextContent('Gears Inc');
+    await waitFor(() => {
+      expect(within(cardOf('gears card')).getByRole('group', { name: 'gears card, Gears Inc' })).toHaveTextContent('HeldWheel');
+    });
+  });
+
+  it('has no card on the page of a connection, which names no resource', async () => {
+    await mount('summary', [carded('gears'), cogs], { overview: true });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(headings()).toEqual(['Owner facts']);
+    expect(host.asks).toEqual([]);
   });
 });

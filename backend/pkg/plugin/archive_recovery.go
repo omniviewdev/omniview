@@ -18,7 +18,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 )
@@ -582,6 +584,10 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 			continue
 		}
 		if appstate.IsQuarantineName(entry.Name()) {
+			// An earlier build of this line kept it under the marker's name.
+			if _, moveErr := pm.setAsideMarker(entry.Name()); moveErr != nil {
+				telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "a recovery marker that was moved aside keeps its earlier name", moveErr)
+			}
 			continue
 		}
 		if !strings.HasSuffix(entry.Name(), ".json") {

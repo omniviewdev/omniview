@@ -1,5 +1,8 @@
 // The agent server as the host answers for it, and the changes a person may ask of it. The host decides and asks in its consent window before anything that opens more; turning off and blocking are at once.
 
+/** How much of what the person has open agents may be told. */
+export type ContextSharing = 'off' | 'page' | 'selection';
+
 export type AgentServerState = {
   readonly enabled: boolean;
   readonly running: boolean;
@@ -16,6 +19,9 @@ export type AgentServerState = {
   readonly widerConnections: number;
   readonly looserToolChoices: number;
   readonly resetChangesPreset: boolean;
+  /** The level in force, and whether the host waits for the person to say it: it was on before they were shown what sharing shows. */
+  readonly contextSharing: ContextSharing;
+  readonly contextUnanswered: boolean;
 };
 
 /** What the host copies for a client. The host builds the text and puts it on the clipboard: it never reaches the window. */
@@ -32,6 +38,8 @@ export type AgentServerClient = {
   /** Removes every saved choice for a single tool and sets the preset to read-only. */
   readonly resetTools: () => Promise<void>;
   readonly setGraphReadsOff: () => Promise<void>;
+  /** The host asks in its consent window before a level that shows more. */
+  readonly setContextSharing: (level: ContextSharing) => Promise<void>;
   readonly onChanged: (listener: () => void) => () => void;
 };
 

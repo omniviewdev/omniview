@@ -5,7 +5,7 @@ import { nameOf } from '../../page';
 import type { NoticesStore, Route, TabId, TabsStore } from '../../shell';
 import { navigationOrigin, sameRoute, staleOrigin, type NavigationOrigin } from '../../shell/core/tabs';
 import { detailMenuTarget } from './detailMenuTarget';
-import { detailResourceParams, type DetailOrigin } from './detailScope';
+import { detailIdentityOf, detailResourceParams, type DetailOrigin } from './detailScope';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { openViewActionOf } from './extensionDeclarations';
 import type { ShellOrigin } from './resourceShells';
@@ -69,20 +69,20 @@ type Locator = {
 function detailLocator(origin: DetailLaunch): Locator | undefined {
   const { entry, connection, extensionScopeKey } = origin;
   const { page, params } = origin.route;
-  const definition = Object.hasOwn(entry.contribution.pages, page) ? entry.contribution.pages[page] : undefined;
-  if (definition?.kind !== 'detail' || !origin.current() || !params) {
+  const identity = params && detailIdentityOf(entry.contribution.pages, page, params);
+  const keys = identity && detailResourceParams(identity, params);
+  if (!identity || !keys || !origin.current()) {
     return undefined;
   }
 
-  const keys = detailResourceParams(definition.definition.identity, params);
-  if (!keys) {
-    return undefined;
-  }
+  // None for the host's own page of an object, which no plugin declares and which places the host's points alone.
+  const declared = Object.hasOwn(entry.contribution.pages, page) ? entry.contribution.pages[page] : undefined;
+  const definition = declared?.kind === 'detail' ? declared.definition : undefined;
 
   return { detail: { owner: entry.id, connection, extensionScopeKey, route: { page, params: keys } },
     route: { plugin: entry.id, contribution: page, params: { ...keys, connection } },
-    object: nameOf(definition.definition, keys),
-    places: point => point.startsWith('host/') || (definition.definition.tabPoints?.some(local => `${entry.id}/${local}` === point) ?? true) };
+    object: definition ? nameOf(definition, keys) : keys[identity.name],
+    places: point => point.startsWith('host/') || (definition !== undefined && (definition.tabPoints?.some(local => `${entry.id}/${local}` === point) ?? true)) };
 }
 
 type Intent = {

@@ -17,6 +17,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -60,8 +61,9 @@ const (
 
 // ConfigStore persists the relay document.
 type ConfigStore interface {
-	SaveMCPRelayConfig(cfg any) error
+	SaveMCPRelayConfig(cfg, earlier any) error
 	LoadMCPRelayConfig(out any) (bool, error)
+	LoadEarlierMCPRelayConfig(out, written any) (bool, error)
 }
 
 var _ ConfigStore = (*settingsstore.Store)(nil)
@@ -379,8 +381,15 @@ func (r *Relay) loadConfig() error {
 		}
 	}
 	cfg.normalize()
+	earlierSaved := r.store != nil && r.takeEarlier(&cfg)
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("mcp relay: stored config is invalid: %w", err)
+	}
+	// Saved at once, so that the next start finds it taken over. A save that fails leaves it in effect, to be taken again.
+	if earlierSaved {
+		if err := r.save(cfg); err != nil {
+			r.log.Warnw(context.Background(), "mcp relay: could not save what was taken over from an earlier version", "errorClass", telemetryutil.ErrorClass(err))
+		}
 	}
 	r.mu.Lock()
 	r.cfg = cfg
@@ -391,11 +400,36 @@ func (r *Relay) loadConfig() error {
 	return nil
 }
 
+// takeEarlier narrows cfg to what a person restricted in v0.36.0 since this build last saved, and says whether that build
+// saved anything. A document of it that cannot be read or does not hold turns the server off and leaves the policy as it is.
+func (r *Relay) takeEarlier(cfg *Config) bool {
+	earlier, written := configBase(), configBase()
+	saved, err := r.store.LoadEarlierMCPRelayConfig(&earlier, &written)
+	if err == nil && !saved {
+		return false
+	}
+	if err == nil {
+		earlier.normalize()
+		written.normalize()
+		err = earlier.Validate()
+	}
+	before := cfg.clone()
+	if err != nil {
+		// Class only: the decoder error can describe file content.
+		r.log.Warnw(context.Background(), "mcp relay: the document of an earlier version cannot be read", "errorClass", telemetryutil.ErrorClass(err))
+		cfg.Enabled, cfg.fromEarlier = false, true
+		return true
+	}
+	cfg.takeRestrictions(&earlier, &written)
+	cfg.fromEarlier = !reflect.DeepEqual(before, cfg.clone())
+	return true
+}
+
 func (r *Relay) save(cfg Config) error {
 	if r.store == nil {
 		return nil
 	}
-	if err := r.store.SaveMCPRelayConfig(cfg); err != nil {
+	if err := r.store.SaveMCPRelayConfig(cfg, cfg.earlierView()); err != nil {
 		return fmt.Errorf("mcp relay: save config: %w", err)
 	}
 	return nil
@@ -968,7 +1002,7 @@ func (r *Relay) tellContextWantsLocked() {
 	if r.contextWants == nil {
 		return
 	}
-	level := r.cfg.Context.Sharing
+	level := r.cfg.sharing()
 	if !r.cfg.Enabled {
 		level = SharingOff
 	}

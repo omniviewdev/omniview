@@ -49,7 +49,10 @@ func seedFiles() []string {
 	return []string{
 		// The plugin inventory: which plugins are installed, at which version, enabled or not.
 		"plugin_state.json",
-		// The activity history.
+		// What v0.36.0 drops of the inventory when it rewrites it.
+		"plugin_origins.json",
+		// The activity history, and v0.36.0's own, which the new profile takes over or keeps for going back.
+		"activity-history.json",
 		"activities.json",
 	}
 }
