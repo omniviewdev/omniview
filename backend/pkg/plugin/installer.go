@@ -692,6 +692,7 @@ func (pm *pluginManager) installPluginArchive(
 			pm.forgetPluginSyncFailure(metadata.ID)
 			return metadata, err
 		}
+		pm.loadWaiting() // The load that was undone may have started an owner on its way.
 		return nil, err
 	}
 	// The update is committed: the plugins that waited for it can start it.
@@ -813,7 +814,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 		if recovery != nil && staged && !recovery.cleanupStarted {
 			_, stillStaged, ownershipErr := pm.locateUninstallRecovery(recovery)
 			if ownershipErr == nil && stillStaged {
-				ownershipErr = pm.pluginsRoot.RenameDirectoryNoReplace(filepath.Join(recovery.Stage, "plugin"), id)
+				ownershipErr = pm.pluginsRoot.RenameDirectoryNoReplace(filepath.Join(recovery.Stage, stagedPluginDirectory), id)
 				if ownershipErr == nil {
 					identity, identityErr := pm.pluginsRoot.DirectoryIdentity(id)
 					if identityErr != nil || !identity.Same(recovery.OwnedIdentity) {
@@ -850,7 +851,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 		return record.ToInfo(), apperror.Internal(errors.Join(cause, pm.persistPluginOperation(id)), "Failed to uninstall plugin").WithInstance(id)
 	}
 	if recovery != nil && canonical {
-		if err = pm.pluginsRoot.RenameDirectoryNoReplace(id, filepath.Join(recovery.Stage, "plugin")); err != nil {
+		if err = pm.pluginsRoot.RenameDirectoryNoReplace(id, filepath.Join(recovery.Stage, stagedPluginDirectory)); err != nil {
 			return restore(err, false)
 		}
 		staged = true

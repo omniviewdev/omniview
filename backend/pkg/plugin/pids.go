@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"strings"
@@ -41,7 +42,8 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 	if owner.Role != "plugin-backend" {
 		return fmt.Errorf("invalid backend process role")
 	}
-	record, err := devsession.CaptureProcess(pid, owner)
+	// The source is the plugin's directory, which holds what was launched.
+	record, err := devsession.CaptureLaunched(pid, owner, filepath.Join(owner.Source, "bin", plugintypes.BinaryName()))
 	if err != nil {
 		return err
 	}
@@ -52,13 +54,22 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 		if err = json.Unmarshal(data, &saved); err != nil {
 			return err
 		}
-		// A release build holds nothing back on an earlier process (releaseID), so the record of one gives way to the process that runs now.
-		if raw, exists := saved[id]; exists && !t.removed[id] && !t.releaseOwned(owner.WorkspaceID) {
+		if raw, exists := saved[id]; exists && !t.removed[id] {
 			var old devcontract.ProcessIdentity
-			if err = json.Unmarshal(raw, &old); err != nil {
+			err = json.Unmarshal(raw, &old)
+			// The record of this very process, made as it started, gives way to what it says now.
+			another := old.PID != record.PID || old.StartIdentity != record.StartIdentity
+			switch {
+			case t.releaseOwned(owner.WorkspaceID):
+				// A release build holds nothing back on an earlier process (releaseID), so the new one takes the plugin's entry. One that may still run keeps its record beside it.
+				if err == nil && another {
+					if live, liveErr := devsession.ProcessRecordLive(old); live || liveErr != nil {
+						t.pids[id+earlierProcess+old.StartIdentity] = old
+					}
+				}
+			case err != nil:
 				return fmt.Errorf("unowned backend recovery record retained: %w", err)
-			}
-			if old != record {
+			case another:
 				expected := devsession.ProcessOwner{WorkspaceID: owner.WorkspaceID, Generation: old.Generation, Role: "plugin-backend", Source: old.Source}
 				if err := devsession.VerifyOwnedProcess(old, expected); !errors.Is(err, devsession.ErrProcessGone) {
 					return fmt.Errorf("unresolved backend recovery ownership conflict for %s: %v", id, err)
@@ -72,13 +83,23 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 	delete(t.removed, id)
 	return nil
 }
+
+// earlierProcess joins a plugin's id, which cannot hold it, to what tells apart a process of the plugin that another one took the entry of.
+const earlierProcess = "/"
+
+// Remove forgets the record of the plugin's process once that process is gone. One that may still run keeps it.
 func (t *PIDTracker) Remove(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if _, ok := t.pids[id]; ok {
-		delete(t.pids, id)
-		t.removed[id] = true
+	record, ok := t.pids[id]
+	if !ok {
+		return
 	}
+	if live, err := devsession.ProcessRecordLive(record); live || err != nil {
+		return
+	}
+	delete(t.pids, id)
+	t.removed[id] = true
 }
 
 func (t *PIDTracker) Save() error {
@@ -220,8 +241,8 @@ func (t *PIDTracker) releaseOwned(workspaceID string) bool {
 	return err == nil && workspaceID != "" && string(data) == workspaceID
 }
 
-// MayRun says why a process recorded for the plugin may still run, or nothing where none can: there is no record, or the recorded process is gone. A process
-// that has the recorded one's id and another start time is another process. One that cannot be looked at may be the recorded one.
+// MayRun says why a process recorded for the plugin may still run, or nothing where none can: there is no record, or every recorded process is gone. A process
+// that has a recorded one's id and another start time is another process. One that cannot be looked at may be the recorded one.
 func (t *PIDTracker) MayRun(id string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -236,20 +257,21 @@ func (t *PIDTracker) MayRun(id string) error {
 	if err = json.Unmarshal(data, &records); err != nil {
 		return err
 	}
-	raw, exists := records[id]
-	if !exists {
-		return nil
-	}
-	var record devcontract.ProcessIdentity
-	if err = json.Unmarshal(raw, &record); err != nil {
-		return fmt.Errorf("unowned backend recovery record retained for %s: %w", id, err)
-	}
-	live, err := devsession.ProcessRecordLive(record)
-	if err != nil {
-		return &processStillThereError{record: record, cause: err}
-	}
-	if live {
-		return &processStillThereError{record: record, cause: nil}
+	for key, raw := range records {
+		if key != id && !strings.HasPrefix(key, id+earlierProcess) {
+			continue
+		}
+		var record devcontract.ProcessIdentity
+		if err = json.Unmarshal(raw, &record); err != nil {
+			return fmt.Errorf("unowned backend recovery record retained for %s: %w", id, err)
+		}
+		live, liveErr := devsession.ProcessRecordLive(record)
+		if liveErr != nil {
+			return &processStillThereError{record: record, cause: liveErr}
+		}
+		if live {
+			return &processStillThereError{record: record, cause: nil}
+		}
 	}
 	return nil
 }

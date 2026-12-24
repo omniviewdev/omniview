@@ -248,6 +248,9 @@ type credentialBinds struct {
 	// pinning orders the first uses of one connection's bindings that record a pin, so that a use that finds another recording it waits for
 	// it and then finds the pin recorded (credential_pin.go). It is taken before writers, which it never waits for, and by nothing else.
 	pinning bindingLocks
+	// listed is what the plugins list of their connections, which suggestions are computed from (credential_suggest.go). It
+	// is set when the manager is made, and is nil for a manager that has no controller.
+	listed connectionLists
 	// changes is what the manager orders such a change by, the registration of the connection, and what it restarts a connection
 	// with. It is set when the manager is made (configureCredentialSources), and is nil for a manager that has no controller.
 	changes connectionCredentialChanges

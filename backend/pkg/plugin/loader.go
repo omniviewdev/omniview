@@ -129,12 +129,15 @@ type LoadPluginOptions struct {
 // If the plugin is already loaded and running, this is a no-op.
 func (pm *pluginManager) LoadPlugin(id string, opts *LoadPluginOptions) (_ plugintypes.PluginInfo, resultErr error) {
 	devMode := opts != nil && (opts.DevMode || (opts.ExistingState != nil && opts.ExistingState.DevMode))
-	// An owner that is started for a borrower has that borrower's load waiting for it already, and an install starts the borrowers once it is committed.
+	// An owner that is started for a borrower is looked after by that borrower's own load, and an install starts the borrowers once it is committed.
 	if opts == nil || (!opts.dependencyOwner && opts.archive == nil) {
 		// Deferred before the lock is taken, so it runs after the lock is released: a borrower's load takes its owner's.
 		defer func() {
+			// A load that failed may have started an owner on its way all the same.
 			if resultErr == nil {
 				pm.loadWaiting(id)
+			} else {
+				pm.loadWaiting()
 			}
 		}()
 	}
@@ -342,12 +345,9 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		}
 		return plugintypes.PluginInfo{}, err
 	}
-	// Remove stale entry under write lock. A borrower that is started again for its owner keeps its entry until the load
-	// replaces it, so that it does not leave the inventory, and with it the list of updates, while it starts.
+	// An earlier entry stays until the load replaces it, so that the plugin does not leave the inventory, and with it the
+	// state file and the list of updates, while it starts.
 	pm.recordsMu.Lock()
-	if !startedAgain {
-		delete(pm.records, id)
-	}
 	pm.replaceExtensionLocked(id, nil)
 	pm.recordsMu.Unlock()
 
@@ -540,22 +540,23 @@ func (pm *pluginManager) startBackend(
 	return backend, nil
 }
 
-// loadWaiting starts the plugins that could not start before owner had an update, where owner runs now. Each is loaded on a goroutine of its own: its process is the plugin's code and may never answer, and nothing done
-// to the owner waits for it. What each load ends in is that plugin's own state.
-func (pm *pluginManager) loadWaiting(owner string) {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
+// loadWaiting starts the plugins that could not start before an owner had an update, where that owner runs now: for the owners given, and for those noted in ownersToStartFor. A caller that held a plugin's lifecycle lock
+// calls it once the lock is released. Each plugin is loaded on a goroutine of its own: its process is the plugin's code and may never answer, and nothing done to the owner waits for it. What each load ends in is that
+// plugin's own state.
+func (pm *pluginManager) loadWaiting(owners ...string) {
+	pm.recordsMu.Lock()
+	defer pm.recordsMu.Unlock()
+	owners = append(owners, pm.ownersToStartFor...)
+	pm.ownersToStartFor = nil
 	// Under the lock that a shutdown takes after it has begun: every start is added before the shutdown waits for them, or is not made.
-	if pm.quit.started.Load() {
-		return
-	}
-	if record := pm.records[owner]; record == nil || record.Phase != lifecycle.PhaseRunning {
+	if len(owners) == 0 || pm.quit.started.Load() {
 		return
 	}
 	for id, other := range pm.records {
-		if other.Incompatible == nil || other.Incompatible.WaitsFor != owner {
+		if other.Incompatible == nil || !slices.Contains(owners, other.Incompatible.WaitsFor) || !pm.runsLocked(other.Incompatible.WaitsFor) {
 			continue
 		}
+		owner := other.Incompatible.WaitsFor
 		pm.borrowerStarts.Go(func() {
 			var again LoadPluginOptions
 			again.waitingFor = owner
@@ -563,6 +564,12 @@ func (pm *pluginManager) loadWaiting(owner string) {
 			_, _ = pm.LoadPlugin(id, &again)
 		})
 	}
+}
+
+// runsLocked reports whether the plugin runs; the caller holds recordsMu.
+func (pm *pluginManager) runsLocked(id string) bool {
+	record := pm.records[id]
+	return record != nil && record.Phase == lifecycle.PhaseRunning
 }
 
 // stillWaiting reads the record of a plugin that waited for owner again, under that plugin's lifecycle lock, and answers the options of its load. A plugin that was unloaded or disabled meanwhile is left alone. One
@@ -628,6 +635,10 @@ func (pm *pluginManager) storeFailedRecord(id string, record *plugintypes.Plugin
 	if facts, refused := plugintypes.IncompatibilityOf(cause); refused {
 		record.Incompatible = &facts
 		record.LastError = facts.String()
+		// The owner can have come to run, and have been looked after, between its refusal and this record: the release of this load's lock looks again.
+		if pm.runsLocked(facts.WaitsFor) {
+			pm.ownersToStartFor = append(pm.ownersToStartFor, facts.WaitsFor)
+		}
 	}
 	pm.records[id] = record
 	machine := record.StateMachine
@@ -703,7 +714,7 @@ func (pm *pluginManager) recordBackendProcess(id, source string, pid int) error 
 	return pm.pidTracker.Save()
 }
 
-// forgetBackendProcess drops the record of a process that was ended with the load that started it.
+// forgetBackendProcess drops the record of a process that was ended with the load that started it. One that is not confirmed to have ended keeps it.
 func (pm *pluginManager) forgetBackendProcess(id string) {
 	if pm.pidTracker == nil {
 		return
@@ -893,11 +904,9 @@ func (pm *pluginManager) createBackend(
 	backend := plugintypes.NewExternalBackend(pluginClient, rpcClient)
 	// Recorded again now that it has answered: what it runs is settled. A process that cannot be recorded is not left to run, because nothing would know it after a crash of the host.
 	if process.pid != 0 {
-		if pm.pidTracker != nil {
-			pm.pidTracker.Remove(id)
-		}
 		if recordErr := pm.recordBackendProcess(id, location, process.pid); recordErr != nil {
 			backend.Kill()
+			pm.forgetBackendProcess(id)
 			return nil, recordErr
 		}
 	}
@@ -929,6 +938,8 @@ func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error)
 	info, err := pm.tracedReload(id, started, end) // end releases the plugin's lock
 	if err == nil {
 		pm.loadWaiting(id)
+	} else {
+		pm.loadWaiting()
 	}
 	return info, err
 }
@@ -998,18 +1009,34 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 		packageRevision: revision,
 	}
 
-	if err := pm.unloadPluginLocked(id); err != nil {
+	// Listed, stopped, until the load replaces it: what writes the state file meanwhile writes it too.
+	if err := pm.unloadLocked(id, true); err != nil {
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,
 			"Failed to unload plugin during reload").WithInstance(id)
 	}
+	pm.recordsMu.RLock()
+	stopped := pm.records[id]
+	pm.recordsMu.RUnlock()
 	// The plugin is stopped and about to start again: the window is told it is gone before it is told it runs again (EventStateChange to Running, from the load below), so what it reads last is true.
 	emitUnloaded(pm.emitter, id, UnloadReloaded)
 	info, err := pm.loadPluginLocked(id, opts)
-	if err != nil && !pm.holds(id) {
+	if err != nil && pm.dropUnreplaced(id, stopped) {
 		// The load was refused before it began (a recovery that is pending, a source the workspace does not select): it stored no failed record, and the window was just told the plugin starts again, so it is told that it will not.
 		emitLoadFailed(pm.emitter, id, err)
 	}
 	return info, err
+}
+
+// dropUnreplaced drops the entry that a reload left for its load to replace, where the load was refused and did not. A built-in's entry is its own.
+func (pm *pluginManager) dropUnreplaced(id string, stopped *plugintypes.PluginRecord) bool {
+	pm.recordsMu.Lock()
+	defer pm.recordsMu.Unlock()
+	record := pm.records[id]
+	if record != nil && (record != stopped || record.Origin == builtinPluginOrigin) {
+		return false
+	}
+	delete(pm.records, id)
+	return true
 }
 
 // RetryFailedPlugin reloads a plugin on a person's request (e.g. the UI "Retry Plugin" button): ReloadPlugin under the
@@ -1033,6 +1060,11 @@ func (pm *pluginManager) UnloadPlugin(id string) (resultErr error) {
 }
 
 func (pm *pluginManager) unloadPluginLocked(id string) error {
+	return pm.unloadLocked(id, false)
+}
+
+// unloadLocked stops the plugin. keepListed leaves its entry, stopped, for a load that follows; a built-in's entry always stays.
+func (pm *pluginManager) unloadLocked(id string, keepListed bool) error {
 	pm.recordsMu.RLock()
 	record, ok := pm.records[id]
 	if ok {
@@ -1060,7 +1092,12 @@ func (pm *pluginManager) unloadPluginLocked(id string) error {
 		record.Phase = lifecycle.PhaseStopped
 		pm.records[id] = record
 	} else {
-		delete(pm.records, id)
+		if keepListed {
+			record.Phase = lifecycle.PhaseStopped
+			pm.records[id] = record
+		} else {
+			delete(pm.records, id)
+		}
 		pm.replaceExtensionLocked(id, nil)
 	}
 	pm.recordsMu.Unlock()

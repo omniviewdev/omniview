@@ -43,7 +43,7 @@ function KeptPlugin({ children }: { readonly children: ReactNode }) {
 }
 
 export default function KeptFiles({ source, events, nameOf }: KeptFilesProps) {
-  const files = useKeptFiles(source);
+  const files = useKeptFiles(source) ?? [];
   const queryClient = useQueryClient();
   const { store } = useNotices();
   const [asked, setAsked] = useState<string | null>(null);

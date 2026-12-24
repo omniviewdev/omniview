@@ -218,11 +218,13 @@ describe('selected owner sidebar Body', () => {
           const rows=props.linked.state==='ready'?props.linked.rows:[{handle:'h1',displayName:'second'}];
           return jsx('ul',{children:rows.concat([{handle:'made-up',displayName:'invented'},{handle:'g1',displayName:'gadget'}]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});
       }}};});`)));
-    const second = { plugin: 'workspace', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
-    const unshown = { plugin: 'peer', connection: 'north', reference: { address: { provider: 'peer', type: 'widgets', scope: [], id: 'w1' } } };
+    const second = { plugin: 'peer', connection: 'north', reference: { address: { provider: 'peer', type: 'widgets', scope: [], id: 'second' } } };
+    // A row of a type that the page's plugin lends: its address is the owner's.
+    const lent = { plugin: 'workspace', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'lent' } } };
+    const unshown = { plugin: 'other', connection: 'north', reference: { address: { provider: 'other', type: 'widgets', scope: [], id: 'w1' } } };
     // No test makes a trusted event: what takes a press for a person's is the test's here, and the kit's own check where the host gives none.
     const person = vi.fn(() => true);
-    const links = { hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin }) => (plugin === 'workspace' ? '#/workspace/item?name=second' : undefined)), onOpen: vi.fn<ResourceLinkHandler['onOpen']>(), trusts: person };
+    const links = { hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin, connection }) => (plugin === 'other' ? undefined : `#/${plugin}/item?connection=${connection}`)), onOpen: vi.fn<ResourceLinkHandler['onOpen']>(), trusts: person };
     render(<ContributorLinksContext value={links}>
       <ExtensionAuthorityContext.Provider value={a}>
         <ExtensionView placement={placement} binding={a.eligible(placement).find(one => one.declaration.id === 'rows')} />
@@ -234,16 +236,22 @@ describe('selected owner sidebar Body', () => {
       linked: 'yes' as const, rows, targets, truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, refused: undefined,
     }] as const;
     // The contributor was told both, by one read; each of its offers opens the rows of its own.
-    const answer = { state: 'ready' as const, asks: new Map([asked('widgets', [row('h1', 'second'), row('h2', 'w1')], new Map([['h1', second], ['h2', unshown]])), asked('gadgets', [row('g1', 'gadget')], new Map([['g1', second]]))]) };
+    const answer = { state: 'ready' as const, asks: new Map([asked('widgets', [row('h1', 'second'), row('h2', 'w1'), row('h3', 'lent one')], new Map([['h1', second], ['h2', unshown], ['h3', lent]])), asked('gadgets', [row('g1', 'gadget')], new Map([['g1', second]]))]) };
     act(() => {
       a.setLinked(visit, 'peer', 'peer-1', answer);
     });
 
     const link = screen.getByRole('link', { name: 'second' });
-    expect(link).toHaveAttribute('href', '#/workspace/item?name=second');
+    expect(link).toHaveAttribute('href', '#/peer/item?connection=north');
+    // The page of another plugin's resource is opened by the press, and the view's document holds no address of it.
+    const foreign = screen.getByRole('link', { name: 'lent one' });
+    expect(foreign).toHaveAttribute('href', '#');
+    fireEvent.click(foreign);
+    expect(links.onOpen).toHaveBeenLastCalledWith(lent, expect.objectContaining({ type: 'click', button: 0 }));
+    links.onOpen.mockClear();
     fireEvent.click(link);
     expect(links.onOpen).toHaveBeenCalledWith(second, expect.objectContaining({ type: 'click', button: 0 }));
-    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getAllByRole('link')).toHaveLength(2);
     expect(screen.getAllByRole('img')).toHaveLength(1);
     expect(screen.getByRole('img', { name: 'Link: No page shows it.' })).toBeVisible();
     expect(screen.getByText('invented')).toBeVisible();
@@ -452,7 +460,8 @@ describe('selected owner sidebar Body', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS - 1000);
     });
-    expect(screen.queryByRole('status')).toBeNull();
+    // The wait is over: the one thing said now is that the view is not there.
+    expect(screen.getByRole('status')).toHaveTextContent('View unavailable');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
     bytes.resolve(code);
     await act(async () => {

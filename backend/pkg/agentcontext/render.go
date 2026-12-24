@@ -103,6 +103,10 @@ type truncated struct {
 	Dimensions int  `json:"dimensions,omitempty"`
 	Windows    int  `json:"windows,omitempty"`
 	Title      bool `json:"title,omitempty"`
+	// Names are the names of the plugin and of the connection that are left out.
+	Names        int  `json:"names,omitempty"`
+	Contribution bool `json:"contribution,omitempty"`
+	Connection   bool `json:"connection,omitempty"`
 }
 
 // render writes the answer, cut to 8 KiB and to what fits. What is left when nothing more can be cut is written as it
@@ -120,8 +124,9 @@ func (a *answer) render(fits func([]byte) bool) ([]byte, error) {
 }
 
 // cut takes one more thing out of the answer and counts it: the selected subjects from the end, then the values of the
-// scope, the crumbs and the panel's subject, and after them what the answer can still be read without. It answers false
-// when there is nothing left to take.
+// scope, the crumbs and the panel's subject, and after them what the answer can still be read without: at the last the
+// names, and then the identifiers, which are left out whole and never shortened. It answers false when there is nothing
+// left to take.
 func (a *answer) cut() bool {
 	switch {
 	case a.Selection != nil && len(a.Selection.Subjects) > 0:
@@ -146,6 +151,14 @@ func (a *answer) cut() bool {
 		a.Truncated.Windows, a.OtherWindows = len(a.OtherWindows), nil
 	case a.Page != nil && a.Page.Title != "":
 		a.Truncated.Title, a.Page.Title = true, ""
+	case a.Page != nil && a.Page.PluginName != "":
+		a.Truncated.Names, a.Page.PluginName = a.Truncated.Names+1, ""
+	case a.Connection != nil && a.Connection.Name != "":
+		a.Truncated.Names, a.Connection.Name = a.Truncated.Names+1, ""
+	case a.Page != nil && a.Page.Contribution != "":
+		a.Truncated.Contribution, a.Page.Contribution = true, ""
+	case a.Connection != nil:
+		a.Truncated.Connection, a.Connection = true, nil
 	default:
 		return false
 	}

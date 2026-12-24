@@ -42,6 +42,8 @@ import (
 //  6. ListCredentialIssuers, ListCredentialCandidates, CreateIssuedCredential and ResetIssuedCredential keep the credentials that a
 //     plugin issues (credential_service_issued.go), which ListCredentials lists beside the ones that were entered, and which are bound
 //     to a slot and deleted as those are. The credentials that an issuer reads for one are put to a person as a bind is.
+//  7. SuggestCredentials says ways to fill the slots of a connection that nothing is bound to (credential_suggest.go). It
+//     changes nothing: a person accepts one with the calls of 4 and 6.
 //
 // Events (credential_service_events.go) say when to read again.
 //

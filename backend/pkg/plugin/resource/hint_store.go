@@ -87,7 +87,7 @@ func typeIndex(catalog *resourcev2.Catalog, typ string) int {
 
 // observeHintCatalog makes an admitted catalog the route's, unless a later read or a retirement is already. The
 // verdicts that were made of something else go.
-func (c *controller) observeHintCatalog(pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, order uint64) {
+func (c *controller) observeHintCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, order uint64) {
 	if order == 0 || admission.generation == nil {
 		return
 	}
@@ -102,7 +102,8 @@ func (c *controller) observeHintCatalog(pluginID string, route resourcev2.Access
 		return
 	}
 	gone := record.dropUnmatched(connection, &catalog)
-	if record.catalog.Revision != catalog.Revision || record.catalog.Provider != catalog.Provider {
+	revised := record.catalog.Revision != catalog.Revision
+	if revised || record.catalog.Provider != catalog.Provider {
 		record.end()
 		record.ctx, record.end = context.WithCancel(context.Background())
 		record.vetting = nil
@@ -116,6 +117,11 @@ func (c *controller) observeHintCatalog(pluginID string, route resourcev2.Access
 	if moved {
 		c.heldChanged()
 	}
+	// The ingest plans again from a catalog of another revision, also where no session reads it. Its own read is what it
+	// plans from: it would otherwise wake itself without end where a plugin answers another revision each time.
+	if revised && ctx.Value(planningReadKey{}) == nil {
+		c.graphIngest.Load().catalogKept(pluginID, route.Connection)
+	}
 }
 
 // observeReadCatalog makes a valid catalog that an operation asked the plugin for the route's, as routeCatalog does, also
@@ -128,7 +134,7 @@ func (c *controller) observeReadCatalog(ctx context.Context, pluginID string, ro
 	_, err := c.catalogStateLocked(ctx, pluginID, admission, nil)
 	c.pluginsMu.RUnlock()
 	if err == nil && graphextract.AdmitKeys(pluginID, catalog) == nil {
-		c.observeHintCatalog(pluginID, route, admission, catalog, read)
+		c.observeHintCatalog(ctx, pluginID, route, admission, catalog, read)
 	}
 }
 

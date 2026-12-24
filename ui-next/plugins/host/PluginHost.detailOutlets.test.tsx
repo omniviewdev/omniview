@@ -296,8 +296,8 @@ it('draws a row of a contributed view as a link once the plugin that shows it is
     mounted.plugins.set([owned, { ...owned, id: 'widgetry', name: 'Widgetry' }]);
   });
 
-  // Its address is the window's own for that resource: a press opens it as any link to it does.
-  expect((await screen.findByRole('link', { name: 'second' })).getAttribute('href')).toContain('widgetry');
+  // The row is of a plugin other than the view's own: it is a link with no address, so that the view's document names no connection, and a press opens its page.
+  expect(await screen.findByRole('link', { name: 'second' })).toHaveAttribute('href', '#');
 });
 
 /** A window that reads links and whose reads never answer: a contributor that is being read for stays loading. */

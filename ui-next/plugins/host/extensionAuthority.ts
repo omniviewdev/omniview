@@ -213,6 +213,8 @@ export type LiveSlot = {
   /** Whether a placement of it stands now: what is filled is what that placement shows. A point that is watched and has no contributor has none. */
   readonly placed: boolean;
   readonly filledBy: ReadonlyArray<{ readonly offer: string; readonly contributor: string; readonly label: string }>;
+  /** Why nothing shows where offers are bound: `away`, their tests say no; `unknown`, a label is not known; else the connection that is not answered yet, `[plugin, connection]` as text, with a `!` in front where no answer is on its way. */
+  readonly unfilled?: string | undefined;
 };
 
 /** What a person turned off, in Settings and on the Extensions page: every extension, or some offers by their qualified IDs. Nothing is off until it is said, and nothing asks. */
@@ -303,6 +305,9 @@ export class ExtensionAuthority {
   readonly #ending: AbortController[] = [];
   /** By needed connection: what its catalog says, and the tests of it that were last answered yes. */
   readonly #served = new Map<string, Connected>();
+  #retries = 0;
+  #loads = 0;
+  #unloaded = false;
   /** The page on screen: what the menus of its owner ask of the connection is needed before one opens. */
   #page: readonly [owner: string, connection: string] | undefined;
   readonly #shells = new Set<readonly [owner: string, connection: string]>();
@@ -806,8 +811,23 @@ export class ExtensionAuthority {
         }
       }
 
+      let unfilled: string | undefined;
+      for (const lease of filledBy.length ? [] : leases ?? []) {
+        for (const row of this.#view(lease, this.#snapshot(point))) {
+          // Offers are bound here and none is drawn. A connection that is still to answer, or could not be read, is said first, then what is not known, and a no last.
+          if (unfilled === undefined || unfilled === 'away' || unfilled === 'unknown') {
+            const why = this.#unshown(lease, row);
+            if (why === 'unknown' || why?.startsWith('[') === true || why?.startsWith('!') === true) {
+              unfilled = why;
+            } else {
+              unfilled ??= 'away';
+            }
+          }
+        }
+      }
+
       const { declaration } = published.point.info;
-      slots.push({ point, owner: published.source.row.id, ownerName: nameOf(published.source), label: said(declaration.label), placement: declaration.placement, placed: leases !== undefined && leases.size > 0, filledBy });
+      slots.push({ point, owner: published.source.row.id, ownerName: nameOf(published.source), label: said(declaration.label), placement: declaration.placement, placed: leases !== undefined && leases.size > 0, filledBy, unfilled });
     }
 
     return slots;
@@ -915,6 +935,38 @@ export class ExtensionAuthority {
     return shown?.length ? Object.freeze(shown.map(row => row.binding)) : NO_BINDINGS;
   }
 
+  /** Why the tests of an offer keep it off a placement (`#unshown`); nothing where the offer is not there or is turned off. */
+  unshown(token: ExtensionPlacement, offer: string): string | undefined {
+    const lease = this.#leases.get(token);
+    const row = lease && this.#snapshot(token.point).rows.get(offer);
+    return row && !this.#hidden(lease, offer) ? this.#unshown(lease, row) : undefined;
+  }
+
+  /** How often a person asked to have read again what could not be read, and how often the followers were to be loaded again for it. */
+  retries(): number {
+    return this.#retries;
+  }
+
+  loads(): number {
+    return this.#loads;
+  }
+
+  /** The followers of what is asked of catalogs did not load: nothing asked of them is answered until a retry loads them. */
+  servedUnloaded(): void {
+    this.#unloaded = true;
+    this.#slotsChanged();
+  }
+
+  retryServed(): void {
+    this.#retries++;
+    if (this.#unloaded) {
+      this.#unloaded = false;
+      this.#loads++;
+    }
+
+    this.#slotsChanged();
+  }
+
   /** A menu rechecks its host destination and action screen at dispatch and settlement. Only a withdrawn view can refresh its projection. */
   beginDemand(token: ExtensionPlacement, binding: ExtensionBinding, qualification?: MenuScreen | ExtensionDemand): ExtensionDemand | undefined {
     const lease = this.#leases.get(token);
@@ -1017,9 +1069,9 @@ export class ExtensionAuthority {
     return scopeKey ? { subject, scopeKey, ...(connection === undefined ? {} : { connection }), ...(resource === undefined ? {} : { resource }) } : undefined;
   }
 
-  /** The types that the linked conditions of a binding name: what an item that opens what is linked lists. */
-  linkedKinds(binding: ExtensionBinding): readonly string[] {
-    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => test.linked ?? []) ?? [];
+  /** The types that the linked conditions of a binding name, each with the plugin whose type it is when that is not the contributor: what an item that opens what is linked lists. */
+  linkedKinds(binding: ExtensionBinding): ReadonlyArray<{ readonly kind: string; readonly of?: string | undefined }> {
+    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => (test.linked === undefined ? [] : [{ kind: test.linked, of: test.of }])) ?? [];
   }
 
   /** The one read each contributor to the placements of a visit asks of the page's subject (`wantsOf`). */
@@ -1059,9 +1111,7 @@ export class ExtensionAuthority {
     }
 
     held.set(key, answer);
-    if (answer.state === 'ready') {
-      this.#reportRefused(visit, contributor, answer);
-    }
+    this.#reportRefused(visit, contributor, answer);
 
     this.#relinked(visit);
   }
@@ -1245,8 +1295,12 @@ export class ExtensionAuthority {
     this.#reanswer(lease => lease.outlet.visit === visit, this.#linkedListeners);
   }
 
-  /** An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is. */
-  #reportRefused(visit: Record<string, unknown>, contributor: string, answer: Extract<LinkedAnswer, { readonly state: 'ready' }>): void {
+  /**
+   * An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is; and so is one of whose types the page's plugin shares none with the contributor. An offer
+   * that reads a shared type beside one that is not has no fault. Nothing is said of a plugin that the page is not of: the host answers it as it answers a type that is not shared. A later answer that says neither takes what was said.
+   */
+  #reportRefused(visit: Record<string, unknown>, contributor: string, answer: LinkedAnswer): void {
+    const answered = (ask: { readonly id: string }) => (answer.state === 'ready' ? answer.asks.get(ask.id) : undefined);
     for (const lease of this.#leases.values()) {
       if (lease.outlet.visit !== visit) {
         continue;
@@ -1258,10 +1312,16 @@ export class ExtensionAuthority {
         }
 
         const uses = { contributor, load: row.binding.contributorGeneration, linked: linkedOfferOf(row.binding.declaration), when: row.rule.when };
-        const refused = wantsOf([uses]).flatMap(want => want.asks).map(ask => answer.asks.get(ask.id)?.refused).find(kind => kind !== undefined);
-        if (refused !== undefined) {
+        const asks = wantsOf([uses]).flatMap(want => want.asks);
+        const refused = asks.map(ask => answered(ask)?.refused).find(kind => kind !== undefined);
+        const owner = lease.outlet.owner;
+        const none = asks.find(ask => ask.of === owner && ask.kinds.every(kind => answered(ask)?.notLent?.includes(kind)));
+        const unshared = none?.kinds[0];
+        const why = refused !== undefined ? `${refused} is no type of ${contributor}: nothing is linked through it.`
+          : unshared !== undefined ? `${this.sourceName(owner) ?? owner} does not share ${unshared}.` : undefined;
+        if (why !== undefined) {
           this.#refused.add(row.binding);
-          this.diagnostics.failed(row.binding, 'load', undefined, `${refused} is no type of ${contributor}: nothing is linked through it.`);
+          this.diagnostics.failed(row.binding, 'load', undefined, why);
         } else if (this.#refused.delete(row.binding)) {
           // The catalogue of the contributor was not whole, or has the type now.
           this.diagnostics.forget(row.binding);
@@ -1280,11 +1340,26 @@ export class ExtensionAuthority {
     return (test) => {
       if (test.linked !== undefined) {
         // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
-        return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak);
+        return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak, test.of);
       }
 
       return !!row.peer.edge.rules?.holds(test, lease.outlet, this.#served, lease);
     };
+  }
+
+  /** What `OutletTests.unshown` says of the offer's tests of the outlet, and `away` where a fact or a link rules it out whatever a connection says. */
+  #unshown(lease: Lease, row: Row): string | undefined {
+    const why = row.peer.edge.rules?.unshown(row.rule.when, lease.outlet, this.#served);
+    if (why === 'unserved' || why === 'away') {
+      return why;
+    }
+
+    const holds = this.#holds(lease, row);
+    if (!matchesExtension(row.rule, lease.outlet.context, () => true, test => test.linked === undefined || holds!(test))) {
+      return 'away';
+    }
+
+    return this.#unloaded && why?.startsWith('[') === true ? `!${why}` : why;
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {

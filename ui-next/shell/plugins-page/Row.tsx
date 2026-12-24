@@ -1,9 +1,9 @@
 import { Line, Toggle } from '@omniviewdev/kit';
 import { memo } from 'react';
-import { waitsSentence } from '../../plugins/loader/failure';
+import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
 import { hasNewerPublication, type CatalogPlugin } from './core/catalog';
 import type { PluginsModel } from './core/model';
-import { useRow } from './hooks';
+import { useRow, useWaitedOn } from './hooks';
 import styles from './Row.module.css';
 import { StateChip } from './StateChip';
 import { Tile } from './Tile';
@@ -21,6 +21,9 @@ type RowProps = {
 
 export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy }: RowProps) {
   const row = useRow(model, id);
+  const waitsFor = row?.state.waitsFor;
+  // A plugin that waits names the other by its name, which is in that one's row and not in this state.
+  const owner = useWaitedOn(model, waitsFor);
   if (row === undefined) {
     return null;
   }
@@ -31,8 +34,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
   const toggle = plugin.enabled ? row.actions.disable : row.actions.enable;
   // A manifest may leave either out; what is there is said, joined by the separator the line uses.
   const summary = [plugin.publisher, plugin.description].filter((part) => part !== '').join(' · ');
-  // A plugin that waits names the other by its name, which is in that one's row and not in this state.
-  const sentence = state.waitsFor === undefined ? state.sentence : waitsSentence(model.row(state.waitsFor)?.plugin.name ?? state.waitsFor);
+  const sentence = waitsFor === undefined ? state.sentence : owner === undefined ? waitsUnavailableSentence(waitsFor) : waitsSentence(owner.plugin.name);
 
   return (
     <div className={styles.frame} data-pl-row-frame="">

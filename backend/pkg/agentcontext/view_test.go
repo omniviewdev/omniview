@@ -536,6 +536,39 @@ func TestTheSmallestRoomCutsEveryListAndSaysHowMany(t *testing.T) {
 	assert.Less(t, len(body), 700, "what is left when nothing fits")
 }
 
+// Every character of a name or an identifier can be six bytes of a reply, twice over, so that two of them are more than
+// the least reply holds.
+func TestNamesAndIdentifiersAreCutForTheSmallestReply(t *testing.T) {
+	const room = agentout.MinPersonBytes - 600 // less what the relay writes around the body of a tool's reply
+	long := strings.Repeat("<", 512)
+	for name, record := range map[string]struct{ connection, contribution string }{
+		"names":                      {connection: "c1", contribution: "widgets"},
+		"names, id and contribution": {connection: long, contribution: long},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.host.plugins["fixture-plugin"] = long
+			r.host.connections["fixture-plugin"][record.connection] = long
+			page := pageOf("overview", "alpha")
+			page["connection"] = record.connection
+			at(page, "page")["contribution"] = record.contribution
+			r.publish(t, "main", page)
+
+			body, tree := r.readOf(t, newGate(), "", func(body []byte) bool { return agentout.BodyCost(body) <= room })
+
+			require.LessOrEqual(t, agentout.BodyCost([]byte(body)), room)
+			assert.Positive(t, number(t, tree, "truncated", "names"))
+			if record.connection == "c1" {
+				assert.Equal(t, "c1", at(tree, "connection")["id"], "a name is cut before the identifier")
+				assert.Equal(t, "widgets", at(tree, "page")["contribution"])
+			} else {
+				assert.Equal(t, true, at(tree, "truncated")["contribution"])
+				assert.NotContains(t, at(tree, "page"), "contribution")
+			}
+		})
+	}
+}
+
 // clockOf gives the view's clock to the test, which moves it.
 func clockOf(r *rig) *time.Time {
 	now := stamp()
