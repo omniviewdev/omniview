@@ -154,8 +154,8 @@ export type CredentialsStore = {
   readonly bind: (plugin: string, connection: string, slot: string, credential: string | Making, apply: ApplyMode, expected: string) => Promise<Bound>;
   /** A person confirmed that a slot of a connection is bound to nothing: the same answers as `bind`. A damaged record of a connection's bindings is removed by it, whatever slot is given: `expected` is `undefined` for it, which has no slot to check. */
   readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode, expected: string | undefined) => Promise<Bound>;
-  /** The host's suggestions for the unbound slots of a connection, as it answers them (`core/suggestions.ts` reads them). `undefined` when the host could not say; it never rejects. */
-  readonly suggestions: (plugin: string, connection: string, signal: AbortSignal) => Promise<unknown>;
+  /** The host's suggestions for the unbound slots of a connection, as it answers them (`core/suggestions.ts` reads them). */
+  readonly suggestions: CredentialsClient['suggestions'];
   /** The issuers the plugins that run declare, and whether the host serves each. `undefined` when the host could not say; it never rejects. */
   readonly issuers: () => Promise<readonly IssuerFacts[] | undefined>;
   /** What an issuer offers to make a credential of. It asks the issuer, which may take as long as the host's deadline of ten seconds: the signal gives the ask up. Never rejects; a failure is one line, the host's own words. */
@@ -1108,7 +1108,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
 
         return boundOutcome(plugin, 'clear', await client.unbind(plugin, connection, slot, apply), undefined);
       }),
-    suggestions: async (plugin, connection, signal) => client.suggestions(plugin, connection, signal).catch(() => undefined),
+    suggestions: client.suggestions,
     issuers: async () => {
       try {
         return issuersOf(await client.issuers(new AbortController().signal));

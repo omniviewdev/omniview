@@ -469,7 +469,7 @@ export function createTwin(initial: World): Twin {
 
         return landed(plugin, connection, slot, undefined, apply);
       }),
-    suggestions: async (plugin, connection, signal) => serve({ name: 'suggestions', plugin, connection }, signal, () => world.suggestions?.[`${plugin}/${connection}`] ?? []),
+    suggestions: async (plugin, connection) => serve({ name: 'suggestions', plugin, connection }, new AbortController().signal, () => world.suggestions?.[`${plugin}/${connection}`] ?? []),
     // The issuers of the plugins that run, as the host lists them.
     issuers: async (signal) => serve({ name: 'issuers' }, signal, () => (world.issuers ?? ISSUERS).filter((issuer) => running(issuer.plugin))),
     // What an issuer offers: it is asked, so the plugin must run and the issuer be one the host serves (a refusal of the host's fixed code, and nothing the issuer said).

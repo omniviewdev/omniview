@@ -5,10 +5,9 @@ import { boundTo } from './core/bindings';
 import { labelProblem, leaseProblem, secondsOf } from './core/issuers';
 import type { SlotRow } from './core/slots';
 import { offeredOf, slotWaysOf, SUGGESTED, type Offered } from './core/suggestions';
-import { BIND, ISSUED, SLOTS } from './core/words';
+import { BIND, ISSUED } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { targetOf } from './SlotDetail';
-import { SuggestedPlace } from './SuggestedPlace';
 import type { CredentialsSnapshot, CredentialsStore, Making } from './store';
 
 // What the host suggests for a slot that nothing is bound to, and the sheet a person accepts one in. Nothing is chosen for the person, not even where there is one way alone, and nothing is sent to the host until they confirm: each way is listed with all of it (the
@@ -45,6 +44,15 @@ export default function Suggested({ row, snapshot, store }: SuggestedProps) {
   );
 }
 
+/** The place of the suggestions while there is none to list: one line under their title. */
+function Place({ line }: { readonly line: string }) {
+  return (
+    <SectionCard title={SUGGESTED.title} level={3} pad data-cu-part="suggested">
+      <p>{line}</p>
+    </SectionCard>
+  );
+}
+
 type BlockProps = {
   readonly row: SlotRow;
   readonly snapshot: CredentialsSnapshot;
@@ -60,19 +68,22 @@ function SuggestedBlock({ row, snapshot, store, onAccept }: BlockProps) {
   // Nothing before the host answered; an answer of `undefined` is a host that could not say.
   const [asked, setAsked] = useState<{ readonly answer: unknown } | undefined>(undefined);
   useEffect(() => {
-    const controller = new AbortController();
-    void store.suggestions(plugin, connection, controller.signal).then((answer) => {
-      if (!controller.signal.aborted) {
+    let live = true;
+    const answered = (answer: unknown): void => {
+      if (live) {
         setAsked({ answer });
       }
+    };
+    void store.suggestions(plugin, connection).then(answered, () => {
+      answered(undefined);
     });
     return () => {
-      controller.abort();
+      live = false;
     };
   }, [store, plugin, connection, held]);
 
   if (asked === undefined || asked.answer === undefined) {
-    return <SuggestedPlace line={asked === undefined ? SLOTS.suggested.reading : SUGGESTED.unread} />;
+    return <Place line={asked === undefined ? SUGGESTED.reading : SUGGESTED.unread} />;
   }
 
   const { ways, leftOut } = slotWaysOf(asked.answer, row.slot);
@@ -86,7 +97,7 @@ function SuggestedBlock({ row, snapshot, store, onAccept }: BlockProps) {
     }) ?? []);
   const unshown = leftOut + ways.length - offered.length;
   if (offered.length === 0 && unshown === 0) {
-    return <SuggestedPlace line={SUGGESTED.none} />;
+    return <Place line={SUGGESTED.none} />;
   }
 
   return (

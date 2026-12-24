@@ -1,7 +1,6 @@
 import { issuerKeyOf, type IssuerFacts } from './issuers';
 import { BOUNDS, countOf, plain } from './text';
 import type { Row } from './types';
-import { SLOTS } from './words';
 
 // What the page makes of the ways the host suggests to fill a slot that nothing is bound to. A way is only a suggestion: a person reads all of it, the plugin's id, the connection that holds the sign-in, what it signs in as and every setting, and chooses it. What is
 // read is bounded and cleaned for the view; what is sent back on a person's yes is the value as the host said it, so that what is made is what was shown.
@@ -36,7 +35,8 @@ export type SlotWays = { readonly ways: readonly Way[]; readonly leftOut: number
 export const NO_WAYS: SlotWays = Object.freeze({ ways: [], leftOut: 0 });
 
 export const SUGGESTED = Object.freeze({
-  title: SLOTS.suggested.title,
+  title: 'Suggested',
+  reading: 'Reading suggestions\u2026',
   none: 'Nothing is suggested for this slot.',
   unread: 'Couldn\'t read suggestions.',
   use: (label: string): string => `Use ${label}`,

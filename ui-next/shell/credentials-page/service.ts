@@ -105,11 +105,8 @@ export const credentialsClient: CredentialsClient = {
   bind: async (plugin, connection, slot, credential, apply) => CredentialService.SetCredentialBinding(plugin, connection, slot, credential, applied(apply)),
   unbind: async (plugin, connection, slot, apply) => CredentialService.ClearCredentialBinding(plugin, connection, slot, applied(apply)),
   // The issuers the plugins that run declare, what one offers, the recipe a person made of a candidate (the host keeps it; nothing is issued by it) and the order to ask an issuer again for one it stopped asking for.
-  suggestions: async (plugin, connection, signal) => {
-    signal.throwIfAborted();
-    // By its name and not through the generated binding: the binding's classes of the answer would be in the first load, and the page reads the answer itself (`core/suggestions.ts`).
-    return abortable(Call.ByName('github.com/omniviewdev/omniview/backend/pkg/plugin.CredentialService.SuggestCredentials', plugin, connection) as Cancellable<readonly WireSlotSuggestions[] | null>, signal);
-  },
+  // By its name and not through the generated binding, whose classes of the answer would be in the first load: the page reads the answer itself (`core/suggestions.ts`).
+  suggestions: async (plugin, connection) => Call.ByName('github.com/omniviewdev/omniview/backend/pkg/plugin.CredentialService.SuggestCredentials', plugin, connection) as Promise<readonly WireSlotSuggestions[] | null>,
   issuers: async (signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialIssuers(), signal);

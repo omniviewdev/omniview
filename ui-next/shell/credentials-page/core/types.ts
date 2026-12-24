@@ -262,7 +262,7 @@ export type CredentialsClient = {
   /** `ResetIssuedCredential`: makes the host ask the issuer again for a credential it stopped asking for. Answers whether it had stopped; rejects with the host's error. */
   readonly resetRecipe: (plugin: string, id: string) => Promise<{ readonly reset: boolean }>;
   /** `SuggestCredentials`: ways to fill the unbound slots of one connection. It asks issuers what they offer, changes nothing and never prompts. */
-  readonly suggestions: (plugin: string, connection: string, signal: AbortSignal) => Promise<readonly WireSlotSuggestions[] | null>;
+  readonly suggestions: (plugin: string, connection: string) => Promise<readonly WireSlotSuggestions[] | null>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };
