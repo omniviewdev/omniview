@@ -166,6 +166,9 @@ func TestAnObjectIsNotHeldBeforeTheChecksHaveJudgedIt(t *testing.T) {
 func TestTheEndOfAFirstPassTellsWhoFollows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
+		// Covered is what sends a window its event. It is set before any connection has a goroutine.
+		var windows atomic.Int64
+		rig.host.covered = func() { windows.Add(1) }
 		pack := func(ids ...string) []check.Pack {
 			out := check.Pack{Schema: check.PackSchema}
 			for _, id := range ids {
@@ -204,11 +207,13 @@ func TestTheEndOfAFirstPassTellsWhoFollows(t *testing.T) {
 		assert.True(t, held.Pending("nodes", func(string) bool { return false }))
 		require.Positive(t, told.Load(), "the switch itself was told")
 		require.Zero(t, checked.Load())
+		before := windows.Load()
 
 		population.pass.Unlock()
 		rig.judge()
 
 		assert.Positive(t, checked.Load(), "and the end of the pass is")
+		assert.Greater(t, windows.Load(), before, "a window is told too: it showed that the check had not run")
 		assert.Zero(t, rig.findings().Len())
 	})
 }

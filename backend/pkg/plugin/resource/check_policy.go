@@ -130,10 +130,11 @@ func (s *checkSinks) Released(ctx context.Context, release checks.Release) {
 	}
 }
 
-// FirstPassed tells who follows the connection that what was not checked now is. It wakes no badge: none changed.
+// FirstPassed tells the windows and who follows the connection that what was not checked now is: a pass that found
+// nothing tells no finding, and a window may show that the check had not run. It wakes no badge: none changed.
 func (s *checkSinks) FirstPassed(_ context.Context, pass checks.FirstPass) {
 	if key, held := s.keyOf(pass.Connection); held {
-		s.host.notify(key)
+		s.host.announceCoverage(key)
 	}
 }
 

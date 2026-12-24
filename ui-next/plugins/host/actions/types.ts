@@ -44,6 +44,8 @@ export type ActionItemV1 = {
   readonly disabledReason?: string;
   /** Scalar input from this item's matching displayed record, never from the draft. */
   readonly expectedSourceRevision?: string;
+  /** Only for a reference without an incarnation: what differs between two readings of the object, so that a new one is seen. */
+  readonly unpinnedVersion?: string | symbol;
 };
 
 export function canPreview(item: ActionItemV1): boolean {

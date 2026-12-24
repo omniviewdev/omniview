@@ -56,7 +56,7 @@ import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniv
 import type { ActionHost } from './actions/host';
 import { actionChordKey, KEYMAP_PROBLEMS, projectChords } from './actions/project/chords';
 import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
-import { triggerAction } from './actions/run';
+import { followActive, triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
 import { laneNameOf, type ConnectionNames } from './connectionName';
 import type { HostConnections } from './connections';
@@ -178,7 +178,7 @@ export type HostPaletteDeps = {
    */
   readonly identifiers?: (Pick<GraphIdentifierHost, 'find' | 'offered' | 'recorded' | 'active'> & { readonly open: NonNullable<PaletteSeam['openDeferred']> }) | undefined;
   /** The window's single catalog and runner for actions eligible in the foreground. */
-  readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
+  readonly actions?: Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
   /** What a person chose for the keys (the host commands and the actions they accepted a chord for). Absent: the defaults, and no suggestion is offered. */
   readonly bindings?: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'> | undefined;
 };
@@ -1041,7 +1041,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       setTimeout(() => {
         actionLaunchPending = false;
         // The receipt fences the pick; the exact catalog item and foreground visit fence the draft.
-        triggerAction(runner, item, { current: () => actions.current(item), watch: changed => actions.subscribe(changed), preview });
+        triggerAction(runner, item, { current: actions.pin(), follow: followActive(actions, item), watch: changed => actions.subscribe(changed), preview });
       }, 0);
       return true;
     }

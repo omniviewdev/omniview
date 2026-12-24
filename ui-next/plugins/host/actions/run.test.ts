@@ -4,7 +4,7 @@ import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import { createActionRunner, triggerAction } from './run';
+import { createActionRunner, triggerAction, type Followed } from './run';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_DELETE_ENTRY, type ActionItemV1 } from './types';
 
@@ -781,7 +781,7 @@ describe('bound action joins', () => {
     await nativeStarted;
     current.mockReturnValue(false);
     changed();
-    await expect(run).rejects.toThrow('This action is no longer available for the current target.');
+    await expect(run).rejects.toThrow('The page, connection or selection changed after the action was sent. Check Operations to see whether it ran.');
     expect(cancel).toHaveBeenCalledTimes(1);
     nativeReceipt.resolve({ task: { state: 'running' } });
     runner.dispose();
@@ -996,5 +996,165 @@ describe('bound action joins', () => {
     pending.resolve(receipt);
     await expect(run).resolves.toBe(receipt);
     runner.dispose();
+  });
+});
+
+describe('a form belongs to the object, not to one version of it', () => {
+  const taint: Partial<ActionDescriptor> = { effect: 'destructive', paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } };
+  const formOf = (runner: ReturnType<typeof setup>['runner']) => {
+    const dialog = runner.getSnapshot();
+    if (dialog?.kind !== 'parameters') {
+      throw new Error('Missing parameter form');
+    }
+
+    return dialog;
+  };
+
+  /** A page that says what the object is now. Each version is a new item, as the store projects one. */
+  function followed(action: ActionItemV1) {
+    let seen: Followed | undefined = action;
+    const { changed, ...window } = setup();
+    return {
+      ...window,
+      follow: () => seen,
+      see(next: typeof seen) {
+        seen = next;
+        changed();
+      },
+    };
+  }
+
+  it('keeps the form through many versions and sends the descriptor of the newest one', async () => {
+    const action = item(taint);
+    const { runner, follow, see } = followed(action);
+    const run = runner.runAction(action, { follow });
+    const form = formOf(runner);
+    for (let version = 0; version < 20; version++) {
+      see({ ...action });
+    }
+
+    expect(formOf(runner)).toMatchObject({ id: form.id, blocked: undefined });
+    formOf(runner).submit(input);
+    await run;
+    expect(native.startResourceAction.mock.calls[0]?.[0]).toMatchObject({ request: { reference, input } });
+  });
+
+  it.each([
+    ['replaced', 'replaced', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
+    ['gone', 'gone', 'This resource is no longer here. It was deleted, or it left this view.'],
+    ['no longer offering the action', 'withdrawn', 'This action is no longer offered for this resource.'],
+  ] as const)('keeps the form, says so and sends nothing when the object is %s', async (_name, seen, message) => {
+    const action = item(taint);
+    const { runner, follow, see } = followed(action);
+    const run = runner.runAction(action, { follow });
+    see(seen);
+    expect(formOf(runner).blocked).toBe(message);
+    formOf(runner).submit(input);
+    expect(formOf(runner).blocked).toBe(message);
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    formOf(runner).dismiss();
+    await expect(run).rejects.toThrow('The action was cancelled.');
+  });
+
+  it('says why the newest version does not offer the action, and offers it again when a later one does', async () => {
+    const action = item(taint);
+    const { runner, follow, see } = followed(action);
+    const run = runner.runAction(action, { follow });
+    see({ ...action, disabledReason: 'The node is draining.' });
+    expect(formOf(runner).blocked).toBe('This action is no longer offered: The node is draining.');
+    see({ ...action });
+    expect(formOf(runner).blocked).toBeUndefined();
+    formOf(runner).submit(input);
+    await run;
+    expect(native.startResourceAction).toHaveBeenCalledOnce();
+  });
+
+  it('takes a submit pressed while the object was being read as soon as it can be told', async () => {
+    const action = item(taint);
+    const { runner, follow, see } = followed(action);
+    const run = runner.runAction(action, { follow });
+    see(undefined);
+    formOf(runner).submit(input);
+    expect(formOf(runner).blocked).toBe('Waiting for the resource to be read again.');
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    see({ ...action });
+    await run;
+    expect(native.startResourceAction.mock.calls[0]?.[0]).toMatchObject({ request: { input } });
+  });
+
+  it('sends nothing when the input was edited after a submit that waits', async () => {
+    const action = item(taint);
+    const { runner, follow, see } = followed(action);
+    const run = runner.runAction(action, { follow });
+    see(undefined);
+    formOf(runner).submit(input);
+    formOf(runner).edit();
+    expect(formOf(runner).blocked).toBeUndefined();
+    see({ ...action });
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    formOf(runner).dismiss();
+    await expect(run).rejects.toThrow('The action was cancelled.');
+  });
+
+  it('shows the newest revision of a revision-bound action and sends the one that was shown', async () => {
+    const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: '1' };
+    const { runner, follow, see } = followed(action);
+    const run = runner.runAction(action, { follow });
+    see({ ...action, expectedSourceRevision: '2' });
+    expect(formOf(runner).item.expectedSourceRevision).toBe('2');
+    formOf(runner).submit({ kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: '2' } } });
+    await run;
+    expect(native.startResourceAction.mock.calls[0]?.[0]).toMatchObject({ request: { input: { value: { expectedSourceRevision: { value: '2' } } } } });
+  });
+
+  it.each([
+    ['a new version', 'version'], ['a version that no longer offers the action', 'withdrawn'], ['an unread moment', 'unread'],
+  ] as const)('does not withdraw a sent call for %s of the object', async (_name, change) => {
+    const action = item(taint);
+    const { runner, follow, see } = followed(action);
+    const admission = Promise.withResolvers<{ id: string }>();
+    const cancel = vi.fn();
+    native.startResourceAction.mockReturnValue(Object.assign(admission.promise, { cancel }));
+    const sent = nextNativeDispatch();
+    const run = runner.runAction(action, { follow, input });
+    await sent;
+    see(change === 'version' ? { ...action } : change === 'withdrawn' ? 'withdrawn' : undefined);
+    admission.resolve({ id: 'tracked' });
+    await run;
+    expect(cancel).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
+  });
+
+  it.each([
+    ['replaced', 'replaced', taint, 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'],
+    ['gone', 'gone', taint, 'This resource is no longer here, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'],
+    ['replaced, with no question asked', 'replaced', { effect: 'write' }, 'The resource was replaced after the action was sent. Check Operations to see whether it ran.'],
+  ] as const)('withdraws an unanswered call when the object is %s, and says what became of it', async (_name, seen, overrides, message) => {
+    const action = item(overrides);
+    const { runner, follow, see } = followed(action);
+    const admission = Promise.withResolvers<{ id: string }>();
+    const cancel = vi.fn();
+    native.startResourceAction.mockReturnValue(Object.assign(admission.promise, { cancel }));
+    const sent = nextNativeDispatch();
+    const run = runner.runAction(action, { follow, input });
+    await sent;
+    await Promise.resolve();
+    see(seen);
+    await expect(run).rejects.toThrow(message);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('says that nothing was sent when the place is left while the question is unanswered', async () => {
+    const action = item(taint);
+    const { runner, changed } = setup();
+    let here = true;
+    const admission = Promise.withResolvers<{ id: string }>();
+    native.startResourceAction.mockReturnValue(Object.assign(admission.promise, { cancel: vi.fn() }));
+    const sent = nextNativeDispatch();
+    const run = runner.runAction(action, { current: () => here, input });
+    await sent;
+    here = false;
+    changed();
+    await expect(run).rejects.toThrow('The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.');
   });
 });
