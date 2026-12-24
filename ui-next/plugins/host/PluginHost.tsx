@@ -1145,8 +1145,8 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
 
 /** The glyph of what the island shows while there is no tab: the plugin that is waited for by its own, else the Plugins page's. */
 function emptyTileOf(entries: readonly PluginEntry[], coming: boolean) {
-  const loading = coming ? entries.find((entry) => entry.phase === 'loading') : undefined;
-  return { icon: loading === undefined ? 'puzzle' : (loading.categoryGlyph ?? 'box') } as const;
+  const loading = coming && entries.find((entry) => entry.phase === 'loading');
+  return { icon: loading ? (loading.categoryGlyph ?? 'box') : 'puzzle' } as const;
 }
 
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
@@ -2081,15 +2081,15 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
 
 /**
  * Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own.
- * The face is of the page the tab is at (`current`): a page the tab left and holds while the next one loads keeps the glyph it had.
+ * `face` is given for the page the tab is at: a page the tab left and holds while the next one loads is given none, and keeps the one it had.
  */
-function RouteTile({ entries, plugin, face, current, children }: { readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly current: boolean; readonly children: ReactNode }) {
+function RouteTile({ entries, plugin, face, children }: { readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
   const [had, setHad] = useState(face);
-  if (current && had !== face) {
+  if (face !== undefined && had !== face) {
     setHad(face);
   }
 
-  return <PageTileProvider tile={pageTile(entries, plugin, current ? face : had)}>{children}</PageTileProvider>;
+  return <PageTileProvider tile={pageTile(entries, plugin, face ?? had)}>{children}</PageTileProvider>;
 }
 
 /** The page the host draws for a state of a plugin or of its page (`PlaceholderPage`), which settles with it: a state that waits for something (the plugin is loading) holds the page before it for as long as the tab does, one that does not is shown at once. */
@@ -3170,50 +3170,48 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           registration={registration}
           tabs={userTabs}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
-          renderPage={(tab: PageTab) => tab.location.route.kind === 'extension-view'
-            ? tab.id === activeId ? (
-              <RouteTile key={`${activeVisit}:${selection}`} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.face(tabs.getSnapshot(), tab.id)} current>
-                <MountedLocation route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
-                  inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} />
-              </RouteTile>
-            ) : null
-            : (
-              // An edit of the page's object is held above every state of the page.
-              <ObjectEditorHold>
-                <RouteTile entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.face(tabs.getSnapshot(), tab.id)} current={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location}>
-                  <HostPage
-                    entries={entries}
-                    route={tab.location.route}
-                    tabId={tab.id}
-                    location={tab.location}
-                    pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
-                    frames={frames}
-                    names={names}
-                    tabs={userTabs}
-                    platform={platform}
-                    inventory={inventory}
-                    onRetry={onRetry}
-                    onRetryInventory={onRetryInventory}
-                    panelHosts={panelHosts}
-                    graphs={host.graphs}
-                    connectionsHosts={host.connectionsHosts}
-                    connections={hostConnections}
-                    openPlugin={openPlugin}
-                    canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
-                    source={plugins}
-                    slots={host.slots}
-                    settings={host.settings}
-                    inspectors={host.inspectors}
-                    selection={host.scopes?.selection}
-                    deletes={host.deletes}
-                    actions={host.actions}
-                    activity={host.feed}
-                    intent={host.warmup.intent}
-                    findings={host.findings}
-                  />
-                </RouteTile>
-              </ObjectEditorHold>
-            )}
+          renderPage={(tab: PageTab) => (
+            <RouteTile entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
+              {tab.location.route.kind === 'extension-view'
+                ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
+                  inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
+                : (
+                  // An edit of the page's object is held above every state of the page.
+                  <ObjectEditorHold>
+                    <HostPage
+                      entries={entries}
+                      route={tab.location.route}
+                      tabId={tab.id}
+                      location={tab.location}
+                      pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
+                      frames={frames}
+                      names={names}
+                      tabs={userTabs}
+                      platform={platform}
+                      inventory={inventory}
+                      onRetry={onRetry}
+                      onRetryInventory={onRetryInventory}
+                      panelHosts={panelHosts}
+                      graphs={host.graphs}
+                      connectionsHosts={host.connectionsHosts}
+                      connections={hostConnections}
+                      openPlugin={openPlugin}
+                      canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
+                      source={plugins}
+                      slots={host.slots}
+                      settings={host.settings}
+                      inspectors={host.inspectors}
+                      selection={host.scopes?.selection}
+                      deletes={host.deletes}
+                      actions={host.actions}
+                      activity={host.feed}
+                      intent={host.warmup.intent}
+                      findings={host.findings}
+                    />
+                  </ObjectEditorHold>
+                )}
+            </RouteTile>
+          )}
           empty={(
             <PageTileProvider tile={emptyTileOf(entries, coming)}>
               {emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
