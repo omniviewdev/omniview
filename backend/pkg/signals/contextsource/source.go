@@ -61,8 +61,8 @@ type Source struct {
 
 // rowsKey is one read of the events of one resource: the object, or the part of it, and the claim of the source.
 type rowsKey struct {
-	provider                                                        access.Key
-	source                                                          signals.Source
+	provider                                                         access.Key
+	source                                                           signals.Source
 	signal, plugin, connection, address, incarnation, kind, partName string
 }
 
