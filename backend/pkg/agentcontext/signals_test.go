@@ -348,7 +348,7 @@ func TestFactsStayWhileTheWindowShowsTheSameObject(t *testing.T) {
 			var once sync.Once
 			var published sync.WaitGroup
 			published.Add(1)
-			r.host.facts = func(_ context.Context, request SignalRequest) SignalFacts {
+			r.host.facts = func(context.Context, SignalRequest) SignalFacts {
 				once.Do(func() {
 					r.publish(t, "main", record(after))
 					published.Done()

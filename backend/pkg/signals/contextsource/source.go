@@ -70,7 +70,7 @@ var _ agentcontext.Signals = (*Source)(nil)
 
 // New returns a source over the ports of config.
 func New(config Config) *Source {
-	return &Source{config: config, rows: make(map[rowsKey]agentcontext.SignalFacts)}
+	return &Source{config: config, mu: sync.Mutex{}, step: time.Time{}, rows: make(map[rowsKey]agentcontext.SignalFacts)}
 }
 
 // picked are the signals of a catalog that are told of: the number and series ones, and the first of the events ones.

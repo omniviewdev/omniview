@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"regexp"
@@ -137,13 +138,27 @@ type proofRig struct {
 	types   *declaredTypes
 	service *contextdesktop.Service
 	calls   context.Context
+	// passWindow is a hidden window that no other watch is of, and told says that the watch of it was told: see looked.
+	passWindow agentcontext.Window
+	passed     int
+	told       chan struct{}
+}
+
+// passWindow is the name of the hidden window of [passWindows].
+const passWindow = "passes"
+
+// passWindows is the main window and a hidden one. A hidden window is named in no answer of another.
+type passWindows struct{}
+
+func (passWindows) Workspaces() []agentcontext.Workspace {
+	return []agentcontext.Workspace{{Name: "main", Visible: true}, {Name: passWindow, Visible: false}}
 }
 
 func newProofRig(t *testing.T) *proofRig {
 	t.Helper()
 	port := pagePort(t, "canary-connection", "canary-plugin")
 	r := &proofRig{says: &pageSays{finding: "canary-finding"}, types: &declaredTypes{Types: port}}
-	r.pageRig = newPageRigOf(t, pagePorts{port: port, types: r.types, health: r.says, signals: r.says})
+	r.pageRig = newPageRigOf(t, pagePorts{port: port, types: r.types, health: r.says, signals: r.says, windows: passWindows{}})
 
 	var create func(application.Window)
 	realm := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil,
@@ -154,7 +169,38 @@ func newProofRig(t *testing.T) *proofRig {
 	r.calls = invocation.WithNativeWindowID(context.WithValue(context.Background(), application.WindowKey, application.Window(window)), window.ID())
 	_, err := r.service.Wants(r.calls, "document-1")
 	require.NoError(t, err)
+	r.passWindow = agentcontext.Window{Name: passWindow, Scope: invocation.NewScope(invocation.KindWindow), Document: "document-1"}
+	r.told = make(chan struct{}, 64)
+	cancel, err := r.view.Watch(allSeeing{}, passWindow, func() {
+		select {
+		case r.told <- struct{}{}:
+		default:
+		}
+	})
+	require.NoError(t, err)
+	t.Cleanup(cancel)
 	return r
+}
+
+// looked returns once every watch has looked at what the view held when it was called. Each change of the hidden window's
+// record is told to its watch alone, by one pass of the view: the third that is told is of a pass after one that began
+// after the call, and so that one has ended.
+func (r *proofRig) looked(t *testing.T) {
+	t.Helper()
+	for len(r.told) > 0 {
+		<-r.told
+	}
+	for range 3 {
+		r.passed++
+		record := fmt.Sprintf(`{"v":1,"visit":%d,"unsaved":false,"connection":"route-a","page":{"plugin":"fixture","contribution":"items","kind":"custom","title":"%d","crumbs":[]}}`,
+			r.passed, r.passed)
+		require.NoError(t, r.store.Publish(r.passWindow, record, func() bool { return true }))
+		select {
+		case <-r.told:
+		case <-time.After(eventTimeout):
+			t.Fatal("the view told no watch")
+		}
+	}
 }
 
 // send is the window's publication of the record.
@@ -244,12 +290,17 @@ func partOf(t *testing.T, path string, restricted, full any) {
 	}
 }
 
-// Every marked text of the page, of its checks and of its signals.
-var everyMark = []string{
-	"canary-connection", "canary-crumb", "canary-event", "canary-finding", "canary-focus", "canary-label",
-	"canary-object", "canary-panel", "canary-part", "canary-plugin", "canary-reason", "canary-scope", "canary-second",
-	"canary-signal", "canary-third", "canary-title", "canary.check", "canary.cpu",
+// everyMark is every marked text of the page, of its checks and of its signals.
+func everyMark() []string {
+	return []string{
+		"canary-connection", "canary-crumb", "canary-event", "canary-finding", "canary-focus", "canary-label",
+		"canary-object", "canary-panel", "canary-part", "canary-plugin", "canary-reason", "canary-scope", "canary-second",
+		"canary-signal", "canary-third", "canary-title", "canary.check", "canary.cpu",
+	}
 }
+
+// twoChanges are two changes of what a subscriber may not be shown.
+type twoChanges struct{ first, second func() }
 
 func TestAnAgentReadsNoMoreOfAPageThanItShows(t *testing.T) {
 	r := newProofRig(t)
@@ -257,7 +308,7 @@ func TestAnAgentReadsNoMoreOfAPageThanItShows(t *testing.T) {
 	session := r.connect(t, nil)
 
 	whole := everySurface(t, session)
-	require.Equal(t, everyMark, marksIn(whole), "%s", whole)
+	require.Equal(t, everyMark(), marksIn(whole), "%s", whole)
 	require.Contains(t, whole, `"health":{"checked":true,"open":1,"severity":"error"`)
 	require.Contains(t, whole, `"values":[{"signal":"canary.cpu"`)
 	require.True(t, strings.HasSuffix(whole, contextClosingWords), whole)
@@ -273,7 +324,7 @@ func TestWhatIsKeptFromAnAgentLeavesNoTrace(t *testing.T) {
 		"canary-connection", "canary-object", "canary-plugin", "canary-scope", "canary-second", "canary-third",
 	}
 	// What the agent is shown nothing of changes: nothing tells a subscriber.
-	everything := func(t *testing.T, r *proofRig) (first, second func()) {
+	everything := func(t *testing.T, r *proofRig) twoChanges {
 		record := openDetail(t)
 		navigate := func(title string) func() {
 			return func() {
@@ -282,7 +333,7 @@ func TestWhatIsKeptFromAnAgentLeavesNoTrace(t *testing.T) {
 				r.send(t, record)
 			}
 		}
-		return navigate("canary-beta"), navigate("canary-gamma")
+		return twoChanges{navigate("canary-beta"), navigate("canary-gamma")}
 	}
 	for _, item := range []struct {
 		name   string
@@ -291,7 +342,7 @@ func TestWhatIsKeptFromAnAgentLeavesNoTrace(t *testing.T) {
 		absent []string
 		// signals is how often the sources of signals are asked for one read of the page.
 		signals int
-		changes func(t *testing.T, r *proofRig) (first, second func())
+		changes func(t *testing.T, r *proofRig) twoChanges
 	}{
 		{
 			name: "the connection is blocked",
@@ -323,7 +374,7 @@ func TestWhatIsKeptFromAnAgentLeavesNoTrace(t *testing.T) {
 				require.NoError(t, r.pageRig.service.SetToolOverride(r.settingsCtx, Scope{PluginID: contextPlugin, ConnectionID: contextConnection},
 					ident.MCPName(contextPlugin, "resource_"+resourceTelemetryGroup), ToolOverride{Enabled: new(false)}))
 			},
-			marks:  slices.DeleteFunc(slices.Clone(everyMark), func(mark string) bool { return !withoutSignals(mark) }),
+			marks:  slices.DeleteFunc(everyMark(), func(mark string) bool { return !withoutSignals(mark) }),
 			absent: []string{`"signals"`, "moreSignals", "sourcesNotRead", "eventsState"},
 			// A watch reads no signal, whoever may read it: [TestContextUpdatesCoalesce] holds that.
 		},
@@ -332,7 +383,7 @@ func TestWhatIsKeptFromAnAgentLeavesNoTrace(t *testing.T) {
 			keep:   func(_ *testing.T, r *proofRig) { r.types.hidden.Store(true); r.view.Changed() },
 			marks:  addresses,
 			absent: []string{`"signals"`, `"label"`, `"title"`, `"crumbs"`, `"part"`, `"open"`, `"findings"`},
-			changes: func(t *testing.T, r *proofRig) (first, second func()) {
+			changes: func(t *testing.T, r *proofRig) twoChanges {
 				record := openDetail(t)
 				navigate := func(text string) func() {
 					return func() {
@@ -342,7 +393,7 @@ func TestWhatIsKeptFromAnAgentLeavesNoTrace(t *testing.T) {
 						r.send(t, record)
 					}
 				}
-				return navigate("canary-beta"), navigate("canary-gamma")
+				return twoChanges{navigate("canary-beta"), navigate("canary-gamma")}
 			},
 		},
 	} {
@@ -379,35 +430,20 @@ func TestWhatIsKeptFromAnAgentLeavesNoTrace(t *testing.T) {
 			c := r.connectWatching(t, "")
 			c.subscribe(t, contextCurrent)
 			r.clock.Advance(resourceUpdateInterval)
-			first, second := item.changes(t, r)
+			changed := item.changes(t, r)
 			if item.name == "sharing is off" {
-				first()
-				second()
+				changed.first()
+				changed.second()
 				_, held := r.store.Get("main")
 				require.False(t, held, "nothing is held while sharing is off")
 			} else {
-				r.unseen(t, first, second)
+				for _, change := range []func(){changed.first, changed.second} {
+					change()
+					r.looked(t)
+				}
 			}
 			r.quiet(t, c)
 		})
-	}
-}
-
-// unseen makes two changes that the rig's watch, which sees everything, is told of, and returns once it has been told of
-// both: it is told of the second by a later pass of the view than the one that told it of the first, so that every other
-// watch has looked at the first.
-func (r *proofRig) unseen(t *testing.T, first, second func()) {
-	t.Helper()
-	for len(r.sentinel) > 0 {
-		<-r.sentinel
-	}
-	for _, change := range []func(){first, second} {
-		change()
-		select {
-		case <-r.sentinel:
-		case <-time.After(eventTimeout):
-			t.Fatal("the view told no watch of the change")
-		}
 	}
 }
 
@@ -428,8 +464,10 @@ func TestContextUpdatesCoalesce(t *testing.T) {
 	title("canary-one")()
 	c.expect(t, contextCurrent)
 
-	r.unseen(t, title("canary-two"), title("canary-three"))
-	r.unseen(t, title("canary-four"), title("canary-five"))
+	for _, text := range []string{"canary-two", "canary-three", "canary-four", "canary-five"} {
+		title(text)()
+		r.looked(t)
+	}
 	r.quiet(t, c)
 	r.clock.Advance(resourceUpdateInterval)
 	c.expect(t, contextCurrent)
