@@ -9,6 +9,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// MaxWindowNameBytes is the longest name that a caller can ask a window by. The host's own names are far shorter.
+const MaxWindowNameBytes = 64
+
 // ErrNoWindow is what a read or a watch of a window that the host does not have answers.
 var ErrNoWindow = errors.New("page context: no such window")
 

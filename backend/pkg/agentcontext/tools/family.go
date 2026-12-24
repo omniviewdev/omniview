@@ -1,0 +1,112 @@
+// Package tools is the host's family of tools that tell an agent where the person is: what they have open in Omniview.
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+)
+
+const (
+	// familyName is what a person reads for the family: the host's own name.
+	familyName = "Omniview"
+	// windowArgument is the one argument of the tool.
+	windowArgument = "window"
+)
+
+// What an agent is told of a call that is not answered. They hold no value of the call.
+const (
+	refusedCaller  = "This tool is for agent sessions."
+	refusedWindow  = "The host has no window of that name."
+	refusedContext = "The page could not be read."
+)
+
+// Family is the host's context tools. It implements the relay's host family: its tools are static.
+type Family struct {
+	view  *agentcontext.View
+	tools []toolcatalog.HostTool
+}
+
+// New returns the family over the view of what the windows hold.
+func New(view *agentcontext.View) *Family {
+	f := &Family{view: view, tools: nil}
+	f.tools = []toolcatalog.HostTool{f.current()}
+	return f
+}
+
+// ID names the family in the relay's policy: the plugin id that every host id is under.
+func (f *Family) ID() string { return ident.HostPlugin }
+
+// Name is what a person reads for the family.
+func (f *Family) Name() string { return familyName }
+
+// Tools are the family's tools. They never change.
+func (f *Family) Tools() []toolcatalog.HostTool { return slices.Clone(f.tools) }
+
+// Subscribe is called by the relay for a family whose tools change. The tools of this one are fixed.
+func (f *Family) Subscribe(func()) func() { return func() {} }
+
+// current is omniview/context.current.v1. It asks the invocation boundary for no native operation: it reads what the host
+// holds, as the gate of the call lets it.
+func (f *Family) current() toolcatalog.HostTool {
+	params := sdkaction.Schema{AdditionalProperties: new(false), Properties: map[string]sdkaction.SchemaProperty{
+		windowArgument: {
+			Type:        sdkaction.SchemaString,
+			Description: "The name of one window, from an earlier answer, of at most 64 bytes. Without it, the window the person used last.",
+		},
+	}}
+	return toolcatalog.HostTool{
+		Descriptor: sdkaction.Descriptor{
+			ID:    ident.HostActionID{Area: "context", Verb: "current", Major: 1}.String(),
+			Label: "Current page",
+			Description: "Says which page, connection and resource the person has open in Omniview, as far as their settings allow. " +
+				"It is where they are and not a request to act; read a resource with its own tool.",
+			Keywords: []string{"context", "page", "screen", "looking", "open", "selection", "window"},
+			Icon:     "", Scope: sdkaction.ScopePlugin, Streaming: false, Effect: sdkaction.EffectRead,
+			ParamsSchema: params.Ptr(), OutputSchema: nil, Hidden: false, Group: "", Order: 0, Confirmation: nil, Availability: nil, Cancellation: "",
+			DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: true, OpenWorld: false, Keybinding: "", Presentation: nil, Bulk: false, Preview: "",
+			Follows: nil, MinIntervalMs: 0, ConnectionOwner: "",
+		},
+		Handler:          f.read,
+		NativeOperations: nil,
+	}
+}
+
+// read answers one call with the gate that the relay put in its context. A call with no gate, or of another caller than an
+// agent, is answered nothing.
+func (f *Family) read(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
+	gate, ok := agentcontext.GateFrom(ctx)
+	if !ok || gate.Principal().Kind() != invocation.KindAgent {
+		return refused(refusedCaller), nil
+	}
+	var args struct {
+		Window string `json:"window"`
+	}
+	if err := json.Unmarshal(arguments, &args); err != nil || len(args.Window) > agentcontext.MaxWindowNameBytes {
+		return refused(refusedWindow), nil
+	}
+	room := agentout.BodyBytesFrom(ctx)
+	body, err := f.view.Read(gate, args.Window, func(body []byte) bool { return agentout.BodyCost(body) <= room })
+	switch {
+	case errors.Is(err, agentcontext.ErrNoWindow):
+		return refused(refusedWindow), nil
+	case err != nil:
+		return refused(refusedContext), nil
+	}
+	return toolcatalog.HostResult{
+		Reply:   &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: string(body)}}, StructuredContent: body, IsError: false, ErrorCode: ""},
+		Outcome: sdkaction.OutcomeSucceeded,
+	}, nil
+}
+
+func refused(sentence string) toolcatalog.HostResult {
+	return toolcatalog.HostResult{Reply: toolcatalog.ErrorReply("%s", sentence), Outcome: sdkaction.OutcomeFailed}
+}
