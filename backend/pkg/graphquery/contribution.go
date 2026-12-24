@@ -109,7 +109,7 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	}
 	rests := &answerSet{
 		request: request, kinds: kinds, of: h.subjectKeys(subject), lent: nil, states: nil,
-		have: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false}, admitted: nil, declared: nil,
+		have: ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: nil, known: false}, admitted: nil, declared: nil, unfollowed: false,
 	}
 	rests.lent = h.lendings(ctx, contributor, rests)
 	rests.states = h.statesOf(contributor, rests)
@@ -125,11 +125,19 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	if named := incarnationOf(subject.Reference); named != "" && rests.of.incarnation != "" && named != rests.of.incarnation {
 		return answer, notFound()
 	}
-	if !h.asksForLinks(ctx, principal, LinksStrong) {
+	// Links are read by the person's own window.
+	if h.links == nil || !h.linkCaller(ctx, principal) {
 		return answer, nil
 	}
 	if rests.declared, err = h.declaredOf(ctx, principal, contributor, subject, rests, declarations); err != nil {
 		return answer, err
+	}
+	// With the history off no key is followed, as the window follows none: what is declared is still read.
+	if rests.unfollowed = !h.asksForLinks(ctx, principal, LinksStrong); rests.unfollowed {
+		if !rests.anyDeclared() {
+			return answer, nil
+		}
+		rests.unfollow(&rests.of)
 	}
 	answer, err = h.joinContribution(ctx, contributor, rests)
 	answer.rests = rests
@@ -148,8 +156,24 @@ type answerSet struct {
 	states   []heldState
 	have     ownTypes
 	admitted map[links.Resource]namedEnd
-	// declared is what the declared relationships of the subject gave each ask, by its identifier.
-	declared map[string]*declaredEnds
+	// declared is what the declared relationships of the subject gave each ask, by its identifier, and unfollowed says that no key is followed beside them.
+	declared   map[string]*declaredEnds
+	unfollowed bool
+}
+
+// unfollow takes from what the index holds of the subject what an answer that follows no key may not rest on: nothing is then joined by one, and nothing is known to be without.
+func (s *answerSet) unfollow(of *subjectKeys) {
+	of.keys, of.known = nil, false
+}
+
+// anyDeclared says whether a declared relationship gave any ask a resource.
+func (s *answerSet) anyDeclared() bool {
+	for _, one := range s.declared {
+		if len(one.ends) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // heldState is what an answer read of the listing of a type.
@@ -221,6 +245,9 @@ func (h *Hub) Stands(ctx context.Context, contributor invocation.Principal, answ
 		return true
 	}
 	of := h.keysOfSubject(set.of.self)
+	if set.unfollowed {
+		set.unfollow(&of)
+	}
 	if of.incarnation != set.of.incarnation || !maps.Equal(set.lent, h.lendings(ctx, contributor, set)) || !slices.Equal(set.states, h.statesOf(contributor, set)) {
 		return false
 	}

@@ -44,13 +44,19 @@ func (e *exactRead) listed(out *graphhistory.LinkedResult) {
 	e.cut = slices.Contains(out.Truncation.Causes, graphhistory.CauseNodes) || slices.Contains(out.Truncation.Causes, graphhistory.CauseScan)
 }
 
-// refuses says whether the connection that lends is not let to list a type.
-func (e *exactRead) refuses(reach access.Reach, typ string) bool {
-	return slices.ContainsFunc(reach.Connections(), func(one access.Connection) bool {
-		return one.Key == e.page && slices.ContainsFunc(one.Unobserved, func(unobserved access.Unobserved) bool {
-			return unobserved.Type == typ && unobserved.Reason == access.Refused
-		})
-	})
+// unobserved says why the connection that lends does not observe a type that it follows, and false for one that it does not follow.
+func (e *exactRead) unobserved(reach access.Reach, typ string) (access.TypeReason, bool) {
+	for _, one := range reach.Connections() {
+		if one.Key != e.page {
+			continue
+		}
+		for _, unobserved := range one.Unobserved {
+			if unobserved.Type == typ {
+				return unobserved.Reason, true
+			}
+		}
+	}
+	return "", false
 }
 
 // narrow holds the request of a recorded read to the types that a declaration joins to the subject, and to the relationships of those. It says whether anything is left to read.
@@ -63,16 +69,18 @@ func (e *exactRead) narrow(reach access.Reach, request *LinkedRequest) bool {
 	var types, relationships []string
 	e.named = make(map[string][]relationWords, len(request.Types))
 	for _, kind := range request.Types {
-		named := namedRelations(e.declared.Types, e.from, kind)
+		named, targeted := namedRelations(e.declared.Types, e.from, kind)
 		if len(request.Relationships) > 0 {
 			named = slices.DeleteFunc(named, func(one relationWords) bool { return !slices.Contains(request.Relationships, one.relationship) })
 		}
 		switch {
 		case len(named) == 0:
 		case !reach.Observes(e.page, kind):
-			if e.refuses(reach, kind) {
+			switch reason, followed := e.unobserved(reach, kind); {
+			case reason == access.Refused:
 				e.refused = append(e.refused, kind)
-			} else {
+			// A type that the connection does not follow and that only the links of a member could name is not one that is still to be listed: nothing reads such a link.
+			case followed || targeted:
 				e.pending = append(e.pending, kind)
 			}
 		default:
@@ -89,14 +97,15 @@ func (e *exactRead) narrow(reach access.Reach, request *LinkedRequest) bool {
 }
 
 // namedRelations are what the declarations that name their other end say the edges with that join a resource of the type `from` to one of the type `to`, held by either. What a selector between
-// the two says with the same words is left out: a read cannot tell the two apart.
-func namedRelations(types []TypeDeclaration, from, to string) []relationWords {
+// the two says with the same words is left out: a read cannot tell the two apart. It says besides whether a declaration names the other type, and not only the links of a member, which may name any.
+func namedRelations(types []TypeDeclaration, from, to string) ([]relationWords, bool) {
 	var named, selected []relationWords
+	targeted := false
 	of := func(typ string) int {
 		return slices.IndexFunc(types, func(one TypeDeclaration) bool { return one.Type == typ })
 	}
 	if of(to) < 0 {
-		return nil
+		return nil, false
 	}
 	for _, held := range [...][2]string{{from, to}, {to, from}} {
 		i := of(held[0])
@@ -111,11 +120,11 @@ func namedRelations(types []TypeDeclaration, from, to string) []relationWords {
 			if relation.Selects {
 				selected = append(selected, words)
 			} else {
-				named = append(named, words)
+				named, targeted = append(named, words), targeted || relation.Target != ""
 			}
 		}
 	}
-	return slices.DeleteFunc(named, func(one relationWords) bool { return slices.Contains(selected, one) })
+	return slices.DeleteFunc(named, func(one relationWords) bool { return slices.Contains(selected, one) }), targeted
 }
 
 // declaredEnds are what the declared relationships of the subject give one ask.

@@ -423,3 +423,142 @@ func TestAListThatFailsIsNotKnownAndTakesNoOtherAskWithIt(t *testing.T) {
 	assert.Equal(t, LinkedUnknown, got.Asks[1].Linked)
 	assert.True(t, got.Asks[1].Coverage.Partial)
 }
+
+// declares gives a type of the declared world more relations.
+func (w declaredWorld) declares(typ string, relations ...TypeRelation) {
+	types := w.src.declared[0].Types
+	for i := range types {
+		if types[i].Type == typ {
+			types[i].Relations = append(types[i].Relations, relations...)
+			return
+		}
+	}
+	w.src.declared[0].Types = append(w.src.declared[0].Types, TypeDeclaration{Type: typ, Holds: nil, Refers: nil, Targets: nil, Relations: relations})
+}
+
+// A relation that the links of a member carry names no type: it joins a type that the history follows, and makes no type that it does not follow one that is still to be listed.
+func TestARelationOfALinkDoesNotMakeATypeThatIsNotFollowedPending(t *testing.T) {
+	w := newDeclaredWorld(t, 0, true)
+	w.declares("namespaces")
+	w.declares("nodes", TypeRelation{Target: "", Relationship: "owns", Label: "", Selects: false})
+
+	answer := w.of(t, "nodes/n1", "namespaces")[0]
+
+	assert.Equal(t, LinkedNo, answer.Linked)
+	assert.False(t, answer.Coverage.Partial)
+	assert.Empty(t, answer.Coverage.Indexing)
+
+	// One that it follows and is still to list is not known.
+	w.awaits(t, ofCluster, "namespaces")
+	w.hub.policy = linkPolicy(accesstest.NewSources(w.sources...), access.WithLending(w.lends))
+	assert.Equal(t, LinkedUnknown, w.of(t, "nodes/n1", "namespaces")[0].Linked)
+}
+
+// Only the page's own plugin is told its declarations by an ask with no `of`: another one's asks of its own types, whatever they are named.
+func TestAnOwnTypeAskOfAnotherPluginFollowsNoDeclaration(t *testing.T) {
+	w := newDeclaredWorld(t, 2, true)
+
+	answer := w.asked(t, "karpenter", "nodes/n1", LinkedAsk{ID: "a", Of: "", Kinds: []string{"pods"}, Relationships: nil, Weak: false}).Asks[0]
+
+	assert.Empty(t, answer.Nodes)
+}
+
+// An edge does not say which declaration made it: where a selector and a reference say the same words, or the edge says the words of a selector alone, it is no row.
+func TestAnEdgeThatMayBeASelectorsIsNoRow(t *testing.T) {
+	for name, named := range map[string]TypeRelation{
+		"the same words":  {Target: "pods", Relationship: "selects", Label: "selects", Selects: false},
+		"other words too": {Target: "pods", Relationship: "selects", Label: "mounts", Selects: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newDeclaredWorld(t, 1, true)
+			w.declares("services", named)
+
+			answer := w.of(t, "pods/p0000", "services")[0]
+
+			assert.Empty(t, answer.Nodes)
+		})
+	}
+}
+
+// gappedLive is a walk that could not read a type, and says so.
+type gappedLive struct{ typedLive }
+
+func (l gappedLive) Linked(ctx context.Context, request LiveRequest, roots []resourcev2.ResourceReference, types []string) (LiveLinked, error) {
+	out, err := l.typedLive.Linked(ctx, request, roots, types)
+	if slices.Contains(types, "claims") {
+		out.Coverage.Unread = []Unread{{Connection: request.Target.Route.Connection, Type: "claims", Reason: UnreadRefused}}
+	}
+	return out, err
+}
+
+func TestATypeThatTheWalkCouldNotReadIsNotKnown(t *testing.T) {
+	w := newDeclaredWorld(t, 0, false)
+	w.hub.live = gappedLive{typedLive{worldLive{w: w.hubWorld, declared: nil, asked: nil}}}
+
+	answer := w.of(t, "nodes/n1", "claims")[0]
+
+	assert.Equal(t, LinkedUnknown, answer.Linked)
+	assert.True(t, answer.Coverage.Partial)
+}
+
+// A declared row is held to the grant and to the person's access again before the answer goes out.
+func TestADeclaredRowIsAskedForAgainBeforeItGoesOut(t *testing.T) {
+	for name, end := range map[string]func(declaredWorld){
+		"the grant goes":              func(w declaredWorld) { w.lends.gone = true },
+		"the person loses the access": func(w declaredWorld) { w.denied["claims/c1"] = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newDeclaredWorld(t, 0, true)
+			window := invocation.ForWindow(nil, "", nil)
+			principal, ctx := w.callerFor(OperationLinked, window, w.byID("nodes/n1"))
+			contributor := invocation.ForPluginUI("karpenter", principal).Principal()
+			answer, err := w.hub.Contributed(ctx, principal, contributor, w.target(w.byID("nodes/n1")),
+				ContributionRequest{Links: "", Asks: []LinkedAsk{{ID: "a", Of: ofCluster, Kinds: []string{"claims"}, Relationships: nil, Weak: false}}})
+			require.NoError(t, err)
+			require.Len(t, answer.Asks[0].Nodes, 1)
+			held, err := w.hub.Readmit(ctx, contributor, &answer)
+			require.NoError(t, err)
+			require.True(t, held)
+
+			end(w)
+
+			held, err = w.hub.Readmit(ctx, contributor, &answer)
+			require.NoError(t, err)
+			assert.False(t, held)
+		})
+	}
+}
+
+// offGate is the gate of a host whose person records no resource history.
+type offGate struct{ worldGate }
+
+func (offGate) Active() bool { return false }
+
+// With the history off the keys join nothing, and what is declared is read live.
+func TestWithTheHistoryOffTheDeclaredRowsAreReadAndNoKeyIsFollowed(t *testing.T) {
+	key := func(relationship string) linktest.Key {
+		return linktest.Key{Key: link.Key{Kind: "arn", Value: "one", Relationship: relationship}, From: 0, Until: 0}
+	}
+	rules := []linktest.Rule{{Name: "uses-arn", Join: linktest.RuleReference, Kind: "arn", With: "", Agree: nil, Relationship: "uses", Sense: linktest.SenseForward, Strength: link.Strong}}
+	lends := &lender{never: map[string]bool{}, unread: map[string]bool{}, gone: false}
+	w := newHubWorld(t, rules, nil, []linktest.Resource{
+		clusterResource("nodes", "n1", true, key("uses")), clusterResource("claims", "c1", true), clusterResource("volumes", "v1", true, key("")),
+	}, 0, access.WithLending(lends))
+	w.wholly()
+	w.hub.gate = offGate{w.gate}
+	w.hub.live = typedLive{worldLive{w: w, declared: map[string][]string{"nodes/n1": {"claims/c1"}}, asked: nil}}
+	window := invocation.ForWindow(nil, "", nil)
+	principal, ctx := w.callerFor(OperationLinked, window, w.byID("nodes/n1"))
+	contributor := invocation.ForPluginUI("karpenter", principal).Principal()
+
+	got, err := w.hub.Contributed(ctx, principal, contributor, w.target(w.byID("nodes/n1")), ContributionRequest{Links: "", Asks: []LinkedAsk{
+		{ID: "claims", Of: ofCluster, Kinds: []string{"claims"}, Relationships: nil, Weak: false},
+		{ID: "volumes", Of: ofCluster, Kinds: []string{"volumes"}, Relationships: nil, Weak: false},
+	}})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c1"}, namesIn(got.Asks[0]))
+	assert.Equal(t, LinkedUnknown, got.Asks[1].Linked, "a key is followed by nothing, and so says nothing")
+	assert.Empty(t, got.Asks[1].Nodes)
+	assert.True(t, w.hub.Stands(ctx, contributor, &got))
+}

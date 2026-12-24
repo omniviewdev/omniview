@@ -370,3 +370,46 @@ func TestTheWalksOfOneContributionReadTheDeclarationsOnce(t *testing.T) {
 		assert.EqualValues(t, 5, asked.Load())
 	})
 }
+
+// The person records no resource history at all: what the page's plugin declares is read live, as the Relationships section of the page reads it.
+func TestWithResourceHistoryOffTheDeclaredRowsAreStillRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := karpenterShape(t)
+		cluster.declare(t, karpenterDeclarations(), "claims", "pools", "classes")
+		cluster.rig.settings.inactive.Store(true)
+		cluster.rig.ingest.SettingsChanged()
+		cluster.serve(nil)
+		cluster.rig.settleState()
+
+		answers := cluster.on(t, "nodes", "node-1", "pods", "claims", "pools")
+
+		assert.Len(t, answers[0].Nodes, graphquery.DefaultLinkedPerRoot)
+		assert.True(t, answers[0].Truncated)
+		assert.Equal(t, []string{"claim-1"}, rowNames(answers[1]))
+		// Nothing is known of what keys would join, so an ask with no row is not a no.
+		assert.Equal(t, graphquery.LinkedUnknown, answers[2].Linked)
+		assert.Empty(t, answers[2].Nodes)
+	})
+}
+
+// A type that the history does not follow, on a connection whose types carry links, has nothing linked: it is not one that is still to be listed.
+func TestATypeThatTheHistoryDoesNotFollowIsNotKeptPendingByTheLinksOfAnother(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := declaredCluster{lentPage: newLentPage(t), members: map[string][]declaredMember{}}
+		cluster.manifests.exports("cogs")
+		cluster.manifests.asks([]string{"get"}, "cogs")
+		cluster.rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{"pods": {ingestRunsOn()}})
+		cluster.recatalog(t, "r2", func(catalog *resourcev2.Catalog) {
+			addType("cogs")(catalog)
+			catalog.Types[0].Links = []string{string(resourcev2.RelOwns)}
+		})
+		cluster.replan()
+		cluster.serve(nil)
+
+		answer := cluster.on(t, "pods", "pod-busy", "cogs")[0]
+
+		assert.Equal(t, graphquery.LinkedNo, answer.Linked)
+		assert.False(t, answer.Coverage.Partial)
+		assert.Empty(t, answer.Coverage.Indexing)
+	})
+}
