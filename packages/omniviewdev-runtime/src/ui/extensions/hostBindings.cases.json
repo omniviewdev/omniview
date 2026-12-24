@@ -66,6 +66,17 @@
     }
   },
   {
+    "name": "a menu item of a resource that opens a view of its own at the sidebar of another plugin",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "show", "label": "Show", "kind": "menu", "protocol": "host/resource-item@1", "requests": [], "action": { "kind": "openView", "point": "fixture-x-owner/sidebar", "offer": "tools" } },
+        { "id": "tools", "label": "Tools", "kind": "view", "protocol": "fixture-x-owner/tools@1", "fields": {}, "requests": [] }
+      ],
+      "bindings": [{ "offer": "show", "target": "host/resource-item" }, { "offer": "tools", "target": "fixture-x-owner/sidebar" }]
+    }
+  },
+  {
     "name": "a top item that opens a view, with an order and a condition",
     "manifest": {
       "schemaVersion": 2, "id": "fixture-y-peer", "points": [],

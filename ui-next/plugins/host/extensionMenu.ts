@@ -529,7 +529,9 @@ export function sidebarActs(
         return undefined;
       }
 
-      const sidebar = menuDestination(binding, authority.point(declaration.action.point), 'sidebar');
+      // A menu of the host's has no plugin of its own: whether the window has the sidebar it names is the window's to say (`canOpenSidebar`).
+      const point = declaration.action.point;
+      const sidebar = menuDestination(binding, authority.point(point), 'sidebar', binding.placement === 'resource-item' ? point.slice(0, point.indexOf('/')) : undefined);
       return sidebar && navigation?.canOpenSidebar(binding, connection) ? sidebar : undefined;
     },
     info: infoNotice(authority, notices, current),

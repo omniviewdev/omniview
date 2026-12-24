@@ -2378,9 +2378,9 @@ function useSidebarMenuNavigation(
         return undefined;
       }
 
-      // An item of a bar is the host's, and opens a view of the plugin whose sidebar is mounted: the shown plugin's.
+      // An item of a bar and an item of the host's menu of a resource are the host's, and open a view of the plugin whose sidebar is mounted: the shown plugin's.
       const eligible = authority.eligible(sidebarPlacement);
-      const binding = menuDestination(menu, eligible, 'sidebar', menu.declaration.kind === 'item' ? shown.id : undefined);
+      const binding = menuDestination(menu, eligible, 'sidebar', menu.declaration.kind === 'item' || menu.placement === 'resource-item' ? shown.id : undefined);
       const leaf = group?.leaves.find(candidate => candidate.binding === binding);
       if (!binding || !leaf) {
         return undefined;
