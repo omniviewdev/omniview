@@ -89,7 +89,8 @@ func TestResolveExtensionCommandRequiresTheExactManifestBinding(t *testing.T) {
 }
 
 // Which placements take a command is the catalogue's, not a placement's kind or name: a point of the owner's menu kind is placed at each placement
-// of the catalogue in turn, and its command resolves exactly where the catalogue lists the command action. A name the catalogue does not list takes none.
+// of the catalogue in turn, and its command resolves exactly where the catalogue lists the command action and a plugin can have a point: the placement
+// of a point of the host is the host's alone. A name the catalogue does not list takes none.
 func TestResolveExtensionCommandResolvesOnlyAtThePlacementsThatTakeACommand(t *testing.T) {
 	type probe struct {
 		placement string
@@ -98,8 +99,9 @@ func TestResolveExtensionCommandResolvesOnlyAtThePlacementsThatTakeACommand(t *t
 	probes := []probe{{placement: "no-such-placement"}}
 	taking := 0
 	for _, entry := range extplace.All() {
-		probes = append(probes, probe{placement: entry.Placement, takes: entry.Takes(extplace.ActionCommand)})
-		if entry.Takes(extplace.ActionCommand) {
+		takes := entry.HostPoint == nil && entry.Takes(extplace.ActionCommand)
+		probes = append(probes, probe{placement: entry.Placement, takes: takes})
+		if takes {
 			taking++
 		}
 	}

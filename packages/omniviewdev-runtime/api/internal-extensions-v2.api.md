@@ -428,6 +428,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'overview-section': Readonly<{
         readonly placement: "overview-section";
         readonly kind: "section";
+    } & {
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
@@ -443,6 +444,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'context-menu': Readonly<{
         readonly placement: "context-menu";
         readonly kind: "menu";
+    } & {
         readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
         readonly linked: false;
         readonly scoped: true;
@@ -458,6 +460,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'detail-tab': Readonly<{
         readonly placement: "detail-tab";
         readonly kind: "view";
+    } & {
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
@@ -473,6 +476,7 @@ export const PLACEMENTS: Readonly<{
     readonly sidebar: Readonly<{
         readonly placement: "sidebar";
         readonly kind: "view";
+    } & {
         readonly actions: readonly [];
         readonly linked: false;
         readonly scoped: false;
@@ -488,6 +492,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'status-bar': Readonly<{
         readonly placement: "status-bar";
         readonly kind: "item";
+    } & {
         readonly hostPoint: Readonly<{
             readonly id: "status-bar";
             readonly protocol: "host/status-item@1";
@@ -525,6 +530,7 @@ export const PLACEMENTS: Readonly<{
                 }>;
             }>;
         }>;
+    } & {
         readonly actions: readonly ["info", "openView", "command"];
         readonly linked: false;
         readonly scoped: false;
@@ -540,6 +546,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'top-bar': Readonly<{
         readonly placement: "top-bar";
         readonly kind: "item";
+    } & {
         readonly hostPoint: Readonly<{
             readonly id: "top-bar";
             readonly protocol: "host/top-item@1";
@@ -573,6 +580,7 @@ export const PLACEMENTS: Readonly<{
                 }>;
             }>;
         }>;
+    } & {
         readonly actions: readonly ["info", "openView", "command"];
         readonly linked: false;
         readonly scoped: false;
@@ -588,6 +596,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'settings-editor': Readonly<{
         readonly placement: "settings-editor";
         readonly kind: "view";
+    } & {
         readonly actions: readonly [];
         readonly linked: false;
         readonly scoped: false;
@@ -603,6 +612,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'settings-page': Readonly<{
         readonly placement: "settings-page";
         readonly kind: "view";
+    } & {
         readonly actions: readonly [];
         readonly linked: false;
         readonly scoped: false;
@@ -618,6 +628,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'resource-tab': Readonly<{
         readonly placement: "resource-tab";
         readonly kind: "view";
+    } & {
         readonly hostPoint: Readonly<{
             readonly id: "resource-tab";
             readonly protocol: "host/resource-tab@1";
@@ -635,6 +646,7 @@ export const PLACEMENTS: Readonly<{
             readonly version: "string";
         }>;
         readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    } & {
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
@@ -650,6 +662,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'resource-item': Readonly<{
         readonly placement: "resource-item";
         readonly kind: "menu";
+    } & {
         readonly hostPoint: Readonly<{
             readonly id: "resource-item";
             readonly protocol: "host/resource-item@1";
@@ -667,6 +680,7 @@ export const PLACEMENTS: Readonly<{
             readonly version: "string";
         }>;
         readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    } & {
         readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
         readonly linked: false;
         readonly scoped: true;
@@ -682,6 +696,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'resource-section': Readonly<{
         readonly placement: "resource-section";
         readonly kind: "section";
+    } & {
         readonly hostPoint: Readonly<{
             readonly id: "resource-section";
             readonly protocol: "host/resource-section@1";
@@ -699,6 +714,7 @@ export const PLACEMENTS: Readonly<{
             readonly version: "string";
         }>;
         readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    } & {
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;

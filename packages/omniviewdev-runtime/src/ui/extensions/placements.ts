@@ -8,7 +8,15 @@
 function placed<const P extends string, const K extends string, const A extends readonly string[], const L extends boolean, const S extends boolean, const Su extends number, const C extends number, const W extends number, const Ld extends string, const O extends boolean, const H extends boolean, const X extends object>(
   placement: P, kind: K, actions: A, linked: L, scoped: S, surface: Su, contributor: C, edgeWindow: W, load: Ld, orderable: O, hideable: H, host: X,
 ) {
-  return Object.freeze({ placement, kind, ...host, actions: Object.freeze(actions), linked, scoped, caps: Object.freeze({ surface, contributor, edgeWindow }), load, orderable, hideable });
+  return Object.freeze({ placement, kind, ...host, actions: Object.freeze(actions), linked, scoped, caps: Object.freeze({ surface, contributor, edgeWindow } as const), load, orderable, hideable } as const);
+}
+
+function published<const I extends string, const K extends string, const F extends object, const O extends readonly string[]>(id: I, kind: K, fields: F, optional: O) {
+  return Object.freeze({ id, published: true, kind, fields, optional } as const);
+}
+
+function declared<const I extends string, const L extends string, const Pr extends object, const Pl extends string>(id: I, label: L, protocol: Pr, placement: Pl) {
+  return Object.freeze({ owner: 'host', id, label, protocol, placement } as const);
 }
 
 const FACTS_1 = Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' } as const);
@@ -98,10 +106,6 @@ export function isReservedOwner(owner: string): boolean {
 export const OFFER_ORDER = Object.freeze({ min: 0, max: 100, default: 50 } as const);
 
 /** The protocols the host publishes, by id: an offer names one and carries no definition of its own, so the catalogue is the definition. */
-function published<const I extends string, const K extends string, const F extends object, const O extends readonly string[]>(id: I, kind: K, fields: F, optional: O) {
-  return Object.freeze({ id, published: true as const, kind, fields, optional });
-}
-
 export const PUBLISHED_PROTOCOLS = Object.freeze({
   'host/status-item@1': published('host/status-item@1', 'item', FACTS_1, OPTIONAL_1),
   'host/top-item@1': published('host/top-item@1', 'item', FACTS_1, OPTIONAL_1),
@@ -119,10 +123,6 @@ export function publishedProtocol(id: string): PublishedProtocol | undefined {
 }
 
 /** The points the host declares, by the name an author writes. */
-function declared<const I extends string, const L extends string, const Pr extends object, const Pl extends string>(id: I, label: L, protocol: Pr, placement: Pl) {
-  return Object.freeze({ owner: 'host' as const, id, label, protocol, placement });
-}
-
 export const HOST_POINTS = Object.freeze({
   statusBar: declared('status-bar', 'Status bar', PUBLISHED_PROTOCOLS['host/status-item@1'], 'status-bar'),
   topBar: declared('top-bar', 'Top bar', PUBLISHED_PROTOCOLS['host/top-item@1'], 'top-bar'),
