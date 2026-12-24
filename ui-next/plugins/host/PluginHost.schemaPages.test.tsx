@@ -59,6 +59,12 @@ vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original
   ...await original<Record<string, unknown>>(), GetHostActions: async () => hostCatalogWithDelete(), GetActions: async () => wire.actions,
 }));
 
+const contribution = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Contribution: contribution,
+}));
+
 type WireCall = { readonly method: string; readonly args: readonly unknown[] };
 const wire = await vi.hoisted(async () => {
   // A hoisted block runs before the file's static imports exist.
@@ -1965,25 +1971,28 @@ const extensionViews = `System.register(['react/jsx-runtime'],function(ex){var j
 }};});`;
 const extensionFeatures = `System.register([],function(ex){return {execute:function(){
   ex('tell',function(p){return {text:'About '+p.id};});
+  ex('card',function(p){return {label:'Held',value:p.id};});
 }};});`;
 
 const OFFERS: readonly ExtensionOffer[] = [
   { id: 'face', label: 'Cog face', kind: 'view', protocol: 'host/resource-tab@1', requests: ['connection', 'id', 'name', 'plugin', 'scope', 'type', 'version'] },
   { id: 'tell', label: 'Describe cog', kind: 'menu', protocol: 'host/resource-item@1', requests: ['id'], action: { kind: 'info' } },
   { id: 'open', label: 'Show cog face', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'openView', point: 'host/resource-tab', offer: 'face' } },
+  { id: 'card', label: 'Cog card', kind: 'section', protocol: 'host/resource-section@1', requests: ['id'] },
 ];
 const ACME = [{ provider: 'acme', type: '*' }];
 const BINDINGS: readonly ExtensionEdge[] = [
   { target: 'host/resource-tab', offer: 'face', when: [{ type: ACME }] },
   { target: 'host/resource-item', offer: 'tell', when: [{ type: ACME }] },
   { target: 'host/resource-item', offer: 'open' },
+  { target: 'host/resource-section', offer: 'card', when: [{ type: ACME }] },
 ];
 
-async function offered(): Promise<ExtensionAuthority> {
+async function offered(...others: readonly ExtensionSource[]): Promise<ExtensionAuthority> {
   const authority = new ExtensionAuthority();
   const cogs: ExtensionSource = { id: 'cogs', generation: 'cogs-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'cogs', points: [], offers: OFFERS, bindings: BINDINGS }) };
   const owner: ExtensionSource = { id: 'acme', generation: 'acme-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'acme', points: [], offers: [], bindings: [] }) };
-  await authority.replaceSources([cogs, owner]);
+  await authority.replaceSources([cogs, owner, ...others]);
   return authority;
 }
 
@@ -2032,6 +2041,10 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     await object(revisioned(whole('valves', 'alpha', PUMP)));
     await waitFor(() => {
       expect(pageTabs()).toEqual(['Overview', 'Raw', 'Cog face']);
+    }, LONG);
+    await waitFor(() => {
+      expect(document.querySelector('[data-detail-part="overview"]')!.textContent).toContain('Cog card');
+      expect(screen.getByRole('group', { name: 'Cog card' })).toHaveTextContent('Heldalpha');
     }, LONG);
     const menu = await headerMenu(user);
     expect(items(menu)).toEqual(expect.arrayContaining(['Describe cog', 'Show cog face']));
@@ -2085,6 +2098,25 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ expectedRevision: '7', reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
   });
 
+  it('gives a card that reads links what the host read of the types that the page\'s plugin lends it', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    contribution.mockReset().mockImplementation((_contributor, _subject, { asks }: { readonly asks: ReadonlyArray<{ readonly id: string; readonly kinds: readonly string[] }> }) =>
+      CancellablePromise.resolve({ asks: asks.map(({ id, kinds }) => ({ id, linked: 'no', nodes: [], truncated: false, notLent: kinds })) }));
+    holds('valves');
+    const nuts: ExtensionSource = { id: 'nuts', generation: 'nuts-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'nuts', points: [],
+      offers: [{ id: 'claim', label: 'Claim', kind: 'section', protocol: 'host/resource-section@1', requests: [], linked: { of: 'acme', kinds: ['widgets'] } }],
+      bindings: [{ target: 'host/resource-section', offer: 'claim' }] }) };
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((id: string) => CancellablePromise.resolve(id === 'nuts'
+      ? 'System.register([],function(ex){return {execute:function(){ex(\'claim\',function(p,linked){return {label:\'Not shared\',value:String(linked.notLent)};});}};});' : extensionFeatures));
+    show(objectAt('valves'), undefined, related().sources, undefined, await offered(nuts));
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Claim' })).toHaveTextContent('Not sharedwidgets');
+    }, LONG);
+    expect(contribution).toHaveBeenCalledWith('nuts', { pluginID: 'acme', route: { connection: 'north' }, reference: expect.objectContaining({ incarnation: 'alpha-1' }) as unknown }, expect.objectContaining({ asks: [expect.objectContaining({ kinds: ['widgets'], of: 'acme' }) as unknown] }) as unknown);
+  });
+
   it('offers the actions of the plugin for one object, as the list does for its row', async () => {
     wire.actions = [{ id: 'spin', label: 'Spin up', description: 'Spins it up.', icon: 'play', scope: 'instance', streaming: false, effect: 'write' }];
     const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
@@ -2121,6 +2153,9 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     expect(opens()[0].binding).not.toHaveProperty('require');
     expect(screen.getByText('This type is marked sensitive, so its values are not shown.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Cog card' })).toHaveTextContent('Heldalpha');
+    }, LONG);
     await user.click(screen.getByRole('tab', { name: 'Cog face' }));
     expect(await screen.findByText(/^Face /, undefined, LONG)).toHaveTextContent('"id":"alpha"');
   });

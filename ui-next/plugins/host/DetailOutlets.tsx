@@ -1,6 +1,6 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
-import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -51,6 +51,8 @@ export type Hosted = {
   /** Which object of the page's record the answer is for (`recordShown`). */
   readonly at?: string | undefined;
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
+  /** The cards of the host's point in the page's Overview, after everything of the page's own. */
+  readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected'>) => ReactNode) | undefined;
 };
 /** What a page of an object gives the host's own points: its record of the object, the connection it is read in, and what a view of a contributor reads links through. */
 export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & { readonly record?: (() => HostRecord | undefined) | undefined };
@@ -194,7 +196,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   const owner = useOwnerScope(host);
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.menu);
   const { entry, route, tabs, tabId, source, layout, connections } = host;
-  const wanted = useResourceOffers('host/resource-tab', 'host/resource-item') && places !== undefined;
+  const wanted = useResourceOffers('host/resource-tab', 'host/resource-item', 'host/resource-section') && places !== undefined;
   const [made, publish] = useState<Hosted>();
   const hosted = wanted ? made ?? AWAITED : undefined;
   // The one read of the page's record in this draw: the host's points are made from its answer.
@@ -279,6 +281,7 @@ function DetailOutlets({ strip, owner, hosted, awaited, linked, graphOf, ...host
   const subject = selected?.subject ?? (linked && JSON.stringify(linked.subject));
   const reads = useViewReads(graphOf, contributor, subject, selected?.scope.current);
   const slot = [requests[0]?.point, hosted?.scope && 'host/resource-tab'].filter(Boolean).join(' ') || undefined;
+  const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && hosted?.cards ? ['host/resource-section'] : []].join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
     {linked && scope && <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense>}
     <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={faces.length ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
@@ -293,9 +296,12 @@ function DetailOutlets({ strip, owner, hosted, awaited, linked, graphOf, ...host
         strip.onSelect(id);
       }
     }} />}>
-      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : overview?.requests.map(request => request.point).join(' ')}>
+      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : places}>
         {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} />
-          : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
+          : strip.panel(strip.overview && <>
+            {scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />}
+            <Fragment key={`host/${strip.selected}`}>{hosted?.cards?.(strip)}</Fragment>
+          </>)}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;

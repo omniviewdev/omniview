@@ -112,8 +112,10 @@ function observeFact(scope: DetailScope, placement: ExtensionPlacement, binding:
   };
 }
 
-export function DetailFact({ scope, placement, binding, label }: {
+export function DetailFact({ scope, placement, binding, label, by }: {
   readonly scope: DetailScope; readonly placement: ExtensionPlacement; readonly binding: ExtensionBinding; readonly label: string;
+  /** The plugin the card is of, said on it: a card at a point of the host is beside no name of the page's plugin. */
+  readonly by?: string | undefined;
 }) {
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
   const observation = useMemo(() => observeFact(scope, placement, binding), [scope, placement, binding]);
@@ -123,7 +125,7 @@ export function DetailFact({ scope, placement, binding, label }: {
   const linked = useSyncExternalStore(subscribeLinked, () => (linkedOfferOf(binding.declaration) ? authority.linkedAnswer(visit, binding) : undefined));
   useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked]);
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
-  return <SectionCard title={label} pad>{invocation
+  return <SectionCard title={label} meta={by} pad>{invocation
     ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={label} onRetry={retry} />
     : invocation === null ? <span role="status" aria-label={label} aria-atomic="true">Information unavailable. <Button size="compact" onClick={retry}>Retry</Button></span>
       : <div className={styles.result} role="group" aria-label={label} aria-busy="true" />}
