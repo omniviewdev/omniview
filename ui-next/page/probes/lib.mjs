@@ -71,10 +71,12 @@ export async function openCase(browser, origin, name, viewport, { ready, extra =
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`console: ${message.text().slice(0, 200)}`);
+    // A request that failed is reported below, with its address.
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(`console: ${message.text().slice(0, 200)}`);
   });
   page.on('response', (response) => {
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico')) errors.push(`${response.status()} ${response.url()}`);
+    // The Go host serves /wails/custom.js, which the Wails runtime asks for when it loads; this static server does not.
+    if (response.status() >= 400 && !/\/(?:favicon\.ico|wails\/custom\.js)$/.test(response.url())) errors.push(`${response.status()} ${response.url()}`);
   });
   await page.goto(`${origin}/page/probes/fixture.html?case=${name}${extra}`, { waitUntil: 'load' });
   await page.waitForSelector('[data-shell-part="window"]');
