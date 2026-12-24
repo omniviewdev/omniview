@@ -46,8 +46,8 @@ type Terms struct {
 	Running bool
 	// Asked says that the contributor's manifest names the type, and Exported that the owner's exports cover it.
 	Asked, Exported bool
-	// Listed says that the owner's catalog of the connection holds the type, and NeverLent that its descriptor there marks
-	// it sensitive or hidden from agents.
+	// Listed says that the owner's catalog of the connection has been read and says what the type holds, and NeverLent
+	// that its descriptor there marks it sensitive or hidden from agents.
 	Listed, NeverLent bool
 }
 
@@ -71,25 +71,49 @@ func Judge(contributor string, owner Key, terms Terms) Lending {
 	return Lending{State: Lent, Reason: LendingGranted}
 }
 
-// Lenders answers the terms of a lending, from the manifests and the owner's catalog as they are now.
+// Lenders answers the terms of a lending of each of some types for one operation, in their order, from the manifests and
+// the owner's catalog as they are now. The types are asked together, so that the manifests are read once for them all. It
+// asks no plugin: what it reads, the host holds.
 type Lenders interface {
-	Terms(ctx context.Context, contributor string, owner Key, typ string) (Terms, error)
+	Terms(ctx context.Context, contributor string, owner Key, operation string, types []string) ([]Terms, error)
 }
 
 // WithLending gives the policy what lends between plugins. Without it nothing is lent.
 func WithLending(lenders Lenders) Option { return func(p *Policy) { p.lenders = lenders } }
 
-// MayRead says whether contributor may read objects of one type of owner's connection. It gives nothing by itself: who
-// reads for a person must be let to read the connection too. It is never asked for a write.
-func (p *Policy) MayRead(ctx context.Context, contributor invocation.Principal, owner Key, typ string) Lending {
+// MayRead says whether contributor may read objects of one type of owner's connection: `get` for one object and for a
+// linked row, `enumerate` for a list. It gives nothing by itself: who reads for a person must be let to read the
+// connection too. It is never asked for a write.
+func (p *Policy) MayRead(ctx context.Context, contributor invocation.Principal, owner Key, typ, operation string) Lending {
+	return p.MayReadEach(ctx, contributor, owner, operation, []string{typ})[0]
+}
+
+// MayReadEach is [Policy.MayRead] of each of some types of one connection, in their order, with the manifests of the two
+// plugins read once for them all.
+func (p *Policy) MayReadEach(ctx context.Context, contributor invocation.Principal, owner Key, operation string, types []string) []Lending {
+	answers := make([]Lending, len(types))
+	answer := func(one Lending) []Lending {
+		for i := range answers {
+			answers[i] = one
+		}
+		return answers
+	}
 	refused := Lending{State: LendingRefused, Reason: LendingNotAsked}
 	plugin := contributor.Plugin()
-	if plugin == "" || p.lenders == nil {
-		return refused
+	switch {
+	case plugin == "":
+		return answer(refused)
+	case plugin == owner.Plugin:
+		return answer(Judge(plugin, owner, Terms{Running: false, Asked: false, Exported: false, Listed: false, NeverLent: false}))
+	case p.lenders == nil:
+		return answer(refused)
 	}
-	terms, err := p.lenders.Terms(ctx, plugin, owner, typ)
-	if err != nil {
-		return Lending{State: LendingUnknown, Reason: LendingNotRead}
+	terms, err := p.lenders.Terms(ctx, plugin, owner, operation, types)
+	if err != nil || len(terms) != len(types) {
+		return answer(Lending{State: LendingUnknown, Reason: LendingNotRead})
 	}
-	return Judge(plugin, owner, terms)
+	for i := range terms {
+		answers[i] = Judge(plugin, owner, terms[i])
+	}
+	return answers
 }

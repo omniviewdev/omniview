@@ -30,6 +30,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -103,6 +104,10 @@ type Options struct {
 	Prompts   []PromptProvider
 	// Access is the policy for what a caller may read of the graph, which a provider asks through its BoundRead; nil: nothing.
 	Access *access.Policy
+	// ContextWants is told how much of what the person has open may be shared now: the person's level, and off while the
+	// relay is off. The relay calls it when it reads its document and at each change of the policy, under its own lock, so
+	// it must not block and must not call the relay. nil: nobody is told.
+	ContextWants func(agentcontext.Sharing)
 	// Clock is the time the relay reads for the notifications of subscriptions (subscriptions.go); nil: the wall clock.
 	Clock Clock
 	// Notifier is the application the relay tells about its status, its tools and its settings, and asks for the
@@ -122,6 +127,8 @@ type Relay struct {
 	after func(time.Duration, func()) (stop func())
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
 	stopCopied, removeCopied func()
+	// copied is the last credential that was put on the clipboard.
+	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
 	unsaved              bool
 	log                  logging.Logger
@@ -147,6 +154,7 @@ type Relay struct {
 	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
 	viewUnsaved          bool // nor the rows kept for connections (takeView)
 	access               *access.Policy
+	contextWants         func(agentcontext.Sharing) // see Options.ContextWants
 	resourceProviders    []ResourceProvider
 	promptProviders      []PromptProvider
 	unsubscribeProviders []func()
@@ -244,6 +252,7 @@ func New(o Options) *Relay {
 	r.refusedPluginIDs = o.RefusedPluginIDs
 	r.quarantineSettled = o.QuarantineSettled
 	r.access = o.Access
+	r.contextWants = o.ContextWants
 	r.resourceProviders = o.Resources
 	r.promptProviders = o.Prompts
 	clock := o.Clock
@@ -377,6 +386,7 @@ func (r *Relay) loadConfig() error {
 	r.cfg = cfg
 	r.loaded = true
 	r.authority.UpdatePolicy(cfg)
+	r.tellContextWantsLocked()
 	r.mu.Unlock()
 	return nil
 }
@@ -950,6 +960,19 @@ func (r *Relay) adoptPolicyLocked(next Config) {
 		r.settingsCtx, r.settingsCancel = nil, nil
 	}
 	r.authority.UpdatePolicy(next)
+	r.tellContextWantsLocked()
+}
+
+// tellContextWantsLocked says how much of what the person has open may be shared under the policy in force. r.mu is held.
+func (r *Relay) tellContextWantsLocked() {
+	if r.contextWants == nil {
+		return
+	}
+	level := r.cfg.Context.Sharing
+	if !r.cfg.Enabled {
+		level = SharingOff
+	}
+	r.contextWants(level)
 }
 
 // finalizeCatalog sorts the catalog and resolves each name as a unit. A host
@@ -1309,6 +1332,7 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 	case tool.Host:
 		// The family cuts its answer to the room that is left of the size when the frame of the reply is taken out.
 		ctx = agentout.WithFrameBytes(ctx, hostFrameBytes(ctx, tool))
+		ctx = agentcontext.WithGate(ctx, r.authority.callGate(ctx, r.access))
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
 		return relayToolResult(ctx, tool, reply.Reply, err)

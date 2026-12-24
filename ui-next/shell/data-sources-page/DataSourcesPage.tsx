@@ -440,19 +440,23 @@ function ConnectionCard({ client, shown: { target, title, connectionName, fixed,
   return (
     <section aria-label={title} ref={section}>
       <SectionCard title={title} actions={<Button variant="ghost" size="compact" disabledReason={working} onClick={add}>Add data source</Button>}>
-        {failed === undefined ? null : <Notice tone="error" live="alert">{failed}</Notice>}
-        {unread === undefined ? null : (
-          <Stack gap={8}>
-            <Notice tone="error" live="alert">{unread}</Notice>
-            <Button disabledReason={working} onClick={() => {
-              run(async () => {
-                await relist();
-              });
-            }}>Try again</Button>
+        {failed === undefined && unread === undefined && (list === undefined || (list.droppedValues === 0 && list.datasources.length > 0)) ? null : (
+          <Stack pad={12} gap={8}>
+            {failed === undefined ? null : <Notice tone="error" live="alert">{failed}</Notice>}
+            {unread === undefined ? null : (
+              <Stack gap={8} align="start">
+                <Notice tone="error" live="alert">{unread}</Notice>
+                <Button disabledReason={working} onClick={() => {
+                  run(async () => {
+                    await relist();
+                  });
+                }}>Try again</Button>
+              </Stack>
+            )}
+            {list === undefined || list.droppedValues === 0 ? null : <Notice tone="warning">{`${String(list.droppedValues)} values were left out for reading as secrets.`}</Notice>}
+            {list?.datasources.length === 0 ? <Text tone="muted">No data source is saved.</Text> : null}
           </Stack>
         )}
-        {list === undefined || list.droppedValues === 0 ? null : <Notice tone="warning">{`${String(list.droppedValues)} values were left out for reading as secrets.`}</Notice>}
-        {list?.datasources.length === 0 ? <Text tone="muted">No data source is saved.</Text> : null}
         {list?.datasources.map((datasource) => {
           const name = nameOf(datasource.name);
           const slot = datasource.credentialSlot;
@@ -519,11 +523,18 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
   const [providers, setProviders] = useState<readonly Provider[] | 'failed' | undefined>(undefined);
   const [turn, setTurn] = useState(0);
   const [hidden, setHidden] = useState(NOTHING);
+  const [idle, setIdle] = useState<readonly string[]>([]);
   useEffect(() => {
     let live = true;
-    deps.client.providers().then(
-      (answer) => {
+    // What does not run only words the empty page: a list that cannot be read leaves the plain words.
+    const asked = deps.client.notRunning().catch((error: unknown) => {
+      console.warn('[data-sources] the plugins that do not run could not be read', error);
+      return [];
+    });
+    Promise.all([deps.client.providers(), asked]).then(
+      ([answer, names]) => {
         if (live) {
+          setIdle(names.map(nameOf));
           setProviders(answer);
         }
       },
@@ -579,7 +590,11 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
     void credentials.refresh();
   };
 
-  const none = <EmptyState icon="database" title="No data sources to set up" hint="No connection of a plugin takes one." />;
+  // Off, failed or still starting: the words hold of each.
+  const one = idle.length === 1;
+  const none = idle.length === 0
+    ? <EmptyState icon="database" title="No data sources to set up" hint="No connection of a plugin takes one." />
+    : <EmptyState icon="database" title={`${idle.join(' and ')} ${one ? 'is' : 'are'} not running`} hint={`${one ? 'Its' : 'Their'} data sources can be set up once ${one ? 'it runs' : 'they run'}. See the Plugins page.`} />;
   let body;
   if (providers === undefined) {
     body = <LoadingBody label="Loading data sources" columns={1} />;
@@ -592,7 +607,7 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
     body = none;
   } else {
     body = (
-      <Stack gap={24}>
+      <Stack gap={12}>
         {shown.map((each) => (
           <ConnectionCard
             key={keyOf(each.target)} client={client} shown={each} credentials={credentials} turn={turn} onHidden={reporterOf(keyOf(each.target))} onListed={onListed}
@@ -609,7 +624,7 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
 
   return (
     <ViewFrame label="Data sources" header={<PageHeader title="Data sources" subtitle="Where signals are read from" tile={{ icon: 'database' }} commands={{ utility: { id: 'refresh', label: 'Refresh', onSelect: refresh } }} />}>
-      <div className={styles.page}>{body}</div>
+      {body}
     </ViewFrame>
   );
 }

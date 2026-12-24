@@ -340,7 +340,7 @@
     border: 0;
     color: inherit;
     font: inherit;
-    cursor: pointer;
+    cursor: default;
   }
 
   .menuSelected:hover,

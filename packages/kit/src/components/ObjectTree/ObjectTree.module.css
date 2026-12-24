@@ -119,7 +119,7 @@
     inline-size: var(--ov-disclosure-size);
     block-size: var(--ov-disclosure-size);
     color: var(--ov-icon);
-    cursor: pointer;
+    cursor: default;
   }
 
   .row[aria-expanded='true'] .disclosure > svg {

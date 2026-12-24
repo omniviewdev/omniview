@@ -108,6 +108,7 @@ export function PanelBody({ prefix, id }: PanelBodyProps) {
       aria-labelledby={labelledBy}
       aria-label={labelledBy === undefined ? 'Panel' : undefined}
       data-axis={several ? layout.axis : undefined}
+      data-ov-scroll-region=""
       data-shell-part="panelDeck"
     >
       {tool === null ? <PanelEmpty icon="panel-bottom" title="No tools" hint="Tools appear here when a plugin brings one." /> : null}

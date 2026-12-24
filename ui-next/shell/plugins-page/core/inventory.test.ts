@@ -137,6 +137,11 @@ describe('a plugin the host refused for its id', () => {
     expect(installedOf(entry())).not.toHaveProperty('idRefusal');
     expect(installedOf(entry({ idRefused: { rule: 7 } as unknown as { rule: string } }))).not.toHaveProperty('idRefusal');
   });
+
+  it('keeps what the host offers for an installation that was cut off', () => {
+    expect(installedOf(entry({ interrupted: 'restore' })).interrupted).toBe('restore');
+    expect(installedOf(entry())).not.toHaveProperty('interrupted');
+  });
 });
 
 describe('listOf', () => {

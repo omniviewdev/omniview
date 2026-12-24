@@ -57,7 +57,7 @@
     letter-spacing: normal;
     line-height: inherit;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .trigger:focus-visible {

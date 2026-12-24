@@ -22,6 +22,7 @@ export const hostUpdateClient: UpdateClient = {
   restart: async (despiteActiveWork) => UpdateBinding.Restart(despiteActiveWork),
   showUpdates: async (check) => UpdateBinding.ShowUpdates(check),
   pluginUpdates: async () => PluginManager.ListPluginUpdates(),
+  install: async (pluginID, release) => PluginManager.InstallRegistryRelease(pluginID, release as Parameters<typeof PluginManager.InstallRegistryRelease>[1]),
   on: (event, listener) => Events.On(event, ({ data }) => {
     listener(data);
   }),

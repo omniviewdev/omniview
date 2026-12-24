@@ -44,7 +44,7 @@
     overflow-wrap: anywhere;
   }
 
-  button.row:not([aria-disabled='true']) { cursor: pointer; }
+  button.row:not([aria-disabled='true']) { cursor: default; }
   .name { text-align: start; }
   .name::before {
     content: '';

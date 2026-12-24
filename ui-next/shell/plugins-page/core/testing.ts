@@ -115,6 +115,7 @@ export function harness(plugins: readonly InventoryEntry[], overrides: Partial<P
     reload: vi.fn<PluginActions['reload']>(async () => undefined),
     setEnabled: vi.fn<PluginActions['setEnabled']>(async () => undefined),
     uninstall: vi.fn<PluginActions['uninstall']>(async () => undefined),
+    resolve: vi.fn<PluginActions['resolve']>(async () => undefined),
   };
   return { deps: { read, entries, events: events.source, actions, retry, fail, ...overrides }, events, entries, actions, read, retry, fail, list };
 }

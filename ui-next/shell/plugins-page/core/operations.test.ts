@@ -292,6 +292,22 @@ describe('Disable', () => {
   });
 });
 
+describe('a plugin held back on an installation that was cut off', () => {
+  const held = [inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore' })];
+
+  it.each([[true, 'restore'], [false, 'remove']] as const)('is ended as the person chose (put back: %s), with the work said while it runs', async (restore, operation) => {
+    const { model, actions } = await opened(held);
+    const call = pending();
+    actions.resolve.mockImplementationOnce(call.call);
+
+    model.resolve('alpha', restore);
+
+    expect(actions.resolve).toHaveBeenCalledExactlyOnceWith('alpha', restore);
+    expect(model.row('alpha')?.op).toBe(operation);
+    expect(actions.uninstall).not.toHaveBeenCalled();
+  });
+});
+
 describe('Uninstall', () => {
   it('asks the host, and the plugin leaves the list when the host says it was uninstalled, not when the call ends', async () => {
     const { model, actions, events, list } = await opened();

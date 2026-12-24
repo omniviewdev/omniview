@@ -9,9 +9,9 @@ import { treeOf, type TreeNode } from './tree';
 export type PathTreeColumn = {
   /** Keys the cell of a row: `cells` holds what a row has in this column, by this id. Unique among the columns. */
   readonly id: string;
-  /** What the column holds ("Source", "Access"). Labels identify facts visually and name their groups for screen readers. */
+  /** What the column holds ("Source", "Access"). The head of the column where the cells stand beside the names, the word before a cell where they stand under them, and the name of the cell's group for a screen reader. */
   readonly label: string;
-  /** Align at the start (default) or end. A trailing end-aligned cell stays beside the name without a visible label, for self-describing values such as an access chip. */
+  /** Align at the start (default) or end. Where the cells stand under the names, a trailing end-aligned cell stays beside its name without a visible label, for self-describing values such as an access chip. */
   readonly align?: 'start' | 'end' | undefined;
 };
 
@@ -134,7 +134,7 @@ function Lines({ node, depth, shared }: LinesProps) {
 
 /**
  * Absolute paths as a filesystem tree: a line for each segment of each path, nested by path and indented a level for each, with a guide for each level. A line starts with the name of its segment and, after it, the type of what
- * is there (`type`); the facts of a row stand at the end of the line in columns (`columns`, `cells`), each column one track for the whole tree so that its cells line up whatever the depth of their lines. A directory that no row names
+ * is there (`type`); the facts of a row stand at the end of the line in columns (`columns`, `cells`), under one line of the columns' names, each column one track for the whole tree so that its cells line up whatever the depth of their lines. A directory that no row names
  * only leads on: it is muted, and has no type and no cells. A line with lines under it opens and closes them with a toggle before its name (open to begin with), and a row that has `details` opens and closes what is under it the same
  * way (closed to begin with); the toggles are Tab stops, and the tree remembers what was opened and closed when its rows change. Where the tree is narrow the cells of a line stand under its name instead of beside it. The list is not a
  * tree widget: nothing in it is selected, so what the slots hold stays in the Tab order and the list has no keys of its own. A long name is cut in the middle and read whole. Props are closed: no `className`, no `style`;
@@ -163,6 +163,13 @@ export function PathTree({ label, columns = NO_COLUMNS, rows, ...rest }: PathTre
   return (
     <div className={styles.frame}>
       <ul {...dataAttributes(rest)} className={styles.root} role="list" aria-label={label} data-ov-part="path-tree" data-ov-facts={facts} style={{ '--_columns': columns.length }}>
+        {facts === undefined ? null : (
+          <li className={styles.head} aria-hidden="true" data-ov-part="head">
+            {columns.map((column, at) => (
+              <span key={column.id} className={styles.headCell} data-ov-part="head-cell" data-ov-label={column.label} data-ov-align={column.align === 'end' ? 'end' : undefined} style={{ '--_at': at + 2 }} />
+            ))}
+          </li>
+        )}
         {nodes.map((node) => (
           <Lines key={node.path} node={node} depth={0} shared={shared} />
         ))}

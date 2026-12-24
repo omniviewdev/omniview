@@ -76,6 +76,14 @@ func TestListPluginUpdatesOnStableHost(t *testing.T) {
 		got = append(got, update.PluginID+"@"+update.Version)
 	}
 	require.Equal(t, []string{"a-incompatible@1.5.0", "b-update@2.0.0", "pinned@1.0.1-feature-abc.1.1"}, got)
+	// A registry without the batch check: what is offered is still what InstallRegistryRelease takes, pinned or not.
+	source, _ := pm.registryClient.SourceSnapshot()
+	previous := "1.0.0"
+	require.Equal(t, RegistryRelease{
+		PreviousVersion: &previous, PreviousRevision: "revision-pinned", PreviousChannel: "feature-abc", PinChannel: true,
+		Version: "1.0.1-feature-abc.1.1", Channel: "feature-abc", RegistrySource: source, ArtifactChecksum: reviewTestChecksum,
+		Unreviewed: true,
+	}, updates.Available[2].Release)
 	require.Len(t, updates.Failed, 1)
 	require.Equal(t, "broken", updates.Failed[0].PluginID)
 	require.NotContains(t, updates.Failed[0].Message, "secret")
@@ -157,8 +165,120 @@ func TestListPluginUpdatesReportsSyncResults(t *testing.T) {
 	require.Equal(t, []PluginAutoUpdate{{PluginID: "good", Name: "good", FromVersion: "1.0.0", Version: next}}, updates.Applied)
 	require.Len(t, updates.Failed, 1, "only the install failure outlives the sync")
 	require.Equal(t, "broken", updates.Failed[0].PluginID)
-	require.Equal(t, []PluginUpdate{{PluginID: "broken", Name: "broken", InstalledVersion: "1.0.0", Version: next, Channel: "feature-abc"}}, updates.Available)
+	require.Len(t, updates.Available, 1)
+	require.Equal(t, "broken", updates.Available[0].PluginID)
+	require.Equal(t, next, updates.Available[0].Version)
 
 	pm.forgetPluginSyncFailure("broken")
 	require.Empty(t, pm.ListPluginUpdates(t.Context()).Failed)
+}
+
+// What a person is offered is installed as it was offered: one press takes it, and it cannot land on another
+// installation than the one it was offered for.
+func TestAnOfferedReleaseInstallsAsItWasOffered(t *testing.T) {
+	const next = "1.1.0"
+	data, checksum, signature, key := signedArtifact(t, extensionRelease(t, "good", next, ""))
+	var server *httptest.Server
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
+		reply := func(body any) {
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
+		}
+		version := published(next, "")
+		version.Artifacts[regclient.CurrentPlatform()] = regclient.Artifact{Checksum: checksum, Signature: signature, Size: int64(len(data))}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/"+next):
+			reply(version)
+		case strings.HasSuffix(r.URL.Path, "/versions"):
+			reply([]regclient.PluginVersion{version})
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
+		default:
+			http.ServeContent(w, r, "plugin.tar.gz", time.Time{}, bytes.NewReader(data))
+		}
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("stable")
+	pm.registryClient.Configure(server.URL, key)
+	addInstalled(pm, "good")
+
+	offered := pm.ListPluginUpdates(t.Context()).Available
+	require.Len(t, offered, 1)
+	meta, err := pm.InstallRegistryRelease("good", offered[0].Release)
+	require.NoError(t, err)
+	require.Equal(t, next, meta.Version)
+	require.Empty(t, pm.records["good"].ReleaseChannel, "an update does not pin a plugin")
+
+	_, err = pm.InstallRegistryRelease("good", offered[0].Release)
+	require.ErrorContains(t, err, "Installed plugin changed")
+}
+
+// A borrower that is updated before its owner may need what the old owner does not give, so owners are listed first.
+func TestOfferedUpdatesListAnOwnerBeforeItsBorrower(t *testing.T) {
+	const next = "1.1.0"
+	server := updatesRegistry(t, map[string][]regclient.PluginVersion{
+		"alpha": {published(next, "")}, "beta": {published(next, "")}, "gamma": {published(next, "")},
+	})
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("stable")
+	borrows := func(id string, owners ...string) {
+		record := addInstalled(pm, id)
+		spec := &config.RequiresSpec{}
+		for _, owner := range owners {
+			spec.Connections = append(spec.Connections, config.ConnectionRequirement{Plugin: owner})
+		}
+		record.Metadata.Requires = spec
+	}
+	// alpha borrows from gamma, and gamma from beta. beta and gamma also borrow from each other: neither can be first.
+	borrows("alpha", "gamma")
+	borrows("beta", "gamma")
+	borrows("gamma", "beta")
+
+	offered := pm.ListPluginUpdates(t.Context()).Available
+	got := []string{}
+	for _, update := range offered {
+		got = append(got, update.PluginID)
+		require.NotEmpty(t, update.Registry, "a person sees which registry offers it")
+	}
+	require.Len(t, got, 3)
+	require.Equal(t, "alpha", got[2], "the plugin that only borrows comes after those it borrows from")
+}
+
+// One press for all is no review of a release: it gives no process to a plugin that had only a part in the window.
+func TestAnOfferedReleaseAddsNoProcessToAPluginThatHadNone(t *testing.T) {
+	const next = "1.1.0"
+	archive := writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0644, body: "id: good\nversion: " + next + "\ncapabilities:\n  - resource\n"},
+		{name: "bin/plugin", mode: 0755, body: "#!/bin/sh\n"},
+	})
+	data, checksum, signature, key := signedArtifact(t, archive)
+	var server *httptest.Server
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
+		reply := func(body any) {
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
+		}
+		version := published(next, "")
+		version.Artifacts[regclient.CurrentPlatform()] = regclient.Artifact{Checksum: checksum, Signature: signature, Size: int64(len(data))}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/"+next):
+			reply(version)
+		case strings.HasSuffix(r.URL.Path, "/versions"):
+			reply([]regclient.PluginVersion{version})
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
+		default:
+			http.ServeContent(w, r, "plugin.tar.gz", time.Time{}, bytes.NewReader(data))
+		}
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("stable")
+	pm.registryClient.Configure(server.URL, key)
+	addInstalled(pm, "good").Metadata.Capabilities = []string{"ui"}
+
+	offered := pm.ListPluginUpdates(t.Context()).Available
+	require.Len(t, offered, 1)
+	_, err := pm.InstallRegistryRelease("good", offered[0].Release)
+	require.ErrorContains(t, err, "adds a program")
+	require.Equal(t, "1.0.0", pm.records["good"].Metadata.Version)
 }

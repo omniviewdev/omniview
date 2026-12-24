@@ -155,7 +155,8 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, context.Canceled
 	}
 	loadStarted := time.Now()
-	if opts != nil && opts.waitingFor != "" {
+	startedAgain := opts != nil && opts.waitingFor != ""
+	if startedAgain {
 		current, waits := pm.stillWaiting(id, opts.waitingFor)
 		if !waits {
 			var none plugintypes.PluginInfo
@@ -341,9 +342,12 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		}
 		return plugintypes.PluginInfo{}, err
 	}
-	// Remove stale entry under write lock.
+	// Remove stale entry under write lock. A borrower that is started again for its owner keeps its entry until the load
+	// replaces it, so that it does not leave the inventory, and with it the list of updates, while it starts.
 	pm.recordsMu.Lock()
-	delete(pm.records, id)
+	if !startedAgain {
+		delete(pm.records, id)
+	}
 	pm.replaceExtensionLocked(id, nil)
 	pm.recordsMu.Unlock()
 
@@ -504,11 +508,6 @@ func (pm *pluginManager) startBackend(
 			pm.retireConnectionSharing(id)
 		}
 	}()
-	if err := pm.trackBackendPID(id, record.DevPath, backend); err != nil {
-		pm.storeFailedRecord(id, record, err)
-		pm.observeManagedLifecycle(id, record.DevPath, generation, false, false, err)
-		return nil, err
-	}
 	if generation != "" {
 		if err := verifyLifecycleRPC(backend, id); err != nil {
 			pm.storeFailedRecord(id, record, err)
@@ -659,16 +658,29 @@ func startFailure(capability string, err error) error {
 	return fmt.Errorf("start %s controller: %w", capability, controllerFailure(err))
 }
 
-// trackBackendPID records the PID of an external plugin process so it can be
-// cleaned up as an orphan on next startup.
-func (pm *pluginManager) trackBackendPID(id, source string, backend plugintypes.PluginBackend) error {
-	eb, ok := backend.(*plugintypes.ExternalBackend)
-	if !ok {
-		return nil
+// processStart records a plugin's process as soon as it runs. go-plugin starts it and then waits for its handshake inside one call, and says to its logger in between that it has started, with the process id.
+type processStart struct {
+	record func(pid int)
+	pid    int
+}
+
+// Accept is the logger's sink, which the logger calls one at a time. The host's own words come before anything the plugin writes is logged, and only a number of the host's own type is taken for an id.
+func (s *processStart) Accept(_ string, _ hclog.Level, message string, args ...interface{}) {
+	if s.pid != 0 || message != "plugin started" {
+		return
 	}
-	rc := eb.ReattachConfig()
-	if rc == nil {
-		return fmt.Errorf("owned backend process identity unavailable")
+	for i := 0; i+1 < len(args); i += 2 {
+		if pid, ok := args[i+1].(int); ok && args[i] == "pid" {
+			s.pid = pid
+			s.record(pid)
+		}
+	}
+}
+
+// recordBackendProcess keeps what identifies the plugin's process: the next start of a host that died leaves that process alone, and knows it. A release build records under its own id.
+func (pm *pluginManager) recordBackendProcess(id, source string, pid int) error {
+	if pm.pidTracker == nil {
+		return nil
 	}
 	env, err := instance.PluginEnvironment(pm.stateRoot.ResolvePath(""), id, os.Environ())
 	if err != nil {
@@ -679,17 +691,27 @@ func (pm *pluginManager) trackBackendPID(id, source string, backend plugintypes.
 		key, value, _ := strings.Cut(entry, "=")
 		values[key] = value
 	}
-	if values["OMNIVIEW_WORKSPACE_ID"] == "" {
-		return nil
-	} // production has no workspace ownership identity
-	if source == "" {
-		source = pm.pluginsRoot.ResolvePath(id)
-	}
 	owner := devsession.ProcessOwner{WorkspaceID: values["OMNIVIEW_WORKSPACE_ID"], Generation: values["OMNIVIEW_GENERATION"], Role: "plugin-backend", Source: source}
-	if err = pm.pidTracker.RecordOwned(id, rc.Pid, owner); err != nil {
+	if owner.WorkspaceID == "" {
+		if owner.WorkspaceID, err = pm.pidTracker.releaseID(); err != nil {
+			return err
+		}
+	}
+	if err = pm.pidTracker.RecordOwned(id, pid, owner); err != nil {
 		return err
 	}
 	return pm.pidTracker.Save()
+}
+
+// forgetBackendProcess drops the record of a process that was ended with the load that started it.
+func (pm *pluginManager) forgetBackendProcess(id string) {
+	if pm.pidTracker == nil {
+		return
+	}
+	pm.pidTracker.Remove(id)
+	if err := pm.pidTracker.Save(); err != nil {
+		telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the record of an ended plugin process was not removed", err, "pluginID", id)
+	}
 }
 
 // createBackend creates a PluginBackend for the given plugin.
@@ -789,6 +811,22 @@ func (pm *pluginManager) createBackend(
 	// A plugin whose installed manifest declares the credential capability is launched with the transport of its
 	// process (credentialLaunch); any other is launched, and spoken to, exactly as it was before the host could bind one.
 	plugins, dialOptions := credentialLaunch(metadata, versionedPlugins(), sdk.GRPCDialOptions())
+	processLogger := hclog.NewInterceptLogger(&hclog.LoggerOptions{
+		Name:   id,
+		Output: logOutput,
+		Level:  hclog.Debug,
+		// The host's own log of the plugin process is JSON as well, so that a plugin's
+		// level and fields reach pluginlog as structure.
+		JSONFormat: true,
+	})
+	process := new(processStart)
+	process.record = func(pid int) {
+		if recordErr := pm.recordBackendProcess(id, location, pid); recordErr != nil {
+			// A process is not always readable while it starts; it is recorded again once it has answered, and the load fails if it cannot be then.
+			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the plugin's process could not be recorded as it started", recordErr, "pluginID", id)
+		}
+	}
+	processLogger.RegisterSink(process)
 	pluginClient := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: sdk.HandshakeConfig(metadata.ID),
 		// Every protocol number up to a ceiling, so that go-plugin names the protocol of any plugin instead of refusing it with a string, and the host decides from the number (protocol.go).
@@ -820,14 +858,7 @@ func (pm *pluginManager) createBackend(
 		SkipHostEnv:      true,
 		StartTimeout:     pm.loaderStartTimeout(),
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-		Logger: hclog.New(&hclog.LoggerOptions{
-			Name:   id,
-			Output: logOutput,
-			Level:  hclog.Debug,
-			// The host's own log of the plugin process is JSON as well, so that a plugin's
-			// level and fields reach pluginlog as structure.
-			JSONFormat: true,
-		}),
+		Logger:           processLogger,
 	})
 
 	started := time.Now()
@@ -836,6 +867,7 @@ func (pm *pluginManager) createBackend(
 		if _, refused := plugintypes.IncompatibilityOf(err); refused {
 			// The handshake ended the plugin's process without a word to it and awaited its reaping: there is nothing to Kill (go-plugin's Kill asks the plugin to stop, on a channel it would have to be dialled for), and
 			// the refusal is the host's own decision, never a timeout, however long the plugin took to answer.
+			pm.forgetBackendProcess(id)
 			return nil, err
 		}
 		// A plugin that neither said it was ready nor ended within the start timeout is a timeout, whatever go-plugin calls it (startTimeoutError).
@@ -843,6 +875,7 @@ func (pm *pluginManager) createBackend(
 		// Client errors do not imply process exit. Kill waits for go-plugin's
 		// runner before deferred cleanup may remove a Windows executable.
 		pluginClient.Kill()
+		pm.forgetBackendProcess(id)
 		var refusedByGoPlugin handshakeError
 		isHandshake := errors.As(err, &refusedByGoPlugin)
 		switch {
@@ -858,6 +891,16 @@ func (pm *pluginManager) createBackend(
 	}
 
 	backend := plugintypes.NewExternalBackend(pluginClient, rpcClient)
+	// Recorded again now that it has answered: what it runs is settled. A process that cannot be recorded is not left to run, because nothing would know it after a crash of the host.
+	if process.pid != 0 {
+		if pm.pidTracker != nil {
+			pm.pidTracker.Remove(id)
+		}
+		if recordErr := pm.recordBackendProcess(id, location, process.pid); recordErr != nil {
+			backend.Kill()
+			return nil, recordErr
+		}
+	}
 	// Closing the channel releases pending requests even when the transport
 	// cannot observe process exit. Do not retain retired generations until quit.
 	client, ok := rpcClient.(*goplugin.GRPCClient)

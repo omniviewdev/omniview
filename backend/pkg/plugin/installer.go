@@ -403,13 +403,21 @@ type RegistryRelease struct {
 	PreviousChannel  string  `json:"previousChannel"`
 	PreviousRevision string  `json:"previousRevision"`
 	PinChannel       bool    `json:"pinChannel"`
+	// Unreviewed is set on a release that no one chose in a review: it gives no process to a plugin that has none.
+	Unreviewed bool `json:"unreviewed,omitempty"`
 }
 
-func (selection *RegistryRelease) checkInstalled(current *plugintypes.PluginRecord, _ *config.PluginMeta) error {
+// checkInstalled holds the selection to the installation it was made for, and, once the downloaded manifest is known, to
+// what a release that no one reviewed may bring.
+func (selection *RegistryRelease) checkInstalled(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
 	if selection == nil || (current == nil && selection.PreviousVersion == nil && selection.PreviousRevision == "") ||
 		(current != nil && selection.PreviousVersion != nil && current.Enabled && !current.DevMode &&
 			selection.PreviousRevision != "" && current.Revision == selection.PreviousRevision &&
 			current.Metadata.Version == *selection.PreviousVersion && current.ReleaseChannel == selection.PreviousChannel) {
+		if selection != nil && selection.Unreviewed && current != nil && candidate != nil &&
+			!current.Metadata.HasBackendCapabilities() && candidate.HasBackendCapabilities() {
+			return unreviewedProcess()
+		}
 		return nil
 	}
 	return apperror.New(apperror.TypePluginSelectionChanged, http.StatusConflict,
@@ -808,7 +816,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 				ownershipErr = pm.pluginsRoot.RenameDirectoryNoReplace(filepath.Join(recovery.Stage, "plugin"), id)
 				if ownershipErr == nil {
 					identity, identityErr := pm.pluginsRoot.DirectoryIdentity(id)
-					if identityErr != nil || identity != recovery.OwnedIdentity {
+					if identityErr != nil || !identity.Same(recovery.OwnedIdentity) {
 						ownershipErr = errors.Join(identityErr, errors.New("restored plugin directory identity changed"))
 					}
 				}
@@ -857,7 +865,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 	installSpanPhase(ctx, "persisted")
 	// The erase of the credential state kept outside the installation runs inside
 	// this step, before the recovery marker goes: see finishUninstall.
-	if err = pm.removeUninstallRecovery(recovery, func() error { return pm.finishUninstall(ctx, id) }); err != nil {
+	if err = pm.removeUninstallRecovery(recovery, func() error { return pm.completeUninstall(ctx, id) }); err != nil {
 		return restore(err, true)
 	}
 	installSpanPhase(ctx, "recovery_removed")

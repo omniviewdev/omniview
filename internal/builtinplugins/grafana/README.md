@@ -28,4 +28,4 @@ The credential slot `token` takes a bearer credential, bound per datasource. The
 
 **Residual risk:** with `allow_insecure_http` the token crosses the network in the clear, and an HTTP proxy of the environment sees it.
 
-The `connections.json` of earlier builds is not read.
+The `connections.json` of earlier builds is not read. Where one holds a connection and nothing was saved here, the window says so once; `connections.told` marks that it did.

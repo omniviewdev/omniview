@@ -14,6 +14,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -256,12 +258,13 @@ func checkAnswer(loaded checks.LoadedCheck, chosen checks.CheckSettings, provide
 	if !loaded.Accepts(chosen.Params) {
 		refusals = append(refusals, "params")
 	}
-	params := make(map[string]json.RawMessage, len(data.Params))
+	defaults := make(map[string]json.RawMessage, len(data.Params))
 	for name, param := range data.Params {
 		if len(param.Default) != 0 {
-			params[name] = param.Default
+			defaults[name] = param.Default
 		}
 	}
+	params := maps.Clone(defaults)
 	maps.Copy(params, chosen.Params)
 	effective := data.Severity
 	if chosen.Severity != severity.Severity("") {
@@ -270,8 +273,38 @@ func checkAnswer(loaded checks.LoadedCheck, chosen checks.CheckSettings, provide
 	return Check{
 		ID: data.ID, Version: data.Version, Title: data.Title, Description: data.Description, Category: string(data.Category),
 		Class: data.Class, Maturity: string(data.Maturity), Enabled: chosen.Enabled, Severity: string(effective),
-		DeclaredSeverity: string(data.Severity), Params: params, Refusals: refusals,
+		DeclaredSeverity: string(data.Severity), Params: params, Defaults: defaults, Refusals: refusals,
+		Type: data.Target.Type, Needs: needsOf(data), Clock: data.Clock, ParamsSchema: schemaOf(data),
 	}
+}
+
+// needsOf is what a check reads beyond the facts of its object, ordered by name.
+func needsOf(data check.Check) []string {
+	needs := make([]string, 0, len(data.Needs)+len(data.Bind))
+	for _, need := range data.Needs {
+		needs = append(needs, string(need))
+	}
+	for _, binding := range data.Bind {
+		if kind, ok := binding.Kind(); ok {
+			needs = append(needs, string(kind))
+		}
+	}
+	slices.Sort(needs)
+	return slices.Compact(needs)
+}
+
+func schemaOf(data check.Check) json.RawMessage {
+	if len(data.Params) == 0 {
+		return nil
+	}
+	properties := make(map[string]sdkaction.SchemaProperty, len(data.Params))
+	for name, param := range data.Params {
+		properties[name] = param.Schema
+	}
+	// A loaded check holds admitted schemas, which always encode.
+	//nolint:errchkjson,exhaustruct // See above, and an input of parameters declares no more than these.
+	encoded, _ := json.Marshal(sdkaction.Schema{Properties: properties, AdditionalProperties: new(false)})
+	return encoded
 }
 
 func detailAnswer(of resource.CheckWatched, f *checks.Finding) *Detail {
@@ -297,6 +330,7 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 		Off: coverage.Off, Unread: string(coverage.Unread), Passes: engine.Passes, Stale: engine.Stale,
 		Types:       make([]TypeCoverage, len(coverage.Types)),
 		Skipped:     make([]SkippedType, len(coverage.Skipped)),
+		TurnedOff:   append([]string{}, coverage.TurnedOff...),
 		Rows:        make([]CoverageRow, len(engine.Rows)),
 		Quarantines: make([]Quarantine, len(engine.Quarantines)),
 		Sources:     make([]SourceCoverage, len(coverage.Sources)),

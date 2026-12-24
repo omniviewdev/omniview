@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +18,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -32,6 +36,55 @@ type CatalogEntry struct {
 	// Credentials, when it is not nil, is what the built-in declares of the credentials that its datasources take, and
 	// makes its backend in the place of NewBackend.
 	Credentials *BuiltinCredentials
+	// TakeUnreadSetup, when it is not nil, answers one time only the file of a setup of an earlier build that this one
+	// does not read, and "" when there is none to tell of.
+	TakeUnreadSetup func() (string, error)
+}
+
+// TakeUnreadSetups answers the built-ins that are on and hold a setup that this build does not read: for each name, the
+// file that still holds what the earlier build saved, secrets included. Each is answered one time only, so the caller
+// shows what it takes.
+func (pm *pluginManager) TakeUnreadSetups() map[string]string {
+	out := map[string]string{}
+	if pm.catalog == nil {
+		return out
+	}
+	for _, id := range slices.Sorted(maps.Keys(pm.catalog.entries)) {
+		entry := pm.catalog.entries[id]
+		pm.recordsMu.RLock()
+		record := pm.records[id]
+		on := record != nil && record.Enabled
+		pm.recordsMu.RUnlock()
+		if !on || entry.TakeUnreadSetup == nil {
+			continue
+		}
+		file, err := entry.TakeUnreadSetup()
+		if err != nil {
+			telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to look for an earlier setup of a built-in", err, "pluginID", id)
+			continue
+		}
+		if file != "" {
+			out[entry.Metadata.Name] = fromHome(file)
+		}
+	}
+	return out
+}
+
+// fromHome writes a path under the person's home from "~", as they write it: a notice has room for a short line.
+func fromHome(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	// The state root holds the path with its links resolved, so the home is compared the same way.
+	if resolved, resolveErr := filepath.EvalSymlinks(home); resolveErr == nil {
+		home = resolved
+	}
+	rel, err := filepath.Rel(home, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return path
+	}
+	return filepath.Join("~", rel)
 }
 
 // BuiltinCredentials is what a built-in that takes credentials is composed of (credential_builtin.go).

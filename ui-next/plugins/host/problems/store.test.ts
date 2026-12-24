@@ -178,6 +178,20 @@ describe('the list the host keeps', () => {
     expect(store.getSnapshot().rows[1]).not.toBe(before.rows[1]);
   });
 
+  it('draws a row again when the only change is that it cannot be confirmed any more', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('a')]));
+    const [before] = store.getSnapshot().rows;
+
+    of.change();
+    await of.asked[1].reply(answer([row('a', { stale: true })]));
+
+    expect(store.getSnapshot().unsure[0]).not.toBe(before);
+    expect(store.getSnapshot().unsure[0].state).toBe('not confirmed');
+  });
+
   it('says a read failed, and never that the list is empty', async () => {
     const of = host();
     const store = problems(of);
