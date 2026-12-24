@@ -12,8 +12,10 @@ const MaxWindows = 64
 
 // Window is the window that a record is of, as the authenticated call names it. No member of it comes from the record.
 type Window struct {
-	ID   invocation.WindowIdentity
 	Name string
+	// Scope is what the window realm issued for the window while it is open. It tells a window from one that was closed,
+	// also from one whose number or name it has taken.
+	Scope *invocation.Scope
 }
 
 // Held is what the store holds of one window.
@@ -24,18 +26,24 @@ type Held struct {
 }
 
 type entry struct {
-	id invocation.WindowIdentity
+	scope *invocation.Scope
 	Held
 }
 
 // Store keeps the last record of each window, in memory and nowhere else. It holds what the sharing level allows now:
 // nothing while sharing is off, and no selection while only the page is shared.
+//
+// It holds what arrives last. Two calls of one window that are served at once can arrive in either order, so a window
+// keeps one call in flight.
 type Store struct {
 	now func() time.Time
 
 	mu      sync.Mutex
 	sharing Sharing
-	windows map[string]entry
+	// turnedOff and narrowed count the times that the level took the page, and the selection, away. A record that was
+	// read before one of them is not held as it was sent.
+	turnedOff, narrowed uint64
+	windows             map[string]entry
 }
 
 // NewStore makes a store that holds nothing and shares nothing until [Store.SetSharing] says otherwise.
@@ -56,12 +64,30 @@ func NewStore(now func() time.Time) *Store {
 // [invocation.ErrWindowUnavailable], and one that closes after is retired after ([Store.Retire]). current must not call
 // the store.
 func (s *Store) Publish(window Window, encoded string, current func() bool) error {
-	var record *Record
-	var err error
-	if encoded != "" && s.level() != SharingOff {
-		record, err = Decode(encoded)
-	}
+	return s.hold(window, s.read(encoded), current)
+}
 
+// reading is a record as it was read, before the store holds it, and the level's counts when it began.
+type reading struct {
+	record              *Record
+	err                 error
+	turnedOff, narrowed uint64
+}
+
+// read decodes a record outside the store's lock. Nothing is read while sharing is off.
+func (s *Store) read(encoded string) reading {
+	s.mu.Lock()
+	level := s.sharing
+	out := reading{record: nil, err: nil, turnedOff: s.turnedOff, narrowed: s.narrowed}
+	s.mu.Unlock()
+	if encoded != "" && level != SharingOff {
+		out.record, out.err = Decode(encoded)
+	}
+	return out
+}
+
+func (s *Store) hold(window Window, taken reading, current func() bool) error {
+	record, err := taken.record, taken.err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -70,15 +96,15 @@ func (s *Store) Publish(window Window, encoded string, current func() bool) erro
 	case record == nil:
 		delete(s.windows, window.Name)
 		return err
-	case s.sharing == SharingOff:
+	case s.sharing == SharingOff || taken.turnedOff != s.turnedOff:
 		return nil
-	case s.sharing != SharingSelection:
+	case s.sharing != SharingSelection || taken.narrowed != s.narrowed:
 		record.Selection = nil
 	}
 	if _, held := s.windows[window.Name]; !held && len(s.windows) >= MaxWindows {
 		return nil
 	}
-	s.windows[window.Name] = entry{id: window.ID, Held: Held{Record: record, At: s.now()}}
+	s.windows[window.Name] = entry{scope: window.Scope, Held: Held{Record: record, At: s.now()}}
 	return nil
 }
 
@@ -91,11 +117,11 @@ func (s *Store) Get(name string) (Held, bool) {
 }
 
 // Retire drops the record of a window that has closed.
-func (s *Store) Retire(id invocation.WindowIdentity) {
+func (s *Store) Retire(scope *invocation.Scope) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for name, held := range s.windows {
-		if held.id == id {
+		if held.scope == scope {
 			delete(s.windows, name)
 		}
 	}
@@ -109,6 +135,12 @@ func (s *Store) SetSharing(level Sharing) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if level == SharingOff && s.sharing != SharingOff {
+		s.turnedOff++
+	}
+	if level != SharingSelection && s.sharing == SharingSelection {
+		s.narrowed++
+	}
 	s.sharing = level
 	switch level {
 	case SharingOff:
@@ -125,10 +157,4 @@ func (s *Store) SetSharing(level Sharing) {
 		}
 	case SharingSelection:
 	}
-}
-
-func (s *Store) level() Sharing {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sharing
 }
