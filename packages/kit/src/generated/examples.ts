@@ -73,6 +73,7 @@ import * as numberInputModule from '../components/NumberInput/NumberInput.exampl
 import * as objectTreeModule from '../components/ObjectTree/ObjectTree.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
+import * as paneStackModule from '../components/PaneStack/PaneStack.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
 import * as pendingModule from '../components/Pending/Pending.examples';
 import * as pipelineModule from '../components/Pipeline/Pipeline.examples';
@@ -208,6 +209,7 @@ export const partExamples = {
   ObjectTree: objectTreeModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
+  PaneStack: paneStackModule,
   PathTree: pathTreeModule,
   Pending: pendingModule,
   Pipeline: pipelineModule,

@@ -1,6 +1,6 @@
 import { fitRatios, minRatio, moveBoundary, type PaneAxis, type PanelStore, type ToolId } from '../../core/panel';
 
-// The sash between two panes of a tool's group: its geometry, its drag and its keys. The model owns the shares (`moveSash`); this owns pixels. What a drag costs is the panel splitter's rule (./../splitter.ts, HLT-34): a pointer
+// The sash between two panes of a tool's group: its geometry, its drag and its keys. The model owns the shares (`moveSash`); this owns pixels. What a drag costs is the panel splitter's rule (`@omniviewdev/kit/splitter`, HLT-34): a pointer
 // move writes no state and renders nothing, one animation frame writes ONE style on each of the two panes beside the sash (`flex-grow`), the model is committed once, on release, and the inline value is given back to the stylesheet once
 // React has drawn the committed shares. Escape and a cancelled pointer put the shares back as they were. The minimum is the layout's 80 px, enforced here in pixels (`minRatio`) as the model enforces it in shares.
 
