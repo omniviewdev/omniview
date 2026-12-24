@@ -129,12 +129,15 @@ type LoadPluginOptions struct {
 // If the plugin is already loaded and running, this is a no-op.
 func (pm *pluginManager) LoadPlugin(id string, opts *LoadPluginOptions) (_ plugintypes.PluginInfo, resultErr error) {
 	devMode := opts != nil && (opts.DevMode || (opts.ExistingState != nil && opts.ExistingState.DevMode))
-	// An owner that is started for a borrower has that borrower's load waiting for it already, and an install starts the borrowers once it is committed.
+	// An owner that is started for a borrower is looked after by that borrower's own load, and an install starts the borrowers once it is committed.
 	if opts == nil || (!opts.dependencyOwner && opts.archive == nil) {
 		// Deferred before the lock is taken, so it runs after the lock is released: a borrower's load takes its owner's.
 		defer func() {
+			// A load that failed may have started an owner on its way all the same.
 			if resultErr == nil {
 				pm.loadWaiting(id)
+			} else {
+				pm.loadWaiting()
 			}
 		}()
 	}
@@ -540,22 +543,23 @@ func (pm *pluginManager) startBackend(
 	return backend, nil
 }
 
-// loadWaiting starts the plugins that could not start before owner had an update, where owner runs now. Each is loaded on a goroutine of its own: its process is the plugin's code and may never answer, and nothing done
-// to the owner waits for it. What each load ends in is that plugin's own state.
-func (pm *pluginManager) loadWaiting(owner string) {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
+// loadWaiting starts the plugins that could not start before an owner had an update, where that owner runs now: for the owners given, and for those noted in ownersToStartFor. A caller that held a plugin's lifecycle lock
+// calls it once the lock is released. Each plugin is loaded on a goroutine of its own: its process is the plugin's code and may never answer, and nothing done to the owner waits for it. What each load ends in is that
+// plugin's own state.
+func (pm *pluginManager) loadWaiting(owners ...string) {
+	pm.recordsMu.Lock()
+	defer pm.recordsMu.Unlock()
+	owners = append(owners, pm.ownersToStartFor...)
+	pm.ownersToStartFor = nil
 	// Under the lock that a shutdown takes after it has begun: every start is added before the shutdown waits for them, or is not made.
-	if pm.quit.started.Load() {
-		return
-	}
-	if record := pm.records[owner]; record == nil || record.Phase != lifecycle.PhaseRunning {
+	if len(owners) == 0 || pm.quit.started.Load() {
 		return
 	}
 	for id, other := range pm.records {
-		if other.Incompatible == nil || other.Incompatible.WaitsFor != owner {
+		if other.Incompatible == nil || !slices.Contains(owners, other.Incompatible.WaitsFor) || !pm.runsLocked(other.Incompatible.WaitsFor) {
 			continue
 		}
+		owner := other.Incompatible.WaitsFor
 		pm.borrowerStarts.Go(func() {
 			var again LoadPluginOptions
 			again.waitingFor = owner
@@ -563,6 +567,12 @@ func (pm *pluginManager) loadWaiting(owner string) {
 			_, _ = pm.LoadPlugin(id, &again)
 		})
 	}
+}
+
+// runsLocked reports whether the plugin runs; the caller holds recordsMu.
+func (pm *pluginManager) runsLocked(id string) bool {
+	record := pm.records[id]
+	return record != nil && record.Phase == lifecycle.PhaseRunning
 }
 
 // stillWaiting reads the record of a plugin that waited for owner again, under that plugin's lifecycle lock, and answers the options of its load. A plugin that was unloaded or disabled meanwhile is left alone. One
@@ -628,6 +638,10 @@ func (pm *pluginManager) storeFailedRecord(id string, record *plugintypes.Plugin
 	if facts, refused := plugintypes.IncompatibilityOf(cause); refused {
 		record.Incompatible = &facts
 		record.LastError = facts.String()
+		// The owner can have come to run, and have been looked after, between its refusal and this record: the release of this load's lock looks again.
+		if pm.runsLocked(facts.WaitsFor) {
+			pm.ownersToStartFor = append(pm.ownersToStartFor, facts.WaitsFor)
+		}
 	}
 	pm.records[id] = record
 	machine := record.StateMachine
@@ -929,6 +943,8 @@ func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error)
 	info, err := pm.tracedReload(id, started, end) // end releases the plugin's lock
 	if err == nil {
 		pm.loadWaiting(id)
+	} else {
+		pm.loadWaiting()
 	}
 	return info, err
 }

@@ -423,12 +423,15 @@ function readBatch(stage: NativeStage, body: JsonObject, inputJSON: string, targ
   return { kind: 'batch', targets, inputJSON };
 }
 
+/** The resource a command of a resource's menu names: whose it is and its address key, and nothing else. */
+const isCommandResource = (value: unknown): boolean => isObject(value) && onlyFields(value, ['plugin', 'key']) && text(value.plugin) && text(value.key);
+
 function readCommand(body: JsonObject, inputJSON: string, target: TargetBinding, verb: unknown): NativeDetails | undefined {
   const { point, offer, label, target: context, input } = body;
   if (!onlyFields(body, ['point', 'offer', 'label', 'target', 'input']) || !text(point)
     || offer !== target.Action || !text(label) || !text(verb) || !isObject(context) || !isObject(input)
-    || !onlyFields(context, ['subject', 'scopeKey', 'connection', 'label'])
-    || !text(context.subject) || !text(context.scopeKey)
+    || !onlyFields(context, ['subject', 'scopeKey', 'connection', 'label', 'resource'])
+    || !text(context.subject) || !text(context.scopeKey) || !(context.resource === undefined || isCommandResource(context.resource))
     || !optionalText(context.connection) || (context.connection ?? '') !== target.Connection
     || !optionalText(context.label) || target.Object !== '' || target.Scope !== null) {
     return undefined;

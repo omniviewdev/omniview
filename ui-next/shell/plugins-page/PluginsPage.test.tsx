@@ -98,6 +98,7 @@ type Options = {
   readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
   readonly development?: PluginsPageDeps['development'];
   readonly kept?: PluginsPageDeps['kept'];
+  readonly registries?: PluginsPageDeps['registries'];
 };
 
 type Mounted = {
@@ -128,6 +129,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     readInstalledReadme: options.readInstalledReadme,
     development: options.development,
     kept: options.kept,
+    registries: options.registries,
     events: h.events.source,
     seed: options.seeded === true ? () => plugins : undefined,
   };
@@ -838,6 +840,58 @@ describe('registry', () => {
     await borrowing({}, { enabled: false });
 
     expect(await screen.findByRole('button', { name: 'Update Cedar' })).toHaveAccessibleDescription('Enable the plugin before changing its release.');
+  });
+
+  it.each([
+    ['its own', waitingEntry('berry', undefined), 'This plugin was built for a different version of Omniview. Look for a newer release in Versions.'],
+    ['its owner\'s', waitingEntry('berry', 'cedar'), 'Waits for Cedar, which needs an update. Look for a newer release in the versions of Cedar.'],
+  ])('points to Versions where the first page of releases cannot say that there is none newer: %s', async (_, entry, sentence) => {
+    await mount([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed' })], {
+      entries: [entry],
+      registry: registryFixture({
+        catalog: async () => [catalogEntry('berry'), catalogEntry('cedar')],
+        // A feature channel with more behind the first page: no stable release is recommended from what is here.
+        releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'beta', more: true }),
+      }),
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain(sentence);
+    });
+    expect(laneText()).not.toContain('no newer release');
+  });
+
+  it('says that the registry a plugin came from is not set up here', async () => {
+    const archiveProvenance = { kind: 'registry' as const, registryID: 'gone', registryURL: 'https://gone.example', registryName: 'Gone' };
+    await mount([inventoryEntry('berry', { phase: 'Failed', archiveProvenance })], {
+      entries: [waitingEntry('berry', undefined)],
+      registries: {
+        list: async () => ({ registries: [{ id: 'registry', name: 'Omniview', url: 'https://registry.example', publicKey: '', hasToken: false, builtin: true, source: 'one' }], canStoreTokens: true }),
+        client: () => registryFixture(),
+      },
+    });
+
+    await waitFor(() => {
+      expect(laneText()).toContain('This plugin was built for a different version of Omniview. The registry this plugin came from is not set up here.');
+    });
+  });
+
+  it('does not say of a plugin it cannot find that it needs an update', async () => {
+    const { h, user } = await borrowing();
+    expect(rowOf('Berry')).toHaveTextContent('Waits for Cedar, which needs an update.');
+
+    h.list.current = [inventoryEntry('berry', { phase: 'Failed' })];
+    await act(async () => {
+      h.events.emit('plugin/inventory_changed', { pluginID: 'cedar' });
+      await settle();
+    });
+
+    const sentence = 'Waits for cedar, which is not available.';
+    expect(rowOf('Berry').querySelector('[data-pl-part="row-sentence"]')).toHaveTextContent(sentence);
+    expect(laneText()).toContain(sentence);
+    expect(detail()).not.toHaveTextContent('needs an update');
+    await user.click(within(detail()).getByRole('tab', { name: 'Status' }));
+    expect(within(screen.getByRole('tabpanel')).getByText(sentence)).toBeInTheDocument();
   });
 
   it.each([

@@ -1,4 +1,5 @@
-import { isPlacementOf, type Answered } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_OWNER, isPlacementOf, type Answered } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { Asking, ExtensionAuthority } from './extensionAuthority';
 import type { PreparedEdge } from './extensionContract';
 
@@ -35,14 +36,34 @@ function shared(needs: ReadonlyArray<readonly [contributor: string, need: string
   return [...taken];
 }
 
+/** The points of the host that are at a resource and are asked about before anything is placed at them: a tab's page and a menu. */
+const AT_RESOURCE = ['host/resource-tab', 'host/resource-item'];
+
+/** What the offers at the host's points of one wanted resource, `[plugin, connection, key]` as text, ask: each label once with the resource's reading, and its connection's catalog. */
+function wantedBy(asking: Asking, resource: string): Array<readonly [contributor: string, need: string]> {
+  const [plugin, connection, key] = JSON.parse(resource) as [string, string, string];
+  const at = { owner: HOST_OWNER, connection, context: { plugin, connection, resourceKey: key } };
+  return AT_RESOURCE.flatMap(point => neededBy(asking, point, at));
+}
+
+/** Whether everything the offers at a wanted resource ask has an answer. */
+export function answered(authority: ExtensionAuthority, resource: string): boolean {
+  const asking = authority.asking();
+  return wantedBy(asking, resource).every(([, need]) => asking[3].has(need));
+}
+
 /**
  * The connections whose catalog a placement or a page asks something of, as one text that is the same while they are: a line for each, which `setServed` answers. A menu takes no newcomer once it is open, so a page that is on screen
  * asks what the menus of its owner's points do (`ExtensionAuthority.showPage`), and so does a live shell (`showShells`).
  */
 export function servedNeeds(authority: ExtensionAuthority): string {
   const asking = authority.asking();
-  const [leases, points, shown] = asking;
+  const [leases, points, shown, , , , wants] = asking;
   const needs = [...leases.values()].flatMap(lease => neededBy(asking, lease.token.point, lease.outlet));
+  for (const resource of wants.keys()) {
+    needs.push(['', resource], ...wantedBy(asking, resource));
+  }
+
   for (const [owner, connection] of shown.filter(at => at !== undefined)) {
     for (const [point, published] of points) {
       if (published.source.row.id === owner && isPlacementOf('menu', published.point.info.declaration.placement)) {
@@ -70,4 +91,16 @@ export function setServed(authority: ExtensionAuthority, key: string, catalog: A
   }
 
   reanswer(lease => neededBy(asking, lease.token.point, lease.outlet).some(([, need]) => need === key));
+}
+
+/** What the host read of a wanted resource (`null`: it holds none of it); nothing when it is asked about no longer. */
+export function setReading(authority: ExtensionAuthority, resource: string, reading: ShownReading | null | undefined): void {
+  const [, , , , , reanswer, , readings] = authority.asking();
+  if (reading === undefined) {
+    readings.delete(resource);
+  } else {
+    readings.set(resource, reading);
+  }
+
+  reanswer(() => false);
 }

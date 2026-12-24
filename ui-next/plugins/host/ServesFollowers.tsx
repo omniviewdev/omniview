@@ -3,11 +3,11 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useConnectionReadiness } from '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness';
 import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import { LabelAnswers, LabelRelease } from '../../../packages/omniviewdev-runtime/src/resource/v2/labels';
+import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { ExtensionAuthority } from './extensionAuthority';
-import { servedNeeds, setServed } from './servedNeeds';
+import { servedNeeds, setReading, setServed } from './servedNeeds';
 
-// What `serves` and `label` conditions ask about. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
+// What `serves` and `label` conditions ask about, and what the host reads of the resources its own points are at. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
 // (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
 
 const served = (catalog: Catalog) => ({ provider: catalog.provider, types: catalog.types.map(type => type.type), unread: catalog.unread ?? [] });
@@ -32,27 +32,35 @@ let asks = 0;
 const revisionOf = (catalog: Catalog) => catalog.revision;
 
 /**
- * The labels asked of one resource, in one call, which the host answers again each time it says they changed. It is asked while the connection is open and no more: a label is never a reason to connect. A resource is asked at most 64
- * tests, as many as the host takes; what is past them stays not known. The host reads what may be said of a label from the connection's catalog, so another revision of it asks again.
+ * What is asked of one resource, in one call, which the host answers again each time it says that changed: its labels, and where the resource is wanted (`wanted`) its own reading of it. It is asked while the connection is open and no more: neither is a reason to connect. A resource is
+ * asked at most 64 tests, as many as the host takes; what is past them stays not known. The host reads what may be said of a label from the connection's catalog, so another revision of it asks again.
  */
-function FollowLabels({ authority, resource, lines }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string }) {
+function FollowResource({ authority, resource, lines, wanted }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string; readonly wanted: boolean }) {
   const [plugin, connection, key] = JSON.parse(resource) as [string, string, string];
   const { phase } = useConnectionReadiness({ pluginID: plugin, connectionID: connection, enabled: true });
   const open = phase === 'connected';
-  const { data: revision } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: revisionOf });
+  const { data: revision, isPending } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: revisionOf });
   useEffect(() => {
+    // Asked once the window's catalog of the connection is read, or has failed: its revision is what a later ask is made for.
+    if (open && isPending) {
+      return undefined;
+    }
+
+    const all = lines === '' ? [] : lines.split('\n');
     if (!open) {
       // What was answered of a connection that has ended is not known of it any more.
-      for (const need of lines.split('\n')) {
+      for (const need of all) {
         setServed(authority, need, undefined);
       }
+
+      setReading(authority, resource, undefined);
 
       return undefined;
     }
 
     let live = true;
     let asked = 0;
-    const needs = lines.split('\n').slice(0, 64);
+    const needs = all.slice(0, 64);
     const ask = (again = false) => {
       const turn = ++asks;
       asked = turn;
@@ -60,13 +68,17 @@ function FollowLabels({ authority, resource, lines }: { readonly authority: Exte
         const [, , , label, equals] = JSON.parse(need) as LabelLine;
         return equals === null ? { label } : { label, equals };
       });
-      LabelAnswers(plugin, connection, key, turn, tests).then(answers => {
+      askShown(plugin, connection, key, turn, tests).then(({ labels: answers, resource: reading }) => {
         if (live && turn === asked) {
           needs.forEach((need, at) => {
             setServed(authority, need, answers[at] === 'yes' ? true : answers[at] === 'no' ? false : null);
           });
+          // After the labels: whoever takes the reading finds them answered.
+          if (wanted) {
+            setReading(authority, resource, reading);
+          }
         } else if (!live) {
-          LabelRelease(plugin, connection, key, turn).catch(() => undefined);
+          releaseShown(plugin, connection, key, turn).catch(() => undefined);
         }
       }, (error: unknown) => {
         console.error('Failed to ask the labels of a resource', error);
@@ -79,6 +91,10 @@ function FollowLabels({ authority, resource, lines }: { readonly authority: Exte
           for (const need of needs) {
             setServed(authority, need, null);
           }
+
+          if (wanted) {
+            setReading(authority, resource, null);
+          }
         } else {
           ask(true);
         }
@@ -86,7 +102,7 @@ function FollowLabels({ authority, resource, lines }: { readonly authority: Exte
     };
 
     // A page of a browser is told no names, and asks of every resource it shows again.
-    const stop = Events.On('resource/labels/changed', event => {
+    const stop = Events.On('resource/shown/changed', event => {
       const change = event.data;
       if (!change.pluginId || (change.pluginId === plugin && change.connectionId === connection && change.key === key)) {
         ask();
@@ -96,34 +112,45 @@ function FollowLabels({ authority, resource, lines }: { readonly authority: Exte
     return () => {
       live = false;
       stop();
-      LabelRelease(plugin, connection, key, asked).catch(() => undefined);
+      releaseShown(plugin, connection, key, asked).catch(() => undefined);
     };
-  }, [authority, plugin, connection, key, lines, open, revision]);
+  }, [authority, resource, plugin, connection, key, lines, wanted, open, revision, isPending]);
   useEffect(() => () => {
-    for (const need of lines.split('\n')) {
+    for (const need of lines === '' ? [] : lines.split('\n')) {
       setServed(authority, need, undefined);
     }
   }, [authority, lines]);
+  // Apart from the labels: another label asked of a resource does not forget its reading for a moment.
+  useEffect(() => () => {
+    setReading(authority, resource, undefined);
+  }, [authority, resource]);
   return null;
 }
 
-/** A reader for each line of `servedNeeds`, and one for the labels of each resource: nothing is read while no placement or page asks. */
+/** A reader for each line of `servedNeeds`, and one for each resource: nothing is read while no placement or page asks. */
 export default function ServesFollowers({ authority }: { readonly authority: ExtensionAuthority }) {
   const needs = useSyncExternalStore(useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]), () => servedNeeds(authority));
   const catalogs: string[] = [];
-  const labelled = new Map<string, string[]>();
+  const resources = new Map<string, { readonly labels: string[]; wanted: boolean }>();
   for (const need of needs === '' ? [] : needs.split('\n')) {
     const parts = JSON.parse(need) as string[];
     if (parts.length === 2) {
       catalogs.push(need);
+      continue;
+    }
+
+    const resource = JSON.stringify(parts.slice(0, 3));
+    const asked = resources.get(resource) ?? { labels: [], wanted: false };
+    resources.set(resource, asked);
+    if (parts.length === 3) {
+      asked.wanted = true;
     } else {
-      const resource = JSON.stringify(parts.slice(0, 3));
-      labelled.set(resource, [...labelled.get(resource) ?? [], need]);
+      asked.labels.push(need);
     }
   }
 
   return <>
     {catalogs.map(need => <Follow key={need} authority={authority} need={need} />)}
-    {[...labelled].map(([resource, lines]) => <FollowLabels key={resource} authority={authority} resource={resource} lines={lines.join('\n')} />)}
+    {[...resources].map(([resource, { labels, wanted }]) => <FollowResource key={resource} authority={authority} resource={resource} lines={labels.join('\n')} wanted={wanted} />)}
   </>;
 }
