@@ -12,7 +12,7 @@ import { PluginMarkIcon, useMark } from './marks';
 
 type DetailProps = { readonly row: SlotRow | undefined; readonly onBind: (mode: BindMode) => void; readonly onClose: () => void; /** What the host suggests for the slot, where nothing is bound to it. */ readonly suggested?: ReactNode };
 
-export const targetOf = (row: SlotRow): Target => ({ connection: row.connection, slot: row.slot, slotTitle: row.slotTitle, name: row.name, connected: row.connected });
+const targetOf = (row: SlotRow): Target => ({ connection: row.connection, slot: row.slot, slotTitle: row.slotTitle, name: row.name, connected: row.connected });
 
 export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
   const mark = useMark(row?.plugin ?? '');

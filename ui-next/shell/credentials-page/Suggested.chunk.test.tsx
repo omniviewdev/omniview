@@ -67,6 +67,8 @@ it('says that the suggestions could not be loaded, and the slot is chosen for as
   render(<page.Page tabs={tabsStore()} tabId="t1" plugins={plugins} onRetry={vi.fn()} openPlugin={vi.fn()} connections={{ store: connections.source } as unknown as HostConnections} />);
   await settled();
   fireEvent.click(screen.getByRole('button', { name: 'Connections' }));
+  // While the part is being loaded its place says so, in words.
+  expect(screen.getByText('Reading suggestions…')).toBeInTheDocument();
   await settled();
   const detail = screen.getByRole('complementary', { name: 'Slot details' });
   expect(within(detail).getByText('Couldn\'t load suggestions. Reload Omniview.')).toBeInTheDocument();

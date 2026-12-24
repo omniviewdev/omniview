@@ -210,7 +210,7 @@ export type WireSuggestion = {
 };
 
 /** The ways the host suggests for one slot that nothing is bound to, and how many more fit it (`CredentialSlotSuggestions`). */
-export type WireSlotSuggestions = { readonly slot: string; readonly ways?: readonly WireSuggestion[] | null; readonly leftOut: number };
+export type WireSlotSuggestions = { readonly slot: string; readonly ways?: readonly WireSuggestion[] | null; readonly leftOut: number; readonly unanswered?: boolean | undefined };
 
 /**
  * The credential service as the page needs it: a seam, so that a test and the probe's fixture answer from memory (`testing.ts`). The production one is `service.ts`.
@@ -262,7 +262,7 @@ export type CredentialsClient = {
   /** `ResetIssuedCredential`: makes the host ask the issuer again for a credential it stopped asking for. Answers whether it had stopped; rejects with the host's error. */
   readonly resetRecipe: (plugin: string, id: string) => Promise<{ readonly reset: boolean }>;
   /** `SuggestCredentials`: ways to fill the unbound slots of one connection. It asks issuers what they offer, changes nothing and never prompts. */
-  readonly suggestions: (plugin: string, connection: string) => Promise<readonly WireSlotSuggestions[] | null>;
+  readonly suggestions: (plugin: string, connection: string, signal: AbortSignal) => Promise<readonly WireSlotSuggestions[] | null>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };

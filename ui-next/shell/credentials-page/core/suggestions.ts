@@ -1,5 +1,6 @@
 import { issuerKeyOf, type IssuerFacts } from './issuers';
 import { BOUNDS, countOf, plain } from './text';
+import { inSentence } from './titles';
 import type { Row } from './types';
 
 // What the page makes of the ways the host suggests to fill a slot that nothing is bound to. A way is only a suggestion: a person reads all of it, the plugin's id, the connection that holds the sign-in, what it signs in as and every setting, and chooses it. What is
@@ -30,9 +31,9 @@ export type Way = {
   readonly holderConnection: string;
 };
 
-export type SlotWays = { readonly ways: readonly Way[]; readonly leftOut: number };
+export type SlotWays = { readonly ways: readonly Way[]; readonly leftOut: number; /** An issuer that could have had a way for the slot did not say what it offers. */ readonly unanswered: boolean };
 
-export const NO_WAYS: SlotWays = Object.freeze({ ways: [], leftOut: 0 });
+export const NO_WAYS: SlotWays = Object.freeze({ ways: [], leftOut: 0, unanswered: false });
 
 export const SUGGESTED = Object.freeze({
   title: 'Suggested',
@@ -52,8 +53,11 @@ export const SUGGESTED = Object.freeze({
   /** The button of a way: it opens the sheet that says all of it again. */
   review: 'Review\u2026',
   create: 'Create and bind',
-  made: 'The credential was created. The slot is not bound.',
-  named: 'It is created under this name.',
+  made: 'A credential was created. It is not bound to this slot.',
+  unanswered: 'An issuer did not answer. Refresh to ask again.',
+  credential: 'Credential',
+  no: (label: string): string => `No ${inSentence(label)}`,
+  named: 'It is created already.',
   bind: 'Bind',
   next: 'The connection uses it from its next start.',
 });
@@ -85,7 +89,9 @@ function wayOf(wire: unknown): Way | undefined {
     holderPlugin: sent(way.holderPlugin),
     holderConnection: sent(way.holderConnection),
   };
-  return read.issuerPlugin === '' || read.issuer === '' || read.candidate === '' || (action === 'bind' && read.credential === '') ? undefined : read;
+  // A character that draws as nothing and that the cleaning of a view keeps (a Hangul filler) would make a value read as another: such a way is not offered.
+  const unseen = [plain(read.candidate, MAX_VALUE), ...read.settings.map((setting) => setting.shown)].some((value) => /\p{Default_Ignorable_Code_Point}/u.test(value));
+  return unseen || read.issuerPlugin === '' || read.issuer === '' || read.candidate === '' || (action === 'bind' && read.credential === '') ? undefined : read;
 }
 
 /** The ways of the slot in the host's answer, and how many of the ways that fit it are not among them. */
@@ -97,7 +103,7 @@ export function slotWaysOf(wire: unknown, slot: string): SlotWays {
 
   const listed = listOf(entry.ways);
   const ways = listed.slice(0, MAX_WAYS).flatMap((way) => wayOf(way) ?? []);
-  return { ways, leftOut: countOf(entry.leftOut) + listed.length - ways.length };
+  return { ways, leftOut: countOf(entry.leftOut) + listed.length - ways.length, unanswered: entry.unanswered === true };
 }
 
 export type Fact = { readonly label: string; readonly value: string };
@@ -131,13 +137,19 @@ export function offeredOf(way: Way, naming: Naming): Offered | undefined {
     way,
     title: bound !== undefined ? SUGGESTED.held(bound.label) : SUGGESTED.through(pluginName, holder ?? candidate),
     why: SUGGESTED.why[way.reason],
-    name: plain(candidate, BOUNDS.candidate),
+    // What it signs in as and then its settings, the role first: credentials of one profile are told apart by their names.
+    name: plain([candidate, ...way.settings.toReversed().map((setting) => setting.shown.slice(setting.shown.lastIndexOf('/') + 1))].join(' '), BOUNDS.candidate),
     facts: [
       { label: SUGGESTED.facts.plugin, value: pluginName === issuerPlugin ? issuerPlugin : `${pluginName} (${issuerPlugin})` },
       { label: SUGGESTED.facts.issuer, value: issuerTitle },
       ...(holder === undefined ? [] : [{ label: SUGGESTED.facts.holder, value: holder }]),
+      ...(bound === undefined ? [] : [{ label: SUGGESTED.credential, value: bound.label }]),
       { label: SUGGESTED.facts.candidate, value: candidate },
       ...way.settings.map((setting) => ({ label: issuer?.parameters.find((parameter) => parameter.name === plain(setting.name, BOUNDS.slot))?.label ?? plain(setting.name, BOUNDS.slot), value: setting.shown })),
+      // A setting the issuer takes and the way does not give is said: a role that is not set is another identity than one that is.
+      ...(issuer?.parameters ?? [])
+        .filter((parameter) => !parameter.required && way.settings.every((setting) => plain(setting.name, BOUNDS.slot) !== parameter.name))
+        .map((parameter) => ({ label: parameter.label, value: SUGGESTED.no(parameter.label) })),
     ],
   };
 }

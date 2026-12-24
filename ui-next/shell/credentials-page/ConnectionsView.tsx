@@ -40,7 +40,7 @@ export function ConnectionsView({ snapshot, store, memory, onBind, onCredentials
         }}
         suggested={
           selected?.running === true ? (
-            <Suspense fallback={selected.needsBinding && <p>Reading suggestions\u2026</p>}>
+            <Suspense fallback={selected.needsBinding && <p>{'Reading suggestions\u2026'}</p>}>
               <Suggested key={selected.key} row={selected} snapshot={snapshot} store={store} />
             </Suspense>
           ) : null

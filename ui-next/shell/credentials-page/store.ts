@@ -178,7 +178,7 @@ const DONE: Bound = { kind: 'done' };
 /** What `settle` is given back where the slot had moved: not an outcome, because nothing was changed. */
 type Moved = { readonly moved: true; readonly now: string | undefined };
 
-/** A credential that is still to be made: it is made, and its id answered, once the slot is known to be as the person was shown, so that nothing is made for a slot that changed. */
+/** A credential that is still to be made: it makes it and answers its id, and makes none for a slot that is bound already. */
 export type Making = (client: CredentialsClient) => Promise<string>;
 
 /** What asking an issuer for its candidates came to. */
@@ -1086,12 +1086,13 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     remove: async (plugin, id) => written(async () => client.remove(plugin, id), plugin, savedOutcome('delete', calledBy(plugin, id))),
     bind: async (plugin, connection, slot, credential, apply, expected) =>
       settle(plugin, async () => {
+        // Made first, so that what the slot holds is asked after an issuer's answer, which may be long in coming, and right before the bind.
+        const id = typeof credential === 'string' ? credential : await credential(client);
         const before = await heldNow(plugin, connection, slot);
         if (before !== expected) {
           return movedTo(plugin, before);
         }
 
-        const id = typeof credential === 'string' ? credential : await credential(client);
         const answered = await client.bind(plugin, connection, slot, id, apply);
         const from = before === '' || before === id ? undefined : nameOf(plugin, before);
         const to = nameOf(plugin, id);

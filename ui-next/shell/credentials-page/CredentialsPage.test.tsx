@@ -2890,6 +2890,105 @@ describe('the slots of each connection', () => {
       expect(twin.calls.filter((call) => call.name === 'suggestions')).toEqual([]);
     });
 
+    const saysIn = (sheet: HTMLElement, text: string | RegExp) => within(sheet).getByText(text);
+    const openWay = async (title: string | RegExp): Promise<HTMLElement> => {
+      fireEvent.click(reviewOf(title));
+      await loaded();
+      return screen.getByRole('dialog');
+    };
+
+    it('fixes the credential in the sheet of a suggestion, which says it again with why, so that no other identity can be bound than the one shown', async () => {
+      const { twin } = await openSuggested(suggesting([BIND_WAY]));
+      const sheet = await openWay('Use ci-token');
+      expect(within(sheet).queryByRole('combobox')).toBeNull();
+      saysIn(sheet, 'ci-token');
+      saysIn(sheet, 'Its issuer says it is for the server of this connection.');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([{ name: 'bind', connection: 'review', slot: 'deploy', credential: 'cr-ci-token', apply: 'next-start' }]);
+    });
+
+    it('says in the sheet that the sign-in is what the plugins state and was not checked', async () => {
+      await openSuggested(suggesting([CLEAN]));
+      saysIn(await openWay(/^Sign in through/), 'The plugins say that the two connections sign in alike. Omniview has not checked this.');
+    });
+
+    it('names a new credential after what it signs in as, and says where no role is set', async () => {
+      await openSuggested(suggesting([CLEAN, way({ parameters: { cluster: 'payments', region: 'eu-west-1' } })]));
+      expect(within(slotDetail()).getByText('No role')).toBeInTheDocument();
+      fireEvent.click(within(within(slotDetail()).getAllByRole('group', { name: /^Sign in through/ })[0]!).getByRole('button', { name: 'Review\u2026' }));
+      await loaded();
+      const sheet = screen.getByRole('dialog');
+      expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveValue('prod-profile a-role-with-a-name-long-enough-that-a-row-would-cut-it eu-west-1 payments');
+    });
+
+    it('does not offer a way whose setting would draw as nothing', async () => {
+      await openSuggested(suggesting([way({ parameters: { role: 'deploy\u3164' } })]));
+      expect(within(slotDetail()).queryByRole('button', { name: 'Review\u2026' })).toBeNull();
+      expect(within(slotDetail()).getByText('1 more way is not shown.')).toBeInTheDocument();
+    });
+
+    it('binds nothing over a slot that was bound while the credential was being made, and says that one was made', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      const sheet = await openWay(/^Sign in through/);
+      twin.hold('createIssued');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []), bound('review', 'deploy', 'cr-ci-token')] } });
+      await act(async () => {
+        twin.release('createIssued');
+      });
+      await flush();
+      saysIn(sheet, 'Changed meanwhile. Now: ci-token.');
+      saysIn(sheet, 'A credential was created. It is not bound to this slot.');
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued']);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+      await flush();
+      expect(document.activeElement).toBe(slotDetail().closest('[data-cu-part="detail"]') ?? slotDetail());
+    });
+
+    it('lets neither the name nor the longest lease be changed once the credential is made', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      twin.fail('bind', 'atlas', refusal('omniview:validation', 'CREDENTIAL_GRANT_DENIED', 403, 'You did not allow it.'));
+      const sheet = await openWay(/^Sign in through/);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveAttribute('aria-disabled', 'true');
+      expect(within(sheet).getByRole('combobox', { name: /^Longest lease/ })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('asks again when a person refreshes and when a plugin starts or stops, and shows what the host says then', async () => {
+      const { twin, clock } = await openSuggested(suggesting([CLEAN]));
+      twin.set({ suggestions: {} });
+      press(/^Refresh/);
+      await flush();
+      expect(within(slotDetail()).getByText('Nothing is suggested for this slot.')).toBeInTheDocument();
+      twin.set({ suggestions: suggesting([CLEAN]).suggestions });
+      await act(async () => {
+        twin.emitInventory();
+        clock.fire(COALESCE_MS);
+      });
+      await flush();
+      expect(through()).toBeInTheDocument();
+    });
+
+    it('cancels its request when the slot is left', async () => {
+      const { twin } = await openSlots(suggesting(), WITH_HOLDER);
+      twin.hold('suggestions');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      const pending = twin.pending();
+      press('Show details of Production, slot api');
+      await flush();
+      expect(twin.pending()).toBe(pending - 1);
+    });
+
+    it('says that an issuer did not answer, and not that nothing is suggested', async () => {
+      await openSuggested({ ...suggesting(), suggestions: { 'atlas/review': [{ slot: 'deploy', ways: [], leftOut: 0, unanswered: true }] } });
+      expect(within(slotDetail()).getByText('An issuer did not answer. Refresh to ask again.')).toBeInTheDocument();
+      expect(within(slotDetail()).queryByText('Nothing is suggested for this slot.')).toBeNull();
+    });
+
     it('creates and binds what was shown once a person confirms', async () => {
       const { twin } = await openSuggested(suggesting([CLEAN]));
       fireEvent.click(through());
@@ -2939,7 +3038,7 @@ describe('the slots of each connection', () => {
       const sheet = sheetOf('New issued credential');
       fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
       await flush();
-      expect(within(sheet).getByText('The credential was created. The slot is not bound.')).toBeInTheDocument();
+      expect(within(sheet).getByText('A credential was created. It is not bound to this slot.')).toBeInTheDocument();
       twin.fail('bind', 'atlas', undefined);
       fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
       await flush();
@@ -2958,19 +3057,6 @@ describe('the slots of each connection', () => {
       await flush();
       expect(within(sheet).getByText('Changed meanwhile. Now: ci-token.')).toBeInTheDocument();
       expect(changes(twin)).toEqual([]);
-    });
-
-    it('opens the bind sheet with the suggested credential chosen, saying what it is, and binds when the person says so', async () => {
-      const { twin } = await openSuggested(suggesting([BIND_WAY]));
-      fireEvent.click(reviewOf('Use ci-token'));
-      await loaded();
-      const sheet = sheetOf('Bind credential');
-      expect(credentialBox(sheet)).toHaveValue('cr-ci-token');
-      expect(within(sheet).getByText('prod-profile')).toBeInTheDocument();
-      expect(changes(twin)).toEqual([]);
-      fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
-      await flush();
-      expect(changes(twin)).toMatchObject([{ name: 'bind', connection: 'review', slot: 'deploy', credential: 'cr-ci-token' }]);
     });
   });
 
