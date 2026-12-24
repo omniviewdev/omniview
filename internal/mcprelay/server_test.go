@@ -50,6 +50,9 @@ func (m *memoryStore) SaveMCPRelayConfig(cfg, _ any) error {
 	return nil
 }
 
+// Nothing but the relay under test writes this document.
+func (m *memoryStore) LoadEarlierMCPRelayConfig(any) (bool, error) { return false, nil }
+
 func (m *memoryStore) LoadMCPRelayConfig(out any) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -33,6 +33,13 @@ function detailOf(rows: readonly AgentAccessRow[]): string {
   return `${names} ${one ? 'was' : 'were'} ${closed} before ${one ? 'its id' : 'their ids'} changed.`;
 }
 
+/** What is said once when this start took over a change the person made in the earlier version: the server is off then, so no rule of a row has anything to say. */
+const EARLIER_NOTICE = {
+  key: 'agent-access/earlier',
+  title: 'The agent server is off',
+  detail: 'An earlier version changed agent access. What it blocked or turned off stays so. Check it, then turn the server on.',
+} as const;
+
 export const AGENT_ACCESS_NOTICE = {
   settings: 'Agent access',
   key: 'agent-access/refused',
@@ -55,6 +62,15 @@ export function watchAgentAccessNotice(
   let shown: { readonly dismiss: () => boolean } | undefined;
   let saying = '';
   let tellings = 0;
+  let toldOfEarlier = false;
+  const openAccess = {
+    id: 'agent-access',
+    label: AGENT_ACCESS_NOTICE.settings,
+    primary: true,
+    run: () => {
+      openSettings(AGENT_ACCESS_SETTINGS_TARGET);
+    },
+  };
   const say = (rows: readonly AgentAccessRow[]): void => {
     if (rows.length === 0) {
       shown?.dismiss();
@@ -90,16 +106,7 @@ export function watchAgentAccessNotice(
       initiator: 'system',
       // A key of its own for each telling: a record that folds keeps the title it had.
       key: `${AGENT_ACCESS_NOTICE.key}/${tellings}`,
-      actions: [
-        {
-          id: 'agent-access',
-          label: AGENT_ACCESS_NOTICE.settings,
-          primary: true,
-          run: () => {
-            openSettings(AGENT_ACCESS_SETTINGS_TARGET);
-          },
-        },
-      ],
+      actions: [openAccess],
     });
   };
 
@@ -109,6 +116,11 @@ export function watchAgentAccessNotice(
       (rows) => {
         // Only the latest read speaks.
         if (!done && read === reads) {
+          if (!toldOfEarlier && rows.some((row) => row.takenFromEarlier)) {
+            toldOfEarlier = true;
+            notices.notify({ title: EARLIER_NOTICE.title, detail: EARLIER_NOTICE.detail, severity: 'warning', initiator: 'system', key: EARLIER_NOTICE.key, actions: [openAccess] });
+          }
+
           // While the server is off no agent reaches anything: there is nothing of a rule to say.
           say(rows.filter((row) => !row.serverOff && refusedByRule(row)));
         }

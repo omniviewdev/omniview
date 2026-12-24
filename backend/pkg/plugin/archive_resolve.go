@@ -265,7 +265,7 @@ func (pm *pluginManager) putBackPrevious(recovery *archiveRecovery, from string,
 
 // quarantineArchiveRecovery moves the marker aside, which ends the cut-off installation.
 func (pm *pluginManager) quarantineArchiveRecovery(id string) error {
-	if _, err := pm.stateRoot.Quarantine(archiveRecoveryName(id)); err != nil {
+	if _, err := pm.setAsideMarker(archiveRecoveryName(id)); err != nil {
 		return err
 	}
 	return syncUninstallDirectory(pm.stateRoot, ".")

@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -24,14 +25,16 @@ var stateMu sync.RWMutex
 const stateFileName = "plugin_state.json"
 
 // originsFileName keeps, by plugin ID, what v0.36.0 does not declare and therefore drops when it rewrites the
-// inventory: where a package came from and the release channel the person follows.
+// inventory: where a package came from and the release channel the person follows. An entry holds for the folder that
+// held the package, and for no other.
 const originsFileName = "plugin_origins.json"
 
 type pluginOrigin struct {
-	Version           string                  `json:"version"`
-	InstalledAt       time.Time               `json:"installedAt,omitzero"`
-	ReleaseChannel    string                  `json:"releaseChannel,omitempty"`
-	ArchiveProvenance types.ArchiveProvenance `json:"archiveProvenance,omitzero"`
+	Folder            appstate.FilesystemIdentity `json:"folder"`
+	Version           string                      `json:"version"`
+	InstalledAt       time.Time                   `json:"installedAt,omitzero"`
+	ReleaseChannel    string                      `json:"releaseChannel,omitempty"`
+	ArchiveProvenance types.ArchiveProvenance     `json:"archiveProvenance,omitzero"`
 }
 
 // stateFilePerm is the permission of the state files the manager writes.
@@ -164,8 +167,12 @@ func (pm *pluginManager) writePluginStateRecords(records []types.PluginStateReco
 	if err = pm.writePluginOrigins(records); err != nil {
 		return err
 	}
+	return pm.writeStateFile(stateFileName, data)
+}
 
-	tmpName := stateFileName + ".tmp"
+// The caller holds stateMu.
+func (pm *pluginManager) writeStateFile(name string, data []byte) error {
+	tmpName := name + ".tmp"
 
 	file, err := pm.stateRoot.OpenFile(tmpName, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, stateFilePerm)
 	if err != nil {
@@ -179,7 +186,7 @@ func (pm *pluginManager) writePluginStateRecords(records []types.PluginStateReco
 		return fmt.Errorf("error writing temp state file: %w", err)
 	}
 
-	if err = pm.stateRoot.Rename(tmpName, stateFileName); err != nil {
+	if err = pm.stateRoot.Rename(tmpName, name); err != nil {
 		_ = pm.stateRoot.Remove(tmpName)
 		return fmt.Errorf("error renaming state file: %w", err)
 	}
@@ -238,11 +245,15 @@ func (pm *pluginManager) writePluginOrigins(records []types.PluginStateRecord) e
 	origins := make(map[string]pluginOrigin, len(records))
 	for i := range records {
 		r := &records[i]
-		if r.ReleaseChannel == "" && r.ArchiveProvenance.Kind == "" && r.InstalledAt.IsZero() {
+		if r.DevMode || (r.ReleaseChannel == "" && r.ArchiveProvenance.Kind == "" && r.InstalledAt.IsZero()) {
+			continue
+		}
+		folder, ok := pm.pluginFolder(r.ID)
+		if !ok {
 			continue
 		}
 		origins[r.ID] = pluginOrigin{
-			Version: r.Metadata.Version, InstalledAt: r.InstalledAt,
+			Folder: folder, Version: r.Metadata.Version, InstalledAt: r.InstalledAt,
 			ReleaseChannel: r.ReleaseChannel, ArchiveProvenance: r.ArchiveProvenance,
 		}
 	}
@@ -256,18 +267,23 @@ func (pm *pluginManager) writePluginOrigins(records []types.PluginStateRecord) e
 	if err != nil {
 		return fmt.Errorf("error marshaling plugin origins: %w", err)
 	}
-	const tmpName = originsFileName + ".tmp"
-	if err = pm.stateRoot.WriteFile(tmpName, data, stateFilePerm); err != nil {
-		return fmt.Errorf("error writing plugin origins: %w", err)
+	return pm.writeStateFile(originsFileName, data)
+}
+
+// pluginFolder identifies the directory that holds a plugin's package. A plugin that has none of its own has no
+// identity to bind an origin to.
+func (pm *pluginManager) pluginFolder(id string) (appstate.FilesystemIdentity, bool) {
+	var none appstate.FilesystemIdentity
+	folder, err := pm.identityOf(id)
+	if err != nil {
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to identify a plugin folder", err)
+		return none, false
 	}
-	if err = pm.stateRoot.Rename(tmpName, originsFileName); err != nil {
-		return fmt.Errorf("error renaming plugin origins: %w", err)
-	}
-	return nil
+	return folder, !folder.IsZero()
 }
 
 // restorePluginOrigins gives back to an inventory that v0.36.0 rewrote what it dropped, for the packages it did not
-// replace. That build saves every entry with "installedAt", which this one never writes, so an inventory without it is
+// replace or link. That build saves every entry with "installedAt", which this one never writes, so an inventory without it is
 // this build's own and is taken as it is. The caller holds stateMu.
 func (pm *pluginManager) restorePluginOrigins(inventory []byte, records []types.PluginStateRecord) {
 	if !bytes.Contains(inventory, []byte(`"installedAt"`)) {
@@ -288,7 +304,16 @@ func (pm *pluginManager) restorePluginOrigins(inventory []byte, records []types.
 	for i := range records {
 		r := &records[i]
 		origin, known := origins[r.ID]
-		if !known || origin.Version != r.Metadata.Version || r.ArchiveProvenance.Kind != "" || r.ReleaseChannel != "" {
+		if !known || r.DevMode || origin.Version != r.Metadata.Version || r.ArchiveProvenance.Kind != "" || r.ReleaseChannel != "" {
+			continue
+		}
+		folder, ok := pm.pluginFolder(r.ID)
+		if !ok {
+			continue
+		}
+		// A filesystem may be numbered otherwise after a reboot, while the number of a file in it stays.
+		origin.Folder.Volume = folder.Volume
+		if !origin.Folder.Same(folder) {
 			continue
 		}
 		r.InstalledAt, r.ReleaseChannel, r.ArchiveProvenance = origin.InstalledAt, origin.ReleaseChannel, origin.ArchiveProvenance

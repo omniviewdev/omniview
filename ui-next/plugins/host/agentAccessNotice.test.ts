@@ -71,6 +71,19 @@ describe('the notice that saved rules refuse agents', () => {
     expect(made.latest()?.text).toBe('“prod” and “north” were closed to agents before their ids changed.');
   });
 
+  it('says once that a change made in the earlier version turned the server off, which no rule of a row can say', async () => {
+    const taken = agentRow({ takenFromEarlier: true, serverOff: true });
+    const made = await watch([taken, agentRow({ connectionID: 'w', takenFromEarlier: true, serverOff: true })]);
+
+    expect(made.shown()).toHaveLength(1);
+    expect(made.latest()).toMatchObject({ title: 'The agent server is off', severity: 'warning', initiator: 'system' });
+    expect(made.latest()?.text).toBe('An earlier version changed agent access. What it blocked or turned off stays so. Check it, then turn the server on.');
+    await made.set([taken]);
+    expect(made.shown()).toHaveLength(1);
+    made.notices.store.run(made.latest()?.id ?? '', 'agent-access');
+    expect(made.opened).toEqual(['/settings?category=agentAccess']);
+  });
+
   it('quotes a name, cuts a long one, and drops control and direction characters', async () => {
     const made = await watch([{ ...staging, connectionName: `a\u202Eb\u0007c\n${'x'.repeat(100)}` }]);
 

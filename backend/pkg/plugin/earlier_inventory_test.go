@@ -8,16 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 // v0.36.0 rewrites plugin_state.json at every start with the fields it declares: "installedAt" for the time, and nothing of
 // the release channel or of where the package came from.
 func TestInventoryKeepsOriginsThroughAStartOfVersion036(t *testing.T) {
-	state, err := appstate.New(appstate.WithRoot(t.TempDir()))
-	require.NoError(t, err)
-	pm := &pluginManager{stateRoot: state.RootDir()}
+	pm := newTestManager(t)
 	record := types.PluginStateRecord{
 		ID:             "private",
 		Metadata:       config.PluginMeta{ID: "private", Version: "1.0.0"},
@@ -27,23 +24,40 @@ func TestInventoryKeepsOriginsThroughAStartOfVersion036(t *testing.T) {
 			Kind: types.ArchiveRegistry, RegistryID: "company", RegistryURL: "https://plugins.example.test",
 		},
 	}
-	upgraded := record
-	upgraded.ID, upgraded.Metadata.ID = "upgraded", "upgraded"
-	require.NoError(t, pm.writePluginStateRecords([]types.PluginStateRecord{record, upgraded}))
+	named := func(id string) types.PluginStateRecord {
+		out := record
+		out.ID, out.Metadata.ID = id, id
+		return out
+	}
+	records := []types.PluginStateRecord{record, named("upgraded"), named("reinstalled"), named("linked")}
+	for _, r := range records {
+		require.NoError(t, pm.pluginsRoot.MkdirAll(r.ID, 0o755))
+	}
+	require.NoError(t, pm.writePluginStateRecords(records))
+	// v0.36.0 installs another package of the same version: a new folder takes the plugin's place.
+	require.NoError(t, pm.pluginsRoot.MkdirAll("package", 0o755))
+	require.NoError(t, pm.pluginsRoot.Rename("reinstalled", "previous"))
+	require.NoError(t, pm.pluginsRoot.Rename("package", "reinstalled"))
 
 	asVersion036(t, pm, func(entry map[string]any) {
-		if entry["id"] == "upgraded" {
+		switch entry["id"] {
+		case "upgraded":
 			entry["metadata"] = map[string]any{"id": "upgraded", "version": "2.0.0"}
+		case "linked":
+			entry["devMode"], entry["devPath"] = true, "/source"
 		}
 	})
 
 	read, err := pm.readPluginStateJSON()
 	require.NoError(t, err)
-	require.Len(t, read, 2)
+	require.Len(t, read, 4)
 	require.Equal(t, record.ReleaseChannel, read[0].ReleaseChannel)
 	require.Equal(t, record.ArchiveProvenance, read[0].ArchiveProvenance)
 	require.Equal(t, record.InstalledAt, read[0].InstalledAt)
-	require.Empty(t, read[1].ArchiveProvenance, "another version is another package")
+	for _, other := range read[1:] {
+		require.Empty(t, other.ArchiveProvenance, "%s is another package", other.ID)
+		require.Empty(t, other.ReleaseChannel, other.ID)
+	}
 
 	// What this build writes itself is taken as it is, an origin it cleared included.
 	read[0].ArchiveProvenance, read[0].ReleaseChannel = types.ArchiveProvenance{}, ""

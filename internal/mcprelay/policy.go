@@ -117,6 +117,9 @@ type Config struct {
 	AgentContent      map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
+	// fromEarlier says that this start took over what a person changed in v0.36.0, which turned the server off or restricted
+	// something: the window says so once. Never saved.
+	fromEarlier bool
 	// ids are the connections that the plugins list, as the relay last read them (id_view.go). Never saved.
 	ids idView
 	// refused are the ids of the installed plugins that the host refuses for their id, as the relay last heard them. Never saved. A grant with no owner that one of them could have owned applies to nothing.
@@ -659,19 +662,20 @@ func (c *Config) scopeAccess(scope Scope) bool {
 
 // earlierView is the document as v0.36.0 is to read it. That build serves agents by its own, wider rules and holds none
 // of what was decided here since, so the server is off in it until a person turns it on there. It decides a borrowed
-// connection by the borrower's row of the id, so that row also takes what restricts the loan.
+// connection by the borrower's row of the id, so that row also takes what restricts the loan and the owner's connection.
 func (c *Config) earlierView() Config {
 	view := c.clone()
 	view.Enabled = false
 	for pluginID, owners := range view.BorrowedConnections {
-		for _, loans := range owners {
+		for ownerID, loans := range owners {
 			for id, loan := range loans {
-				row, saved := view.Connections[pluginID][id]
-				if !saved {
+				row := view.Connections[pluginID][id]
+				if row.ToolOverrides == nil {
 					row.ToolOverrides = map[string]ToolOverride{}
 				}
-				row.restrictAs(loan)
-				if loan.Preset == actions.PresetReadOnly && row.Preset != actions.PresetNone {
+				row.narrow(c.Connections[ownerID][id], view.Global.Preset)
+				row.narrow(loan, view.Global.Preset)
+				if loan.Preset == actions.PresetReadOnly && cmp.Or(row.Preset, view.Global.Preset) != actions.PresetNone {
 					row.Preset = actions.PresetReadOnly
 				}
 				if view.Connections[pluginID] == nil {
@@ -682,6 +686,77 @@ func (c *Config) earlierView() Config {
 		}
 	}
 	return view
+}
+
+// takeRestrictions adds to c what a person restricted in v0.36.0, from the document it saved over the view of c: the server
+// goes off, the token is that document's, and what it blocks, disables or takes out of a preset is blocked, disabled and taken
+// out here. Nothing that it allows is taken.
+func (c *Config) takeRestrictions(earlier *Config) {
+	c.Enabled = false
+	c.Token = cmp.Or(earlier.Token, c.Token)
+	c.BlockConnectionsByDefault = c.BlockConnectionsByDefault || earlier.BlockConnectionsByDefault
+	var global, globalThere ConnectionPolicy
+	global.Policy, globalThere.Policy = c.Global, earlier.Global
+	global.narrow(globalThere, "")
+	c.Global = global.Policy
+	for pluginID, on := range earlier.PluginEnabled {
+		if !on {
+			c.PluginEnabled[pluginID] = false
+		}
+	}
+	for name, preset := range c.UserPresets {
+		if old, saved := earlier.UserPresets[name]; saved {
+			preset.Tools = slices.DeleteFunc(slices.Clone(preset.Tools), func(tool string) bool { return !slices.Contains(old.Tools, tool) })
+			c.UserPresets[name] = preset
+		}
+	}
+	for pluginID, rows := range earlier.Connections {
+		for id, old := range rows {
+			row, saved := c.Connections[pluginID][id]
+			if row.ToolOverrides == nil {
+				row.ToolOverrides = map[string]ToolOverride{}
+			}
+			row.narrow(old, c.Global.Preset)
+			if !saved && row.Access == actions.AccessInherit && row.Preset == "" && len(row.ToolOverrides) == 0 {
+				continue
+			}
+			if c.Connections[pluginID] == nil {
+				c.Connections[pluginID] = map[string]ConnectionPolicy{}
+			}
+			c.Connections[pluginID][id] = row
+		}
+	}
+}
+
+// narrow adds to p what old refuses, and nothing that old allows. inherited is the preset in force for p while it names none:
+// "read-only" narrows only what has every tool.
+func (p *ConnectionPolicy) narrow(old ConnectionPolicy, inherited string) {
+	if old.Access == actions.AccessBlocked {
+		p.Access = actions.AccessBlocked
+	}
+	if old.Preset == actions.PresetNone || (old.Preset == actions.PresetReadOnly && cmp.Or(p.Preset, inherited) == actions.PresetAll) {
+		p.Preset = old.Preset
+	}
+	p.refuseTools(old.ToolOverrides)
+}
+
+// refuseTools takes from old the tools that it disables and the confirmations that it asks for.
+func (p *ConnectionPolicy) refuseTools(old map[string]ToolOverride) {
+	for name, override := range old {
+		kept := p.ToolOverrides[name]
+		if override.Enabled != nil && !*override.Enabled {
+			kept.Enabled = new(false)
+		}
+		if override.Confirm != nil && *override.Confirm {
+			kept.Confirm = new(true)
+		}
+		if !kept.empty() {
+			if p.ToolOverrides == nil {
+				p.ToolOverrides = map[string]ToolOverride{}
+			}
+			p.ToolOverrides[name] = kept
+		}
+	}
 }
 
 // carriedPolicy is the first owner-scoped row of a borrowed connection: the restrictions of the row that a document saved before
@@ -728,18 +803,7 @@ func (p *ConnectionPolicy) restrictAs(old ConnectionPolicy) {
 	if old.Preset == actions.PresetNone || (old.Preset == actions.PresetReadOnly && p.Preset == "") {
 		p.Preset = old.Preset
 	}
-	for name, override := range old.ToolOverrides {
-		kept := p.ToolOverrides[name]
-		if override.Enabled != nil && !*override.Enabled {
-			kept.Enabled = new(false)
-		}
-		if override.Confirm != nil && *override.Confirm {
-			kept.Confirm = new(true)
-		}
-		if !kept.empty() {
-			p.ToolOverrides[name] = kept
-		}
-	}
+	p.refuseTools(old.ToolOverrides)
 }
 
 // connectionRow is the row that an edit of a scope starts from: the scope's own, else, for a borrowed connection, what is carried

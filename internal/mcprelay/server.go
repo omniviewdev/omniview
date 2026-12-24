@@ -17,6 +17,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -62,6 +63,7 @@ const (
 type ConfigStore interface {
 	SaveMCPRelayConfig(cfg, earlier any) error
 	LoadMCPRelayConfig(out any) (bool, error)
+	LoadEarlierMCPRelayConfig(out any) (bool, error)
 }
 
 var _ ConfigStore = (*settingsstore.Store)(nil)
@@ -379,8 +381,27 @@ func (r *Relay) loadConfig() error {
 		}
 	}
 	cfg.normalize()
+	earlierSaved := false
+	if r.store != nil {
+		earlier := configBase()
+		var err error
+		if earlierSaved, err = r.store.LoadEarlierMCPRelayConfig(&earlier); err != nil {
+			return fmt.Errorf("mcp relay: %w", err)
+		}
+		if earlierSaved {
+			before := cfg.clone()
+			cfg.takeRestrictions(&earlier)
+			cfg.fromEarlier = !reflect.DeepEqual(before, cfg.clone())
+		}
+	}
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("mcp relay: stored config is invalid: %w", err)
+	}
+	// Saved at once, so that the next start finds it taken over. A save that fails leaves it in effect, to be taken again.
+	if earlierSaved {
+		if err := r.save(cfg); err != nil {
+			r.log.Warnw(context.Background(), "mcp relay: could not save what was taken over from an earlier version", "errorClass", telemetryutil.ErrorClass(err))
+		}
 	}
 	r.mu.Lock()
 	r.cfg = cfg

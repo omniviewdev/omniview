@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,8 +27,10 @@ var (
 
 const (
 	// mcpRelayEarlierKey is the relay document v0.36.0 reads and rewrites, keeping only what it declares;
+	// mcpRelayWrittenKey is what this build last put under it, which tells whether v0.36.0 has saved since.
 	// mcpRelayConfigKey is this build's, which v0.36.0 never opens.
 	mcpRelayEarlierKey = "relay"
+	mcpRelayWrittenKey = "relay.written"
 	mcpRelayConfigKey  = "relay.2"
 )
 
@@ -372,6 +375,9 @@ func (s *Store) saveMCPRelayConfig(cfg, earlier any) error {
 		if putErr := b.Put([]byte(mcpRelayConfigKey), data); putErr != nil {
 			return putErr
 		}
+		if putErr := b.Put([]byte(mcpRelayWrittenKey), earlierData); putErr != nil {
+			return putErr
+		}
 		return b.Put([]byte(mcpRelayEarlierKey), earlierData)
 	})
 }
@@ -394,6 +400,25 @@ func (s *Store) LoadMCPRelayConfig(out any) (bool, error) {
 	})
 	if err != nil {
 		return false, fmt.Errorf("load mcp relay config: %w", err)
+	}
+	return found, nil
+}
+
+// LoadEarlierMCPRelayConfig decodes into out the document that v0.36.0 saved over
+// the one last written for it. found is false while it has saved none.
+func (s *Store) LoadEarlierMCPRelayConfig(out any) (bool, error) {
+	found := false
+	err := s.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket(mcpBucket)
+		data := b.Get([]byte(mcpRelayEarlierKey))
+		if data == nil || b.Get([]byte(mcpRelayConfigKey)) == nil || bytes.Equal(data, b.Get([]byte(mcpRelayWrittenKey))) {
+			return nil
+		}
+		found = true
+		return json.Unmarshal(data, out)
+	})
+	if err != nil {
+		return false, fmt.Errorf("load mcp relay config of an earlier release: %w", err)
 	}
 	return found, nil
 }
