@@ -372,3 +372,17 @@ func TestCountsThatNeverReturnCannotTakeThePoolOfTheViews(t *testing.T) {
 	hub.dependentsBound = time.Minute
 	require.Equal(t, countedDependents(0, false), count(1), "what the counts that ended gave back can be taken again")
 }
+
+// A count lists so many types. One that moves between the types it leaves out must still make the next count differ.
+func TestACutCountStillDiffersByTheTypesItLeavesOut(t *testing.T) {
+	counted := func(last string) access.DependentCounts {
+		var types []access.DependentCount
+		for i := range access.MaxDependentTypes {
+			types = append(types, dependentsOf(fmt.Sprintf("type-%02d", i), 1))
+		}
+		return boundDependentCounts(countedDependents(len(types)+1, false, append(types, dependentsOf(last, 1))...))
+	}
+
+	require.Equal(t, counted("zz-first").ByType, counted("zz-second").ByType)
+	require.NotEqual(t, counted("zz-first"), counted("zz-second"))
+}

@@ -288,6 +288,11 @@ export function LineChart(props: LineChartProps) {
 
 /** A line of the chart beside its plot, its gap included: the time axis, and the reading. The table has the height of all of them. */
 const LINE_HEIGHT = 20;
+/** One line of the key under the plot, its gap included. */
+const KEY_HEIGHT = 24;
+
+/** The key is drawn by default for more than one series, and for the words of a threshold. */
+const drawsKey = ({ legend, series, thresholds = NO_THRESHOLDS }: Pick<LineChartProps, 'legend' | 'series' | 'thresholds'>) => legend ?? (series.length > 1 || thresholds.length > 0);
 
 function Readings({ chart, sort, onSortChange }: { readonly chart: LineChartProps; readonly sort: DataTableSort; readonly onSortChange: (sort: DataTableSort) => void }) {
   const { label, series, range, format = plain, thresholds = NO_THRESHOLDS, height = 160, zone = 'local', annotations, inspection } = chart;
@@ -306,13 +311,15 @@ function Readings({ chart, sort, onSortChange }: { readonly chart: LineChartProp
     ...thresholds.map((threshold): LegendItem => ({ label: threshold.label, tone: threshold.tone ?? 'warning', mark: 'dashed' })),
     ...(marks?.visible ?? []).map((event): LegendItem => ({ label: event.label, tone: event.tone, mark: event.endMs === undefined ? 'dashed' : 'ring' })),
   ];
+  // The columns name the series, so a key of series alone is not drawn here: the table takes its line, and what is below stays where it is.
+  const keyHeight = drawsKey(chart) && context.length === 0 ? KEY_HEIGHT : 0;
 
   return (
     <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
       {rows.length > 0
         ? (
           <ReadingsTable label={label} rows={rows} names={names} format={format} timeHeader={words.daily ? 'Date' : 'Time'} timeText={words.text}
-            maxHeight={height + (inspection ? 2 : 1) * LINE_HEIGHT} sort={sort} onSortChange={onSortChange} />
+            maxHeight={height + (inspection ? 2 : 1) * LINE_HEIGHT + keyHeight} sort={sort} onSortChange={onSortChange} />
         )
         : (
           <div className={styles.chart} role="img" aria-label={`${label}: no data`}>
@@ -429,7 +436,7 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
   const widest = valueTexts.reduce((longest, text) => (text.length > longest.length ? text : longest), '');
   const descriptions = summary === undefined ? (hasData ? series.map((one) => summaryOf(one, format)) : ['no data']) : [summary];
   const name = `${label}: ${[...descriptions, ...thresholds.map((threshold) => threshold.label)].join('; ')}`;
-  const showLegend = legend ?? (series.length > 1 || thresholds.length > 0);
+  const showLegend = drawsKey({ legend, series, thresholds });
   const keyItems: LegendItem[] = [
     ...series.map((one): LegendItem => ({ label: one.label, tone: one.tone, mark: one.dashed === true ? 'dashed' : 'line' })),
     ...thresholds.map((threshold): LegendItem => ({ label: threshold.label, tone: threshold.tone ?? 'warning', mark: 'dashed' })),
