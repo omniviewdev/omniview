@@ -46,16 +46,8 @@
     min-width: 0;
   }
 
-  .head {
-    display: flex;
-    align-items: baseline;
-    gap: var(--ov-spacing-8);
-    min-width: 0;
-  }
-
   .title,
   .note {
-    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     unicode-bidi: plaintext;
@@ -63,13 +55,10 @@
   }
 
   .title {
-    flex: 0 1 auto;
     font-weight: 600;
   }
 
-  /* The note gives way first: the product's name is the card's name. */
   .note {
-    flex: 0 100 auto;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
   }
@@ -101,6 +90,6 @@
     position: absolute;
     inset-block-start: var(--ov-spacing-8);
     inset-inline-end: var(--ov-spacing-6);
-    color: var(--ov-accent);
+    color: var(--ov-fg);
   }
 }

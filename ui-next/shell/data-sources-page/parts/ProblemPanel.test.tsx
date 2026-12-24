@@ -19,11 +19,20 @@ describe('ProblemPanel', () => {
         Since 09:12 today.
       </ProblemPanel>,
     );
-    expect(screen.getByText('Main refused the sign-in').hasAttribute('data-ov-clip')).toBe(true);
+    expect(screen.getByText('Main refused the sign-in')).toBeTruthy();
     expect(screen.getByText('Since 09:12 today.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Change sign-in' }));
     expect(change).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
+  });
+
+  it('wraps the title, so that a long name never removes what is wrong, and isolates the name', () => {
+    const name = 'المقاييس '.repeat(20).trim();
+    const { container } = render(<ProblemPanel name={name} title="refused the sign-in" />);
+    const title = container.querySelector('strong') as HTMLElement;
+    expect(title.textContent).toBe(`${name} refused the sign-in`);
+    expect(title.querySelector('bdi')?.textContent).toBe(name);
+    expect(title.hasAttribute('data-ov-clip')).toBe(false);
   });
 
   it('holds the facts back until Details is pressed, each cut to one line', () => {

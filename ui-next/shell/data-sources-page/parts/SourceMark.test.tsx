@@ -36,6 +36,15 @@ describe('SourceMark', () => {
     }
   });
 
+  it('draws no badge for a state it does not know', () => {
+    for (const status of ['broken', 'constructor', '__proto__', '']) {
+      const mark = draw({ icon: 'database', status: status as 'error' });
+      expect(mark.querySelector('[data-ov-role]'), status).toBeNull();
+      expect(glyphOf(mark), status).toBe('database');
+      cleanup();
+    }
+  });
+
   it('puts the state on the corner as a glyph that is not announced', () => {
     const mark = draw({ icon: 'SiGrafana', status: 'error' });
     expect(mark.querySelector('[data-ov-role="error"] svg')?.getAttribute('data-ov-glyph')).toBe('status-error');

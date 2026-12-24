@@ -32,7 +32,6 @@
     overflow-wrap: anywhere;
   }
 
-  .title,
   .value {
     display: block;
     overflow: hidden;

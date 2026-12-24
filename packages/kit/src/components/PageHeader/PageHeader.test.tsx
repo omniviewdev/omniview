@@ -1432,6 +1432,8 @@ describe('the tile of a brand', () => {
       const { found, unmount } = tileOf({ icon: 'cable', brand });
       expect(found.querySelector('img'), brand).toBeNull();
       expect(found.querySelector('svg')?.getAttribute('data-ov-glyph'), brand).toBe('cable');
+      // The plain tile, with its own box and glyph size.
+      expect(found.getAttribute('data-ov-size'), brand).toBe('20');
       unmount();
     }
   });

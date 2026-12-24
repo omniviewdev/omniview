@@ -46,16 +46,15 @@ export function ChoiceCard({ title, note, description, icon, gives, chosen, disa
     >
       <SourceMark icon={icon} />
       <span className={styles.text}>
-        <span className={styles.head}>
-          <span id={`${id}-title`} className={styles.title} data-ov-clip={clip}>
-            {title}
-          </span>
-          {hasNote ? (
-            <span id={`${id}-note`} className={styles.note} data-ov-clip={clip}>
-              {note}
-            </span>
-          ) : null}
+        <span id={`${id}-title`} className={styles.title} data-ov-clip={clip}>
+          {title}
         </span>
+        {/* A line of its own: the product's name is a claim, and no length of it may push away whose claim it is. */}
+        {hasNote ? (
+          <span id={`${id}-note`} className={styles.note} data-ov-clip={clip}>
+            {note}
+          </span>
+        ) : null}
         {hasLine ? (
           <span id={`${id}-line`} className={styles.line} data-ov-clip={clip}>
             {line}

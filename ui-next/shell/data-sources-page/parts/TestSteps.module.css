@@ -35,7 +35,8 @@
     overflow-wrap: anywhere;
   }
 
-  .step[data-ov-state='unchecked'] .words {
+  .step[data-ov-state='skipped'] .words,
+  .step[data-ov-state='running'] .words {
     color: var(--ov-fg-muted);
   }
 

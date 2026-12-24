@@ -1,4 +1,4 @@
-import { brandMarkOfIconName, isIconName, PluginIcon, type StatusRole } from '@omniviewdev/kit';
+import { brandMarkOfIconName, isIconName, isStatusRole, PluginIcon, type StatusRole } from '@omniviewdev/kit';
 import { sourceMarkImage } from './marks';
 import styles from './SourceMark.module.css';
 
@@ -18,7 +18,7 @@ export function SourceMark({ icon, size = 32, status }: SourceMarkProps) {
   const box = size === 24 ? 16 : image === undefined ? 24 : 20;
   return (
     <span className={styles.root} data-ov-size={size} aria-hidden="true">
-      <PluginIcon src={image} brand={brandMarkOfIconName(icon)} fallback={isIconName(icon) ? icon : 'box'} size={box} status={status} />
+      <PluginIcon src={image} brand={brandMarkOfIconName(icon)} fallback={isIconName(icon) ? icon : 'box'} size={box} status={status !== undefined && isStatusRole(status) ? status : undefined} />
     </span>
   );
 }
