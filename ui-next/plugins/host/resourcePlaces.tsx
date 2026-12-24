@@ -166,18 +166,27 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   // The same object for as long as the host says the same, so that what stands at the page does not end with each answer.
   const answer = reading && matches ? JSON.stringify(reading) : undefined;
   const shown = useMemo(() => (answer === undefined ? undefined : JSON.parse(answer) as ShownReading), [answer]);
+  // Kept apart from what is read of the object: newer facts are placed in the same scope, and an open menu stays.
+  const pointScope = useMemo<DetailScope | undefined>(() => {
+    if (need === undefined || !placed) {
+      return undefined;
+    }
+
+    const [plugin, , key] = JSON.parse(need) as [string, string, string];
+    return { ...placed, owner: HOST_OWNER, generation: HOST_GENERATION, resource: { plugin, key } };
+  }, [need, placed]);
   const made = useMemo(() => {
-    if (need === undefined || !placed || !shown) {
+    if (need === undefined || !pointScope || !shown) {
       return undefined;
     }
 
     const [plugin, connection, key] = JSON.parse(need) as [string, string, string];
     const facts = resourceFacts(plugin, connection, key, shown);
-    const scope: DetailScope = { ...placed, owner: HOST_OWNER, generation: HOST_GENERATION, resource: { plugin, key } };
+    const scope = pointScope;
     const subject = { plugin, connection, reference: shown.reference };
     const object: LinkedObject = { plugin, connection, reference: () => shown.reference, tab: tabId };
     return { scope, facts, subject, object, tab: { tabOutlet: { point: 'resource-tab', context: facts } }, menu: { point: 'resource-item', context: facts }, about: facts.name ?? facts.id };
-  }, [need, placed, shown, tabId]);
+  }, [need, pointScope, shown, tabId]);
   const scope = made?.scope;
   const requests = useMemo(() => detailTabPoint(scope, made?.tab), [scope, made]);
   const { displayed, snapshot } = useDetailPoints(scope, requests);

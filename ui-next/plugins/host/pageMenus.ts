@@ -210,6 +210,14 @@ function labelOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pick
   }
 }
 
+/** Says why nothing happened to a person who chose in a menu that had stayed open, or saw one close under them. */
+export function useMenuNotice(): (title: string) => void {
+  const notices = useMaybeNotices();
+  return useCallback((title: string) => {
+    notices?.store.notify({ severity: 'info', title, initiator: 'user' });
+  }, [notices]);
+}
+
 /**
  * The extension of a list's row menu: what to add after the page's own items for a row, from the point the owner's `rowOutlet` gives the row and the facts it publishes for it, which it makes from the row in memory when the menu opens (nothing is read for it). The scope key is the row's
  * key. While a menu is open the owner's facts for its row are asked again when the rows change, so that facts that changed under it are placed again and a row that went ends it. Absent when the definition has no `rowOutlet`. A list that says where each row's own page is (`rowDetail`, asked

@@ -1,6 +1,6 @@
-import type { MenuItem } from '@omniviewdev/kit';
 import { describe, expect, it, vi } from 'vitest';
-import { withheldItems } from './withheld';
+import type { MenuItem } from './items';
+import { withheldMenuItems } from './withheld';
 
 const REASON = 'Items may be out of date. Showing the last results received. Refresh to update.';
 
@@ -15,7 +15,7 @@ describe('the items of a row\'s menu while its rows may be out of date', () => {
       { kind: 'submenu', id: 'more', label: 'More', items: [{ kind: 'action', id: 'copy', label: 'Copy', onSelect: run }] },
       { kind: 'group', id: 'danger', label: 'Danger', items: [{ kind: 'action', id: 'delete', label: 'Delete', destructive: true, onSelect: run }] },
     ];
-    const held = withheldItems(items, REASON);
+    const held = withheldMenuItems(items, REASON);
     expect(held.map((item) => item.id)).toEqual(['edit', 'rule', 'pin', 'sort', 'more', 'danger']);
 
     const [edit, separator, pin, sort, more, danger] = held;
@@ -58,7 +58,7 @@ describe('the items of a row\'s menu while its rows may be out of date', () => {
 
   it('leaves the items it was given as they were', () => {
     const items: readonly MenuItem[] = [{ kind: 'action', id: 'edit', label: 'Edit', onSelect: () => undefined }];
-    withheldItems(items, REASON);
+    withheldMenuItems(items, REASON);
     expect(items[0]).not.toHaveProperty('disabled');
   });
 });

@@ -2442,13 +2442,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 11,
+      "revision": 12,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:d0b63083a1ad5b7157e079e778044acd4058c337eb5fc6eb7f7c17bd4c8d03d9",
+      "digest": "sha256:e1b10dccb8e1e513b23e1ec1ad5d272d75b2aba84920b31855fb74bdaf55eb4b",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4195,6 +4195,10 @@
           "since": 0
         },
         {
+          "key": "export:MenuFollow",
+          "since": 12
+        },
+        {
           "key": "export:MenuGroup",
           "since": 0
         },
@@ -5871,6 +5875,10 @@
           "since": 0
         },
         {
+          "key": "export:followedMenu",
+          "since": 12
+        },
+        {
           "key": "export:formatElapsed",
           "since": 0
         },
@@ -5957,6 +5965,10 @@
         {
           "key": "export:keyboardPlatform",
           "since": 0
+        },
+        {
+          "key": "export:latestMenuItems",
+          "since": 12
         },
         {
           "key": "export:menuTrigger",
@@ -6093,6 +6105,10 @@
         {
           "key": "export:useTheme",
           "since": 0
+        },
+        {
+          "key": "export:withheldMenuItems",
+          "since": 12
         },
         {
           "key": "export:worstStatusRole",
