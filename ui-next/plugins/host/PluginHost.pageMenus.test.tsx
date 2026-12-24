@@ -1,7 +1,9 @@
 import { MenuHost, menuTrigger, PageHeader, useMenu, type MenuItem, type MenuSource } from '@omniviewdev/kit';
 import { PluginManager } from '@omniviewdev/runtime/api';
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { ActionDescriptor, HostRecord, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as WailsRuntime from '@wailsio/runtime';
@@ -25,7 +27,10 @@ import { createActivityFeed, type ActivityFeed } from '../../shell/panel/activit
 import { task, units } from '../../shell/panel/operations/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
+import { recordedState } from '../../shell/settings/model/testing';
+import { neighbourhood, node } from '../../graph/testing';
 import { acme } from '../testing';
+import { createSourceDouble } from './relationships/testing';
 import { projectHeader } from './actions/project/header';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { createActionStore } from './actions/store';
@@ -52,6 +57,12 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 // `context.extensions.menu`. The owner has one menu point, `actions`, with the field `tag`; the contributor's `Always item` has no condition and its `Gated item` is for `tag` `on`; `Show inspection` opens a tab of the owner's detail strip, which no list and no custom
 // page has. With `tool`, the owner also has a sidebar (point `tools`) and the contributor an `Open tool` item that opens its view there: offered where the page has the sidebar to open it in, and not on a page read in no connection.
 
+/** What the page's Relationships section is told by the graph, where a test mounts one (`graph`): the host's own hook is the double then. */
+const hub = vi.hoisted((): { use: undefined | ((binding: unknown) => unknown) } => ({ use: undefined }));
+vi.mock('@omniviewdev/runtime/api', async (original) => {
+  const api = await original<typeof RuntimeApi>();
+  return { ...api, useGraphBinding: (binding: unknown) => (hub.use !== undefined ? hub.use(binding) : api.useGraphBinding(binding as Parameters<typeof api.useGraphBinding>[0])) };
+});
 const readAsset = vi.fn();
 /** The window's polite live region, as the list of the last mount saw it. */
 let politeRegion: { getSnapshot: () => { readonly text: string; readonly serial: number } } | undefined;
@@ -195,6 +206,7 @@ function observedRow(
   } };
 }
 
+const recorded = recordedState([]);
 const OWN: readonly MenuItem[] = [{ kind: 'action', id: 'own', label: 'Pin to board', onSelect: () => undefined }];
 const HEADER_OUTLET: MenuOutlet = { point: 'actions', context: { tag: 'on' } };
 const SIDEBAR_NODES: readonly SidebarNodeV1[] = [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'items', label: 'Items', icon: 'box' }] }];
@@ -212,8 +224,20 @@ const probe: { extensions: CustomPageContextV1['extensions']; last: readonly Men
 /** How many times the list's data hook was called. */
 const counts = { usePage: 0 };
 
+/** What the detail page of a `live` item shows: each change is another version of its object, or another object under its name. */
+type LiveItem = {
+  readonly version: number; readonly incarnation: string; readonly tag: string; readonly gone: boolean; readonly exports: boolean;
+  /** The page is reading its object again: it keeps what it shows and names no record. */
+  readonly reading: boolean;
+  /** The page has no command of its own and places no outlet: the overflow menu is the host's actions alone. */
+  readonly bare: boolean;
+};
+const FIRST: LiveItem = { version: 1, incarnation: 'observed-a', tag: 'on', gone: false, exports: true, reading: false, bare: false };
+/** What a chosen item of the page's own ran, with the version of the object it was made for. */
+const ran = vi.fn<(what: string) => void>();
+
 /** The owner's detail page of a row (`item`), as the test that mounts the list sets it up: whether its data is here and whether it is being refreshed (`ready` brings the data and ends the refresh), the key it gives each object, and whether its view places the tab at all. */
-const arrival = { state: { loaded: true, refreshing: false }, places: true, key: (row: Row): string => row.key, listeners: new Set<() => void>() };
+const arrival = { state: { loaded: true, refreshing: false }, live: undefined as LiveItem | undefined, places: true, key: (row: Row): string => row.key, listeners: new Set<() => void>() };
 const subscribeArrival = (fn: () => void) => {
   arrival.listeners.add(fn);
   return () => {
@@ -221,14 +245,44 @@ const subscribeArrival = (fn: () => void) => {
   };
 };
 
+/** The page of a live item: a record of its object, commands of its own (two of them with targets) and the header's outlet. Everything it answers is new for every version, as a plugin's page answers it. */
+function liveItem(row: Row, shown: LiveItem): DetailPageViewV1 {
+  const { version, incarnation, tag, gone, exports, reading, bare } = shown;
+  const at = (what: string) => () => {
+    ran(`${what} ${String(version)}`);
+  };
+
+  const targets = (what: string): readonly MenuItem[] => ['app', 'sidecar'].map(name => ({ kind: 'action', id: name, label: `${what} ${name}`, onSelect: at(`${what} ${name}`) }));
+  const record = observedRow({ ...row, tag }, incarnation, 'west', String(version)).record!;
+
+  const command = (id: string, label: string) => ({ id, label, onSelect: at(id) });
+  return {
+    source: gone
+      ? { state: { kind: 'not-found' }, view: undefined, refreshing: false, refresh: async () => undefined }
+      : { state: { kind: 'ready' }, refreshing: reading, refresh: async () => undefined, view: {
+        extensionScopeKey: incarnation, ...(bare ? {} : { headerMenuOutlet: { ...HEADER_OUTLET } }), tabs: { overview: { kind: 'overview', sections: [] } },
+        commands: bare ? { primary: command('attach', 'Attach') } : {
+          primary: { ...command('attach', 'Attach'), menu: targets('Attach') },
+          secondary: [command('edit', 'Edit'), command('restart', 'Restart'), { ...command('send', 'Send to'), menu: targets('Send') }],
+          menu: exports ? [command('export', 'Export item')] : [],
+        },
+      } },
+    resourceReference: gone ? undefined : record.record.reference,
+    record: gone || reading ? undefined : () => record,
+  };
+}
+
 function useItem({ route }: ContextV1): DetailPageViewV1 {
+  const live = useSyncExternalStore(subscribeArrival, () => arrival.live);
+  probe.notices = useNotices().store;
   const { loaded, refreshing } = useSyncExternalStore(subscribeArrival, () => arrival.state);
   const row = ROWS.find((candidate) => candidate.name === route.params.name);
   const source = useMemo<DetailSource>(() => (loaded && row !== undefined
     ? { state: { kind: 'ready' }, refreshing, refresh: async () => undefined,
       view: { extensionScopeKey: arrival.key(row), ...(arrival.places ? { tabOutlet: { point: 'panels', context: {} } } : {}), tabs: { overview: { kind: 'overview', sections: [] } } } }
     : { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined }), [loaded, refreshing, row]);
-  return { source };
+  const answered = useMemo(() => (live === undefined || row === undefined ? undefined : liveItem(row, live)), [live, row]);
+  return answered ?? { source };
 }
 
 const itemPage = (tabPoints?: readonly string[]): DetailPageV1 => ({
@@ -309,6 +363,8 @@ type Options = {
   readonly eager?: boolean;
   /** A second tab, the board's, to switch to. */
   readonly two?: boolean;
+  /** The window reads the graph, so the page of an object knows what it is linked to. */
+  readonly graph?: boolean;
   /** The list says where each row's page is (`item`, the owner's detail page, which has the contributor's tab). `uid`: the page names its objects by a key of its own and the list states it. `replaced`: the page names another key than the list's. `loading`: its data is on its way until `ready`. `refreshing`: its data is here and being refreshed until `ready`. `nothing`: its view places no tab. */
   readonly detail?: 'page' | 'uid' | 'replaced' | 'loading' | 'refreshing' | 'nothing';
   /** The tab points the owner's detail page states that it places (`DetailPageDefinition.tabPoints`). */
@@ -317,7 +373,19 @@ type Options = {
   readonly contributor?: boolean;
 };
 
-async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing, unnamed = false }: Options = {}) {
+/** The next thing the live page shows: by default another version of the same object. */
+function change(next: Partial<LiveItem> = {}) {
+  act(() => {
+    arrival.live = { ...arrival.live!, version: arrival.live!.version + 1, ...next };
+    for (const fn of arrival.listeners) {
+      fn();
+    }
+  });
+}
+
+async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing, unnamed = false, graph = false }: Options = {}) {
+  const sources = graph ? createSourceDouble(neighbourhood([node('item', 'alpha', 0)], [])) : undefined;
+  hub.use = sources?.double.use as typeof hub.use;
   const authority = new ExtensionAuthority();
   await authority.replaceSources(tool ? [peerTools, ownerTools] : [contributing ?? peer, owner]);
   let rows = initialRows;
@@ -354,6 +422,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
 
   arrival.state = { loaded: detail !== 'loading', refreshing: detail === 'refreshing' };
   arrival.places = detail !== 'nothing';
+  arrival.live = kind === 'item' ? FIRST : undefined;
   arrival.key = detail === 'replaced' ? (row) => `${row.key}-again` : detail === 'uid' ? (row) => `uid-${row.name}` : (row) => row.key;
   rowDetail.mockImplementation((row) => ({ page: 'item', params: { name: row.name }, ...(detail === 'uid' ? { key: `uid-${row.name}` } : {}) }));
   readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : tool ? views : inspectViews));
@@ -412,7 +481,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
   });
   const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation },
     ...(contributor ? [{ id: 'cmd', phase: 'ready' as const, name: 'Cmd', contribution: acme() }] : [])]);
-  const routed = kind === 'list' ? listRoute : kind === 'board' ? boardRoute : landingRoute;
+  const routed = kind === 'list' ? listRoute : kind === 'board' ? boardRoute : kind === 'item' ? itemRoute('alpha') : landingRoute;
   const here = unnamed ? { ...routed, params: {} } : routed;
   const tabs = [
     { id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } },
@@ -460,6 +529,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
 
   const tree = <MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
     terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} session={captured} activity={activity}
+    graph={sources ? { ...sources.source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => false } : undefined}
     connections={{ ...unusedVerbs, states,
       start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
         statuses.add(notify);
@@ -467,10 +537,11 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
           statuses.delete(notify);
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>;
-  render(baseline === undefined ? tree : <Profiler id="page-menus" onRender={() => {
+  const root = graph ? <QueryClientProvider client={new QueryClient()}>{tree}</QueryClientProvider> : tree;
+  render(baseline === undefined ? root : <Profiler id="page-menus" onRender={() => {
     baseline.windowCommits += 1;
-  }}>{tree}</Profiler>);
-  await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: 'Card a' }));
+  }}>{root}</Profiler>);
+  await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: kind === 'item' ? 'Attach' : 'Card a' }));
   return { authority, set, relist, relisted, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
@@ -511,6 +582,7 @@ beforeEach(() => {
   rowDetail.mockClear();
   rowLabel.mockReset().mockImplementation((row) => row.name);
   counts.usePage = 0;
+  ran.mockClear();
   probe.extensions = undefined;
   probe.last = undefined;
   probe.about = ROW_NAME;
@@ -2219,4 +2291,177 @@ it('says that a contributor with no page of its own has none, whatever it asks t
   await waitFor(() => {
     expect(told(notices())).toEqual([['cmd', 'Run it · alpha', 'cmd has no page widgets.', 'error']]);
   });
+});
+
+/** The header's overflow of the live item's page, open, once its contributed and catalog items are there. */
+async function openMore() {
+  await act(async () => undefined);
+  fireEvent.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  await screen.findByRole('menuitem', { name: 'Always item' });
+}
+
+const ITEM_ACTIONS = rowActions.filter(({ scope }) => scope === 'instance');
+const ITEM_MENU_LABELS = ['Export item', 'Send to', 'Check item', 'Inspect item', 'Share item', 'Remove item', 'Always item', 'Gated item'];
+const focused = () => document.activeElement?.getAttribute('aria-label');
+
+it('keeps a detail page’s overflow menu and its submenu open through many versions of the object, with the focus where it was', async () => {
+  serveRowActions(ITEM_ACTIONS);
+  await mount('item');
+  await openMore();
+  expect([...drawn()].sort()).toEqual([...ITEM_MENU_LABELS].sort());
+  const opened = drawn();
+  const menu = screen.getByRole('menu');
+  const user = userEvent.setup();
+  act(() => {
+    screen.getByRole('menuitem', { name: 'Send to' }).focus();
+  });
+  await user.keyboard('{ArrowRight}');
+  const item = screen.getByRole('menuitem', { name: 'Send app' });
+  expect(document.activeElement).toBe(item);
+
+  for (let count = 0; count < 20; count++) {
+    change();
+    await act(async () => undefined);
+  }
+
+  expect(screen.getAllByRole('menu')).toHaveLength(2);
+  expect(screen.getAllByRole('menu')[0]).toBe(menu);
+  expect(document.activeElement).toBe(item);
+  expect(within(menu).getAllByRole('menuitem').map(row => row.getAttribute('aria-label'))).toEqual(opened);
+  await user.keyboard('{Enter}');
+  expect(ran.mock.calls).toEqual([['Send app 21']]);
+});
+
+it('keeps the targets of a header command open through many versions, and runs the newest one', async () => {
+  await mount('item');
+  await act(async () => undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+  const item = screen.getByRole('menuitem', { name: 'Attach sidecar' });
+  act(() => {
+    item.focus();
+  });
+  for (let count = 0; count < 20; count++) {
+    change();
+  }
+
+  expect(screen.getByRole('menuitem', { name: 'Attach sidecar' })).toBe(item);
+  expect(focused()).toBe('Attach sidecar');
+  fireEvent.click(item);
+  expect(ran.mock.calls).toEqual([['Attach sidecar 21']]);
+});
+
+it('redraws in place an item that a newer version does not allow, and allows again', async () => {
+  serveRowActions(ITEM_ACTIONS);
+  await mount('item');
+  await openMore();
+  const menu = screen.getByRole('menu');
+  const check = () => screen.getByRole('menuitem', { name: 'Check item' });
+  act(() => {
+    check().focus();
+  });
+  change({ tag: 'off' });
+  await act(async () => undefined);
+  expect(screen.getByRole('menu')).toBe(menu);
+  expect(check()).toHaveAttribute('aria-disabled', 'true');
+  expect(check()).toHaveAttribute('data-ov-tip', 'owner says: “This item is not ready to check.”');
+  expect(focused()).toBe('Check item');
+  change({ tag: 'on' });
+  await act(async () => undefined);
+  expect(screen.getByRole('menu')).toBe(menu);
+  expect(check()).not.toHaveAttribute('aria-disabled');
+  await act(async () => {
+    fireEvent.click(check());
+  });
+  await screen.findByRole('dialog', { name: 'Action result' });
+  expect(nativeActions.callHostAction.mock.calls[0]?.[0]).toMatchObject({ request: { action: 'check', reference: { incarnation: 'observed-a' } } });
+});
+
+it('runs a command of the page’s own, chosen in the open menu, on the newest version', async () => {
+  await mount('item');
+  await openMore();
+  change();
+  change();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Export item' }));
+  expect(ran.mock.calls).toEqual([['export 3']]);
+});
+
+it('says that nothing was done for an item of the page’s own that a newer version no longer offers', async () => {
+  const { notices } = await mount('item');
+  await openMore();
+  change({ exports: false });
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Export item' }));
+  expect(ran).not.toHaveBeenCalled();
+  expect(told(notices())).toEqual([['host', 'alpha changed, so nothing was done.', '', 'info']]);
+});
+
+it.each([
+  ['replaced by another object', { incarnation: 'observed-a-again' }],
+  ['deleted', { gone: true }],
+])('closes the open menu of a detail page when its object is %s', async (_how, next) => {
+  serveRowActions(ITEM_ACTIONS);
+  await mount('item');
+  await openMore();
+  change(next);
+  await act(async () => undefined);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('keeps other plugins’ items in the open menu through versions, and reads the links of the object as it is then', async () => {
+  serveRowActions([]);
+  const linking: ExtensionSource = { ...peer, manifest: manifest('peer', {
+    offers: [...offers, { ...mp, id: 'open', label: 'Open', requests: [], action: { kind: 'openLinked' } }], bindings: [...edges, { target: 'owner/actions', offer: 'open', when: [{ linked: 'widgets' }] }],
+  }) };
+  contribution.mockReset().mockImplementation(async () => ({ asks: [{ id: '0', linked: 'no', nodes: [], truncated: false }] }));
+  await mount('item', { contributing: linking, graph: true });
+  await openMore();
+  const menu = screen.getByRole('menu');
+  const item = screen.getByRole('menuitem', { name: 'Open linked' });
+  act(() => {
+    item.focus();
+  });
+  for (let count = 0; count < 20; count++) {
+    change();
+    await act(async () => undefined);
+  }
+
+  expect(screen.getByRole('menu')).toBe(menu);
+  expect(document.activeElement).toBe(item);
+  expect(drawn()).toEqual(['Send to', 'Export item', 'Always item', 'Gated item', 'Open linked']);
+  contribution.mockClear();
+  await userEvent.setup().keyboard('{ArrowRight}');
+  expect(await screen.findByRole('menuitem', { name: 'Nothing linked' })).toBeVisible();
+  expect(contribution.mock.calls.every(([, subject]) => subject.reference.incarnation === 'observed-a')).toBe(true);
+});
+
+it('keeps the overflow button, and the focus on it, while the page reads each new version of its object', async () => {
+  serveRowActions(ITEM_ACTIONS);
+  await mount('item');
+  change({ bare: true });
+  const button = await screen.findByRole('button', { name: 'More actions for alpha' });
+  act(() => {
+    button.focus();
+  });
+  for (let count = 0; count < 20; count++) {
+    change({ reading: true });
+    await act(async () => undefined);
+    expect(screen.queryByRole('button', { name: 'More actions for alpha' })).toBe(button);
+    change({ reading: false });
+    await act(async () => undefined);
+  }
+
+  expect(screen.getByRole('button', { name: 'More actions for alpha' })).toBe(button);
+  expect(document.activeElement).toBe(button);
+});
+
+it('says that nothing was done for an action chosen while the page reads its object again', async () => {
+  serveRowActions(ITEM_ACTIONS);
+  const { notices } = await mount('item');
+  change({ bare: true });
+  fireEvent.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  change({ reading: true });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Share item' }));
+  });
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+  expect(told(notices())).toEqual([['host', 'Still reading. Nothing was done.', '', 'info']]);
 });

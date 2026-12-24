@@ -1253,3 +1253,28 @@ describe('the host\'s cards in the Overview of a resource', () => {
     expect(host.asks).toEqual([]);
   });
 });
+
+it('keeps the header’s menu of an object’s page open while the host reads newer facts of the object', async () => {
+  hold('first');
+  await mount('detail');
+  await openHeader();
+  const menu = screen.getByRole('menu');
+  const item = within(menu).getByRole('menuitem', { name: 'Describe cog' });
+  act(() => {
+    item.focus();
+  });
+  const names = menuNames();
+  for (let version = 2; version < 6; version++) {
+    const asked = host.asks.length;
+    hold('first', `Held first ${String(version)}`);
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+  }
+
+  expect(screen.getByRole('menu')).toBe(menu);
+  expect(document.activeElement).toBe(item);
+  expect(menuNames()).toEqual(names);
+});

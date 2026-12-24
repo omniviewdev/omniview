@@ -85,11 +85,21 @@ export function useActionHeader(
   capture: Capture,
   /** The page says its object is not there. */
   lost = false,
+  /** The object the page shows. While it names no target for it, what was offered stays drawn, and a choice of it goes to `capture`, which refuses it. */
+  shown?: string,
 ): PageHeaderCommands | undefined {
   const host = useActionHost();
   const store = target === undefined ? undefined : host?.store;
   const getSnapshot = useMemo(() => store === undefined || target === undefined ? noActions : catalogReader(store, target), [store, target]);
   const items = useSyncExternalStore(store?.subscribe ?? idle, getSnapshot);
+  // A page that reads its object again, or whose record is between two versions, names no target for a moment. No control leaves the header for that: it would take the person's focus with it.
+  const [kept, setKept] = useState<readonly [string, readonly ActionItemV1[]]>();
+  // Items are of one target, so they are new for another object.
+  if (shown !== undefined && target !== undefined && kept?.[1] !== items) {
+    setKept([shown, items]);
+  }
+
+  const offered = target !== undefined ? items : kept?.[0] === shown ? kept?.[1] : undefined;
   const runner = host?.runner;
   const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const [authority] = useState(createHeaderAuthority);
@@ -104,14 +114,18 @@ export function useActionHeader(
   });
 
   return useMemo(() => {
-    if (host === undefined || target === undefined) {
+    if (host === undefined || offered === undefined) {
       return own;
     }
 
-    return projectHeader(own, items, scope, (item) => {
-      authority.select(host, target, item, capture);
+    return projectHeader(own, offered, scope, (item) => {
+      if (target === undefined) {
+        capture();
+      } else {
+        authority.select(host, target, item, capture);
+      }
     }, (item) => waiting?.has(actionPendingKey(item)) === true);
-  }, [authority, capture, host, items, own, scope, target, waiting]);
+  }, [authority, capture, host, offered, own, scope, target, waiting]);
 }
 
 /** Compose below the list's filter gate without replacing its existing menu owner. */
