@@ -1,7 +1,7 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
 import type { ReportCategory } from './palette';
-import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
+import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -135,6 +135,9 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
  * host's report window on the crash tab with the report preselected.
  */
+// Taking them is once for the installation: only the window that keeps the history of notices takes them.
+const takeUnreadSetups = async () => ((await windowName()) === MAIN_WINDOW ? ((await PluginManager.TakeUnreadSetups()) ?? []) : []);
+
 const crashNoticeHost: CrashNoticeHost = {
   pending: async () => ((await windowName()) === MAIN_WINDOW ? CrashNoticeBinding.Pending() : undefined),
   subscribe: (handler) => Events.On('crash/notice', ({ data }) => {
@@ -374,6 +377,7 @@ export function PluginHostScreen() {
                   graph={graphSource}
                   webviewNotices={webviewNoticeSource}
                   crashNotices={crashNoticeHost}
+                  unreadSetups={takeUnreadSetups}
                   agentAccess={hostAgentAccess}
                   rail={rail}
                   updates={hostUpdateClient}

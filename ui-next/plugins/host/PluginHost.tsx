@@ -142,6 +142,7 @@ import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { watchAgentAccessNotice } from './agentAccessNotice';
+import { tellUnreadSetups } from './unreadSetupNotice';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
 import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
 import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
@@ -292,6 +293,8 @@ export type PluginHostProps = {
   readonly updates?: UpdateClient | undefined;
   /** The host's word that Omniview quit unexpectedly last time (`crashNotice.ts`): shown as a notice per the consent level, with Review, Send and Don't send, or the safe start after a crash loop. Absent: the window shows none (a test of another part). */
   readonly crashNotices?: CrashNoticeHost | undefined;
+  /** The names of the built-ins with a setup that is not read, each answered one time (`unreadSetupNotice.ts`). Absent: the window says nothing of them. */
+  readonly unreadSetups?: (() => Promise<readonly string[]>) | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
   readonly agentAccess?: Pick<AgentAccessClient, 'list' | 'onChanged'> | undefined;
   /**
@@ -2423,7 +2426,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, agentAccess, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, agentAccess, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2571,6 +2574,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   // What an earlier launch left behind: the host's crash notice, once and for the window it is for.
   useEffect(() => (crashNotices === undefined ? undefined : watchCrashNotices(crashNotices, host.notices.store)), [crashNotices, host]);
+  useEffect(() => {
+    if (unreadSetups !== undefined) {
+      void tellUnreadSetups(unreadSetups, host.notices.store);
+    }
+  }, [unreadSetups, host]);
 
   // Saved rules that refuse agents, once: a person who did not choose it on the connection they see is told where to look.
   useEffect(() => (agentAccess === undefined ? undefined : watchAgentAccessNotice(agentAccess, host.notices.store, host.settings.open)), [agentAccess, host]);

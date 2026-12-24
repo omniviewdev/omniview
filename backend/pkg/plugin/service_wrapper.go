@@ -181,6 +181,9 @@ func (s *ServiceWrapper) ListPluginUpdates(ctx context.Context) PluginUpdates {
 	}
 	return s.Mgr.ListPluginUpdates(ctx)
 }
+func (s *ServiceWrapper) TakeUnreadSetups() []string {
+	return s.Mgr.TakeUnreadSetups()
+}
 func (s *ServiceWrapper) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	return s.Mgr.GetPluginReviews(pluginID, page)
 }

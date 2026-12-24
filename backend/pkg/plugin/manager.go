@@ -151,6 +151,7 @@ type Manager interface {
 	GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error)
 	InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error)
 	ListPluginUpdates(ctx context.Context) PluginUpdates
+	TakeUnreadSetups() []string
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
 	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)

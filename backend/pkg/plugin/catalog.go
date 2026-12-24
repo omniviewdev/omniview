@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -16,7 +17,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -32,6 +35,37 @@ type CatalogEntry struct {
 	// Credentials, when it is not nil, is what the built-in declares of the credentials that its datasources take, and
 	// makes its backend in the place of NewBackend.
 	Credentials *BuiltinCredentials
+	// TakeUnreadSetup, when it is not nil, says one time only that the built-in holds a setup of an earlier build that
+	// this one does not read.
+	TakeUnreadSetup func() (bool, error)
+}
+
+// TakeUnreadSetups answers the names of the built-ins that are on and hold a setup that this build does not read. Each
+// is answered one time only, so the caller shows what it takes.
+func (pm *pluginManager) TakeUnreadSetups() []string {
+	out := []string{}
+	if pm.catalog == nil {
+		return out
+	}
+	for _, id := range slices.Sorted(maps.Keys(pm.catalog.entries)) {
+		entry := pm.catalog.entries[id]
+		pm.recordsMu.RLock()
+		record := pm.records[id]
+		on := record != nil && record.Enabled
+		pm.recordsMu.RUnlock()
+		if !on || entry.TakeUnreadSetup == nil {
+			continue
+		}
+		found, err := entry.TakeUnreadSetup()
+		if err != nil {
+			telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to look for an earlier setup of a built-in", err, "pluginID", id)
+			continue
+		}
+		if found {
+			out = append(out, entry.Metadata.Name)
+		}
+	}
+	return out
 }
 
 // BuiltinCredentials is what a built-in that takes credentials is composed of (credential_builtin.go).

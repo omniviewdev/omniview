@@ -739,3 +739,29 @@ func TestBuiltinArchiveRecoveryBlocksActivationAndStageOnly(t *testing.T) {
 	require.Equal(t, marker, after)
 	require.DirExists(t, pm.pluginsRoot.ResolvePath(recovery.Stage))
 }
+
+func TestUnreadSetupsAreTheOnesOfEnabledBuiltins(t *testing.T) {
+	ui := func(id string, unread func() (bool, error)) CatalogEntry {
+		return CatalogEntry{Metadata: config.PluginMeta{ID: id, Name: "Name of " + id, Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: id, TakeUnreadSetup: unread}
+	}
+	asked := []string{}
+	says := func(id string, found bool, err error) func() (bool, error) {
+		return func() (bool, error) {
+			asked = append(asked, id)
+			return found, err
+		}
+	}
+	pm := catalogManager(t, []CatalogEntry{
+		ui("holds", says("holds", true, nil)),
+		ui("has-none", says("has-none", false, nil)),
+		ui("broken", says("broken", false, errors.New("unreadable"))),
+		ui("off", says("off", true, nil)),
+		ui("says-nothing", nil),
+	})
+	require.NoError(t, pm.Initialize(context.Background()))
+	_, err := pm.SetPluginEnabled("off", false)
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"Name of holds"}, pm.TakeUnreadSetups())
+	require.ElementsMatch(t, []string{"holds", "has-none", "broken"}, asked, "one that is off is not asked, so it is told of once it is on")
+}
