@@ -471,8 +471,8 @@ const (
 	CheckObjectHeld
 	// CheckObjectGone says they held it and it was removed.
 	CheckObjectGone
-	// CheckObjectUnseen says the type is listed whole and they have not held the object: it has not reached them yet, or
-	// it went while nothing of the type was read.
+	// CheckObjectUnseen says they have not judged the object: it has not reached them yet or they are at it, or the type is
+	// listed whole and it went while nothing of the type was read.
 	CheckObjectUnseen
 )
 
@@ -502,6 +502,10 @@ func (h *CheckHost) Subject(pluginID, connection, typ, addressKey, incarnation s
 	}
 	row, held := follower.rows[addressKey]
 	if held && sameObject(row.subject.Reference.Incarnation, asked) {
+		// The publication that brought it in has not ended, so the engine may not have judged it.
+		if row.since > follower.published {
+			return "", CheckObjectUnseen
+		}
 		return row.subject.Key, CheckObjectHeld
 	}
 	if was, removed := follower.left[addressKey]; removed && sameObject(was.incarnation, asked) {

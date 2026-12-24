@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, resolveColumns, useMenu, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -27,7 +27,6 @@ import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
 import { useScrollMemory } from './useScrollMemory';
 import { useStaleAnnouncement } from './useStaleAnnouncement';
 import { deriveListView, normalizeSearch } from './view';
-import { withheldItems } from './withheld';
 
 type ListMenus<TRow> = {
   /**
@@ -94,83 +93,6 @@ function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow
   } catch {
     return undefined;
   }
-}
-
-function entryWith(items: readonly MenuItem[], is: (id: string) => boolean): MenuItem | undefined {
-  for (const item of items) {
-    const found = is(item.id) ? item : item.kind === 'submenu' || item.kind === 'group' ? entryWith(item.items, is) : undefined;
-    if (found !== undefined) {
-      return found;
-    }
-  }
-
-  return undefined;
-}
-
-/** A page's item without its place in the page's list (`ownItems`): the newer row's list may have it elsewhere. */
-const unplaced = (id: string) => id.replace(/^page:\d+:/, 'page:');
-
-/** The entry of a menu with this id, wherever it stands. */
-const entryOf = (items: readonly MenuItem[], id: string) => entryWith(items, (other) => other === id) ?? entryWith(items, (other) => unplaced(other) === unplaced(id));
-
-/** `items` with each of the page's own as `newer` has it now (under the id the menu knows it by); the same array while none differs. */
-function stated(items: readonly MenuItem[], newer: readonly MenuItem[]): readonly MenuItem[] {
-  let changed = false;
-  const next = items.map((item): MenuItem => {
-    const found = item.kind === 'separator' ? undefined : entryOf(newer, item.id);
-    if (found !== undefined) {
-      // What an entry says, without what it does: functions are not written.
-      const now = { ...found, id: item.id };
-      if (JSON.stringify(now) === JSON.stringify(item)) {
-        return item;
-      }
-
-      changed = true;
-      return now;
-    }
-
-    if (item.kind === 'group' || item.kind === 'submenu') {
-      const inner = stated(item.items, newer);
-      changed ||= inner !== item.items;
-      return inner === item.items ? item : { ...item, items: inner };
-    }
-
-    return item;
-  });
-  return changed ? next : items;
-}
-
-/**
- * The items of an open row menu, which act on the row as it is when one is chosen: `changed` answers its items then, or nothing while the row is the one they were made of. Where the newer row does not offer the chosen one, or offers it
- * as unavailable, nothing is done and `refused` is told.
- */
-function latestItems(items: readonly MenuItem[], changed: () => readonly MenuItem[] | undefined, refused: () => void): readonly MenuItem[] {
-  const newest = <T extends MenuItem>(made: T): T | undefined => {
-    const now = changed();
-    const found = now === undefined ? made : entryOf(now, made.id) as T | undefined;
-    if (found === undefined || ('disabled' in found && found.disabled !== undefined && found.disabled !== false)) {
-      refused();
-      return undefined;
-    }
-
-    return found;
-  };
-
-  return items.map((item) => {
-    switch (item.kind) {
-      case 'submenu':
-      case 'group':
-        return { ...item, items: latestItems(item.items, changed, refused) };
-      case 'action':
-        return { ...item, onSelect: () => newest(item)?.onSelect() };
-      case 'checkbox':
-        return { ...item, onChange: (checked: boolean) => newest(item)?.onChange(checked) };
-      case 'radio':
-        return { ...item, onChange: (value: string) => newest(item)?.onChange(value) };
-      case 'separator':
-        return item;
-    }
-  });
 }
 
 function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['text'], row: TRow): string | undefined {
@@ -996,7 +918,7 @@ function ListCollection<TRow>({
         return null;
       }
 
-      const own = heldReason === undefined ? NO_ITEMS : withheldItems(ownItems(definition, held), heldReason);
+      const own = heldReason === undefined ? NO_ITEMS : withheldMenuItems(ownItems(definition, held), heldReason);
       const items = [...own, ...copying(held, key, trigger)];
       return items.length === 0 ? null : items;
     }
@@ -1012,10 +934,10 @@ function ListCollection<TRow>({
     }
 
     // The items of the row `of`, which act on the row as it is when one is chosen.
-    const bind = (those: readonly MenuItem[], of: TRow) => latestItems(those, () => {
+    const bind = (those: readonly MenuItem[], of: TRow) => latestMenuItems(those, () => {
       const now = latest.current?.rows?.find((candidate) => getRowKey(candidate) === key);
       return now === of || now === undefined ? undefined : latest.current?.itemsOf(now, key, trigger)?.items ?? NO_ITEMS;
-    }, () => onRowMenuNotice?.(`${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} changed, so nothing was done.`));
+    }, () => onRowMenuNotice?.(`${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} changed, so nothing was done.`), unplaced);
     const items = bind(made.items, row);
     const actionScope = made.hosted ? selectionScope : undefined;
     const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
@@ -1024,48 +946,21 @@ function ListCollection<TRow>({
       return menu;
     }
 
-    return {
-      items: 'subscribe' in menu ? menu.items : menu,
-      subscribe(update, upward) {
-        let shown = 'subscribe' in menu ? menu.items : menu;
-        let drawn = shown;
-        let newer: readonly MenuItem[] | undefined;
-        const publish = () => {
-          const next = newer === undefined ? shown : stated(shown, newer);
-          if (next !== drawn) {
-            drawn = next;
-            update(next);
-          }
-        };
-
-        const target = { row, key, object: objectOf(row), bound, selectionScope: actionScope, dismiss: () => {
-          update(null);
-        }, redraw: (now: TRow) => {
-          newer = bind(ownItems(definition, now), now);
-          publish();
-        } };
-        opening.current = target;
-        const unsubscribe = 'subscribe' in menu ? menu.subscribe((next) => {
-          if (next === null) {
-            update(null);
-          } else {
-            shown = next;
-            publish();
-          }
-        }, upward) : undefined;
-        return (selected) => {
-          if (opening.current === target) {
-            opening.current = undefined;
-          }
-
-          unsubscribe?.(selected);
-        };
-      },
-    };
+    return followedMenu(menu, ({ restate, dismiss }) => {
+      const target = { row, key, object: objectOf(row), bound, selectionScope: actionScope, dismiss, redraw: (now: TRow) => {
+        restate(bind(ownItems(definition, now), now));
+      } };
+      opening.current = target;
+      return () => {
+        if (opening.current === target) {
+          opening.current = undefined;
+        }
+      };
+    }, unplaced);
   }, rowMenuRevision);
 
   const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
-  const header = <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} operation={operation} stale={stale} />;
+  const header = <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} onMenuRefused={() => onRowMenuNotice?.(`${definition.title} changed, so nothing was done.`)} operation={operation} stale={stale} />;
   return (
     <DataView<TRow>
       label={definition.title}
@@ -1113,6 +1008,9 @@ function ListCollection<TRow>({
     />
   );
 }
+
+/** A page's item without its place in the page's list (`ownItems`): the newer row's list may have it elsewhere. */
+const unplaced = (id: string) => id.replace(/^page:\d+:/, 'page:');
 
 const said = new WeakSet<Record<string, unknown>>();
 

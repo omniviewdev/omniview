@@ -60,6 +60,17 @@ describe('the page of an outdated plugin', () => {
     render(<PluginHost plugins={source} inventory="ready" link={{ plugin: 'acme', page: undefined, connection: undefined, params: {} }} onRetry={vi.fn()} onRetryInventory={vi.fn()} updates={host.client} />);
   }
 
+  it('offers no plugin update for one that needs a newer Omniview: the page says what to do', async () => {
+    open(fakeHost(), [{ id: 'acme', name: 'Acme plugin', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, minOmniview: { major: 0, minor: 37, patch: 0 } }) }]);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Needs Omniview 0.37 or newer. Update Omniview, or install an earlier version of this plugin.');
+    // The outdated page is a chunk of its own: were it asked for, it would have drawn its way to an update by now.
+    await act(async () => {
+      await import('../../plugins/host/FirstStart');
+    });
+    expect(screen.queryByRole('button', { name: 'Check for updates' })).not.toBeInTheDocument();
+  });
+
   it('reaches a working update in two presses where one is known', async () => {
     const host = fakeHost();
     host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'acme', name: 'Acme plugin' }] };

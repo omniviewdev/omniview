@@ -109,7 +109,7 @@ func TestTheCurrentWindowIsTheFirstVisibleOne(t *testing.T) {
 	assert.Equal(t, "main", named["window"], "a window that is named is answered")
 	assert.Equal(t, []any{"w2"}, named["otherWindows"])
 
-	_, err := r.view.Read(newGate(), "w9", roomFor(1<<20))
+	_, err := r.view.Read(t.Context(), newGate(), "w9", roomFor(1<<20))
 	require.ErrorIs(t, err, ErrNoWindow)
 
 	r.host.workspaces = nil

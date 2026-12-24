@@ -65,6 +65,10 @@ const (
 	// PollFloor raises the coordinator's one-second minimum to the plan's 15 seconds to bound repeated provider work.
 	PollFloor = 15 * time.Second
 
+	// CurrentStep is the grid of the instant of a current read that names none: the reads of one step ask for one instant,
+	// so that they share an answer of the cache.
+	CurrentStep = PollFloor
+
 	// ReadBytes uses the coordinator's finiteMaxBytes as the reader's default and ceiling, matching the SDK response cap.
 	ReadBytes = 4 << 20
 	// ReadRows is the plan's new default for logs and events: keep the newest rows without filling the SDK's 10,000-row cap.

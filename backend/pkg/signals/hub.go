@@ -319,8 +319,17 @@ func (h *Hub) reach(r *reader, key access.Key) (signals.Provider, error) {
 	return provider, err
 }
 
+// permits says whether the reader may read a connection: by its own rules where the call gave some, and by the hub's
+// policy otherwise.
+func (h *Hub) permits(r *reader, key access.Key) bool {
+	if r.rules != nil {
+		return r.rules(key)
+	}
+	return h.policy.Permits(r.caller, key)
+}
+
 func (h *Hub) providerFor(r *reader, key access.Key) (signals.Provider, error) {
-	if !h.policy.Permits(r.caller, key) {
+	if !h.permits(r, key) {
 		return nil, denied()
 	}
 	// Register the authorized key before calling the registry. Retire can then fence a lookup in

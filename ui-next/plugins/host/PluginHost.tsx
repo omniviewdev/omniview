@@ -1569,7 +1569,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   useDraftFlag(tabs, tabId, location, unsaved);
   const { state, view } = source;
   useReportSettled(detailSettled(source));
-  const { guardedCommands, menuRevision, source: shown, gone, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection: readIn, selection, chosen, deletes, bind }, evidence);
+  const { guardedCommands, menuRevision, onMenuNotice, source: shown, gone, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection: readIn, selection, chosen, deletes, bind }, evidence);
   const { definition } = page;
   // What the person arranged for this kind of page (the order and hiding of its tabs and sections) is filed under the type the page shows, else under the page: the same scope as the list of the type.
   const windowLayouts = useContext(ColumnLayoutsContext);
@@ -1647,6 +1647,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
         memory={memory}
         guardedCommands={guardedCommands}
         menuRevision={menuRevision}
+        onMenuNotice={onMenuNotice}
         renderStrip={outlets.renderStrip}
         extendMenu={outlets.extendMenu}
         hostSections={found}
@@ -2212,8 +2213,8 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
         }}
       />
     );
-    // A plugin built for another Omniview has a way on: its page leads to the update.
-    return entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible' ? page : (
+    // A plugin built for another Omniview has a way on: its page leads to the update. No update of one that needs a newer Omniview helps, and its sentence says what does.
+    return (entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible') || entry.failure.incompatibility?.minOmniview !== undefined ? page : (
       <Suspense fallback={page}>
         <FirstStart fallback={page} outdated={entry} />
       </Suspense>
