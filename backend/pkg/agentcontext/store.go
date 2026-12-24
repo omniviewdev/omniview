@@ -44,11 +44,14 @@ type Store struct {
 	// read before one of them is not held as it was sent.
 	turnedOff, narrowed uint64
 	windows             map[string]entry
+	// changed is told, with no lock held, after what the store holds may have changed.
+	changed func()
 }
 
 // NewStore makes a store that holds nothing and shares nothing until [Store.SetSharing] says otherwise.
 func NewStore(now func() time.Time) *Store {
 	store := new(Store)
+	store.changed = func() {}
 	store.now = now
 	store.sharing = SharingOff
 	store.windows = make(map[string]entry)
@@ -88,6 +91,8 @@ func (s *Store) read(encoded string) reading {
 
 func (s *Store) hold(window Window, taken reading, current func() bool) error {
 	record, err := taken.record, taken.err
+	// Deferred first, so that it runs once the lock is let go.
+	defer s.told()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -118,6 +123,7 @@ func (s *Store) Get(name string) (Held, bool) {
 
 // Retire drops the record of a window that has closed.
 func (s *Store) Retire(scope *invocation.Scope) {
+	defer s.told()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for name, held := range s.windows {
@@ -133,6 +139,7 @@ func (s *Store) SetSharing(level Sharing) {
 	if !level.Valid() {
 		level = SharingOff
 	}
+	defer s.told()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if level == SharingOff && s.sharing != SharingOff {
@@ -157,4 +164,18 @@ func (s *Store) SetSharing(level Sharing) {
 		}
 	case SharingSelection:
 	}
+}
+
+// observe makes changed the function that the store tells. It must not block or call the store.
+func (s *Store) observe(changed func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.changed = changed
+}
+
+func (s *Store) told() {
+	s.mu.Lock()
+	changed := s.changed
+	s.mu.Unlock()
+	changed()
 }
