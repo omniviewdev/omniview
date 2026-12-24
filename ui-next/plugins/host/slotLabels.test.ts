@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CatalogueEntry, CataloguePoint, ExtensionCatalogue, LiveSlot } from './extensionAuthority';
+import { ExtensionAuthority, type CatalogueEntry, type CataloguePoint, type ExtensionCatalogue, type LiveSlot } from './extensionAuthority';
+import { setServed } from './servedNeeds';
 import { labelOf, labelsOf, type SlotFacts } from './slotLabels';
 
 // What the slot overlay says of a place (EX5b): its point, what kind of place it is, and who fills it or that nobody does.
@@ -11,6 +12,7 @@ const facts = (live: readonly LiveSlot[] = [], points: readonly CataloguePoint[]
   live: new Map(live.map((one) => [one.point, one])),
   catalogue: { points, waiting: [], refusedSources: new Map(), newer: new Map(), notRunning: [] } satisfies ExtensionCatalogue,
   name: (plugin) => plugin.toUpperCase(),
+  connection: (plugin, connection) => `${plugin}:${connection}`,
 });
 
 describe('what a place says', () => {
@@ -44,5 +46,30 @@ describe('what a place says', () => {
     expect(labelsOf('owner', facts([], [menu([entry('peer/note', 'Describe')]), second])).map((label) => [label.point, label.fill])).toEqual([['owner/actions', 'PEER › Describe'], ['owner/more', 'empty']]);
     expect(labelsOf('owner', facts([], [{ ...menu([]), placement: 'detail-tab' }]))).toEqual([{ point: 'owner', what: 'Menu', fill: 'OWNER declares no context-menu point.', state: 'undeclared' }]);
     expect(labelsOf('owner/actions', facts([], [menu([])]))).toHaveLength(1);
+  });
+});
+
+describe('what a place says of an offer that asks what its connection serves', () => {
+  const item = { id: 'pulse', label: 'Pulse', kind: 'item', protocol: 'host/status-item@1', requests: [] };
+  const manifest = { schemaVersion: 2, id: 'peer', points: [], offers: [item], bindings: [{ offer: 'pulse', target: 'host/status-bar', when: [{ serves: [{ provider: 'acme', type: 'acme:cogs/*' }] }] }] };
+
+  it('waits while the answer is on its way, says who fills it on yes, and that it does not apply on no', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([{ id: 'peer', generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: true }]);
+    const holder = {};
+    const place = (connection: string) => authority.setPlacement(holder, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit: {}, subject: 'host', context: { plugin: 'owner', connection } });
+    const said = () => labelOf('host/status-bar', facts(authority.slots())).fill;
+    const answer = (connection: string, types: readonly string[]) => {
+      setServed(authority, JSON.stringify(['owner', connection]), { provider: 'acme', types, unread: [] });
+    };
+
+    place('c1');
+    expect(said()).toBe('Waiting to hear what owner:c1 serves');
+    answer('c1', ['acme:cogs/Cog']);
+    expect(said()).toBe('peer › Pulse');
+    place('c2');
+    answer('c2', ['acme:widgets/Widget']);
+    expect(said()).toBe('Does not apply here');
+    authority.dispose();
   });
 });

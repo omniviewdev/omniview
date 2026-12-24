@@ -31,6 +31,14 @@ type LabelLine = readonly [plugin: string, connection: string, resource: string,
 let asks = 0;
 const revisionOf = (catalog: Catalog) => catalog.revision;
 
+/** What was answered of one label test is taken back when no offer asks it any more: the answers of the others stay, and so does what is drawn by them. */
+function Held({ authority, need }: { readonly authority: ExtensionAuthority; readonly need: string }) {
+  useEffect(() => () => {
+    setServed(authority, need, undefined);
+  }, [authority, need]);
+  return null;
+}
+
 /**
  * What is asked of one resource, in one call, which the host answers again each time it says that changed: its labels, and where the resource is wanted (`wanted`) its own reading of it. It is asked while the connection is open and no more: neither is a reason to connect. A resource is
  * asked at most 64 tests, as many as the host takes; what is past them stays not known. The host reads what may be said of a label from the connection's catalog, so another revision of it asks again.
@@ -115,16 +123,12 @@ function FollowResource({ authority, resource, lines, wanted }: { readonly autho
       releaseShown(plugin, connection, key, asked).catch(() => undefined);
     };
   }, [authority, resource, plugin, connection, key, lines, wanted, open, revision, isPending]);
-  useEffect(() => () => {
-    for (const need of lines === '' ? [] : lines.split('\n')) {
-      setServed(authority, need, undefined);
-    }
-  }, [authority, lines]);
   // Apart from the labels: another label asked of a resource does not forget its reading for a moment.
   useEffect(() => () => {
     setReading(authority, resource, undefined);
   }, [authority, resource]);
-  return null;
+  // Only the tests that are asked: one that another offer pushed past the 64 is not known, and not what it was.
+  return lines === '' ? null : lines.split('\n').slice(0, 64).map(need => <Held key={need} authority={authority} need={need} />);
 }
 
 /** A reader for each line of `servedNeeds`, and one for each resource: nothing is read while no placement or page asks. */

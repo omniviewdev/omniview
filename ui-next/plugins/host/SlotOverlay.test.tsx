@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 import { VIEW_NODE_PREFIX } from './sidebarMount';
 import { SlotOverlay } from './SlotOverlay';
+import { SlotOverlayGate } from './SlotOverlayGate';
 import { createSlotSwitch } from './slotSwitch';
 
 // The slot overlay's layer (EX5b): nothing at all while the overlay is off; while it is on, an outline and a numbered badge on each element a page marked as a place, and a legend that says by number what each is: `<owner>/<point>`, what kind of place and who fills it or that nobody does.
@@ -58,6 +59,7 @@ const withPeer = [owner, source('peer', [], [detail], [{ offer: 'detail', target
 
 /** How the window says a plugin: the name its manifest gave it. */
 const called = (authority: ExtensionAuthority) => (plugin: string): string => authority.sourceName(plugin) ?? plugin;
+const connectionKey = (_: string, connection: string): string => connection;
 
 /** The overlay drawn over an authority that holds `sources`, on or off, saying a plugin by `name` (by default, the name its manifest gave it). */
 async function drawn(sources: readonly ExtensionSource[] = [owner], on = true, name?: (plugin: string) => string) {
@@ -65,7 +67,7 @@ async function drawn(sources: readonly ExtensionSource[] = [owner], on = true, n
   await authority.replaceSources(sources);
   const slots = createSlotSwitch();
   slots.set(on);
-  const view = render(<SlotOverlay slots={slots} authority={authority} name={name ?? called(authority)} />);
+  const view = render(<SlotOverlay slots={slots} authority={authority} name={name ?? called(authority)} connection={connectionKey} />);
   return { authority, slots, view };
 }
 
@@ -255,10 +257,22 @@ describe('the layer', () => {
     authority.dispose();
   });
 
+  it('is loaded when the switch is turned on, by the gate the window draws it through', async () => {
+    const authority = new ExtensionAuthority();
+    const slots = createSlotSwitch();
+    render(<SlotOverlayGate slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
+    expect(screen.queryByRole('region', { name: 'Extension slots' })).toBeNull();
+    act(() => {
+      slots.set(true);
+    });
+    expect(await screen.findByRole('region', { name: 'Extension slots' })).toBeVisible();
+    authority.dispose();
+  });
+
   it('has nothing to show where the window has no extension authority', () => {
     const slots = createSlotSwitch();
     slots.set(true);
-    const { container } = render(<SlotOverlay slots={slots} authority={null} name={(plugin) => plugin} />);
+    const { container } = render(<SlotOverlay slots={slots} authority={null} name={(plugin) => plugin} connection={connectionKey} />);
     expect(container).toBeEmptyDOMElement();
   });
 });
@@ -463,7 +477,7 @@ describe('what it holds', () => {
     await authority.replaceSources([owner]);
     const catalogue = vi.spyOn(authority, 'catalogue');
     const slots = createSlotSwitch();
-    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} />);
+    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
     expect(held.observers).toMatchObject({ resize: 0, mutation: 0 });
     expect(held.listeners()).toEqual([]);
     expect(catalogue).not.toHaveBeenCalled();
@@ -496,7 +510,7 @@ describe('what it holds', () => {
     });
     const subscribeCatalogue = vi.spyOn(authority, 'subscribeCatalogue');
     const slots = createSlotSwitch();
-    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} />);
+    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
     expect(live).toBe(0);
     act(() => {
       slots.set(true);
@@ -522,12 +536,12 @@ describe('what it holds', () => {
     });
     const slots = createSlotSwitch();
     slots.set(true);
-    const { unmount } = render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} />);
+    const { unmount } = render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
     expect(held.observers.observed).toEqual(panes);
     unmount();
     document.body.replaceChildren();
     held.observers.observed.length = 0;
-    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} />);
+    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
     expect(held.observers.observed).toEqual([document.body]);
     authority.dispose();
   });
@@ -540,7 +554,7 @@ describe('what it holds', () => {
     document.body.append(island);
     const slots = createSlotSwitch();
     slots.set(true);
-    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} />);
+    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
     const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
     const settle = async () => {
       await act(async () => {

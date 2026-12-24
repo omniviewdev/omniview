@@ -404,6 +404,7 @@ export type OutletTests = {
   readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
   readonly wordsOf: (test: Comparison) => string;
   readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
+  readonly unshown: (when: readonly Comparison[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>) => string | undefined;
   readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
 };
 export type { Answered, Connected, Outlet, Served };

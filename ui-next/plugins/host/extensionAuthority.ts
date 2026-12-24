@@ -213,6 +213,8 @@ export type LiveSlot = {
   /** Whether a placement of it stands now: what is filled is what that placement shows. A point that is watched and has no contributor has none. */
   readonly placed: boolean;
   readonly filledBy: ReadonlyArray<{ readonly offer: string; readonly contributor: string; readonly label: string }>;
+  /** Why nothing shows where offers are bound: `away`, a test of the outlet says no; else the connection that is not answered yet, `[plugin, connection]` as text. */
+  readonly unfilled?: string | undefined;
 };
 
 /** What a person turned off, in Settings and on the Extensions page: every extension, or some offers by their qualified IDs. Nothing is off until it is said, and nothing asks. */
@@ -806,8 +808,19 @@ export class ExtensionAuthority {
         }
       }
 
+      let unfilled: string | undefined;
+      for (const lease of filledBy.length ? [] : leases ?? []) {
+        for (const row of this.#view(lease, this.#snapshot(point))) {
+          const why = row.peer.edge.rules?.unshown(row.rule.when, lease.outlet, this.#served);
+          // A connection that is still to answer is said before a no.
+          if (why !== undefined && (unfilled ?? 'away') === 'away') {
+            unfilled = why.startsWith('[') ? why : 'away';
+          }
+        }
+      }
+
       const { declaration } = published.point.info;
-      slots.push({ point, owner: published.source.row.id, ownerName: nameOf(published.source), label: said(declaration.label), placement: declaration.placement, placed: leases !== undefined && leases.size > 0, filledBy });
+      slots.push({ point, owner: published.source.row.id, ownerName: nameOf(published.source), label: said(declaration.label), placement: declaration.placement, placed: leases !== undefined && leases.size > 0, filledBy, unfilled });
     }
 
     return slots;
@@ -913,6 +926,13 @@ export class ExtensionAuthority {
     const current = () => this.#leases.get(token) === lease && lease.version === version && this.#cache.get(token.point) === snapshot;
     const shown = this.#select(lease, snapshot, menuScreen, current);
     return shown?.length ? Object.freeze(shown.map(row => row.binding)) : NO_BINDINGS;
+  }
+
+  /** Why the tests of an outlet keep an offer off a placement (`OutletTests.unshown`); nothing where the offer is not there or is turned off. */
+  unshown(token: ExtensionPlacement, offer: string): string | undefined {
+    const lease = this.#leases.get(token);
+    const row = lease && this.#snapshot(token.point).rows.get(offer);
+    return row && !this.#hidden(lease, offer) ? row.peer.edge.rules?.unshown(row.rule.when, lease.outlet, this.#served) : undefined;
   }
 
   /** A menu rechecks its host destination and action screen at dispatch and settlement. Only a withdrawn view can refresh its projection. */

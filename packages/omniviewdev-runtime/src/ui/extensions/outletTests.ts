@@ -41,20 +41,42 @@ function labelOf(test: Asked, at: Outlet): string | undefined {
 
 /** What a condition needs an answer of at an outlet: the catalog of its connection (a key of two), and each label of its resource (a key of five). */
 export function neededBy(when: readonly Asked[] | undefined, at: Outlet): string[] {
-  return (when ?? []).flatMap((test) => (test.serves !== undefined ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined) ?? []);
+  return (when ?? []).flatMap((test) => keyOf(test, at) ?? []);
+}
+
+/** The key of the answer a test needs; a `type` test needs none. */
+const keyOf = (test: Asked, at: Outlet): string | undefined => (test.serves ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined);
+
+/** What a `type`, `label` or `serves` test says at an outlet now: yes, no, or nothing where it is not known. `served` is what the window was answered, by the keys of `neededBy`. */
+function answerAt(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>): boolean | undefined {
+  const given = served.get(keyOf(test, at) ?? '')?.catalog;
+  return test.label !== undefined
+    ? typeof given === 'boolean' ? given : undefined
+    : answerOf(test, factsOf(at).resourceType, typeof given === 'object' ? given ?? undefined : undefined);
+}
+
+/**
+ * Why the `type`, `label` and `serves` tests of a condition keep an offer off an outlet: `unserved`, its connection does not serve what is asked; `away`, another of them says no; else the connection that has yet to say what it
+ * serves, as its key of `neededBy`. Nothing where none says anything against the offer.
+ */
+export function unshown(when: readonly Asked[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>): string | undefined {
+  let waiting: string | undefined;
+  for (const test of when ?? []) {
+    if ((test.type ?? test.serves ?? test.label) === undefined) continue;
+    const answer = answerAt(test, at, served);
+    if (answer === false) return test.serves ? 'unserved' : 'away';
+    if (answer === undefined && test.serves) waiting ??= neededBy([test], at)[0];
+  }
+  return waiting;
 }
 
 /**
  * Whether a `type`, `label` or `serves` test holds at an outlet. It has three answers: yes, no and not known. What is not known does not hold, but for a test that held last for the same placement: what is drawn stays until there is
- * an answer, and nothing new is drawn. `served` is what the window was answered, by the keys of `neededBy`.
+ * an answer, and nothing new is drawn.
  */
 export function holds(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object): boolean {
-  const key = test.serves ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined;
-  const connected = served.get(key ?? '');
-  const given = connected?.catalog;
-  const answer = test.label !== undefined
-    ? typeof given === 'boolean' ? given : undefined
-    : answerOf(test, factsOf(at).resourceType, typeof given === 'object' ? given ?? undefined : undefined);
+  const connected = served.get(keyOf(test, at) ?? '');
+  const answer = answerAt(test, at, served);
   if (connected && answer !== undefined) {
     const kept = connected.held.get(placement) ?? new WeakSet();
     kept[answer ? 'add' : 'delete'](test);

@@ -66,6 +66,16 @@ export function sidebarScope(entry: Ready, route: TabRoute, known: ConnectionsSt
   return verified;
 }
 
+/** Whether the window has yet to hear of the connection a view is in: its list is on its way, or the connection is being started or asked. */
+export function connectionComing(route: ExtensionViewRoute, known: ConnectionsState | undefined): boolean {
+  if (route.connection === undefined || known === undefined || known.failed) {
+    return false;
+  }
+
+  const row = known.connections.find(c => c.plugin === route.plugin && c.key === route.connection);
+  return row ? row.state === 'connecting' || (row.state === 'connected' && row.busy !== undefined) : !known.loaded;
+}
+
 export type SidebarLeaf = { readonly node: ShellTreeNode; readonly binding: ExtensionBinding };
 export type SidebarGroup = { readonly node: ShellTreeNode; readonly leaves: readonly SidebarLeaf[] };
 export type SidebarMount = {
@@ -163,7 +173,8 @@ export function viewLeaf(authority: ExtensionAuthority | null, entry: PluginEntr
 
 export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, known: ConnectionsState | undefined, dynamic: Nodes): Description {
   const ownerName = entry?.phase === 'ready' ? entry.contribution.plugin.name : entry?.name ?? route.plugin;
-  const leaf = entry?.phase === 'ready' && sidebarScope(entry, route, known) !== undefined ? viewLeaf(authority, entry, route, dynamic) : undefined;
+  // A view whose connection is still to be heard of is called by its own name: nothing is refused yet.
+  const leaf = entry?.phase === 'ready' && (sidebarScope(entry, route, known) !== undefined || connectionComing(route, known)) ? viewLeaf(authority, entry, route, dynamic) : undefined;
   const connectionName = known?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name;
   const title = leaf?.node.label ?? 'View unavailable';
   return { title, icon: 'box', pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), title],

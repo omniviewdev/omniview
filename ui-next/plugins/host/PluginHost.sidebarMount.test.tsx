@@ -16,6 +16,7 @@ import { ExtensionAuthority, type ExtensionBinding, type ExtensionSource } from 
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import type { ShellOrigin } from './resourceShells';
+import { setServed } from './servedNeeds';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -28,6 +29,8 @@ vi.mock('@omniviewdev/runtime/api', async (load) => {
   const api = await load<typeof RuntimeApi>();
   return { ...api, PluginManager: { ...api.PluginManager, ReadExtensionAsset: readRole } };
 });
+// What the followers would read of a catalog is said by the test (`setServed`), so that each of its three answers comes when the test says.
+vi.mock('./ServesFollowers', () => ({ default: () => null }));
 const moduleText = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
   ex('manager',function Manager(props){return jsx('p',{children:'Manager Body '+JSON.stringify(props)});});
   ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
@@ -61,6 +64,9 @@ const capableOwner: ExtensionSource = { ...ownerSource, manifest: JSON.stringify
 const capablePeer: ExtensionSource = { ...peerSource, manifest: JSON.stringify({ schemaVersion: 2, id: peer, points: [],
   offers: [{ ...capable, id: 'manager', label: 'Tool Manager', requests: [] }, { ...capable, id: 'capable', label: 'Capable tool', requests: ['capabilities'] }],
   bindings: [{ offer: 'manager', target }, { offer: 'capable', target, when: [{ field: 'capabilities', includes: 'audit' }] }] }) };
+// A contributor whose `manager` entry is listed only where the connection serves cogs, beside one whose entry tests a fact of the owner.
+const servingPeer: ExtensionSource = { ...capablePeer, manifest: JSON.stringify({ ...JSON.parse(capablePeer.manifest) as Record<string, unknown>, bindings: [
+  { offer: 'manager', target, when: [{ serves: [{ provider: 'acme', type: 'acme:cogs/*' }] }] }, { offer: 'capable', target, when: [{ field: 'capabilities', includes: 'audit' }] }] }) };
 const view = (id = 'manager', connection: string | null = 'west'): ExtensionViewRoute => ({ kind: 'extension-view', plugin: owner, point, offer: `${peer}/${id}`, ...(connection === null ? {} : { connection }) });
 const list: Route = { plugin: owner, contribution: 'deployments', params: { connection: 'west' } };
 const detail: Route = { plugin: owner, contribution: 'deployment', params: { connection: 'west', name: 'gateway-sample' } };
@@ -95,7 +101,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -143,7 +149,7 @@ async function workspace(options: Options = {}) {
   const start = vi.fn(async () => ({ status: 'CONNECTED' }));
   const props: PluginHostProps = { plugins, session: capture, inventory: 'ready', link: options.link ?? NO_ROUTE, windows: options.windows, onRetry: vi.fn(), onRetryInventory: vi.fn(),
     terminals: { shells: noShells },
-    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [connected('west', 'West cluster'), connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
+    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED' }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
       start, onSync: () => () => undefined, onStatus: () => () => undefined } };
   const host = (link: PluginHostProps['link']) => <ExtensionAuthorityContext.Provider value={authority}><PluginHost {...props} link={link} /></ExtensionAuthorityContext.Provider>;
   const page = render(host(props.link), { wrapper: MenuHost });
@@ -920,5 +926,53 @@ describe('a conditional leaf of the sidebar point', () => {
     }
 
     expect(readRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sidebar entry that asks what its connection serves', () => {
+  const cogs = (types: readonly string[], unread: readonly string[] = []) => ({ provider: 'acme', types, unread });
+  const west = JSON.stringify([owner, 'west']);
+  const unavailable = () => screen.queryByText('View unavailable', { selector: 'strong' });
+  const serving = async (options: Options = {}) => workspace({ capable: true, contributor: servingPeer, documents: [saved('T', [list, view()])], ...options });
+  const answer = async (authority: ExtensionAuthority, types: readonly string[]) => {
+    await act(async () => {
+      setServed(authority, west, cogs(types));
+    });
+  };
+
+  it('opens a saved view as loading, then as itself, and says that the connection does not serve it', async () => {
+    const { authority } = await serving();
+    expect(unavailable()).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(readRole).not.toHaveBeenCalled();
+
+    await answer(authority, ['acme:cogs/Cog']);
+    expect(await screen.findByText(managerBody)).toBeVisible();
+
+    await answer(authority, ['acme:widgets/Widget']);
+    expect(screen.queryByText(managerBody)).toBeNull();
+    expect(screen.getByText('West cluster does not serve this.')).toBeVisible();
+  });
+
+  it('says that the connection of a saved view is not connected, and connects nothing', async () => {
+    const { start } = await serving({ west: 'DISCONNECTED' });
+    expect(screen.getByText('West cluster is not connected.')).toBeVisible();
+    expect(start).not.toHaveBeenCalled();
+    expect(readRole).not.toHaveBeenCalled();
+  });
+
+  it('keeps a saved view loading under its own name while its connection is being started', async () => {
+    const { tabs } = await serving({ west: 'PENDING' });
+    expect(unavailable()).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
+  });
+
+  it('lists it while the owner’s hook has not answered, and not the entry that tests a fact', async () => {
+    const { authority } = await serving({ owner: { ...contribution, sidebar: { ...contribution.sidebar, useOutletContext: () => undefined } }, documents: [saved('T', [list, detail])] });
+    await answer(authority, ['acme:cogs/Cog']);
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'Extensions' }));
+    expect(item('Tool Manager')).toBeVisible();
+    expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
   });
 });

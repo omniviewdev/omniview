@@ -198,6 +198,55 @@ describe('the labels that conditions ask about', () => {
   });
 });
 
+describe('the labels of a resource while the offers that ask change', () => {
+  it('takes back the answer of a test that went, and of no other', async () => {
+    host.connected = true;
+    asked.answer = 'yes';
+    const [app, tier] = [JSON.stringify(['owner', 'c1', 'kept', 'app', null]), JSON.stringify(['owner', 'c1', 'kept', 'tier', 'web'])];
+    const client = new QueryClient();
+    const slots = new Set<() => void>();
+    let needs: readonly string[] = [app];
+    const one = { get needs() {
+      return needs.join('\n');
+    }, subscribeSlots: (changed: () => void) => {
+      slots.add(changed);
+      return () => slots.delete(changed);
+    } } as unknown as ExtensionAuthority;
+    const change = async (next: readonly string[]) => {
+      needs = next;
+      await act(async () => {
+        slots.forEach((changed) => {
+          changed();
+        });
+      });
+    };
+
+    const shown = render(<QueryClientProvider client={client}><ServesFollowers authority={one} /></QueryClientProvider>);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(app, true);
+    });
+    setServed.mockClear();
+
+    await change([app, tier]);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenCalledWith(tier, true);
+    });
+    expect(setServed).not.toHaveBeenCalledWith(app, undefined);
+
+    setServed.mockClear();
+    await change([app]);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenCalledWith(app, true);
+    });
+    expect(setServed).toHaveBeenCalledWith(tier, undefined);
+    expect(setServed).not.toHaveBeenCalledWith(app, undefined);
+
+    setServed.mockClear();
+    shown.unmount();
+    expect(setServed).toHaveBeenCalledWith(app, undefined);
+  });
+});
+
 describe('an ask that ends after its page is gone', () => {
   it('is released when its answer comes, and answers nothing', async () => {
     host.connected = true;

@@ -25,6 +25,8 @@ type Props = {
   readonly binding: ExtensionBinding | undefined;
   /** What the Body reads the graph through (`ViewProps`), made by the page for the view's contributor and held for as long as both are what they are. */
   readonly reads?: ViewGraphV2 | undefined;
+  /** Why the view is not here, where the host knows: said in place of the general advice. */
+  readonly why?: string | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
@@ -156,9 +158,9 @@ function Loading({ visit, onTimeout, onShown }: { readonly visit: Visit; readonl
 const subscribeNone = () => () => undefined;
 
 /** What the region says when it has no live view. When the contributor's view failed, the sentence that attributes the failure to it takes the place of the general advice. */
-function Unavailable({ authority, binding, surface, onBack, onRetry, retryReason }: {
+function Unavailable({ authority, binding, surface, why, onBack, onRetry, retryReason }: {
   readonly authority: ExtensionAuthority | null; readonly binding: ExtensionBinding | undefined; readonly surface: PlacementOf<'view'> | undefined;
-  readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
+  readonly why: string | undefined; readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
 }) {
   const diagnostics = authority?.diagnostics;
   const key = binding && recordKey(binding);
@@ -168,7 +170,7 @@ function Unavailable({ authority, binding, surface, onBack, onRetry, retryReason
       {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
       <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
     </>}>
-      {failure ?? `Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
+      {failure ?? why ?? `Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
     </Notice>
   );
 }
@@ -226,11 +228,11 @@ export class ExtensionView extends Component<Props, State> {
 
     const { mount } = this.state;
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
-    const { onBack, binding, placement, surface, reads } = this.props;
+    const { onBack, binding, placement, surface, reads, why } = this.props;
     const Body = mount?.Body;
     const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
     const unavailable = (
-      <Unavailable authority={this.context} binding={binding} surface={surface} onBack={onBack} onRetry={this.retry}
+      <Unavailable authority={this.context} binding={binding} surface={surface} why={why} onBack={onBack} onRetry={this.retry}
         retryReason={!binding || !placement ? 'This view is not currently available.' : undefined} />
     );
     return (
