@@ -397,8 +397,8 @@ export type ChartAnnotations = {
 
 // @public (undocumented)
 export type ChartInspection = {
-    readonly summary: string;
-    readonly stops: readonly ChartStop[];
+    readonly summary?: string | undefined;
+    readonly stops?: readonly ChartStop[] | undefined;
     readonly timeMs: number | null;
     readonly onChange: (timeMs: number) => void;
 };
