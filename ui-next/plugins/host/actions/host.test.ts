@@ -318,13 +318,13 @@ it('withdraws rejected action pins, reads only the retained catalog and requires
   requests[3].resolve([{ ...descriptor('inspect', 'type'), effect: 'read', label: 'Previous' }]);
   await nextTurn();
   const [unaffected, stale] = actions.active();
-  const oldHeader = actions.binding(slot, 'type')?.capture();
+  const oldHeader = actions.binding(slot, 'type');
 
   await expect(actions.runner.runAction(stale)).rejects.toThrow('The available actions changed. Select the action again.');
   expect(actions.runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The available actions changed. Select the action again.' });
   expect(ids()).toEqual(['North']);
-  expect(oldHeader?.()).toBe(false);
   expect(actions.binding(slot, 'type')).toBeUndefined();
+  expect(oldHeader?.capture()).toBeUndefined();
   expect(actions.active()[0]).toBe(unaffected);
   expect(requests.slice(4).map(({ connection, type }) => [connection, type])).toEqual([['north', widget.type]]);
 
@@ -530,7 +530,7 @@ it('retires a header snapshot when its catalog changes, even if the command labe
   requests.at(-1)?.resolve([{ ...descriptor('Type', 'type'), effect: 'read' }]);
   await nextTurn();
   expect(actions.binding(slot, 'type')?.revision).not.toBe(header?.revision);
-  expect(current?.()).toBe(false);
+  expect(header?.capture()).toBeUndefined();
 });
 
 it('retires a changed load or connection before late replies can restore its actions', async () => {

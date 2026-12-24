@@ -214,12 +214,16 @@ describe('ListPage: row focus', () => {
     act(() => {
       screen.getByRole('button', { name: 'alpha' }).focus();
     });
+    // Each row's menu button is a Tab stop after the row's own controls.
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Actions for alpha' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'beta' })).toHaveFocus();
-    expect(onRowFocus.mock.calls).toEqual([[ITEMS[0], 'a'], [ITEMS[1], 'b']]);
+    expect(onRowFocus.mock.calls).toEqual([[ITEMS[0], 'a'], [ITEMS[0], 'a'], [ITEMS[1], 'b']]);
     expect(rowMenu).not.toHaveBeenCalled();
 
     rerender(draw(true));
+    await user.tab();
     await user.tab();
     expect(screen.getByRole('button', { name: 'gamma' })).toHaveFocus();
     expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);

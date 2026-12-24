@@ -474,8 +474,8 @@ describe('plugin list selection commands', () => {
     expect(screen.getByRole('button', { name: 'Copy selected names' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
     fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
-    // With nothing else to offer, the row has no menu at all.
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    // With nothing else to offer, the row's menu only copies.
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Copy']);
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     expect(submit).not.toHaveBeenCalled();
   });

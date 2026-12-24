@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 8,
+  "revision": 9,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:cec6b935c75dd1cd98c2a20cfc5956ea7b1b276bb93ddad13342b8186b6303ac",
+  "digest": "sha256:67dbe2960772523adf48d8ccd9b5db177d27488cb51729dc19cff909c5406326",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -897,6 +897,10 @@
       "since": 0
     },
     {
+      "key": "member:ContextV1.findings",
+      "since": 9
+    },
+    {
       "key": "member:ContextV1.graph",
       "since": 1
     },
@@ -1107,6 +1111,10 @@
     {
       "key": "member:CustomPageContextV1.extensions.menu",
       "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.findings",
+      "since": 9
     },
     {
       "key": "member:CustomPageContextV1.graph",
@@ -4777,6 +4785,10 @@
       "since": 7
     },
     {
+      "key": "member:PaneContextV1.findings",
+      "since": 9
+    },
+    {
       "key": "member:PaneContextV1.graph",
       "since": 7
     },
@@ -5387,6 +5399,10 @@
     {
       "key": "member:SidebarContextV1.deleteResources",
       "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.findings",
+      "since": 9
     },
     {
       "key": "member:SidebarContextV1.graph",

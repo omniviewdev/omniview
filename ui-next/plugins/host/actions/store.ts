@@ -1,4 +1,4 @@
-import { parseAppError, type AccessRoute, type ActionDescriptor, type ActionScope } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type AccessRoute, type ActionDescriptor, type ActionScope, type ResourceRecord } from '@omniviewdev/runtime/ui/v2';
 import { actionDisabledReason, DEFERRED_TO_BATCH_CHECK, sameReference, type ProviderAccessState } from './availability';
 import { requiresSourceRevision } from './parameters';
 import { HOST_DELETE_ENTRY, HOST_PLUGIN, isHostActionID, type ActionItemV1, type ActionTargetV1 } from './types';
@@ -155,13 +155,38 @@ function ownTarget({ pluginID, reference, typeTarget }: ActionTargetV1, route: A
   return Object.freeze({ pluginID, route });
 }
 
-function projectItem(target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string, expectedSourceRevision?: string, previewSupported?: boolean): ActionItemV1 {
+// A record with no source revision is told from another by a token of its own, which holds nothing of it.
+const readings = new WeakMap<ResourceRecord, symbol>();
+
+/** For a reference without an incarnation alone: the source revision of the record read, or else which record was read. */
+function unpinnedVersionOf({ reference, record }: ActionTargetV1): string | symbol | undefined {
+  if (reference === undefined || reference.incarnation !== undefined || record === undefined) {
+    return undefined;
+  }
+
+  if (record.sourceRevision) {
+    return record.sourceRevision;
+  }
+
+  let token = readings.get(record);
+  if (token === undefined) {
+    readings.set(record, token = Symbol('reading'));
+  }
+
+  return token;
+}
+
+function projectItem(
+  target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string, expectedSourceRevision?: string, previewSupported?: boolean,
+  unpinnedVersion?: string | symbol,
+): ActionItemV1 {
   const ref = Object.freeze({ action: descriptor.id, target });
   return Object.freeze({
     ref, descriptor,
     ...(previewSupported === undefined ? undefined : { previewSupported }),
     ...(disabledReason === undefined ? undefined : { disabledReason }),
     ...(expectedSourceRevision === undefined ? undefined : { expectedSourceRevision }),
+    ...(unpinnedVersion === undefined ? undefined : { unpinnedVersion }),
   });
 }
 
@@ -678,7 +703,7 @@ export function createActionStore(
           record !== undefined && sameReference(owned.reference, record.reference) ? sourceRevision : undefined;
         const disabledReason = actionDisabledReason(descriptor.availability, target, batch ? DEFERRED_TO_BATCH_CHECK : accessOf(target, entry.observation, descriptor)) ??
           (needsRevision && revision === undefined ? 'The current resource revision is unavailable.' : undefined);
-        const item = projectItem(owned, descriptor, disabledReason, revision, entry.observation.previewSupported);
+        const item = projectItem(owned, descriptor, disabledReason, revision, entry.observation.previewSupported, unpinnedVersionOf(target));
         origins.set(item, entry.observation);
         return item;
       });

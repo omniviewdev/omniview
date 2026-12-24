@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 9,
+  "revision": 11,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:fccf1c11bf598113a426d50b38a09b7bdab0bf9d73a2e4c26e0cfd758c04f8fa",
+  "digest": "sha256:d0b63083a1ad5b7157e079e778044acd4058c337eb5fc6eb7f7c17bd4c8d03d9",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1482,6 +1482,10 @@
       "since": 0
     },
     {
+      "key": "export:LineChartView",
+      "since": 11
+    },
+    {
       "key": "export:LineElement",
       "since": 0
     },
@@ -2376,6 +2380,10 @@
     {
       "key": "export:RovingGroupProps",
       "since": 0
+    },
+    {
+      "key": "export:RowCell",
+      "since": 10
     },
     {
       "key": "export:RunChordScope",
@@ -3540,6 +3548,10 @@
     {
       "key": "export:resolveColumns",
       "since": 0
+    },
+    {
+      "key": "export:rowCells",
+      "since": 10
     },
     {
       "key": "export:runChord",
@@ -5342,6 +5354,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.rowMenuLabel",
+      "since": 10
+    },
+    {
       "key": "member:DataTableProps.rows",
       "since": 0
     },
@@ -5524,6 +5540,10 @@
     {
       "key": "member:DataViewProps.table.rowMenu",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowMenuLabel",
+      "since": 10
     },
     {
       "key": "member:DataViewProps.table.rows",
@@ -9178,6 +9198,10 @@
       "since": 0
     },
     {
+      "key": "member:LineChartProps.view",
+      "since": 11
+    },
+    {
       "key": "member:LineChartProps.zone",
       "since": 0
     },
@@ -12716,6 +12740,14 @@
     {
       "key": "member:RovingGroupProps.wrap",
       "since": 0
+    },
+    {
+      "key": "member:RowCell.header",
+      "since": 10
+    },
+    {
+      "key": "member:RowCell.text",
+      "since": 10
     },
     {
       "key": "member:RunChordScope.maxTouchPoints",

@@ -2,10 +2,13 @@
 // not Tab stops, a selection column of named checkboxes, one click handler for activation. jsdom has no layout, so the region's size is
 // stubbed; what is asserted is structure, state and calls, not pixels (the probes read pixels against the mock in WebKit and Chromium).
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, type MenuAction } from '../Menu';
+import { CellView } from '../CellView';
 import { DataTable } from './DataTable';
+import { rowCells } from './rowCells';
 import type { DataTableColumn, DataTableSort } from './types';
 
 const VIEWPORT = { height: 600, width: 1117 };
@@ -579,7 +582,7 @@ describe('rowMenu', () => {
     render(withMenu(10));
     expect(resolver).not.toHaveBeenCalled();
     fireEvent.contextMenu(cellOf(bodyRow(3), 1), { button: 2, clientX: 40, clientY: 60 });
-    expect(resolver).toHaveBeenCalledExactlyOnceWith('k3');
+    expect(resolver).toHaveBeenCalledExactlyOnceWith('k3', expect.any(HTMLElement));
     expect(screen.getByRole('menuitem', { name: 'Open k3' })).toBeTruthy();
   });
 
@@ -724,5 +727,121 @@ describe('a held selection column', () => {
     render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={{ ...held, disabledReason: undefined, onToggle }} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-2' }));
     expect(onToggle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('what a row says (rowCells)', () => {
+  type Named = { readonly id: string };
+  const said = (cells: ReadonlyArray<DataTableColumn<Named>>, textOf?: (column: string) => string | undefined) => {
+    let trigger: Element | undefined;
+    const menus = { rows: (_key: string | undefined, element: HTMLElement) => {
+      trigger = element;
+      return null;
+    } };
+    render(
+      <MenuHost menus={menus}>
+        <DataTable label="Named" rows={[{ id: 'web-1' }]} getRowKey={(row) => row.id} columns={cells} rowMenu="rows" rowMenuLabel={(row) => row.id} />
+      </MenuHost>,
+    );
+    fireEvent.contextMenu(screen.getAllByRole('cell')[0]!, { button: 2 });
+    return rowCells(trigger!, textOf).map(({ header, text }) => [header, text]);
+  };
+
+  it('keeps stacked parts apart, gives every tag, the date of an age and no command', () => {
+    const tags = Array.from({ length: 11 }, (_, index) => ({ text: `t${index}` }));
+    const at = Date.UTC(2026, 0, 2, 3, 4, 5);
+    expect(said([
+      { id: 'name', header: 'Name', fit: 'id', cell: (row) => <div><span>{row.id}</span><span>arn:1</span></div> },
+      { id: 'marked', header: 'Marked', fit: 'flex', cell: () => <span>we<mark>b</mark></span> },
+      { id: 'tags', header: 'Tags', fit: 'flex', cell: () => <CellView cell={{ kind: 'tags', items: tags }} /> },
+      { id: 'age', header: 'Age', fit: 'fixed', width: 60, cell: () => <CellView cell={{ kind: 'age', at }} /> },
+      { id: 'commands', header: 'Commands', fit: 'fixed', width: 80, cell: () => <button type="button">Connect</button> },
+    ])).toEqual([
+      ['Name', 'web-1\narn:1'],
+      ['Marked', 'web'],
+      ['Tags', `${tags.slice(0, 8).map((tag) => tag.text).join(', ')}, t8, t9, t10`],
+      ['Age', '2026-01-02 03:04 UTC'],
+    ]);
+  });
+
+  it('asks a column for its own words first, by the column and not by its header, and offers a name that is drawn as a button', () => {
+    const at = Date.UTC(2026, 0, 2, 3, 4, 5);
+    expect(said([
+      { id: 'name', header: 'Name', fit: 'id', cell: (row) => <button type="button">{row.id}</button> },
+      { id: 'spec', header: 'Ready', fit: 'flex', cell: () => 'drawn' },
+      { id: 'status', header: 'Ready', fit: 'flex', cell: () => 'other' },
+      { id: 'age', header: 'Age', fit: 'fixed', width: 60, cell: () => <CellView cell={{ kind: 'age', at }} /> },
+    ], (column) => ({ name: 'web-1', status: 'own words', age: '3d' })[column])).toEqual([
+      ['Name', 'web-1'],
+      ['Ready', 'drawn'],
+      ['Ready', 'own words'],
+      ['Age', '2026-01-02 03:04 UTC'],
+    ]);
+  });
+});
+
+describe('the row menu button', () => {
+  const resolver = vi.fn((key: string | undefined): MenuAction[] | null => (key === undefined ? null : [{ kind: 'action', id: 'open', label: `Open ${key}`, onSelect: () => undefined }]));
+  const table = (rowCount: number) => (
+    <MenuHost menus={{ rows: resolver }}>
+      <DataTable label="Items" rows={items(rowCount)} getRowKey={getRowKey} columns={columns} rowMenu="rows" rowMenuLabel={(row) => `Actions for ${row.name}`} />
+    </MenuHost>
+  );
+
+  afterEach(() => {
+    resolver.mockClear();
+  });
+
+  it('ends each row in one button that opens the menu of that row, by pointer and by keyboard', async () => {
+    const user = userEvent.setup();
+    render(table(3));
+    const button = screen.getByRole('button', { name: 'Actions for item-1' });
+    expect(within(bodyRow(1)).getAllByRole('button')).toEqual([button]);
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
+    // WebKit leaves a button out of the Tab order unless it says it is in it.
+    expect(button.getAttribute('tabindex')).toBe('0');
+    expect(resolver).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(screen.getByRole('menuitem', { name: 'Open k1' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(button);
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menuitem', { name: 'Open k1' })).toBe(document.activeElement);
+  });
+
+  it('keeps its column in a table with no rows yet, and draws none without a label', () => {
+    const { rerender } = render(table(3));
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent || header.getAttribute('aria-label')).at(-1)).toBe('Actions');
+    rerender(<DataTable label="Items" rows={[]} pending getRowKey={getRowKey} columns={columns} rowMenu="rows" rowMenuLabel={(row) => row.name} />);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(columns.length + 1);
+    rerender(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} rowMenu="rows" />);
+    expect(screen.queryByRole('button', { name: /^Actions/ })).toBeNull();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(columns.length);
+  });
+
+  it('stands with the commands that end a row, so that both stay at the end edge', () => {
+    VIEWPORT.width = 300;
+    const open: DataTableColumn<Item> = { id: 'open', header: 'Open', hideHeader: true, fit: 'fixed', width: 80, cell: () => <button type="button">Open</button> };
+    render(<DataTable label="Items" rows={items(1)} getRowKey={getRowKey} columns={[...columns, open]} rowMenu="rows" rowMenuLabel={(row) => `Actions for ${row.name}`} />);
+    const cell = screen.getByRole('button', { name: 'Open' }).closest('td')!;
+    expect(cell.getAttribute('data-ov-pin')).toBe('end');
+    expect(within(cell).getByRole('button', { name: 'Actions for item-0' })).toBeTruthy();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(columns.length + 1);
+  });
+
+  it('says what each column of a row says, without the selection, the menu or a missing value', () => {
+    const extra: Array<DataTableColumn<Item>> = [{ id: 'none', header: 'Node', fit: 'fixed', width: 80, cell: () => <span role="img" aria-label="Not scheduled">—</span> }];
+    let trigger: HTMLElement | undefined;
+    render(
+      <MenuHost menus={{ rows: (_key, element) => {
+        trigger = element;
+        return null;
+      } }}>
+        <DataTable label="Items" rows={items(2)} getRowKey={getRowKey} columns={[...columns, ...extra]} rowMenu="rows" rowMenuLabel={(row) => `Actions for ${row.name}`} />
+      </MenuHost>,
+    );
+    fireEvent.contextMenu(cellOf(bodyRow(1), 0), { button: 2 });
+    expect(rowCells(trigger!).map(({ header }) => header)).not.toContain('Node');
+    expect(rowCells(trigger!)[0]).toEqual({ header: columns[0]!.header, text: cellOf(bodyRow(1), 0).textContent });
   });
 });

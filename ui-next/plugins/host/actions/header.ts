@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactEle
 import { useActionHost } from './context';
 import type { ActionHost } from './host';
 import { projectHeader } from './project/header';
-import { actionPendingKey, triggerAction } from './run';
+import { actionPendingKey, followActive, triggerAction } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1, ActionTargetV1 } from './types';
 
@@ -28,17 +28,17 @@ function catalogReader(store: ActionStore, target: ActionTargetV1) {
 }
 
 function createHeaderAuthority() {
-  let committed: { host: ActionHost; target: ActionTargetV1 } | undefined;
+  let committed: { host: ActionHost; target: ActionTargetV1 | undefined; lost: boolean } | undefined;
   // The window runner has at most one invocation.
   let observer: (() => void) | undefined;
 
   return {
-    bind(host: ActionHost | undefined, target: ActionTargetV1 | undefined) {
-      committed = host === undefined || target === undefined ? undefined : { host, target };
-      return () => {
-        committed = undefined;
-        observer?.();
-      };
+    bind(host: ActionHost | undefined, target: ActionTargetV1 | undefined, lost: boolean) {
+      committed = host === undefined ? undefined : { host, target, lost };
+    },
+    unbind() {
+      committed = undefined;
+      observer?.();
     },
     changed() {
       // Filter/readiness evidence can change without replacing the action target.
@@ -60,8 +60,10 @@ function createHeaderAuthority() {
         return;
       }
 
+      const newest = followActive(host, item);
       triggerAction(host.runner, item, {
-        current: () => committed === binding && stillHere(),
+        current: () => committed?.host === host && stillHere(),
+        follow: () => committed?.lost === true ? 'gone' : newest(),
         watch: (changed) => {
           observer = changed;
           const unsubscribe = host.subscribe(changed);
@@ -81,6 +83,8 @@ export function useActionHeader(
   scope: 'type' | 'instance',
   target: ActionTargetV1 | undefined,
   capture: Capture,
+  /** The page says its object is not there. */
+  lost = false,
 ): PageHeaderCommands | undefined {
   const host = useActionHost();
   const store = target === undefined ? undefined : host?.store;
@@ -89,7 +93,12 @@ export function useActionHeader(
   const runner = host?.runner;
   const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const [authority] = useState(createHeaderAuthority);
-  useLayoutEffect(() => authority.bind(host, target), [authority, host, target]);
+  useLayoutEffect(() => {
+    authority.bind(host, target, lost);
+  }, [authority, host, target, lost]);
+  useLayoutEffect(() => () => {
+    authority.unbind();
+  }, [authority]);
   useLayoutEffect(() => {
     authority.changed();
   });

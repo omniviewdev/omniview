@@ -70,6 +70,8 @@ type coverageRow struct {
 	fired, cleared, skipped, evidenceErrors uint64
 	unknown                                 unknownCounts
 	refused                                 []string
+	// first says no pass of the check over the type has ended.
+	first bool
 }
 
 func newCoverageRow(typ, checkID string) *coverageRow {
@@ -102,6 +104,8 @@ type CoverageRow struct {
 	EvidenceErrors uint64
 	// Quarantined says the check does not run on the connection.
 	Quarantined bool
+	// First says no pass of the check over the type has ended.
+	First bool
 	// Refused says why the check judges no object of the type: each fact it reads that the type does not declare. It is
 	// empty for a check that runs.
 	Refused []string
@@ -128,14 +132,30 @@ type Coverage struct {
 func (s *Store) BeginPass(connection, typ, checkID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.partition(connection).rows[rowKey{typ: typ, checkID: checkID}] = newCoverageRow(typ, checkID)
+	p := s.partition(connection)
+	key := rowKey{typ: typ, checkID: checkID}
+	row := newCoverageRow(typ, checkID)
+	row.first = p.rows[key] == nil || p.rows[key].first
+	p.rows[key] = row
 }
 
-// PassDone counts one pass completed on a connection.
-func (s *Store) PassDone(connection string) {
+// PassDone counts one pass completed on a connection, over the objects of a type, which ends the first pass of the
+// checks that it covered from its start. A check that was switched on while it ran is not among them: it has not judged
+// what the pass did before that.
+func (s *Store) PassDone(connection, typ string, checkIDs ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.partition(connection).passes++
+	p := s.partition(connection)
+	p.passes++
+	ended := false
+	for _, checkID := range checkIDs {
+		if row := p.rows[rowKey{typ: typ, checkID: checkID}]; row != nil {
+			ended, row.first = ended || row.first, false
+		}
+	}
+	if ended {
+		s.enqueue(p.connection, FirstPass{Connection: p.connection, Type: typ})
+	}
 }
 
 // Refuse records the checks that do not judge the objects of a type, by their ids, each with why: the facts it reads
@@ -252,6 +272,7 @@ func (s *Store) Coverage(connection string) Coverage {
 			Skipped:        row.skipped,
 			EvidenceErrors: row.evidenceErrors,
 			Quarantined:    quarantined,
+			First:          row.first,
 			Refused:        slices.Clone(row.refused),
 		})
 	}

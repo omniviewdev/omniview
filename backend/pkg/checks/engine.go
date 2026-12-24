@@ -644,6 +644,7 @@ func (p *pass) number() bool {
 // start is what a pass over a list does before it judges the first object.
 func (p *pass) start(first bool, subjects []Subject, runs []*checkRun) {
 	ts := p.ts
+	p.covered = runs
 	if first {
 		for _, run := range runs {
 			p.e.store.BeginPass(p.c.conn.ID, ts.typ, run.fc.ID)
@@ -686,8 +687,23 @@ func (p *pass) completePart() {
 	ts.relisting = false
 	ts.mu.Unlock()
 	p.e.store.Settle(p.c.conn.ID, ts.typ)
-	p.e.store.PassDone(p.c.conn.ID)
+	p.done()
 	p.finish()
+}
+
+// done records that a pass over all the objects of the type has ended, of the checks that it covered from its start.
+func (p *pass) done() {
+	ids := make([]string, 0, len(p.covered))
+	// A run that stopped may have been switched on again, and the row is then its successor's: no run is replaced while
+	// the lock is held.
+	p.c.turns.RLock()
+	defer p.c.turns.RUnlock()
+	for _, run := range p.covered {
+		if !run.retired.Load() {
+			ids = append(ids, run.fc.ID)
+		}
+	}
+	p.e.store.PassDone(p.c.conn.ID, p.ts.typ, ids...)
 }
 
 // prepare says which of the checks of a pass the facts of the type refuse, before the pass judges an object, so that a
@@ -750,7 +766,7 @@ func (p *pass) complete() {
 	if settle {
 		p.e.store.Settle(p.c.conn.ID, ts.typ)
 	}
-	p.e.store.PassDone(p.c.conn.ID)
+	p.done()
 	p.finish()
 }
 
@@ -1344,7 +1360,7 @@ func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*che
 // their counts over.
 func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*checkRun]bool) {
 	p := e.newPass(c, ts, classBackground, modeScan)
-	p.scan, p.join = runs, join
+	p.scan, p.join, p.covered = runs, join, runs
 	ts.mu.Lock()
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(ts.table))
@@ -1366,7 +1382,7 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*c
 	if err != nil || e.ctx.Err() != nil || c.closing.Load() {
 		return
 	}
-	e.store.PassDone(c.conn.ID)
+	p.done()
 	p.finish()
 }
 
