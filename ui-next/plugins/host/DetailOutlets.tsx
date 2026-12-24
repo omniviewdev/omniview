@@ -6,7 +6,7 @@ import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
-import { OverviewOutlets } from './OverviewOutlets';
+import { reloadable } from './reloadable';
 import { ExtensionView } from './ExtensionView';
 import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
@@ -78,6 +78,8 @@ export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & {
   /** The page's own content is still on its way: the cards of others wait, so that it pushes none. */
   readonly filling?: boolean;
 };
+
+const OwnerCards = reloadable(async () => (await import('./OverviewOutlets')).default, null);
 
 const DetailPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.DetailPlaces })));
 
@@ -244,6 +246,12 @@ function DetailOutlets({ strip, owner, hosted, awaited, filling, linked, graphOf
   const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
+  // Whether a view of this page has named outlets for cards: their code is loaded then, and what stands after them stays where it is drawn once it has.
+  const [outleted, setOutleted] = useState(false);
+  if (!outleted && ownData(strip.overview, 'outlets') !== undefined) {
+    setOutleted(true);
+  }
+
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const navigation = useContext(ExtensionMenuNavigationContext);
   const lanes = useMemo<readonly Lane[]>(() => [[scope, displayed[0], undefined], [hosted?.scope, hosted?.point, hosted?.subject]], [scope, displayed, hosted?.scope, hosted?.point, hosted?.subject]);
@@ -324,10 +332,9 @@ function DetailOutlets({ strip, owner, hosted, awaited, filling, linked, graphOf
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : places}>
         {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} />
-          : strip.panel(strip.overview && <>
-            {scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />}
-            <Fragment key={`host/${strip.selected}`}>{cards?.(strip)}</Fragment>
-          </>)}
+          : strip.panel(strip.overview && (outleted
+            ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}>{cards?.(strip)}</OwnerCards>
+            : <Fragment key={strip.selected}>{cards?.(strip)}</Fragment>))}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;
