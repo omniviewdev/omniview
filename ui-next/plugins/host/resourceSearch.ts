@@ -261,7 +261,8 @@ export type ObservedTarget = {
   readonly connection: string;
   readonly address: PaletteResourceAddressV1;
   readonly addressKey: string;
-  readonly incarnation: string;
+  /** Absent for a type that states none: the target is then what is at the address. */
+  readonly incarnation: string | undefined;
 };
 
 function isScopeEntry(value: unknown): value is ScopeEntry {
@@ -269,7 +270,7 @@ function isScopeEntry(value: unknown): value is ScopeEntry {
   return isPlainObject(value) && shownText(value.dimension) && typeof value.value === 'string';
 }
 
-/** The host verifies the handle with an authorized Get of the exact reference and incarnation. */
+/** The host verifies the handle with an authorized Get of the exact reference: its address, and its incarnation when it states one. */
 async function resolveObserved(transport: ObservedResourceTransport, handle: string, signal: AbortSignal): Promise<ObservedTarget | undefined> {
   let value: unknown;
   try {
@@ -287,7 +288,7 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
   const { connection } = value.route;
   const { address, incarnation } = value.reference;
   if (!shownText(pluginID) || !shownText(connection) || connection !== value.connectionID ||
-      !isPlainObject(address) || !shownText(addressKey) || !shownText(incarnation)) {
+      !isPlainObject(address) || !shownText(addressKey) || (incarnation !== undefined && !shownText(incarnation))) {
     return undefined;
   }
 
