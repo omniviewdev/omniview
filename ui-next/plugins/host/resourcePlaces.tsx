@@ -5,14 +5,19 @@ import { typeVisualKey, type HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
+import { line } from '../../shell/core/notices/text';
+import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
-import { useHeaderMenu, type Hosted } from './DetailOutlets';
-import { detailTabPoint, useDetailPoints } from './detailPlacements';
+import { DetailFocus } from './DetailFocus';
+import { UnlinkedPage, useHeaderMenu, type Hosted } from './DetailOutlets';
+import { DetailFact } from './DetailScalar';
+import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
 import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { pluginOf } from './extensionDeclarations';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, type Contributed, type LinkedObject } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import LinkedFollower from './LinkedFollower';
@@ -111,7 +116,32 @@ export type DetailPlacesProps = {
   readonly publish: (hosted: Hosted) => void;
 };
 
-/** The host's points of an object's page: its tabs and the items of the header's menu, published to the page's strip and header. */
+/** The most of a plugin's name a card says. */
+const NAME_LIMIT = 80;
+
+type CardsProps = {
+  readonly scope: DetailScope;
+  readonly context: unknown;
+  readonly entries: readonly PluginEntry[];
+  readonly strip: Pick<OwnerDetailStrip, 'id' | 'selected'>;
+};
+
+/** The cards of other plugins in the Overview of a resource, each with the name of its plugin, in the order the authority gives them: the host's, and one that comes to apply later after those on screen. */
+function ResourceCards({ scope, context, entries, strip }: CardsProps) {
+  const requests = useMemo(() => [{ surface: 'resource-section' as const, point: 'host/resource-section', context }], [context]);
+  const { displayed } = useDetailPoints(scope, requests);
+  const point = displayed[0];
+  return <DetailFocus id={strip.id} selected={strip.selected}>
+    {point?.bindings.map((row) => {
+      const plugin = pluginOf(row.offer);
+      // The inventory's name of the plugin and not the one its code gives itself, so that no card signs itself as another.
+      const by = line(entries.find((entry) => entry.id === plugin)?.name ?? scope.authority.sourceName(plugin) ?? plugin, NAME_LIMIT);
+      return <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, point.bindings)} by={by} />;
+    })}
+  </DetailFocus>;
+}
+
+/** The host's points of an object's page: its tabs, its cards and the items of the header's menu, published to the page's strip and header. */
 export function DetailPlaces({ host, entries, at, recorded, answers, layout, relationships, names, publish }: DetailPlacesProps) {
   const authority = useContext(ExtensionAuthorityContext)!;
   const { entry, route, tabId } = host;
@@ -146,6 +176,7 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   const requests = useMemo(() => detailTabPoint(scope, made?.tab), [scope, made]);
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const header = useHeaderMenu(scope, made?.menu, entries, made?.about ?? '', undefined, made?.object);
+  const cards = useMemo(() => made && ((strip: CardsProps['strip']) => <ResourceCards scope={made.scope} context={made.facts} entries={entries} strip={strip} />), [made, entries]);
   const latest = useRef(header);
   useLayoutEffect(() => {
     latest.current = header;
@@ -166,12 +197,16 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   useLayoutEffect(() => {
     // A point just placed is shown by the next render: the page is not told it is settled between the two.
     if (snapshot() === displayed) {
-      publish({ scope, point, subject, pending, at, menu });
+      publish({ scope, point, subject, pending, at, menu, cards });
     }
-  }, [publish, scope, point, subject, pending, at, menu, snapshot, displayed]);
-  return made && relationships && names
+  }, [publish, scope, point, subject, pending, at, menu, cards, snapshot, displayed]);
+  if (!made) {
+    return null;
+  }
+
+  return relationships && names
     ? <LinkedFollower authority={authority} visit={made.scope.visit} page={{ subject: made.subject, menu: made.object, relationships, names }} />
-    : null;
+    : <UnlinkedPage authority={authority} visit={made.scope.visit} />;
 }
 
 /** What a list's row menu takes in of the host's points: `menu` is the row's menu so far, which their items go after. */

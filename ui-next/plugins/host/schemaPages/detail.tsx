@@ -226,7 +226,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   );
   const relationshipsSource = graph?.relationships;
   const linked = linkedPageOf(plugin, connection, reference, relationshipsSource, names, tabId);
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names });
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread });
 
   // A neighbourhood is read from the collections the object stands among, so only an object whose values the page shows has one.
   const show = useGraphShow(graph, plugin, connection);

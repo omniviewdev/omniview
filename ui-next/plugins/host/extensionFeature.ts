@@ -1,6 +1,6 @@
-import { isPlacementOf, placementTakes } from '@omniviewdev/runtime/internal/extensions-v2';
+import { isPlacementOf, PLACEMENTS, placementTakes } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionAuthority, ExtensionDemand } from './extensionAuthority';
-import { linkedOfferOf } from './extensionDeclarations';
+import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { linkedFor } from './extensionLinked';
 import { EXTENSION_DEADLINE_MS, EXTENSION_TIMEOUT, loadExtensionFeature } from './extensionRoleLoader';
 import { weigh } from './portSize';
@@ -20,35 +20,50 @@ class Withdrawn extends Error {
 type Fault = { readonly thrown?: unknown; readonly message?: string };
 const claimed = new WeakSet<ExtensionDemand>();
 const timedOut = new WeakMap<readonly string[], number>();
-const sections = new WeakMap<ExtensionAuthority, { active: number; readonly waiting: Set<() => void> }>();
+/** A card that waits for a lane: the plugin it is of, and how it is given one. */
+type Waiting = { readonly plugin: string; readonly take: () => void };
+const sections = new WeakMap<ExtensionAuthority, { readonly running: string[]; readonly waiting: Set<Waiting> }>();
 
-/** At most four visible cards per Overview. Reserve one of two automatic lanes before code I/O; menus never enter this queue. */
-async function reserveSection(authority: ExtensionAuthority, signal: AbortSignal): Promise<() => void> {
-  const queue = sections.get(authority) ?? { active: 0, waiting: new Set<() => void>() };
+/** Every card a page can show: the owner's Overview and the host's point of the resource. */
+const CARDS = PLACEMENTS['overview-section'].caps.surface + PLACEMENTS['resource-section'].caps.surface;
+const LANES = 2;
+
+/**
+ * Reserve one of the automatic lanes for a card before code I/O; menus never enter this queue. A free lane goes to the longest waiting card of a plugin that runs none, so that the cards of one plugin that do not answer hold one lane while another's waits. The lanes are given once the cards of one
+ * draw have all asked, not as each asks.
+ */
+async function reserveSection(authority: ExtensionAuthority, plugin: string, signal: AbortSignal): Promise<() => void> {
+  const queue = sections.get(authority) ?? { running: [], waiting: new Set<Waiting>() };
   sections.set(authority, queue);
-  return new Promise((resolve, reject) => {
-    function take() {
-      signal.removeEventListener('abort', cancel);
-      queue.waiting.delete(take);
-      queue.active++;
-      resolve(() => {
-        queue.active--;
-        queue.waiting.values().next().value?.();
-      });
+  const give = () => {
+    while (queue.running.length < LANES && queue.waiting.size) {
+      const waiting = [...queue.waiting];
+      (waiting.find(one => !queue.running.includes(one.plugin)) ?? waiting[0]).take();
     }
+  };
+
+  return new Promise((resolve, reject) => {
+    const entry: Waiting = { plugin, take: () => {
+      signal.removeEventListener('abort', cancel);
+      queue.waiting.delete(entry);
+      queue.running.push(plugin);
+      resolve(() => {
+        queue.running.splice(queue.running.indexOf(plugin), 1);
+        give();
+      });
+    } };
 
     function cancel() {
-      queue.waiting.delete(take);
+      queue.waiting.delete(entry);
       reject(unavailable());
     }
 
-    if (signal.aborted || queue.active + queue.waiting.size >= 4) {
+    if (signal.aborted || queue.running.length + queue.waiting.size >= CARDS) {
       cancel();
-    } else if (queue.active < 2) {
-      take();
     } else {
-      queue.waiting.add(take);
+      queue.waiting.add(entry);
       signal.addEventListener('abort', cancel, { once: true });
+      queueMicrotask(give);
     }
   });
 }
@@ -156,14 +171,7 @@ export async function evaluateExtensionFeature(
   let took = 0;
   signal.addEventListener('abort', retire, { once: true });
   document.addEventListener('visibilitychange', hide);
-  const timer = setTimeout(() => {
-    if (invoking) {
-      quarantined = true;
-      timedOut.set(binding.featureExports, (timedOut.get(binding.featureExports) ?? 0) + 1);
-    }
-
-    work.abort(EXTENSION_TIMEOUT);
-  }, EXTENSION_DEADLINE_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function evaluate() {
     const call = await loadExtensionFeature(authority, demand, declaration.id, work.signal);
@@ -240,10 +248,19 @@ export async function evaluateExtensionFeature(
   let result: ExtensionFeatureResult;
   try {
     if (section) {
-      release = await reserveSection(authority, work.signal);
+      release = await reserveSection(authority, pluginOf(binding.offer), work.signal);
     }
 
     check();
+    // The time a call has begins when it can be made: a card that waited for a lane has all of it.
+    timer = setTimeout(() => {
+      if (invoking) {
+        quarantined = true;
+        timedOut.set(binding.featureExports, (timedOut.get(binding.featureExports) ?? 0) + 1);
+      }
+
+      work.abort(EXTENSION_TIMEOUT);
+    }, EXTENSION_DEADLINE_MS);
     const stopped = new Promise<never>((_, reject) => {
       refuse = () => {
         reject(unavailable());
