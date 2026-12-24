@@ -162,7 +162,7 @@ const tab = defineViewOffer(hostPoints.resourceTab, {
 });
 ```
 
-A tab of another plugin says "From <your plugin's name>" in its tip and to a screen reader, as a card says the name on itself. A row's menu that opens before the host has answered of the row shows one disabled "Reading…" row, which your items take the place of when the answer comes, so an item is never added above what a person is about to press.
+A tab of another plugin says "From <your plugin's name>" in its tip and to a screen reader, as a card says the name on itself. A row's menu that opens before the host has answered of the row shows one disabled "Reading…" row, which your items take the place of when the answer comes. The menu keeps its edge at what opened it: opened downward your items come below the row's own, opened upward above them, so nothing a person is about to press moves. When the host has not answered in 10 seconds the row goes, and a later answer adds nothing to that menu. The host takes at most 64 `label` tests of one resource, shared among the plugins that ask: an item whose test is past them is left out.
 
 The tab and the menu items are on the detail pages and list rows of every plugin, and on the host's own list and page of a type that no plugin wrote a page for, for any contributor, also one that owns no type. The host's page shows no value of a sensitive type, nor of a type whose plugin cannot read one object by its ID. Where the type has an action or a Delete, or a plugin offers something at these points, the page reads the object's identity and no part of its body, and a contributor is told what the host reads of that identity: opening the page of a sensitive object so makes the plugin read that object, which its cluster can log in an audit log.
 

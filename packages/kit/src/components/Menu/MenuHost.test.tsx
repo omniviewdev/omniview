@@ -1,5 +1,6 @@
 import type { MenuSource } from '@omniviewdev/kit';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { StrictMode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, menuTrigger, useMenu, type MenuAction, type MenuItem } from './index';
@@ -24,38 +25,6 @@ afterEach(() => {
 });
 
 describe('delegated MenuHost', () => {
-  it.each([
-    ['below its point', 500, '500px'],
-    ['above its point', 580, '532px'],
-  ])('keeps a menu that opened %s where it stands when rows are added to it, and scrolls what does not fit', (_side, clientY, top) => {
-    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
-    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
-      return this.getAttribute('role') === 'menu' ? new DOMRect(0, 0, 200, 24 * this.querySelectorAll('[role="menuitem"]').length) : new DOMRect(100, 60, 60, 24);
-    });
-    const rows = (count: number) => Array.from({ length: count }, (_, at) => action(`row-${String(at)}`, `Row ${String(at)}`));
-    let update!: (items: readonly MenuItem[] | null) => void;
-    const source: MenuSource = {
-      items: rows(2),
-      subscribe: (next) => {
-        update = next;
-        return () => undefined;
-      },
-    };
-    render(
-      <MenuHost menus={{ actions: () => source }}>
-        <button {...menuTrigger('actions', 'row', 'context')}>Actions</button>
-      </MenuHost>,
-    );
-    fireEvent.contextMenu(screen.getByRole('button'), { button: 2, clientX: 40, clientY });
-    expect(panel().style.getPropertyValue('--_y')).toBe(top);
-    act(() => {
-      update(rows(8));
-    });
-    expect(panel().style.getPropertyValue('--_y')).toBe(top);
-    expect(panel().style.getPropertyValue('--_max-height')).toBe(`${String(596 - Number.parseInt(top, 10))}px`);
-  });
-
   it('measures the trigger and popup once, then performs no layout reads on navigation or rerender', () => {
     const layout = metrics();
     const { rerender } = render(
@@ -1276,5 +1245,121 @@ describe('a submenu that is filled when it opens', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
     expect(item('arn:aws…abc').getAttribute('data-ov-tip')).toBe('arn:aws:whole:name:abc');
     expect(item('arn:aws…abc').getAttribute('aria-description')).toBe('arn:aws:whole:name:abc');
+  });
+});
+
+/** A menu of a row's own actions and `Reading…`, opened on a button at `top`, which the test answers when it likes. Each item is 24 px high, the window 800 by 600. */
+function reading(top: number, mode: 'context' | 'dropdown' = 'dropdown') {
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
+  vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
+    return this.getAttribute('role') === 'menu' ? new DOMRect(0, 0, 200, 24 * this.querySelectorAll('[role="menuitem"]').length) : new DOMRect(100, top, 60, 24);
+  });
+  const chosen = vi.fn();
+  const rows = (...names: readonly string[]) => names.map((name) => action(name, name, () => {
+    chosen(name);
+  }));
+  const own = [...rows('Copy', 'Delete'), { kind: 'separator', id: 'later', later: true }] as const;
+  let update!: (items: readonly MenuItem[] | null) => void;
+  const source: MenuSource = {
+    items: [...own, { ...action('reading', 'Reading…'), disabled: true }],
+    subscribe: (next) => {
+      update = next;
+      return () => undefined;
+    },
+  };
+  render(
+    <MenuHost menus={{ actions: () => source }}>
+      <button {...menuTrigger('actions', 'row', mode)}>Actions</button>
+    </MenuHost>,
+  );
+  const trigger = screen.getByRole('button', { name: 'Actions' });
+  const open = () => {
+    if (mode === 'context') {
+      fireEvent.contextMenu(trigger, { button: 2, clientX: 40, clientY: top });
+    } else {
+      fireEvent.click(trigger, { detail: 1 });
+    }
+  };
+
+  open();
+  return {
+    trigger, chosen,
+    answer: (count: number) => {
+      act(() => {
+        update([...own, ...rows(...Array.from({ length: count }, (_, at) => `Plugin ${String(at + 1)}`))]);
+      });
+    },
+    names: () => screen.getAllByRole('menuitem').map((element) => element.getAttribute('aria-label')),
+    /** Where the menu stands: its top edge, its height and its bottom edge. */
+    box: () => {
+      const at = Number.parseInt(panel().style.getPropertyValue('--_y'), 10);
+      const cap = Number.parseInt(panel().style.getPropertyValue('--_max-height'), 10);
+      const height = Number.isNaN(cap) ? 24 * screen.getAllByRole('menuitem').length : cap;
+      return { top: at, height, bottom: at + height };
+    },
+  };
+}
+
+describe('a menu that rows come to while it is open', () => {
+  it('keeps its top edge when it opened downward, and adds them below', () => {
+    const menu = reading(100);
+    expect(menu.box()).toMatchObject({ top: 128 });
+    menu.answer(4);
+    expect(menu.names()).toEqual(['Copy', 'Delete', 'Plugin 1', 'Plugin 2', 'Plugin 3', 'Plugin 4']);
+    expect(menu.box()).toEqual({ top: 128, height: 144, bottom: 272 });
+  });
+
+  it('keeps its bottom edge when it opened upward, and draws them above the rows it had', () => {
+    const menu = reading(560);
+    expect(menu.names()).toEqual(['Reading…', 'Copy', 'Delete']);
+    expect(menu.box()).toMatchObject({ bottom: 556 });
+    act(() => {
+      item('Delete').focus();
+    });
+    menu.answer(4);
+    expect(menu.names()).toEqual(['Plugin 1', 'Plugin 2', 'Plugin 3', 'Plugin 4', 'Copy', 'Delete']);
+    expect(menu.box()).toEqual({ top: 412, height: 144, bottom: 556 });
+    expect(document.activeElement).toBe(item('Delete'));
+  });
+
+  it.each([
+    ['downward', 460, { top: 488, height: 108, bottom: 596 }],
+    ['upward', 560, { top: 4, height: 552, bottom: 556 }],
+  ])('scrolls what it has no room for when it opened %s', (side, top, box) => {
+    const menu = reading(top);
+    // What a browser gives the body of a menu that is capped: all its rows to scroll, and the cap to show them in.
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function height(this: Element) {
+      return 24 * this.querySelectorAll('[role="menuitem"]').length;
+    });
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function height(this: Element) {
+      return Math.min(this.scrollHeight, Number.parseInt((this.parentElement as HTMLElement).style.getPropertyValue('--_max-height') || '1000', 10));
+    });
+    menu.answer(30);
+    expect(menu.box()).toEqual(box);
+    // Upward, the rows the menu had stay at its bottom edge: the body is scrolled past what came above them.
+    expect(panel().firstElementChild!.scrollTop).toBe(side === 'upward' ? 24 * 32 - 552 : 0);
+  });
+
+  it('does not cover the button that opened it, so that a second click there closes it and chooses nothing', () => {
+    const menu = reading(560);
+    menu.answer(4);
+    // The second click of a double click lands where the first did: on whatever is there now.
+    const { top, bottom } = menu.box();
+    const at = 570;
+    fireEvent.click(at >= top && at < bottom ? screen.getAllByRole('menuitem')[Math.floor((at - top) / 24)]! : menu.trigger, { detail: 2 });
+    expect(menu.chosen).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('does not choose a row that came under a press that began before it was there', async () => {
+    const user = userEvent.setup();
+    const menu = reading(100, 'context');
+    await user.pointer({ keys: '[MouseLeft>]', target: item('Reading…') });
+    menu.answer(1);
+    await user.pointer({ keys: '[/MouseLeft]', target: item('Plugin 1') });
+    expect(menu.chosen).not.toHaveBeenCalled();
+    await user.click(item('Plugin 1'));
+    expect(menu.chosen).toHaveBeenCalledExactlyOnceWith('Plugin 1');
   });
 });

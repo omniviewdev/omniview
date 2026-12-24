@@ -43,6 +43,10 @@ const needOf = (plugin: string, connection: string, key: string): string => JSON
 const readingOf = (authority: ExtensionAuthority, need: string | undefined) => (need === undefined ? undefined : authority.asking()[7].get(need));
 
 const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' };
+/** The separator before items that are not in the menu when it opens: a menu that opened upward draws them above the rest, so that no item moves. */
+const BEFORE_LATER: MenuItem = { ...SEPARATOR, later: true };
+/** How long a row's menu says that it reads. Nothing else ends that read: neither the call to the host nor the host has a limit of its own for it. */
+const READING_LIMIT_MS = 10_000;
 /** What a row's menu has in place of the host's items while the host has not answered of the row. */
 const READING: readonly MenuItem[] = [{ id: 'extension:host:reading', kind: 'action', label: 'Reading…', disabled: true, onSelect: () => undefined }];
 type Menu = readonly MenuItem[] | MenuSource;
@@ -220,16 +224,23 @@ export type RowPlacesProps<TRow> = {
 
 /**
  * The items of an opening that is made before the host has answered: the one row that says so, and then what `make` answers, in the same menu, once `answered` does. With nothing to add the row goes, and a menu that had nothing else (`alone`) goes with it.
+ * So it does when the host has not answered in `READING_LIMIT_MS`: what it says later is not taken into this menu.
  */
 function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => boolean, make: () => Contributed | undefined): Contributed {
   let made: Contributed | undefined;
   let ended = false;
   let update: ((items: readonly MenuItem[] | null) => void) | undefined;
   let stop: (() => void) | undefined;
-  const end = () => {
-    ended = true;
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const settle = () => {
+    clearTimeout(limit);
     stop?.();
     stop = undefined;
+  };
+
+  const end = () => {
+    ended = true;
+    settle();
   };
 
   const retire = () => {
@@ -262,17 +273,20 @@ function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => 
 
       update = notify;
       let close: ((selected?: string) => void) | undefined;
+      const nothing = () => {
+        end();
+        notify(alone ? null : []);
+      };
+
       const fill = () => {
         if (ended || made !== undefined || !answered()) {
           return;
         }
 
-        stop?.();
-        stop = undefined;
+        settle();
         made = make();
         if (!made) {
-          end();
-          notify(alone ? null : []);
+          nothing();
           return;
         }
 
@@ -280,6 +294,7 @@ function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => 
         close = made.subscribe(notify);
       };
 
+      limit = setTimeout(nothing, READING_LIMIT_MS);
       stop = authority.subscribeSlots(fill);
       fill();
       return (selected) => {
@@ -366,6 +381,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
       // Asked for here too: a menu may open before the pointer has rested on its row.
       const release = authority.want(need);
       let filled = known();
+      const late = !filled;
       const contributed = filled ? contribute() : awaited(authority, itemsOf(menu).length === 0, known, () => {
         filled = true;
         return contribute();
@@ -377,8 +393,8 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
 
       const made: RowOpening = { menu: contributed, need, incarnation: named.incarnation, key, release, answered: () => filled, shown: false };
       openings.add(made);
-      // A separator of their own, unless what is above them ends with items of contributors: the owner's point's.
-      const all = joined(menu, contributed, itemsOf(menu).at(-1)?.id.startsWith('extension:') ? [] : [SEPARATOR]);
+      // A separator of their own, unless what is above them ends with items of contributors (the owner's point's) and nothing is still to come.
+      const all = joined(menu, contributed, late ? [BEFORE_LATER] : itemsOf(menu).at(-1)?.id.startsWith('extension:') ? [] : [SEPARATOR]);
       return !('subscribe' in all) ? all : {
         items: all.items,
         subscribe: (update) => {

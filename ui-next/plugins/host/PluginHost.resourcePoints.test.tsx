@@ -67,8 +67,9 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
   askShown: async (...args: unknown[]) => {
     host.asks.push(args);
     await host.gate;
-    const [, , key, , tests] = args as [string, string, string, number, unknown[]];
-    return { labels: tests.map(() => host.label), resource: host.held.get(key) ?? null };
+    const [, , key, , tests] = args as [string, string, string, number, ReadonlyArray<{ readonly label: string }>];
+    // A label that starts with `no-` is one the resource does not have.
+    return { labels: tests.map(({ label }) => (label.startsWith('no-') ? 'no' : host.label)), resource: host.held.get(key) ?? null };
   },
   releaseShown: async (...args: unknown[]) => {
     host.released.push(args);
@@ -340,6 +341,7 @@ beforeEach(async () => {
 afterEach(() => {
   provideKeymapBindings(window, undefined);
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -779,6 +781,74 @@ describe('a row menu that opens before the host has answered', () => {
     await waitFor(() => {
       expect(menuNames()).toEqual(['Restart', 'Drain']);
     });
+  });
+});
+
+describe('a row menu that the host is slow or unable to fill', () => {
+  it('draws what comes to a menu that opened upward above the owner\'s actions, so that those do not move', async () => {
+    host.actions = ACTIONS;
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Drain');
+    });
+    await userEvent.keyboard('{Escape}');
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
+      return this.getAttribute('role') === 'menu' ? new DOMRect(0, 0, 200, 24 * this.querySelectorAll('[role="menuitem"]').length) : new DOMRect(0, 0, 200, 24);
+    });
+    const answer = holdAnswers();
+    fireEvent.contextMenu(rowOf('row-3'), { button: 2, clientX: 40, clientY: 590 });
+    expect(menuNames()).toEqual(['Reading…', 'Restart', 'Drain']);
+    await answer();
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog', 'Restart', 'Drain']);
+    });
+  });
+
+  it('shows every plugin\'s items when one plugin asks more label tests of a row than the host takes, and leaves out those past the limit', async () => {
+    // Sixteen items of four tests each, for labels the resource does not have, so that none shows; then one of four more, and one that asks nothing.
+    const four = (offer: string) => ['a', 'b', 'c', 'd'].map((label) => ({ label: `${offer}-${label}` }));
+    const tested = Array.from({ length: 16 }, (_, at) => `item-${String(at)}`);
+    const crowd = contributor('crowd',
+      [...tested, 'zz-beyond', 'bare'].map((id) => ({ id, label: `Crowd ${id}`, kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } })),
+      [...tested.map((offer) => ({ target: 'host/resource-item', offer, when: four(`no-${offer}`) })),
+        { target: 'host/resource-item', offer: 'zz-beyond', when: four('beyond') }, { target: 'host/resource-item', offer: 'bare' }]);
+    await mount('list', [cogs, bolts, crowd]);
+    await rest('row-2');
+    openRow('row-2');
+    await waitFor(() => {
+      expect(menuNames()).toEqual(expect.arrayContaining(['Describe bolt', 'Describe cog']));
+    });
+    expect(menuNames()).not.toContain('Reading…');
+    expect(menuNames().filter((name) => name?.startsWith('Crowd'))).toEqual(['Crowd bare']);
+  });
+
+  it.each([
+    ['keeps the owner\'s actions', ACTIONS, ['Restart', 'Drain']],
+    ['closes a menu that has nothing else', [], null],
+  ])('stops reading when the host does not answer: it %s, and a late answer adds nothing', async (_what, actions, left) => {
+    host.actions = actions;
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Describe cog');
+    });
+    await userEvent.keyboard('{Escape}');
+    const answer = holdAnswers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const shown = () => (screen.queryByRole('menu') ? menuNames() : null);
+    openRow('row-3');
+    expect(shown()).toContain('Reading…');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(shown()).toEqual(left);
+    await answer();
+    expect(shown()).toEqual(left);
   });
 });
 

@@ -80,6 +80,11 @@ export type MenuGroup = {
 export type MenuSeparator = {
   readonly kind: 'separator';
   readonly id: string;
+  /**
+   * The items after it may still be coming from the menu's source (a disabled `Reading…`, then what takes its place). A menu that opened upward draws them above the items before it, so that those do not move. Read
+   * in the top list of a menu only.
+   */
+  readonly later?: boolean | undefined;
 };
 
 export type MenuItem = MenuAction | MenuCheckbox | MenuRadioGroup | MenuSubmenu | MenuGroup | MenuSeparator;
@@ -139,6 +144,12 @@ function hasRows(items: readonly MenuItem[]): boolean {
 
     return true;
   });
+}
+
+/** The items as a menu that opened upward draws them: what may still be coming stands at the far end. The same list where nothing is. */
+export function farFirst(items: readonly MenuItem[]): readonly MenuItem[] {
+  const at = items.findIndex((item) => item.kind === 'separator' && item.later === true);
+  return at < 0 ? items : [...items.slice(at + 1), ...items.slice(at, at + 1), ...items.slice(0, at)];
 }
 
 /** Build only this level. Groups share its navigation order; child menus get their own model when opened. */

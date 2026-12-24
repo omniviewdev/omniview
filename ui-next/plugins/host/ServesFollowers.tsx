@@ -54,7 +54,7 @@ function Held({ authority, need }: { readonly authority: ExtensionAuthority; rea
 
 /**
  * What is asked of one resource, in one call, which the host answers again each time it says that changed: its labels, and where the resource is wanted (`wanted`) its own reading of it. It is asked while the connection is open and no more: neither is a reason to connect. A resource is
- * asked at most 64 tests, as many as the host takes; what is past them stays not known. The host reads what may be said of a label from the connection's catalog, so another revision of it asks again.
+ * asked at most 64 tests, as many as the host takes; what is past them is answered as not known. The host reads what may be said of a label from the connection's catalog, so another revision of it asks again.
  */
 function FollowResource({ authority, resource, lines, wanted }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string; readonly wanted: boolean }) {
   const [plugin, connection, key] = JSON.parse(resource) as [string, string, string];
@@ -82,6 +82,10 @@ function FollowResource({ authority, resource, lines, wanted }: { readonly autho
     let live = true;
     let asked = 0;
     const needs = all.slice(0, 64);
+    // What is past them is answered as not known, so that nothing waits for it.
+    for (const need of all.slice(64)) {
+      setServed(authority, need, null);
+    }
     const ask = (again = false) => {
       const turn = ++asks;
       asked = turn;
@@ -140,8 +144,7 @@ function FollowResource({ authority, resource, lines, wanted }: { readonly autho
   useEffect(() => () => {
     setReading(authority, resource, undefined);
   }, [authority, resource]);
-  // Only the tests that are asked: one that another offer pushed past the 64 is not known, and not what it was.
-  return lines === '' ? null : lines.split('\n').slice(0, 64).map(need => <Held key={need} authority={authority} need={need} />);
+  return lines === '' ? null : lines.split('\n').map(need => <Held key={need} authority={authority} need={need} />);
 }
 
 /** A reader for each line of `servedNeeds`, and one for each resource: nothing is read while no placement or page asks. */
