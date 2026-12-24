@@ -59,7 +59,7 @@ describe('failureWords', () => {
       expect(failureWords('input-sign-in', 'Input \u201clogin\u201d', rejected)?.line).not.toMatch(/keychain/i);
     }
 
-    expect(failureWords('sign-in')?.line).toBe('Sign in there. Omniview then asks again.');
+    expect(failureWords('sign-in')?.line).toBe('Sign in to the issuer. Omniview then asks again.');
   });
 
   it('has words for every failure the host says, read from the host\'s source, and none of them says Unknown', () => {
