@@ -567,6 +567,21 @@ What a plugin changes: a test that builds a `DataState` with an `error` gives it
 
 Why: a page could be refused because of work that nobody on it asked for, and the words it was given told the person to change a request that was right.
 
+## A source that lost its server says so early, and comes back by itself
+
+Changed, in the host:
+
+- A changed coverage is told with a `status` event, also when no row changed with it. A source that reports `unknown` for as long as its server is quiet is heard at once, and no longer has to change a row to be heard.
+- A source that ends with a failure is opened again by the host while somebody reads it: after 5, 10, 20, 40 and then every 60 seconds, each up to a quarter longer, and from the start after it held for a minute. A page is told nothing of an attempt that fails too. It was opened again only when its stream broke, three times, and then waited for a person. A refusal (`denied`), a request that the source cannot serve (`invalid`) and a source that is read once are not opened again by that rule, and neither is anything of a connection that is stopped.
+- While a server does not answer the check of its connection, the host opens no source of the connection again. The first check that is answered opens again what failed and a page shows, once, also what is read once or was refused (`denied`). The sources of a connection are opened at least 200 ms apart, and those of a plugin at least 25 ms.
+- The check of a connection runs every 10 seconds while a window reads a source of it that is followed (30 otherwise, and while its rows change), and at once when a source loses its server. While it fails it runs after 5, 10, 20, 40 and then every 60 seconds, as before, and also when a source finds its server again.
+- A check that is answered `UNAUTHORIZED` twice in a row is not made again by itself: the login needs a person, and asking could open a browser each time. The next check is made when a person presses Retry, comes back to the window or connects again. A plugin reports a login helper that failed as `UNAUTHORIZED`, not as `ERROR`, to have this.
+- `freshness` is `stale`, and `degraded` is true, on the state of a view that follows its source when two checks in a row were not answered, or one waited 5 seconds for nothing. The rows stay. The connection is `FAILED` when nothing answered for 15 seconds; it was at the second failed check.
+- A window hears `CONNECTED` only after it heard of a loss, found a failure with a check of its own, or had a call fail while the checks failed. It also did after one failed check of the host, and read all of its pages again.
+
+What a plugin changes: nothing. A page that asks a failed source again by a timer of its own no longer has to.
+
+Why: after an outage a page stayed on its error until somebody pressed Retry, and it could say that it was live for as long as a silent network took to be noticed.
 
 ## A custom page can have the control of a scope dimension
 
