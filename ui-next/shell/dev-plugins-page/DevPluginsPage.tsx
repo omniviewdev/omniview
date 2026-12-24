@@ -1,4 +1,4 @@
-import { EmptyState, ErrorBody, LoadingBody, PageHeader, Stack, ViewFrame, type PageHeaderState } from '@omniviewdev/kit';
+import { EmptyState, ErrorBody, LoadingBody, PageHeader, ViewFrame, type PageHeaderState } from '@omniviewdev/kit';
 import { HOST_PLUGIN, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { Card } from './Card';
 import { headerState } from './core/model';
@@ -49,11 +49,11 @@ function Body({ store }: { readonly store: DevPluginsStore }) {
   }
 
   return (
-    <Stack gap={24}>
+    <div className={styles.page}>
       {plugins.map((plugin) => (
         <Card key={plugin.id} plugin={plugin} asked={asked[plugin.id]} failure={failures[plugin.id]} store={store} />
       ))}
-    </Stack>
+    </div>
   );
 }
 
@@ -66,9 +66,7 @@ function DevPluginsView({ store }: { readonly store: DevPluginsStore }) {
       data-dp-page=""
       header={<PageHeader title={PAGE.title} subtitle={PAGE.subtitle} tile={{ icon: PAGE.icon }} state={state} />}
     >
-      <div className={styles.page}>
-        <Body store={store} />
-      </div>
+      <Body store={store} />
     </ViewFrame>
   );
 }

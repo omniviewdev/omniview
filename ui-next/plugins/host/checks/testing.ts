@@ -44,6 +44,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   let ofResources: readonly Row[] = [];
   /** Reads of a resource's problems that fail, and how many were asked. */
   let subjectFails = 0;
+  let subjectAnswersNothing = false;
   const subjects: Array<{ plugin: string; connection: string; addressKey: string }> = [];
   const refusals: Error[] = [];
   const opened: string[] = [];
@@ -71,11 +72,15 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
         throw hostError('UNAVAILABLE', 'The window is not ready.');
       }
 
+      if (subjectAnswersNothing) {
+        return null;
+      }
+
       const rows = ofResources.filter(({ subject }) => subject.plugin === wanted.plugin && subject.connection === wanted.connection
         && subject.reference !== undefined && subject.reference !== null && addressKey(subject.reference.address as ResourceAddress) === wanted.addressKey);
       return { rows };
     },
-    coverage: async () => ({ off: false, types: [], skipped: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage }),
+    coverage: async () => ({ off: false, types: [], skipped: [], turnedOff: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage }),
     suppressions: async () => ({ suppressions: [...suppressions], next: '' }),
     problem: async () => {
       if (problem === undefined) {
@@ -151,6 +156,14 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     ofResources: (next: readonly Row[]): void => {
       ofResources = next;
       changed();
+    },
+    /** The host holds these rows of resources from now, and says nothing. */
+    ofResourcesQuietly: (next: readonly Row[]): void => {
+      ofResources = next;
+    },
+    /** A read of a resource's problems is answered with nothing from now. */
+    answersNothing: (): void => {
+      subjectAnswersNothing = true;
     },
     /** The next read of a resource's problems fails. */
     failsSubject: (): void => {

@@ -61,7 +61,7 @@
     color: inherit;
     font: inherit;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .crumb {

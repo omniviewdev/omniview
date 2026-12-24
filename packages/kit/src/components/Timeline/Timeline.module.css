@@ -72,8 +72,8 @@
     --_meta: 160px;
   }
 
-  .root[data-ov-meta-width='240'] {
-    --_meta: 240px;
+  .root[data-ov-meta-width='256'] {
+    --_meta: 256px;
   }
 
   .root[data-ov-label-width='96'] {
@@ -199,7 +199,7 @@
     font: inherit;
     font-feature-settings: inherit;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   button.row > :first-child {

@@ -297,6 +297,7 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 		Off: coverage.Off, Unread: string(coverage.Unread), Passes: engine.Passes, Stale: engine.Stale,
 		Types:       make([]TypeCoverage, len(coverage.Types)),
 		Skipped:     make([]SkippedType, len(coverage.Skipped)),
+		TurnedOff:   append([]string{}, coverage.TurnedOff...),
 		Rows:        make([]CoverageRow, len(engine.Rows)),
 		Quarantines: make([]Quarantine, len(engine.Quarantines)),
 		Sources:     make([]SourceCoverage, len(coverage.Sources)),

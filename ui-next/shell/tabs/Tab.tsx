@@ -26,7 +26,7 @@ type TabProps = {
 const FALLBACK_GLYPH = 'box';
 
 /**
- * One tab of the strip: a face (28 px, equal width with its neighbours), the page's glyph, its title cut in the middle when it does not fit, the qualifier that tells it from a twin,
+ * One tab of the strip: a face (32 px, equal width with its neighbours), the page's glyph, its title cut in the middle when it does not fit, the qualifier that tells it from a twin,
  * and a close control that is always there (ch16 S17, S17b). It subscribes to its own slice of the model and renders when that changes: a title changing in another tab does not
  * touch this one. The tab is one tab stop of the strip's roving tablist. The close control is the pointer's: a tablist owns tabs and nothing else (axe: aria-required-children, a button
  * among them is "not allowed"), so the control is hidden from the accessibility tree and out of the tab order, and the keyboard and assistive technology close a tab the ways the tab itself

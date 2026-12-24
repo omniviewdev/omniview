@@ -458,8 +458,9 @@ describe('the ListRows stylesheet', () => {
     expect(rule('.row')['column-gap']).toBeUndefined();
   });
 
-  it('draws the glyph in the icon role, centred in its track', () => {
-    expect(rule('.icon')).toMatchObject({ display: 'flex', 'align-items': 'center', 'justify-content': 'center', color: 'var(--ov-icon)' });
+  it('draws the glyph in the icon role, at the start of its track, so that states of different words line up', () => {
+    expect(rule('.icon')).toMatchObject({ display: 'flex', 'align-items': 'center', color: 'var(--ov-icon)' });
+    expect(rule('.icon')).not.toHaveProperty('justify-content');
   });
 
   it('stacks the title over the detail in a box that clips, each on one line with an ellipsis', () => {
@@ -473,7 +474,7 @@ describe('the ListRows stylesheet', () => {
   });
 
   it('draws the meta muted, at the end of its track, clipped to it, with the text size of the row', () => {
-    expect(rule('.meta')).toMatchObject({ display: 'flex', 'align-items': 'center', 'justify-self': 'end', gap: 'var(--ov-spacing-8)', 'min-width': '0', 'max-width': '100%', overflow: 'hidden', color: 'var(--ov-fg-muted)' });
+    expect(rule('.meta')).toMatchObject({ display: 'flex', 'align-items': 'center', 'justify-self': 'end', gap: 'var(--ov-spacing-8)', 'min-width': '0', 'max-width': 'calc(100% + var(--ov-spacing-8))', overflow: 'hidden', color: 'var(--ov-fg-muted)' });
     expect(rule('.meta')['font-size']).toBeUndefined();
   });
 

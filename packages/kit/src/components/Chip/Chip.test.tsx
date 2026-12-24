@@ -371,7 +371,7 @@ describe('the Chip stylesheet', () => {
       expect(declarations['--_border'], shape).toBe('var(--ov-border-rest)');
     }
 
-    expect(rule('.root[data-ov-shape=\'action\']')).toMatchObject({ 'padding-inline': 'var(--ov-spacing-8)', 'justify-content': 'flex-start', cursor: 'pointer' });
+    expect(rule('.root[data-ov-shape=\'action\']')).toMatchObject({ 'padding-inline': 'var(--ov-spacing-8)', 'justify-content': 'flex-start', cursor: 'default' });
     // the Remove button sits at the edge, so the chip keeps no side of its own there
     expect(rule('.root[data-ov-shape=\'removable\']')['padding-inline']).toBe('var(--ov-spacing-8) 0');
   });
@@ -429,7 +429,7 @@ describe('the Chip stylesheet', () => {
       border: '0',
       background: 'transparent',
       color: 'var(--ov-icon)',
-      cursor: 'pointer',
+      cursor: 'default',
     });
     expect(rule('.remove:hover')).toEqual({ background: 'var(--ov-hover-toolbar)' });
   });

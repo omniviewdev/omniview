@@ -57,7 +57,7 @@
   .notice {
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
-    cursor: pointer;
+    cursor: default;
   }
 
   .result > * {
