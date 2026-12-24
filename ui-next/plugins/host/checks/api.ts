@@ -1,6 +1,6 @@
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { runAction } from '../../../../packages/omniviewdev-runtime/src/action/service';
-import type { CoverageAnswer, Explanation, SuppressionsAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { ChecksAnswer, CoverageAnswer, Explanation, SuppressionsAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import * as checks from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
 import type { Row, SearchAnswer, SubjectAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import * as problems from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/service';
@@ -15,6 +15,8 @@ export type FindingApi = {
   readonly explain: (encoded: string) => PromiseLike<Explanation | null>;
   /** What the checks of a connection cover. */
   readonly coverage: (encoded: string) => PromiseLike<CoverageAnswer | null>;
+  /** The checks of the plugin of a connection, as the connection runs them. */
+  readonly checks: (encoded: string) => PromiseLike<ChecksAnswer | null>;
   readonly suppressions: (encoded: string) => PromiseLike<SuppressionsAnswer | null>;
   /** The rows of the list of problems that are of one resource. */
   readonly subject: (encoded: string) => PromiseLike<SubjectAnswer | null>;
@@ -33,6 +35,7 @@ export type FindingApi = {
 export const productionFindingApi: FindingApi = {
   explain: async (encoded) => checks.Explain(encoded),
   coverage: async (encoded) => checks.Coverage(encoded),
+  checks: async (encoded) => checks.ListChecks(encoded),
   suppressions: async (encoded) => checks.Suppressions(encoded),
   subject: async (encoded) => problems.ForSubject(encoded),
   problem: async (encoded) => problems.Get(encoded),

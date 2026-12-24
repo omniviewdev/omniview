@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { DataTableLayout, IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, PageLinkTarget, StackBarPart, StatItem, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
-import type { ExtensionRootV1, GraphHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
+import type { ExtensionRootV1, FindingsHostV1, GraphHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from './definition.js';
 import type { DetailPageDefinition, DetailSource, DetailTab } from './detailDefinition.js';
 import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from './shell.js';
@@ -443,6 +443,8 @@ export type ContextV1 = {
   readonly panel?: PanelHostV1 | undefined;
   /** What a page reads of the graph of its plugin's own connections (`GraphHostV1`): the resources around a resource, its versions, what changed, what was observed, and the way to the Graph page. The hub answers every connection, recorded or not, and says in each answer what was not recorded. Absent on a host that predates it. */
   readonly graph?: GraphHostV1 | undefined;
+  /** What a page reads of what its plugin's own checks found on its plugin's own resources (`FindingsHostV1`): read it with `useFindings`. A list, detail, overview and custom page is given it; a sidebar hook and `usePrefetch` are not. Absent on a host that predates it. */
+  readonly findings?: FindingsHostV1 | undefined;
   /** What a detail or custom page asks of the settings of its own plugin (LH5): `connection`, the values each connection holds of the settings the plugin lets them override. A list page is given it too, for what its `layer` asks. Absent on a host that predates it, and on any other page. */
   readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
   /** What the person chose in the connection the page is read in (SC1): the one its route names, else the plugin's only connection. One entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a page that is read in no connection (its route names none and the plugin has not exactly one); read it as every value. */

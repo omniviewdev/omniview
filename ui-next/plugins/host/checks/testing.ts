@@ -1,6 +1,6 @@
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import type { CoverageAnswer, Explanation, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { Check, CoverageAnswer, Explanation, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
 
@@ -31,6 +31,8 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const listeners = new Set<() => void>();
   let explanation = initial;
   let coverage: Partial<CoverageAnswer> = {};
+  /** The checks of the connection's plugin, as far as a test says them. */
+  let loaded: ReadonlyArray<Partial<Check>> = [];
   let suppressions: readonly Suppression[] = [];
   let problem: Partial<Row> | undefined = { id: 'r-1', source: 'checks', key: 'f:f-1', state: 'open' };
   /** Pages of other rows that a search answers before the finding's own. */
@@ -81,6 +83,11 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       return { rows };
     },
     coverage: async () => ({ off: false, types: [], skipped: [], turnedOff: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage }),
+    checks: async () => ({
+      checks: loaded.map((check) => ({
+        id: '', version: '1', title: '', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', ...check,
+      })), notLoaded: [], unreadable: false,
+    }),
     suppressions: async () => ({ suppressions: [...suppressions], next: '' }),
     problem: async () => {
       if (problem === undefined) {
@@ -138,6 +145,9 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     },
     covers: (next: Partial<CoverageAnswer>): void => {
       coverage = next;
+    },
+    runsChecks: (next: ReadonlyArray<Partial<Check>>): void => {
+      loaded = next;
     },
     suppressed: (next: readonly Suppression[]): void => {
       suppressions = next;

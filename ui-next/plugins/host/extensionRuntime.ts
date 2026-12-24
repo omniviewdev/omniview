@@ -24,9 +24,9 @@ export type RuntimeScope = {
   readonly calls: RuntimeCalls;
 };
 
-/** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
+/** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. `useFindings` reads through the handle of a page (`ContextV1.findings`), which a contributor is given none of. */
 type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'detailStateOf' | 'exactAt' | 'exactBody' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'listSourceStateOf' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
-  | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
+  | 'typeVisualKey' | 'unobservedSet' | 'useFindings' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** Graph helpers and deeply frozen presets grant no graph access. The demand hook schedules caller-supplied inputs only; metric reads stay bound below. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
@@ -194,9 +194,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
 
   const graph = Object.fromEntries(GRAPH.map((name) => [name, runtime[name]]));
 
-  const { addressKey, connectionVisualKey, coverageUnitsOf, detailStateOf, exactAt, exactBody, folderVisualKey, isCancelledError, jsonToValue, listSourceStateOf, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
+  const { addressKey, connectionVisualKey, coverageUnitsOf, detailStateOf, exactAt, exactBody, folderVisualKey, isCancelledError, jsonToValue, listSourceStateOf, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useFindings, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
   return Object.freeze(Object.assign(Object.create(null) as Record<string, unknown>, bound, {
-    addressKey, connectionVisualKey, coverageUnitsOf, detailStateOf, exactAt, exactBody, folderVisualKey, isCancelledError, jsonToValue, listSourceStateOf, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource,
+    addressKey, connectionVisualKey, coverageUnitsOf, detailStateOf, exactAt, exactBody, folderVisualKey, isCancelledError, jsonToValue, listSourceStateOf, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useFindings, useVisual, useWatchedVisual, valueToJSON, visualSource,
     ErrorTypes: Object.freeze({ ...runtime.ErrorTypes }),
     ...graph,
   }));

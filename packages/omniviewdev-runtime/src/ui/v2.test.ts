@@ -56,6 +56,7 @@ const VALUES = [
   'useConnectionMetadata',
   'useConnectionReadiness',
   'useConnections',
+  'useFindings',
   'useGraphSignalDemand',
   'useMetricCatalog',
   'useMetricObservation',
