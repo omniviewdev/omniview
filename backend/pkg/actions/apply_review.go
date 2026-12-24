@@ -28,7 +28,19 @@ const (
 	// applyConflictRunes is the public sentence's bound.
 	applyConflictRunes    = 512
 	applyConflictSentence = "The resource changed since it was read."
+	applyRefusalSentence  = "The plugin refused the edited object."
+	applyPolicyReason     = "forbidden by a policy"
 )
+
+// applyRefusalReason is what a refused field is said to be. A plugin's field map says one of these reasons word for word; any other value of it reads
+// as "refused", so that none of the plugin's text is shown.
+func applyRefusalReason(said string) string {
+	switch said {
+	case "cannot be changed after creation", "required", "not one of the allowed values", "not valid", "too long or too many", "duplicate", applyPolicyReason:
+		return said
+	}
+	return "refused"
+}
 
 // applyReview is what a person is told of one write: the changes it makes of what was read, and after a dry run where what the server would store
 // differs from the edit (before is what was asked for, after what the server would store).
@@ -93,7 +105,7 @@ func ownedRefusal(plan ApplyPlan, draft resourcev2.Value) string {
 	if len(edited) == 0 {
 		return ""
 	}
-	names, unnamed := fieldList(edited, plan.Privacy, applyOwnedBytes)
+	names, unnamed := fieldList(edited, plan.Privacy, applyOwnedBytes, nil)
 	switch {
 	case len(names) == 0:
 		return "The edit changes a field the server owns. Put it back as it was read."
@@ -120,7 +132,7 @@ func ApplyConflictSentence(patch []resourcev2.FieldChange, fields map[string]str
 			held = append(held, change.Path)
 		}
 	}
-	names, unnamed := fieldList(held, scope, applyFieldBytes)
+	names, unnamed := fieldList(held, scope, applyFieldBytes, nil)
 	sentence := applyConflictSentence
 	if len(names) > 0 {
 		sentence += " These fields no longer hold what was read: " + strings.Join(names, ", ") + "."
@@ -137,19 +149,66 @@ func ApplyConflictSentence(patch []resourcev2.FieldChange, fields map[string]str
 	return sentence
 }
 
-// fieldList names paths for a sentence, each once, up to the byte bound, and counts those it cannot name.
-func fieldList(paths []resourcev2.FieldPath, scope ApplyScope, limit int) ([]string, int) {
+// ApplyRefusalSentence is the host's sentence for a write that a plugin refuses as not valid. The plugin's field map is untrusted, as a conflict's is:
+// only the places of the host's own edit are looked up in it, and each value only says which of the host's reasons to give. A field is named by the
+// host's own path, which ends at the first hidden field; no value is named. The edit of a patch is its changes; the edit of a write of the whole object
+// is what the host finds between the stored object and the one sent. A refusal by a policy alone names no field: the policy refused the change.
+func ApplyRefusalSentence(stored resourcev2.Value, sent resourcev2.MutationRequest, fields map[string]string, scope ApplyScope) string {
+	if len(fields) == 0 || len(fields) > resourcev2.MaxConflictFields {
+		return applyRefusalSentence
+	}
+	patch := sent.Patch
+	if patch == nil {
+		patch = buildPatch(stored, sent.Input)
+	}
+	var held []resourcev2.FieldPath
+	policy := true
+	for _, change := range patch {
+		if reason, ok := fields[change.Path.Pointer()]; ok {
+			held = append(held, change.Path)
+			policy = policy && reason == applyPolicyReason
+		}
+	}
+	if len(held) == 0 {
+		return applyRefusalSentence
+	}
+	if policy {
+		return applyRefusalSentence + " A policy forbids this change."
+	}
+	names, unnamed := fieldList(held, scope, applyFieldBytes, func(path resourcev2.FieldPath) string {
+		return " (" + applyRefusalReason(fields[path.Pointer()]) + ")"
+	})
+	sentence := applyRefusalSentence
+	if len(names) > 0 {
+		sentence += " Refused fields: " + strings.Join(names, ", ") + "."
+	}
+	if unnamed > 0 {
+		sentence += " Refused fields that are not named: " + strconv.Itoa(unnamed) + "."
+	}
+	if public, ok := apperror.PublicText(sentence, applyConflictRunes); !ok || public != sentence {
+		return applyRefusalSentence
+	}
+	return sentence
+}
+
+// fieldList names paths for a sentence, each once, up to the byte bound, and counts those it cannot name. note, where there is one, is what the
+// sentence says after a path's name; of the paths that read the same, the first one's is said.
+func fieldList(paths []resourcev2.FieldPath, scope ApplyScope, limit int, note func(resourcev2.FieldPath) string) ([]string, int) {
 	var names []string
 	seen := map[string]bool{}
 	size, unnamed := 0, 0
 	for _, path := range paths {
 		words, ok := fieldWords(shownPrefix(scope, path))
+		name := words
+		if note != nil {
+			name += note(path)
+		}
 		switch {
 		case ok && seen[words]:
-		case ok && size+len(words)+len(", ") <= limit:
+		case ok && size+len(name)+len(", ") <= limit:
 			seen[words] = true
-			names = append(names, words)
-			size += len(words) + len(", ")
+			names = append(names, name)
+			size += len(name) + len(", ")
 		default:
 			unnamed++
 		}

@@ -111,13 +111,13 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 				writer = patchWriter{patcher: modes.patcher}
 			}
 			record, dispatchErr := c.dispatchMutation(ctx, source, writer, sent, verified)
-			return record, applyProviderError(dispatchErr, sent.Patch, privacy)
+			return record, applyProviderError(dispatchErr, applyWritten{sent: sent, stored: stored.Body, privacy: privacy})
 		},
 		Release: release,
 	}
 	if modes.previews || modes.previewsPatches {
 		plan.DryRun = func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
-			record, dryErr := c.dryRunMutation(ctx, source, stamp, modes.previewer, sent, descriptor, privacy)
+			record, dryErr := c.dryRunMutation(ctx, source, stamp, modes.previewer, applyWritten{sent: sent, stored: stored.Body, privacy: privacy}, descriptor)
 			// The privacy rules are the read representation's: an answer of another cannot be read by them, so none of it is. Its revision is not compared:
 			// it is of the record the write would store, and the expected revision sent with the dry run holds the concurrency.
 			if dryErr == nil && record.Representation != stored.Representation {
@@ -212,17 +212,18 @@ func (w patchWriter) Mutate(ctx context.Context, request resourcev2.MutationRequ
 }
 
 // dryRunMutation asks the plugin what a write would store, under the fences of the write itself. It is no write: nothing is observed, counted or recorded.
-func (c *controller) dryRunMutation(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, previewer resourcev2.DryRunMutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType, privacy actions.ApplyScope) (resourcev2.Record, error) {
+func (c *controller) dryRunMutation(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, previewer resourcev2.DryRunMutator, written applyWritten, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
 	var none resourcev2.Record
 	if err := c.finalMutationFence(ctx, source, stamp); err != nil {
 		return none, err
 	}
-	record, err := previewer.MutateDryRun(ctx, request)
+	record, err := previewer.MutateDryRun(ctx, written.sent)
 	if err != nil {
-		return none, applyProviderError(err, request.Patch, privacy)
+		return none, applyProviderError(err, written)
 	}
-	if err = resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
-		return none, applyProviderError(err, nil, nil)
+	if err = resourcev2.ValidateOperationResult(written.sent, record, descriptor); err != nil {
+		var unwritten applyWritten
+		return none, applyProviderError(err, unwritten)
 	}
 	if record.Coverage.Kind != readCoverageComplete {
 		return none, resourcev2.NewError("UNSUPPORTED", "Apply needs the whole object, and the plugin's dry run returned part of it.")
@@ -286,29 +287,36 @@ func (s applyScope) Hidden() bool {
 
 const applyConflictCode = "CONFLICT"
 
+// applyWritten is a write a plugin was asked for, with what the host read and may show. It is zero where a refusal is of no write.
+type applyWritten struct {
+	sent    resourcev2.MutationRequest
+	stored  resourcev2.Value
+	privacy actions.ApplyScope
+}
+
 // applyProviderError replaces a plugin's refusal of an apply's read, dry run or write with the host's own sentence for its class. The plugin's sentence
 // can echo what it was sent, which may hold a secret: it is neither shown nor logged. Its field map is dropped with it: the apply answers with the
-// host's sentence only, and that sentence, for a conflict of a patch, names the fields the host sent, by the host's own paths. A cancellation stays
-// what it is.
-func applyProviderError(err error, patch []resourcev2.FieldChange, privacy actions.ApplyScope) error {
+// host's sentence only, and that sentence, for a conflict of a patch or a write refused as not valid, names fields of the host's own edit, by the
+// host's own paths. A cancellation stays what it is.
+func applyProviderError(err error, written applyWritten) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	var reply *resourcev2.ResourceOperationError
+	var fields map[string]string
+	if errors.As(err, &reply) && reply != nil {
+		fields = reply.Fields
 	}
 	code := resourcev2.ErrorCode(err)
 	switch code {
 	case applyConflictCode:
-		var reply *resourcev2.ResourceOperationError
-		var fields map[string]string
-		if errors.As(err, &reply) && reply != nil {
-			fields = reply.Fields
-		}
-		return resourcev2.NewError(code, actions.ApplyConflictSentence(patch, fields, privacy))
+		return resourcev2.NewError(code, actions.ApplyConflictSentence(written.sent.Patch, fields, written.privacy))
 	case errorCodeNotFound:
 		return resourcev2.NewError(code, "The resource no longer exists.")
 	case scopeCodeResetRequired:
 		return resourcev2.NewError(code, "The resource was replaced since it was read.")
 	case scopeCodeInvalidRequest:
-		return resourcev2.NewError(code, "The plugin refused the edited object.")
+		return resourcev2.NewError(code, actions.ApplyRefusalSentence(written.stored, written.sent, fields, written.privacy))
 	case forbiddenCode, unauthorizedCode:
 		return resourcev2.NewError(code, "The plugin did not allow this change.")
 	case "":
@@ -343,7 +351,8 @@ func (c *controller) readApplyBase(ctx context.Context, source actionCatalogSour
 	}
 	stored, err := getter.Get(ctx, request)
 	if err != nil {
-		return none, applyProviderError(err, nil, nil)
+		var unwritten applyWritten
+		return none, applyProviderError(err, unwritten)
 	}
 	if err = invocation.Recheck(ctx); err != nil {
 		return none, err
