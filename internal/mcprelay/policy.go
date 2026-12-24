@@ -186,6 +186,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	var policy struct {
 		Sharing    json.RawMessage `json:"sharing"`
 		SearchText json.RawMessage `json:"searchText"`
+		Seen       json.RawMessage `json:"seen"`
 	}
 	if len(keys.Context) > 0 && string(keys.Context) != jsonNull {
 		if err := json.Unmarshal(keys.Context, &policy); err != nil {
@@ -204,7 +205,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 		name  string
 		value json.RawMessage
 	}{
-		{"context", keys.Context}, {"context.sharing", policy.Sharing}, {"context.searchText", policy.SearchText}, {"agentContent", keys.AgentContent},
+		{"context", keys.Context}, {"context.sharing", policy.Sharing}, {"context.searchText", policy.SearchText}, {"context.seen", policy.Seen}, {"agentContent", keys.AgentContent},
 		{"graphReads", keys.GraphReads}, {"response", keys.Response}, {"response.bytes", response.Bytes},
 	} {
 		if string(key.value) == jsonNull {

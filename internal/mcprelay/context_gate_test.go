@@ -213,7 +213,7 @@ func TestContextWantsIsToldTheSavedLevelWhenTheDocumentIsRead(t *testing.T) {
 	store := &memoryStore{}
 	saved := DefaultConfig("shared-secret")
 	saved.Enabled = true
-	saved.Context.Sharing = SharingSelection
+	saved.Context.Sharing, saved.Context.Seen = SharingSelection, true
 	require.NoError(t, store.SaveMCPRelayConfig(saved))
 	var told []agentcontext.Sharing
 	relay := New(Options{
