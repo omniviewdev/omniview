@@ -380,6 +380,36 @@ export type ChangeStepperProps = {
 export function changeTimes(pages: readonly AxisChangePage[]): readonly bigint[];
 
 // @public
+export type ChartAnnotation = {
+    readonly id: string;
+    readonly label: string;
+    readonly startMs: number;
+    readonly endMs?: number | undefined;
+    readonly tone: 'info' | 'warning' | 'error';
+};
+
+// @public (undocumented)
+export type ChartAnnotations = {
+    readonly items: readonly ChartAnnotation[];
+    readonly selectedId: string | null;
+    readonly onSelect: (id: string | null) => void;
+};
+
+// @public (undocumented)
+export type ChartInspection = {
+    readonly summary: string;
+    readonly stops: readonly ChartStop[];
+    readonly timeMs: number | null;
+    readonly onChange: (timeMs: number) => void;
+};
+
+// @public
+export type ChartStop = {
+    readonly timeMs: number;
+    readonly text: string;
+};
+
+// @public
 export function Checkbox(input: CheckboxProps): JSX.Element;
 
 // @public (undocumented)
@@ -2760,6 +2790,8 @@ export type LineChartProps = {
     readonly height?: LineChartHeight | undefined;
     readonly legend?: boolean | undefined;
     readonly zone?: TimeZoneMode | undefined;
+    readonly annotations?: ChartAnnotations | undefined;
+    readonly inspection?: ChartInspection | undefined;
 } & DataAttributes;
 
 // @public (undocumented)

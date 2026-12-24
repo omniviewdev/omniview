@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 8,
+  "revision": 9,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:cbedbe8208236288475b0f6bc2130db6035b1bb57afdc8fc5e8916a0b1941529",
+  "digest": "sha256:fccf1c11bf598113a426d50b38a09b7bdab0bf9d73a2e4c26e0cfd758c04f8fa",
   "items": [
     {
       "key": "export:AccessChip",
@@ -204,6 +204,22 @@
     {
       "key": "export:ChangeStepperProps",
       "since": 0
+    },
+    {
+      "key": "export:ChartAnnotation",
+      "since": 9
+    },
+    {
+      "key": "export:ChartAnnotations",
+      "since": 9
+    },
+    {
+      "key": "export:ChartInspection",
+      "since": 9
+    },
+    {
+      "key": "export:ChartStop",
+      "since": 9
     },
     {
       "key": "export:Checkbox",
@@ -4388,6 +4404,62 @@
     {
       "key": "member:ChangeStepperProps.previousDisabledReason",
       "since": 0
+    },
+    {
+      "key": "member:ChartAnnotation.endMs",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotation.id",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotation.label",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotation.startMs",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotation.tone",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotations.items",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotations.onSelect",
+      "since": 9
+    },
+    {
+      "key": "member:ChartAnnotations.selectedId",
+      "since": 9
+    },
+    {
+      "key": "member:ChartInspection.onChange",
+      "since": 9
+    },
+    {
+      "key": "member:ChartInspection.stops",
+      "since": 9
+    },
+    {
+      "key": "member:ChartInspection.summary",
+      "since": 9
+    },
+    {
+      "key": "member:ChartInspection.timeMs",
+      "since": 9
+    },
+    {
+      "key": "member:ChartStop.text",
+      "since": 9
+    },
+    {
+      "key": "member:ChartStop.timeMs",
+      "since": 9
     },
     {
       "key": "member:CheckboxProps.checked",
@@ -9054,12 +9126,20 @@
       "since": 0
     },
     {
+      "key": "member:LineChartProps.annotations",
+      "since": 9
+    },
+    {
       "key": "member:LineChartProps.format",
       "since": 0
     },
     {
       "key": "member:LineChartProps.height",
       "since": 0
+    },
+    {
+      "key": "member:LineChartProps.inspection",
+      "since": 9
     },
     {
       "key": "member:LineChartProps.label",
