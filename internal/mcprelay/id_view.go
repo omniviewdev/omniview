@@ -288,6 +288,8 @@ func (r *Relay) takeView(ids idView) {
 	r.cfg = next
 	if altered {
 		r.authority.narrow(next)
+		// The watch of a subscription holds a bound read: one admitted before the view took something away is admitted again.
+		r.projectProvidersLocked()
 	} else {
 		r.authority.relist(ids)
 	}
@@ -325,6 +327,9 @@ func (a *Authority) narrow(next Config) {
 	a.mu.Lock()
 	before := a.cfg
 	a.cfg = next.clone()
+	if before.narrowsAny(&a.cfg) {
+		a.narrowed++
+	}
 	for _, call := range a.calls {
 		if call.bound && a.narrowedLocked(call, &before) {
 			call.cancel()

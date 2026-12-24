@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -36,10 +35,11 @@ const (
 
 // ServiceWrapper exposes the relay to the frontend through Wails bindings.
 type ServiceWrapper struct {
-	Relay   *Relay
-	Windows invocation.AuthenticatedWindows
-	stop    sync.Once
-	stopErr error
+	Relay    *Relay
+	Windows  invocation.AuthenticatedWindows
+	stopping atomic.Bool
+	// stopped is the result of the shutdown of the relay once it has ended.
+	stopped atomic.Pointer[error]
 }
 
 func (s *ServiceWrapper) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -89,9 +89,19 @@ func (wailsNotifier) NativeWindowCall(ctx context.Context) bool {
 }
 
 func (s *ServiceWrapper) ServiceShutdown() error {
-	// A desktop quit can drain the relay before Wails makes its own pass.
-	s.stop.Do(func() { s.stopErr = s.Relay.ServiceShutdown() })
-	return s.stopErr
+	// A desktop quit drains the relay off the main thread before Wails makes its own pass.
+	if s.stopping.CompareAndSwap(false, true) {
+		err := s.Relay.ServiceShutdown()
+		s.stopped.Store(&err)
+		return err
+	}
+	if err := s.stopped.Load(); err != nil {
+		return *err
+	}
+	// A logout or a restart makes that pass while the drain still runs, on the main thread, which the drain needs for the
+	// clipboard: this pass takes the copied credential off itself and does not wait.
+	s.Relay.clearCopied()
+	return nil
 }
 
 // ConfigView is the server part of the settings page. It carries no
@@ -116,6 +126,8 @@ type ConfigView struct {
 	// saved choices for single tools that give more. Both are what a reset removes.
 	WiderConnections  int `json:"widerConnections"`
 	LooserToolChoices int `json:"looserToolChoices"`
+	// ResetChangesPreset says that a reset would give the global policy another preset.
+	ResetChangesPreset bool `json:"resetChangesPreset"`
 	// AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
 	// switch is off shows no content to agents whatever it says.
 	AgentContentOff []string `json:"agentContentOff"`
@@ -256,6 +268,7 @@ func (s *ServiceWrapper) configView() ConfigView {
 		SavedToolChoices:          r.cfg.toolChoices(),
 		WiderConnections:          reset.Wider,
 		LooserToolChoices:         reset.Choices,
+		ResetChangesPreset:        copied.Global.Preset != r.cfg.Global.Preset,
 		AgentContentOff:           r.cfg.agentContentOff(),
 		Quarantined:               r.cfg.quarantinedViews(),
 		RefusedIDsUnknown:         r.cfg.refusedUnknown,
@@ -315,6 +328,7 @@ func (r *Relay) holdCopied(text string) {
 		}
 	}
 	r.mu.Lock()
+	r.copied = text
 	if r.stopped {
 		r.mu.Unlock()
 		remove()
@@ -325,6 +339,17 @@ func (r *Relay) holdCopied(text string) {
 		r.stopCopied()
 	}
 	r.stopCopied, r.removeCopied = r.after(clipboardHold, remove), remove
+}
+
+// clearCopied takes the last copied credential off the clipboard now, also where its removal is under way: for the main
+// thread, which that removal waits for.
+func (r *Relay) clearCopied() {
+	r.mu.Lock()
+	text := r.copied
+	r.mu.Unlock()
+	if text != "" {
+		r.notifier.ClearCopied(text)
+	}
 }
 
 func (s *ServiceWrapper) admitCredentialCopy(ctx context.Context, kind string) (string, string, error) {
@@ -455,15 +480,15 @@ func (s *ServiceWrapper) SetPort(ctx context.Context, port int) error {
 	return nil
 }
 
-// readTools are the tools that the preset read-only gives. Only the host's own tools are among them.
-func (r *Relay) readTools() []string {
-	var names []string
+// readTools are the listed tools that the preset read-only gives. Only the host's own tools are among them.
+func (r *Relay) readTools() []ToolInfo {
+	var reads []ToolInfo
 	for _, tool := range r.catalog {
 		if tool.agentPolicy().TrustedReadOnly() {
-			names = append(names, tool.MCPName)
+			reads = append(reads, tool)
 		}
 	}
-	return names
+	return reads
 }
 
 // ResetAgentTools leaves agents nothing that they may change (resetToReadOnly). Where the global preset was none it opens the
@@ -474,16 +499,23 @@ func (s *ServiceWrapper) ResetAgentTools(ctx context.Context) error {
 	}
 	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		change := next.resetToReadOnly(s.Relay.readTools())
-		if change.Choices == 0 && change.Connections == 0 && before.Global.Preset == actions.PresetReadOnly && !before.GraphReads {
+		if change.Choices == 0 && change.Connections == 0 && before.Global.Preset == next.Global.Preset && !before.GraphReads {
 			return settingsWithoutConfirmation(errSettingsUnchanged)
 		}
-		return settingsConfirmation("reset-tools", "Reset agent tools to read-only",
-			"Agents can change nothing afterwards: the preset becomes read-only, here and on every connection with a wider one of its own, "+
-				"and saved choices that give a tool more are removed. Blocks, tools you turned off and confirmations you require stay. "+
-				"Graph reads are turned off.",
+		// The consent window cuts a long message: what opens comes first.
+		var message string
+		if before.Global.Preset == actions.PresetNone && next.Global.Preset == actions.PresetReadOnly {
+			message = "Your preset was None, so the read tools open. "
+		}
+		message += "Agents can change nothing afterwards: wider presets and tool choices go. " +
+			"Blocks, tools you turned off and confirmations stay. Graph reads are turned off."
+		if change.Own {
+			message += " A preset of your own becomes None with its read tools on."
+		}
+		return settingsConfirmation("reset-tools", "Reset agent tools to read-only", message,
 			"Reset tools", globalPolicyScope(), map[string]string{
 				"connections that change": strconv.Itoa(change.Connections), "tool choices removed": strconv.Itoa(change.Choices),
-				settingsBeforeKey: before.Global.Preset, settingsAfterKey: actions.PresetReadOnly,
+				settingsBeforeKey: before.Global.Preset, settingsAfterKey: next.Global.Preset,
 			}), nil
 	})
 	if errors.Is(err, errSettingsUnchanged) {
