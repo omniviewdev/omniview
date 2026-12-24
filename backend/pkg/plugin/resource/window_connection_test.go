@@ -29,13 +29,15 @@ func TestAListedProfileOfAHostOverrideSaysNoFormerID(t *testing.T) {
 	}
 }
 
-// A profile's name and a role's ARN are not a page's to read: no answer to a window says how a connection signs in, nor
-// what it was called before. The plugin's own contexts, which the host builds from GetConnection, keep both.
+// A profile's name, a role's ARN and the keys of what a connection reaches are not a page's to read: no answer to a
+// window says how a connection signs in, what its keys are, nor what it was called before. The plugin's own contexts,
+// which the host builds from GetConnection, keep all of them.
 func TestNoAnswerToAWindowSaysHowAConnectionSignsIn(t *testing.T) {
 	ctrl, emitter := newTestControllerWithEmitter(t)
 	signed := profileTestConnection("route", "A")
 	signed.SignIn = link.SignIns{{Kind: link.KindAWSProfile, Value: "canary@0011223344556677"}}
 	signed.FormerIDs = types.FormerIDs{"canary-former"}
+	signed.Keys = []link.ConnectionKey{{Kind: link.KindAWSProfile, Value: "canary-key@0011223344556677"}}
 	provider := connectionOverlayTestProvider(signed)
 	answered := func(context.Context, string) (types.ConnectionStatus, error) {
 		connection := signed
@@ -92,4 +94,5 @@ func TestNoAnswerToAWindowSaysHowAConnectionSignsIn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, signed.SignIn, kept.SignIn)
 	require.Equal(t, signed.FormerIDs, kept.FormerIDs)
+	require.Equal(t, signed.Keys, kept.Keys)
 }
