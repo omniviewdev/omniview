@@ -117,9 +117,13 @@ func (c *controller) observeHintCatalog(pluginID string, route resourcev2.Access
 // observeReadCatalog makes a valid catalog that an operation asked the plugin for the route's, as routeCatalog does, also
 // when the operation is then refused: what the host says it holds of a type (HeldType) is then not of a catalog that the
 // plugin no longer answers. A catalog whose added kinds do not stand under the plugin's name is not held, as routeCatalog
-// holds none.
-func (c *controller) observeReadCatalog(pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, read uint64) {
-	if graphextract.AdmitKeys(pluginID, catalog) == nil {
+// holds none, and neither is one of a connection that has stopped or changed since it was asked for: no retirement would
+// drop it.
+func (c *controller) observeReadCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog, read uint64) {
+	c.pluginsMu.RLock()
+	_, err := c.catalogStateLocked(ctx, pluginID, admission, nil)
+	c.pluginsMu.RUnlock()
+	if err == nil && graphextract.AdmitKeys(pluginID, catalog) == nil {
 		c.observeHintCatalog(pluginID, route, admission, catalog, read)
 	}
 }

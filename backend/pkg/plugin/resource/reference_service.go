@@ -61,7 +61,7 @@ func (c *controller) ResolveReference(ctx context.Context, pluginID string, inpu
 	if err := resourcev2.ValidateCatalog(catalog); err != nil {
 		return _result, err
 	}
-	c.observeReadCatalog(pluginID, input.Route, captureCatalogAdmission(ctx, generation), catalog, read)
+	c.observeReadCatalog(ctx, pluginID, input.Route, captureCatalogAdmission(ctx, generation), catalog, read)
 	var descriptor *resourcev2.ResourceType
 	for i := range catalog.Types {
 		if catalog.Types[i].Type == input.Type {

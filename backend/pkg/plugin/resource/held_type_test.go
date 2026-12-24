@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -192,4 +193,95 @@ func TestHeldTypeAnswersNothingOfATypeThatAReadSawGone(t *testing.T) {
 			assert.False(t, f.holds("gadgets"))
 		})
 	}
+}
+
+// A first read has no record that a stop could retire: what it answers after the stop is of a connection that is gone.
+func TestAReadThatOutlivesItsConnectionHoldsNoCatalog(t *testing.T) {
+	f := newHeldFixture(t)
+	asked, release := make(chan struct{}), make(chan struct{})
+	answer := f.provider.CatalogFunc
+	f.provider.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+		close(asked)
+		<-release
+		return answer(context.WithoutCancel(ctx), request)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.ctrl.ResolveReference(testInvocationContext(), "p1", ResolveReferenceRequest{
+			Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets", Scope: []resource.ScopeEntry{}, ID: "w-1",
+		})
+		done <- err
+	}()
+	<-asked
+	_, err := f.ctrl.StopConnection(testInvocationContext(), "p1", "conn-1")
+	require.NoError(t, err)
+
+	close(release)
+	<-done
+
+	f.ctrl.presentationMu.Lock()
+	defer f.ctrl.presentationMu.Unlock()
+	assert.Empty(t, f.ctrl.hintRoutes)
+}
+
+// The check before a delete reads the catalog again: what it sees is held, and the declaration of before says nothing.
+func TestHeldTypeAnswersNothingOfACatalogThatTheCheckBeforeADeleteSawReplaced(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	initial := canonicalTestCatalog("native", "pods")
+	var rotated atomic.Bool
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+		catalog := initial
+		if rotated.Load() {
+			catalog.Revision = "replacement"
+		}
+		return catalog, nil
+	})
+	registerMockPlugin(ctrl, "p1", provider)
+	request := deleteConsentRequest(t, ctrl)
+	presented, approve := holdDeleteConsent(ctrl)
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := ctrl.Mutate(ctx, "p1", request)
+		done <- err
+	}()
+	waitForDeleteConsent(t, presented)
+	_, ok := ctrl.HeldType("p1", "conn-1", "pods")
+	require.True(t, ok)
+
+	rotated.Store(true)
+	close(approve)
+	require.Error(t, waitForDeleteConsent(t, done))
+
+	_, ok = ctrl.HeldType("p1", "conn-1", "pods")
+	assert.False(t, ok)
+}
+
+// A catalog that changed under one revision is refused to the page of the old plan, and is the plugin's answer all the
+// same.
+func TestHeldTypeFollowsAnInventoryReadThatRefusesTheSameRevision(t *testing.T) {
+	ctrl, provider := estateTestProvider(t, "route")
+	catalog := catalogWithInventoryPeer()
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return catalog, nil })
+	provider.EnumerateFunc = func(_ context.Context, req resource.EnumerateRequest) (resource.SourcePage, error) {
+		return estateTestPage(req, "first", new("continuation")), nil
+	}
+	estateTestStart(t, ctrl, "route")
+	ctx, run, input := plannedInventoryCatalogRead(t, ctrl, estateTestPolicy(estateTestRule()))
+	page, _, err := ctrl.enumerateInventory(ctx, estateTestPlugin, input, run)
+	require.NoError(t, err)
+	input.Request.Cursor = page.NextCursor
+	held, ok := ctrl.HeldType(estateTestPlugin, "route", estateTestKind)
+	require.True(t, ok)
+	require.False(t, held.HiddenFromAgents())
+
+	catalog.Types[0].AgentValues = resource.AgentValuesHidden
+	_, _, err = ctrl.enumerateInventory(ctx, estateTestPlugin, input, run)
+	require.ErrorIs(t, err, errInventoryCatalogChanged)
+
+	held, ok = ctrl.HeldType(estateTestPlugin, "route", estateTestKind)
+	require.True(t, ok)
+	assert.True(t, held.HiddenFromAgents())
 }

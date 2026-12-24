@@ -55,8 +55,12 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 	}
 	if digest, ok := inventoryCatalogFingerprint(catalog); !ok || digest != run.proof.digest {
 		// An equal revision is not proof of an equal catalog. Validate the new
-		// answer, but never use it to dispatch a page of the old plan.
-		return ctx, resourcev2.ResourceType{}, rejectChangedInventoryCatalog(catalog)
+		// answer and hold it, but never use it to dispatch a page of the old plan.
+		if err = resourcev2.ValidateCatalog(catalog); err != nil {
+			return ctx, resourcev2.ResourceType{}, errors.Join(errInventoryCatalogChanged, err)
+		}
+		c.observeReadCatalog(ctx, pluginID, target.Route, captureCatalogAdmission(ctx, generation), catalog, read)
+		return ctx, resourcev2.ResourceType{}, errInventoryCatalogChanged
 	}
 	current, err := c.inventoryCatalogAuthorityCurrent(ctx, generation, run)
 	if err != nil {
@@ -80,13 +84,6 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	return resourcev2.WithCatalogRevision(ctx, catalog.Revision), descriptor, nil
-}
-
-func rejectChangedInventoryCatalog(catalog resourcev2.Catalog) error {
-	if err := resourcev2.ValidateCatalog(catalog); err != nil {
-		return errors.Join(errInventoryCatalogChanged, err)
-	}
-	return errInventoryCatalogChanged
 }
 
 func (c *controller) inventoryCatalogAuthorityCurrent(ctx context.Context, generation *pluginState, run *inventorySearchRun) (bool, error) {

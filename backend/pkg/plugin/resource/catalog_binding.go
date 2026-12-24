@@ -745,7 +745,7 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
 		return actions.Catalog{}, err
 	}
-	s.ctrl.observeReadCatalog(s.plugin, s.route, s.admission, catalog, read)
+	s.ctrl.observeReadCatalog(ctx, s.plugin, s.route, s.admission, catalog, read)
 	encoded, err := json.Marshal(catalog)
 	if err != nil {
 		return actions.Catalog{}, err

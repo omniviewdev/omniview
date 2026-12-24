@@ -128,7 +128,7 @@ func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID st
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	c.observeReadCatalog(pluginID, route, captureCatalogAdmission(ctx, generation), catalog, read)
+	c.observeReadCatalog(ctx, pluginID, route, captureCatalogAdmission(ctx, generation), catalog, read)
 	// A changed catalog need not support the old plan's operation. Observe
 	// it under the plan's stamp, then require replanning instead of dispatch.
 	changed := expected.revision != nil && catalog.Revision != expected.revision.revision
@@ -770,13 +770,15 @@ func currentDeleteCatalog(ctx context.Context, source actionCatalogSource, stamp
 	if err := source.checkStamp(ctx, stamp); err != nil {
 		return resourcev2.Catalog{}, err
 	}
-	catalog, _, err := source.ctrl.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
+	defer source.ctrl.beginCatalogRead()()
+	catalog, read, err := source.ctrl.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
 	if err != nil {
 		return resourcev2.Catalog{}, err
 	}
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
 		return resourcev2.Catalog{}, err
 	}
+	source.ctrl.observeReadCatalog(ctx, source.plugin, source.route, source.admission, catalog, read)
 	if err = checkObservedCatalog(ctx, source.plugin, source.route, catalog); err != nil {
 		return resourcev2.Catalog{}, err
 	}
