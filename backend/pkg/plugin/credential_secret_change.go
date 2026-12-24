@@ -21,11 +21,11 @@ func (s *CredentialService) secretChanged(ctx context.Context, stored *StoredCre
 		return
 	}
 	for _, use := range inputs {
-		changed = append(changed, credentialhost.CredentialID(use.Recipe))
+		changed = append(changed, use.Recipe)
 	}
 	for _, each := range changed {
-		uses, err := s.bindingUses(ctx, stored, each, unsaid)
-		if err != nil {
+		uses, unread := s.bindingUses(ctx, stored, each, unsaid)
+		if unread != nil {
 			return
 		}
 		for _, use := range uses {

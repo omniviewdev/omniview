@@ -136,7 +136,7 @@ func TestATestOfAServerThatNeverAnswersSaysWhatAReadSays(t *testing.T) {
 
 		_, err := h.test(t)
 
-		assert.ErrorIs(t, err, hub.NewError(hub.ClassDeadline))
+		require.ErrorIs(t, err, hub.NewError(hub.ClassDeadline))
 		assert.Equal(t, hub.ClassDeadline, h.health(t).Class)
 	})
 }
@@ -154,17 +154,17 @@ func TestWhatAServerAnswersIsWhatItsSourceIsSaidToBe(t *testing.T) {
 		server     func(*heard)
 		read, test hub.Class
 	}{
-		"gone":                   {refusing(http.StatusNotFound), hub.ClassFailed, hub.ClassFailed},
-		"moved":                  {refusing(http.StatusFound), hub.ClassFailed, hub.ClassFailed},
-		"asked too often":        {refusing(http.StatusTooManyRequests), hub.ClassFailed, hub.ClassFailed},
-		"a server that failed":   {refusing(http.StatusServiceUnavailable), hub.ClassFailed, hub.ClassFailed},
-		"a login page":           {saying("<html>Sign in</html>"), hub.ClassFailed, hub.ClassFailed},
-		"an error of its own":    {saying(`{"status":"error","errorType":"internal","error":"x"}`), hub.ClassFailed, hub.ClassFailed},
-		"the token written back": {saying(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"` + secret + `"},"value":[1700000000,"1"]}]}}`), hub.ClassFailed, hub.ClassFailed},
-		"a refused token":        {refusing(http.StatusUnauthorized), hub.ClassDenied, hub.ClassDenied},
-		"not reached":            {func(h *heard) { h.server.down = true }, hub.ClassUnavailable, hub.ClassUnavailable},
-		"a refused query":        {refusing(http.StatusBadRequest), "", hub.ClassFailed},
-		"a query that failed":    {refusing(http.StatusUnprocessableEntity), "", hub.ClassFailed},
+		"gone":                          {refusing(http.StatusNotFound), hub.ClassFailed, hub.ClassFailed},
+		"moved":                         {refusing(http.StatusFound), hub.ClassFailed, hub.ClassFailed},
+		"asked too often":               {refusing(http.StatusTooManyRequests), hub.ClassFailed, hub.ClassFailed},
+		"a server that failed":          {refusing(http.StatusServiceUnavailable), hub.ClassFailed, hub.ClassFailed},
+		"a login page":                  {saying("<html>Sign in</html>"), hub.ClassFailed, hub.ClassFailed},
+		"an error of its own":           {saying(`{"status":"error","errorType":"internal","error":"x"}`), hub.ClassFailed, hub.ClassFailed},
+		"the token written back":        {saying(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"` + secret + `"},"value":[1700000000,"1"]}]}}`), hub.ClassFailed, hub.ClassFailed},
+		"a refused token":               {refusing(http.StatusUnauthorized), hub.ClassDenied, hub.ClassDenied},
+		"not reached":                   {func(h *heard) { h.server.down = true }, hub.ClassUnavailable, hub.ClassUnavailable},
+		"a refused query":               {refusing(http.StatusBadRequest), "", hub.ClassFailed},
+		"a query that failed":           {refusing(http.StatusUnprocessableEntity), "", hub.ClassFailed},
 		"a query that it says is wrong": {saying(`{"status":"error","errorType":"bad_data","error":"x"}`), "", hub.ClassFailed},
 		"more than it may answer":       {saying(string(make([]byte, signals.MaxResponseBytes+1))), "", hub.ClassFailed},
 	} {

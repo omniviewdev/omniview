@@ -223,7 +223,9 @@ func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connect
 
 // SignInChanged is [Hub.Retire] for a new sign-in: of a connection, or, with no connection, of one datasource of a plugin that reads its sign-ins at each request.
 // Such a plugin is retired whole, and of what was heard of its sources only that datasource's is dropped.
-func (h *Hub) SignInChanged(plugin, connection, datasource string) { h.retireExcept(plugin, connection, nil, datasource) }
+func (h *Hub) SignInChanged(plugin, connection, datasource string) {
+	h.retireExcept(plugin, connection, nil, datasource)
+}
 
 // retiredBy is the cause that the sessions of a retired connection end with, and of a plugin when the connection is empty.
 func retiredBy(connection string) EndCause {

@@ -119,7 +119,9 @@ func TestABuiltinsBindingChangeIsTold(t *testing.T) {
 	f := newBuiltinFixture(t)
 	id := f.token("t-one")
 	var told []string
-	OnBoundSecretChange(f.pm, func(pluginID, connectionID, datasource string) { told = append(told, pluginID+"/"+connectionID+"/"+datasource) })
+	OnBoundSecretChange(f.pm, func(pluginID, connectionID, datasource string) {
+		told = append(told, pluginID+"/"+connectionID+"/"+datasource)
+	})
 
 	_, err := f.pm.SetCredentialBinding(t.Context(), builtinID, "one", builtinSlot, id, BindingApplyAtNextStart)
 	require.NoError(t, err)

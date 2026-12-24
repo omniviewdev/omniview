@@ -266,30 +266,30 @@ func NewManager(
 		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{ //nolint:exhaustive // Resource is the one capability whose controller owns connections.
 			capability.Resource: resourceController,
 		},
-		managers:              managers,
-		settingsProvider:      settingsProvider,
-		registryClient:        registryClient,
-		devServerCheck:        nil, // set by SetDevServerChecker
-		devServerMgr:          nil, // set by SetDevServerManager
-		pidTracker:            NewPIDTracker(stateRoot),
-		healthChecker:         nil, // set by Run
-		pluginLogMgr:          nil, // set by SetPluginLogManager
-		pluginStateRelease:    nil, // set by SetPluginStateReleaser
-		startupEraseBudget:    0,   // zero: defaultStartupUninstallBudget
-		uninstallObservers:    nil, // set by AddUninstallObserver
+		managers:           managers,
+		settingsProvider:   settingsProvider,
+		registryClient:     registryClient,
+		devServerCheck:     nil, // set by SetDevServerChecker
+		devServerMgr:       nil, // set by SetDevServerManager
+		pidTracker:         NewPIDTracker(stateRoot),
+		healthChecker:      nil, // set by Run
+		pluginLogMgr:       nil, // set by SetPluginLogManager
+		pluginStateRelease: nil, // set by SetPluginStateReleaser
+		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
+		uninstallObservers: nil, // set by AddUninstallObserver
 		boundSecretChanged: nil, // set by OnBoundSecretChange
-		backendFactory:        nil, // tests only
-		telemetryConfigFn:     telemetryConfigFn,
-		pluginPprofEnabled:    pluginPprofEnabled,
-		emitter:               resource.NoopEmitter{},
-		pluginOpsMu:           sync.Mutex{},
-		pluginOpsLocks:        make(map[string]*sync.Mutex),
-		localSelectionsMu:     sync.Mutex{},
-		localSelections:       nil,
-		registrySettingsMu:    sync.Mutex{},
-		railOnce:              sync.Once{},
-		rail:                  nil, // made by railStore
-		railSettled:           atomic.Bool{},
+		backendFactory:     nil, // tests only
+		telemetryConfigFn:  telemetryConfigFn,
+		pluginPprofEnabled: pluginPprofEnabled,
+		emitter:            resource.NoopEmitter{},
+		pluginOpsMu:        sync.Mutex{},
+		pluginOpsLocks:     make(map[string]*sync.Mutex),
+		localSelectionsMu:  sync.Mutex{},
+		localSelections:    nil,
+		registrySettingsMu: sync.Mutex{},
+		railOnce:           sync.Once{},
+		rail:               nil, // made by railStore
+		railSettled:        atomic.Bool{},
 	}
 	if source, ok := resourceController.(interface {
 		SetFatalTransportCallback(func(string, plugintypes.PluginBackend, func(func()) bool))
@@ -368,20 +368,20 @@ type pluginManager struct {
 	uninstallObservers []UninstallObserver
 	// boundSecretChanged is told of each place whose bound secret is another now; see OnBoundSecretChange.
 	boundSecretChanged func(pluginID, connectionID, datasource string)
-	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
-	crashReported         func() // tests only: a controller's report is about to wait for the plugin's lock
-	emitter               resource.EventEmitter
-	telemetryConfigFn     func(string) (TelemetryEnvConfig, error)
-	pluginPprofEnabled    bool // immutable startup snapshot; changes require a host restart
-	sharing               *sharingState
-	activities            *activityBinding
-	hostGraph             *hostGraphBinding
-	telemetry             telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
-	credentialBinds       credentialBinds
-	packs                 packQueue
-	visualPacks           *visualPacks
-	checkPacks            *checkPacks
-	phases                phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
+	backendFactory     func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
+	crashReported      func() // tests only: a controller's report is about to wait for the plugin's lock
+	emitter            resource.EventEmitter
+	telemetryConfigFn  func(string) (TelemetryEnvConfig, error)
+	pluginPprofEnabled bool // immutable startup snapshot; changes require a host restart
+	sharing            *sharingState
+	activities         *activityBinding
+	hostGraph          *hostGraphBinding
+	telemetry          telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
+	credentialBinds    credentialBinds
+	packs              packQueue
+	visualPacks        *visualPacks
+	checkPacks         *checkPacks
+	phases             phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.
