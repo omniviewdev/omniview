@@ -768,6 +768,33 @@ describe('next consent window', () => {
     expect(prompt.getByLabelText('Target')).toBeVisible();
   });
 
+  it('names both plugins and the lent connection of a question, and lists what the action was given', async () => {
+    const borrowed = { asks: 'Acme\u202E', asksID: 'acme', owner: 'Widgets (acme)', ownerID: 'widgets',
+      given: [{ name: 'node', value: 'ip-10-0-1-7\nforce: true' }, { name: 'labels', value: `["${'a'.repeat(400)}"]` }] };
+    const subject = { name: 'Production', kind: 'Connection', meta: 'cluster-1' };
+    const argumentsJSON = '{"input":{"kind":"map","value":{}}}';
+    const { prompt } = await show({ borrowed, subject, argumentsJSON });
+    const plugins = prompt.getByRole('group', { name: 'Plugins' });
+    expect(plugins).toHaveTextContent('Acme⟦U+202E⟧ acme changes something through the connection Production of Widgets (acme) widgets.');
+    // Each id is an element of its own, which no name is drawn in: a name cannot pass for one.
+    expect([...plugins.querySelectorAll('code')].map(id => id.textContent)).toEqual(['acme', 'widgets']);
+    // Ahead of Details: what the action was given is all that says which object it changes. One line for each parameter,
+    // which no value can break in two, and a long one is cut.
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(prompt.getByText('Omniview does not check which objects the action changes, or how many. This is all that it was given:')).toBeVisible();
+    const lines = within(prompt.getByRole('region', { name: 'Parameters given' })).getAllByRole('listitem').map(line => line.textContent);
+    expect(lines).toEqual(['node: ip-10-0-1-7⟦U+000A⟧force: true', `labels: ["${'a'.repeat(298)}…104 more characters`]);
+    cleanup();
+
+    // A long name is cut, so that two of them never push what the action was given out of the window; an empty one leaves the id.
+    privateChannel(Response.json({ request: { ...userRequest, effect: 'read', subject, borrowed: { asks: 'a'.repeat(128), asksID: 'acme', owner: '', ownerID: 'widgets' } }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    const read = await findPrompt();
+    expect(within(read).getByRole('group', { name: 'Plugins' })).toHaveTextContent(`${'a'.repeat(100)}…28 more characters acme reads something through the connection Production of widgets.`);
+    expect(within(read).getByText('Omniview does not check which objects the action reads, or how many. It was given no parameters.')).toBeVisible();
+    expect(within(read).queryByRole('region', { name: 'Parameters given' })).toBeNull();
+  });
+
   it('falls back to the action and to Allow when the action declares no wording', async () => {
     const { prompt } = await show({ title: '', message: '', label: undefined });
     expect(prompt.getByRole('heading', { level: 1, name: 'Run remove?' })).toBeVisible();
@@ -1954,6 +1981,11 @@ it.each([
   { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
   { problem: 'an empty page origin', overrides: { pageOf: '' } },
   { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },
+  { problem: 'a borrowed connection on an agent\'s question', overrides: { kind: 'agent', borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
+  { problem: 'a borrowed connection with no owner id', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: '' } } },
+  { problem: 'a borrowed connection with a parameter that is not a name and a value', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', given: [{ name: 'node' }] } } },
+  { problem: 'a borrowed connection that is not named', overrides: { subject: undefined, borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
+  { problem: 'a borrowed connection with a member of its own', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', note: 'c' } } },
   { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
 ])('offers no approval for a question with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));
