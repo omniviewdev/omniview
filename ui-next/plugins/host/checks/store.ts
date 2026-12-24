@@ -5,6 +5,7 @@ import type { FindingRef } from '../../../shell/panel/problems/types';
 import { reading } from '../problems/reading';
 import type { HostProblems } from '../problems/store';
 import type { FindingApi } from './api';
+import { uncovered } from './coverage';
 import { FINDING_KEY } from './words';
 
 // What a sheet knows of one finding. It holds the finding's id and asks the host again at each change, so a finding that clears, or whose connection drops, is followed while its row has left the list. It changes
@@ -147,7 +148,8 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
       }
 
       const relisted = explanation?.detail.finding.staleCause === 'relist' ? explanation.detail.finding.type : undefined;
-      const typeUnread = relisted === undefined ? undefined : (await coverageOf(from))?.types.find((one) => one.type === relisted)?.reason;
+      const coverage = relisted === undefined ? undefined : await coverageOf(from);
+      const typeUnread = relisted === undefined || !coverage ? undefined : uncovered(coverage, relisted)?.reason;
       const absent = explanation === undefined ? await whyAbsent(from) : undefined;
       const by = explanation?.detail.finding.suppressedBy ?? '';
       const suppression = by === '' ? undefined : await suppressionOf(from, finding, by);

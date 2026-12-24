@@ -140,6 +140,7 @@ import { panelHostsOf } from './panelHost';
 import { hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
 import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
+import { FindingsSlot, type FindingsSlotProps } from './checks/FindingsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { watchAgentAccessNotice } from './agentAccessNotice';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
@@ -375,6 +376,8 @@ type Host = {
   readonly resolve: SourceResolver;
   /** What choosing a row of each tool does: it opens the thing the row is about (`subjectOpener`). */
   readonly openers: { readonly problems: OpenSubject; readonly operations: OpenSubject; readonly sidebar: OpenSubject };
+  /** What a detail page's Findings section is given: one object for the window, so that a page is drawn again for nothing of it. */
+  readonly findings: Omit<FindingsSlotProps, 'subject'>;
 };
 
 /**
@@ -844,6 +847,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   });
   const warmup = createWarmup({ plugins, tabs, contributions, connections, selection: scopes?.saved.store, connectionsHosts, pageGraph: graphs.page });
 
+  const openers = {
+    problems: subjectOpener(opening(), 'problems'),
+    operations: subjectOpener(opening(), 'operations'),
+    sidebar: subjectOpener(opening(), 'sidebar'),
+  };
   return {
     frames,
     parts,
@@ -892,11 +900,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     railBadges: railBadgesOf({ connections }),
     feed,
     resolve,
-    openers: {
-      problems: subjectOpener(opening(), 'problems'),
-      operations: subjectOpener(opening(), 'operations'),
-      sidebar: subjectOpener(opening(), 'sidebar'),
-    },
+    openers,
+    findings: { host: problems, open: openers.problems },
   };
 }
 
@@ -1500,7 +1505,7 @@ function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, actions, connections, entries, panelHost, graphs, connectionSettings, memory, selection, readIn, deletes, plugins }: OwnerPageProps & Pick<ListProps, 'actions' | 'deletes' | 'plugins'>) {
+function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, actions, connections, entries, panelHost, graphs, connectionSettings, memory, selection, readIn, deletes, plugins, findings }: OwnerPageProps & Pick<ListProps, 'actions' | 'deletes' | 'plugins'> & Pick<HostPageProps, 'findings'>) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
@@ -1566,6 +1571,9 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const relationships = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined
     ? undefined
     : <RelationshipsSlot source={relationshipsSource} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} show={state.kind === 'ready' && view !== undefined ? show : undefined} />;
+  // The host's own Findings section of the same object: what its checks found, or why they do not cover it.
+  const found = readIn === undefined || resourceReference === undefined ? undefined
+    : <FindingsSlot {...findings} subject={{ plugin: entry.id, connection: readIn, address: resourceReference.address }} />;
   const list = definition.list;
   const listKind = list === undefined ? undefined : entry.contribution.pages[list.page]?.kind;
   const returnToList = gone && list !== undefined && (listKind === 'list' || listKind === 'filter-list')
@@ -1622,6 +1630,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       menuRevision={actionHeader?.revision}
       renderStrip={outlets.renderStrip}
       extendMenu={outlets.extendMenu}
+      hostSections={found}
       relationships={relationships}
       layout={layout}
     />
@@ -1925,6 +1934,8 @@ type HostPageProps = {
   readonly activity: ActivityFeed;
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
+  /** What the host's own Findings section of a detail page reads the list of problems with, and how what it lists is opened. */
+  readonly findings: Omit<FindingsSlotProps, 'subject'>;
 };
 
 type OwnerStateProps = Pick<HostPageProps, 'inventory' | 'pluginName' | 'onRetry' | 'onRetryInventory'> & {
@@ -2055,7 +2066,7 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, graphs, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, actions, activity, intent }: HostPageProps) {
+function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, graphs, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, actions, activity, intent, findings }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -2104,9 +2115,9 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
             )}
           </SchemaList>
         ) : page === SCHEMA_OBJECT_PAGE ? (
-          <SchemaObject plugin={entry.id} contribution={contribution} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graph={graphs.window} memory={memory} />
+          <SchemaObject plugin={entry.id} contribution={contribution} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graph={graphs.window} memory={memory} findings={findings} />
         ) : found?.kind === 'detail' ? (
-          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} findings={findings} />
         ) : found?.kind === 'overview' ? (
           <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} memory={memory} selection={selection} readIn={panelConnection} />
         ) : found?.kind === 'custom' ? (
@@ -3108,6 +3119,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                   actions={host.actions}
                   activity={host.feed}
                   intent={host.warmup.intent}
+                  findings={host.findings}
                 />
               </ObjectEditorHold>
             )}
