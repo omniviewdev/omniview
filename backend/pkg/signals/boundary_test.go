@@ -215,24 +215,27 @@ func setsRules(t *testing.T, name string, source []byte) bool {
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.AssignStmt:
-			for _, to := range node.Lhs {
-				if selector, ok := to.(*ast.SelectorExpr); ok && selector.Sel.Name == "Rules" {
-					sets = true
-				}
-			}
+			sets = sets || slices.ContainsFunc(node.Lhs, isRulesMember)
 		case *ast.CompositeLit:
-			if typ, ok := node.Type.(*ast.SelectorExpr); !ok || !strings.HasSuffix(typ.Sel.Name, "Request") {
-				return true
-			}
-			for _, element := range node.Elts {
-				if member, ok := element.(*ast.KeyValueExpr); ok {
-					if key, ok := member.Key.(*ast.Ident); ok && key.Name == "Rules" {
-						sets = true
-					}
-				}
+			if typ, ok := node.Type.(*ast.SelectorExpr); ok && strings.HasSuffix(typ.Sel.Name, "Request") {
+				sets = sets || slices.ContainsFunc(node.Elts, isRulesElement)
 			}
 		}
 		return true
 	})
 	return sets
+}
+
+func isRulesMember(expr ast.Expr) bool {
+	selector, ok := expr.(*ast.SelectorExpr)
+	return ok && selector.Sel.Name == "Rules"
+}
+
+func isRulesElement(expr ast.Expr) bool {
+	member, ok := expr.(*ast.KeyValueExpr)
+	if !ok {
+		return false
+	}
+	key, ok := member.Key.(*ast.Ident)
+	return ok && key.Name == "Rules"
 }

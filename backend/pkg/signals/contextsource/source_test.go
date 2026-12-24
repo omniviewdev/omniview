@@ -674,11 +674,7 @@ func TestABlockedSourceIsAskedNothing(t *testing.T) {
 
 				body, got := f.agent(t, gate)
 
-				values := map[string]string{}
-				if got != nil {
-					values, _ = told(t, got)
-				}
-				assert.Equal(t, item.want, values, "%s", body)
+				assert.Equal(t, item.want, valuesOf(t, got), "%s", body)
 				assert.Len(t, f.beta.Calls(), calls, "nothing is asked of it")
 				for _, trace := range []string{"beta", "c2"} {
 					assert.NotContains(t, body, trace)
@@ -689,6 +685,16 @@ func TestABlockedSourceIsAskedNothing(t *testing.T) {
 			})
 		})
 	}
+}
+
+// valuesOf is what each signal reads in got, which is nil where nothing is said of any.
+func valuesOf(t *testing.T, got *said) map[string]string {
+	t.Helper()
+	if got == nil {
+		return map[string]string{}
+	}
+	values, _ := told(t, got)
+	return values
 }
 
 // chosenSource is what a person chose for every signal: the source of one connection.
