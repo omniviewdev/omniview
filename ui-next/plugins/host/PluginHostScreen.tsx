@@ -135,7 +135,6 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
 
 // Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
 const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
-const takeEarlier = async () => (await import('./unreadSetupNotice')).takeEarlierTabs({ client: WindowClient, name: windowName });
 
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
@@ -200,7 +199,9 @@ const loadWindowSession = async (storage: WindowStorageOptions): Promise<LoadedS
 };
 
 // GetState returns all slots together. Share one snapshot across the readers
-// of this restore only; never retain it across a new mount or cache writes.
+// of this restore only; never retain it across a new mount or cache writes. The
+// notice of the earlier version's tabs is one of them: it asks what was there at
+// the start, before this window saved a session of its own.
 function restoreStorage(): WindowStorageOptions {
   const name = windowName();
   let slots: ReturnType<WindowState['GetState']> | undefined;
@@ -283,7 +284,7 @@ export function PluginHostScreen() {
     [arranged, inventory.state, railLayout],
   );
   const link = useHashLink();
-  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions } | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions; readonly earlierTabs: () => Promise<boolean> } | undefined>(undefined);
   // What the two panel tools ask of the activity service besides reading it: stop a task the producer can stop, and keep that a record was read. The window's calls, through the runtime's client.
   const [activity] = useState(() =>
     createActivityFeed({
@@ -330,7 +331,7 @@ export function PluginHostScreen() {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
-        setLoaded({ session, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
+        setLoaded({ earlierTabs: async () => (await import('./unreadSetupNotice')).takeEarlierTabs(storage), session, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
           const launch = lost?.launch?.();
           return launch === undefined ? attachLocalTerminal(id, undefined, channels) : attachLocalTerminal(id, undefined, channels, { launch });
         }, restart: (made, tab) => localRestartTarget(made, tab, channels), openExternal } });
@@ -394,7 +395,7 @@ export function PluginHostScreen() {
                   webviewNotices={webviewNoticeSource}
                   crashNotices={crashNoticeHost}
                   unreadSetups={takeUnreadSetups}
-                  earlierTabs={takeEarlier}
+                  earlierTabs={loaded.earlierTabs}
                   agentAccess={hostAgentAccess}
                   pageSharing={pageSharing}
                   rail={rail}

@@ -1135,7 +1135,7 @@ function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrows
     ) : (
       <>
         <Suspense fallback={null}>
-          <FirstStart fallback={null} onBrowse={onBrowse} />
+          <FirstStart fallback={<PlaceholderPage title="Plugins" state={{ kind: 'ready' }} empty />} onBrowse={onBrowse} />
         </Suspense>
         <Settled />
       </>

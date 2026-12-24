@@ -42,13 +42,14 @@ function OutdatedPlugin({ id, name, failure, updates }: Outdated & { readonly up
   useReportSettled(true);
   const { plugins } = useSyncExternalStore(updates.subscribe, updates.getSnapshot);
   const waitsFor = failure.incompatibility?.waitsFor;
-  const known = plugins.available.some((offer) => offer.pluginID === id || offer.pluginID === waitsFor);
+  const concerns = ({ pluginID }: { readonly pluginID: string }) => pluginID === id || pluginID === waitsFor;
+  const known = plugins.available.some(concerns);
   // The other two sentences say what to update already.
   const told = failure.kind === 'incompatible' || waitsFor !== undefined;
   let next = told ? '' : known ? ' Update the plugin to use it.' : ' Check for updates to use it.';
-  // The updates were read and hold none for it.
+  // The updates were read and hold none for it. A lookup that failed says nothing of what there is.
   if (!known && plugins !== NO_PLUGIN_UPDATES) {
-    next = ' No update for it is available yet.';
+    next = plugins.failed.some(concerns) ? ' Omniview could not check for an update.' : ' No update for it is available yet.';
   }
 
   return (

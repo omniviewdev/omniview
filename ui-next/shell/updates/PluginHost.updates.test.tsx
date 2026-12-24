@@ -55,8 +55,8 @@ describe('the updates of the window', () => {
 describe('the page of an outdated plugin', () => {
   const outdated: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 2 } }) }];
 
-  function open(host: FakeHost): void {
-    const source = { getSnapshot: () => outdated, subscribe: () => () => undefined };
+  function open(host: FakeHost, entries: readonly PluginEntry[] = outdated): void {
+    const source = { getSnapshot: () => entries, subscribe: () => () => undefined };
     render(<PluginHost plugins={source} inventory="ready" link={{ plugin: 'acme', page: undefined, connection: undefined, params: {} }} onRetry={vi.fn()} onRetryInventory={vi.fn()} updates={host.client} />);
   }
 
@@ -95,6 +95,24 @@ describe('the page of an outdated plugin', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('No update for it is available yet.');
     });
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['its own', 'acme', undefined],
+    ['that of the plugin it waits for', 'cog', 'cog'],
+  ])('says that no update could be checked for, and never that there is none, where the lookup of %s failed', async (_name, failed, waitsFor) => {
+    const host = fakeHost();
+    host.held.plugins = { failed: [{ pluginID: failed, name: failed, message: 'The registry did not answer.' }] };
+    open(host, [{ id: 'acme', name: 'Acme plugin', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 2 }, waitsFor }) }]);
+    await screen.findByRole('button', { name: 'Check for updates' });
+    await act(async () => {
+      host.emit('plugin/init_complete');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Omniview could not check for an update.');
+    });
+    expect(screen.getByRole('alert')).not.toHaveTextContent('No update');
   });
 
   it('offers to look for one where none is known', async () => {
