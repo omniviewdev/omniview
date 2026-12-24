@@ -53,6 +53,8 @@ export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'select
   /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
   readonly header: ReactNode;
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
+  /** How many times the person has pressed Refresh on this page: what the page draws beside the source is read again with each. */
+  readonly refreshes: number;
 };
 
 export type DetailPageProps = {
@@ -335,6 +337,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => memory?.read());
+  const [refreshes, setRefreshes] = useState(0);
   // What the person arranged for this kind of page: the order and hiding of the owner's tabs and sections, from the first frame (the store holds it before any page is drawn).
   const { arrangement } = useDetailLayout(layout);
   // The host settles from the live source. Keep the route chrome and loading
@@ -378,7 +381,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       id: 'refresh',
       label: `Refresh ${model.heading}`,
       icon: 'refresh',
-      onSelect: feedback.ask,
+      onSelect: () => {
+        setRefreshes(refreshes + 1);
+        feedback.ask();
+      },
       disabledReason: refreshReason(feedback.felt || source.refreshing, waiting),
     },
   };
@@ -412,7 +418,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   return (
     <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
-        ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        ...strip, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
         panel: afterMainSections => <Body body={model.body} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
       }) : (
         <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>

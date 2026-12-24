@@ -41,6 +41,6 @@ function Cards({ scope, overview: { requests, duplicate }, strip }: { readonly s
 
   const labels = cards.map(c => c.row);
   return <DetailFocus id={strip.id} selected={strip.selected}>
-    {cards.map(({ point, row }) => <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, labels)} />)}
+    {cards.map(({ point, row }) => <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, labels)} refreshes={strip.refreshes} />)}
   </DetailFocus>;
 }

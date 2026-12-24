@@ -5,7 +5,6 @@ import { typeVisualKey, type HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
-import { line } from '../../shell/core/notices/text';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
@@ -21,7 +20,7 @@ import { pluginOf } from './extensionDeclarations';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, type Contributed, type LinkedObject } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import LinkedFollower from './LinkedFollower';
-import { contributorName } from './notices';
+import { contributorName, contributorSignature } from './notices';
 import { targetOf } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RelationshipsSource } from './relationships/port';
@@ -44,6 +43,8 @@ const needOf = (plugin: string, connection: string, key: string): string => JSON
 const readingOf = (authority: ExtensionAuthority, need: string | undefined) => (need === undefined ? undefined : authority.asking()[7].get(need));
 
 const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' };
+/** What a row's menu has in place of the host's items while the host has not answered of the row. */
+const READING: readonly MenuItem[] = [{ id: 'extension:host:reading', kind: 'action', label: 'Reading…', disabled: true, onSelect: () => undefined }];
 type Menu = readonly MenuItem[] | MenuSource;
 const itemsOf = (menu: Menu): readonly MenuItem[] => ('subscribe' in menu ? menu.items : menu);
 
@@ -116,14 +117,11 @@ export type DetailPlacesProps = {
   readonly publish: (hosted: Hosted) => void;
 };
 
-/** The most of a plugin's name a card says. */
-const NAME_LIMIT = 80;
-
 type CardsProps = {
   readonly scope: DetailScope;
   readonly context: unknown;
   readonly entries: readonly PluginEntry[];
-  readonly strip: Pick<OwnerDetailStrip, 'id' | 'selected'>;
+  readonly strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>;
 };
 
 /** The cards of other plugins in the Overview of a resource, each with the name of its plugin, in the order the authority gives them: the host's, and one that comes to apply later after those on screen. */
@@ -133,10 +131,8 @@ function ResourceCards({ scope, context, entries, strip }: CardsProps) {
   const point = displayed[0];
   return <DetailFocus id={strip.id} selected={strip.selected}>
     {point?.bindings.map((row) => {
-      const plugin = pluginOf(row.offer);
-      // The inventory's name of the plugin and not the one its code gives itself, so that no card signs itself as another.
-      const by = line(entries.find((entry) => entry.id === plugin)?.name ?? scope.authority.sourceName(plugin) ?? plugin, NAME_LIMIT);
-      return <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, point.bindings)} by={by} />;
+      const by = contributorSignature(entries, scope.authority, pluginOf(row.offer));
+      return <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, point.bindings)} by={by} refreshes={strip.refreshes} />;
     })}
   </DetailFocus>;
 }
@@ -222,10 +218,87 @@ export type RowPlacesProps<TRow> = {
   readonly publish: (extension: RowExtension<TRow>) => void;
 };
 
-type RowOpening = { readonly menu: Contributed; readonly need: string; readonly incarnation: string; readonly key: string; readonly release: () => void; shown: boolean };
+/**
+ * The items of an opening that is made before the host has answered: the one row that says so, and then what `make` answers, in the same menu, once `answered` does. With nothing to add the row goes, and a menu that had nothing else (`alone`) goes with it.
+ */
+function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => boolean, make: () => Contributed | undefined): Contributed {
+  let made: Contributed | undefined;
+  let ended = false;
+  let update: ((items: readonly MenuItem[] | null) => void) | undefined;
+  let stop: (() => void) | undefined;
+  const end = () => {
+    ended = true;
+    stop?.();
+    stop = undefined;
+  };
+
+  const retire = () => {
+    if (made) {
+      made.retire();
+    } else if (!ended) {
+      end();
+      update?.(null);
+    }
+  };
+
+  return {
+    items: READING,
+    retire,
+    supersede: () => {
+      if (made) {
+        made.supersede();
+      } else {
+        retire();
+      }
+    },
+    live: () => made?.live() ?? !ended,
+    // The facts of these items are the host's, which reads them itself.
+    replace: () => undefined,
+    subscribe(notify) {
+      if (ended) {
+        notify(null);
+        return () => undefined;
+      }
+
+      update = notify;
+      let close: ((selected?: string) => void) | undefined;
+      const fill = () => {
+        if (ended || made !== undefined || !answered()) {
+          return;
+        }
+
+        stop?.();
+        stop = undefined;
+        made = make();
+        if (!made) {
+          end();
+          notify(alone ? null : []);
+          return;
+        }
+
+        notify(made.items);
+        close = made.subscribe(notify);
+      };
+
+      stop = authority.subscribeSlots(fill);
+      fill();
+      return (selected) => {
+        update = undefined;
+        if (close) {
+          close(selected);
+        } else {
+          retire();
+        }
+      };
+    },
+  };
+}
+
+/** `answered`: the items of the opening are what the host holds of the row, so that they go when it holds that no more. */
+type RowOpening = { readonly menu: Contributed; readonly need: string; readonly incarnation: string; readonly key: string; readonly release: () => void; readonly answered: () => boolean; shown: boolean };
 
 /**
- * The host's points of a list's rows. The host is asked about ONE row, when a person shows intent: the pointer rests on it or the focus is in it. A menu takes no newcomer once it is open, so an answer that has not come by then leaves the host's items out of that opening.
+ * The host's points of a list's rows. The host is asked about ONE row, when a person shows intent: the pointer rests on it, the focus is in it or its menu opens. A menu that opens before the answer has one row that says so, and takes the items in when the answer comes.
  * The rows are the table's own (`data-ov-menu-key` is what its menu is opened by).
  */
 export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, menuScope, publish }: RowPlacesProps<TRow>) {
@@ -262,30 +335,47 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
     const extend = (row: TRow, menu: Menu): Menu => {
       sweep(false);
       const at = rowNeed(row);
-      const reading = readingOf(authority, at?.need);
-      if (!at || !reading || reading.reference.incarnation !== at.named.incarnation || !notices || entry.generation === undefined) {
+      if (!at || !notices || entry.generation === undefined) {
         return menu;
       }
 
       const { place, connection, named, need } = at;
-      const reach = latest.current.navigation;
-      const facts = resourceFacts(entry.id, connection, named.key, reading);
-      const sidebar = sidebarActs(authority, place, reach, notices.store, plugin => contributorName(latest.current.entries, authority, plugin), actions);
       const key = getRowKey(row);
-      const detail = targetOf(entry, route.contribution, definition, row, key);
-      // A choice that opens the row's page holds the page's object to the incarnation, which is what the host's tabs there are keyed by.
-      const acts = detail
-        ? rowActs(authority, reach, sidebar, { entry, connection, extensionScopeKey: named.incarnation, route: { page: detail.page, params: detail.params }, ...heldOf({ entry, route, connections }, connection) })
-        : sidebar;
-      const contributed = contributedMenu(authority, itemsOf(menu), {
-        owner: HOST_OWNER, ownerGeneration: HOST_GENERATION, point: 'host/resource-item', context: facts, subject: entry.id, connection,
-        scopeKey: named.incarnation, resource: { plugin: entry.id, key: named.key }, visit: place.visit, about: facts.name ?? facts.id,
-      }, { ...acts, linked: { plugin: entry.id, connection, reference: () => reading.reference, tab: () => tabs.getSnapshot().active } });
+      const known = () => readingOf(authority, need) !== undefined && answered(authority, need);
+      /** The items of the contributors, from what the host has answered of the row: none where it holds another object at the row's key, or nothing. */
+      const contribute = (): Contributed | undefined => {
+        const reading = readingOf(authority, need);
+        if (!reading || reading.reference.incarnation !== named.incarnation) {
+          return undefined;
+        }
+
+        const reach = latest.current.navigation;
+        const facts = resourceFacts(entry.id, connection, named.key, reading);
+        const sidebar = sidebarActs(authority, place, reach, notices.store, plugin => contributorName(latest.current.entries, authority, plugin), actions);
+        const detail = targetOf(entry, route.contribution, definition, row, key);
+        // A choice that opens the row's page holds the page's object to the incarnation, which is what the host's tabs there are keyed by.
+        const acts = detail
+          ? rowActs(authority, reach, sidebar, { entry, connection, extensionScopeKey: named.incarnation, route: { page: detail.page, params: detail.params }, ...heldOf({ entry, route, connections }, connection) })
+          : sidebar;
+        return contributedMenu(authority, itemsOf(menu), {
+          owner: HOST_OWNER, ownerGeneration: HOST_GENERATION, point: 'host/resource-item', context: facts, subject: entry.id, connection,
+          scopeKey: named.incarnation, resource: { plugin: entry.id, key: named.key }, visit: place.visit, about: facts.name ?? facts.id,
+        }, { ...acts, linked: { plugin: entry.id, connection, reference: () => reading.reference, tab: () => tabs.getSnapshot().active } });
+      };
+
+      // Asked for here too: a menu may open before the pointer has rested on its row.
+      const release = authority.want(need);
+      let filled = known();
+      const contributed = filled ? contribute() : awaited(authority, itemsOf(menu).length === 0, known, () => {
+        filled = true;
+        return contribute();
+      });
       if (!contributed) {
+        release();
         return menu;
       }
 
-      const made: RowOpening = { menu: contributed, need, incarnation: named.incarnation, key, release: authority.want(need), shown: false };
+      const made: RowOpening = { menu: contributed, need, incarnation: named.incarnation, key, release, answered: () => filled, shown: false };
       openings.add(made);
       // A separator of their own, unless what is above them ends with items of contributors: the owner's point's.
       const all = joined(menu, contributed, itemsOf(menu).at(-1)?.id.startsWith('extension:') ? [] : [SEPARATOR]);
@@ -368,7 +458,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
     const check = () => {
       for (const open of openings) {
         const reading = readingOf(authority, open.need);
-        const replaced = reading !== undefined && reading?.reference.incarnation !== open.incarnation;
+        const replaced = open.answered() && reading !== undefined && reading?.reference.incarnation !== open.incarnation;
         if (replaced || !latest.current.rows?.some((row) => extension.getRowKey(row) === open.key)) {
           open.menu.retire();
         }

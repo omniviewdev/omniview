@@ -5231,6 +5231,7 @@ export type TabsItem = {
     readonly label: string;
     readonly icon?: IconName | undefined;
     readonly count?: number | undefined;
+    readonly note?: string | undefined;
 };
 
 // @public (undocumented)

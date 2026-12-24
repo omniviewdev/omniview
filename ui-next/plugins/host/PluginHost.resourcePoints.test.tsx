@@ -611,25 +611,11 @@ describe('the host\'s points on the rows of a list', () => {
     expect(menuNames()).toContain('Describe cog');
   });
 
-  it('leaves the items of the host\'s points out of a menu opened before the answer, and has them in the next', async () => {
+  it('takes the open menu with what the host holds no more', async () => {
     await mount('list');
-    host.held.delete('key-row-2');
-    fireEvent.pointerOver(rowOf('row-2'));
-    await waitFor(() => {
-      expect(host.asks).toHaveLength(1);
-    });
-    openRow('row-2');
-    expect(screen.queryByRole('menuitem', { name: 'Describe cog' })).toBeNull();
-    await userEvent.keyboard('{Escape}');
-    hold('row-2');
-    changed();
-    await waitFor(() => {
-      expect(host.asks).toHaveLength(2);
-    });
-    await act(async () => undefined);
+    await rest('row-2');
     openRow('row-2');
     expect(menuNames()).toContain('Describe cog');
-    // What the host holds no more takes the open menu with it.
     host.held.delete('key-row-2');
     changed();
     await waitFor(() => {
@@ -696,6 +682,103 @@ describe('an item that opens a tab, on a page that is not yet complete', () => {
     });
     expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
     expect(told(notices())).toEqual([]);
+  });
+});
+
+/** What the host answers from now on waits until what this answers is called. */
+const holdAnswers = () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  host.gate = promise;
+  return async () => act(async () => {
+    resolve();
+  });
+};
+
+const ACTIONS = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
+  { id: 'drain', label: 'Drain', description: '', icon: '', streaming: false, scope: 'instance', effect: 'destructive' }];
+
+describe('a tab from another plugin', () => {
+  it('says whose it is, by the name the window has for the plugin, in its tip and its description; the page\'s own tabs say nothing', async () => {
+    await mount('detail', [cogs, bolts], { others: [{ id: 'cogs', phase: 'ready', name: 'Cog Works', contribution: acme({ plugin: { ...acme().plugin, name: 'Signed as another' } }), generation: 'cogs-life' }] });
+    const tab = await screen.findByRole('tab', { name: 'Cog face' });
+    expect([tab.getAttribute('data-ov-tip'), tab.getAttribute('aria-description')]).toEqual(['From Cog Works', 'From Cog Works']);
+    expect(screen.getByRole('tab', { name: 'Bolt face' }).getAttribute('aria-description')).toBe('From bolts');
+    const own = screen.getByRole('tab', { name: 'Overview' });
+    expect([own.getAttribute('data-ov-tip'), own.getAttribute('aria-description')]).toEqual([null, null]);
+  });
+});
+
+describe('a row menu that opens before the host has answered', () => {
+  it('has one row that says it is reading, and then the plugins\' items in the same menu with the focus where it was', async () => {
+    host.actions = ACTIONS;
+    await mount('list');
+    // Reads the actions of the type, so that the next menu has them from the start.
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Drain');
+    });
+    await userEvent.keyboard('{Escape}');
+    const answer = holdAnswers();
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
+    expect(item('Reading…').getAttribute('aria-disabled')).toBe('true');
+    const menu = screen.getByRole('menu');
+    act(() => {
+      item('Drain').focus();
+    });
+    await answer();
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Restart', 'Drain', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    });
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(document.activeElement).toBe(item('Drain'));
+  });
+
+  it('asks of the row when it opens, and its items are told that row', async () => {
+    const { notices } = await mount('list');
+    const answer = holdAnswers();
+    openRow('row-7');
+    expect(menuNames()).toEqual(['Reading…']);
+    await waitFor(() => {
+      expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-7']);
+    });
+    await answer();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Describe cog' }));
+    await waitFor(() => {
+      expect(told(notices())).toContainEqual(['cogs', 'About Held row-7 row-7']);
+    });
+  });
+
+  it('closes a menu of that row alone when the host holds nothing of it', async () => {
+    await mount('list');
+    host.held.delete('key-row-2');
+    const answer = holdAnswers();
+    openRow('row-2');
+    expect(menuNames()).toEqual(['Reading…']);
+    await answer();
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+  });
+
+  it('takes the row away and keeps the menu when there is nothing to add', async () => {
+    host.actions = ACTIONS;
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Drain');
+    });
+    await userEvent.keyboard('{Escape}');
+    host.held.delete('key-row-2');
+    const answer = holdAnswers();
+    openRow('row-2');
+    expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
+    await answer();
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Restart', 'Drain']);
+    });
   });
 });
 
@@ -858,6 +941,7 @@ const CARDS: Readonly<Record<string, string>> = {
   slow: 'function(){return new Promise(function(){});}',
   stall: 'function(){return new Promise(function(){});}',
   broken: 'function(){throw new Error(\'Not today\');}',
+  counted: 'function(){globalThis.__cardAsks=(globalThis.__cardAsks||0)+1;return {label:\'Asked\',value:String(globalThis.__cardAsks)};}',
 };
 /** The features of each plugin of cards: a module exports its own offers and no other. */
 const cardCode = new Map<string, string>();
@@ -881,6 +965,19 @@ const shownCards = async (...titles: readonly string[]) => {
 };
 
 describe('the host\'s cards in the Overview of a resource', () => {
+  it('asks a card again when the person presses Refresh', async () => {
+    vi.stubGlobal('__cardAsks', 0);
+    await mount('detail', [carded('gears', [{ run: 'counted' }])], { overview: true });
+    await shownCards('gears card');
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('Asked1');
+    });
+    await userEvent.click(screen.getByRole('button', { name: /^Refresh / }));
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('Asked2');
+    });
+  });
+
   it('draws a card after the page\'s own on a page whose owner places no outlet, with the plugin\'s name and the host\'s reading', async () => {
     await mount('detail', [carded('gears')], { overview: true });
     await shownCards('gears card');

@@ -209,6 +209,17 @@ afterEach(() => {
   expect(network).not.toHaveBeenCalled();
 });
 
+it('asks a card at the owner\'s outlet again when the person presses Refresh', async () => {
+  let asks = 0;
+  vi.stubGlobal('__asked', () => ++asks);
+  const counted = features.replace('String(p.used)+\'/\'+String(p.capacity)', 'String(globalThis.__asked())');
+  readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? counted : views));
+  await mount(view('first', scope, true));
+  await screen.findByText('1');
+  fireEvent.click(screen.getByRole('button', { name: /^Refresh / }));
+  expect(await screen.findByText('2')).toBeVisible();
+});
+
 it('gives a view on the page of a resource that resource as an anchor of its graph', async () => {
   // oxlint-disable-next-line typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own
   const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });

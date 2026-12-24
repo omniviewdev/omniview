@@ -88,3 +88,17 @@ export function placeMenu(position: MenuPosition, size: Size, viewport: Size, rt
     maxWidth,
   };
 }
+
+/** A menu that is on screen stays where it is while its rows change, so that no row moves from under the pointer: what no longer fits below its top scrolls. */
+export function keepMenu({ side, left, top }: MenuPlacement, size: Size, viewport: Size): MenuPlacement {
+  const rightEdge = Math.max(MARGIN, viewport.width - MARGIN);
+  const maxWidth = rightEdge - MARGIN;
+  const height = Math.max(MARGIN, viewport.height - MARGIN) - top;
+  return {
+    side,
+    left: Math.max(MARGIN, Math.min(left, rightEdge - Math.min(Math.ceil(size.width), maxWidth))),
+    top,
+    maxHeight: height < Math.ceil(size.height) ? height : undefined,
+    maxWidth,
+  };
+}

@@ -24,6 +24,38 @@ afterEach(() => {
 });
 
 describe('delegated MenuHost', () => {
+  it.each([
+    ['below its point', 500, '500px'],
+    ['above its point', 580, '532px'],
+  ])('keeps a menu that opened %s where it stands when rows are added to it, and scrolls what does not fit', (_side, clientY, top) => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
+      return this.getAttribute('role') === 'menu' ? new DOMRect(0, 0, 200, 24 * this.querySelectorAll('[role="menuitem"]').length) : new DOMRect(100, 60, 60, 24);
+    });
+    const rows = (count: number) => Array.from({ length: count }, (_, at) => action(`row-${String(at)}`, `Row ${String(at)}`));
+    let update!: (items: readonly MenuItem[] | null) => void;
+    const source: MenuSource = {
+      items: rows(2),
+      subscribe: (next) => {
+        update = next;
+        return () => undefined;
+      },
+    };
+    render(
+      <MenuHost menus={{ actions: () => source }}>
+        <button {...menuTrigger('actions', 'row', 'context')}>Actions</button>
+      </MenuHost>,
+    );
+    fireEvent.contextMenu(screen.getByRole('button'), { button: 2, clientX: 40, clientY });
+    expect(panel().style.getPropertyValue('--_y')).toBe(top);
+    act(() => {
+      update(rows(8));
+    });
+    expect(panel().style.getPropertyValue('--_y')).toBe(top);
+    expect(panel().style.getPropertyValue('--_max-height')).toBe(`${String(596 - Number.parseInt(top, 10))}px`);
+  });
+
   it('measures the trigger and popup once, then performs no layout reads on navigation or rerender', () => {
     const layout = metrics();
     const { rerender } = render(
@@ -401,8 +433,10 @@ describe('delegated MenuHost', () => {
     });
     expect(stale).not.toHaveBeenCalled();
     expect(panel()).toBe(popup);
-    expect(popup.getAttribute('data-ov-side')).toBe('top');
-    expect(popup.style.getPropertyValue('--_y')).toBe('380px');
+    // No room below for the new height: the menu scrolls and does not move from under the pointer.
+    expect(popup.getAttribute('data-ov-side')).toBe('bottom');
+    expect(popup.style.getPropertyValue('--_y')).toBe('500px');
+    expect(popup.style.getPropertyValue('--_max-height')).toBe('96px');
     expect(item('Keep')).toBe(keep);
     expect(document.activeElement).toBe(keep);
     fireEvent.click(removed);

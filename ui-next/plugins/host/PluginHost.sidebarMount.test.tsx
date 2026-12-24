@@ -996,6 +996,16 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(screen.queryByText(managerBody)).toBeNull();
   });
 
+  it('comes back by itself when the connection serves it again', async () => {
+    const { serves } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await serves(['acme:widgets/Widget']);
+    await told('West cluster does not serve this.');
+    await serves(['acme:cogs/Cog']);
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    expect(unavailable()).toBeNull();
+  });
+
   it('says that the catalog of a saved view’s connection cannot be read, and reads it again on Retry', async () => {
     catalog.fails = true;
     await serving();

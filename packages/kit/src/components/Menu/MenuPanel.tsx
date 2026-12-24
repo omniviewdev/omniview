@@ -9,7 +9,7 @@ import { KeyHint } from '../KeyHint';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { rowAt, type MenuController, type MenuLevel, type MenuView } from './controller';
 import type { MenuKeyHint, MenuModel, MenuRow } from './items';
-import { placeMenu, type MenuPlacement, type MenuPosition } from './placement';
+import { keepMenu, placeMenu, type MenuPlacement, type MenuPosition } from './placement';
 import styles from './Menu.module.css';
 
 type Expanded = { readonly index: number; readonly id: string };
@@ -229,6 +229,7 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
   const child = view.levels[level.depth + 1];
   const ref = useRef<HTMLDivElement>(null);
   const measured = useRef<MenuLevel>(undefined);
+  const placed = useRef<MenuPlacement>(undefined);
   const [layout, setLayout] = useState<{ level: MenuLevel; placement: MenuPlacement }>();
   const [focused, setFocused] = useState<number>();
 
@@ -263,9 +264,10 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     // Keep an already-capped body scrolled. Its clipped content still counts toward the natural height used to place it.
     const body = popup.style.getPropertyValue('--_max-height') === '' ? null : popup.firstElementChild;
     const natural = body === null ? size : { width: size.width, height: size.height + Math.max(0, body.scrollHeight - body.clientHeight) };
-    setLayout({ level, placement: placeMenu(position, natural, {
-      width: viewport.clientWidth, height: viewport.clientHeight,
-    }, rtl) });
+    const room = { width: viewport.clientWidth, height: viewport.clientHeight };
+    // A submenu is placed again, beside the row that holds it; the menu itself is placed once for an opening.
+    placed.current = level.depth === 0 && placed.current !== undefined ? keepMenu(placed.current, natural, room) : placeMenu(position, natural, room, rtl);
+    setLayout({ level, placement: placed.current });
   }, [controller, level, mode, parentPlaced, rtl]);
 
   useLayoutEffect(() => {
