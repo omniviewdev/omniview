@@ -256,6 +256,64 @@ describe('the titles of the runs a page reads', () => {
     expect(loaded).not.toHaveBeenCalled();
   });
 
+  /** Lets every answer that is already due be delivered. */
+  async function delivered(): Promise<void> {
+    for (let turn = 0; turn < 20; turn++) {
+      await Promise.resolve();
+    }
+  }
+
+  /** A read of the runs made while the catalog of their type is still being loaded, which the test ends. */
+  async function duringALoad(options?: { readonly signal: AbortSignal }) {
+    const load = Promise.withResolvers<readonly ActionDescriptor[]>();
+    const loaded = vi.fn(async () => load.promise);
+    const actions = createActionStore(loaded);
+    const release = actions.retain(own);
+    const { graph, actionRuns } = handle('acme', actions);
+    const outcome: { page?: Awaited<ReturnType<GraphHostV1['actionRuns']>>; error?: unknown } = {};
+    const read = graph.actionRuns({ target: own }, options).then(
+      (page) => { outcome.page = page; },
+      (error: unknown) => { outcome.error = error; },
+    );
+    await vi.dynamicImportSettled();
+    await delivered();
+    expect(actionRuns).toHaveBeenCalledOnce();
+    expect(outcome).toEqual({});
+    return { load, loaded, release, read, outcome };
+  }
+
+  it('waits for a catalog that is being loaded, and reads none of its own', async () => {
+    const { load, loaded, read, outcome } = await duringALoad();
+
+    load.resolve([declared]);
+    await read;
+
+    expect(outcome.page?.runs).toEqual([{ ...runs[0], title: 'Scale' }, { ...runs[1], removed: true }, runs[2]]);
+    expect(loaded).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['the load fails', ({ load }: Awaited<ReturnType<typeof duringALoad>>) => load.reject(new Error('no catalog'))],
+    ['the window drops the catalog', ({ release }: Awaited<ReturnType<typeof duringALoad>>) => release()],
+  ])('answers with the ids once %s', async (_name, end) => {
+    const waiting = await duringALoad();
+
+    end(waiting);
+    await waiting.read;
+
+    expect(waiting.outcome.page?.runs).toEqual(runs);
+  });
+
+  it('ends the wait when the page ends the read', async () => {
+    const abort = new AbortController();
+    const { read, outcome } = await duringALoad({ signal: abort.signal });
+
+    abort.abort();
+    await read;
+
+    expect(outcome.error).toMatchObject({ name: 'AbortError' });
+  });
+
   it('titles from the catalogs of the page’s own plugin alone', async () => {
     const { actions } = await storeHolding(async () => [declared]);
     const { graph } = handle('other', actions);

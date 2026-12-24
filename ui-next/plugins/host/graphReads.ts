@@ -3,6 +3,7 @@ import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { GraphAnchorV1, GraphHandleTargetV1, GraphHostV1, GraphLinkedByHandleV1, GraphReadOptionsV1, GraphTarget } from '@omniviewdev/runtime/ui/v2';
 import { runTitle } from './actions/runTitle';
 import type { ActionStore } from './actions/store';
+import { isHostActionID } from './actions/types';
 import type { PageGraphSource, Rooted } from './graphHost';
 
 // The reads of `ctx.graph`, made by the first one that a handle is asked for (see `graphHost.ts`).
@@ -141,7 +142,7 @@ export function graphReadsOf(plugin: string, { reads, authority }: PageGraphSour
     }
   };
 
-  // Each run with the title the window already has for its action. The handle's own plugin names the catalogs, whatever the request says.
+  // Each run with the title the window has for its action, once a read of the catalog that is under way has ended. The handle's own plugin names the catalogs, whatever the request says.
   const actionRuns: GraphReads['actionRuns'] = async (asked, options) => {
     let connection = '';
     let type = '';
@@ -153,6 +154,11 @@ export function graphReadsOf(plugin: string, { reads, authority }: PageGraphSour
     }, options);
     if (actions === undefined) {
       return page;
+    }
+
+    const loading = page.runs.some((run) => run.role === 'target' && !isHostActionID(run.actionID)) ? actions.typeLoad(plugin, connection, type) : undefined;
+    if (loading !== undefined) {
+      await ended(() => Object.assign(loading.then(() => undefined), { cancel: () => undefined }), options);
     }
 
     return {

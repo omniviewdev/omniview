@@ -17,6 +17,8 @@ export type ActionStore = {
   snapshot(): number;
   /** Every declaration of a type that a retained catalog read, those offered to nobody included, and whether it was read. Nothing is read here. */
   typeCatalog(pluginID: string, connection: string, type: string): TypeCatalog;
+  /** The read of a type's catalog that is under way, over when it has answered or failed or its catalog is dropped; `undefined` where none is. Nothing is read here. */
+  typeLoad(pluginID: string, connection: string, type: string): Promise<void> | undefined;
   /** With `batch`, the provider arm is left to the host's batch check (`DEFERRED_TO_BATCH_CHECK`): only a bulk command asks for it. */
   items(target: ActionTargetV1, batch?: boolean): readonly ActionItemV1[];
   /**
@@ -75,7 +77,14 @@ export type AccessAnswer = {
   readonly state: 'allowed' | 'denied' | 'unknown';
   readonly reason?: string;
 };
-type Observation = { readonly key: string; token?: string; previewSupported?: boolean | undefined };
+type Observation = {
+  readonly key: string;
+  token?: string;
+  previewSupported?: boolean | undefined;
+  /** Set while its catalog is being read; the promise is made for whoever waits. */
+  loading?: boolean;
+  loaded?: PromiseWithResolvers<void> | undefined;
+};
 /** The answers held for one menu's target. They belong to one catalog observation and die with it. */
 type Access = { readonly observation: Observation; readonly abort: AbortController; users: number; answers?: Map<string, ProviderAccessState> };
 type Catalog = {
@@ -301,7 +310,15 @@ export function createActionStore(
     return entry?.observation === observation ? entry : undefined;
   }
 
+  /** The read of an observation's catalog is over, or no longer anyone's: whoever waits for it goes on. */
+  function endLoad(observation: Observation): void {
+    observation.loading = false;
+    observation.loaded?.resolve();
+    observation.loaded = undefined;
+  }
+
   function retireObservation(observation: Observation): void {
+    endLoad(observation);
     failedDiscovery.delete(observation);
     for (const [key, access] of accesses) {
       if (access.observation === observation) {
@@ -376,6 +393,15 @@ export function createActionStore(
   }
 
   async function refresh(entry: Catalog, observation: Observation): Promise<void> {
+    observation.loading = true;
+    try {
+      await discover(entry, observation);
+    } finally {
+      endLoad(observation);
+    }
+  }
+
+  async function discover(entry: Catalog, observation: Observation): Promise<void> {
     // Claim the demand before calling the loader so retain/focus/online join
     // this read instead of starting one of their own.
     failedDiscovery.delete(observation);
@@ -619,6 +645,10 @@ export function createActionStore(
 
       return entry.declared === undefined ? UNREAD : { state: 'ready', declared: entry.declared };
     },
+    typeLoad(pluginID, connection, type) {
+      const observation = catalogs.get(catalogKey(pluginID, connection, type))?.observation;
+      return observation?.loading === true ? (observation.loaded ??= Promise.withResolvers()).promise : undefined;
+    },
     items(target, batch = false) {
       const type = catalogType(target);
       if (type === undefined) {
@@ -693,6 +723,7 @@ export function createActionStore(
       for (const entry of catalogs.values()) {
         visible ||= entry.actions !== undefined;
         entry.actions = undefined;
+        endLoad(entry.observation);
       }
 
       catalogs.clear();
