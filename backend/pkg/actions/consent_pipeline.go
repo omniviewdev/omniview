@@ -574,7 +574,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 		return err
 	}
 	if lent := loanOf(ctx); lent != nil {
-		confirmation.Borrowed = &access.Borrowed{Asks: lent.asks, Owner: lent.owner, OwnerID: lent.ownerID}
+		confirmation.Borrowed = &access.Borrowed{Asks: lent.asks, Owner: lent.owner, OwnerID: lent.record.owner}
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))

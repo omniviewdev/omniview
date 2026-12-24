@@ -266,5 +266,6 @@ func TestTheRecordOfABorrowedWriteNamesBothPlugins(t *testing.T) {
 	records := service.Snapshot().Records
 	require.Len(t, records, 1)
 	require.Equal(t, borrowConsumer, records[0].Source.PluginID)
-	require.Equal(t, "Acme widgets (p1) on a connection of Cogs (owner-plugin).", records[0].Presentation.Message)
+	require.Empty(t, records[0].Source.ConnectionID, "the id is of the owner's connection, not of one of this plugin's")
+	require.Equal(t, "Label borrow-write via owner-plugin", records[0].Presentation.Title)
 }

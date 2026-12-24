@@ -78,6 +78,8 @@ Set `Presentation.Agent` to a pointer to `true` on a connection or plugin action
 
 To act on a connection that another plugin owns, set `ConnectionOwner` on the connection action and declare the dependency in the manifest. The action runs only on that owner's connections; one without `ConnectionOwner` runs only on your plugin's own. The person decides a borrowed connection for your plugin and its owner together, apart from a connection of your own with the same id. The host sends no token to discovery. It mints a grant for the call only after the person agreed to that call, and the SDK binds it to the call and clears it before your handler runs. Read the borrowed connection with `hostconnections.FromContext(ctx)` during the call and keep nothing of it. The request's `Route` names the owner's connection, which no catalog of your plugin holds. The action must be unary, with no preview and no provider arm of availability.
 
+A person can run it too. Offer it as a menu item (`action: { kind: 'action', id }`): on a page of the owner it is in the menu when the grant allows it, and runs on the page's connection. Omniview asks the person every time, names your plugin, the owner, the connection and the parameters, and keeps no yes. A descriptor cannot turn the question off. An action that does more than read needs `update` in your requirement. The host does not know which object your action changes and does not fill your parameters from the page.
+
 ## Run the example
 
 From the Kubernetes plugin checkout containing the [runnable cordon example][sample], run:

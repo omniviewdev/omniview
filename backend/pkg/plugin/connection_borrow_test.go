@@ -61,6 +61,13 @@ func TestAWindowBorrowsOnlyWhatTheGrantAllowsOfAStartedConnection(t *testing.T) 
 	refused("CONNECTION_NOT_STARTED", "guest", reads, "another")
 	refused("OWNER_UNAVAILABLE", "guest", sdkaction.Descriptor{ID: "peek", ConnectionOwner: "absent"}, "cluster")
 
+	// A type that the owner does not export refuses the whole requirement, and with it every run that borrows.
+	guest.Requires.Connections[0].ResourceTypes = []string{"cogs"}
+	running(guest)
+	refused("GRANT_DENIED", "guest", reads, "cluster")
+	guest.Requires.Connections[0].ResourceTypes = []string{"widgets"}
+	running(guest)
+
 	// The connection is restarted: the loan ends, and with it the question.
 	pm.retireConnectionRoute("owner", "cluster")
 	require.ErrorIs(t, loan.Context.Err(), context.Canceled)

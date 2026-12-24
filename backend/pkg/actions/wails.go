@@ -504,10 +504,6 @@ func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, plu
 	}); err != nil {
 		return RunResult{}, err
 	}
-	ctx, err := s.borrowedRun(ctx, caller, &input.Request)
-	if err != nil {
-		return RunResult{}, err
-	}
 	return recordRun(s.controller.RetryAction(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }
 

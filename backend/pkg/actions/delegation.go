@@ -57,12 +57,12 @@ func (h *Hub) SetBorrowing(borrowing Borrowing) { h.borrowing = borrowing }
 
 type loanKey struct{}
 
-// lentRun is what a window's run keeps of its loan: the check of it, and the two plugins as a person is told of them. It
-// travels in the run's context, which every lane keeps as far as the call.
+// lentRun is what a window's run keeps of its loan: the check of it, and the two plugins and the connection as a person is told
+// of them. It travels in the run's context, which every lane keeps as far as the call.
 type lentRun struct {
 	check       func() error
 	asks, owner string
-	ownerID     string
+	record      recordedOwner
 }
 
 func loanOf(ctx context.Context) *lentRun {
@@ -79,8 +79,12 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if err != nil {
 		return ctx, err
 	}
+	var called string
+	if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok {
+		called = names.ConsentConnectionName(descriptor.ConnectionOwner, connection)
+	}
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
-		check: loan.Check, ownerID: descriptor.ConnectionOwner,
+		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
 		asks: namedPlugin(loan.PluginName, consumer), owner: namedPlugin(loan.OwnerName, descriptor.ConnectionOwner),
 	}), nil
 }
