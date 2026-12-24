@@ -153,7 +153,7 @@ func TestAPuttingBackCutOffAtAnyChangeCanBeFinished(t *testing.T) {
 			h := strand()
 			h.cutAfter(n)
 			_, _ = h.pm.ResolveInterruptedInstall(cutPlugin, true)
-			h.svc.InterruptChanges(nil)
+			h.uncut()
 
 			require.NoError(t, h.start())
 			if listed := h.pm.ListPlugins(); len(listed) == 1 && listed[0].Interrupted != "" {

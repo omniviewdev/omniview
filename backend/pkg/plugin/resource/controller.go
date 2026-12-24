@@ -113,6 +113,8 @@ type Controller interface {
 	SetTraceStageFilter(actions.TraceStageFilter)
 	// SetDependents installs the counter of what depends on the target of a destructive action, which the delete review and the confirmations of the actions read, during native composition.
 	SetDependents(actions.DependentCounter)
+	// VisitConnections calls visit with each connection that the plugins list, with what no window reads (controller.go).
+	VisitConnections(visit func(pluginID string, connection *types.Connection))
 	// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. GetConnection, which the
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
@@ -341,8 +343,8 @@ type controller struct {
 	authoring authoringState
 	// rechecks are the catalog reads made for windows that hold a catalog (catalog_revision.go).
 	rechecks catalogRechecks
-	// labelAsks are what the windows asked of the labels of the resources they show (label_answers.go).
-	labelAsks labelAsks
+	// shownAsks are what the windows asked about the resources they show (shown_resource.go).
+	shownAsks shownAsks
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
 	// owners and releases its entities name observed.
 	visuals      *derived.Engine
@@ -807,6 +809,19 @@ func (c *controller) getConnections(pluginID string) []types.Connection {
 	c.connsMu.RLock()
 	defer c.connsMu.RUnlock()
 	return c.connections[pluginID]
+}
+
+// VisitConnections calls visit with each connection that the plugins list, as the host holds it: with the keys and the
+// sign-ins that no window reads. It is the host's own read, so it admits no one. visit keeps no pointer, changes nothing
+// and calls nothing that lists.
+func (c *controller) VisitConnections(visit func(pluginID string, connection *types.Connection)) {
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	for pluginID, connections := range c.connections {
+		for i := range connections {
+			visit(pluginID, &connections[i])
+		}
+	}
 }
 
 func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {

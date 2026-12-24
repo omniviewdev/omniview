@@ -12,6 +12,8 @@ export const KEPT_FILES = ['plugins', 'kept-files'] as const;
 
 const NONE: readonly KeptFiles[] = [];
 
-export function useKeptFiles(source: KeptSource | undefined): readonly KeptFiles[] {
-  return useQuery({ queryKey: KEPT_FILES, queryFn: source === undefined ? skipToken : async () => source.read() }).data ?? NONE;
+/** `undefined` while the host has not said: nothing read yet, or a read that failed. That is not the answer that nothing was kept. */
+export function useKeptFiles(source: KeptSource | undefined): readonly KeptFiles[] | undefined {
+  const { data } = useQuery({ queryKey: KEPT_FILES, queryFn: source === undefined ? skipToken : async () => source.read() });
+  return source === undefined ? NONE : data;
 }

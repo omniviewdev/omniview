@@ -2,12 +2,14 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -37,6 +39,12 @@ func (pm *pluginManager) restoreInterrupted(id string) (info plugintypes.PluginI
 	if err != nil {
 		return info, err
 	}
+	if recovery.removing {
+		return info, apperror.New(apperror.TypeValidation, http.StatusConflict, "You chose to remove this plugin",
+			"Its removal is not finished. Choose Remove again to finish it.").WithInstance(id)
+	}
+	// Also after a failure: files may have moved, and the window lists what was kept.
+	defer pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: id})
 	from, found := pm.previousInstallation(recovery)
 	if !found {
 		return info, apperror.New(apperror.TypeValidation, http.StatusConflict, "The version before is not there to put back",
@@ -55,7 +63,6 @@ func (pm *pluginManager) restoreInterrupted(id string) (info plugintypes.PluginI
 		return info, apperror.Internal(err, "The version before could not be put back").WithInstance(id)
 	}
 	pm.startRecovered(ctx, previous)
-	pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: id})
 	return pm.GetPlugin(id)
 }
 
@@ -75,28 +82,47 @@ func (pm *pluginManager) removeInterrupted(id string) (info plugintypes.PluginIn
 	if info, err = pm.GetPlugin(id); err != nil {
 		return info, err
 	}
-	// As an uninstall does: the next plugin of this id, from any source, must not be served what this one saved.
-	if err = pm.finishUninstall(ctx, id); err != nil {
-		return info, apperror.Internal(err, "The plugin's credentials could not be erased").WithInstance(id)
-	}
-	// The transaction goes first: a cut between the two leaves the plugin held back, to be removed, and never put back without what was erased.
-	aside := &setAside{pm: pm, id: id, directory: ""}
-	if err = aside.move(recovery.Stage, "transaction"); err == nil {
-		err = aside.move(id, "installed")
-	}
-	if err == nil {
-		installSpanPhase(ctx, "set_aside")
-		err = pm.restoreRecoveredState(id, nil)
-	}
-	if err == nil {
-		err = pm.endInterrupted(id)
-	}
-	if err != nil {
+	// Also after a failure: files may have moved, and the window lists what was kept.
+	defer pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: id})
+	// The choice is durable before the erase, which cannot be taken back: a start after a cut finishes the removal and puts nothing back.
+	if err = pm.markArchiveRemoving(recovery); err != nil {
 		return info, apperror.Internal(err, "The plugin could not be removed").WithInstance(id)
 	}
+	if err = pm.finishRemoval(ctx, recovery); err != nil {
+		pm.recordsMu.RLock()
+		held := pm.records[id]
+		pm.recordsMu.RUnlock()
+		pm.holdAgain(recovery, held)
+		var erase *uninstallCleanupError
+		if errors.As(err, &erase) {
+			return info, apperror.Internal(err, "The plugin's credentials could not be erased").WithInstance(id)
+		}
+		return info, apperror.Internal(err, "The plugin could not be removed").WithInstance(id)
+	}
+	pm.releaseHeld(id)
 	emitUnloaded(pm.emitter, id, UnloadUninstalled)
-	pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: id})
 	return info, nil
+}
+
+// finishRemoval ends a removal that a person chose, which the marker says: the credentials are erased as an uninstall erases them, and the files are kept. Every step can be made again.
+func (pm *pluginManager) finishRemoval(ctx context.Context, recovery *archiveRecovery) error {
+	id := recovery.ID
+	// As an uninstall does: the next plugin of this id, from any source, must not be served what this one saved.
+	if err := pm.finishUninstall(ctx, id); err != nil {
+		return err
+	}
+	aside := &setAside{pm: pm, id: id, directory: ""}
+	if err := aside.move(recovery.Stage, "transaction"); err != nil {
+		return err
+	}
+	if err := aside.move(id, "installed"); err != nil {
+		return err
+	}
+	installSpanPhase(ctx, "set_aside")
+	if err := pm.restoreRecoveredState(id, nil); err != nil {
+		return err
+	}
+	return pm.quarantineArchiveRecovery(id)
 }
 
 // takeInterrupted is the marker of the installation of id that was cut off, with what runs of the plugin stopped. The plugin stays listed, held back, until endInterrupted.
@@ -178,7 +204,8 @@ func (pm *pluginManager) interruptedChoice(recovery *archiveRecovery) string {
 // previousInstallation is where the installation that the cut-off update replaced is, by the identity the marker holds of it.
 func (pm *pluginManager) previousInstallation(recovery *archiveRecovery) (string, bool) {
 	laid, err := pm.asLaidOut(recovery)
-	if err != nil || laid.committed || laid.firstInstall() {
+	// Without the identity of a version before, two places that hold nothing would be taken for the one that holds it.
+	if err != nil || laid.committed || laid.removing || laid.firstInstall() || laid.PreviousIdentity.IsZero() {
 		return "", false
 	}
 	for _, location := range []string{laid.ID, filepath.Join(laid.Stage, "previous")} {
@@ -236,28 +263,58 @@ func (pm *pluginManager) putBackPrevious(recovery *archiveRecovery, from string,
 	return aside.move(recovery.Stage, "transaction")
 }
 
-// endInterrupted moves the marker aside, which ends the cut-off installation, and drops the record that held the plugin back.
-func (pm *pluginManager) endInterrupted(id string) error {
+// quarantineArchiveRecovery moves the marker aside, which ends the cut-off installation.
+func (pm *pluginManager) quarantineArchiveRecovery(id string) error {
 	if _, err := pm.stateRoot.Quarantine(archiveRecoveryName(id)); err != nil {
 		return err
 	}
-	if err := syncUninstallDirectory(pm.stateRoot, "."); err != nil {
+	return syncUninstallDirectory(pm.stateRoot, ".")
+}
+
+// endInterrupted ends the cut-off installation and the hold on the plugin.
+func (pm *pluginManager) endInterrupted(id string) error {
+	if err := pm.quarantineArchiveRecovery(id); err != nil {
 		return err
 	}
 	pm.releaseHeld(id)
 	return nil
 }
 
-// releaseHeld drops the record that held the plugin back.
-func (pm *pluginManager) releaseHeld(id string) {
+// releaseHeld ends the hold on a plugin. It stays listed, stopped, as the state file has it, until it is loaded, so that what writes the state file meanwhile writes it too; one that the file does not list goes.
+// It answers that state.
+func (pm *pluginManager) releaseHeld(id string) *plugintypes.PluginStateRecord {
 	stateMu.Lock()
+	pm.recordsMu.RLock()
+	saved, kept := pm.pendingArchiveState[id]
+	pm.recordsMu.RUnlock()
+	if !kept {
+		// A file that cannot be read lists nothing to keep.
+		if states, err := pm.readPluginStateJSONLocked(); err == nil {
+			if state, found := stateOf(states, id); found {
+				saved = &state
+			}
+		}
+	}
+	var record *plugintypes.PluginRecord
+	if saved != nil {
+		var opts LoadPluginOptions
+		opts.ExistingState = saved
+		record = newLoadRecord(id, saved.Metadata, &opts)
+		record.Phase = lifecycle.PhaseStopped
+		record.StateMachine.ForcePhase(record.Phase, "the hold on the plugin ended")
+	}
 	pm.recordsMu.Lock()
-	delete(pm.records, id)
+	if record == nil {
+		delete(pm.records, id)
+	} else {
+		pm.records[id] = record
+	}
 	delete(pm.pendingArchiveState, id)
 	themesChanged := pm.replaceThemeFamiliesLocked(id, nil)
 	pm.recordsMu.Unlock()
 	stateMu.Unlock()
 	pm.emitThemesChanged(id, themesChanged)
+	return saved
 }
 
 // startRecovered loads a plugin that was put back as a start of the host loads it.

@@ -25,10 +25,17 @@ import (
 
 const archiveRecoveryPrefix = ".archive-recovery-"
 
-// Only this byte may change in an existing marker. Publish and sync it through
-// the validated marker FD before disposing of any previous-installation bytes.
+// Only this byte may change in an existing marker: its phase. Publish and sync it through
+// the validated marker FD before anything that the new phase allows to be disposed of.
 const archiveRecoveryHeader = "{\"committed\":0,\"record\":"
-const archiveCommittedOffset = len("{\"committed\":")
+const archivePhaseOffset = len("{\"committed\":")
+
+// The phases of a marker: the installation did not commit; it did; a person chose to remove the plugin, which nothing but that removal ends.
+const (
+	archiveUncommitted = '0'
+	archiveCommitted   = '1'
+	archiveRemoving    = '2'
+)
 
 // unpublished ends the name of a marker that is being written. A marker is put in its place whole, or not at all.
 const unpublished = ".tmp"
@@ -53,6 +60,7 @@ type archiveRecovery struct {
 	markerIdentity    appstate.FilesystemIdentity
 	recordDigest      [sha256.Size]byte // Immutable wire record, before any disk-format migration.
 	committed         bool
+	removing          bool
 	// foreign says that the marker was written over other directories than this host's: a home that was copied. It moves nothing by itself.
 	foreign bool
 }
@@ -96,20 +104,28 @@ func archiveRecoveryName(id string) string {
 	return archiveRecoveryPrefix + id + ".json"
 }
 
-func readArchiveRecoveryHeader(file *os.File) (bool, error) {
+func readArchiveRecoveryHeader(file *os.File) (byte, error) {
 	var header [len(archiveRecoveryHeader)]byte
 	if _, err := file.ReadAt(header[:], 0); err != nil {
-		return false, err
+		return 0, err
 	}
-	phase := header[archiveCommittedOffset]
-	if phase != '0' && phase != '1' {
-		return false, errors.New("invalid archive recovery commit phase")
+	phase := header[archivePhaseOffset]
+	if phase < archiveUncommitted || phase > archiveRemoving {
+		return 0, errors.New("invalid archive recovery commit phase")
 	}
-	header[archiveCommittedOffset] = '0'
+	header[archivePhaseOffset] = archiveUncommitted
 	if string(header[:]) != archiveRecoveryHeader {
-		return false, errors.New("invalid archive recovery envelope")
+		return 0, errors.New("invalid archive recovery envelope")
 	}
-	return phase == '1', nil
+	return phase, nil
+}
+
+// writeArchivePhase makes the marker's phase durable.
+func writeArchivePhase(file *os.File, phase byte) error {
+	if written, err := file.WriteAt([]byte{phase}, int64(archivePhaseOffset)); err != nil || written != 1 {
+		return errors.Join(err, io.ErrShortWrite)
+	}
+	return file.Sync()
 }
 
 func (pm *pluginManager) validateArchiveRecoveryRecord(recovery *archiveRecovery, id string) error {
@@ -163,7 +179,7 @@ func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identit
 	if info.Size() > recoveryMarkerSizeLimit || (runtime.GOOS != goosWindows && info.Mode().Perm() != recoveryMarkerPerm) {
 		return nil, errors.New("archive recovery marker is not a bounded 0600 file")
 	}
-	committed, err := readArchiveRecoveryHeader(file)
+	phase, err := readArchiveRecoveryHeader(file)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +190,7 @@ func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identit
 	if err = jsonv2.UnmarshalRead(io.NewSectionReader(file, 0, recoveryMarkerSizeLimit), &envelope, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("invalid archive recovery for %s: %w", id, err)
 	}
-	if envelope.Record.Kind() != jsontext.KindBeginObject || envelope.Committed > 1 || committed != (envelope.Committed == 1) {
+	if envelope.Record.Kind() != jsontext.KindBeginObject || phase != archiveUncommitted+envelope.Committed {
 		return nil, errors.New("archive recovery commit phase changed or is invalid")
 	}
 	recovery := new(archiveRecovery)
@@ -182,7 +198,7 @@ func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identit
 		return nil, fmt.Errorf("invalid archive recovery for %s: %w", id, err)
 	}
 	recovery.recordDigest = sha256.Sum256(envelope.Record)
-	recovery.markerIdentity, recovery.committed = identity, committed
+	recovery.markerIdentity, recovery.committed, recovery.removing = identity, phase == archiveCommitted, phase == archiveRemoving
 	if err = pm.validateArchiveRecoveryRecord(recovery, id); err != nil {
 		return nil, err
 	}
@@ -433,16 +449,29 @@ func (pm *pluginManager) markArchiveCommitted(recovery *archiveRecovery) (err er
 	if err != nil || !canonical.Same(recovery.CandidateIdentity) {
 		return errors.Join(err, errors.New("cannot commit archive without its captured candidate canonical"))
 	}
-	if !recovery.committed {
-		phase := [1]byte{'1'}
-		if written, writeErr := file.WriteAt(phase[:], int64(archiveCommittedOffset)); writeErr != nil || written != len(phase) {
-			return errors.Join(writeErr, io.ErrShortWrite)
-		}
-	}
-	if err = file.Sync(); err != nil {
+	// A marker that says so already is synced again: an earlier sync may have failed.
+	if err = writeArchivePhase(file, archiveCommitted); err != nil {
 		return err
 	}
 	recovery.committed = true
+	return nil
+}
+
+// markArchiveRemoving makes a person's choice to remove the plugin durable, before the first step of it that cannot be taken back. The marker may be of another copy of the home, or of directories that are not the
+// ones it names, and the choice stands all the same: only the marker itself is proved here.
+func (pm *pluginManager) markArchiveRemoving(recovery *archiveRecovery) (err error) {
+	file, identity, err := pm.stateRoot.OpenPrivateFile(archiveRecoveryName(recovery.ID), os.O_RDWR)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if identity != recovery.markerIdentity {
+		return errors.New("archive recovery marker was replaced")
+	}
+	if err = writeArchivePhase(file, archiveRemoving); err != nil {
+		return err
+	}
+	recovery.committed, recovery.removing = false, true
 	return nil
 }
 
@@ -475,6 +504,31 @@ func (pm *pluginManager) guardArchiveRecovery(id string) error {
 			"Plugin archive replacement requires recovery").WithInstance(id)
 	}
 	return nil
+}
+
+// describeHeld says on the record that holds a plugin back why it is held, and what a person can do about it.
+func (pm *pluginManager) describeHeld(record *plugintypes.PluginRecord, recovery *archiveRecovery) {
+	stage := pm.pluginsRoot.ResolvePath(recovery.Stage)
+	switch {
+	case recovery.removing:
+		record.LastError = "the removal of this plugin is not finished; recovery files at " + stage
+	case recovery.committed:
+		record.LastError = "committed archive replacement requires cleanup; previous installation must not be restored; recovery files at " + stage
+	default:
+		record.LastError = "pending archive replacement; recovery files at " + stage
+	}
+	// A removal goes by the names alone, so what the marker proves of the directories says nothing about it.
+	if !recovery.removing {
+		if ownershipErr := pm.validateArchiveRecovery(recovery); ownershipErr != nil {
+			record.LastError += ": " + ownershipErr.Error()
+		}
+	}
+	record.InterruptedProcess = nil
+	if runningErr := pm.processMayRun(recovery.ID); runningErr != nil {
+		record.InterruptedProcess = interruptedProcess(runningErr)
+		record.LastError += ": a process of this plugin may still be running: " + runningErr.Error()
+	}
+	record.Interrupted = pm.interruptedChoice(recovery)
 }
 
 type builtinArchiveRecoveryError struct{ error }
@@ -557,18 +611,7 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 			record.ReleaseChannel = state.ReleaseChannel
 			record.ArchiveProvenance = state.ArchiveProvenance
 		}
-		record.LastError = fmt.Sprintf("pending archive replacement; recovery files at %s", pm.pluginsRoot.ResolvePath(recovery.Stage))
-		if recovery.committed {
-			record.LastError = fmt.Sprintf("committed archive replacement requires cleanup; previous installation must not be restored; recovery files at %s", pm.pluginsRoot.ResolvePath(recovery.Stage))
-		}
-		if ownershipErr := pm.validateArchiveRecovery(recovery); ownershipErr != nil {
-			record.LastError += ": " + ownershipErr.Error()
-		}
-		if runningErr := pm.processMayRun(recovery.ID); runningErr != nil {
-			record.InterruptedProcess = interruptedProcess(runningErr)
-			record.LastError += ": a process of this plugin may still be running: " + runningErr.Error()
-		}
-		record.Interrupted = pm.interruptedChoice(recovery)
+		pm.describeHeld(record, recovery)
 		pm.recordsMu.Lock()
 		pm.records[recovery.ID] = record
 		pm.recordsMu.Unlock()

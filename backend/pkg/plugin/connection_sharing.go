@@ -290,6 +290,12 @@ func (pm *pluginManager) ensureOwnerRuns(id string, opts *LoadPluginOptions) err
 		}
 	}
 	_, err := pm.LoadPlugin(id, opts)
+	if err == nil && !running {
+		// This load looked for no borrower: the release of the lock of the load it serves does.
+		pm.recordsMu.Lock()
+		pm.ownersToStartFor = append(pm.ownersToStartFor, id)
+		pm.recordsMu.Unlock()
+	}
 	return err
 }
 

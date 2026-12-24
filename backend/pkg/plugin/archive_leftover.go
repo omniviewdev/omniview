@@ -77,20 +77,17 @@ func (pm *pluginManager) recoverOnceGone(ctx, waitCtx context.Context, id string
 	if err == nil && recovery == nil {
 		return // A person ended it meanwhile.
 	}
-	if err == nil && waitErr == nil {
+	// The recovery looks at the process itself. A wait that ended in an error says nothing of it, and the process may have ended just then.
+	if err == nil {
 		err = pm.finishArchiveRecovery(recovery)
 	}
-	if err = errors.Join(waitErr, err); err != nil {
-		telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "interrupted installation was not recovered", err, "pluginID", id)
+	if err != nil {
+		telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "interrupted installation was not recovered", errors.Join(waitErr, err), "pluginID", id)
 		pm.holdAgain(recovery, held)
 		return
 	}
-	pm.releaseHeld(id)
-	states, err := pm.readPluginStateJSON()
-	if err != nil {
-		telemetryutil.LogError(ctx, pm.logger, logging.LevelError, "the recovered plugin is loaded at the next start", err, "pluginID", id)
-	} else if state, found := stateOf(states, id); found {
-		pm.startRecovered(ctx, state)
+	if state := pm.releaseHeld(id); state != nil {
+		pm.startRecovered(ctx, *state)
 	}
 	pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: id})
 }
@@ -98,12 +95,10 @@ func (pm *pluginManager) recoverOnceGone(ctx, waitCtx context.Context, id string
 // holdAgain lists the plugin as held back, with what a person can do now.
 func (pm *pluginManager) holdAgain(recovery *archiveRecovery, held *plugintypes.PluginRecord) {
 	again := *held
-	again.InterruptedProcess = nil
-	if runningErr := pm.processMayRun(held.ID); runningErr != nil {
-		again.InterruptedProcess = interruptedProcess(runningErr)
-	}
 	if recovery != nil {
-		again.Interrupted = pm.interruptedChoice(recovery)
+		pm.describeHeld(&again, recovery)
+	} else if runningErr := pm.processMayRun(held.ID); runningErr != nil {
+		again.InterruptedProcess = interruptedProcess(runningErr)
 	}
 	pm.recordsMu.Lock()
 	pm.records[held.ID] = &again

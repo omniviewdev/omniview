@@ -328,12 +328,13 @@ function order(value: Obj, offerId: string): void {
 }
 
 /** What an offer reads through links: the types it names, the relationships it keeps them to, and whether it asks for the links of weak keys. */
-function linked(value: unknown, at: string): asserts value is Linked {
+/** `said` is how a refusal of a type of the host's names the offer, where the host has the same rule in words of its own. */
+function linked(value: unknown, at: string, said = `${at}.kinds`): asserts value is Linked {
   record(value, at, MEMBERS.linked);
   names(value.kinds, `${at}.kinds`, BOUNDS.linked.kinds, BOUNDS.linked.kindsItem);
   if (value.relationships !== undefined) names(value.relationships, `${at}.relationships`, BOUNDS.linked.relationships, BOUNDS.linked.relationshipsItem);
   if (value.includeWeak !== undefined && value.includeWeak !== true) fail(`${at}.includeWeak`, 'true, or to be omitted');
-  if ((value.kinds as string[]).some(isHostType)) fail(`${at}.kinds`, 'a type of the plugin');
+  if ((value.kinds as string[]).some(isHostType)) fail(said, 'a type of the plugin');
 }
 
 // The host's own types are named under its own name, and no plugin reads links of them.
@@ -358,7 +359,7 @@ function offer(value: unknown, at: string): asserts value is Offer {
   keyList(value.requests, published ? `requests of offer "${value.id}"` : `${at}.requests`, factsOf(value), 0);
   if (value.linked !== undefined) {
     if (value.kind !== 'view' && value.kind !== 'section') fail(`linked of offer "${value.id}"`, 'this member to be omitted: only a view or a section offer reads links');
-    linked(value.linked, `${at}.linked`);
+    linked(value.linked, `${at}.linked`, published ? `linked.kinds of offer "${value.id}"` : undefined);
   }
   if (published) order(value, value.id);
   else if (value.order !== undefined) fail(`order of offer "${value.id}"`, 'this member to be omitted: only an offer at a point the host declares has an order');
@@ -403,6 +404,7 @@ export type OutletTests = {
   readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
   readonly wordsOf: (test: Comparison) => string;
   readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
+  readonly unshown: (when: readonly Comparison[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>) => string | undefined;
   readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
 };
 export type { Answered, Connected, Outlet, Served };
@@ -523,6 +525,12 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   }
   if (offer.kind === 'menu' && offer.action.kind === 'openView' && ownerOf(offer.action.point) !== owner) {
     fail(`${at}.target`, 'the same owner as the openView destination');
+  }
+  // Only the menu of a resource has a page to open a tab of one on: an item of a bar that named such a tab would do nothing.
+  const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
+  const opened = action?.kind === 'openView' ? hostPointOf(action.point) : undefined;
+  if (opened && !(offer.kind === 'menu' && placed)) {
+    fail(`target of the binding of offer "${offer.id}"`, 'host/resource-item, the menu of the resource whose tab it opens');
   }
   from.targets.add(target);
 }

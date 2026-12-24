@@ -37,8 +37,9 @@ const (
 	installAction = "plugin.install-file"
 	// unsignedTrust comes first: the consent page cuts a long message.
 	unsignedTrust = "Not signed: it runs code with your permissions. Install only what you trust."
-	// quotedName is how much of a name that a package gives is quoted in the question.
-	quotedName = 24
+	// quotedName is how much of a name that a package gives is quoted in the question, and quotedVersion of a version.
+	quotedName    = 24
+	quotedVersion = 32
 )
 
 // InstallFromPathPrompt installs a plugin from a file the person picks in the host's native dialog, after they allow it in the host's consent window. No caller
@@ -219,6 +220,24 @@ func shownName(name, id string) string {
 	return name
 }
 
+// shownVersion is a version that a package gave, fit to stand in a sentence: short, and only as far as it is written as a version is, so that no words of a package read as the host's.
+func shownVersion(version string) string {
+	end := strings.IndexFunc(version, func(r rune) bool {
+		return r > unicode.MaxASCII || (!unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(".+-_", r))
+	})
+	whole := end < 0
+	if whole {
+		end = len(version)
+	}
+	switch {
+	case end >= quotedVersion:
+		return version[:quotedVersion-1] + "…"
+	case !whole:
+		return version[:end] + "…"
+	}
+	return version
+}
+
 // installQuestion is what the consent window says of a package: that nobody signed it, which installed plugin it replaces and
 // what that one keeps, and what happens to it. What matters comes first: the page cuts a long message.
 func installQuestion(selection *localPluginSelection, installed installedIdentity) (access.Confirmation, error) {
@@ -262,7 +281,7 @@ func installQuestion(selection *localPluginSelection, installed installedIdentit
 		ArgumentsJSON: string(details), RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target:         invocation.Target{Provider: "", Connection: "", ResourceType: "", Object: meta.ID, Action: installAction, Scope: nil},
 		PolicyRevision: 0, CatalogRevision: 0, Stage: installStage,
-		Title:   fmt.Sprintf("%s %s%s%s?", verb, name, link, meta.Version),
+		Title:   fmt.Sprintf("%s %s%s%s?", verb, name, link, shownVersion(meta.Version)),
 		Message: strings.Join(message, " "), Label: verb, Effect: "write", ProviderDeclared: false,
 		DescriptorDigest: "", Generation: "", Incarnation: "", GrantID: "",
 		Subject: &access.Subject{Name: name, Kind: "Plugin package", Meta: filepath.Base(selection.path)},
@@ -275,7 +294,7 @@ func installQuestion(selection *localPluginSelection, installed installedIdentit
 func replacementSentences(installed installedIdentity, meta *config.PluginMeta, name, offered string) (string, []string) {
 	verb, age := replacement(installed.version, meta.Version)
 	said := []string{fmt.Sprintf("This replaces “%s” (%s) %s. The new code gets its data and saved credentials.",
-		name, meta.ID, installed.version)}
+		name, meta.ID, shownVersion(installed.version))}
 	if offered != name {
 		said = append(said, fmt.Sprintf("This file calls itself “%s”.", offered))
 	}

@@ -33,6 +33,8 @@
  *  6. ListCredentialIssuers, ListCredentialCandidates, CreateIssuedCredential and ResetIssuedCredential keep the credentials that a
  *     plugin issues (credential_service_issued.go), which ListCredentials lists beside the ones that were entered, and which are bound
  *     to a slot and deleted as those are. The credentials that an issuer reads for one are put to a person as a bind is.
+ *  7. SuggestCredentials says ways to fill the slots of a connection that nothing is bound to (credential_suggest.go). It
+ *     changes nothing: a person accepts one with the calls of 4 and 6.
  * 
  * Events (credential_service_events.go) say when to read again.
  * 
@@ -356,6 +358,18 @@ export function SignInConnection(pluginID: string, connectionID: string): $Cance
     return $Call.ByID(1772524564, pluginID, connectionID);
 }
 
+/**
+ * SuggestCredentials answers, for each slot of the connection that nothing is bound to and something fits, up to four ways
+ * to fill it, with why each is suggested, and how many more there are. It has none for a connection or a plugin that the
+ * host does not know, for a connection whose bindings cannot be read, and while the credential store cannot be used. It
+ * changes nothing and tells no one.
+ */
+export function SuggestCredentials(pluginID: string, connectionID: string): $CancellablePromise<$models.CredentialSlotSuggestions[]> {
+    return $Call.ByID(3044908222, pluginID, connectionID).then(($result: any) => {
+        return $$createType20($result);
+    });
+}
+
 // Private type creation functions
 const $$createType0 = $models.CredentialBindingResult.createFrom;
 const $$createType1 = $models.CredentialInfo.createFrom;
@@ -376,3 +390,5 @@ const $$createType15 = $models.CredentialUse.createFrom;
 const $$createType16 = $Create.Array($$createType15);
 const $$createType17 = $Create.Array($$createType1);
 const $$createType18 = $models.IssuedCredentialReset.createFrom;
+const $$createType19 = $models.CredentialSlotSuggestions.createFrom;
+const $$createType20 = $Create.Array($$createType19);

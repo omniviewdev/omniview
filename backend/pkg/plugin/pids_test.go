@@ -36,6 +36,8 @@ func TestPIDTrackerCapturesIdentityAndRemovesCleanOwnedChild(t *testing.T) {
 	require.NoError(t, json.Unmarshal(b, &records))
 	require.NotEmpty(t, records["fixture"].StartIdentity)
 	require.NotEmpty(t, records["fixture"].Executable)
+	require.NoError(t, child.Process.Kill())
+	_ = child.Wait()
 	tracker.Remove("fixture")
 	require.NoError(t, tracker.Save())
 	b, err = svc.RootDir().ReadFile(pluginPIDFileName)

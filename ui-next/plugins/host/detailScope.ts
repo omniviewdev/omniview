@@ -1,3 +1,4 @@
+import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { DetailIdentity, DetailSource } from '@omniviewdev/runtime/ui/pages/v1';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
@@ -33,6 +34,8 @@ export type DetailScope = DetailOrigin & {
   readonly identity: DetailIdentity | undefined;
   /** Where the person's arrangement of this page's tabs is kept, when the window keeps one. */
   readonly layout: DetailLayoutBinding | undefined;
+  /** The resource the host's own points are at, as the host names it. */
+  readonly resource?: { readonly plugin: string; readonly key: string };
   readonly visit: Record<string, unknown>;
   readonly current: () => boolean;
   readonly watch: (notify: () => void) => () => void;
@@ -43,6 +46,41 @@ export type PlaceTerms = Pick<DetailScope, 'visit' | 'current' | 'watch'>;
 
 /** What the window knows of an owner's scope: the scope while it stands, and whether the connection it waits for is still being looked up. */
 export type OwnerScope = { readonly scope: DetailScope | undefined; readonly pending: boolean };
+
+/** What a page's record names: the key the host is asked about, the object's incarnation and the connection it was read in. */
+export type Named = { readonly key: string; readonly incarnation: string; readonly connection: string };
+
+/** The object a page's record names. A record with no incarnation names none, and neither does one that the page's code fails to give. */
+export function namedBy(record: (() => HostRecord | undefined) | undefined): Named | undefined {
+  try {
+    const shown = record?.();
+    const key: unknown = shown?.addressKey;
+    const incarnation: unknown = shown?.record.reference.incarnation;
+    const connection: unknown = shown?.route.connection;
+    return typeof key === 'string' && key !== '' && key.length <= 4096 && typeof incarnation === 'string' && incarnation !== '' && incarnation.length <= 256 && typeof connection === 'string'
+      ? { key, incarnation, connection } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Which object a page's record shows now, as text: the same for as long as it is the same object. Nothing while the page has a record to give and has not yet given it. */
+export function recordShown(record: (() => HostRecord | undefined) | undefined): string | undefined {
+  try {
+    const shown = record?.();
+    return record && !shown ? undefined : JSON.stringify(namedBy(() => shown) ?? null);
+  } catch {
+    return 'null';
+  }
+}
+
+/**
+ * What `recordShown` says of the page's record in this draw of the page. The record is a function whose answer changes while it stays the same function, so no draw may hold an answer of it, and the React compiler holds what a call answered for as long as its
+ * arguments are the same: it is read as a store is, once in each draw, and a draw of the page is all that tells it may answer otherwise.
+ */
+export function useRecordShown(record: (() => HostRecord | undefined) | undefined): string | undefined {
+  return useSyncExternalStore(idle, () => recordShown(record));
+}
 
 /** Do not invoke owner accessors or inspect a raw throw. An invalid adapter member costs only that placement. */
 export function ownData(object: unknown, key: string): unknown {
@@ -165,7 +203,7 @@ export function heldOf({ entry, route, connections }: Pick<PlaceHost, 'entry' | 
 type Wanted = { readonly scopeKey: string; readonly params: Readonly<Record<string, string>>; readonly identity: DetailIdentity | undefined; readonly layout: DetailLayoutBinding | undefined };
 
 /** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation, for a page that wants one. */
-function useScope({ entry, route, tabs, tabId, connections }: PlaceHost, wanted: Wanted | undefined): OwnerScope {
+export function useScopeAt({ entry, route, tabs, tabId, connections }: PlaceHost, wanted: Wanted | undefined): OwnerScope {
   const authority = useContext(ExtensionAuthorityContext);
   const { generation } = entry;
   const scopeKey = authority && generation ? wanted?.scopeKey : undefined;
@@ -216,10 +254,10 @@ export function useOwnerScope({ source, layout, ...host }: DetailHost): OwnerSco
   }, [identity, overview, route.params]);
   const key = params && source.state.kind === 'ready' && !source.refreshing ? ownData(source.view, 'extensionScopeKey') : undefined;
   const scopeKey = typeof key === 'string' && key.length > 0 && key.length <= 256 ? key : undefined;
-  return useScope(host, params && scopeKey ? { scopeKey, params, identity, layout } : undefined);
+  return useScopeAt(host, params && scopeKey ? { scopeKey, params, identity, layout } : undefined);
 }
 
 /** A list page's scope, for the menu of its header: the page on screen in a connected connection, keyed by the page itself. Nothing is watched while `wanted` is false. */
 export function useListScope(host: PlaceHost, wanted: boolean): OwnerScope {
-  return useScope(host, wanted ? { scopeKey: host.route.contribution, params: NO_PARAMS, identity: undefined, layout: undefined } : undefined);
+  return useScopeAt(host, wanted ? { scopeKey: host.route.contribution, params: NO_PARAMS, identity: undefined, layout: undefined } : undefined);
 }

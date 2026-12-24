@@ -321,7 +321,7 @@ func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
 			case "corrupt_old_time":
 				proof = []byte(strings.Replace(string(proof), `"errorCount":0`, `"errorCount":0,"installedAt":{"unix":0}`, 1))
 			case "phase":
-				proof = []byte(strings.Replace(string(proof), "\"committed\":0", "\"committed\":2", 1))
+				proof = []byte(strings.Replace(string(proof), "\"committed\":0", "\"committed\":3", 1))
 			case "empty":
 				proof = nil
 			case "mode":
@@ -363,7 +363,7 @@ func TestArchiveRecovery_AProofOfOtherDirectoriesHoldsThePluginWhereItIs(t *test
 	require.NoError(t, err)
 	require.ErrorIs(t, other.validateArchiveRecovery(recovery), errForeignRecovery)
 	require.NotNil(t, other.records["flux"])
-	assert.Equal(t, plugintypes.InterruptedRestorable, other.records["flux"].Interrupted)
+	assert.Equal(t, plugintypes.InterruptedRemovable, other.records["flux"].Interrupted, "there is no version before here to put back")
 }
 
 func TestArchiveRecovery_PrepareRefusesUnknownCanonicalAndExistingMarker(t *testing.T) {

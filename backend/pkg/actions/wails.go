@@ -570,11 +570,17 @@ func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (Run
 		return RunResult{}, finishRunDecode(ctx, commandOperation, pluginID, err)
 	}
 	var input CommandRequest
+	var named CommandResource
+	resource := runObject{
+		{name: "plugin", destination: &named.Plugin, optional: false},
+		{name: "key", destination: &named.Key, optional: false},
+	}
 	target := runObject{
 		{name: "subject", destination: &input.Target.Subject, optional: false},
 		{name: "scopeKey", destination: &input.Target.ScopeKey, optional: false},
 		{name: "connection", destination: &input.Target.Connection, optional: true},
 		{name: "label", destination: &input.Target.Label, optional: true},
+		{name: "resource", destination: &resource, optional: true},
 	}
 	if err := decodeRunObject(ctx, commandOperation, pluginID, laneCommand, encoded, runObject{
 		{name: "point", destination: &input.Point, optional: false},
@@ -585,6 +591,9 @@ func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (Run
 		{name: "input", destination: &input.Input, optional: false},
 	}); err != nil {
 		return RunResult{}, err
+	}
+	if named.Plugin != "" || named.Key != "" {
+		input.Target.Resource = &named
 	}
 	allowed, err := s.controller.ConfirmExtensionCommand(ctx, s.windows, s.commandResolver, pluginID, input)
 	if err != nil {

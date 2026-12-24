@@ -57,7 +57,7 @@ describe('the catalogue', () => {
     a.dispose();
   });
 
-  it('lists an offer at a point of a resource as waiting, since nothing places it yet, beside an item of a bar that is placed', async () => {
+  it('lists a card at a point of a resource as waiting, since nothing places it yet, beside the tab, menu item and bar item that are placed', async () => {
     const offers = [
       { id: 'tab', label: 'Tab', kind: 'view', protocol: 'host/resource-tab@1', requests: ['type'] },
       { id: 'run', label: 'Run', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } },
@@ -70,10 +70,9 @@ describe('the catalogue', () => {
     ];
     const a = new ExtensionAuthority();
     await a.replaceSources([source('peer', [], offers, bound, { name: 'Peer' })]);
-    expect(['tab', 'item', 'section'].map((name) => entriesOf(a, `host/resource-${name}`).map((e) => [e.offer, e.state, e.brief?.problem]))).toEqual([
-      [['peer/tab', 'waiting', 'Nothing places it yet.']], [['peer/run', 'waiting', 'Nothing places it yet.']], [['peer/card', 'waiting', 'Nothing places it yet.']],
-    ]);
-    expect(entriesOf(a, 'host/resource-tab')[0]?.sentence).toBe('Peer › Tab is listed, and Omniview places nothing at Resource tab yet.');
+    expect(entriesOf(a, 'host/resource-section').map((e) => [e.offer, e.state, e.brief?.problem])).toEqual([['peer/card', 'waiting', 'Nothing places it yet.']]);
+    expect(entriesOf(a, 'host/resource-section')[0]?.sentence).toBe('Peer › Card is listed, and Omniview places nothing at Resource section yet.');
+    expect([...states(entriesOf(a, 'host/resource-tab')), ...states(entriesOf(a, 'host/resource-item'))]).toEqual([['peer/tab', 'active'], ['peer/run', 'active']]);
     expect(states(entriesOf(a, 'host/status-bar'))).toEqual([['peer/pulse', 'active']]);
     a.dispose();
   });
