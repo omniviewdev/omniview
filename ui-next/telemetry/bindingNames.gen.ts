@@ -333,6 +333,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2867750008: '_resource_servicewrapper.ResolveTargetEditorSchema',
   2890263555: '_actions_service.Cancel',
   2909799537: '_resource_servicewrapper.RetryConnectionSources',
+  2911710662: '_omniview_appservice.GetSharing',
   2912056327: '_mcprelay_servicewrapper.SetPort',
   2925635001: '_metric_servicewrapper.DiscoverMetricLabels',
   2934919867: '_desktop_service.Explain',

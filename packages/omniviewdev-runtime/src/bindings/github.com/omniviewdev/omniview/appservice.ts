@@ -39,13 +39,22 @@ export function GetOperatingSystem(): $CancellablePromise<string> {
 }
 
 /**
+ * GetSharing says what this build can send, so that the consent sheet does not ask about what never leaves.
+ */
+export function GetSharing(): $CancellablePromise<$models.Sharing> {
+    return $Call.ByID(2911710662).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * OpenExternalURL opens an address in the system's browser after the host's checks: http and https only, no user information, not one of the host's own
  * servers, at most 2,083 bytes (backend/pkg/opener). A refusal is the answer `{ opened: false, reason }` with the reason `scheme`, `userinfo`,
  * `own-server`, `malformed` or `too-long`; the call fails only when the system's browser could not be started. Nothing here is a shell command.
  */
 export function OpenExternalURL(address: string): $CancellablePromise<opener$0.Result> {
     return $Call.ByID(1691046826, address).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -54,7 +63,7 @@ export function OpenExternalURL(address: string): $CancellablePromise<opener$0.R
  */
 export function OpenFileSelectionDialog(opts: $models.FileDialogOptions): $CancellablePromise<string[]> {
     return $Call.ByID(2957909098, opts).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -74,5 +83,6 @@ export function WriteFileContent(path: string, content: string): $CancellablePro
 
 // Private type creation functions
 const $$createType0 = devcontract$0.InstanceDescriptor.createFrom;
-const $$createType1 = opener$0.Result.createFrom;
-const $$createType2 = $Create.Array($Create.Any);
+const $$createType1 = $models.Sharing.createFrom;
+const $$createType2 = opener$0.Result.createFrom;
+const $$createType3 = $Create.Array($Create.Any);
