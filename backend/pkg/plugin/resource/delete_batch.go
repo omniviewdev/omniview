@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -60,16 +59,30 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
-	evidence, err := c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests)
+	review, err := c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests)
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
+	}
+	// No question is asked about a target that is already gone or replaced.
+	for i := range requests {
+		if review.Lost[i] != nil {
+			return actions.NativeDeletePlan{}, review.Lost[i]
+		}
 	}
 	if err = source.checkStamp(ctx, stamp); err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
 	return actions.NativeDeletePlan{
-		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, Revision: stamp.Changes, Evidence: evidence,
-		Recheck: func(ctx context.Context) error {
+		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, Revision: stamp.Changes, Evidence: review.Evidence,
+		TypeName: func(typ string) string {
+			for _, declared := range catalog.Types {
+				if declared.Type == typ && declared.DisplayName != "" {
+					return declared.DisplayName
+				}
+			}
+			return typ
+		},
+		Recheck: func(ctx context.Context) (actions.DeleteRecheck, error) {
 			return c.recheckDeleteBatch(ctx, source, stamp, digest, requests)
 		},
 		Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, commit actions.DeleteDispatchGate) (resourcev2.ResourceReference, error) {
@@ -79,10 +92,11 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	}, nil
 }
 
-func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, requests []resourcev2.MutationRequest) ([]*actions.DeleteEvidence, error) {
+func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, requests []resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
+	var none actions.DeleteRecheck
 	relationshipObservation, err := deleteRelationshipObservation(ctx, source, catalog, descriptor)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	for i, request := range requests {
 		// All targets share native authority and type, but catalog scope and
@@ -91,14 +105,14 @@ func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCat
 		if i != 0 {
 			child, err = c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
 			if err != nil {
-				return nil, err
+				return none, err
 			}
 			if _, err = resourcev2.AdmitCatalogOperation(catalog, request); err != nil {
-				return nil, err
+				return none, err
 			}
 		}
 		if _, err = c.reauthorizeDeleteScope(child, source, request, descriptor); err != nil {
-			return nil, err
+			return none, err
 		}
 	}
 	// Mutation admission is mandatory even when the optional reads run out of time. Each read has its own admission as the caller.
@@ -123,37 +137,35 @@ func deleteRelationshipObservation(ctx context.Context, source actionCatalogSour
 	return Observation{admission: source.admission, plugin: source.plugin, route: source.route, digest: sha256.Sum256(encoded), discovery: nil}, nil
 }
 
-func (c *controller) recheckDeleteBatch(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, requests []resourcev2.MutationRequest) error {
+// recheckDeleteBatch reads the whole review again after an answer, for the host to compare with what its question showed.
+func (c *controller) recheckDeleteBatch(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, requests []resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
+	var none actions.DeleteRecheck
 	ctx = context.WithValue(ctx, sourceEpochKey{}, source.admission.epoch)
 	ctx = resourcev2.WithCatalogRevision(ctx, stamp.Revision)
 	if err := invocation.Recheck(ctx); err != nil {
-		return err
+		return none, err
 	}
 	catalog, err := currentDeleteCatalog(ctx, source, stamp)
 	if err != nil {
-		return err
+		return none, err
 	}
 	descriptor, err := verifyDeleteDescriptor(catalog, digest, requests[0])
 	if err != nil {
-		return err
+		return none, err
 	}
-	for _, request := range requests {
-		child, admitErr := c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
-		if admitErr != nil {
-			return admitErr
-		}
-		if _, err = resourcev2.AdmitCatalogOperation(catalog, request); err != nil {
-			return err
-		}
-		child, err = c.reauthorizeDeleteScope(child, source, request, descriptor)
-		if err != nil {
-			return err
-		}
-		if _, err = c.observeDeleteRecord(child, source, catalog, descriptor, request); err != nil && !errors.Is(err, errDeleteReadRefused) {
-			return err
-		}
+	// The review admits every target after the first, as before the question.
+	ctx, err = c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, requests[0]))
+	if err != nil {
+		return none, err
 	}
-	return source.checkStamp(ctx, stamp)
+	if _, err = resourcev2.AdmitCatalogOperation(catalog, requests[0]); err != nil {
+		return none, err
+	}
+	review, err := c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests)
+	if err != nil {
+		return none, err
+	}
+	return review, source.checkStamp(ctx, stamp)
 }
 
 func (c *controller) reauthorizeDeleteScope(ctx context.Context, source actionCatalogSource, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (context.Context, error) {
