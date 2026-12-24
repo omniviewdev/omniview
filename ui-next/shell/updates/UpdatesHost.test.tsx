@@ -5,7 +5,7 @@ import { ChromeItemsProvider, useChromeItems } from '../../plugins/host/placemen
 import { makeNotices, manualClock } from '../core/notices/testing';
 import { installDialog } from '../palette/testing';
 import { createUpdates } from './store';
-import { available, fakeHost, type FakeHost } from './testing';
+import { available, fakeHost, gadgetUpdate, type FakeHost } from './testing';
 import { IDENTIFY_RETRY_MS, UpdatesHost } from './UpdatesHost';
 
 beforeAll(installDialog);
@@ -59,6 +59,29 @@ describe('the updates of a shell window', () => {
     act(() => {
       within(bar()).getByRole('button', { name: 'Restart to update' }).click();
     });
+    expect(screen.getByRole('dialog', { name: 'Software update' })).toBeInTheDocument();
+  });
+
+  it('says in the status bar that the plugins are being updated once the dialog is closed, and opens it again', async () => {
+    const host = fakeHost();
+    host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
+    host.client.install.mockImplementation(async () => new Promise(() => undefined));
+    const updates = mount(host);
+    await act(async () => {
+      host.emit('update/open', { check: true });
+    });
+    await act(async () => {
+      void updates.updateAll();
+    });
+    act(() => {
+      updates.close();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    act(() => {
+      within(bar()).getByRole('button', { name: 'Updating plugins' }).click();
+    });
+
     expect(screen.getByRole('dialog', { name: 'Software update' })).toBeInTheDocument();
   });
 

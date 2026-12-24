@@ -75,6 +75,7 @@ function world(over: Over = {}) {
       preferences = [];
     }),
     signals: over.signals ?? (async () => [CPU]),
+    stopped: async () => [],
   } satisfies DatasourcesClient;
   return { client, lists, stored };
 }

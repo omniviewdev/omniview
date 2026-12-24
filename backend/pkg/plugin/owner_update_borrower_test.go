@@ -299,6 +299,28 @@ func TestAHostThatQuitsStartsNoBorrower(t *testing.T) {
 	assert.NotContains(t, pm.pluginOpsLocks, borrowerID, "no load of it was begun")
 }
 
+// An update of a borrower whose owner is not updated says whose update comes first, by the name that the owner is installed with.
+func TestAnUpdateOfABorrowerNamesTheOwnerThatIsToBeUpdatedFirst(t *testing.T) {
+	refused := map[string]bool{}
+	pm := borrowingManager(t, "supported", refused)
+	installManifest(t, pm, "owner", strings.Replace(exportingOwner, "name: owner", "name: Cedar", 1))
+	waitingBorrower(t, pm, refused)
+	refused["owner"] = true
+	archive := writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0o644, body: requiringManifest(borrowerID, "owner")},
+		{name: "bin/", mode: 0o755, dir: true},
+		{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
+	})
+
+	_, err := pm.InstallPluginFromPath(archive)
+
+	var answer *apperror.AppError
+	require.ErrorAs(t, err, &answer)
+	assert.Equal(t, "omniview:plugin/owner-update-needed", answer.Type)
+	assert.Equal(t, "This plugin needs the Cedar update first.", answer.Detail)
+	assert.Equal(t, answer.Detail, pluginUpdateMessage(err), "the automatic pass says the same")
+}
+
 // An owner that itself waits passes on what it waits for: that update is the one that starts them all.
 func TestABorrowerOfAWaitingOwnerWaitsForTheSamePlugin(t *testing.T) {
 	refused := map[string]bool{"first": true}

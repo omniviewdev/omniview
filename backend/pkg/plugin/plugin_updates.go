@@ -142,7 +142,7 @@ func pluginUpdateMessage(err error) string {
 		return "The registry changed while the update was being checked."
 	case errors.As(err, &problem):
 		if problem.Type == apperror.TypePluginThemeConsentMismatch || problem.Type == apperror.TypePluginVerificationFailed ||
-			problem.Type == apperror.TypePluginSelectionChanged || problem.Status == http.StatusBadGateway {
+			problem.Type == apperror.TypePluginSelectionChanged || problem.Type == apperror.TypePluginOwnerUpdateNeeded || problem.Status == http.StatusBadGateway {
 			return problem.Detail
 		}
 		return "The update could not be installed. The installed version was kept."

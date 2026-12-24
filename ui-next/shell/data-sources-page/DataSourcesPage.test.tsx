@@ -16,7 +16,7 @@ const FORM: Form = {
 const SAVED: Datasource = { id: 'ds-1', name: 'Main', credentialSlot: 'token', settings: [{ name: 'url', value: 'https://a.example' }] };
 const FIXED: Provider = { pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] };
 
-function world(over: { saved?: Datasource[]; providers?: Provider[]; save?: () => Promise<void>; droppedValues?: number; name?: string } = {}) {
+function world(over: { saved?: Datasource[]; providers?: Provider[]; stopped?: string[]; save?: () => Promise<void>; droppedValues?: number; name?: string } = {}) {
   let saved = over.saved ?? [];
   const calls: string[] = [];
   const client = {
@@ -27,6 +27,7 @@ function world(over: { saved?: Datasource[]; providers?: Provider[]; save?: () =
     setPreference: async () => undefined,
     signals: async () => [],
     providers: async () => over.providers ?? [over.name === undefined ? FIXED : { ...FIXED, name: over.name }],
+    stopped: async () => over.stopped ?? [],
     settings: async (_target: { readonly plugin: string }) => FORM,
     list: async (_target: { readonly plugin: string }) => {
       calls.push('list');
@@ -53,9 +54,9 @@ const flush = async () => {
   });
 };
 
-async function open(client: DatasourcesClient, twin = createTwin(filled(Date.UTC(2026, 9, 1)))) {
+async function open(client: DatasourcesClient, twin = createTwin(filled(Date.UTC(2026, 9, 1))), listed = [connection('beta', 'b-1', 'East')]) {
   const page = createDataSourcesPage({ client, credentials: twin.client });
-  const connections = fakeConnections([connection('beta', 'b-1', 'East')]);
+  const connections = fakeConnections(listed);
   const view = render(<page.Page {...({ connections: { store: connections.source } } as unknown as Parameters<typeof page.Page>[0])} />);
   await flush();
   return { view, twin };
@@ -101,6 +102,15 @@ beforeAll(() => {
 afterEach(cleanup);
 
 describe('the Data sources page', () => {
+  it('says that the plugin with data sources is stopped, and where to start it', async () => {
+    // A start without plugins: no plugin serves, and none lists a connection.
+    await open(world({ providers: [], stopped: ['Grafana'] }).client, undefined, []);
+
+    expect(screen.getByText('Grafana is stopped')).toBeInTheDocument();
+    expect(screen.getByText('Start it on the Plugins page to set up its data sources.')).toBeInTheDocument();
+    expect(screen.queryByText('No data sources to set up')).not.toBeInTheDocument();
+  });
+
   it('keeps the form as typed when the person does not confirm, and says the host\'s sentence', async () => {
     const { client } = world({ save: async () => Promise.reject(refusal('omniview:signals/refused', 'FORBIDDEN', 403, 'The change was not confirmed.')) });
     await open(client);

@@ -285,6 +285,7 @@ describe('the Software update dialog', () => {
     ['a package whose signature is wrong', refusal('omniview:plugin/verification-failed', 'Package verification failed', 'The package signature is not valid. Nothing was installed.'), 'Package verification failed', 'The package signature is not valid. Nothing was installed.'],
     ['a release that is in, with its cleanup left', refusal('omniview:plugin/committed-cleanup-pending', 'Plugin committed; backup cleanup pending', 'candidate commit is confirmed; recovery files at /state/stage', 500), 'Release applied; cleanup pending', 'The host installed the selected release. Installation cleanup remains.'],
     ['an error whose sentence is not the host’s own', refusal('omniview:plugin/install-failed', 'Plugin archive rollback requires recovery', 'open https://signed.example/?token=x', 500), 'Plugin archive rollback requires recovery', ''],
+    ['a plugin whose owner still needs its update', refusal('omniview:plugin/owner-update-needed', 'Update not installed', 'This plugin needs the Cedar update first.'), 'Update not installed', 'This plugin needs the Cedar update first.'],
   ])('says of %s what the host says, and no more', async (_case, error, title, detail) => {
     const host = fakeHost();
     host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
