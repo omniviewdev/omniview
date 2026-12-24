@@ -295,7 +295,7 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
         }
 
         // Only a drag moves a held instant.
-        if (event.pointerType !== 'touch' && event.buttons === 0 && isHeld(onChange)) {
+        if (event.pointerType !== 'touch' && event.buttons !== 1 && isHeld(onChange)) {
           return;
         }
 

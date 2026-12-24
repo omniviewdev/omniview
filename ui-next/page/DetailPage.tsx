@@ -31,7 +31,7 @@ import {
   usePendingVisible,
   ViewFrame,
 } from '@omniviewdev/kit';
-import { createContext, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, use, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
@@ -111,9 +111,9 @@ const CHART_VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label
 const NO_TIME: ChartInspection = { timeMs: null, onChange: () => undefined };
 const InspectedTimeContext = createContext(NO_TIME);
 
-/** A chart that shows the time inspected on any of them. It alone reads the time, so a move of the pointer draws no card and no table. */
+/** A chart that shows the time inspected on any of them. It alone reads the time, and only while it draws lines, so a move of the pointer draws no card and no table. */
 function LinkedChart(props: LineChartProps) {
-  return <LineChart {...props} inspection={useContext(InspectedTimeContext)} />;
+  return <LineChart {...props} inspection={props.view === 'table' ? NO_TIME : use(InspectedTimeContext)} />;
 }
 
 /** Holds the inspected time beside the sections and not above them: they are its children, which it does not draw again, so a move of the pointer draws the charts and nothing else. */
@@ -140,7 +140,7 @@ function ChartSection({ section, actions }: { readonly section: Extract<DetailSe
 
   return (
     <SectionCard title={section.title} count={section.count} actions={<>{actions}<SegmentedControl label={`${section.title} view`} options={CHART_VIEWS} value={view} onValueChange={setView} /></>} pad data-detail-section={section.id}>
-      {view === 'table' ? <LineChart {...chart} inspection={NO_TIME} /> : <LinkedChart {...chart} />}
+      <LinkedChart {...chart} />
     </SectionCard>
   );
 }

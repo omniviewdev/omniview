@@ -1020,6 +1020,16 @@ describe('the charts of an Overview (kit wave B)', () => {
       expect(reading('trend')).toBe(none);
     });
 
+    it('leaves a table sorted as it was through a look at the chart', () => {
+      render(page([trend]));
+      const show = (view: string) => fireEvent.click(within(section('trend')).getByRole('radio', { name: view }));
+      show('Table');
+      fireEvent.click(within(section('trend')).getByRole('button', { name: 'Out' }));
+      show('Chart');
+      show('Table');
+      expect(within(section('trend')).getByRole('columnheader', { name: 'Out' })).toHaveAttribute('aria-sort', 'ascending');
+    });
+
     it('is still there when a table is a chart again, and shows nothing where a chart has no reading at that time', () => {
       const late = { ...other, series: [{ ...other.series[0], points: [{ timeMs: start + 60_000, value: 1 }] }] } satisfies DetailSection;
       render(page([trend, late]));
