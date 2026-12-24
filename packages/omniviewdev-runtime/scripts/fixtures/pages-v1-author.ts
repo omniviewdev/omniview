@@ -109,9 +109,23 @@ const board = {
   },
 } satisfies PagesV1.CustomPageV1;
 
+const orders = {
+  id: 'orders',
+  title: 'Orders',
+  icon: 'layers',
+  nodes: [{ id: 'late', label: 'Late', icon: 'clock', page: 'items', params: { late: 'Yes' } }],
+  useTree: ({ open, pane }) => (open.length === 0 ? { state: 'loading' } : { state: 'ready', nodes: [{ id: 'late', label: pane, icon: 'clock', page: 'items' }], actions: [{ id: 'more', label: 'More items', icon: 'box', page: 'items' }] }),
+  useHeader: () => ({
+    status: { role: 'attention', label: '2 late' },
+    actions: [{ id: 'all', label: 'All items', icon: 'box', page: 'items' }, { id: 'count', label: 'Count', icon: 'refresh', onSelect: () => undefined }],
+  }),
+  size: 60,
+  collapsed: true,
+} satisfies PagesV1.SidebarPaneV1;
+
 export const contributionV1 = {
   plugin: { name: 'Items', accent: 'blue' },
-  sidebar: { label: 'Workspace navigation', title: 'Workspace', nodes: [node] },
+  sidebar: { label: 'Workspace navigation', title: 'Workspace', nodes: [node], panes: [orders] },
   pages: { items: list, item: detail, sheet, board },
   home: 'items',
 } satisfies PagesV1.ContributionV1;

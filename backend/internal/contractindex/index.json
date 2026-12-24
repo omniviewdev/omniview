@@ -1641,12 +1641,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 6,
+      "revision": 7,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:27f4e042e1d83137a50a835c0754512b017133163b8d67d2667c4688c70ff7a4",
+      "digest": "sha256:55558da883bd67df796f24a73b585071373055d798b532907f59a5eeeeefcdf8",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2065,6 +2065,10 @@
           "since": 0
         },
         {
+          "key": "export:PaneContextV1",
+          "since": 7
+        },
+        {
           "key": "export:PanelBodyPropsV1",
           "since": 0
         },
@@ -2185,6 +2189,18 @@
           "since": 0
         },
         {
+          "key": "export:SidebarPaneActionV1",
+          "since": 7
+        },
+        {
+          "key": "export:SidebarPaneHeaderV1",
+          "since": 7
+        },
+        {
+          "key": "export:SidebarPaneV1",
+          "since": 7
+        },
+        {
           "key": "export:SidebarPluginScopeV1",
           "since": 0
         },
@@ -2203,6 +2219,10 @@
         {
           "key": "export:TerminalSessionsV1",
           "since": 0
+        },
+        {
+          "key": "export:TreeV1",
+          "since": 7
         }
       ]
     },
@@ -2406,13 +2426,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 8,
+      "revision": 9,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:cbedbe8208236288475b0f6bc2130db6035b1bb57afdc8fc5e8916a0b1941529",
+      "digest": "sha256:fccf1c11bf598113a426d50b38a09b7bdab0bf9d73a2e4c26e0cfd758c04f8fa",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2609,6 +2629,22 @@
         {
           "key": "export:ChangeStepperProps",
           "since": 0
+        },
+        {
+          "key": "export:ChartAnnotation",
+          "since": 9
+        },
+        {
+          "key": "export:ChartAnnotations",
+          "since": 9
+        },
+        {
+          "key": "export:ChartInspection",
+          "since": 9
+        },
+        {
+          "key": "export:ChartStop",
+          "since": 9
         },
         {
           "key": "export:Checkbox",

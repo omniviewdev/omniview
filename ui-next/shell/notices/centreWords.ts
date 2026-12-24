@@ -46,7 +46,7 @@ export function emptyOf({ total, matched, undo }: { readonly total: number; read
   }
 
   if (undo !== undefined) {
-    return { icon: 'trash', title: `Cleared ${plural(undo.count, 'notification')}`, hint: `Undo brings them back for ${String(UNDO_SECONDS)} seconds.`, action: undefined };
+    return { icon: 'trash', title: `Cleared ${plural(undo.count, 'notification')}`, hint: `Undo within ${String(UNDO_SECONDS)} seconds to bring ${undo.count === 1 ? 'it' : 'them'} back.`, action: undefined };
   }
 
   return { icon: 'bell-off', title: 'No notifications', hint: 'Messages from plugins and operations you start appear here.', action: undefined };

@@ -2,6 +2,30 @@
 
 Each entry names what was removed, why, and what replaces it.
 
+## A sidebar can have more trees
+
+Nothing was removed. `SidebarV1.panes` is new and optional: more trees under the main one (`SidebarPaneV1`), as many as the plugin has, each in a pane that a person sizes, closes and opens, and that the window remembers.
+
+| Without it | With it |
+| --- | --- |
+| a second way of working is one more group in the one tree | it has a pane of its own, which stays as it is while the tree above it changes |
+| a group on a page of a connection and a group in the navigator of a landing are two groups, each with its own open state | one pane, with one size and one set of open groups |
+| the sidebar's hook reads for every group, whoever looks at them | the hook of a pane runs only while its tree can be seen |
+| nothing says that something in a closed group needs a person | a closed pane has a status, from `useHeader` |
+| a command of a group is an entry that opens a page | a header has actions: the first two are buttons |
+
+- `useTree(context)` answers a `TreeV1`: `{ state: 'loading' }`, `{ state: 'ready', nodes, actions? }`, or `{ state: 'unavailable', reason }` with `no-access`, `not-lent` (the plugin was not given what the tree is of), `not-running` or `failed`. The host has the words for each, and for a tree with nothing in it. Do not answer an empty tree for a read that failed.
+- The host mounts `useTree` while the pane is open, or while its flyout is in the collapsed sidebar, and only then. What a closed pane says comes from `useHeader`, which is always mounted, so it reads what the plugin holds already.
+- `nodes` is optional beside `useTree`. It is drawn until the hook has answered.
+- `context.pane` is the pane's id, so that one function serves several panes. `context.open` has the open groups of that pane's own tree.
+- Each answer is read once and copied. A node with an `id`, `label`, `icon`, `page`, `params` or `connection` that is not what the contract says is left out, and the log says which. This holds for the main tree's `useNodes` too.
+- The id of a node is unique in its own tree. `panes[].id` is any text up to 128 characters, with no control character, unique among the plugin's panes. The window keeps the size under it, so do not change it.
+- The host draws at most 16 panes of a plugin, and 1,000 nodes and 8 levels of one tree. More than that refuses nothing: the rest is left out, the person is told how many entries are not shown, and the log says it once.
+- The palette lists the entries of `panes[].nodes`. An entry that only a hook answers is in no palette, as before.
+- An entry that a hook answers, in any tree of the sidebar, may open the page of one object: a detail page, or a custom page with a `definition`. Its `params` have the name and every facet of `definition.identity`. One that lacks a parameter is left out, as every such entry was before, and the log now says which parameter is missing.
+- Such an entry, and a header action, may name the connection of its page: `{ connection, page, params }`. The object is then of that connection, whatever the page on screen is read in. Where the tree is read in no connection (a landing, or a route that names none of several) an entry of an object **must** name it, and is left out when it does not. The press opens the page and does not start the connection.
+- A host from before this change ignores `panes`, so what is in one cannot be reached there. Raise the least host version of the plugin in the release that moves entries to a pane.
+
 ## A custom page can name the object it shows
 
 Nothing was removed. `CustomPageV1.definition` is new and optional: the `kind`, `tile`, `identity` and `list` of a detail page's definition, for a custom page of scope `connection` that is the page of one object.
