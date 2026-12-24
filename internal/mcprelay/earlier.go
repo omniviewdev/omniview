@@ -86,15 +86,17 @@ func (s choices) enabled(name string) bool {
 	return presetGives(s.of, s.preset, name)
 }
 
-// hostRead says whether name is one of the grouped resource reads that the host gives every plugin, which is what
-// "read-only" gives. The catalog is not built yet when this is asked, and these names do not depend on it.
+// hostRead says whether name is one of the reads that the host gives every plugin, its grouped resource reads and the list of
+// its connections, which is what "read-only" gives. The catalog is not built yet when this is asked, and these names do not
+// depend on it. v0.36.0 names the tool of one operation "<plugin>_resource_<sha256>" for a plugin other than Kubernetes; no
+// group can be told from such a name, so a choice for it is taken over under that name, which no tool of this build has.
 func hostRead(name string) bool {
 	for i, r := range name {
 		if r != '_' {
 			continue
 		}
 		plugin := name[:i]
-		if slices.ContainsFunc(resourceGroupTools(plugin, plugin), func(t ToolInfo) bool {
+		if slices.ContainsFunc(append(resourceGroupTools(plugin, plugin), listConnectionsInfo(plugin, plugin)), func(t ToolInfo) bool {
 			return t.MCPName == name && t.agentPolicy().TrustedReadOnly()
 		}) {
 			return true
@@ -193,10 +195,18 @@ func samePreset(a, b choices) bool {
 		slices.Sorted(slices.Values(b.of.UserPresets[b.preset].Tools)))
 }
 
-// sameAnswers says whether two scopes answer alike for every tool.
-func sameAnswers(a, b choices) bool {
-	return samePreset(a, b) && !slices.ContainsFunc(named(a, b), func(name string) bool {
-		return a.enabled(name) != b.enabled(name) || !sameChoice(a.tools[name].Confirm, b.tools[name].Confirm)
+// turnedOff says whether there turns the tool off by its name and given did not.
+func turnedOff(there, given choices, name string) bool {
+	off := func(s choices) bool { on := s.tools[name].Enabled; return on != nil && !*on }
+	return off(there) && !off(given)
+}
+
+// sameAnswers says whether there, what v0.36.0 saved, answers like given, what it was given, for every tool. A tool that it
+// turns off by name is a change whatever this build would answer for that name, so that a name it does not know hides none.
+func sameAnswers(there, given choices) bool {
+	return samePreset(there, given) && !slices.ContainsFunc(named(there, given), func(name string) bool {
+		return turnedOff(there, given, name) || there.enabled(name) != given.enabled(name) ||
+			!sameChoice(there.tools[name].Confirm, given.tools[name].Confirm)
 	})
 }
 
@@ -311,7 +321,7 @@ func (c *Config) takenLoan(before, earlier, written *Config, pluginID, id string
 	taken := choices{of: b.of, preset: b.preset, tools: map[string]ToolOverride{}}
 	for _, name := range slices.Concat(named(a, b), named(w, w)) {
 		choice := b.tools[name]
-		choice.Enabled = new(b.enabled(name) || !w.enabled(name) && a.enabled(name))
+		choice.Enabled = new(!turnedOff(b, w, name) && (b.enabled(name) || !w.enabled(name) && a.enabled(name)))
 		taken.tools[name] = choice
 	}
 	if !samePreset(b, w) {

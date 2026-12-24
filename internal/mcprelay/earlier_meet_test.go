@@ -108,6 +108,34 @@ func TestADocumentOfVersion036ThatCannotBeReadTurnsTheServerOff(t *testing.T) {
 	}
 }
 
+// unknownRead is a tool that "read-only" gives and that this build does not know by its name, as one that v0.36.0 names
+// otherwise.
+func unknownRead(plugin string) ToolInfo {
+	var tool ToolInfo
+	tool.MCPName, tool.PluginID = plugin+"_resource_0f9a2c", plugin
+	tool.Name, tool.Scope, tool.ReadOnly, tool.Host = tool.MCPName, ScopePlugin, true, true
+	return tool
+}
+
+func TestAToolTurnedOffInVersion036UnderTheDefaultsStaysOff(t *testing.T) {
+	for name, tool := range map[string]ToolInfo{
+		"the list of connections":         listConnectionsInfo("kubernetes", "Kubernetes"),
+		"a name this build does not know": unknownRead("kubernetes"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "settings.db")
+			cfg := DefaultConfig("token")
+			saveByThisBuild(t, path, cfg)
+			require.True(t, cfg.GlobalEnabled(tool), "read-only gives it")
+			onVersion036(t, path, func(d *documentOf036) {
+				d.Global.ToolOverrides = map[string]ToolOverride{tool.MCPName: {Enabled: new(false)}}
+			})
+			back := loadedByThisBuild(t, path)
+			require.False(t, back.GlobalEnabled(tool))
+		})
+	}
+}
+
 // earlierPairs makes documents as v0.36.0 can hold them.
 type earlierPairs struct{ random *rand.Rand }
 
@@ -164,6 +192,29 @@ func (p earlierPairs) document(tools []ToolInfo) documentOf036 {
 	}
 	out.Connections = map[string]map[string]ConnectionPolicy{"widgets": rows}
 	return out
+}
+
+// turnedOff is document after a person turned one tool off, globally or on a connection, and changed nothing else.
+func (p earlierPairs) turnedOff(document documentOf036, tools []ToolInfo) documentOf036 {
+	name := tools[p.random.IntN(len(tools))].MCPName
+	if p.random.IntN(2) == 0 {
+		if document.Global.ToolOverrides == nil {
+			document.Global.ToolOverrides = map[string]ToolOverride{}
+		}
+		document.Global.ToolOverrides[name] = ToolOverride{Enabled: new(false)}
+		return document
+	}
+	id := p.of("one", "two", "old", "new")
+	row := document.Connections["widgets"][id]
+	if row.ToolOverrides == nil {
+		row.ToolOverrides = map[string]ToolOverride{}
+	}
+	row.ToolOverrides[name] = ToolOverride{Enabled: new(false)}
+	if document.Connections["widgets"] == nil {
+		document.Connections["widgets"] = map[string]ConnectionPolicy{}
+	}
+	document.Connections["widgets"][id] = row
+	return document
 }
 
 // changed is document after a person changed a few things in it.
@@ -285,7 +336,8 @@ func TestNothingTakenAwayInVersion036IsAllowedAfterTheReturn(t *testing.T) {
 		tool.MCPName, tool.Name, tool.PluginID, tool.Scope = name, name, "widgets", scope
 		return tool
 	}
-	named := append(resourceGroupTools("widgets", "Widgets"), custom("widgets_wipe", ScopeConnection), custom("widgets_sync", ScopePlugin))
+	named := append(resourceGroupTools("widgets", "Widgets"), custom("widgets_wipe", ScopeConnection), custom("widgets_sync", ScopePlugin),
+		listConnectionsInfo("widgets", "Widgets"), unknownRead("widgets"))
 	// widgets_later is in no preset and has no choice of its own, as a tool that is listed only later.
 	tools := append(slices.Clone(named), custom("widgets_later", ScopeConnection))
 	listed := viewOf(map[string][]resource.ConnectionIdentity{"widgets": identitiesOf("one<old", "two")})
@@ -301,10 +353,13 @@ func TestNothingTakenAwayInVersion036IsAllowedAfterTheReturn(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, json.Unmarshal(data, document))
 		}
-		if p.random.IntN(3) == 0 {
+		switch p.random.IntN(3) {
+		case 0:
 			there = p.document(named)
-		} else {
+		case 1:
 			there = p.changed(there, named)
+		default:
+			there = p.turnedOff(there, named)
 		}
 		earlier := readByThisBuild(t, there)
 
