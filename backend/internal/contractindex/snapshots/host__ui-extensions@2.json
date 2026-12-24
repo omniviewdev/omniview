@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 6,
+  "revision": 7,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:67573dc64b0b02d72345b3b4132280f97015c68033d2680f89752c87548fb825",
+  "digest": "sha256:1e1e757a974b5dd6400d01c75aed522b85c2c3adbf5f317e7cc58d0afecd218a",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -2290,6 +2290,62 @@
       "since": 1
     },
     {
+      "key": "member:GraphPageActionRun.actionID",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.actorKind",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.disposition",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.finished",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.incomplete",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.links",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.origin",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.outcome",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.removed",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.role",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.runID",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.sessionLabel",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.started",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRun.title",
+      "since": 7
+    },
+    {
       "key": "member:GraphPageActionRunsRequest.attributes",
       "since": 1
     },
@@ -2316,6 +2372,30 @@
     {
       "key": "member:GraphPageActionRunsRequest.to",
       "since": 1
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.next",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.runs",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.settled",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.skipped",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.trimmed",
+      "since": 7
+    },
+    {
+      "key": "member:GraphPageActionRunsResult.truncation",
+      "since": 7
     },
     {
       "key": "member:GraphPageChangesRequest.cursor",
