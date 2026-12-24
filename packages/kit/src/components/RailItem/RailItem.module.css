@@ -50,6 +50,17 @@
     height: 100%;
   }
 
+  /* The state of a thing drawn by its visual: on the corner of the 20 px glyph, on a plate of the surface, and never the pointer's target. */
+  .status {
+    position: absolute;
+    inset-block-end: 6px;
+    inset-inline-end: 6px;
+    display: flex;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-chrome-cover);
+    pointer-events: none;
+  }
+
   /* The count sits over the corner of the mark and never takes the pointer. */
   .count {
     position: absolute;

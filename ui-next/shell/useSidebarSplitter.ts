@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { SIDEBAR_COLLAPSED, resolveWidth, sidebarCollapses, sidebarLimits, widthKey, type PanelStore, type SidebarLayout } from './core/panel';
-import { createSplitter, type Splitter, type SplitterModel } from './splitter';
+import { createSplitter, type Splitter, type SplitterModel } from '@omniviewdev/kit/splitter';
 
 /** The width the sidebar is drawn at in a window this wide: its column when collapsed, else what the user chose within the window's limits. */
 export const sidebarWidth = (sidebar: SidebarLayout, viewport: number): number => (sidebar.collapsed ? SIDEBAR_COLLAPSED : resolveWidth(sidebar.width, viewport));
