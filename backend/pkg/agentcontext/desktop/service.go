@@ -42,7 +42,7 @@ func (s *Service) Wants(ctx context.Context, document string) (agentcontext.Shar
 	if err != nil {
 		return "", err
 	}
-	if err := s.store.Arrive(window, current); err != nil {
+	if err = s.store.Arrive(window, current); err != nil {
 		return "", err
 	}
 	return s.store.Sharing(), nil

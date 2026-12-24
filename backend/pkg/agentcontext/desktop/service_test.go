@@ -108,10 +108,10 @@ func TestOnlyAWindowThatTheHostCreatedPublishes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Refused before the record is read: a record that does not decode is not what is said.
-			assert.NotEqual(t, "", code(t, r.service.Publish(ctx, "a", "not a record")))
-			assert.NotEqual(t, "", code(t, r.service.Publish(ctx, "a", recordOf("intruder"))))
+			assert.NotEmpty(t, code(t, r.service.Publish(ctx, "a", "not a record")))
+			assert.NotEmpty(t, code(t, r.service.Publish(ctx, "a", recordOf("intruder"))))
 			level, err := r.service.Wants(ctx, "a")
-			assert.NotEqual(t, "", code(t, err))
+			assert.NotEmpty(t, code(t, err))
 			assert.Empty(t, level)
 			assert.Empty(t, r.holds("window-1"))
 		})

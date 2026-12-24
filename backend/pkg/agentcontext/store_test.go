@@ -2,6 +2,7 @@ package agentcontext
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -295,7 +296,7 @@ func TestAClosedWindowLeavesNothingOfItsDocuments(t *testing.T) {
 	for i := range 100 {
 		open := window(1)
 		open.Document = "first"
-		require.NoError(t, store.Publish(open, titled(t, fmt.Sprint(i)), live))
+		require.NoError(t, store.Publish(open, titled(t, strconv.Itoa(i)), live))
 		store.Retire(open.Scope)
 	}
 	assert.Zero(t, held(store))
