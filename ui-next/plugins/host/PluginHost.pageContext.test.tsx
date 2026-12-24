@@ -167,14 +167,17 @@ describe('the page context through the host', () => {
     const publish = vi.fn(async (_document: string, _record: string) => undefined);
     let listening = 0;
     const { open } = mount({ pageSharing: {
-      wants: async () => 'page',
-      publish,
-      onWants: () => {
-        listening += 1;
-        return () => {
-          listening -= 1;
-        };
+      host: {
+        wants: async () => 'page',
+        publish,
+        onWants: () => {
+          listening += 1;
+          return () => {
+            listening -= 1;
+          };
+        },
       },
+      server: { read: async () => ({ contextUnanswered: false }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
     } });
     open('widgets');
     await vi.waitFor(() => {

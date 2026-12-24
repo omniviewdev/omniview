@@ -1,7 +1,7 @@
 // The agent server for the Settings page. As `agentAccessService.ts`: the binding is imported by its path and is exported through no runtime entry, because plugin code shares this realm. It is not an access check: the host admits these from the
 // person's own window only and asks before anything opens more.
 import { Events } from '@omniviewdev/runtime/runtime';
-import type { AgentServerClient } from './model/agentServer';
+import type { AgentServerClient, ContextSharing } from './model/agentServer';
 
 const CHANGED = ['mcp/config_changed', 'mcp/status'] as const;
 
@@ -16,6 +16,7 @@ export const hostAgentServer: AgentServerClient = {
       enabled: config.enabled, running: status.running, endpoint: config.endpoint, error: status.error, port: config.port,
       blockByDefault: config.blockConnectionsByDefault, globalPreset: config.globalPreset, graphReads: config.graphReads, savedToolChoices: config.savedToolChoices,
       widerConnections: config.widerConnections, looserToolChoices: config.looserToolChoices, resetChangesPreset: config.resetChangesPreset,
+      contextSharing: config.contextSharing as ContextSharing, contextUnanswered: config.contextSharingUnanswered,
     };
   },
   setEnabled: async (enabled) => (await relay()).SetEnabled(enabled),
@@ -25,6 +26,8 @@ export const hostAgentServer: AgentServerClient = {
   rotateToken: async () => (await relay()).RotateToken(),
   resetTools: async () => (await relay()).ResetAgentTools(),
   setGraphReadsOff: async () => (await relay()).SetGraphReads(false),
+  // The generated type is a Go enum whose values are these words.
+  setContextSharing: async (level) => (await relay()).SetContextSharing(level as Parameters<Awaited<ReturnType<typeof relay>>['SetContextSharing']>[0]),
   onChanged: (listener) => {
     const stops = CHANGED.map((name) => Events.On(name, () => {
       listener();

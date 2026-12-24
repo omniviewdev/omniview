@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageContextV1 } from '../../../shell/core/context';
-import { publishPageContext, type PageSharingHost } from './publisher';
+import { publishPageContext, type PageShared, type PageSharingHost } from './publisher';
 
 // What leaves the window of the record of the page on screen, over a record source and a host that the test holds: every call of the host waits until the test answers it.
 
@@ -102,11 +102,17 @@ let documents = 0;
 function start(initial: PageContextV1 | undefined = page('one')) {
   const source = sourceOf(initial);
   const host = hostOf();
-  const stop = publishPageContext(source, host.host, () => {
-    documents += 1;
-    return `document-${String(documents)}`;
+  const told: Array<PageShared | undefined> = [];
+  const stop = publishPageContext(source, host.host, {
+    newDocument: () => {
+      documents += 1;
+      return `document-${String(documents)}`;
+    },
+    told: (shared) => {
+      told.push(shared);
+    },
   });
-  return { source, host, stop };
+  return { source, host, stop, told };
 }
 
 /** A publisher that was told the level and whose first record, if it sends one, was accepted. */
@@ -312,6 +318,32 @@ describe('the publisher of the page context', () => {
     expect(host.records()).toEqual([sent(page('one')), sent(page('two')), '']);
     expect(source.listeners.size).toBe(0);
     expect(host.listening()).toBe(false);
+  });
+
+  it('says what the host last accepted, and not what is on its way', async () => {
+    vi.setSystemTime(1000);
+    const { source, host, told } = await started('page');
+    expect(told.at(-1)).toEqual({ sharing: 'page', sent: { record: sent(page('one')), at: 1000 } });
+
+    vi.setSystemTime(2000);
+    await source.show(page('two'));
+    expect(told.at(-1)?.sent?.record).toBe(sent(page('one')));
+    await host.last().answer();
+    expect(told.at(-1)).toEqual({ sharing: 'page', sent: { record: sent(page('two')), at: 2000 } });
+
+    await source.show(undefined);
+    await host.last().answer();
+    expect(told.at(-1)).toEqual({ sharing: 'page', sent: undefined });
+  });
+
+  it('says nothing is shared while sharing is off, and nothing was sent after a send that is refused', async () => {
+    const { source, host, told } = await started('page');
+    await source.show(page('two'));
+    await host.last().refuse();
+    expect(told.at(-1)).toEqual({ sharing: 'page', sent: undefined });
+
+    await host.say('off');
+    expect(told.at(-1)).toBeUndefined();
   });
 
   it('has nothing to clear when it is stopped while nothing is shared', async () => {
