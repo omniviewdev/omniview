@@ -61,7 +61,7 @@ func (d datasource) value(name string) string { return d.Settings[name] }
 func (d datasource) kind() string { return d.Settings[settingKind] }
 
 func (d datasource) signals() signals.Datasource {
-	out := signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.Slot}
+	out := signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.Slot, Type: ""}
 	for _, field := range form().Fields {
 		if value := d.Settings[field.Name]; value != "" {
 			out.Values = append(out.Values, signals.SettingValue{Name: field.Name, Value: value})
@@ -126,6 +126,7 @@ func form() signals.Form {
 			field(settingInsecure, "Allow plain HTTP", "Send requests and the token without TLS.", signals.SettingBoolean, false),
 		},
 		CredentialSlots: []signals.CredentialSlot{{Name: Slot, Origins: nil}},
+		Types:           nil,
 	}
 }
 
@@ -404,7 +405,7 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 	} else {
 		unsaved := datasourceOf(in)
 		if unsaved.check() != nil {
-			return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: signals.IssueInvalid}}}, nil
+			return failedTest(signals.IssueInvalid), nil
 		}
 		once := newGeneration(p.lifetime, p.roundTripper)
 		defer once.retire()
@@ -422,7 +423,7 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 		err = target.probe(ctx)
 	}
 	if err == nil {
-		return &signals.TestResult{OK: true, Issues: nil}, nil
+		return &signals.TestResult{OK: true, Issues: nil, Checks: nil, Sample: nil, Choices: nil}, nil
 	}
 	// No issue says that a source was not read in time, which a read of it says as this.
 	if in.ByID() && errors.Is(err, errDeadline) {
@@ -438,7 +439,11 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 	case errors.Is(err, errUnreachable), errors.Is(err, errDeadline):
 		code = signals.IssueUnreachable
 	}
-	return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: code}}}, nil
+	return failedTest(code), nil
+}
+
+func failedTest(code signals.SettingIssueCode) *signals.TestResult {
+	return &signals.TestResult{OK: false, Issues: []signals.SettingIssue{{Field: "", Code: code}}, Checks: nil, Sample: nil, Choices: nil}
 }
 
 // probe asks the datasource for the one value that every Prometheus has.

@@ -46,6 +46,8 @@ type Datasource struct {
 	Name           string    `json:"name"`
 	CredentialSlot string    `json:"credentialSlot"`
 	Settings       []Setting `json:"settings"`
+	// Type is the product of the form that the datasource is of, and empty for none.
+	Type string `json:"type"`
 }
 
 // Setting is the value of one setting.
@@ -94,6 +96,7 @@ type datasourceRequest struct {
 	Name           string    `json:"name"`
 	CredentialSlot string    `json:"credentialSlot"`
 	Settings       []Setting `json:"settings"`
+	Type           string    `json:"type"`
 }
 
 type saveRequest struct {
@@ -142,7 +145,7 @@ type previewRequest struct {
 }
 
 func (d datasourceRequest) sdk() *signals.Datasource {
-	out := &signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.CredentialSlot}
+	out := &signals.Datasource{ID: d.ID, Name: d.Name, Values: nil, CredentialSlot: d.CredentialSlot, Type: d.Type}
 	for _, setting := range d.Settings {
 		out.Values = append(out.Values, signals.SettingValue{Name: setting.Name, Value: setting.Value})
 	}
@@ -369,7 +372,7 @@ func datasourceError(err error) error {
 }
 
 func datasourceAnswer(d *signals.Datasource) Datasource {
-	out := Datasource{ID: d.ID, Name: d.Name, CredentialSlot: d.CredentialSlot, Settings: make([]Setting, 0, len(d.Values))}
+	out := Datasource{ID: d.ID, Name: d.Name, CredentialSlot: d.CredentialSlot, Settings: make([]Setting, 0, len(d.Values)), Type: d.Type}
 	for _, value := range d.Values {
 		out.Settings = append(out.Settings, Setting{Name: value.Name, Value: value.Value})
 	}

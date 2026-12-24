@@ -348,7 +348,8 @@ func ownRequest(asked signals.ConfigureRequest) (signals.ConfigureRequest, bool,
 		}
 		asked.Save = &saved
 	case asked.Test != nil && !asked.Test.ByID():
-		asked.Test = &signals.Datasource{ID: "", Name: asked.Test.Name, Values: asked.Test.Values, CredentialSlot: ""}
+		// The type stays: the form's rules for the values are those of the type, and it names no sign-in by itself.
+		asked.Test = &signals.Datasource{ID: "", Name: asked.Test.Name, Values: asked.Test.Values, CredentialSlot: "", Type: asked.Test.Type}
 	}
 	// The caps are checked before anything is copied.
 	if asked.Validate() != nil {
@@ -386,7 +387,7 @@ func namesCredential(request signals.ConfigureRequest) bool {
 // namedForCredential reports whether a name is one of a credential.
 func namedForCredential(name string) bool {
 	var answer signals.ConfigureResponse
-	answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: ""}
+	answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: "", Type: ""}
 	return answer.Redacted().DroppedValues != 0
 }
 
@@ -439,6 +440,6 @@ func betweenWords(r rune) bool {
 // readsAsSecret asks the SDK's own rule, which it applies to a name of an answer.
 func readsAsSecret(text string) bool {
 	var answer signals.ConfigureResponse
-	answer.Saved = &signals.Datasource{ID: "", Name: text, Values: nil, CredentialSlot: ""}
+	answer.Saved = &signals.Datasource{ID: "", Name: text, Values: nil, CredentialSlot: "", Type: ""}
 	return answer.Redacted().DroppedValues != 0
 }
