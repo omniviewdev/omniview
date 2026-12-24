@@ -719,6 +719,34 @@ const MAX_SCOPES = 2;
  */
 export const SCOPE_LIMITS = Object.freeze({ name: 64, label: 40, icon: 64, all: 24, other: 20, search: 40, empty: 40 });
 
+/** The dimensions of the contribution's `scopes` that a custom page follows, by name. The lane has room for two faces, and the first is the connection, so a page that needs more is told so rather than drawn without one. */
+function checkDimensions(page: unknown, scopes: unknown, at: string, problems: Problems): void {
+  if (!isRecord(page) || page.kind !== 'custom' || page.dimensions === undefined) {
+    return;
+  }
+
+  if (page.scope !== 'connection') {
+    problems.push(`${at}.dimensions names the scope of a page of scope "connection"`);
+    return;
+  }
+
+  if (!Array.isArray(page.dimensions)) {
+    problems.push(`${at}.dimensions is not a list`);
+    return;
+  }
+
+  const names: readonly unknown[] = page.dimensions;
+  if (names.length > 1) {
+    problems.push(`${at}.dimensions has ${String(names.length)} names: the scope lane has room for 1 beside the connection`);
+    return;
+  }
+
+  const declared: readonly unknown[] = Array.isArray(scopes) ? scopes : [];
+  if (names.length === 1 && !declared.some((scope) => isRecord(scope) && scope.dimension === names[0])) {
+    problems.push(`${at}.dimensions names ${quoted(names[0])}, which is not a dimension of scopes`);
+  }
+}
+
 /** A text of a dimension: not empty, and at most `size` characters. */
 const isBounded = (value: unknown, size: number): value is string => isText(value) && value.length <= size;
 
@@ -893,6 +921,7 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
       const at = `pages.${shownId(id)}`;
       checkPage(page, at, problems);
       checkListOf(page, pages, at, problems);
+      checkDimensions(page, value.scopes, at, problems);
       if (id === '$home') {
         // The sentinel the host's route completion reads as "the plugin's home page" (`HOME_PAGE`): a page with this id could not be reached.
         problems.push('pages.$home is reserved for the home page of the plugin');
