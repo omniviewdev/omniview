@@ -104,15 +104,18 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
 export type ChartStop = { readonly timeMs: number; readonly text: string };
 
 export type ChartInspection = {
-  /** Accessible description of this window supplied with the readings. */
-  readonly summary: string;
-  /** In the plot window, strictly increasing. Include explicit stops for absent readings. */
-  readonly stops: readonly ChartStop[];
+  /** Accessible description of this window supplied with the readings. Default: each series' latest, lowest and highest value, as without inspection. */
+  readonly summary?: string | undefined;
+  /** In the plot window, strictly increasing. Include explicit stops for absent readings. Default: every instant of the series in the window, in the words of `format`. */
+  readonly stops?: readonly ChartStop[] | undefined;
   /** The inspected instant, shared by linked charts. `null`, or an instant with no stop here, shows no reading; the next key or pointer move selects one. */
   readonly timeMs: number | null;
   /** Share one stable callback across linked plots to coordinate pending pointer input. */
   readonly onChange: (timeMs: number) => void;
 };
+
+/** An inspection with its readings, given or made from the series. */
+export type ReadInspection = ChartInspection & { readonly stops: readonly ChartStop[] };
 
 // Each controlled group owns at most one queued hover. A key press wins even at an endpoint.
 const pending = new WeakMap<ChartInspection['onChange'], () => void>();
@@ -156,12 +159,12 @@ export function tallestReading(stops: readonly ChartStop[], start: number, end: 
 }
 
 /** The stop at the inspected instant, else the nearest one (the last with no instant), which is where a key starts and is not a reading of that instant. */
-export function readingAt({ stops, timeMs }: ChartInspection) {
+export function readingAt({ stops, timeMs }: ReadInspection) {
   const index = timeMs === null ? stops.length - 1 : nearest(stops, timeMs);
   return { index, text: stops[index]!.text, exact: stops[index]!.timeMs === timeMs };
 }
 
-type CursorProps = { readonly label: string; readonly plot: Plot; readonly inspection: ChartInspection; readonly reading: ReturnType<typeof readingAt> };
+type CursorProps = { readonly label: string; readonly plot: Plot; readonly inspection: ReadInspection; readonly reading: ReturnType<typeof readingAt> };
 
 export function Cursor({ label, plot, inspection, reading: { index, text, exact } }: CursorProps) {
   const { start, end, xOf, scale } = plot;

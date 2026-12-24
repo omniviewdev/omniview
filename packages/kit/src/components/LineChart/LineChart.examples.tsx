@@ -25,20 +25,10 @@ const latency = [{ id: 'p95', label: 'p95', tone: 'purple', area: true, points: 
 const rate = (value: number) => `${String(value)}/s`;
 const ms = (value: number) => `${String(value)} ms`;
 
-// The example stands in for two prepared payloads with the same timestamps.
-function readings(points: readonly LineChartPoint[], label: string, format: (value: number) => string) {
-  return points.map(({ timeMs, value }) => ({
-    timeMs,
-    text: `${new Date(timeMs).toISOString().slice(11, 16)} · ${label} ${value === null ? 'not recorded' : format(value)}`,
-  }));
-}
-
-const trafficStops = readings(requests[0].points, 'Requests', rate);
-const latencyStops = readings(latency[0].points, 'p95', ms);
-
-/** Inspect one instant on two scales, with the pointer or with the arrow, Page, Home and End keys. Select an event to isolate it on both charts and read its time. */
+/** Two charts share one inspected time: point at either, or use the arrow, Page, Home and End keys. Select an event to isolate it on both charts and read its time. */
 export function Linked() {
   const [timeMs, onChange] = useState<number | null>(END - 19 * MINUTE);
+  const inspection = { timeMs, onChange };
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const annotations = useMemo(() => ({
     items: events,
@@ -56,11 +46,11 @@ export function Linked() {
       <div className={styles.pair}>
         <SectionCard title="Request rate" pad>
           <LineChart label="Request rate" range={windowMs} series={requests} zone="utc" format={rate} annotations={annotations}
-            inspection={{ summary: 'Requests per second with a four-minute gap', stops: trafficStops, timeMs, onChange }} />
+            inspection={inspection} />
         </SectionCard>
         <SectionCard title="Latency" meta="95th percentile" pad>
           <LineChart label="Latency" range={windowMs} series={latency} zone="utc" format={ms} annotations={annotations}
-            inspection={{ summary: '95th percentile response time in milliseconds', stops: latencyStops, timeMs, onChange }} />
+            inspection={inspection} />
         </SectionCard>
       </div>
     </div>

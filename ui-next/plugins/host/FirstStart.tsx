@@ -1,4 +1,4 @@
-import { EmptyState, ErrorBody, Text, ViewFrame } from '@omniviewdev/kit';
+import { EmptyState, ErrorBody, PageHeader, ViewFrame } from '@omniviewdev/kit';
 import { useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { useReportSettled } from '../../shell';
 import { UpdatesContext } from '../../shell/updates/context';
@@ -31,7 +31,7 @@ export default function FirstStart(props: FirstStartProps): ReactNode {
 /** A state whose one command leads somewhere else, which a list page has no place for: the title over the kit's state with its button. */
 function StatePage({ title, children }: { readonly title: string; readonly children: ReactNode }) {
   return (
-    <ViewFrame label={`${title} content`} header={<Text as="h1" variant="heading">{title}</Text>}>
+    <ViewFrame label={`${title} content`} header={<PageHeader title={title} />}>
       {children}
     </ViewFrame>
   );

@@ -1,4 +1,4 @@
-import { ErrorBody, LinkProvider, LoadingRegion, ViewFrame } from '@omniviewdev/kit';
+import { ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import { useRecordingActivity } from '../../graph/recordingActivity';
@@ -69,7 +69,7 @@ import {
   type TerminalsOptions,
   type TabsStore,
 } from '../../shell';
-import type { ExtensionViewRoute, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
+import type { ExtensionViewRoute, Face, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
@@ -117,6 +117,7 @@ import { admitPageApply, type PageApplyWindow } from './pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { pageTile } from './pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -1142,6 +1143,12 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     readonly onBrowse: () => void;
   };
 
+/** The glyph of what the island shows while there is no tab: the plugin that is waited for by its own, else the Plugins page's. */
+function emptyTileOf(entries: readonly PluginEntry[], coming: boolean) {
+  const loading = coming && entries.find((entry) => entry.phase === 'loading');
+  return { icon: loading ? (loading.categoryGlyph ?? 'box') : 'puzzle' } as const;
+}
+
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
 function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections }: EmptyInputs): ReactNode {
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
@@ -2070,6 +2077,19 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
       {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
     </ViewFrame>
   </>;
+}
+
+/**
+ * Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own.
+ * `face` is given for the page the tab is at: a page the tab left and holds while the next one loads is given none, and keeps the one it had.
+ */
+function RouteTile({ entries, plugin, face, children }: { readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
+  const [had, setHad] = useState(face);
+  if (face !== undefined && had !== face) {
+    setHad(face);
+  }
+
+  return <PageTileProvider tile={pageTile(entries, plugin, face ?? had)}>{children}</PageTileProvider>;
 }
 
 /** The page the host draws for a state of a plugin or of its page (`PlaceholderPage`), which settles with it: a state that waits for something (the plugin is loading) holds the page before it for as long as the tab does, one that does not is shown at once. */
@@ -3150,47 +3170,55 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           registration={registration}
           tabs={userTabs}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
-          renderPage={(tab: PageTab) => tab.location.route.kind === 'extension-view'
-            ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
-              inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
-            : (
-              // An edit of the page's object is held above every state of the page.
-              <ObjectEditorHold>
-                <HostPage
-                  entries={entries}
-                  route={tab.location.route}
-                  tabId={tab.id}
-                  location={tab.location}
-                  pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
-                  frames={frames}
-                  names={names}
-                  tabs={userTabs}
-                  platform={platform}
-                  inventory={inventory}
-                  onRetry={onRetry}
-                  onRetryInventory={onRetryInventory}
-                  panelHosts={panelHosts}
-                  graphs={host.graphs}
-                  connectionsHosts={host.connectionsHosts}
-                  connections={hostConnections}
-                  openPlugin={openPlugin}
-                  canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
-                  source={plugins}
-                  slots={host.slots}
-                  settings={host.settings}
-                  inspectors={host.inspectors}
-                  selection={host.scopes?.selection}
-                  deletes={host.deletes}
-                  actions={host.actions}
-                  activity={host.feed}
-                  intent={host.warmup.intent}
-                  findings={host.findings}
-                />
-              </ObjectEditorHold>
-            )}
-          empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
-            userTabs.open({ route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } }, { how: 'smart', source: 'home' });
-          }, plugins, connections: hostConnections })}
+          renderPage={(tab: PageTab) => (
+            <RouteTile entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
+              {tab.location.route.kind === 'extension-view'
+                ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
+                  inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
+                : (
+                  // An edit of the page's object is held above every state of the page.
+                  <ObjectEditorHold>
+                    <HostPage
+                      entries={entries}
+                      route={tab.location.route}
+                      tabId={tab.id}
+                      location={tab.location}
+                      pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
+                      frames={frames}
+                      names={names}
+                      tabs={userTabs}
+                      platform={platform}
+                      inventory={inventory}
+                      onRetry={onRetry}
+                      onRetryInventory={onRetryInventory}
+                      panelHosts={panelHosts}
+                      graphs={host.graphs}
+                      connectionsHosts={host.connectionsHosts}
+                      connections={hostConnections}
+                      openPlugin={openPlugin}
+                      canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
+                      source={plugins}
+                      slots={host.slots}
+                      settings={host.settings}
+                      inspectors={host.inspectors}
+                      selection={host.scopes?.selection}
+                      deletes={host.deletes}
+                      actions={host.actions}
+                      activity={host.feed}
+                      intent={host.warmup.intent}
+                      findings={host.findings}
+                    />
+                  </ObjectEditorHold>
+                )}
+            </RouteTile>
+          )}
+          empty={(
+            <PageTileProvider tile={emptyTileOf(entries, coming)}>
+              {emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
+                userTabs.open({ route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } }, { how: 'smart', source: 'home' });
+              }, plugins, connections: hostConnections })}
+            </PageTileProvider>
+          )}
           onChoose={choose}
           onSidebarOpen={host.reportSidebarOpen}
           onSidebarIntent={onSidebarIntent}

@@ -397,8 +397,8 @@ export type ChartAnnotations = {
 
 // @public (undocumented)
 export type ChartInspection = {
-    readonly summary: string;
-    readonly stops: readonly ChartStop[];
+    readonly summary?: string | undefined;
+    readonly stops?: readonly ChartStop[] | undefined;
     readonly timeMs: number | null;
     readonly onChange: (timeMs: number) => void;
 };
@@ -3907,6 +3907,12 @@ export type PageOperationAction = {
 export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 
 // @public
+export function PageTileProvider(input: {
+    readonly tile: PageHeaderProps['tile'];
+    readonly children?: ReactNode;
+}): JSX.Element;
+
+// @public
 export function PaneStack(input: PaneStackProps): JSX.Element;
 
 // @public (undocumented)
@@ -4407,6 +4413,7 @@ export type ResourceGlyphProps = {
     readonly tone?: KindTileTone | undefined;
     readonly size?: KindTileSize | undefined;
     readonly label?: string | undefined;
+    readonly decorative?: boolean | undefined;
     readonly badge?: ResourceGlyphBadge | undefined;
 } & DataAttributes;
 

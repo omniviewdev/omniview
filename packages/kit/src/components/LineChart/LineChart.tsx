@@ -8,7 +8,7 @@ import { Notice } from '../Notice';
 import { MONTHS } from '../TimeAxis/format';
 import { civilMillis, civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { tip } from '../TooltipHost';
-import { annotationLayers, Cursor, readingAt, tallestReading, type ChartAnnotations, type ChartInspection } from './inspection';
+import { annotationLayers, Cursor, readingAt, tallestReading, type ChartAnnotations, type ChartInspection, type ChartStop } from './inspection';
 import { BY_TIME, ReadingsTable, type ReadingRow } from './ReadingsTable';
 import { timeWords } from './timeWords';
 import styles from './LineChart.module.css';
@@ -78,7 +78,7 @@ export type LineChartProps = {
   readonly view?: LineChartView | undefined;
   /** Time points or intervals on this plot, with independently selectable labels. */
   readonly annotations?: ChartAnnotations | undefined;
-  /** Controlled readings replace the sampled hover tips and the automatic series summary. */
+  /** A controlled time cursor in place of the sampled hover tips. Give several charts the same `timeMs` and `onChange` to link them. */
   readonly inspection?: ChartInspection | undefined;
 } & DataAttributes;
 
@@ -232,6 +232,23 @@ function readingsOf(series: readonly LineChartSeries[], start: number, end: numb
   return { all: [...instants].sort((a, b) => a - b), values };
 }
 
+/** The reading at every instant of the window, on one line: its time in the words of the table, and each series that has a sample there. */
+function stopsOf(series: readonly LineChartSeries[], start: number, end: number, format: (value: number) => string, zone: TimeZoneMode): ChartStop[] {
+  const { all, values } = readingsOf(series, start, end);
+  const words = timeWords(all, resolveZone(zone, undefined));
+  return all.map((timeMs) => {
+    let text = words.text(timeMs);
+    for (const [which, one] of series.entries()) {
+      const value = values[which]?.get(timeMs);
+      if (value !== undefined) {
+        text += ` · ${one.label} ${finite(value) ? format(value) : 'no data'}`;
+      }
+    }
+
+    return { timeMs, text };
+  });
+}
+
 type Column = { readonly left: number; readonly width: number; readonly guide: number; readonly text: string };
 
 /** A tip column for each instant any series has (or for the instants nearest the middles of `MAX_COLUMNS` columns): its time and each series' value at it. */
@@ -275,7 +292,7 @@ function summaryOf(one: LineChartSeries, format: (value: number) => string): str
 /**
  * Values over time (the mock's `H.line`): a line for each series on a time axis, runs broken at the gaps, an optional area, dashed threshold lines with their words, a value axis of
  * three or four round ticks (from zero unless given), time ticks on round instants of the zone, and a key. It is one image named by `label` and each series' latest, lowest and highest
- * value by default. Controlled inspection replaces the automatic summary and hover tips with prepared readings. A `null` is a gap, never a zero. With no
+ * value by default. Controlled inspection replaces the hover tips with a time cursor and a reading above the plot. A `null` is a gap, never a zero. With no
  * value at all the plot says so. `view="table"` lists the same readings as a table. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
  * @icon activity
@@ -336,14 +353,17 @@ function Readings({ chart, sort, onSortChange }: { readonly chart: LineChartProp
 
 function Drawing({ chart }: { readonly chart: LineChartProps }) {
   const { label, series, range, format, min, max, thresholds, height = 160, legend, zone, annotations, inspection } = chart;
+  const inspected = inspection !== undefined;
   const summary = inspection?.summary;
-  const plot = useMemo(() => preparePlot({ label, series, range, format, min, max, thresholds, legend, zone }, summary),
-    [label, series, range, format, min, max, thresholds, legend, zone, summary]);
+  const plot = useMemo(() => preparePlot({ label, series, range, format, min, max, thresholds, legend, zone }, inspected, summary),
+    [label, series, range, format, min, max, thresholds, legend, zone, inspected, summary]);
   const { start, end } = plot;
   const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }), [label, annotations, start, end]);
-  const stops = inspection?.stops;
+  const given = inspection?.stops;
+  const stops = useMemo(() => (inspected ? given ?? stopsOf(series, start, end, format ?? plain, zone ?? 'local') : undefined), [inspected, given, series, start, end, format, zone]);
   const tallest = useMemo(() => (stops === undefined ? '' : tallestReading(stops, start, end)), [stops, start, end]);
-  const reading = inspection && tallest ? readingAt(inspection) : undefined;
+  const read = inspection && stops && tallest ? { ...inspection, stops } : undefined;
+  const reading = read && readingAt(read);
 
   return (
     <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
@@ -358,7 +378,7 @@ function Drawing({ chart }: { readonly chart: LineChartProps }) {
         {plot.values}
         <div className={styles.plot} data-ov-part="plot" data-ov-height={height}>
           {plot.drawing}
-          {inspection && reading && <Cursor label={label} plot={plot} inspection={inspection} reading={reading} />}
+          {read && reading && <Cursor label={label} plot={plot} inspection={read} reading={reading} />}
           {/* Over the guide: an event keeps its colour at the inspected time. */}
           {marks?.overlay}
         </div>
@@ -398,7 +418,7 @@ function windowOf(range: LineChartProps['range'], first: number, last: number): 
 const projectTime = (start: number, end: number) => (time: number) => ((time - start) / (end - start)) * SCALE;
 
 // Keep the series scan, ticks, traces and legend independent of both controlled selections.
-function preparePlot({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, legend, zone = 'local' }: LineChartProps, summary: string | undefined) {
+function preparePlot({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, legend, zone = 'local' }: LineChartProps, inspected: boolean, summary: string | undefined) {
   const timeZone = resolveZone(zone, undefined);
   let first = Infinity;
   let last = -Infinity;
@@ -457,7 +477,7 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
     drawing: (
       <>
         <svg className={styles.drawing} viewBox={`0 0 ${String(SCALE)} ${String(SCALE)}`} preserveAspectRatio="none"
-          aria-hidden={summary === undefined ? true : undefined} role={summary === undefined ? undefined : 'img'} aria-label={summary === undefined ? undefined : name}>
+          aria-hidden={inspected ? undefined : true} role={inspected ? 'img' : undefined} aria-label={inspected ? name : undefined}>
           {axis.ticks.map((tick, index) => (
             <line key={tick} className={index === 0 ? styles.baseline : styles.grid} x1={0} x2={SCALE} y1={round(yOf(tick))} y2={round(yOf(tick))} vectorEffect="non-scaling-stroke" data-ov-part={index === 0 ? 'baseline' : 'grid-line'} />
           ))}
@@ -482,11 +502,11 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
           </span>
         ))}
         {hasData
-          ? summary === undefined
-            ? columnsOf(series, start, end, format, timeZone).map((column, index) => (
+          ? inspected
+            ? null
+            : columnsOf(series, start, end, format, timeZone).map((column, index) => (
               <span key={index} {...dataAttributes(tip(column.text))} className={styles.column} style={{ '--_left': column.left, '--_width': column.width, '--_guide': column.guide }} data-ov-part="column" />
             ))
-            : null
           : (
             <span className={styles.empty} data-ov-part="empty">
               No data

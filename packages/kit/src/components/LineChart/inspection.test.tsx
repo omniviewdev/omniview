@@ -196,3 +196,24 @@ it('keeps stops beyond the tip sampling limit and ignores stale or unordered rea
     expect(screen.getByRole('img')).toBeTruthy();
   }
 });
+
+it('reads every instant from the series when only the time is shared, in the words of the table, and keeps the summary of the values', () => {
+  const at = (minute: number) => Date.UTC(2026, 11, 14, 11, minute);
+  const two = [
+    { id: 'in', label: 'In', tone: 'blue', points: [{ timeMs: at(0), value: 0 }, { timeMs: at(1), value: null }, { timeMs: at(2), value: 4 }] },
+    { id: 'out', label: 'Out', tone: 'cyan', points: [{ timeMs: at(0), value: 7 }, { timeMs: at(1), value: 8 }] },
+  ] as const;
+  const onChange = vi.fn();
+  const draw = (timeMs: number | null) => chart({ series: two, range: undefined, zone: 'utc', format: (value) => `${String(value)} MB`, inspection: { timeMs, onChange } });
+  const view = render(draw(null));
+  expect(screen.getByRole('img', { name: 'Work: In latest 4 MB, lowest 0 MB, highest 4 MB; Out latest 8 MB, lowest 7 MB, highest 8 MB' })).toBeTruthy();
+  expect(document.querySelector('[data-ov-part="column"]')).toBeNull();
+  const texts = [0, 1, 2].map((minute) => {
+    view.rerender(draw(at(minute)));
+    return screen.getByRole('slider').getAttribute('aria-valuetext');
+  });
+  // A zero, a gap that is reported and an instant one series has no sample at are three things.
+  expect(texts).toEqual(['Dec 14, 11:00 · In 0 MB · Out 7 MB', 'Dec 14, 11:01 · In no data · Out 8 MB', 'Dec 14, 11:02 · In 4 MB']);
+  fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
+  expect(onChange).toHaveBeenLastCalledWith(at(0));
+});

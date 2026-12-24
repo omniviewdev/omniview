@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 12,
+  "revision": 13,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:e1b10dccb8e1e513b23e1ec1ad5d272d75b2aba84920b31855fb74bdaf55eb4b",
+  "digest": "sha256:527441dc4a67dc5c967ee54b341b841a297fb4e6d3206c9312cedf6764614613",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1988,6 +1988,10 @@
     {
       "key": "export:PageOperationState",
       "since": 0
+    },
+    {
+      "key": "export:PageTileProvider",
+      "since": 13
     },
     {
       "key": "export:PagedPicker",
@@ -11422,6 +11426,30 @@
       "since": 0
     },
     {
+      "key": "member:PageTileProvider.(0).children",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.icon",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.tone",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.type",
+      "since": 13
+    },
+    {
+      "key": "member:PageTileProvider.(0).tile.visual",
+      "since": 13
+    },
+    {
       "key": "member:PagedPickerDimension.key",
       "since": 0
     },
@@ -12612,6 +12640,10 @@
     {
       "key": "member:ResourceGlyphProps.brand",
       "since": 0
+    },
+    {
+      "key": "member:ResourceGlyphProps.decorative",
+      "since": 13
     },
     {
       "key": "member:ResourceGlyphProps.fallback",
