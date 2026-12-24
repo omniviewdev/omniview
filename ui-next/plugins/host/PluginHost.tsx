@@ -196,6 +196,8 @@ import { SlotOverlayGate } from './SlotOverlayGate';
 import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
 import { useSlotsChord } from './useSlotsChord';
 
+const FirstStart = lazy(async () => import('./FirstStart').catch(() => ({ default: ({ fallback }: { readonly fallback: ReactNode }): ReactNode => fallback })));
+
 // The Plugins page is the host's own page (ch16 S9): one registration, and a test or a probe registers another in its place.
 registerHostPage(pluginsPage);
 registerHostPage(homePage);
@@ -297,6 +299,8 @@ export type PluginHostProps = {
   readonly crashNotices?: CrashNoticeHost | undefined;
   /** The built-ins with a setup that is not read, each answered one time (`unreadSetupNotice.ts`). Absent: the window says nothing of them. */
   readonly unreadSetups?: (() => Promise<UnreadSetups>) | undefined;
+  /** Whether an earlier Omniview left open tabs that this window does not open, answered one time (`takeEarlierTabs`): the same notice says so. */
+  readonly earlierTabs?: (() => Promise<boolean>) | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
   readonly agentAccess?: Pick<AgentAccessClient, 'list' | 'onChanged'> | undefined;
   /**
@@ -1104,10 +1108,12 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     /** The window's plugin store and what it knows of the connections of its plugins (HM1, HM2): the empty window is Home, which reads them itself, as the Home tab does. Absent connections: the window has no connection API, and Home lists none. */
     readonly plugins: PluginSource;
     readonly connections: HostConnections | undefined;
+    /** Opens the Plugins page: what an installation with no plugin offers. */
+    readonly onBrowse: () => void;
   };
 
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
-function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, plugins, connections }: EmptyInputs): ReactNode {
+function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections }: EmptyInputs): ReactNode {
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
   if (entries.length === 0) {
     if (inventory === 'failed') {
@@ -1119,10 +1125,16 @@ function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, plugins
       );
     }
 
-    return (
+    return inventory === 'loading' ? (
       <>
-        <PlaceholderPage title="Plugins" state={inventory === 'loading' ? { kind: 'loading' } : { kind: 'ready' }} empty={inventory === 'ready'} />
-        {inventory === 'ready' && <Settled />}
+        <PlaceholderPage title="Plugins" state={{ kind: 'loading' }} />
+      </>
+    ) : (
+      <>
+        <Suspense fallback={null}>
+          <FirstStart fallback={null} onBrowse={onBrowse} />
+        </Suspense>
+        <Settled />
       </>
     );
   }
@@ -2174,7 +2186,7 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
       return <StatePage title={entry.name} state={{ kind: 'loading' }} />;
     }
 
-    return (
+    const page = (
       <StatePage
         title={entry.name}
         state={{
@@ -2188,6 +2200,12 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
             : undefined,
         }}
       />
+    );
+    // A plugin built for another Omniview has a way on: its page leads to the update.
+    return entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible' ? page : (
+      <Suspense fallback={page}>
+        <FirstStart fallback={page} outdated={entry} />
+      </Suspense>
     );
   }
 
@@ -2453,7 +2471,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, agentAccess, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, earlierTabs, agentAccess, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2605,9 +2623,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => {
     // Loaded apart from the entry chunk: nearly every window has nothing to tell.
     if (unreadSetups !== undefined) {
-      void import('./unreadSetupNotice').then(async ({ tellUnreadSetups }) => tellUnreadSetups(unreadSetups, host.notices.store));
+      void import('./unreadSetupNotice').then(async ({ tellUnreadSetups }) => tellUnreadSetups(unreadSetups, host.notices.store, earlierTabs));
     }
-  }, [unreadSetups, host]);
+  }, [unreadSetups, earlierTabs, host]);
 
   // Saved rules that refuse agents, once: a person who did not choose it on the connection they see is told where to look.
   useEffect(() => (agentAccess === undefined ? undefined : watchAgentAccessNotice(agentAccess, host.notices.store, host.settings.open)), [agentAccess, host]);
@@ -3148,7 +3166,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                 />
               </ObjectEditorHold>
             )}
-          empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, plugins, connections: hostConnections })}
+          empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
+            userTabs.open({ route: PLUGINS_ROUTE }, { how: 'smart', source: 'home' });
+          }, plugins, connections: hostConnections })}
           onChoose={choose}
           onSidebarOpen={host.reportSidebarOpen}
           onSidebarIntent={onSidebarIntent}

@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
+import type { ConsentSheetProps } from './ConsentSheet';
 import { CatalogSheet } from '../settings/view/PrivacySettings';
-import { ConsentSheet } from './ConsentSheet';
 import { hostConsent, type ConsentChoice, type ConsentHost } from './consentHost';
-import { consentDue, INTERACTIVE_MS, type ConsentReason, type ConsentRecord } from './consentRules';
+import { consentDue, INTERACTIVE_MS, type ConsentReason, type ConsentRecord, type Sends } from './consentRules';
 
-// Shows the consent sheet in the main window when it is due: once the window has been interactive for 10 s, with no other modal open, and then not again in this run.
+// Shows the consent sheet in the main window when it is due and this build can send something: once the window has been interactive for 10 s, with no other modal open, and then not again in this run.
+
+// A chunk of its own: the sheet shows at most a few times in the life of an installation. One that cannot be loaded asks nothing.
+const ConsentSheet = lazy<ComponentType<ConsentSheetProps>>(async () => import('./ConsentSheet').then((chunk) => ({ default: chunk.ConsentSheet })).catch(() => ({ default: () => null })));
 
 /** A modal that is open in the window: a `Sheet` or a confirm is a `dialog` opened with `showModal()`. */
 export const hostModalOpen = (): boolean => document.querySelector('dialog[open], [aria-modal="true"]') !== null;
@@ -20,7 +23,7 @@ export type ConsentPromptProps = {
   readonly now?: () => number;
 };
 
-type Due = { readonly reason: ConsentReason; readonly record: ConsentRecord };
+type Due = { readonly reason: ConsentReason; readonly record: ConsentRecord; readonly sends: Sends };
 
 export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hostModalOpen, now = Date.now }: ConsentPromptProps) {
   const [due, setDue] = useState<Due>();
@@ -37,8 +40,8 @@ export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hos
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The record is read when the wait is over, not before: what the person did meanwhile (Settings, a policy) counts.
     const check = (): void => {
-      void host.read().then((record) => {
-        if (!live || record === undefined) {
+      void Promise.all([host.read(), host.sends()]).then(([record, sends]) => {
+        if (!live || record === undefined || sends === undefined || (!sends.telemetry && !sends.reports)) {
           return;
         }
 
@@ -52,7 +55,7 @@ export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hos
           return;
         }
 
-        setDue({ reason, record });
+        setDue({ reason, record, sends });
       });
     };
 
@@ -89,9 +92,11 @@ export function ConsentPrompt({ interactive, host = hostConsent, modalOpen = hos
 
   return (
     <>
-      <ConsentSheet reason={due.reason} level={due.record.level} changed={due.record.changed} busy={busy} failed={failed} onSave={save} onNotNow={notNow} onCatalog={() => {
-        setCatalog(true);
-      }} />
+      <Suspense fallback={null}>
+        <ConsentSheet reason={due.reason} sends={due.sends} level={due.record.level} changed={due.record.changed} busy={busy} failed={failed} onSave={save} onNotNow={notNow} onCatalog={() => {
+          setCatalog(true);
+        }} />
+      </Suspense>
       {catalog ? <CatalogSheet onClose={() => {
         setCatalog(false);
       }} /> : null}

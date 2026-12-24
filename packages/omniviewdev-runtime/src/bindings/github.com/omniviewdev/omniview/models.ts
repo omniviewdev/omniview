@@ -230,6 +230,34 @@ export class FileFilter {
 }
 
 /**
+ * Sharing is what this build can send to the Omniview team: usage data (errors and performance) and crash reports. A page asks for nothing else.
+ */
+export class Sharing {
+    "telemetry": boolean;
+    "reports": boolean;
+
+    /** Creates a new Sharing instance. */
+    constructor($$source: Partial<Sharing> = {}) {
+        if (!("telemetry" in $$source)) {
+            this["telemetry"] = false;
+        }
+        if (!("reports" in $$source)) {
+            this["reports"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Sharing instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Sharing {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Sharing($$parsedSource as Partial<Sharing>);
+    }
+}
+
+/**
  * UpdateOpenRequest asks the main window to show updates.
  */
 export class UpdateOpenRequest {
@@ -276,6 +304,11 @@ export class UpdateStatus {
     "releaseUrl": string;
     "lastCheckedAt": string;
     "unsupportedReason": string;
+
+    /**
+     * the channel has no release yet, so nothing is offered
+     */
+    "unpublished": boolean;
 
     /**
      * bytes, 0 unknown
@@ -338,6 +371,9 @@ export class UpdateStatus {
         if (!("unsupportedReason" in $$source)) {
             this["unsupportedReason"] = "";
         }
+        if (!("unpublished" in $$source)) {
+            this["unpublished"] = false;
+        }
         if (!("size" in $$source)) {
             this["size"] = 0;
         }
@@ -373,14 +409,14 @@ export class UpdateStatus {
      * Creates a new UpdateStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): UpdateStatus {
-        const $$createField12_0 = $$createType6;
-        const $$createField16_0 = $$createType7;
+        const $$createField13_0 = $$createType6;
+        const $$createField17_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("changes" in $$parsedSource) {
-            $$parsedSource["changes"] = $$createField12_0($$parsedSource["changes"]);
+            $$parsedSource["changes"] = $$createField13_0($$parsedSource["changes"]);
         }
         if ("installation" in $$parsedSource) {
-            $$parsedSource["installation"] = $$createField16_0($$parsedSource["installation"]);
+            $$parsedSource["installation"] = $$createField17_0($$parsedSource["installation"]);
         }
         return new UpdateStatus($$parsedSource as Partial<UpdateStatus>);
     }

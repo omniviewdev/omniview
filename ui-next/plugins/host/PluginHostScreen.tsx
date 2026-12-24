@@ -133,6 +133,7 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
 
 // Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
 const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
+const takeEarlier = async () => (await import('./unreadSetupNotice')).takeEarlierTabs({ client: WindowClient, name: windowName });
 
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
@@ -378,6 +379,7 @@ export function PluginHostScreen() {
                   webviewNotices={webviewNoticeSource}
                   crashNotices={crashNoticeHost}
                   unreadSetups={takeUnreadSetups}
+                  earlierTabs={takeEarlier}
                   agentAccess={hostAgentAccess}
                   rail={rail}
                   updates={hostUpdateClient}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,6 +71,7 @@ type UpdateService struct {
 	canceled          bool
 	lastCheckedAt     string
 	unsupportedReason string
+	unpublished       bool // the last check found no feed for the channel
 	version           string
 	restartFailure    string
 	cancel            context.CancelFunc
@@ -363,9 +365,15 @@ func (s *UpdateService) check(ctx context.Context, downloadWhenFound bool) error
 	defer finish()
 	s.publish()
 	release, err := s.updater.Check(opCtx)
+	// A channel with no feed yet has nothing to offer: an answer, not a failure. The updater joins its providers' errors into text.
+	unpublished := err != nil && strings.HasPrefix(checkErrorText(err), feed.ErrNoRelease.Error())
+	if unpublished {
+		release, err = nil, nil
+	}
 	if err == nil {
 		downloaded := s.offer(release)
 		s.mu.Lock()
+		s.unpublished = unpublished
 		s.lastCheckedAt = time.Now().UTC().Format(time.RFC3339)
 		s.mu.Unlock()
 		// The mode can change while the manifest loads; only Automatic downloads on its own.
@@ -384,7 +392,7 @@ func (s *UpdateService) offer(release *wailsupdater.Release) bool {
 	found := describeUpdate(release)
 	downloaded := release != nil && s.installProblem == "" && verifyDownload(s.cachePath(release), release) == nil
 	s.mu.Lock()
-	s.available, s.ready = found, downloaded
+	s.available, s.ready, s.unpublished = found, downloaded, false
 	s.mu.Unlock()
 	s.pruneDownloads(func(name string) bool { return release != nil && name == release.Artifact.Filename })
 	return downloaded

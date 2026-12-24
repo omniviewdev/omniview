@@ -23,11 +23,21 @@ type AppService struct {
 	descriptorMu sync.RWMutex
 	descriptor   devcontract.InstanceDescriptor
 	opener       *opener.Opener
+	sharing      Sharing // set once by main, before the app runs
 }
+
+// Sharing is what this build can send to the Omniview team: usage data (errors and performance) and crash reports. A page asks for nothing else.
+type Sharing struct {
+	Telemetry bool `json:"telemetry"`
+	Reports   bool `json:"reports"`
+}
+
+// GetSharing says what this build can send, so that the consent sheet does not ask about what never leaves.
+func (a *AppService) GetSharing() Sharing { return a.sharing }
 
 // NewAppService retains a safe detached snapshot of the selected instance.
 func NewAppService(descriptor devcontract.InstanceDescriptor) *AppService {
-	return &AppService{descriptorMu: sync.RWMutex{}, descriptor: instance.Snapshot(descriptor), opener: opener.New()}
+	return &AppService{descriptorMu: sync.RWMutex{}, descriptor: instance.Snapshot(descriptor), opener: opener.New(), sharing: Sharing{Telemetry: false, Reports: false}}
 }
 
 // GetInstanceInfo returns authoritative runtime identity without credentials.

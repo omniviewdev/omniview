@@ -20,6 +20,9 @@ export type ConsentRecord = {
   readonly promptCount: number;
 };
 
+/** What this build can send to the Omniview team (`main.AppService.GetSharing`): usage data, which is errors and performance, and crash reports. */
+export type Sends = { readonly telemetry: boolean; readonly reports: boolean };
+
 /** Why the sheet is shown: the first time, once more after "Not now", or because the catalogue changed since the person answered. */
 export type ConsentReason = 'first' | 'again' | 'changed';
 

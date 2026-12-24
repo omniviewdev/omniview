@@ -777,11 +777,14 @@ describe('with no plugin to show', () => {
     expect(container.querySelector('[data-shell-part="rail"]')).not.toBeNull();
   });
 
-  it('says there are none when the list is empty', () => {
-    mount([], { inventory: 'ready' });
+  it('leads to the first plugin when the list is empty', async () => {
+    const { user } = mount([], { inventory: 'ready' });
 
-    expect(screen.getByText('No Plugins')).toBeInTheDocument();
+    expect(await screen.findByText('No plugins yet')).toBeInTheDocument();
     expect(tabs()).toHaveLength(0);
+    await act(async () => user.click(screen.getByRole('button', { name: 'Browse plugins' })));
+
+    expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Plugins')]);
   });
 
   it('says the list could not be read, with a Retry that asks for it again', async () => {
