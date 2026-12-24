@@ -15,7 +15,9 @@ import { consentConfig } from '../vite.consent.ts';
 // OMNIVIEW_UI chooses the frontend a build ships (see vite.config.ts). The default is `next` (ui-next/); only a build
 // that asks for `current` gets the old shell, whose output must hold nothing from ui-next/.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// A string only ui-next's own scripts hold. Both shells' pages are titled "Omniview".
 const marker = 'Omniview ui-next';
+const title = '<title>Omniview</title>';
 // The default output is the one `pnpm build` wrote unless OMNIVIEW_DEFAULT_DIST names another; the others are built here.
 const shipped = path.resolve(root, process.env.OMNIVIEW_DEFAULT_DIST || 'dist');
 
@@ -90,6 +92,13 @@ async function assertConsentAssets(output, files) {
   assert.deepEqual([...new Set([...links, ...fonts].map(requireConsentAsset))].sort(), consentFiles);
 }
 
+async function scriptsHoldMarker(output, files) {
+  for (const file of files.filter(name => name.endsWith('.js'))) {
+    if ((await readFile(path.join(output, file), 'utf8')).includes(marker)) return true;
+  }
+  return false;
+}
+
 function initialEditorFiles({ chunks, initialAssets }) {
   const byFile = new Map(chunks.map(chunk => [chunk.file, chunk]));
   const pending = [...chunks.filter(chunk => chunk.entry).map(chunk => chunk.file), ...initialAssets];
@@ -113,7 +122,8 @@ function initialEditorFiles({ chunks, initialAssets }) {
 test('the default build is ui-next', async () => {
   const files = await list(shipped).catch(() => []);
   assert.ok(files.includes('index.html'), `no default frontend build at ${shipped}; run pnpm build first`);
-  assert.ok((await readFile(path.join(shipped, 'index.html'), 'utf8')).includes(`<title>${marker}</title>`), `${shipped}/index.html is not ui-next's`);
+  assert.ok((await readFile(path.join(shipped, 'index.html'), 'utf8')).includes(title), `${shipped}/index.html is not titled Omniview`);
+  assert.ok(await scriptsHoldMarker(shipped, files), `${shipped} is not ui-next: no script holds ${marker}`);
   assert.deepEqual(files.filter(file => !file.startsWith('assets/')), ['consent.html', 'index.html']);
   await assertConsentAssets(shipped, files);
 });
@@ -154,14 +164,8 @@ describe('UI Next production bundle', () => {
     // Only the shell and the isolated native consent document may sit beside assets/.
     assert.deepEqual(files.filter(file => !file.startsWith('assets/')), ['consent.html', 'index.html']);
     await assertConsentAssets(output, files);
-    assert.ok((await readFile(path.join(output, 'index.html'), 'utf8')).includes(`<title>${marker}</title>`));
-    const scripts = files.filter(file => file.endsWith('.js'));
-    assert.ok(scripts.length > 0, 'the entry loads a script');
-    let found = false;
-    for (const file of scripts) {
-      found ||= (await readFile(path.join(output, file), 'utf8')).includes(marker);
-    }
-    assert.ok(found, `no script renders ${marker}`);
+    assert.ok((await readFile(path.join(output, 'index.html'), 'utf8')).includes(title));
+    assert.ok(await scriptsHoldMarker(output, files), `no script renders ${marker}`);
     // The kit's stylesheet comes first and declares the layer order once; the host entry's own rules sit inside those layers. The page links exactly one stylesheet: the entry's.
     const styles = files.filter(file => file.endsWith('.css'));
     const linked = [...(await readFile(path.join(output, 'index.html'), 'utf8')).matchAll(/<link[^>]*rel="stylesheet"[^>]*href="\/([^"]+)"/g)].map(match => match[1]);

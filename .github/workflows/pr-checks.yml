@@ -35,6 +35,7 @@ jobs:
       skip_host: ${{ steps.classify.outputs.skip_host }}
       skip_ui: ${{ steps.classify.outputs.skip_ui }}
       skip_code: ${{ steps.classify.outputs.skip_code }}
+      skip_lint: ${{ steps.classify.outputs.skip_lint }}
     steps:
       # HEAD^1 is the base of the merge commit a pull request is checked out as: two commits are all the script needs.
       - uses: actions/checkout@v4
@@ -190,7 +191,7 @@ jobs:
   go-lint:
     name: Go lint
     needs: changes
-    if: ${{ needs.changes.outputs.skip_host != 'true' }}
+    if: ${{ needs.changes.outputs.skip_lint != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:

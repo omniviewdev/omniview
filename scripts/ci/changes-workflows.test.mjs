@@ -61,6 +61,15 @@ test('the desktop build ships the new UI with its Go tag unless a caller asks fo
   }
 });
 
+// The Go a build ships carries ui_next, so vet and lint read those files. The build stays untagged: it is what still compiles the old UI's files.
+test('vet and lint read the shipping Go code, and the build still compiles the old UI\'s', () => {
+  assert.deepEqual(parse(readFileSync(path.join(repo, '.golangci.yml'), 'utf8')).run?.['build-tags'], ['ui_next']);
+  const { tasks } = parse(readFileSync(path.join(repo, 'Taskfile.yml'), 'utf8'));
+  const command = (name, verb) => tasks[name].cmds.join('\n').split('\n').find((line) => line.includes(`go ${verb} `));
+  assert.match(command('check:go-vet', 'vet'), / -tags ui_next /);
+  assert.doesNotMatch(command('check:go-build', 'build'), /-tags/);
+});
+
 test('PR host checks can restore but not replace the default branch native snapshot', () => {
   const action = './.github/actions/host-go';
   const setup = parse(readFileSync(path.join(repo, action, 'action.yml'), 'utf8')).runs.steps;
@@ -104,7 +113,7 @@ test('native cache budget counts both trees and rejects oversized snapshots befo
   writeFileSync(path.join(paths[1], 'archive'), payload);
   assert.equal(decision(), '');
 });
-const SKIP = { host: "${{ needs.changes.outputs.skip_host != 'true' }}", ui: "${{ needs.changes.outputs.skip_ui != 'true' }}", code: "${{ needs.changes.outputs.skip_code != 'true' }}" };
+const SKIP = { host: "${{ needs.changes.outputs.skip_host != 'true' }}", ui: "${{ needs.changes.outputs.skip_ui != 'true' }}", code: "${{ needs.changes.outputs.skip_code != 'true' }}", lint: "${{ needs.changes.outputs.skip_lint != 'true' }}" };
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // The table and the workflows agree
@@ -132,7 +141,7 @@ test('NEGATIVE: no job runs only when a flag says "run": the classifier writes s
       const conditions = [job.if, ...(job.steps ?? []).map((step) => step.if)].filter((value) => typeof value === 'string');
       for (const condition of conditions) {
         if (!/needs\.changes\.outputs/.test(condition)) continue;
-        assert.match(condition, /needs\.changes\.outputs\.skip_(host|ui|code) != 'true'/, `${file}: ${id}: ${condition}`);
+        assert.match(condition, /needs\.changes\.outputs\.skip_(host|ui|code|lint) != 'true'/, `${file}: ${id}: ${condition}`);
         assert.doesNotMatch(condition, /==/, `${file}: ${id}: ${condition}`);
         assert.doesNotMatch(condition, /outputs\.class/, `${file}: ${id}: a job is gated by a flag, never by the name of a class`);
       }
@@ -140,15 +149,15 @@ test('NEGATIVE: no job runs only when a flag says "run": the classifier writes s
   }
 });
 
-test('the classifier job: a checkout of two commits, the pinned Node, the script, and four outputs, the class and three skip flags', () => {
+test('the classifier job: a checkout of two commits, the pinned Node, the script, and five outputs, the class and four skip flags', () => {
   const one = jobOf('pr-checks.yml', 'changes');
   assert.equal(one.name, 'Changed paths');
   assert.equal(one['runs-on'], 'ubuntu-slim', 'the smallest runner: the job reads two commits and runs one script (N30)');
   assert.equal(one['timeout-minutes'], 5);
   assert.equal(one.needs, undefined);
   assert.equal(one.if, undefined, 'the classifier runs on every pull request');
-  assert.deepEqual(Object.keys(one.outputs).sort(), ['class', 'skip_code', 'skip_host', 'skip_ui']);
-  for (const name of ['class', 'skip_code', 'skip_host', 'skip_ui']) assert.equal(one.outputs[name], `\${{ steps.classify.outputs.${name} }}`);
+  assert.deepEqual(Object.keys(one.outputs).sort(), ['class', 'skip_code', 'skip_host', 'skip_lint', 'skip_ui']);
+  for (const name of ['class', 'skip_code', 'skip_host', 'skip_lint', 'skip_ui']) assert.equal(one.outputs[name], `\${{ steps.classify.outputs.${name} }}`);
   const [checkout, node, classify] = one.steps;
   assert.equal(checkout.uses, 'actions/checkout@v4');
   assert.equal(checkout.with['fetch-depth'], 2, 'HEAD^1 is the base of the merge commit: two commits are all it needs');

@@ -37,7 +37,8 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	require.NoError(t, err)
 	html, err := os.ReadFile(filepath.Join(root, "dist/index.html"))
 	require.NoError(t, err)
-	require.Contains(t, string(html), "<title>Omniview ui-next</title>", "build UI Next first")
+	require.Contains(t, string(html), "<title>Omniview</title>", "build UI Next first")
+	require.Contains(t, string(html), "data-ov-boot-pending", "build UI Next first")
 	var calls, registrations atomic.Int32
 	var session, interactive, channel, binding, durations atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

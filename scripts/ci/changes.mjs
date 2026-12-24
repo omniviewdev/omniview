@@ -6,11 +6,12 @@
 // that commit), puts each in an area, and decides a class for the whole change:
 //
 //   docs    every path is documentation: README.md, Markdown under docs/, anything under docs/ui-next/status/. The host and UI jobs are skipped; the repository guard is not.
+//   ui      every path is the new UI (ui-next/, packages/kit/) or its documentation (docs/ui-next/): the Go linter, which reads no UI file, is skipped. The Go checks are not: Go tests read ui-next files.
 //   go      every path is a Go source file (N34): the UI build and the component tests are skipped, the Go jobs and the C02 corpus (Go makes it, the runtime reads it) are not.
 //   all     anything else, and a change with no path: every job runs. A path the script has never seen is "other", and "other" is absorbing. A run that is not a pull request (the nightly run) is `all`.
 //
-// The workflows read three flags, `skip_host`, `skip_ui` and `skip_code` (set only for documentation), as `needs.changes.outputs.skip_host != 'true'`: a classifier that wrote nothing skips nothing. On a runner
-// the command also writes one `::notice title=Changed paths::class=... skip_host=... skip_ui=... skip_code=...`. The jobs are listed in GATED, the jobs that always run in ALWAYS, and
+// The workflows read four flags, `skip_host`, `skip_ui`, `skip_code` (set only for documentation) and `skip_lint`, as `needs.changes.outputs.skip_host != 'true'`: a classifier that wrote nothing skips nothing. On a
+// runner the command also writes one `::notice title=Changed paths::class=... skip_host=... skip_ui=... skip_code=... skip_lint=...`. The jobs are listed in GATED, the jobs that always run in ALWAYS, and
 // scripts/ci/changes-workflows.test.mjs holds PR Checks to the two lists. A new job goes in one of them, or that test fails. When a path might be read by a job, it is not in a class: add it here only with
 // the search that shows nothing reads it.
 import { spawnSync } from 'node:child_process';
@@ -20,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-export const CLASSES = ['docs', 'go', 'all'];
+export const CLASSES = ['docs', 'ui', 'go', 'all'];
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Areas
@@ -32,6 +33,9 @@ export const CLASSES = ['docs', 'go', 'all'];
 const DOCS_MARKDOWN = /^docs\/(?:[^/]+\/)*[^/]+\.md$/;
 const STATUS_EVIDENCE = /^docs\/ui-next\/status\//;
 
+/** The new UI and its documentation. */
+const UI_ROOTS = ['ui-next/', 'packages/kit/', 'docs/ui-next/'];
+
 // The Go sources alone (N34: a change of only these is class `go`; a module file, a C file of a cgo package and everything else the Go jobs read stay `other`).
 const GO_SOURCE = /\.go$/;
 
@@ -41,10 +45,11 @@ const GO_INPUT = /(?:^|\/)(?:go\.(?:mod|sum|work|work\.sum)|[^/]*\.(?:go|c|cc|cp
 /** A plain repository-relative path: no control character (a newline in a name must not be able to write a line of a log), no backslash, no empty, `.` or `..` segment. */
 const isPlain = (file) => !/[\u0000-\u001f\u007f\\]/.test(file) && !file.startsWith('/') && !file.endsWith('/') && file.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 
-/** `docs`, `go` or `other`. A path that is not known to be one of the first two is `other`, which runs everything. */
+/** `docs`, `ui`, `go` or `other`. A path that is not known to be one of the first three is `other`, which runs everything. */
 export function pathArea(file) {
   if (typeof file !== 'string' || file === '' || !isPlain(file)) return 'other';
   if (file === 'README.md' || DOCS_MARKDOWN.test(file) || (STATUS_EVIDENCE.test(file) && !GO_INPUT.test(file))) return 'docs';
+  if (UI_ROOTS.some((root) => file.startsWith(root)) && !GO_INPUT.test(file)) return 'ui';
   // N34: a Go source file is the Go host's alone: the frontend builds, lints and tests from index.html, ui/, ui-next/ and the packages, and reads no Go file (the bindings it imports are
   // TypeScript and tracked: a Go change that changes them changes those files too, and `Check bindings are up to date` fails when it did not).
   if (GO_SOURCE.test(file)) return 'go';
@@ -61,7 +66,7 @@ export function pathArea(file) {
  */
 export function classify(paths) {
   if (!Array.isArray(paths)) throw new TypeError('classify needs the array of changed paths');
-  const counts = { docs: 0, go: 0, other: 0 };
+  const counts = { docs: 0, ui: 0, go: 0, other: 0 };
   const deciding = [];
   for (const file of new Set(paths)) {
     const area = pathArea(file);
@@ -69,22 +74,25 @@ export function classify(paths) {
     if (area === 'other') deciding.push(String(file));
   }
   let klass = 'all';
-  let reason = 'a changed path is not documentation or Go: nothing can be skipped';
-  if (counts.docs + counts.go + counts.other === 0) {
+  let reason = 'a changed path is not documentation, the new UI or Go, or both of the last two changed: nothing can be skipped';
+  if (counts.docs + counts.ui + counts.go + counts.other === 0) {
     reason = 'no changed path: nothing proves that a job can be skipped';
-  } else if (counts.other === 0 && counts.go === 0) {
+  } else if (counts.other === 0 && counts.go === 0 && counts.ui === 0) {
     klass = 'docs';
     reason = 'every changed path is documentation that nothing builds, tests or reads';
-  } else if (counts.other === 0) {
+  } else if (counts.other === 0 && counts.go === 0) {
+    klass = 'ui';
+    reason = 'every changed path is the new UI or its documentation, which the Go linter never reads';
+  } else if (counts.other === 0 && counts.ui === 0) {
     klass = 'go';
     reason = 'every changed path is a Go source file (or documentation), which the frontend jobs never read';
   }
-  return { class: klass, skipHost: klass === 'docs', skipUi: klass === 'docs' || klass === 'go', skipCode: klass === 'docs', counts, deciding, reason };
+  return { class: klass, skipHost: klass === 'docs', skipUi: klass === 'docs' || klass === 'go', skipCode: klass === 'docs', skipLint: klass === 'docs' || klass === 'ui', counts, deciding, reason };
 }
 
 /** What the workflows read: the class, and the two flags as the strings `true` and `false`. */
 export function outputsOf(result) {
-  return { class: result.class, skip_host: String(result.skipHost), skip_ui: String(result.skipUi), skip_code: String(result.skipCode) };
+  return { class: result.class, skip_host: String(result.skipHost), skip_ui: String(result.skipUi), skip_code: String(result.skipCode), skip_lint: String(result.skipLint) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -99,7 +107,7 @@ export const WORKFLOW_NAMES = { 'pr-checks.yml': 'PR Checks' };
  */
 export const GATED = [
   { flag: 'host', workflow: 'pr-checks.yml', job: 'go-checks', check: 'Go checks' },
-  { flag: 'host', workflow: 'pr-checks.yml', job: 'go-lint', check: 'Go lint' },
+  { flag: 'lint', workflow: 'pr-checks.yml', job: 'go-lint', check: 'Go lint' },
   { flag: 'code', workflow: 'pr-checks.yml', job: 'c02-corpus', check: 'C02 error transport corpus and runtime contract' },
   { flag: 'ui', workflow: 'pr-checks.yml', job: 'ui-packages', check: 'UI workspace packages' },
   { flag: 'ui', workflow: 'pr-checks.yml', job: 'ui-build', check: 'UI build, lint and contracts' },
@@ -113,7 +121,7 @@ export const ALWAYS = [
 
 /** The gated jobs a change skips, in the order of the table. */
 export function skippedBy(result) {
-  return GATED.filter((entry) => result[{ host: 'skipHost', ui: 'skipUi', code: 'skipCode' }[entry.flag]]);
+  return GATED.filter((entry) => result[{ host: 'skipHost', ui: 'skipUi', code: 'skipCode', lint: 'skipLint' }[entry.flag]]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -130,8 +138,8 @@ const show = (file) => {
 
 function countsLine(result) {
   const { counts } = result;
-  const total = counts.docs + counts.go + counts.other;
-  return `${total} changed path${total === 1 ? '' : 's'}: ${counts.docs} documentation, ${counts.go} Go, ${counts.other} elsewhere.`;
+  const total = counts.docs + counts.ui + counts.go + counts.other;
+  return `${total} changed path${total === 1 ? '' : 's'}: ${counts.docs} documentation, ${counts.ui} new UI, ${counts.go} Go, ${counts.other} elsewhere.`;
 }
 
 /** The job summary (Markdown): the class, the counts, and what was skipped by path, or the paths that made everything run. */
@@ -145,7 +153,7 @@ export function renderSummary(result) {
       if (result.deciding.length > SHOWN) lines.push(`- (${result.deciding.length - SHOWN} more)`);
     }
   } else {
-    lines.push(`This change is ${result.class === 'docs' ? 'documentation only' : 'Go sources only'}: ${result.reason}.`, '');
+    lines.push(`This change is ${{ docs: 'documentation only', ui: 'the new UI and its documentation only', go: 'Go sources only' }[result.class]}: ${result.reason}.`, '');
     lines.push(`| Check skipped by path: ${result.class} | Workflow |`, '|---|---|');
     for (const entry of skippedBy(result)) lines.push(`| ${entry.check} | ${WORKFLOW_NAMES[entry.workflow]} |`);
   }
@@ -211,7 +219,7 @@ export function main(argv = process.argv.slice(2), { env = process.env, out = (v
   }
 
   const outputs = outputsOf(result);
-  out(`changed paths: ${result.counts.docs + result.counts.go + result.counts.other} (docs ${result.counts.docs}, go ${result.counts.go}, other ${result.counts.other})\n`);
+  out(`changed paths: ${result.counts.docs + result.counts.ui + result.counts.go + result.counts.other} (docs ${result.counts.docs}, ui ${result.counts.ui}, go ${result.counts.go}, other ${result.counts.other})\n`);
   for (const [name, value] of Object.entries(outputs)) out(`${name}=${value}\n`);
   if (env.GITHUB_ACTIONS === 'true') out(`::notice title=Changed paths::${Object.entries(outputs).map(([name, value]) => `${name}=${value}`).join(' ')}\n`);
   if (result.deciding.length > 0) {
