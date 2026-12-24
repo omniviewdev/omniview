@@ -6,6 +6,7 @@ export {
     ExtensionSource,
     IDRefusal,
     Incompatibility,
+    KeptPluginFiles,
     PluginInfo,
     ProtocolRange,
     RefusedRequirement

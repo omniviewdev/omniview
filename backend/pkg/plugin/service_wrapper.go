@@ -35,6 +35,8 @@ func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
 	return s.localAccess(ctx) || (s.AuthorizeLocalInstall != nil && s.AuthorizeLocalInstall(ctx))
 }
 
+var errPersonOnly = errors.New("Only Omniview's own window can do this.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
+
 var errLocalInstallOnly = errors.New("Installing from this computer requires a local Omniview window or loopback tool.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
 // A window's page, and so a plugin's, never names a path to install from: the person picks in the host's own dialog. A path is a first-party tool's to give.
 func (s *ServiceWrapper) allowPath(ctx context.Context) bool {
@@ -132,7 +134,24 @@ func (s *ServiceWrapper) UninstallPlugin(ctx context.Context, id string) (plugin
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UninstallPlugin(id))
 }
 func (s *ServiceWrapper) ResolveInterruptedInstall(ctx context.Context, id string, restore bool) (plugintypes.PluginInfo, error) {
+	if !s.localAccess(ctx) {
+		return plugintypes.PluginInfo{}, errPersonOnly
+	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.ResolveInterruptedInstall(id, restore))
+}
+
+// ListKeptPluginFiles names folders of this computer, and DeleteKeptPluginFiles deletes them: both are the person's own window's.
+func (s *ServiceWrapper) ListKeptPluginFiles(ctx context.Context) ([]plugintypes.KeptPluginFiles, error) {
+	if !s.localAccess(ctx) {
+		return nil, errPersonOnly
+	}
+	return s.Mgr.ListKeptPluginFiles()
+}
+func (s *ServiceWrapper) DeleteKeptPluginFiles(ctx context.Context, id string) error {
+	if !s.localAccess(ctx) {
+		return errPersonOnly
+	}
+	return s.Mgr.DeleteKeptPluginFiles(id)
 }
 func (s *ServiceWrapper) GetPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.GetPlugin(id))

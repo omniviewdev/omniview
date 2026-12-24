@@ -58,7 +58,7 @@ func (pm *pluginManager) restoreInterrupted(id string) (info plugintypes.PluginI
 	return pm.GetPlugin(id)
 }
 
-// removeInterrupted removes a plugin whose installation was cut off. Its files, with its data and store, are kept under the plugins root.
+// removeInterrupted removes a plugin whose installation was cut off. Its credentials are erased as an uninstall erases them; its files, with its data and store, are kept under the plugins root.
 //
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
 func (pm *pluginManager) removeInterrupted(id string) (info plugintypes.PluginInfo, err error) {
@@ -74,25 +74,17 @@ func (pm *pluginManager) removeInterrupted(id string) (info plugintypes.PluginIn
 	if info, err = pm.GetPlugin(id); err != nil {
 		return info, err
 	}
-	states, err := pm.readPluginStateJSON()
-	if err != nil {
-		return info, apperror.Internal(err, "The plugin could not be removed").WithInstance(id)
+	// As an uninstall does: the next plugin of this id, from any source, must not be served what this one saved.
+	if err = pm.finishUninstall(ctx, id); err != nil {
+		return info, apperror.Internal(err, "The plugin's credentials could not be erased").WithInstance(id)
 	}
-	// A plugin that never was installed owns no credential record, as when its installation rolls back.
-	if recovery.firstInstall() && !recovery.committed && !inventoryPublishes(states, id) {
-		err = pm.eraseInterruptedInstall(recovery)
-		pm.forgetCredentialBindings(id)
-		if err != nil {
-			return info, apperror.Internal(err, "The plugin's credentials could not be erased").WithInstance(id)
-		}
-	}
+	// The transaction goes first: a cut between the two leaves the plugin held back, to be removed, and never put back without what was erased.
 	aside := &setAside{pm: pm, id: id, directory: ""}
-	if err = aside.move(id, "installed"); err == nil {
-		err = aside.move(recovery.Stage, "transaction")
+	if err = aside.move(recovery.Stage, "transaction"); err == nil {
+		err = aside.move(id, "installed")
 	}
 	if err == nil {
 		installSpanPhase(ctx, "set_aside")
-		pm.releasePluginState(id)
 		err = pm.restoreRecoveredState(id, nil)
 	}
 	if err == nil {
@@ -123,18 +115,51 @@ func (pm *pluginManager) takeInterrupted(id string) (*archiveRecovery, error) {
 	record := pm.records[id]
 	pm.recordsMu.RUnlock()
 	// A start leaves a held plugin with nothing running; a rollback that could not stop the new version leaves its process.
-	if record == nil || record.Backend == nil {
+	if record != nil && record.Backend != nil {
+		held := *record
+		if err = pm.unloadArchivePlugin(recovery); err != nil {
+			return nil, err
+		}
+		held.Backend = nil
+		pm.recordsMu.Lock()
+		pm.records[id] = &held
+		pm.recordsMu.Unlock()
+	}
+	if err = pm.checkBackendRecovery(id); err != nil {
+		return nil, apperror.New(apperror.TypeValidation, http.StatusConflict, "The plugin may still be running",
+			"A process of it from before is still there, or could not be checked. Quit that process or restart the computer, then try again.").WithInstance(id)
+	}
+	laid, err := pm.asLaidOut(recovery)
+	if err != nil {
+		return nil, apperror.Internal(err, "The plugin's directories could not be read").WithInstance(id)
+	}
+	return laid, nil
+}
+
+// asLaidOut is the installation that was cut off, as its directories lie. A marker of another copy of the home identifies none of them, so for a person's choice, which deletes nothing of theirs, where each one is
+// says which it is: only the transaction puts an installation in the staging.
+func (pm *pluginManager) asLaidOut(recovery *archiveRecovery) (*archiveRecovery, error) {
+	if !recovery.foreign {
 		return recovery, nil
 	}
-	held := *record
-	if err = pm.unloadArchivePlugin(recovery); err != nil {
-		return nil, err
+	found := [3]appstate.FilesystemIdentity{}
+	for i, location := range []string{recovery.ID, filepath.Join(recovery.Stage, "previous"), filepath.Join(recovery.Stage, "candidate")} {
+		var err error
+		if found[i], err = pm.identityOf(location); err != nil {
+			return nil, err
+		}
 	}
-	held.Backend = nil
-	pm.recordsMu.Lock()
-	pm.records[id] = &held
-	pm.recordsMu.Unlock()
-	return recovery, nil
+	canonical, previous, candidate := found[0], found[1], found[2]
+	var none appstate.FilesystemIdentity
+	if candidate == none && previous != none {
+		candidate = canonical
+	}
+	if previous == none && !recovery.firstInstall() {
+		previous = canonical
+	}
+	laid := *recovery
+	laid.PreviousIdentity, laid.CandidateIdentity = previous, candidate
+	return &laid, nil
 }
 
 // interruptedChoice is what a person can do about an installation that was cut off.
@@ -147,11 +172,12 @@ func (pm *pluginManager) interruptedChoice(recovery *archiveRecovery) string {
 
 // previousInstallation is where the installation that the cut-off update replaced is, by the identity the marker holds of it.
 func (pm *pluginManager) previousInstallation(recovery *archiveRecovery) (string, bool) {
-	if recovery.committed || recovery.firstInstall() {
+	laid, err := pm.asLaidOut(recovery)
+	if err != nil || laid.committed || laid.firstInstall() {
 		return "", false
 	}
-	for _, location := range []string{recovery.ID, filepath.Join(recovery.Stage, "previous")} {
-		if identity, err := pm.identityOf(location); err == nil && identity == recovery.PreviousIdentity {
+	for _, location := range []string{laid.ID, filepath.Join(laid.Stage, "previous")} {
+		if identity, readErr := pm.identityOf(location); readErr == nil && identity.Same(laid.PreviousIdentity) {
 			return location, true
 		}
 	}
@@ -187,7 +213,7 @@ func (pm *pluginManager) putBackPrevious(recovery *archiveRecovery, from string,
 		if err != nil {
 			return err
 		}
-		if holder == from || identity != recovery.CandidateIdentity {
+		if holder == from || !identity.Same(recovery.CandidateIdentity) {
 			continue
 		}
 		if err = pm.giveBack(holder, from); err != nil {

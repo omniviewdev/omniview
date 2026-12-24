@@ -114,6 +114,10 @@ const development: DevelopmentClient = {
 
 export const productionDeps: PluginsPageDeps = {
   read, actions, events: Events, seed, registry: primary, development,
+  kept: {
+    read: async () => (await PluginManager.ListKeptPluginFiles()) ?? [],
+    remove: async (id) => PluginManager.DeleteKeptPluginFiles(id),
+  },
   registries: { list: readRegistryDirectory, client: registryClientFor },
   readInstalledReadme: async (id, revision) => PluginManager.GetInstalledPluginReadme(id, revision),
   local: isNativeWindow() ? {

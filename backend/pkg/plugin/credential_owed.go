@@ -596,7 +596,8 @@ func (pm *pluginManager) oweFailedInstall(ctx context.Context, pluginID string, 
 // leaves the records as they are: the installation may have committed, which the marker alone does not say, and what is not
 // known is not erased. What cannot be settled here is logged, and stays for the person who recovers the installation.
 func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
-	if !recovery.firstInstall() || recovery.committed {
+	// A marker of another copy of the home, or a plugin whose process may still run, gives nothing the authority to erase.
+	if !recovery.firstInstall() || recovery.committed || recovery.foreign || pm.checkBackendRecovery(recovery.ID) != nil {
 		return
 	}
 	states, err := pm.readPluginStateJSON()

@@ -808,7 +808,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 				ownershipErr = pm.pluginsRoot.RenameDirectoryNoReplace(filepath.Join(recovery.Stage, "plugin"), id)
 				if ownershipErr == nil {
 					identity, identityErr := pm.pluginsRoot.DirectoryIdentity(id)
-					if identityErr != nil || identity != recovery.OwnedIdentity {
+					if identityErr != nil || !identity.Same(recovery.OwnedIdentity) {
 						ownershipErr = errors.Join(identityErr, errors.New("restored plugin directory identity changed"))
 					}
 				}
@@ -857,7 +857,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 	installSpanPhase(ctx, "persisted")
 	// The erase of the credential state kept outside the installation runs inside
 	// this step, before the recovery marker goes: see finishUninstall.
-	if err = pm.removeUninstallRecovery(recovery, func() error { return pm.finishUninstall(ctx, id) }); err != nil {
+	if err = pm.removeUninstallRecovery(recovery, func() error { return pm.completeUninstall(ctx, id) }); err != nil {
 		return restore(err, true)
 	}
 	installSpanPhase(ctx, "recovery_removed")

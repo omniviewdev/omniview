@@ -97,6 +97,7 @@ type Options = {
   readonly local?: PluginsPageDeps['local'];
   readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
   readonly development?: PluginsPageDeps['development'];
+  readonly kept?: PluginsPageDeps['kept'];
 };
 
 type Mounted = {
@@ -126,6 +127,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     local: options.local,
     readInstalledReadme: options.readInstalledReadme,
     development: options.development,
+    kept: options.kept,
     events: h.events.source,
     seed: options.seeded === true ? () => plugins : undefined,
   };
@@ -1750,10 +1752,18 @@ describe('Uninstall', () => {
 });
 
 describe('a plugin held back on an installation that was cut off', () => {
+  /** The page over `plugins`, with what it reads on first use read. */
+  const opened = async (plugins: readonly InventoryEntry[], options?: Options) => {
+    const mounted = await mount(plugins, options);
+    await act(async () => vi.dynamicImportSettled());
+
+    return mounted;
+  };
+
   const held = [inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore' })];
 
   it('offers to put the old version back, and asks the host for it', async () => {
-    const { h, user } = await mount(held);
+    const { h, user } = await opened(held);
 
     const putBack = await within(detail()).findByRole('button', { name: 'Put back' });
     expect(within(detail()).queryByRole('button', { name: 'Retry' })).toBeNull();
@@ -1764,12 +1774,12 @@ describe('a plugin held back on an installation that was cut off', () => {
   });
 
   it('removes it after a confirm that says its files are kept', async () => {
-    const { h, user } = await mount(held);
+    const { h, user } = await opened(held);
 
     await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
     const dialog = screen.getByRole('dialog', { hidden: true });
     expect(dialog).toHaveAccessibleName('Remove Alpha?');
-    expect(dialog).toHaveTextContent('Nothing is deleted');
+    expect(dialog).toHaveTextContent('Its files and data are not deleted');
     await user.click(within(dialog).getByRole('button', { name: 'Remove', hidden: true }));
     await flush();
 
@@ -1778,10 +1788,85 @@ describe('a plugin held back on an installation that was cut off', () => {
   });
 
   it('offers only removal where the old version is not there', async () => {
-    await mount([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'remove' })]);
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'remove' })]);
 
     expect(await within(detail()).findByRole('button', { name: 'Remove…' })).toBeVisible();
     expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
+  });
+
+  it('says that nothing was moved where a process of it may still run', async () => {
+    await opened([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore', interruptedProcess: true })]);
+
+    expect(detail()).toHaveTextContent('A process of it from before may still be running, so nothing was moved.');
+  });
+
+  it('says before removing it that its credentials are erased', async () => {
+    const { user } = await opened(held);
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('Its connection profiles and the credentials it saved are erased and can\'t come back.');
+  });
+
+  it('keeps the focus in the plugin\'s header once the old version is put back', async () => {
+    const { h, user } = await opened(held);
+    const resolved = Promise.withResolvers<undefined>();
+    h.actions.resolve.mockReturnValueOnce(resolved.promise);
+    const read = Promise.withResolvers<readonly InventoryEntry[]>();
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Put back' }));
+    h.read.mockReturnValueOnce(read.promise);
+    resolved.resolve(undefined);
+    await flush();
+    read.resolve([inventoryEntry('alpha')]);
+    await flush();
+
+    expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
+    expect(document.activeElement?.closest('[data-pl-part="head"]')).not.toBeNull();
+  });
+});
+
+describe('the files a recovery kept', () => {
+  const opened = async (options: Options) => {
+    const mounted = await mount(four, options);
+    await flush();
+    await act(async () => vi.dynamicImportSettled());
+
+    return mounted;
+  };
+
+  const files = [{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA'] }, { pluginID: 'gone', folders: ['/profile/plugins/.kept-gone-BBBB'] }];
+  const keptFiles = () => ({
+    read: vi.fn<NonNullable<PluginsPageDeps['kept']>['read']>().mockResolvedValue(files),
+    remove: vi.fn<NonNullable<PluginsPageDeps['kept']>['remove']>().mockResolvedValue(undefined),
+  });
+
+  it('says where they are, and deletes them once the person says so', async () => {
+    const kept = keptFiles();
+    const { user } = await opened({ kept });
+
+    expect(await screen.findByText('/profile/plugins/.kept-gone-BBBB')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Delete the files kept for gone…' }));
+    expect(kept.remove).not.toHaveBeenCalled();
+    kept.read.mockResolvedValue(files.slice(0, 1));
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: 'Delete', hidden: true }));
+    await flush();
+
+    expect(kept.remove).toHaveBeenCalledExactlyOnceWith('gone');
+    await waitFor(() => {
+      expect(screen.queryByText('/profile/plugins/.kept-gone-BBBB')).toBeNull();
+    });
+    expect(screen.getByText('/profile/plugins/.kept-alpha-AAAA')).toBeVisible();
+  });
+
+  it('are named by the uninstall of their plugin, which deletes them', async () => {
+    await opened({ kept: keptFiles() });
+    await screen.findByText('/profile/plugins/.kept-alpha-AAAA');
+
+    await choose('Uninstall…');
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('The files kept for it after an interrupted install are deleted too: /profile/plugins/.kept-alpha-AAAA');
+    expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-gone');
   });
 });
 

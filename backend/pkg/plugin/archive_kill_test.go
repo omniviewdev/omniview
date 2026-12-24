@@ -25,7 +25,7 @@ func sharedHost(t *testing.T, dir string) *cutHost {
 	svc, err := appstate.New(appstate.WithRoot(dir), appstate.WithFlock(false))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, svc.Close()) })
-	return &cutHost{t: t, svc: svc, pm: nil}
+	return &cutHost{t: t, svc: svc, pm: nil, erased: &erasures{}}
 }
 
 // A real process, killed with no deferred function and no cleanup while the new version of an update loads: the old version's files are moved aside and the plugin's data is with the new one.

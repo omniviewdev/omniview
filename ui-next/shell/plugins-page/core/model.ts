@@ -144,6 +144,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.declarationsKnown === b.declarationsKnown &&
     a.idRefusal === b.idRefusal &&
     a.interrupted === b.interrupted &&
+    a.interruptedProcess === b.interruptedProcess &&
     a.iconUrl === b.iconUrl &&
     a.brand === b.brand &&
     a.description === b.description &&

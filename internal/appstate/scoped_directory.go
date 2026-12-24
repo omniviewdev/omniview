@@ -11,9 +11,25 @@ import (
 
 // FilesystemIdentity identifies an owned filesystem object across process restarts.
 // File retains the full Windows FILE_ID_128; Unix stores the inode in its low bytes.
+//
+// A Unix filesystem may give the inode of a removed object to the next one that is made (ext4 does at once), so Born holds
+// when the object was made where the filesystem says, in nanoseconds; it is zero where it does not, on Windows, whose file
+// identifiers are not handed out again, and in a record written before it was kept.
 type FilesystemIdentity struct {
 	Volume uint64   `json:"volume"`
 	File   [16]byte `json:"file"`
+	Born   int64    `json:"born,omitempty"`
+}
+
+// IsZero says that it names nothing.
+func (a FilesystemIdentity) IsZero() bool {
+	var none FilesystemIdentity
+	return a == none
+}
+
+// Same says that the two identify one object. A birth time that either lacks is not compared.
+func (a FilesystemIdentity) Same(b FilesystemIdentity) bool {
+	return a.Volume == b.Volume && a.File == b.File && (a.Born == 0 || b.Born == 0 || a.Born == b.Born)
 }
 
 func openIdentityFile(root *os.Root, name string, flag int) (*os.File, os.FileInfo, error) {

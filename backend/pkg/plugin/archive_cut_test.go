@@ -29,12 +29,14 @@ type cutHost struct {
 	t   *testing.T
 	svc *appstate.Service
 	pm  *pluginManager
+	// erased is what every host over these directories was told to erase of the plugins' credentials.
+	erased *erasures
 }
 
 func newCutHost(t *testing.T) *cutHost {
 	t.Helper()
 	pm, svc := newTestManagerWithState(t)
-	h := &cutHost{t: t, svc: svc, pm: pm}
+	h := &cutHost{t: t, svc: svc, pm: pm, erased: &erasures{}}
 	h.wire(pm)
 	pm.ctx = t.Context()
 	return h
@@ -45,6 +47,7 @@ func (h *cutHost) wire(pm *pluginManager) {
 		return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": struct{}{}}}), nil
 	}
 	pm.connfullControllers[capability.Resource] = &trackingController{}
+	pm.AddUninstallObserver(h.erased)
 }
 
 // cutAfter lets n changes of the host's directories through and fails every one after. A negative n lets every one through. It answers how many changes were asked for.

@@ -60,6 +60,8 @@ type PluginInfo struct {
 	// Interrupted is set on a plugin whose installation was cut off and that the start could not end: it is held back until a person ends
 	// it (ResolveInterruptedInstall). InterruptedRestorable or InterruptedRemovable.
 	Interrupted string `json:"interrupted,omitempty"`
+	// InterruptedProcess says that it is held back, or also held back, because a process of it may still run: nothing of it moves while one may.
+	InterruptedProcess bool `json:"interruptedProcess,omitempty"`
 	// ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
 	// extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
 	ExtensionsOff bool `json:"extensionsOff,omitempty"`
@@ -75,6 +77,12 @@ type RefusedRequirement struct {
 // (PluginInfo.IDRefused); the event that tells the window the load failed carries only a code (plugin.UnloadIDRefused).
 type IDRefusal struct {
 	Rule string `json:"rule"`
+}
+
+// KeptPluginFiles are the folders under the plugins directory that hold what recoveries of one plugin's interrupted installations set aside.
+type KeptPluginFiles struct {
+	PluginID string   `json:"pluginID"`
+	Folders  []string `json:"folders"`
 }
 
 // What a person can do about an installation that was cut off and that the start could not end.
@@ -129,6 +137,8 @@ type PluginRecord struct {
 	IDRefused *IDRefusal `json:"-"`
 	// Interrupted is what a person can do about an installation of this plugin that was cut off. Never persisted: the recovery marker decides it again at the next start.
 	Interrupted string `json:"-"`
+	// InterruptedProcess goes with Interrupted, and is not persisted either.
+	InterruptedProcess bool `json:"-"`
 	// Durable is what the state file held of a plugin that the host refused, kept as it was: a refusal is a runtime fact, so it is written back unchanged (with the person's enablement), never as the failed record it is in memory.
 	Durable *PluginStateRecord `json:"-"`
 }
@@ -146,7 +156,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
-		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, IDRefused: nil, Interrupted: r.Interrupted, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, PluginInfo: sdktypes.PluginInfo{
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, IDRefused: nil, Interrupted: r.Interrupted, InterruptedProcess: r.InterruptedProcess, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,
 			Phase:        phase,

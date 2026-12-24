@@ -62,7 +62,7 @@ func (pm *pluginManager) checkArchiveLoad(id string, opts *LoadPluginOptions) er
 		expected = recovery.PreviousIdentity
 	}
 	actual, err := pm.pluginsRoot.DirectoryIdentity(id)
-	if err != nil || expected == (appstate.FilesystemIdentity{}) || actual != expected {
+	if err != nil || expected.IsZero() || !actual.Same(expected) {
 		return errors.Join(err, errors.New("archive load does not name its captured installation"))
 	}
 	return nil
@@ -679,7 +679,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	if err := pm.guardProductOwned(metadata.ID); err != nil {
 		return false, err
 	}
-	stage, err := pm.pluginsRoot.MkdirTemp(".archive-" + metadata.ID + "-")
+	stage, err := pm.pluginsRoot.MkdirTemp(archiveStagePrefix + metadata.ID + "-")
 	if err != nil {
 		return false, apperror.Internal(err, "Failed to create private archive staging")
 	}

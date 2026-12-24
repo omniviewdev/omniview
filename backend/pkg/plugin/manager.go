@@ -108,6 +108,11 @@ type Manager interface {
 	ReloadManagedPlugin(ctx context.Context, id, source, generation string) error
 	RetryFailedPlugin(id string) (plugintypes.PluginInfo, error)
 	UninstallPlugin(id string) (plugintypes.PluginInfo, error)
+
+	// ListKeptPluginFiles is what recoveries of interrupted installations set aside and that is still there.
+	ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, error)
+	// DeleteKeptPluginFiles deletes what was set aside of one plugin, on a person's word.
+	DeleteKeptPluginFiles(id string) error
 	// ResolveInterruptedInstall ends an installation that was cut off and that the start held the plugin back on, as a person chose: restore puts back the version
 	// it replaced, and otherwise the plugin is removed. Its files are kept either way.
 	ResolveInterruptedInstall(id string, restore bool) (plugintypes.PluginInfo, error)
@@ -830,6 +835,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(builtinErr, fmt.Errorf("validate pending plugin uninstalls: %w", err))
 	}
+	pm.removeUnnamedStages()
 	// An install or update that was cut off is ended here; what it restores is what the plugins are loaded from.
 	if pm.finishArchiveRecoveries(blockedUninstalls) {
 		if states, err = pm.startupStates(pluginDir); err != nil {
@@ -845,6 +851,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 		builtinErr = errors.Join(builtinErr, err)
 	}
 	for id := range blockedArchives {
+		pm.keepSavedState(id, states)
 		if blockedUninstalls == nil {
 			blockedUninstalls = make(map[string]bool)
 		}

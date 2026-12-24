@@ -9,9 +9,11 @@ import { RUNNING } from './core/words';
 import styles from './Header.module.css';
 import { roleOf } from './StateChip';
 import { Tile } from './Tile';
+import { handFocusOn } from './focusHandOver';
 import type { HeldActionsProps } from './HeldActions';
+import { NotLoaded } from './NotLoaded';
 
-const HeldActions = lazy(async () => import('./HeldActions').catch(() => ({ default: (_: HeldActionsProps) => <></> })));
+const HeldActions = lazy(async () => import('./HeldActions').catch(() => ({ default: (_: HeldActionsProps) => <NotLoaded /> })));
 
 // The action cluster holds only the controls this state offers, with a shared width for a button and the progress that replaces it.
 
@@ -158,13 +160,7 @@ function Progress({ word, name, claim, restoreToDetail = false }: ProgressProps)
 
     return () => {
       if (element.contains(doc.activeElement)) {
-        const pane = element.closest<HTMLElement>('[data-pl-part="detail"]');
-        queueMicrotask(() => {
-          if (pane?.isConnected === true && doc.activeElement === doc.body) {
-            const next = restoreToDetail ? pane : pane.querySelector<HTMLElement>('[data-pl-part="head-actions"] button:not(:disabled):not([aria-disabled="true"])') ?? pane;
-            next.focus();
-          }
-        });
+        handFocusOn(element, restoreToDetail);
       }
     };
   }, [restoreToDetail]);

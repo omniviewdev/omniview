@@ -146,6 +146,38 @@ export class Incompatibility {
 }
 
 /**
+ * KeptPluginFiles are the folders under the plugins directory that hold what recoveries of one plugin's interrupted installations set aside.
+ */
+export class KeptPluginFiles {
+    "pluginID": string;
+    "folders": string[];
+
+    /** Creates a new KeptPluginFiles instance. */
+    constructor($$source: Partial<KeptPluginFiles> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("folders" in $$source)) {
+            this["folders"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeptPluginFiles instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeptPluginFiles {
+        const $$createField1_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("folders" in $$parsedSource) {
+            $$parsedSource["folders"] = $$createField1_0($$parsedSource["folders"]);
+        }
+        return new KeptPluginFiles($$parsedSource as Partial<KeptPluginFiles>);
+    }
+}
+
+/**
  * PluginInfo is the host-owned, frontend-safe plugin inventory descriptor.
  */
 export class PluginInfo {
@@ -209,6 +241,11 @@ export class PluginInfo {
     "interrupted"?: string;
 
     /**
+     * InterruptedProcess says that it is held back, or also held back, because a process of it may still run: nothing of it moves while one may.
+     */
+    "interruptedProcess"?: boolean;
+
+    /**
      * ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
      * extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
      */
@@ -257,14 +294,14 @@ export class PluginInfo {
      * Creates a new PluginInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginInfo {
-        const $$createField1_0 = $$createType1;
-        const $$createField6_0 = $$createType2;
-        const $$createField13_0 = $$createType3;
-        const $$createField17_0 = $$createType5;
-        const $$createField18_0 = $$createType7;
-        const $$createField19_0 = $$createType2;
-        const $$createField20_0 = $$createType9;
-        const $$createField21_0 = $$createType11;
+        const $$createField1_0 = $$createType2;
+        const $$createField6_0 = $$createType3;
+        const $$createField13_0 = $$createType4;
+        const $$createField17_0 = $$createType6;
+        const $$createField18_0 = $$createType8;
+        const $$createField19_0 = $$createType3;
+        const $$createField20_0 = $$createType10;
+        const $$createField21_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -352,14 +389,15 @@ export class RefusedRequirement {
 
 // Private type creation functions
 const $$createType0 = ProtocolRange.createFrom;
-const $$createType1 = config$0.PluginMeta.createFrom;
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = ArchiveProvenance.createFrom;
-const $$createType4 = ExtensionSource.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = Incompatibility.createFrom;
-const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = RefusedRequirement.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = IDRefusal.createFrom;
-const $$createType11 = $Create.Nullable($$createType10);
+const $$createType1 = $Create.Array($Create.Any);
+const $$createType2 = config$0.PluginMeta.createFrom;
+const $$createType3 = $Create.Array($Create.Any);
+const $$createType4 = ArchiveProvenance.createFrom;
+const $$createType5 = ExtensionSource.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = Incompatibility.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = RefusedRequirement.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = IDRefusal.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);

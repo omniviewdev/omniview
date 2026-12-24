@@ -53,6 +53,43 @@ type archiveRecovery struct {
 	markerIdentity    appstate.FilesystemIdentity
 	recordDigest      [sha256.Size]byte // Immutable wire record, before any disk-format migration.
 	committed         bool
+	// foreign says that the marker was written over other directories than this host's: a home that was copied. It moves nothing by itself.
+	foreign bool
+}
+
+var errForeignRecovery = errors.New("this installation was recorded in another copy of Omniview's folder")
+
+// recordedHere says whether a marker was written over this host's own directories. Where it was, what it recorded is given the volume numbers of
+// today: a filesystem may be numbered otherwise after a reboot (macOS numbers a volume as it mounts it), while the number of a file in it stays.
+// owned are the identities of what is under the plugins directory.
+func (pm *pluginManager) recordedHere(root string, profileIdentity, pluginsIdentity *appstate.FilesystemIdentity, owned ...*appstate.FilesystemIdentity) (bool, error) {
+	profile, err := filepath.EvalSymlinks(pm.stateRoot.ResolvePath(""))
+	if err != nil {
+		return false, err
+	}
+	profileNow, err := pm.stateRoot.DirectoryIdentity(".")
+	if err != nil {
+		return false, err
+	}
+	pluginsNow, err := pm.pluginsRoot.DirectoryIdentity(".")
+	if err != nil {
+		return false, err
+	}
+	if root != profile || profileIdentity.File != profileNow.File || pluginsIdentity.File != pluginsNow.File {
+		return false, nil
+	}
+	profileThen, pluginsThen := *profileIdentity, *pluginsIdentity
+	profileThen.Volume, pluginsThen.Volume = profileNow.Volume, pluginsNow.Volume
+	if !profileThen.Same(profileNow) || !pluginsThen.Same(pluginsNow) {
+		return false, nil
+	}
+	for _, identity := range owned {
+		if !identity.IsZero() && identity.Volume == pluginsIdentity.Volume {
+			identity.Volume = pluginsNow.Volume
+		}
+	}
+	*profileIdentity, *pluginsIdentity = profileNow, pluginsNow
+	return true, nil
 }
 
 func archiveRecoveryName(id string) string {
@@ -97,21 +134,12 @@ func (pm *pluginManager) validateArchiveRecoveryRecord(recovery *archiveRecovery
 	} else if recovery.Previous.ID != id || recovery.Previous.Metadata.ID != id {
 		return errors.New("archive recovery previous inventory does not match this plugin")
 	}
-	profile, err := filepath.EvalSymlinks(pm.stateRoot.ResolvePath(""))
+	here, err := pm.recordedHere(recovery.ProfileRoot, &recovery.ProfileIdentity, &recovery.PluginsIdentity,
+		&recovery.StageIdentity, &recovery.PreviousIdentity, &recovery.CandidateIdentity)
 	if err != nil {
 		return err
 	}
-	profileIdentity, err := pm.stateRoot.DirectoryIdentity(".")
-	if err != nil {
-		return err
-	}
-	pluginsIdentity, err := pm.pluginsRoot.DirectoryIdentity(".")
-	if err != nil {
-		return err
-	}
-	if recovery.ProfileRoot != profile || recovery.ProfileIdentity != profileIdentity || recovery.PluginsIdentity != pluginsIdentity {
-		return errors.New("archive recovery ownership does not match this profile")
-	}
+	recovery.foreign = !here
 	// A renamed held root must not validate a different object now occupying its
 	// diagnostic pathname. All operations below still use the held capabilities.
 	for _, root := range []*appstate.ScopedRoot{pm.stateRoot, pm.pluginsRoot} {
@@ -303,11 +331,11 @@ func (pm *pluginManager) prepareArchiveRecovery(id, stage string, previous *plug
 func (pm *pluginManager) validateArchiveRecoveryDirectories(recovery *archiveRecovery) error {
 	canonical, err := pm.pluginsRoot.DirectoryIdentity(recovery.ID)
 	if err == nil {
-		if canonical == recovery.PreviousIdentity && recovery.PreviousIdentity != (appstate.FilesystemIdentity{}) {
+		if canonical.Same(recovery.PreviousIdentity) && !recovery.PreviousIdentity.IsZero() {
 			if recovery.committed {
 				return errors.New("previous installation appeared canonical after archive commit; its bytes may be partially disposed")
 			}
-		} else if canonical != recovery.CandidateIdentity {
+		} else if !canonical.Same(recovery.CandidateIdentity) {
 			return errors.New("canonical plugin directory is a foreign replacement")
 		}
 	} else if !os.IsNotExist(err) {
@@ -317,7 +345,7 @@ func (pm *pluginManager) validateArchiveRecoveryDirectories(recovery *archiveRec
 	if os.IsNotExist(err) {
 		return nil // The caller may have finished disposing of its private stage.
 	}
-	if err != nil || stageIdentity != recovery.StageIdentity {
+	if err != nil || !stageIdentity.Same(recovery.StageIdentity) {
 		return errors.Join(err, errors.New("archive staging directory identity changed"))
 	}
 	info, err := pm.pluginsRoot.Stat(recovery.Stage)
@@ -342,7 +370,7 @@ func (pm *pluginManager) validateArchiveRecoveryDirectories(recovery *archiveRec
 			return errors.New("archive staging contains an unowned entry")
 		}
 		identity, statErr := pm.pluginsRoot.DirectoryIdentity(filepath.Join(recovery.Stage, entry.Name()))
-		if statErr != nil || expected == (appstate.FilesystemIdentity{}) || identity != expected {
+		if statErr != nil || expected.IsZero() || !identity.Same(expected) {
 			return errors.Join(statErr, fmt.Errorf("staged archive %s directory identity changed", entry.Name()))
 		}
 		if canonical == identity {
@@ -382,6 +410,9 @@ func (pm *pluginManager) openArchiveRecovery(recovery *archiveRecovery, flag int
 }
 
 func (pm *pluginManager) validateArchiveRecovery(recovery *archiveRecovery) error {
+	if recovery != nil && recovery.foreign {
+		return errForeignRecovery
+	}
 	file, err := pm.openArchiveRecovery(recovery, os.O_RDONLY)
 	if err != nil {
 		return err
@@ -399,7 +430,7 @@ func (pm *pluginManager) markArchiveCommitted(recovery *archiveRecovery) (err er
 		return err
 	}
 	canonical, err := pm.pluginsRoot.DirectoryIdentity(recovery.ID)
-	if err != nil || canonical != recovery.CandidateIdentity {
+	if err != nil || !canonical.Same(recovery.CandidateIdentity) {
 		return errors.Join(err, errors.New("cannot commit archive without its captured candidate canonical"))
 	}
 	if !recovery.committed {
@@ -532,6 +563,10 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 		}
 		if ownershipErr := pm.validateArchiveRecovery(recovery); ownershipErr != nil {
 			record.LastError += ": " + ownershipErr.Error()
+		}
+		if runningErr := pm.checkBackendRecovery(recovery.ID); runningErr != nil {
+			record.InterruptedProcess = true
+			record.LastError += ": a process of this plugin may still be running: " + runningErr.Error()
 		}
 		record.Interrupted = pm.interruptedChoice(recovery)
 		pm.recordsMu.Lock()

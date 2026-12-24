@@ -100,18 +100,18 @@ func (h *rollbackHost) failsToStopItsCandidate() (*loadStage, *atomic.Bool) {
 
 // The candidate of a first installation that fails cannot be stopped: the rollback ends as one that requires recovery, and nothing
 // erases what was entered while the plugin loaded. The erasure is owed, which needs neither the store nor the process, so that the
-// installation that follows the recovery settles it before it reads, and is served nothing, whether a person recovers it or a
-// start of the host does, and in whichever order the host is started again, the failure recovered, and the plugin installed.
+// installation that follows the recovery settles it before it reads, and is served nothing. The inventory lists the plugin as failed, so a
+// start of the host leaves it to a person, and in whichever order the host is started again, the failure recovered, and the plugin installed.
 func TestARollbackThatCannotStopItsCandidateOwesTheErasureAndTheInstallationThatFollowsItsRecoveryHasNothingBound(t *testing.T) {
 	orders := []struct {
 		name string
-		// startUndoes says that the host is started again while the installation is as the rollback left it, and recovers it.
-		startUndoes bool
+		// startHolds says that the host is started again while the installation is as the rollback left it, and a person then removes it.
+		startHolds bool
 		// afterRecovery is what happens between a person's recovery and the installation that follows.
 		afterRecovery func(h *rollbackHost)
 	}{
 		{"the installation is tried again at once", false, func(*rollbackHost) {}},
-		{"the host is started again before a person recovers it", true, nil},
+		{"the host is started again before a person removes it", true, nil},
 		{"the host is started again after the recovery", false, func(h *rollbackHost) { h.restart() }},
 	}
 	for _, order := range orders {
@@ -134,11 +134,14 @@ func TestARollbackThatCannotStopItsCandidateOwesTheErasureAndTheInstallationThat
 			assert.Equal(t, []string{string(id)}, recordIDs(t, h.f.open(t, h.f.custody), credentialPluginID), "and the record is where it was")
 			assert.Len(t, owedRollbackLogs(h.f.sink, credentialPluginID), 1, "the rollback says so once")
 
-			if order.startUndoes {
-				// The start undoes the installation, which the process that could not stop the candidate cannot.
+			if order.startHolds {
 				refuse.Store(false)
 				h.restart()
-				h.requireUndone()
+				record, listed := h.listed()
+				require.True(t, listed)
+				require.Equal(t, plugintypes.InterruptedRemovable, record.Interrupted, "the start leaves it to a person")
+				_, err = h.pm.ResolveInterruptedInstall(credentialPluginID, false)
+				require.NoError(t, err)
 			} else {
 				_, err = h.pm.InstallPluginFromPath(archive)
 				require.ErrorAs(t, err, &appErr)

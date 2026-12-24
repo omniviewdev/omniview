@@ -12,6 +12,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 )
 
 // An install or update that a quit, a crash or a loss of power cut off is ended by the next start, from the recovery marker alone. The commit is the line: an installation that did not commit is undone, one that did is
@@ -19,6 +20,9 @@ import (
 //
 // The marker says which directory is which by its identity, so a start moves only what it can prove is the transaction's. A state that cannot be judged so (a directory that is another one, a previous installation
 // that is nowhere, an inventory that cannot be read, a move that fails) is left as it is, and reconcileArchiveRecoveries holds the plugin back on it.
+
+// archiveStagePrefix begins the directory of the plugins root that an install or update stages in.
+const archiveStagePrefix = ".archive-"
 
 // keptPrefix begins the directory of the plugins root that holds what a recovery set aside.
 const keptPrefix = ".kept-"
@@ -66,12 +70,16 @@ func (pm *pluginManager) finishArchiveRecovery(recovery *archiveRecovery) error 
 	if err := pm.validateArchiveRecovery(recovery); err != nil {
 		return err
 	}
+	// Nothing moves and nothing is erased while a process of the plugin may still use it.
+	if err := pm.checkBackendRecovery(recovery.ID); err != nil {
+		return err
+	}
 	canonical, err := pm.identityOf(recovery.ID)
 	if err != nil {
 		return err
 	}
 	if recovery.committed {
-		if canonical != recovery.CandidateIdentity {
+		if !canonical.Same(recovery.CandidateIdentity) {
 			return errors.New("the committed installation is not in its place")
 		}
 		return pm.disposeArchiveStage(recovery)
@@ -81,12 +89,8 @@ func (pm *pluginManager) finishArchiveRecovery(recovery *archiveRecovery) error 
 		return err
 	}
 	if recovery.firstInstall() {
-		if inventoryPublishes(states, recovery.ID) {
-			// The inventory publishes the plugin and there is nothing to go back to: the installation is finished, and nothing is removed.
-			if err = pm.markArchiveCommitted(recovery); err != nil {
-				return err
-			}
-			return pm.disposeArchiveStage(recovery)
+		if listed, found := stateOf(states, recovery.ID); found {
+			return pm.finishListedInstall(recovery, listed)
 		}
 		// A plugin that does not end up installed owns no credential record: erased or owed before a file moves, as in a rollback.
 		if err = pm.eraseInterruptedInstall(recovery); err != nil {
@@ -106,11 +110,92 @@ func (pm *pluginManager) finishArchiveRecovery(recovery *archiveRecovery) error 
 	return pm.discardArchiveCandidate(recovery)
 }
 
-// inventoryPublishes says that the inventory lists the plugin as the commit of an installation writes it. A rollback that could not end lists what it left as failed, which publishes nothing.
-func inventoryPublishes(states []plugintypes.PluginStateRecord, id string) bool {
-	return slices.ContainsFunc(states, func(state plugintypes.PluginStateRecord) bool {
-		return state.ID == id && state.Phase != lifecycle.PhaseFailed
-	})
+// finishListedInstall is a first installation that the inventory lists. That may have been its commit, so nothing of it is erased: listed as installed there
+// is nothing to go back to and it is finished, and listed as failed it is a person's to judge.
+func (pm *pluginManager) finishListedInstall(recovery *archiveRecovery, listed plugintypes.PluginStateRecord) error {
+	if listed.Phase == lifecycle.PhaseFailed {
+		return errors.New("the installation is listed as failed")
+	}
+	if err := pm.markArchiveCommitted(recovery); err != nil {
+		return err
+	}
+	return pm.disposeArchiveStage(recovery)
+}
+
+// stateOf is the inventory's entry of the plugin.
+func stateOf(states []plugintypes.PluginStateRecord, id string) (plugintypes.PluginStateRecord, bool) {
+	i := slices.IndexFunc(states, func(state plugintypes.PluginStateRecord) bool { return state.ID == id })
+	if i < 0 {
+		var none plugintypes.PluginStateRecord
+		return none, false
+	}
+	return states[i], true
+}
+
+// keepSavedState keeps what the inventory said of a plugin that is held back as it was, whatever the host lists it as while it holds it.
+func (pm *pluginManager) keepSavedState(id string, states []plugintypes.PluginStateRecord) {
+	var saved *plugintypes.PluginStateRecord
+	if state, found := stateOf(states, id); found {
+		saved = &state
+	}
+	pm.recordsMu.Lock()
+	defer pm.recordsMu.Unlock()
+	if _, builtin := pm.builtin(id); builtin || pm.records[id] == nil {
+		return
+	}
+	if pm.pendingArchiveState == nil {
+		pm.pendingArchiveState = make(map[string]*plugintypes.PluginStateRecord)
+	}
+	pm.pendingArchiveState[id] = saved
+}
+
+// removeUnnamedStages removes the staging of an installation that was cut off before it had a marker: a package that was never installed. A staging that
+// holds an installation that was replaced, or anything a plugin wrote, is left, and so is every staging of a plugin that has a marker.
+func (pm *pluginManager) removeUnnamedStages() {
+	entries, err := pm.pluginsRoot.ReadDir(".")
+	if err != nil {
+		return // The start reads the same directory and fails on this.
+	}
+	for _, entry := range entries {
+		name, staged := strings.CutPrefix(entry.Name(), archiveStagePrefix)
+		id, found := idOfTemporary(name)
+		if !staged || !found || !entry.IsDir() {
+			continue
+		}
+		if _, err = pm.stateRoot.Stat(archiveRecoveryName(id)); !os.IsNotExist(err) {
+			continue
+		}
+		if !pm.onlyAPackage(entry.Name()) {
+			continue
+		}
+		if err = pm.pluginsRoot.RemoveAll(entry.Name()); err != nil {
+			pm.installLogger().Warnw(pm.installBaseContext(), "the staging of an installation that was never made was not removed", "pluginID", id,
+				"errorClass", telemetryutil.ErrorClass(err))
+		}
+	}
+}
+
+// onlyAPackage says that a staging holds nothing but a candidate that no plugin has written to.
+func (pm *pluginManager) onlyAPackage(stage string) bool {
+	entries, err := pm.pluginsRoot.ReadDir(stage)
+	if err != nil || slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return entry.Name() != "candidate" }) {
+		return false
+	}
+	for _, name := range pluginStateDirectories() {
+		if _, err = pm.pluginsRoot.Stat(filepath.Join(stage, "candidate", name)); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
+}
+
+// idOfTemporary is the plugin's id in the name of a directory that MkdirTemp made for it, without the prefix: what follows the id has no '-'.
+func idOfTemporary(name string) (string, bool) {
+	end := strings.LastIndexByte(name, '-')
+	if end <= 0 || sdkstate.ValidateComponent(name[:end]) != nil {
+		return "", false
+	}
+	return name[:end], true
 }
 
 // identityOf is the identity of a directory of the plugins root, or none where nothing is there.
@@ -131,13 +216,13 @@ func (pm *pluginManager) putBackArchive(recovery *archiveRecovery, canonical app
 		return err
 	}
 	var none appstate.FilesystemIdentity
-	if recovery.PreviousIdentity != none && canonical != recovery.PreviousIdentity && staged != recovery.PreviousIdentity {
+	if recovery.PreviousIdentity != none && !canonical.Same(recovery.PreviousIdentity) && !staged.Same(recovery.PreviousIdentity) {
 		return errors.New("the installation that was replaced is nowhere")
 	}
-	if canonical != recovery.CandidateIdentity && staged == none {
+	if !canonical.Same(recovery.CandidateIdentity) && staged == none {
 		return nil // Everything is in its place already, and the staging may be gone.
 	}
-	if canonical == recovery.CandidateIdentity {
+	if canonical.Same(recovery.CandidateIdentity) {
 		if staged != none {
 			if err = pm.moveArchiveState(pm.installBaseContext(), recovery, recovery.ID, previous); err != nil {
 				return err

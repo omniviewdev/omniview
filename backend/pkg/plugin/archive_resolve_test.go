@@ -62,11 +62,11 @@ func (h *cutHost) anotherStage(recovery *archiveRecovery) {
 	require.NoError(t, h.pm.pluginsRoot.Remove(moved))
 }
 
-// anotherPlugin replaces the directory in the plugin's place with one that no installation made.
+// anotherPlugin replaces the directory in the plugin's place with one that no installation made. The one that was there is moved and not removed: a removed directory's number may be given to the next one that is made.
 func (h *cutHost) anotherPlugin() {
 	t := h.t
 	t.Helper()
-	require.NoError(t, h.pm.pluginsRoot.RemoveAll(cutPlugin))
+	require.NoError(t, h.pm.pluginsRoot.Rename(cutPlugin, "moved-away"))
 	require.NoError(t, h.pm.pluginsRoot.MkdirAll(cutPlugin, 0o700))
 	require.NoError(t, h.pm.pluginsRoot.WriteFile(filepath.Join(cutPlugin, "mine"), []byte("mine"), 0o600))
 }
