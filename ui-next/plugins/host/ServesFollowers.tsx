@@ -86,6 +86,7 @@ function FollowResource({ authority, resource, lines, wanted }: { readonly autho
     for (const need of all.slice(64)) {
       setServed(authority, need, null);
     }
+
     const ask = (again = false) => {
       const turn = ++asks;
       asked = turn;

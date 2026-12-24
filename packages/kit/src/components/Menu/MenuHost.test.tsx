@@ -1333,7 +1333,7 @@ describe('a menu that rows come to while it is open', () => {
       return 24 * this.querySelectorAll('[role="menuitem"]').length;
     });
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function height(this: Element) {
-      return Math.min(this.scrollHeight, Number.parseInt((this.parentElement as HTMLElement).style.getPropertyValue('--_max-height') || '1000', 10));
+      return Math.min(this.scrollHeight, Number.parseInt(this.parentElement!.style.getPropertyValue('--_max-height') || '1000', 10));
     });
     menu.answer(30);
     expect(menu.box()).toEqual(box);
