@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -71,6 +71,24 @@ function renderEmpty(extras: Pick<Extras, 'onNewTab' | 'onCloseWindow'> = {}) {
 
 afterEach(() => {
   cleanup();
+});
+
+describe('a window without the system focus', () => {
+  it('is marked on blur and unmarked on focus', () => {
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    renderShell();
+    const shell = document.querySelector('[data-shell-part="window"]');
+
+    focused.mockReturnValue(false);
+    fireEvent.blur(window);
+    expect(shell).toHaveAttribute('data-window-inactive');
+    expect(document.documentElement).not.toHaveAttribute('data-window-inactive');
+
+    focused.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(shell).not.toHaveAttribute('data-window-inactive');
+    focused.mockRestore();
+  });
 });
 
 describe('regions are landmarks with names', () => {

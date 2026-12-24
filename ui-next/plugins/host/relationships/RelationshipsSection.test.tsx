@@ -110,12 +110,12 @@ describe('what is drawn', () => {
     expect(within(screen.getByRole('region', { name: 'Owned by' })).queryByRole('button')).toBeNull();
   });
 
-  it('says each resource by its kind and its name, over where it is and how it is related', async () => {
+  it('says each resource by its kind and its name, then where it is and how it is related', async () => {
     await open(neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])], [link(0, 1, 'uses', { label: 'mounts' })]));
 
     const [row] = rowsOf('Uses');
     expect(row?.querySelector('[data-ov-part="resource-ref"]')).toHaveTextContent('Gadgetg');
-    expect(row?.querySelector('[data-ov-part="detail"]')).toHaveTextContent('east · mounts');
+    expect(row?.querySelector('[data-relationship-detail]')).toHaveTextContent('east · mounts');
   });
 
   it('draws the rows of the binding\'s answer with the names the plugin gives its kinds, and binds the object once', async () => {
@@ -461,7 +461,7 @@ describe('what a row says of how it is related', () => {
     // The owner is "Owned by" over it, and says "owned by" as the group does: alpha is the one that holds the relationship.
     const [owner] = rowsOf('Owned by');
     expect(owner?.querySelector('[data-ov-part="resource-ref"]')).toHaveTextContent('Widgetowner');
-    expect(owner?.querySelector('[data-ov-part="detail"]')).toHaveTextContent('owned by');
+    expect(owner?.querySelector('[data-relationship-detail]')).toHaveTextContent('owned by');
     // The child holds it, and its "owned by" is the other way round from "Owns": the row says what it is, and the group says how it is owned.
     const [child] = rowsOf('Owns');
     expect(child).toHaveTextContent('child');

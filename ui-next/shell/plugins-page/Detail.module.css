@@ -64,6 +64,7 @@
     display: grid;
     gap: var(--ov-spacing-12);
     min-inline-size: 0;
+    max-inline-size: 480px;
   }
 
   .about,

@@ -58,14 +58,14 @@
     border: 0;
     border-radius: var(--ov-radius-control);
     background: none;
-    color: var(--ov-link);
+    color: inherit;
     font: inherit;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   .crumbLink:hover {
-    text-decoration: underline;
+    background-color: var(--ov-hover-toolbar);
   }
 
   .crumbLink:focus-visible {

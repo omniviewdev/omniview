@@ -109,7 +109,7 @@
   }
 
   .choice {
-    cursor: pointer;
+    cursor: default;
   }
 
   /* A row without a switch keeps the room of the box, so that its name starts where the others do. */
