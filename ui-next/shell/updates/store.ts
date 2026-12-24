@@ -1,4 +1,4 @@
-import { NO_PLUGIN_UPDATES, parseActiveWork, parsePluginUpdates, parseProgress, parseStatus, type ActiveWork, type DownloadProgress, type PluginUpdates, type UpdateClient, type UpdateStatus } from './types';
+import { NO_PLUGIN_UPDATES, parseActiveWork, parsePluginUpdates, parseProgress, parseStatus, type ActiveWork, type DownloadProgress, type PluginUpdateFailure, type PluginUpdates, type UpdateClient, type UpdateStatus } from './types';
 
 // The window's one model of updates: the app's status, the plugins' updates, the restart question and whether the dialog is open. Framework-free, over an injected client. Nothing polls: the host's events say what changed.
 
@@ -23,6 +23,10 @@ export type UpdatesSnapshot = {
   readonly progress: DownloadProgress | undefined;
   readonly plugins: PluginUpdates;
   readonly checking: boolean;
+  /** Every listed plugin update is being installed, one after another. */
+  readonly updating: boolean;
+  /** The plugins the last such pass could not update. */
+  readonly refused: readonly PluginUpdateFailure[];
   readonly restart: Restart;
   /** A call of this window that failed and that the host's status does not say. */
   readonly error: string;
@@ -43,6 +47,8 @@ export type Updates = {
   readonly refresh: () => Promise<void>;
   readonly check: () => Promise<void>;
   readonly download: () => Promise<void>;
+  /** Installs each listed plugin update, with the release the host offered for it. */
+  readonly updateAll: () => Promise<void>;
   readonly cancel: () => Promise<void>;
   /** Restarts into the prepared update, asking first when that would end work. */
   readonly restart: () => Promise<void>;
@@ -56,7 +62,7 @@ const NO_RESTART: Restart = Object.freeze({ phase: 'none', work: [] });
 
 export function createUpdates(client: UpdateClient, options: { readonly modalOpen?: () => boolean } = {}): Updates {
   const { modalOpen = () => false } = options;
-  let snapshot: UpdatesSnapshot = { status: undefined, main: undefined, progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, restart: NO_RESTART, error: '', open: false };
+  let snapshot: UpdatesSnapshot = { status: undefined, main: undefined, progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, refused: [], restart: NO_RESTART, error: '', open: false };
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<UpdatesSnapshot>): void => {
     snapshot = { ...snapshot, ...patch };
@@ -210,6 +216,27 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
     } catch (error) {
       await failed(error);
     }
+  };
+
+  const updateAll = async (): Promise<void> => {
+    if (snapshot.updating) {
+      return;
+    }
+
+    publish({ updating: true, refused: [] });
+    const refused: PluginUpdateFailure[] = [];
+    // One at a time: what waits for another is started when its owner's update is over, and a failure leaves the rest to go on.
+    for (const { pluginID, name, release } of snapshot.plugins.available) {
+      try {
+        await client.install(pluginID, release);
+      } catch (error) {
+        console.warn('[updates] a plugin was not updated', error);
+        refused.push({ pluginID, name, message: 'Its installed version is kept. Review the update to try it again.' });
+      }
+    }
+
+    publish({ updating: false, refused });
+    await readPlugins('check');
   };
 
   const cancel = async (): Promise<void> => {
@@ -415,6 +442,7 @@ export function createUpdates(client: UpdateClient, options: { readonly modalOpe
     },
     check,
     download,
+    updateAll,
     cancel,
     restart,
     restartAnyway: async () => (snapshot.restart.phase === 'confirm' ? perform(true) : undefined),

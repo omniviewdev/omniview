@@ -76,6 +76,13 @@ func TestListPluginUpdatesOnStableHost(t *testing.T) {
 		got = append(got, update.PluginID+"@"+update.Version)
 	}
 	require.Equal(t, []string{"a-incompatible@1.5.0", "b-update@2.0.0", "pinned@1.0.1-feature-abc.1.1"}, got)
+	// A registry without the batch check: what is offered is still what InstallRegistryRelease takes, pinned or not.
+	source, _ := pm.registryClient.SourceSnapshot()
+	previous := "1.0.0"
+	require.Equal(t, RegistryRelease{
+		PreviousVersion: &previous, PreviousRevision: "revision-pinned", PreviousChannel: "feature-abc", PinChannel: true,
+		Version: "1.0.1-feature-abc.1.1", Channel: "feature-abc", RegistrySource: source, ArtifactChecksum: reviewTestChecksum,
+	}, updates.Available[2].Release)
 	require.Len(t, updates.Failed, 1)
 	require.Equal(t, "broken", updates.Failed[0].PluginID)
 	require.NotContains(t, updates.Failed[0].Message, "secret")
@@ -157,8 +164,50 @@ func TestListPluginUpdatesReportsSyncResults(t *testing.T) {
 	require.Equal(t, []PluginAutoUpdate{{PluginID: "good", Name: "good", FromVersion: "1.0.0", Version: next}}, updates.Applied)
 	require.Len(t, updates.Failed, 1, "only the install failure outlives the sync")
 	require.Equal(t, "broken", updates.Failed[0].PluginID)
-	require.Equal(t, []PluginUpdate{{PluginID: "broken", Name: "broken", InstalledVersion: "1.0.0", Version: next, Channel: "feature-abc"}}, updates.Available)
+	require.Len(t, updates.Available, 1)
+	require.Equal(t, "broken", updates.Available[0].PluginID)
+	require.Equal(t, next, updates.Available[0].Version)
 
 	pm.forgetPluginSyncFailure("broken")
 	require.Empty(t, pm.ListPluginUpdates(t.Context()).Failed)
+}
+
+// What a person is offered is installed as it was offered: one press takes it, and it cannot land on another
+// installation than the one it was offered for.
+func TestAnOfferedReleaseInstallsAsItWasOffered(t *testing.T) {
+	const next = "1.1.0"
+	data, checksum, signature, key := signedArtifact(t, extensionRelease(t, "good", next, ""))
+	var server *httptest.Server
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
+		reply := func(body any) {
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
+		}
+		version := published(next, "")
+		version.Artifacts[regclient.CurrentPlatform()] = regclient.Artifact{Checksum: checksum, Signature: signature, Size: int64(len(data))}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/"+next):
+			reply(version)
+		case strings.HasSuffix(r.URL.Path, "/versions"):
+			reply([]regclient.PluginVersion{version})
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
+		default:
+			http.ServeContent(w, r, "plugin.tar.gz", time.Time{}, bytes.NewReader(data))
+		}
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("stable")
+	pm.registryClient.Configure(server.URL, key)
+	addInstalled(pm, "good")
+
+	offered := pm.ListPluginUpdates(t.Context()).Available
+	require.Len(t, offered, 1)
+	meta, err := pm.InstallRegistryRelease("good", offered[0].Release)
+	require.NoError(t, err)
+	require.Equal(t, next, meta.Version)
+	require.Empty(t, pm.records["good"].ReleaseChannel, "an update does not pin a plugin")
+
+	_, err = pm.InstallRegistryRelease("good", offered[0].Release)
+	require.ErrorContains(t, err, "Installed plugin changed")
 }

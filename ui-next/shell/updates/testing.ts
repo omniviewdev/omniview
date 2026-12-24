@@ -9,7 +9,7 @@ export function wireStatus(over: Readonly<Record<string, unknown>> = {}): Record
 
 export const available = (over: Readonly<Record<string, unknown>> = {}) => wireStatus({ state: 'available', availableVersion: '1.1.0', ...over });
 
-export const gadgetUpdate = { pluginID: 'gadget', name: 'Gadget', installedVersion: '1.0.0', version: '1.2.0', channel: 'stable' };
+export const gadgetUpdate = { pluginID: 'gadget', name: 'Gadget', installedVersion: '1.0.0', version: '1.2.0', channel: 'stable', release: { version: '1.2.0', previousRevision: 'r1' } };
 
 export type FakeHost = ReturnType<typeof fakeHost>;
 
@@ -32,6 +32,7 @@ export function fakeHost(initial: Record<string, unknown> = wireStatus()) {
     showUpdates: vi.fn<UpdateClient['showUpdates']>(async () => undefined),
     pluginUpdates: vi.fn<UpdateClient['pluginUpdates']>(async () => held.plugins),
     openURL: vi.fn<UpdateClient['openURL']>(async () => undefined),
+    install: vi.fn<UpdateClient['install']>(async () => undefined),
     on: (event: string, listener: (data: unknown) => void) => {
       const set = listeners.get(event) ?? new Set();
       listeners.set(event, set);

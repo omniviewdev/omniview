@@ -218,6 +218,38 @@ describe('the Software update dialog', () => {
     expect(onReview).toHaveBeenCalledExactlyOnceWith(gadgetUpdate);
   });
 
+  it('updates every listed plugin with one press, each with the release that was shown, and says which was not', async () => {
+    const host = fakeHost();
+    const cog = { ...gadgetUpdate, pluginID: 'cog', name: 'Cog', release: { version: '1.2.0', previousRevision: 'r2' } };
+    host.held.plugins = { available: [cog, gadgetUpdate] };
+    host.client.install.mockImplementationOnce(async () => Promise.reject(new Error('a signed address that is not to be shown')));
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { updates, user } = await mount(host);
+    await updates.check();
+    const section = await screen.findByRole('region', { name: 'Plugins' });
+    expect(section).toHaveTextContent('A plugin may run code: update only plugins you trust.');
+    expect(host.client.install).not.toHaveBeenCalled();
+
+    host.client.pluginUpdates.mockImplementation(async () => ({ available: [cog] }));
+    await user.click(within(section).getByRole('button', { name: 'Update 2 plugins' }));
+
+    expect(host.client.install.mock.calls).toEqual([['cog', cog.release], ['gadget', gadgetUpdate.release]]);
+    await vi.waitFor(() => expect(section).toHaveTextContent('Cog was not updated.'));
+    expect(section).not.toHaveTextContent('signed address');
+    expect(section).not.toHaveTextContent('Gadget');
+    expect(warned).toHaveBeenCalledExactlyOnceWith('[updates] a plugin was not updated', new Error('a signed address that is not to be shown'));
+    warned.mockRestore();
+  });
+
+  it('offers no step for all where one plugin has an update', async () => {
+    const host = fakeHost();
+    host.held.plugins = { available: [gadgetUpdate] };
+    const { updates } = await mount(host);
+    await updates.check();
+    const section = await screen.findByRole('region', { name: 'Plugins' });
+    expect(within(section).queryByRole('button', { name: /^Update \d/ })).toBeNull();
+  });
+
   it('says what stands in the way of a release, with nothing to press', async () => {
     const host = fakeHost();
     host.held.plugins.blocked = [{ pluginID: 'cog', name: 'Cog', version: '2.0.0', message: '2.0.0 has no build for this computer.' }];
