@@ -2446,13 +2446,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 13,
+      "revision": 14,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:527441dc4a67dc5c967ee54b341b841a297fb4e6d3206c9312cedf6764614613",
+      "digest": "sha256:e08b763e9c8a58511804fafeecd84c5de9abe62430373a93714f423af5b84de6",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2517,6 +2517,18 @@
         {
           "key": "export:BadgeProps",
           "since": 0
+        },
+        {
+          "key": "export:BarChart",
+          "since": 14
+        },
+        {
+          "key": "export:BarChartProps",
+          "since": 14
+        },
+        {
+          "key": "export:BarChartSeries",
+          "since": 14
         },
         {
           "key": "export:BarList",
