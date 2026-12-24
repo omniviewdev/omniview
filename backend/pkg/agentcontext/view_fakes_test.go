@@ -3,6 +3,7 @@ package agentcontext
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -76,6 +77,65 @@ type fakeHost struct {
 	connections map[string]map[string]string
 	types       map[string]resourcev2.ResourceType
 	workspaces  []Workspace
+	// found is what the checks say of the object of each id. asked are the objects that they were asked of, and followers
+	// the views that follow their changes.
+	found     map[string]Findings
+	owners    map[string]string
+	asked     []string
+	followers []func()
+	followed  int
+}
+
+// Findings answers what was put for the object, with the checks that may be named.
+func (h *fakeHost) Findings(plugin, connection, typ, addressKey, _ string, named func(string) bool) Findings {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var address []any
+	id := addressKey
+	if err := json.Unmarshal([]byte(addressKey), &address); err == nil && len(address) > 0 {
+		id, _ = address[len(address)-1].(string)
+	}
+	h.asked = append(h.asked, plugin+"/"+connection+"/"+typ+"/"+id)
+	out, ok := h.found[plugin+"/"+connection+"/"+id]
+	if !ok {
+		return Findings{}
+	}
+	listed := []Finding{}
+	for _, one := range out.Listed {
+		owner := plugin
+		if other, held := h.owners[one.Check]; held {
+			owner = other
+		}
+		if named(owner) && len(listed) < MaxListedFindings {
+			listed = append(listed, one)
+		}
+	}
+	out.Listed = listed
+	return out
+}
+
+func (h *fakeHost) Follow(changed func()) func() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.followers = append(h.followers, changed)
+	h.followed++
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.followed--
+		h.followers = nil
+	}
+}
+
+// find puts what the checks say of an object, and tells who follows.
+func (h *fakeHost) find(key string, findings Findings) {
+	h.mu.Lock()
+	h.found[key] = findings
+	followers := slices.Clone(h.followers)
+	h.mu.Unlock()
+	for _, changed := range followers {
+		changed()
+	}
 }
 
 func typeOf(name string) resourcev2.ResourceType {
@@ -96,6 +156,8 @@ func newHost() *fakeHost {
 			"other-plugin":   {"c1": "Other lab", "lent": "Lent"},
 		},
 		types:      map[string]resourcev2.ResourceType{},
+		found:      map[string]Findings{},
+		owners:     map[string]string{},
 		workspaces: []Workspace{{Name: "main", Visible: true}},
 	}
 	for _, owner := range [][2]string{{"fixture-plugin", "c1"}, {"fixture-plugin", "c2"}, {"other-plugin", "c1"}} {
@@ -156,7 +218,7 @@ type rig struct {
 func newRig(t testing.TB) *rig {
 	t.Helper()
 	store, host := sharing(SharingSelection), newHost()
-	view := NewView(store, host, host, host, stamp)
+	view := NewView(store, host, host, host, host, stamp)
 	t.Cleanup(view.Close)
 	return &rig{store: store, host: host, view: view, windows: map[string]Window{}}
 }

@@ -35,6 +35,12 @@ const (
 	CheckCoverageNoProvider CheckCoverageReason = "no-provider"
 	// CheckCoverageNotConnected says a source that a person saved for the connection is not connected.
 	CheckCoverageNotConnected CheckCoverageReason = "not-connected"
+	// CheckCoverageOff says no check runs on the connection. Only [CheckConnectionCoverage.Uncovered] says it.
+	CheckCoverageOff CheckCoverageReason = "off"
+	// CheckCoverageTurnedOff says every check of the type is turned off. Only [CheckConnectionCoverage.Uncovered] says it.
+	CheckCoverageTurnedOff CheckCoverageReason = "turned-off"
+	// CheckCoverageNoCheck says no check targets the type. Only [CheckConnectionCoverage.Uncovered] says it.
+	CheckCoverageNoCheck CheckCoverageReason = "no-check"
 )
 
 // CheckTypeCoverage is a type that checks read and that is not fully read.
@@ -68,6 +74,8 @@ type CheckConnectionCoverage struct {
 	Skipped []CheckTypeSkip
 	// TurnedOff are the types of the catalog that checks target and every one of those checks is off, ordered by name.
 	TurnedOff []string
+	// Reads are what the checks that are on target, of the connection's provider once that is known.
+	Reads []checks.Target
 	// Sources are the sources of signals that keep something from the checks, ordered by check, binding and reason.
 	Sources []CheckSourceCoverage
 	// Engine is what the engine counted: nothing for a connection it does not watch.
@@ -234,6 +242,7 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	h.followed(types, held.followers)
 	// What the checks that are on read, whatever the engine or the table know of them yet.
 	targets, off := h.targets(key, held.observed)
+	coverage.Reads = targets
 	if held.catalog != nil {
 		nameWanted(types, held.catalog, targets)
 		coverage.TurnedOff = turnedOff(held.catalog, targets, off)
@@ -381,3 +390,128 @@ func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower,
 	slices.SortFunc(skips, func(a, b CheckTypeSkip) int { return cmp.Compare(a.Type, b.Type) })
 	return skips
 }
+
+// Uncovered says why the checks of the connection do not cover a type, and is empty where they do, which alone lets no
+// finding of an object of it read as nothing wrong: checks are on for the connection, what it holds is read, some check
+// targets the type and is on, and no gap names the type. The findings section of a resource asks the same (coverage.ts),
+// but for a type that no check targets.
+func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
+	switch {
+	case c.Off:
+		return CheckCoverageOff
+	case c.Unread != "":
+		return c.Unread
+	case slices.Contains(c.TurnedOff, typ):
+		return CheckCoverageTurnedOff
+	}
+	for _, one := range c.Types {
+		if one.Type == typ {
+			return one.Reason
+		}
+	}
+	// The page of such a type says nothing of checks, and so claims nothing. An answer in words has to say it.
+	if c.Checks(typ) == 0 {
+		return CheckCoverageNoCheck
+	}
+	return ""
+}
+
+// Unjudged counts the checks of a type that are known not to have judged an object of it: the ones that are stopped or
+// refused, or that judged nothing of the type. judged says whether a check has a finding on the object, and so judged it.
+// The engine counts by type and check since the last full pass and holds nothing of an object that no check found
+// anything on: an object that a check missed among others that it judged is not known here.
+func (c *CheckConnectionCoverage) Unjudged(typ string, judged func(check string) bool) int {
+	count := 0
+	for i := range c.Engine.Rows {
+		row := &c.Engine.Rows[i]
+		missed := row.Quarantined || len(row.Refused) > 0 ||
+			row.Cleared == 0 && row.Fired == 0 && (row.Skipped > 0 || len(row.Unknown) > 0)
+		if row.Type == typ && missed && !judged(row.Check) {
+			count++
+		}
+	}
+	return count
+}
+
+// Checks counts the checks that are on for a type.
+func (c *CheckConnectionCoverage) Checks(typ string) int {
+	count := 0
+	for _, target := range c.Reads {
+		if checkPatternMatches(target.Type, typ) {
+			count++
+		}
+	}
+	return count
+}
+
+// Pending says whether a check of a type that is covered has not finished its first pass over it, so that no finding of
+// that check says nothing yet. judged is as for [CheckConnectionCoverage.Unjudged].
+func (c *CheckConnectionCoverage) Pending(typ string, judged func(check string) bool) bool {
+	return slices.ContainsFunc(c.Reads, func(target checks.Target) bool {
+		id := target.Check.ID
+		if !checkPatternMatches(target.Type, typ) || judged(id) {
+			return false
+		}
+		i := slices.IndexFunc(c.Engine.Rows, func(row checks.CoverageRow) bool { return row.Type == typ && row.Check == id })
+		if i < 0 {
+			return true
+		}
+		row := &c.Engine.Rows[i]
+		return row.First && !row.Quarantined && len(row.Refused) == 0
+	})
+}
+
+// CheckPresence says what checks have seen of one object.
+type CheckPresence int
+
+const (
+	// CheckObjectUnknown says nothing can be said of the object: its type is not listed.
+	CheckObjectUnknown CheckPresence = iota
+	// CheckObjectHeld says the checks hold the object.
+	CheckObjectHeld
+	// CheckObjectGone says they held it and it was removed.
+	CheckObjectGone
+	// CheckObjectUnseen says the type is listed whole and they have not held the object: it has not reached them yet, or
+	// it went while nothing of the type was read.
+	CheckObjectUnseen
+)
+
+// Subject is what checks hold of one object of a connection, by the key of its address and the incarnation that the
+// caller knows it by, empty for one that it knows none of: the key that its findings are kept under, where it is held,
+// and what was seen of it.
+func (h *CheckHost) Subject(pluginID, connection, typ, addressKey, incarnation string) (string, CheckPresence) {
+	var follower *checkFollower
+	h.mu.Lock()
+	if c := h.liveLocked(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
+		if entry, held := c.table[typ]; held {
+			follower = entry.follower
+		}
+	}
+	h.mu.Unlock()
+	if follower == nil {
+		return "", CheckObjectUnknown
+	}
+	var asked *string
+	if incarnation != "" {
+		asked = &incarnation
+	}
+	follower.mu.Lock()
+	defer follower.mu.Unlock()
+	if follower.rows == nil {
+		return "", CheckObjectUnknown
+	}
+	row, held := follower.rows[addressKey]
+	if held && sameObject(row.subject.Reference.Incarnation, asked) {
+		return row.subject.Key, CheckObjectHeld
+	}
+	if was, removed := follower.left[addressKey]; removed && sameObject(was.incarnation, asked) {
+		return "", CheckObjectGone
+	}
+	if follower.part && !held {
+		return "", CheckObjectUnknown
+	}
+	return "", CheckObjectUnseen
+}
+
+// sameObject says that two incarnations of one address are not known to be of two objects.
+func sameObject(a, b *string) bool { return a == nil || b == nil || *a == "" || *b == "" || *a == *b }

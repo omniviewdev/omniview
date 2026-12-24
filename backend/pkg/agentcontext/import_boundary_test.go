@@ -21,6 +21,8 @@ func allowedImports() []string {
 		"github.com/omniviewdev/plugin-sdk/pkg/resource/v2",
 		// Only for ident.HostPlugin, the source that the envelope of the resource names.
 		"github.com/omniviewdev/plugin-sdk/pkg/ident",
+		// The one scale of how severe a finding is.
+		"github.com/omniviewdev/plugin-sdk/pkg/severity",
 		backend + "agentout",
 		// The principal of a call and the identity of a window.
 		backend + "invocation",

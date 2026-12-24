@@ -37,6 +37,7 @@ func (v *View) Watch(gate Gate, window string, changed func()) (func(), error) {
 	}
 	v.watches[added] = struct{}{}
 	if v.stopped == nil {
+		v.unfollow = v.health.Follow(v.Changed)
 		v.stopped = make(chan struct{})
 		go v.notify(v.stopped)
 	}
@@ -51,7 +52,8 @@ func (v *View) Watch(gate Gate, window string, changed func()) (func(), error) {
 
 // Changed says that something that an answer is computed from may have changed: a record, which window has the focus or
 // is visible, a connection, its name or who owns it, a plugin, or which types the host holds of a connection. The store
-// tells its view of the records; whoever makes the view says the rest. It never blocks, and it may be called from any
+// tells its view of the records, and [Health.Follow] of the findings once something is watched; whoever makes the view
+// says the rest. It never blocks, and it may be called from any
 // goroutine.
 func (v *View) Changed() {
 	select {
@@ -67,10 +69,13 @@ func (v *View) Close() {
 	first := !v.closed
 	v.closed = true
 	clear(v.watches)
-	stopped := v.stopped
+	stopped, unfollow := v.stopped, v.unfollow
 	v.mu.Unlock()
 	if first {
 		close(v.stop)
+		if unfollow != nil {
+			unfollow()
+		}
 	}
 	if stopped != nil {
 		<-stopped

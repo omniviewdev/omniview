@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
@@ -35,13 +36,17 @@ func (nothing) PluginName(string) (string, bool)     { return "", false }
 func (nothing) Name(string, string) (string, bool)   { return "", false }
 func (nothing) Owners(string) []string               { return nil }
 func (nothing) Workspaces() []agentcontext.Workspace { return nil }
+func (nothing) Follow(func()) func()                 { return func() {} }
+func (nothing) Findings(string, string, string, string, string, func(string) bool) agentcontext.Findings {
+	return agentcontext.Findings{}
+}
 func (nothing) HeldType(string, string, string) (resourcev2.ResourceType, bool) {
 	var none resourcev2.ResourceType
 	return none, false
 }
 
 func TestOnlyAnAgentsCallIsAnswered(t *testing.T) {
-	view := agentcontext.NewView(agentcontext.NewStore(), nothing{}, nothing{}, nothing{}, time.Now)
+	view := agentcontext.NewView(agentcontext.NewStore(), nothing{}, nothing{}, nothing{}, nothing{}, time.Now)
 	t.Cleanup(view.Close)
 	tool := New(view).Tools()[0]
 
@@ -60,4 +65,17 @@ func TestOnlyAnAgentsCallIsAnswered(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, reply.IsError)
 	require.JSONEq(t, `{"sharing":"off","note":"Context sharing is off."}`, string(reply.StructuredContent))
+}
+
+// A model reads the words of a health member by what the description says of them.
+func TestTheDescriptionSaysWhatTheWordsOfHealthMean(t *testing.T) {
+	view := agentcontext.NewView(agentcontext.NewStore(), nothing{}, nothing{}, nothing{}, nothing{}, time.Now)
+	t.Cleanup(view.Close)
+	description := New(view).Tools()[0].Description
+	for _, word := range []string{
+		"health", "checked", "why", "open", "checks", "couldNotJudge", "no-check", "not-yet", "gone", "could-not-judge",
+		"off", "turned-off", "incomplete means only part of the type was listed",
+	} {
+		assert.Contains(t, description, word)
+	}
 }
