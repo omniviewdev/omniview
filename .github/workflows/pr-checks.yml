@@ -151,7 +151,7 @@ jobs:
           set -o pipefail
           # Keep every event for the summary. Avoid sending duplicate framework
           # chatter and zero-duration successes through the runner's log service.
-          task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -short -vet=off -p=5 |
+          task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -short -vet=off -p=5 -tags ui_next |
             tee "$RUNNER_TEMP/go-test.jsonl" |
             LC_ALL=C awk '
               /"Action":"(run|pause|cont)"/ { next }

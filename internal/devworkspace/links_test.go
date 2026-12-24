@@ -122,7 +122,7 @@ func TestLinkPlanTargetsTheKitOnlyForTheNewUI(t *testing.T) {
 	for _, tc := range []struct {
 		flavour string
 		kit     bool
-	}{{"", false}, {"next", true}} {
+	}{{"current", false}, {"", true}, {"next", true}} {
 		t.Run("OMNIVIEW_UI="+tc.flavour, func(t *testing.T) {
 			t.Setenv("OMNIVIEW_UI", tc.flavour)
 			root := linkFixtureRoot(t)

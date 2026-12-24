@@ -22,7 +22,7 @@ tasks:
     cmds:
       - task: install:frontend:deps
       - |
-        if [ "${OMNIVIEW_UI:-current}" = next ]; then
+        if [ "${OMNIVIEW_UI:-next}" = next ]; then
           {{if and (eq .DEV "true") (ne .RELEASE "true") (eq OS "darwin") -}}
           node scripts/native-kit.mjs
           {{else -}}
@@ -61,7 +61,7 @@ tasks:
       # plus ui_next as the final authoritative -tags to both Go and Wails.
       FLAGS_FOR_UI: &flagsForUI >-
         {{- $flags := .BUILD_FLAGS -}}
-        {{- if eq (env "OMNIVIEW_UI") "next" -}}
+        {{- if ne (env "OMNIVIEW_UI") "current" -}}
           {{- $args := splitArgs $flags -}}{{- $tags := "" -}}
           {{- range $i, $arg := $args -}}
             {{- if or (eq $arg "-tags") (eq $arg "--tags") -}}{{- $tags = index $args (add1 $i) -}}

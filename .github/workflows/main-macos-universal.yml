@@ -82,7 +82,7 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
           HOST_MODFILE="$(task --silent host:prepare GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)")"
-          bash build/darwin/build-universal.sh bin/Omniview -modfile="$HOST_MODFILE" -tags production -trimpath -buildvcs=false \
+          bash build/darwin/build-universal.sh bin/Omniview -modfile="$HOST_MODFILE" -tags production,ui_next -trimpath -buildvcs=false \
             -ldflags "-w -s \
               -X github.com/omniviewdev/omniview/internal/version.Version=0.0.0-main.${GITHUB_RUN_NUMBER} \
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \

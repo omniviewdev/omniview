@@ -281,7 +281,7 @@ tools or claiming a successful launch. For example:
 The first `up` uses those preferences, including explicit false values. Later
 commands inherit saved launch settings unless overridden. For UI selection,
 `--ui current|next` wins over `OMNIVIEW_UI`, then the saved choice, then
-`current` (also for older settings with no choice). `launchSelection` in
+`next` (also for older settings with no choice). `launchSelection` in
 create, preflight and up JSON reports the UI source, mode, watch and live
 frontend choices. `--isolated-plugin-home` requests an isolated plugin home.
 Native MCP cannot obtain private confirmation. Use `--mode native --mcp=false`

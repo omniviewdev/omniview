@@ -107,7 +107,7 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 	flags.BoolVar(&c.json, "json", false, "machine-readable output; diagnostics remain stderr")
 	launchFlags := func() {
 		flags.StringVar(&c.launch.Mode, "mode", browserMode, "browser or native")
-		flags.StringVar(&c.launch.UI, "ui", "", "current or next; overrides OMNIVIEW_UI, saved selection, then current")
+		flags.StringVar(&c.launch.UI, "ui", "", "current or next; overrides OMNIVIEW_UI, saved selection, then next")
 		flags.BoolVar(&c.launch.MCP, "mcp", false, "enable authenticated native MCP; private confirmation unavailable, use native without --mcp for confirmed actions")
 		flags.BoolVar(&c.launch.IsolatedPluginHome, "isolated-plugin-home", false, "run plugins with an isolated home instead of the user's home")
 		flags.BoolVar(&c.launch.Watch, "watch", true, "own source build/watch for the session lifetime")

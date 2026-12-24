@@ -73,14 +73,15 @@ func validateUI(ui string) *devcontract.Error {
 	return nil
 }
 
-// ResolveLaunchUI freezes the choice before starting any child. Legacy records
-// without a choice use current; a command-line choice wins over the environment.
+// ResolveLaunchUI freezes the choice before starting any child. With no choice,
+// and in legacy records without one, it is next; a command-line choice wins over
+// the environment.
 func ResolveLaunchUI(o *LaunchOptions, explicit bool) error {
 	if !explicit {
 		if ui := os.Getenv("OMNIVIEW_UI"); ui != "" {
 			o.UI = ui
 		} else if o.UI == "" {
-			o.UI = currentUIFlavor
+			o.UI = nextUIFlavor
 		}
 	} else if o.UI == "" {
 		return devcontract.Fail(workspaceUsageExit, "invalid_ui", "--ui must be current or next")

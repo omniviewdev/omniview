@@ -83,7 +83,7 @@ jobs:
           CGO_ENABLED: "1"
         run: |
           HOST_MODFILE="$(task --silent host:prepare)"
-          go build -o bin/Omniview -modfile="$HOST_MODFILE" -tags "production" -trimpath -buildvcs=false \
+          go build -o bin/Omniview -modfile="$HOST_MODFILE" -tags "production,ui_next" -trimpath -buildvcs=false \
             -ldflags "-w -s -H windowsgui \
               -X github.com/omniviewdev/omniview/internal/version.Version=0.0.0-main.${{ github.run_number }} \
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \

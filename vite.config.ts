@@ -41,13 +41,12 @@ if (selectedRoots && !ownedVitePort) {
   throw new Error('Managed host Vite requires its owned WAILS_VITE_PORT');
 }
 
-// One input picks the frontend a build ships: OMNIVIEW_UI. `current` is the shell in ui/ and is what
-// stable and nightly build: unset means `current`, and desktop-build.yml passes it explicitly. `next`
-// is the new tree in ui-next/, passed only by the feature-ui-next channel build
-// (.github/workflows/feature-channel.yaml). The selected shell's index.html becomes dist/index.html.
+// One input picks the frontend a build ships: OMNIVIEW_UI. `next` is the tree in ui-next/ and is what
+// every build ships: unset means `next`, and desktop-build.yml passes it explicitly. `current` is the
+// old shell in ui/, built only when asked for. The selected shell's index.html becomes dist/index.html.
 // A separate build emits only the matching native consent page.
 // Vitest keeps the whole repository as its root whatever the value.
-const uiFlavour = process.env.OMNIVIEW_UI || 'current';
+const uiFlavour = process.env.OMNIVIEW_UI || 'next';
 if (uiFlavour !== 'current' && uiFlavour !== 'next') {
   throw new Error(`OMNIVIEW_UI must be "current" or "next", got "${uiFlavour}"`);
 }

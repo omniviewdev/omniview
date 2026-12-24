@@ -6,7 +6,6 @@
 // that commit), puts each in an area, and decides a class for the whole change:
 //
 //   docs    every path is documentation: README.md, Markdown under docs/, anything under docs/ui-next/status/. The host and UI jobs are skipped; the repository guard is not.
-//   new-ui  every path is the new UI (ui-next/, packages/kit/), its documentation (docs/ui-next/) or its own tooling (NEW_UI_TOOLING below): the Go jobs are skipped, the UI jobs and the corpus are not.
 //   go      every path is a Go source file (N34): the UI build and the component tests are skipped, the Go jobs and the C02 corpus (Go makes it, the runtime reads it) are not.
 //   all     anything else, and a change with no path: every job runs. A path the script has never seen is "other", and "other" is absorbing. A run that is not a pull request (the nightly run) is `all`.
 //
@@ -21,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-export const CLASSES = ['docs', 'new-ui', 'go', 'all'];
+export const CLASSES = ['docs', 'go', 'all'];
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Areas
@@ -33,50 +32,20 @@ export const CLASSES = ['docs', 'new-ui', 'go', 'all'];
 const DOCS_MARKDOWN = /^docs\/(?:[^/]+\/)*[^/]+\.md$/;
 const STATUS_EVIDENCE = /^docs\/ui-next\/status\//;
 
-/** The new UI and its documentation. */
-const NEW_UI_ROOTS = ['ui-next/', 'packages/kit/', 'docs/ui-next/'];
-
-// The new UI's own tooling: files that only a check which stays for a change to the new UI reads, or that no workflow reads at all (docs/ui-next/status/N24-D1.md has the search for each).
-// A new probe or control is a unit file of the probe table, so every pull request that adds one changes it: it must not turn a change to the new UI into a change to everything.
-//   scripts/ci/probe-units/, probe-units.manifest.json  the probe table, one file for each probe, and the floor of what it must hold (N25): the kit probes workflow (the plan, every shard and `Kit probes`) is the only reader
-//   scripts/ci/probe-shards.mjs, probe-pack.mjs, probe-builds.mjs, their tests  the engine of the table (the same workflow is the only reader): the check, the packing, the runner, the shared builds and the verification
-//   scripts/ci/seam-shards.mjs, seam-units.mjs and the test of the first  the seam workflow's plan, report and verdict, and the units it packs (N29): the seam workflow is the only reader
-//   scripts/ui-next-pods/                               the Pods cluster check is the only reader
-//   scripts/ui-next-bundle.mjs                          scripts/ui-flavour.test.mjs, in the UI build job
-//   bench/table/, bench/log/                            the kit's benches: no workflow runs them (the UI lint job lints them)
-const NEW_UI_TOOLING_ROOTS = ['scripts/ci/probe-units/', 'scripts/ui-next-pods/', 'bench/table/', 'bench/log/'];
-const NEW_UI_TOOLING_FILES = new Set([
-  'scripts/ci/probe-shards.mjs',
-  'scripts/ci/probe-shards.test.mjs',
-  'scripts/ci/probe-pack.mjs',
-  'scripts/ci/probe-pack.test.mjs',
-  'scripts/ci/seam-shards.mjs',
-  'scripts/ci/seam-shards.test.mjs',
-  'scripts/ci/seam-units.mjs',
-  'scripts/ci/main-red.mjs',
-  'scripts/ci/main-red.test.mjs',
-  'scripts/ci/probe-builds.mjs',
-  'scripts/ci/probe-builds.test.mjs',
-  'scripts/ci/probe-units.manifest.json',
-  'scripts/ui-next-bundle.mjs',
-]);
-
-
 // The Go sources alone (N34: a change of only these is class `go`; a module file, a C file of a cgo package and everything else the Go jobs read stay `other`).
 const GO_SOURCE = /\.go$/;
 
-// What the Go jobs read wherever it sits: Go sources and modules, and the C family a cgo package compiles. There is none under the new UI today; if one appears, the Go jobs run.
+// What the Go jobs read wherever it sits: Go sources and modules, and the C family a cgo package compiles. Such a file under docs/ui-next/status/ is not documentation.
 const GO_INPUT = /(?:^|\/)(?:go\.(?:mod|sum|work|work\.sum)|[^/]*\.(?:go|c|cc|cpp|cxx|h|hh|hpp|m|mm|s|S|syso))$/;
 
 /** A plain repository-relative path: no control character (a newline in a name must not be able to write a line of a log), no backslash, no empty, `.` or `..` segment. */
 const isPlain = (file) => !/[\u0000-\u001f\u007f\\]/.test(file) && !file.startsWith('/') && !file.endsWith('/') && file.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 
-/** `docs`, `new-ui`, `go` or `other`. A path that is not known to be one of the first three is `other`, which runs everything. */
+/** `docs`, `go` or `other`. A path that is not known to be one of the first two is `other`, which runs everything. */
 export function pathArea(file) {
   if (typeof file !== 'string' || file === '' || !isPlain(file)) return 'other';
   if (file === 'README.md' || DOCS_MARKDOWN.test(file) || (STATUS_EVIDENCE.test(file) && !GO_INPUT.test(file))) return 'docs';
-  if ((NEW_UI_ROOTS.some((root) => file.startsWith(root)) || NEW_UI_TOOLING_ROOTS.some((root) => file.startsWith(root)) || NEW_UI_TOOLING_FILES.has(file)) && !GO_INPUT.test(file)) return 'new-ui';
-  // N34: a Go source file anywhere else is the Go host's alone: the frontend builds, lints and tests from index.html, ui/, the packages and the new trees, and reads no Go file (the bindings it imports are
+  // N34: a Go source file is the Go host's alone: the frontend builds, lints and tests from index.html, ui/, ui-next/ and the packages, and reads no Go file (the bindings it imports are
   // TypeScript and tracked: a Go change that changes them changes those files too, and `Check bindings are up to date` fails when it did not).
   if (GO_SOURCE.test(file)) return 'go';
   return 'other';
@@ -92,7 +61,7 @@ export function pathArea(file) {
  */
 export function classify(paths) {
   if (!Array.isArray(paths)) throw new TypeError('classify needs the array of changed paths');
-  const counts = { docs: 0, 'new-ui': 0, go: 0, other: 0 };
+  const counts = { docs: 0, go: 0, other: 0 };
   const deciding = [];
   for (const file of new Set(paths)) {
     const area = pathArea(file);
@@ -100,20 +69,17 @@ export function classify(paths) {
     if (area === 'other') deciding.push(String(file));
   }
   let klass = 'all';
-  let reason = 'a changed path is not documentation, the new UI or Go: nothing can be skipped';
-  if (counts.docs + counts['new-ui'] + counts.go + counts.other === 0) {
+  let reason = 'a changed path is not documentation or Go: nothing can be skipped';
+  if (counts.docs + counts.go + counts.other === 0) {
     reason = 'no changed path: nothing proves that a job can be skipped';
-  } else if (counts.other === 0 && counts.go === 0 && counts['new-ui'] === 0) {
+  } else if (counts.other === 0 && counts.go === 0) {
     klass = 'docs';
     reason = 'every changed path is documentation that nothing builds, tests or reads';
-  } else if (counts.other === 0 && counts.go === 0) {
-    klass = 'new-ui';
-    reason = 'every changed path is the new UI or its documentation, which the host jobs never read';
-  } else if (counts.other === 0 && counts['new-ui'] === 0) {
+  } else if (counts.other === 0) {
     klass = 'go';
     reason = 'every changed path is a Go source file (or documentation), which the frontend jobs never read';
   }
-  return { class: klass, skipHost: klass === 'docs' || klass === 'new-ui', skipUi: klass === 'docs' || klass === 'go', skipCode: klass === 'docs', counts, deciding, reason };
+  return { class: klass, skipHost: klass === 'docs', skipUi: klass === 'docs' || klass === 'go', skipCode: klass === 'docs', counts, deciding, reason };
 }
 
 /** What the workflows read: the class, and the two flags as the strings `true` and `false`. */
@@ -164,8 +130,8 @@ const show = (file) => {
 
 function countsLine(result) {
   const { counts } = result;
-  const total = counts.docs + counts['new-ui'] + counts.go + counts.other;
-  return `${total} changed path${total === 1 ? '' : 's'}: ${counts.docs} documentation, ${counts['new-ui']} new UI, ${counts.go} Go, ${counts.other} elsewhere.`;
+  const total = counts.docs + counts.go + counts.other;
+  return `${total} changed path${total === 1 ? '' : 's'}: ${counts.docs} documentation, ${counts.go} Go, ${counts.other} elsewhere.`;
 }
 
 /** The job summary (Markdown): the class, the counts, and what was skipped by path, or the paths that made everything run. */
@@ -179,7 +145,7 @@ export function renderSummary(result) {
       if (result.deciding.length > SHOWN) lines.push(`- (${result.deciding.length - SHOWN} more)`);
     }
   } else {
-    lines.push(`This change is ${result.class === 'docs' ? 'documentation only' : result.class === 'go' ? 'Go sources only' : 'the new UI and its documentation only'}: ${result.reason}.`, '');
+    lines.push(`This change is ${result.class === 'docs' ? 'documentation only' : 'Go sources only'}: ${result.reason}.`, '');
     lines.push(`| Check skipped by path: ${result.class} | Workflow |`, '|---|---|');
     for (const entry of skippedBy(result)) lines.push(`| ${entry.check} | ${WORKFLOW_NAMES[entry.workflow]} |`);
   }
@@ -245,7 +211,7 @@ export function main(argv = process.argv.slice(2), { env = process.env, out = (v
   }
 
   const outputs = outputsOf(result);
-  out(`changed paths: ${result.counts.docs + result.counts['new-ui'] + result.counts.go + result.counts.other} (docs ${result.counts.docs}, new-ui ${result.counts['new-ui']}, go ${result.counts.go}, other ${result.counts.other})\n`);
+  out(`changed paths: ${result.counts.docs + result.counts.go + result.counts.other} (docs ${result.counts.docs}, go ${result.counts.go}, other ${result.counts.other})\n`);
   for (const [name, value] of Object.entries(outputs)) out(`${name}=${value}\n`);
   if (env.GITHUB_ACTIONS === 'true') out(`::notice title=Changed paths::${Object.entries(outputs).map(([name, value]) => `${name}=${value}`).join(' ')}\n`);
   if (result.deciding.length > 0) {

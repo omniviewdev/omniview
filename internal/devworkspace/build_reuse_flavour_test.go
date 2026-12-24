@@ -7,7 +7,7 @@ import (
 )
 
 // The reuse key of a node that ends up in the host says which UI flavour it was built for, so a next host is never built from a cached current frontend or the
-// other way round; an unset flavour is the current one, and the two spellings share their keys.
+// other way round; an unset flavour is the next one, and the two spellings share their keys.
 func TestBuildReuseKeysTellTheUIFlavoursApart(t *testing.T) {
 	t.Setenv("OMNIVIEW_UI", "next")
 	f := newReuseFixture(t)
@@ -34,8 +34,8 @@ func TestBuildReuseKeysTellTheUIFlavoursApart(t *testing.T) {
 		if inHost := n.ID == "host-frontend" || n.Kind == bindingsNode; inHost && next == current {
 			t.Errorf("the key of %s does not tell the next flavour from the current one", n.ID)
 		}
-		if unset != current {
-			t.Errorf("the key of %s differs between an unset flavour and the current one", n.ID)
+		if unset != next {
+			t.Errorf("the key of %s differs between an unset flavour and the next one", n.ID)
 		}
 	}
 	// The host binary is planned by a fixture of its own, which seeds the published host the node's key reads.
@@ -44,7 +44,7 @@ func TestBuildReuseKeysTellTheUIFlavoursApart(t *testing.T) {
 	if next == current {
 		t.Errorf("the key of %s does not tell the next flavour from the current one", hostBackend.ID)
 	}
-	if unset != current {
-		t.Errorf("the key of %s differs between an unset flavour and the current one", hostBackend.ID)
+	if unset != next {
+		t.Errorf("the key of %s differs between an unset flavour and the next one", hostBackend.ID)
 	}
 }

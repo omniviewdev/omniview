@@ -31,6 +31,8 @@ const harnessRoot = path.resolve(here, '../..');
 const root = process.env.OV_BENCH_APP_ROOT ? path.resolve(process.env.OV_BENCH_APP_ROOT) : harnessRoot;
 const archiveSmoke = process.env.OV_PLUGIN_ARCHIVE_SMOKE === '1';
 const nextArchive = archiveSmoke && process.env.OMNIVIEW_UI === 'next';
+// The bench instruments ui/main.tsx, so it asks the app's config for the old UI.
+if (!nextArchive) process.env.OMNIVIEW_UI = 'current';
 
 function selectedReact(): 'normal' | 'profiling' {
   if (archiveSmoke) return 'normal';

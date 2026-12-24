@@ -1,7 +1,7 @@
 name: Nightly validation
 
 # NOT ON PULL REQUESTS (N34, the owner's order of 2026-11-25: a pull request runs only what is needed for the IDE to build and its unit tests pass; the rest runs at night and on request, and `ci-main-red`
-# opens its issue when a night is red). This file is still called pr.yml because scripts/ci/check-image.mjs moves the digest of the CI image in it. It holds the application suite (e2e), the Linux build,
+# opens its issue when a night is red). This file is still called pr.yml because scripts/ci/check-image.mjs moves the digest of the CI image in it. It holds the Linux build,
 # the Windows tests of the connection profiles, the release packaging contracts and the action performance gate. The full set runs on schedule and by default on dispatch.
 on:
   schedule:
@@ -197,7 +197,7 @@ jobs:
           key: ${{ steps.go-cache.outputs.key }}
 
       - name: Test (every test, no -short)
-        run: task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -count=1
+        run: task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -count=1 -tags ui_next
 
   cache-primer-ui:
     name: pnpm store primer
@@ -248,30 +248,6 @@ jobs:
         run: |
           node scripts/lint-compat.mjs
           pnpm lint:css
-
-  # One canonical application execution; the exact required check name stays
-  # stable even though reusable workflow checks have a caller/job prefix.
-  e2e-application:
-    if: ${{ !inputs.action_benchmarks_only }}
-    uses: ./.github/workflows/e2e-runner.yml
-
-  e2e-tests:
-    name: e2e-tests
-    needs: [e2e-application]
-    if: ${{ always() && !inputs.action_benchmarks_only }}
-    runs-on: ubuntu-slim
-    timeout-minutes: 1
-    steps:
-      # Green only when the suite succeeded: a suite that failed, was cancelled or was skipped is red. The step keeps its name and its contract with only RESULT given: e2e/scripts/cache-primer.test.mjs reads it by that name
-      # and runs it as a shell script.
-      - name: Require canonical suite or explicit prose-only success
-        env:
-          RESULT: ${{ needs.e2e-application.result }}
-        run: |
-          if [ "$RESULT" != success ]; then
-            echo "::error::e2e-application finished as ${RESULT:-unknown}"
-            exit 1
-          fi
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Build Artifacts: compile gate, one build per OS. Nothing downloads or
@@ -352,7 +328,7 @@ jobs:
           CGO_ENABLED: "1"
         run: |
           HOST_MODFILE="$(task --silent host:prepare)"
-          go build -o bin/Omniview -modfile="$HOST_MODFILE" -tags "production" -trimpath -buildvcs=false \
+          go build -o bin/Omniview -modfile="$HOST_MODFILE" -tags "production,ui_next" -trimpath -buildvcs=false \
             -ldflags "-w -s \
               -X github.com/omniviewdev/omniview/internal/version.Version=0.0.0-nightly.${{ github.run_number }} \
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \

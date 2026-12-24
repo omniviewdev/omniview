@@ -12,12 +12,12 @@ import { checkStylesheet, declaredLayerOrder, HOST_FONT_URL } from '../packages/
 import { oldUiModules } from '../packages/omniviewdev-runtime/scripts/ui-v2-graph.ts';
 import { consentConfig } from '../vite.consent.ts';
 
-// OMNIVIEW_UI chooses the frontend a build ships (see vite.config.ts). Stable and nightly build `current`,
-// so their output must hold nothing from ui-next/; only the feature-ui-next channel builds `next`.
+// OMNIVIEW_UI chooses the frontend a build ships (see vite.config.ts). The default is `next` (ui-next/); only a build
+// that asks for `current` gets the old shell, whose output must hold nothing from ui-next/.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marker = 'Omniview ui-next';
-// The stable output is the one `pnpm build` wrote unless OMNIVIEW_STABLE_DIST names another; the channel output is built here.
-const stable = path.resolve(root, process.env.OMNIVIEW_STABLE_DIST || 'dist');
+// The default output is the one `pnpm build` wrote unless OMNIVIEW_DEFAULT_DIST names another; the others are built here.
+const shipped = path.resolve(root, process.env.OMNIVIEW_DEFAULT_DIST || 'dist');
 
 async function list(directory) {
   const entries = await readdir(directory, { recursive: true, withFileTypes: true });
@@ -110,15 +110,29 @@ function initialEditorFiles({ chunks, initialAssets }) {
   return [...editor];
 }
 
-test('the stable build output holds nothing from ui-next', async () => {
-  const files = await list(stable).catch(() => []);
-  assert.ok(files.includes('index.html'), `no stable frontend build at ${stable}; run pnpm build first`);
-  await assertConsentAssets(stable, files);
-  assert.deepEqual(files.filter(file => file.toLowerCase().includes('ui-next')), []);
-  for (const file of files.filter(name => /\.(?:html|js|css)$/.test(name))) {
-    const content = await readFile(path.join(stable, file), 'utf8');
-    assert.ok(!content.includes(marker), `${file} contains ${marker}`);
-    assert.ok(!content.includes('@layer ov.tokens'), `${file} contains the kit stylesheet`);
+test('the default build is ui-next', async () => {
+  const files = await list(shipped).catch(() => []);
+  assert.ok(files.includes('index.html'), `no default frontend build at ${shipped}; run pnpm build first`);
+  assert.ok((await readFile(path.join(shipped, 'index.html'), 'utf8')).includes(`<title>${marker}</title>`), `${shipped}/index.html is not ui-next's`);
+  assert.deepEqual(files.filter(file => !file.startsWith('assets/')), ['consent.html', 'index.html']);
+  await assertConsentAssets(shipped, files);
+});
+
+test('OMNIVIEW_UI=current still builds the old UI, and its output holds nothing from ui-next', async () => {
+  const output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-current-'));
+  try {
+    const built = build('current', output);
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+    const files = await list(output);
+    await assertConsentAssets(output, files);
+    assert.deepEqual(files.filter(file => file.toLowerCase().includes('ui-next')), []);
+    for (const file of files.filter(name => /\.(?:html|js|css)$/.test(name))) {
+      const content = await readFile(path.join(output, file), 'utf8');
+      assert.ok(!content.includes(marker), `${file} contains ${marker}`);
+      assert.ok(!content.includes('@layer ov.tokens'), `${file} contains the kit stylesheet`);
+    }
+  } finally {
+    await rm(output, { recursive: true, force: true });
   }
 });
 
@@ -254,7 +268,7 @@ test('a fixture build preserves unowned external output and never publishes cons
 });
 
 test('the consent graph rejects a main-shell source module', async () => {
-  const config = consentConfig(root, 'current', stable, react());
+  const config = consentConfig(root, 'current', shipped, react());
   const hostModule = path.join(root, 'ui', 'consent-guard-host-fixture.ts');
   const plantHostModule = {
     name: 'consent-host-module-control',
@@ -271,7 +285,7 @@ test('the consent graph rejects a main-shell source module', async () => {
 });
 
 test('the consent graph rejects a live worker instead of dropping its script', async () => {
-  const config = consentConfig(root, 'current', stable, react());
+  const config = consentConfig(root, 'current', shipped, react());
   const source = normalizePath(path.join(root, 'ui', 'consent'));
   const workerName = 'consent-guard-live.worker.ts';
   const workerId = `${source}/${workerName}`;

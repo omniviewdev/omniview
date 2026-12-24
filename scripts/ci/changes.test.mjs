@@ -53,46 +53,16 @@ const DOCS_EVIDENCE = [
   'docs/ui-next/status/.hidden',
 ];
 
-/** The new UI: what the stable build, the Go host and the e2e suite never read. */
+/** The new UI is the product the default build ships: the Go host embeds it and Go tests read files of it, so a change to it skips nothing. */
 const NEW_UI = [
   'ui-next/App.tsx',
   'ui-next/shell/Shell.tsx',
-  'ui-next/shell/README.md', // scanned by the vocabulary guard: Markdown inside the new trees is an input of the UI checks
-  'ui-next/shell/probes/mock-rail.json',
-  'ui-next/global.css',
+  'ui-next/shell/README.md',
+  'ui-next/plugins/loader/specifiers.ts',
   'packages/kit/src/index.ts',
   'packages/kit/package.json',
-  'packages/kit/api/kit.api.md', // compared with src/index.ts by the API report
-  'packages/kit/README.md',
-  'packages/kit/src/generated/tokens.css',
-  'packages/kit/vitest.setup.ts', // the kit's own vitest setup: the root configuration does not load it
-  'docs/ui-next/slices/1a-pods-list/fixture.yaml', // applied by the Pods workflow
-  'docs/ui-next/baseline/run.sh',
-  'docs/ui-next/baseline/raw/pass1/render.json',
-];
-
-/** The new UI's own tooling: read by a check that stays for a change to the new UI (or by none), and by no host job. Every new probe is a unit in the first two files. */
-const NEW_UI_TOOLING = [
-  'scripts/ci/probe-shards.mjs', // read by the kit probes workflow only
-  'scripts/ci/probe-shards.test.mjs',
-  'scripts/ci/probe-pack.mjs',
-  'scripts/ci/probe-pack.test.mjs',
-  'scripts/ci/seam-shards.mjs',
-  'scripts/ci/seam-shards.test.mjs',
-  'scripts/ci/seam-units.mjs',
-  'scripts/ci/main-red.mjs',
-  'scripts/ci/main-red.test.mjs',
-  'scripts/ci/probe-builds.mjs',
-  'scripts/ci/probe-builds.test.mjs',
-  'scripts/ci/probe-units.manifest.json',
-  'scripts/ci/probe-units/panel.mjs', // the probe table, one file for each probe (N25): a pull request that adds a probe adds one
-  'scripts/ci/probe-units/a-new-probe.mjs',
-  'scripts/ui-next-pods/host.sh', // the Pods cluster check
-  'scripts/ui-next-pods/pods-cluster.check.mjs',
-  'scripts/ui-next-bundle.mjs', // read by the flavour guard of the UI build
-  'bench/table/run.mjs', // the kit's benches: no workflow runs them
-  'bench/table/page/main.tsx',
-  'bench/log/analyze.mjs',
+  'docs/ui-next/slices/1a-pods-list/fixture.yaml',
+  'scripts/ui-next-bundle.mjs',
 ];
 
 /** Paths that must run everything. The first ten are the plan's own list (N24-ci-speed.md, "Negative controls"). */
@@ -153,25 +123,23 @@ test('documentation is what nothing builds or reads: README.md, Markdown under d
   for (const file of DOCS) assert.equal(pathArea(file), 'docs', file);
 });
 
-test('the new UI is ui-next/, packages/kit/ and docs/ui-next/, Markdown and fixtures included', () => {
-  for (const file of NEW_UI) assert.equal(pathArea(file), 'new-ui', file);
+test('a change to the new UI runs the product\'s checks, the Go checks included', () => {
+  for (const file of NEW_UI) {
+    assert.equal(pathArea(file), 'other', file);
+    assert.deepEqual(skippedBy(classify([file])), [], file);
+  }
 });
-
-test('the new UI\'s own tooling is the new UI: the probe table and its test, the Pods scripts, the bundle script of the flavour guard, the kit\'s benches', () => {
-  for (const file of NEW_UI_TOOLING) assert.equal(pathArea(file), 'new-ui', file);
-});
-
 
 test('NEGATIVE: every other path is "other", which runs everything: the plan\'s list and what the host builds, tests and ships', () => {
   for (const file of OTHER) assert.equal(pathArea(file), 'other', file);
 });
 
-test('NEGATIVE: a Markdown-looking path that is not prose is not documentation: "other" under docs/, "new-ui" under docs/ui-next/, never "docs"', () => {
+test('NEGATIVE: a Markdown-looking path that is not prose is not documentation: "other", never "docs"', () => {
   for (const file of ['docs/.md', 'docs/x.MD', 'docs/x.md.js', 'docs/x.mdx', 'docs/x.md/y.js', 'docs/notes.txt', 'docs/guide.markdown']) {
     assert.equal(pathArea(file), 'other', file);
   }
   for (const file of ['docs/ui-next/.md', 'docs/ui-next/x.MD', 'docs/ui-next/x.mdx', 'docs/ui-next/notes.txt', 'docs/ui-next/status.txt', 'docs/ui-next/statuses/x.txt']) {
-    assert.equal(pathArea(file), 'new-ui', file);
+    assert.equal(pathArea(file), 'other', file);
   }
 });
 
@@ -206,7 +174,7 @@ test('NEGATIVE: a path that climbs, repeats a separator, hides a segment or is n
   assert.equal(pathArea(42), 'other');
 });
 
-test('NEGATIVE: a Go input is "other" wherever it sits, even under the new UI: the Go jobs read it', () => {
+test('NEGATIVE: a Go input that is not a Go source file is "other" wherever it sits: the Go jobs read it', () => {
   for (const file of [
     'ui-next/helper.c',
     'ui-next/helper_test.c',
@@ -236,18 +204,16 @@ test('NEGATIVE: a Go input is "other" wherever it sits, even under the new UI: t
 
 const classOf = (...paths) => classify(paths.flat()).class;
 
-test('the four classes, and what each one skips', () => {
-  assert.deepEqual(CLASSES, ['docs', 'new-ui', 'go', 'all']);
+test('the three classes, and what each one skips', () => {
+  assert.deepEqual(CLASSES, ['docs', 'go', 'all']);
   const docs = classify(['docs/ui-next/status/N24-D1.md']);
   assert.deepEqual([docs.class, docs.skipHost, docs.skipUi, docs.skipCode], ['docs', true, true, true]);
-  const newUi = classify(['ui-next/App.tsx']);
-  assert.deepEqual([newUi.class, newUi.skipHost, newUi.skipUi, newUi.skipCode], ['new-ui', true, false, false]);
   // N34: a Go source file alone is the host's: the UI build, lint and component tests are skipped, the C02 corpus (Go makes it, the runtime reads it) is not.
   const go = classify(['backend/pkg/plugin/manager.go', 'docs/ui-next/status/N24-D1.md']);
   assert.deepEqual([go.class, go.skipHost, go.skipUi, go.skipCode], ['go', false, true, false]);
   assert.equal(classify(['backend/pkg/plugin/manager.go', 'ui-next/App.tsx']).class, 'all', 'a Go file and a UI file need both sides');
   assert.equal(classify(['backend/pkg/plugin/manager.go', 'go.mod']).class, 'all');
-  assert.equal(classify(['backend/pkg/plugin/manager.go', 'cmd/x/main.go', 'ui-next/helper_test.go']).class, 'go', 'a Go file under the new UI is a Go source: the host reads it, and the new UI\'s own trees are not read by it either way');
+  assert.equal(classify(['backend/pkg/plugin/manager.go', 'cmd/x/main.go', 'ui-next/helper_test.go']).class, 'go', 'a Go file under the new UI is a Go source');
   const all = classify(['go.mod']);
   assert.deepEqual([all.class, all.skipHost, all.skipUi, all.skipCode], ['all', false, false, false]);
 });
@@ -255,16 +221,6 @@ test('the four classes, and what each one skips', () => {
 test('a documentation-only change is "docs"', () => {
   assert.equal(classOf(DOCS), 'docs');
   for (const file of DOCS) assert.equal(classOf(file), 'docs', file);
-});
-
-test('a change to the new UI alone, or with its documentation or its tooling, is "new-ui"', () => {
-  assert.equal(classOf(NEW_UI), 'new-ui');
-  assert.equal(classOf(NEW_UI_TOOLING), 'new-ui');
-  for (const file of [...NEW_UI, ...NEW_UI_TOOLING]) assert.equal(classOf(file), 'new-ui', file);
-  assert.equal(classOf('ui-next/App.tsx', 'docs/ui-next/status/N24-D1.md', 'packages/kit/src/index.ts', 'README.md'), 'new-ui');
-  assert.equal(classOf(DOCS, NEW_UI, NEW_UI_TOOLING), 'new-ui');
-  assert.equal(classOf('scripts/ci/probe-shards.mjs', 'docs/ui-next/status/N24-D1.md'), 'new-ui', 'a pull request that edits the engine of the probe table: the engine, its status file');
-  assert.equal(classOf('scripts/ci/probe-units/panel.mjs', 'ui-next/shell/probes/panel-probe.mjs', 'docs/ui-next/status/N25.md'), 'new-ui', 'a pull request that adds a control: its unit file, its probe, its status file (N25: it no longer edits scripts/ci/probe-shards.mjs)');
 });
 
 test('NEGATIVE: no changed path at all runs everything: there is nothing to prove a skip with', () => {
@@ -292,8 +248,8 @@ test('the class does not depend on the order of the paths or on repeats', () => 
   }
 });
 
-test('adding a path never lets a change skip more: "other" is absorbing, "new-ui" only ever moves "docs" up', () => {
-  const rank = { docs: 0, 'new-ui': 1, all: 2 };
+test('adding a path never lets a change skip more: "other" is absorbing', () => {
+  const rank = { docs: 0, all: 1 };
   const everything = [...DOCS, ...NEW_UI, ...OTHER];
   for (const first of everything) {
     for (const second of everything) {
@@ -306,15 +262,15 @@ test('adding a path never lets a change skip more: "other" is absorbing, "new-ui
 test('the result names the paths that made it "all", each once, in the order they came, and counts every path', () => {
   const result = classify(['docs/ui-next/status/N24-D1.md', 'go.mod', 'ui-next/App.tsx', 'vite.config.ts', 'go.mod']);
   assert.equal(result.class, 'all');
-  assert.deepEqual(result.deciding, ['go.mod', 'vite.config.ts']);
-  assert.deepEqual(result.counts, { docs: 1, 'new-ui': 1, go: 0, other: 2 });
-  assert.deepEqual(classify(['ui-next/App.tsx']).deciding, []);
+  assert.deepEqual(result.deciding, ['go.mod', 'ui-next/App.tsx', 'vite.config.ts']);
+  assert.deepEqual(result.counts, { docs: 1, go: 0, other: 3 });
+  assert.deepEqual(classify(['backend/a.go']).deciding, []);
   assert.deepEqual(classify([]).deciding, []);
 });
 
 test('the outputs a workflow reads: only skip flags, which are the strings "true" and "false", and the class', () => {
   assert.deepEqual(outputsOf(classify(['docs/ui-next/status/N24-D1.md'])), { class: 'docs', skip_host: 'true', skip_ui: 'true', skip_code: 'true' });
-  assert.deepEqual(outputsOf(classify(['ui-next/App.tsx'])), { class: 'new-ui', skip_host: 'true', skip_ui: 'false', skip_code: 'false' });
+  assert.deepEqual(outputsOf(classify(['ui-next/App.tsx'])), { class: 'all', skip_host: 'false', skip_ui: 'false', skip_code: 'false' });
   assert.deepEqual(outputsOf(classify(['go.mod'])), { class: 'all', skip_host: 'false', skip_ui: 'false', skip_code: 'false' });
   assert.deepEqual(Object.keys(outputsOf(classify([]))).sort(), ['class', 'skip_code', 'skip_host', 'skip_ui']);
   assert.deepEqual(outputsOf(classify(['backend/a.go'])), { class: 'go', skip_host: 'false', skip_ui: 'true', skip_code: 'false' });
@@ -341,33 +297,14 @@ test('the table of gated jobs: three flags, one workflow, each job once, and the
   assert.equal(ALWAYS.filter((entry) => entry.job === 'changes').length, 1, 'one classifier job');
 });
 
-test('what is skipped by path: nothing for "all", the host jobs for "new-ui", every gated job for "docs"', () => {
+test('what is skipped by path: nothing for "all", the UI jobs for "go", every gated job for "docs"', () => {
   assert.deepEqual(skippedBy(classify(['go.mod'])), []);
-  assert.deepEqual(skippedBy(classify(['ui-next/App.tsx'])).map((entry) => entry.job), GATED.filter((entry) => entry.flag === 'host').map((entry) => entry.job));
   assert.deepEqual(skippedBy(classify(['backend/a.go'])).map((entry) => entry.job), GATED.filter((entry) => entry.flag === 'ui').map((entry) => entry.job), 'a Go change skips the UI build and the component tests, and not the corpus');
   assert.deepEqual(skippedBy(classify(['docs/ui-next/status/N24-D1.md'])), GATED);
-  for (const entry of skippedBy(classify(['ui-next/App.tsx']))) assert.equal(entry.flag, 'host');
 });
 
-test('NEGATIVE: the jobs that check the UI are not skipped for a change to the new UI, and the guard and the gates are never skipped', () => {
-  const skipped = skippedBy(classify(['ui-next/App.tsx', 'packages/kit/src/index.ts', 'docs/ui-next/status/N24-D1.md'])).map((entry) => entry.job);
-  for (const job of ['ui-build', 'c02-corpus']) assert.ok(!skipped.includes(job), job);
+test('NEGATIVE: the classifier and the gates are never skipped', () => {
   for (const job of ['repo-guard', 'changes', 'ui-checks']) assert.ok(!skippedBy(classify(['docs/ui-next/status/N24-D1.md'])).some((entry) => entry.job === job), job);
-  for (const job of ['go-checks', 'go-lint']) assert.ok(skipped.includes(job), job);
-});
-
-test('TRIPWIRE: over every file the repository tracks, no file of the new UI is a Go input', () => {
-  const listed = spawnSync('git', ['-C', path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'), 'ls-files', '-z'], { encoding: 'utf8', env: GIT_ENV, maxBuffer: 64 * 1024 * 1024 });
-  assert.equal(listed.status, 0, listed.stderr);
-  const tracked = listed.stdout.split('\0').filter(Boolean);
-  assert.ok(tracked.length > 1000, 'the repository has files');
-  const counts = { docs: 0, 'new-ui': 0, other: 0 };
-  for (const file of tracked) {
-    const area = pathArea(file);
-    counts[area] += 1;
-    if (area === 'new-ui') assert.doesNotMatch(file, /\.(go|c|h|s|syso)$|(^|\/)go\.(mod|sum|work)$/, `${file} is a Go input in the new UI`);
-  }
-  assert.ok(counts.docs > 0 && counts['new-ui'] > 0 && counts.other > 0, JSON.stringify(counts));
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -527,7 +464,7 @@ const withChange = (before, change) => pullRequest(repository(before), change);
 test('the command writes the class and the two skip flags where the workflow reads them, and nothing else', () => {
   const cases = [
     [{ 'docs/a.md': 'a\n' }, (dir) => put(dir, 'docs/a.md', 'b\n'), 'class=docs\nskip_host=true\nskip_ui=true\nskip_code=true\n'],
-    [{ 'ui-next/a.ts': 'a\n' }, (dir) => put(dir, 'ui-next/a.ts', 'b\n'), 'class=new-ui\nskip_host=true\nskip_ui=false\nskip_code=false\n'],
+    [{ 'backend/a.go': 'a\n' }, (dir) => put(dir, 'backend/a.go', 'b\n'), 'class=go\nskip_host=false\nskip_ui=true\nskip_code=false\n'],
     [{ 'go.mod': 'a\n' }, (dir) => put(dir, 'go.mod', 'b\n'), 'class=all\nskip_host=false\nskip_ui=false\nskip_code=false\n'],
   ];
   for (const [before, change, expected] of cases) {
@@ -539,28 +476,28 @@ test('the command writes the class and the two skip flags where the workflow rea
 });
 
 test('the default base is HEAD^1, the first parent of the merge commit a pull request is checked out as', () => {
-  const root = withChange({ 'ui-next/a.ts': 'a\n', 'go.mod': 'a\n' }, (dir) => put(dir, 'ui-next/a.ts', 'b\n'));
-  assert.equal(run(root).outputs, 'class=new-ui\nskip_host=true\nskip_ui=false\nskip_code=false\n', 'what the pull request changed, with no flag at all');
+  const root = withChange({ 'a.go': 'a\n', 'go.mod': 'a\n' }, (dir) => put(dir, 'a.go', 'b\n'));
+  assert.equal(run(root).outputs, 'class=go\nskip_host=false\nskip_ui=true\nskip_code=false\n', 'what the pull request changed, with no flag at all');
   assert.equal(run(root, ['--head', 'HEAD^1']).outputs, 'class=all\nskip_host=false\nskip_ui=false\nskip_code=false\n', 'the head is a flag too: the base against itself has no change to show');
   git(root, ['commit', '-q', '--allow-empty', '-m', 'on top']);
   // HEAD^1 of the empty commit on top is the merge commit: nothing changed since.
   assert.equal(run(root).outputs, 'class=all\nskip_host=false\nskip_ui=false\nskip_code=false\n', 'an empty change runs everything');
   assert.equal(run(root, ['--base', 'HEAD~1']).outputs, 'class=all\nskip_host=false\nskip_ui=false\nskip_code=false\n');
-  assert.equal(run(root, ['--base', 'main~0', '--head', 'pr']).outputs, 'class=new-ui\nskip_host=true\nskip_ui=false\nskip_code=false\n');
+  assert.equal(run(root, ['--base', 'main~0', '--head', 'pr']).outputs, 'class=go\nskip_host=false\nskip_ui=true\nskip_code=false\n');
 });
 
 test('the job summary says what was skipped by path and why, with the name of each check', () => {
   const docs = run(withChange({ 'docs/a.md': 'a\n' }, (dir) => put(dir, 'docs/a.md', 'b\n')));
   assert.match(docs.summary, /^### Changed paths: `docs`/m);
-  assert.match(docs.summary, /1 changed path: 1 documentation, 0 new UI, 0 Go, 0 elsewhere/);
+  assert.match(docs.summary, /1 changed path: 1 documentation, 0 Go, 0 elsewhere/);
   for (const entry of GATED) assert.ok(docs.summary.includes(`${entry.check}`), `${entry.check} in the docs summary`);
   assert.match(docs.summary, /skipped by path: docs/);
 
-  const newUi = run(withChange({ 'ui-next/a.ts': 'a\n' }, (dir) => put(dir, 'ui-next/a.ts', 'b\n')));
-  assert.match(newUi.summary, /^### Changed paths: `new-ui`/m);
-  assert.match(newUi.summary, /skipped by path: new-ui/);
-  assert.ok(newUi.summary.includes('Go checks'));
-  assert.ok(!newUi.summary.includes('UI build'), 'the UI jobs run for a change to the new UI');
+  const go = run(withChange({ 'a.go': 'a\n' }, (dir) => put(dir, 'a.go', 'b\n')));
+  assert.match(go.summary, /^### Changed paths: `go`/m);
+  assert.match(go.summary, /skipped by path: go/);
+  assert.ok(go.summary.includes('UI build'));
+  assert.ok(!go.summary.includes('Go checks'), 'the Go jobs run for a Go change');
 
   const all = run(withChange({ 'go.mod': 'a\n', 'ui-next/a.ts': 'a\n' }, (dir) => {
     put(dir, 'go.mod', 'b\n');
@@ -609,32 +546,32 @@ test('a usage error is exit 2 with the usage', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-// Rulings after the first review: the Windows build stays for the new UI; everything under docs/ui-next/status/ is documentation; where the merge gate reads the class
+// Rulings after the first review: everything under docs/ui-next/status/ is documentation; where the merge gate reads the class
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 test('everything under docs/ui-next/status/ is documentation, whatever its extension: the evidence nothing reads', () => {
   for (const file of DOCS_EVIDENCE) assert.equal(pathArea(file), 'docs', file);
   assert.equal(classOf(DOCS_EVIDENCE), 'docs');
   assert.equal(classOf(DOCS, DOCS_EVIDENCE), 'docs');
-  assert.equal(classOf('docs/ui-next/status/L2/shot.png', 'ui-next/App.tsx'), 'new-ui');
+  assert.equal(classOf('docs/ui-next/status/L2/shot.png', 'ui-next/App.tsx'), 'all');
 });
 
-test('NEGATIVE: nothing else under docs/ changes class with that: the baseline, the slices and their fixture stay the new UI, the rest of docs/ stays "other", a Go input under status/ is "other"', () => {
+test('NEGATIVE: nothing else under docs/ changes class with that: the baseline, the slices, their fixture and the rest of docs/ stay "other", and so does a Go input under status/', () => {
   for (const file of ['docs/ui-next/baseline/run.sh', 'docs/ui-next/baseline/raw/pass1/render.json', 'docs/ui-next/slices/1a-pods-list/fixture.yaml', 'docs/ui-next/slices/1a-pods-list/ref.webp', 'docs/ui-next/status', 'docs/ui-next/status.png', 'docs/ui-next/statuses/x.png']) {
-    assert.equal(pathArea(file), 'new-ui', file);
+    assert.equal(pathArea(file), 'other', file);
   }
   for (const file of ['docs/x.png', 'docs/images/a.png', 'docs/superpowers/specs/design.zip', 'docs/pr-evidence/run.sh', 'docs/notes.yaml', 'docs/status/x.png']) assert.equal(pathArea(file), 'other', file);
   for (const file of ['docs/ui-next/status/go.mod', 'docs/ui-next/status/K2a/go.sum', 'docs/ui-next/status/n/glue.c']) assert.equal(pathArea(file), 'other', file);
   assert.equal(classOf('docs/ui-next/status/L2/shot.png', 'docs/x.png'), 'all');
-  assert.equal(classOf('docs/ui-next/status/L2/shot.png', 'docs/ui-next/baseline/run.sh'), 'new-ui');
+  assert.equal(classOf('docs/ui-next/status/L2/shot.png', 'docs/ui-next/baseline/run.sh'), 'all');
   assert.equal(pathArea('docs/ui-next/status/../../../go.mod'), 'other');
 });
 
 test('on a runner the command also writes one notice that names the class and the flags and no path: the check run carries it where the merge gate can read it', () => {
-  const root = withChange({ 'ui-next/a.ts': 'a\n', 'go.mod': 'a\n' }, (dir) => put(dir, 'ui-next/a.ts', 'b\n'));
+  const root = withChange({ 'a.go': 'a\n', 'go.mod': 'a\n' }, (dir) => put(dir, 'a.go', 'b\n'));
   const onRunner = run(root, [], { GITHUB_ACTIONS: 'true' });
   assert.equal(onRunner.status, 0, onRunner.text);
-  assert.match(onRunner.stdout, /^::notice title=Changed paths::class=new-ui skip_host=true skip_ui=false skip_code=false$/m);
+  assert.match(onRunner.stdout, /^::notice title=Changed paths::class=go skip_host=false skip_ui=true skip_code=false$/m);
   assert.equal(run(root, [], { GITHUB_ACTIONS: '' }).stdout.includes('::notice'), false, 'and nowhere else');
 });
 

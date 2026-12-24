@@ -10,7 +10,7 @@ Progress is counted in slices that run on real data in the real host (first: the
 
 ## The rule
 
-`main` ships exactly one product. The new UI lives in `ui-next/` and `packages/kit` and is built only when `OMNIVIEW_UI=next`; the stable and nightly builds never contain it (`scripts/ui-flavour.test.mjs` asserts that the stable output holds no `ui-next` file or page text). It reaches users only through the `feature-ui-next` release channel (`channels.md`). No second stack is ever admitted to the stable build. The only legal moves are: continue, flip, abandon.
+`main` ships exactly one product: the new UI in `ui-next/` and `packages/kit`. Every build holds it unless it asks for the old shell with `OMNIVIEW_UI=current` (`scripts/ui-flavour.test.mjs` asserts both). `ui/` stays until 0.37.1 and is then removed. No build ever holds both.
 
 ## Where things are
 
@@ -34,8 +34,8 @@ pnpm install --frozen-lockfile              # 3 s with a warm store
 task packages                               # providers, kit, runtime, vite-plugin (15 s); CI runs it first. ui-next imports the BUILT kit, and so does the runtime's build (its declarations and checks read the kit's types)
 git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs   # task packages dirties this tracked shim (drift on main)
 
-# build the new tree: dist/ holds index.html and assets/ only (1 s)
-OMNIVIEW_UI=next pnpm build
+# build the new tree (the default): dist/ holds index.html, consent.html and assets/ only (1 s)
+pnpm build
 OMNIVIEW_UI=next OMNIVIEW_BUILD_OUTPUT_DIRECTORY=/tmp/ui-next-dist pnpm exec vite build   # same, elsewhere
 
 # the kit (packages/kit); ui-next consumes its dist/, so rebuild it after a change

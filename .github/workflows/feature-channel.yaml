@@ -118,7 +118,7 @@ jobs:
     with:
       version: ${{ needs.resolve.outputs.version }}
       channel: ${{ needs.resolve.outputs.channel }}
-      ui: ${{ needs.resolve.outputs.channel == 'feature-ui-next' && 'next' || 'current' }}
+      ui: ${{ needs.resolve.outputs.ui_sha != '' && needs.resolve.outputs.channel != 'feature-ui-next' && 'current' || 'next' }}
       ui_sha: ${{ needs.resolve.outputs.ui_sha }}
       sdk_sha: ${{ needs.resolve.outputs.sdk_sha }}
       development: ${{ 'true' }}

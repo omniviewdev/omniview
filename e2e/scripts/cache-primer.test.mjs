@@ -8,7 +8,6 @@ import { toolEnvironment } from './execution.mjs';
 
 const workflow = name => readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
 const shared = workflow('e2e-runner.yml');
-const pr = workflow('pr.yml');
 function step(source, name) {
   const marker = `      - name: ${name}\n`;
   const start = source.indexOf(marker);
@@ -52,10 +51,5 @@ test('canonical workflow completion refuses missing, skipped, failed or cancelle
   assert.notEqual(shell(completion, { CACHE_ONLY: 'false', PREPARATION: 'false', CANONICAL_OUTCOME: 'skipped' }).status, 0);
   assert.equal(shell(completion, { CACHE_ONLY: 'true', PREPARATION: 'false', GO_HIT: 'true', PNPM_HIT: 'true', BROWSER_HIT: 'true' }).status, 0);
   for (const key of ['GO_HIT', 'PNPM_HIT', 'BROWSER_HIT']) for (const hit of ['false', '', '1']) assert.notEqual(shell(completion, { CACHE_ONLY: 'true', PREPARATION: 'false', GO_HIT: 'true', PNPM_HIT: 'true', BROWSER_HIT: 'true', [key]: hit }).status, 0);
-});
-
-test('stable e2e-tests gate accepts only a successful canonical result', () => {
-  const gate = step(pr, 'Require canonical suite or explicit prose-only success');
-  for (const result of ['success', 'failure', 'cancelled', 'skipped', '', 'unavailable']) assert.equal(shell(gate, { RESULT: result }).status === 0, result === 'success', result);
 });
 

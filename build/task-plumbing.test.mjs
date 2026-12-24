@@ -11,7 +11,7 @@ function dryRun(environment, ...args) {
     encoding: 'utf8',
     env: {
       ...process.env, GOWORK: 'off', GOFLAGS: '', GO_MODFILE: '', SDK_SOURCE: '',
-      DEV: '', SERVER: '', RELEASE: '', WAILS_MCP: '', EXTRA_TAGS: '', BUILD_FLAGS: '', OMNIVIEW_UI: 'current',
+      DEV: '', SERVER: '', RELEASE: '', WAILS_MCP: '', EXTRA_TAGS: '', BUILD_FLAGS: '', OMNIVIEW_UI: '',
       ...environment,
     },
   });
@@ -22,7 +22,8 @@ function dryRun(environment, ...args) {
 }
 function tags(flags) {
   const match = [...flags.matchAll(/--?tags(?:=| )(?:'([^']*)'|"([^"]*)"|([^\s'"]+))/g)].at(-1);
-  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').split(',').filter(Boolean).sort();
+  // Go reads a quoted `-tags` list separated by spaces as well as by commas.
+  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').split(/[,\s]+/).filter(Boolean).sort();
 }
 function backendCommand(output) {
   const match = output.match(/\bgo build ([^\n]+)/);
@@ -39,15 +40,15 @@ test('release package excludes ambient and caller-supplied control/MCP build tag
   const output = dryRun({
     DEV: 'true', WAILS_MCP: '1', EXTRA_TAGS: 'mcp,devcontrol', BUILD_FLAGS: '-tags mcp,devcontrol',
   }, 'package', 'BUILD_FLAGS=-tags mcp,devcontrol');
-  assert.deepEqual(tags(backendCommand(output)), ['production']);
-  assert.deepEqual(tags(bindingFlags(output)), ['production']);
+  assert.deepEqual(tags(backendCommand(output)), ['production', 'ui_next']);
+  assert.deepEqual(tags(bindingFlags(output)), ['production', 'ui_next']);
 });
 
 test('explicit release bindings exclude ambient and caller-supplied control/MCP build tags', () => {
   const output = dryRun({
     WAILS_MCP: '1', EXTRA_TAGS: 'mcp,devcontrol', BUILD_FLAGS: '-tags mcp,devcontrol',
   }, 'bindings', 'RELEASE=true', 'DEV=true', 'BUILD_FLAGS=-tags mcp,devcontrol');
-  assert.deepEqual(tags(bindingFlags(output)), ['production']);
+  assert.deepEqual(tags(bindingFlags(output)), ['production', 'ui_next']);
 });
 
 for (const [task, dev, extra, expected] of [
@@ -57,10 +58,16 @@ for (const [task, dev, extra, expected] of [
   ['build:server', 'false', [], ['production', 'server', 'ui_next']],
   ['package', 'false', ['BUILD_FLAGS=-tags devcontrol,mcp'], ['production', 'ui_next']],
 ]) {
-  test(`next ${task} carries only its selected host tags (${dev}, ${extra})`, () => {
-    const output = dryRun({ OMNIVIEW_UI: 'next', DEV: dev }, task, ...extra);
+  test(`default ${task} builds the new UI's host: its selected tags and ui_next (${dev}, ${extra})`, () => {
+    const output = dryRun({ DEV: dev }, task, ...extra);
     assert.deepEqual(tags(backendCommand(output)), expected);
     assert.deepEqual(tags(bindingFlags(output)), expected);
+  });
+  test(`OMNIVIEW_UI=current ${task} builds the old UI's host: no ui_next (${dev}, ${extra})`, () => {
+    const output = dryRun({ OMNIVIEW_UI: 'current', DEV: dev }, task, ...extra);
+    const old = expected.filter((tag) => tag !== 'ui_next');
+    assert.deepEqual(tags(backendCommand(output)), old);
+    assert.deepEqual(tags(bindingFlags(output)), old);
   });
 }
 

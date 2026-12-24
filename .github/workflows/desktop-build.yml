@@ -22,9 +22,9 @@ on:
         type: string
         required: true
       ui:
-        description: "Frontend to build: current (ui/) or next (ui-next/). Only the feature-ui-next channel passes next."
+        description: "Frontend to build: next (ui-next/) or current (the old ui/, until 0.37.1)."
         type: string
-        default: current
+        default: next
       ui_sha:
         description: "Verified Base UI revision for this feature build only."
         type: string
@@ -50,7 +50,7 @@ env:
   BUILD_DEVELOPMENT: ${{ inputs.development }}
   STATE_DIR_LDFLAGS: ${{ inputs.state-dir != '' && format('-X github.com/omniviewdev/omniview/internal/appstate.buildStateDir={0}', inputs.state-dir) || '' }}
   OMNIVIEW_UI: ${{ inputs.ui }}
-  HOST_BUILD_TAGS: ${{ inputs.ui == 'next' && 'production,ui_next' || 'production' }}
+  HOST_BUILD_TAGS: ${{ inputs.ui == 'current' && 'production' || 'production,ui_next' }}
   FIELD_LDFLAGS: ${{ inputs.ui == 'next' && inputs.channel == 'feature-ui-next' && '-X main.fieldGateway=https://ingest.omniview.dev' || '' }}
   REPORT_LDFLAGS: ${{ inputs.ui == 'next' && inputs.channel == 'feature-ui-next' && vars.PRIVATE_REPORTS_ENABLED == 'true' && '-X main.reportGateway=https://ingest.omniview.dev' || '' }}
 
