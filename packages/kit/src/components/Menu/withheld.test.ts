@@ -1,5 +1,5 @@
-import type { MenuItem } from '@omniviewdev/kit';
 import { describe, expect, it, vi } from 'vitest';
+import type { MenuItem } from './items';
 import { withheldItems } from './withheld';
 
 const REASON = 'Items may be out of date. Showing the last results received. Refresh to update.';

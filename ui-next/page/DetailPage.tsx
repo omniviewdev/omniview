@@ -73,6 +73,8 @@ export type DetailPageProps = {
   readonly layout?: DetailLayoutBinding | undefined;
   /** Retires open command menus when the host withdraws or replaces the displayed action target. */
   readonly menuRevision?: PageHeaderProps['menuRevision'];
+  /** Host-only: what to say when an item chosen in an open command menu was no longer offered, so nothing was done. */
+  readonly onMenuNotice?: ((title: string) => void) | undefined;
   /** Host-only return action after a confirmed deletion is observed. */
   readonly notFoundAction?: FormAction | undefined;
   /**
@@ -342,7 +344,7 @@ export function PageLayer({ name, layer, ...rest }: { readonly name: string; rea
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, relationships, hostSections, operationFallback, layout }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
@@ -416,6 +418,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         facts={model.facts}
         commands={commands}
         menuRevision={menuRevision}
+        onMenuRefused={() => onMenuNotice?.(`${model.heading} changed, so nothing was done.`)}
         extendMenu={extendMenu}
         operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
       />

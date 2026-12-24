@@ -8,6 +8,7 @@ import { useDetailActionPage } from './actions/pages';
 import { HOST_DELETE_ENTRY } from './actions/types';
 import type { PluginEntry } from './pluginStore';
 import type { ConnectionNames } from './connectionName';
+import { useMenuNotice } from './pageMenus';
 import { useGuardedHeader } from './pageFailures';
 import type { RelationshipsSource } from './relationships/port';
 import { deleteIdentity, type ResourceDeletes, type BindPageDelete } from './resourceDelete';
@@ -45,6 +46,7 @@ export type DetailCommandsOptions = {
 export type DetailCommands = {
   readonly guardedCommands: PageHeaderCommands | undefined;
   readonly menuRevision: PageHeaderProps['menuRevision'];
+  readonly onMenuNotice: (title: string) => void;
   readonly source: DetailSource;
   readonly gone: boolean;
   readonly operationFallback: PageOperation | undefined;
@@ -71,9 +73,12 @@ export function useDetailCommands({ actions, entry, tabId, location, connection,
   const own = useGuardedHeader(view?.commands, entry.id);
   const guardedCommands = useActionHeader(own, 'instance', header?.target, header?.capture ?? nothing, state.kind === 'not-found');
   const gone = requested && state.kind === 'not-found';
+  const onMenuNotice = useMenuNotice();
   return {
     guardedCommands,
-    menuRevision: header?.revision,
+    // The header's menus are of the object: they stay through its versions, and end when it is another one or no longer this page's to read.
+    menuRevision: JSON.stringify([entry.generation, connection, identity, state.kind === 'not-found' || state.kind === 'denied']),
+    onMenuNotice,
     source: gone ? { ...source, state: { ...state, title: 'Resource no longer exists' } } : source,
     gone,
     operationFallback: requested && !gone && view !== undefined ? DELETE_PENDING : undefined,

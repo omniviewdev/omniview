@@ -1,4 +1,4 @@
-import type { MenuItem } from '@omniviewdev/kit';
+import type { MenuItem } from './items';
 
 const nothing = () => undefined;
 

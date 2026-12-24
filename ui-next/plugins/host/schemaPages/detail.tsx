@@ -217,7 +217,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
 
   const reference = current?.record.reference;
   const evidence: DetailPageViewV1 = { source, resourceReference: reference, record: recordOf };
-  const { guardedCommands, menuRevision, source: displayed, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection, selection, chosen, deletes, bind }, evidence);
+  const { guardedCommands, menuRevision, onMenuNotice, source: displayed, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection, selection, chosen, deletes, bind }, evidence);
   // What the person arranged of the tabs is filed under the type, as for a plugin's page of it and its list.
   const windowLayouts = useContext(ColumnLayoutsContext);
   const layout = useMemo<DetailLayoutBinding | undefined>(
@@ -264,6 +264,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
         memory={memory}
         guardedCommands={guardedCommands}
         menuRevision={menuRevision}
+        onMenuNotice={onMenuNotice}
         operationFallback={operationFallback}
         renderStrip={outlets.renderStrip}
         extendMenu={outlets.extendMenu}

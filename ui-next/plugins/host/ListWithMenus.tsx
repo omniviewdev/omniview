@@ -14,7 +14,7 @@ import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
 import { useResourceOffers } from './DetailOutlets';
 import { useGuardedHeader } from './pageFailures';
-import { useListHeaderMenu, useRowMenu } from './pageMenus';
+import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RowExtension, RowPlacesProps } from './resourcePlaces';
 
@@ -138,9 +138,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       }
     });
   }, [announcer, notices]);
-  const rowMenuNotice = useCallback((title: string) => {
-    notices?.store.notify({ severity: 'info', title, initiator: 'user' });
-  }, [notices]);
+  const rowMenuNotice = useMenuNotice();
   const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
   // The host's own points of a row's resource, where something is offered at them and the list vouches for its rows with a record.
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;

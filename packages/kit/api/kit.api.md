@@ -1506,6 +1506,9 @@ export function focusEntry(root: Element): boolean;
 export function focusSearch(root: Element): boolean;
 
 // @public
+export function followedMenu(menu: readonly MenuItem[] | MenuSource, opened: (follow: MenuFollow) => (() => void), alike?: (id: string) => string): MenuSource;
+
+// @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;
 
 // @public (undocumented)
@@ -2729,6 +2732,9 @@ export type KindTileSize = 16 | 20 | 24 | 32;
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 // @public
+export function latestItems(items: readonly MenuItem[], changed: () => readonly MenuItem[] | undefined, refused: () => void, alike?: (id: string) => string): readonly MenuItem[];
+
+// @public
 export function Legend(input: LegendProps): JSX.Element | null;
 
 // @public (undocumented)
@@ -3337,6 +3343,12 @@ export type MenuFlyoutTriggerAttributes = MenuTriggerAttributes & {
     readonly onPointerLeave: (event: PointerEvent_2<HTMLElement>) => void;
 };
 
+// @public
+export type MenuFollow = {
+    readonly restate: (newer: readonly MenuItem[]) => void;
+    readonly dismiss: () => void;
+};
+
 // @public (undocumented)
 export type MenuGroup = {
     readonly kind: 'group';
@@ -3839,6 +3851,7 @@ export type PageHeaderProps = {
     readonly note?: string | undefined;
     readonly commands?: PageHeaderCommands | undefined;
     readonly menuRevision?: string | undefined;
+    readonly onMenuRefused?: (() => void) | undefined;
     readonly extendMenu?: ({
         readonly present: boolean;
         readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
@@ -6269,6 +6282,9 @@ export type VisualSourceProviderProps = {
     readonly source: VisualSource;
     readonly children?: ReactNode;
 };
+
+// @public
+export function withheldItems(items: readonly MenuItem[], reason: string): readonly MenuItem[];
 
 // @public (undocumented)
 export type WizardStep = {

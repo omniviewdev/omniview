@@ -98,7 +98,7 @@ function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial =
   };
 }
 
-it('withdraws a released catalog from an open header, retaining the local session control', async () => {
+it('runs nothing of a released catalog from an open header, retaining the local session control', async () => {
   const openSession = vi.fn();
   const mounted = setup(inspect, { primary: { id: 'session', label: 'Open session', onSelect: openSession } });
   const session = screen.getByRole('button', { name: 'Open session' });
@@ -109,12 +109,11 @@ it('withdraws a released catalog from an open header, retaining the local sessio
   expect(screen.getByRole('menuitem', { name: 'Inspect collection' })).toBeVisible();
   expect(mounted.readItems).toHaveBeenCalledTimes(reads);
 
-  // MenuHost closes a removed menu after its registration cleanup's microtask.
-  await act(async () => {
-    mounted.release();
-    await Promise.resolve();
-  });
-  expect(screen.queryByRole('menu')).toBeNull();
+  act(mounted.release);
+  // The open menu stays; what is chosen in it is no longer offered.
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Inspect collection' }));
+  expect(native.callHostAction).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('button', { name: 'More actions for Items' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Open session' })).toBe(session);
   fireEvent.click(session);
