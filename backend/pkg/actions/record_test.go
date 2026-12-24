@@ -517,12 +517,12 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 	require.NoError(t, err)
 	before := recording.Current()
 
-	require.NoError(t, root.Remove("activities.json"))
-	require.NoError(t, root.MkdirAll("activities.json", 0700))
+	require.NoError(t, root.Remove("activity-history.json"))
+	require.NoError(t, root.MkdirAll("activity-history.json", 0700))
 	blocked := true
 	t.Cleanup(func() {
 		if blocked {
-			require.NoError(t, root.Remove("activities.json"))
+			require.NoError(t, root.Remove("activity-history.json"))
 		}
 	})
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{
@@ -539,7 +539,7 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 	}
 	require.Equal(t, before, recording.Current(), "an undurable update cannot replace the current observation")
 
-	require.NoError(t, root.Remove("activities.json"))
+	require.NoError(t, root.Remove("activity-history.json"))
 	blocked = false
 	recording.Observe(ActionSnapshot{Sequence: 2, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})
 	finished := recording.Current()

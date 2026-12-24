@@ -154,7 +154,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	require.Empty(t, records[0].Presentation.Message)
 	require.Equal(t, &hostactivity.Actor{Kind: "agent", SessionLabel: ""}, records[0].Actor, "a snapshot that no window of the host asked for shows the kind and no session label")
 	require.Equal(t, sdkactivity.Source{PluginID: "alpha", ConnectionID: "cluster", Resource: nil}, records[0].Source)
-	persisted, err := root.ReadFile("activities.json")
+	persisted, err := root.ReadFile("activity-history.json")
 	require.NoError(t, err)
 	disk := string(persisted)
 	for _, private := range []string{
@@ -209,12 +209,12 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 	run.BindEvidence(ctx, pipelineGuardPlugin, exact)
 	require.Equal(t, run.ID(), receiveConsentTest(t, history.starts).RunID)
 	lastDurable := run.Current()
-	require.NoError(t, root.Remove("activities.json"))
-	require.NoError(t, root.MkdirAll("activities.json", 0700))
+	require.NoError(t, root.Remove("activity-history.json"))
+	require.NoError(t, root.MkdirAll("activity-history.json", 0700))
 	blocked := true
 	t.Cleanup(func() {
 		if blocked {
-			require.NoError(t, root.Remove("activities.json"))
+			require.NoError(t, root.Remove("activity-history.json"))
 		}
 		require.NoError(t, service.Shutdown())
 	})
@@ -226,7 +226,7 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 	outcome, observed := run.Outcome()
 	require.True(t, observed)
 	require.Equal(t, sdkaction.OutcomeSucceeded, outcome)
-	require.NoError(t, root.Remove("activities.json"))
+	require.NoError(t, root.Remove("activity-history.json"))
 	blocked = false
 	// Once the real outcome is known, a different relay classification cannot
 	// replace it even if the durable store becomes available again.

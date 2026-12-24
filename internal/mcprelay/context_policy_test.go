@@ -477,9 +477,9 @@ type countingStore struct {
 	saves atomic.Int32
 }
 
-func (s *countingStore) SaveMCPRelayConfig(cfg any) error {
+func (s *countingStore) SaveMCPRelayConfig(cfg, earlier any) error {
 	s.saves.Add(1)
-	return s.memoryStore.SaveMCPRelayConfig(cfg)
+	return s.memoryStore.SaveMCPRelayConfig(cfg, earlier)
 }
 
 // keysRelayWith is keysRelayOver with the store that the relay keeps its document in.

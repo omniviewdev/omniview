@@ -552,7 +552,7 @@ func TestRunHistoryFinishSurvivesActivityStoreFailureWithoutReplay(t *testing.T)
 	blocked := false
 	t.Cleanup(func() {
 		if blocked {
-			require.NoError(t, root.Remove("activities.json"))
+			require.NoError(t, root.Remove("activity-history.json"))
 		}
 		require.NoError(t, service.Shutdown())
 	})
@@ -561,20 +561,20 @@ func TestRunHistoryFinishSurvivesActivityStoreFailureWithoutReplay(t *testing.T)
 	hub.SetRecorder(NewRecorder(service, func(plugin, id string, err error, unavailable bool) {
 		notices <- recorderNotice{plugin: plugin, id: id, err: err, unavailable: unavailable}
 	}, testRunHistoryFunc(func(ctx context.Context, start RunStart) RunObserver {
-		require.NoError(t, root.Remove("activities.json"))
-		require.NoError(t, root.MkdirAll("activities.json", 0700))
+		require.NoError(t, root.Remove("activity-history.json"))
+		require.NoError(t, root.MkdirAll("activity-history.json", 0700))
 		blocked = true
 		return history.BindActionRun(ctx, start)
 	})))
 	request := pipelineGuardRequest(fixture)
-	require.NoError(t, root.Remove("activities.json"))
-	require.NoError(t, root.MkdirAll("activities.json", 0700))
+	require.NoError(t, root.Remove("activity-history.json"))
+	require.NoError(t, root.MkdirAll("activity-history.json", 0700))
 	blocked = true
 	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
 	require.Error(t, err)
 	require.Zero(t, provider.dispatches.Load())
 	require.Empty(t, history.starts, "failed activity admission must not bind history")
-	require.NoError(t, root.Remove("activities.json"))
+	require.NoError(t, root.Remove("activity-history.json"))
 	blocked = false
 
 	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
@@ -585,7 +585,7 @@ func TestRunHistoryFinishSurvivesActivityStoreFailureWithoutReplay(t *testing.T)
 	require.Equal(t, start.RunID, notice.id)
 	require.Error(t, notice.err)
 	require.True(t, notice.unavailable)
-	require.NoError(t, root.Remove("activities.json"))
+	require.NoError(t, root.Remove("activity-history.json"))
 	blocked = false
 	require.EqualValues(t, 1, provider.dispatches.Load())
 	require.Empty(t, history.starts)

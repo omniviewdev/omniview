@@ -117,6 +117,9 @@ type Config struct {
 	AgentContent      map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
+	// fromEarlier says that this start took over what a person changed in v0.36.0, which turned the server off or restricted
+	// something: the window says so once. Never saved.
+	fromEarlier bool
 	// ids are the connections that the plugins list, as the relay last read them (id_view.go). Never saved.
 	ids idView
 	// refused are the ids of the installed plugins that the host refuses for their id, as the relay last heard them. Never saved. A grant with no owner that one of them could have owned applies to nothing.
@@ -657,6 +660,34 @@ func (c *Config) scopeAccess(scope Scope) bool {
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
 
+// earlierView is the document as v0.36.0 is to read it. That build serves agents by its own, wider rules and holds none
+// of what was decided here since, so the server is off in it until a person turns it on there. It decides a borrowed
+// connection by the borrower's row of the id, so that row also takes what restricts the loan and the owner's connection.
+func (c *Config) earlierView() Config {
+	view := c.clone()
+	view.Enabled = false
+	for pluginID, owners := range view.BorrowedConnections {
+		for ownerID, loans := range owners {
+			for id, loan := range loans {
+				row := view.Connections[pluginID][id]
+				if row.ToolOverrides == nil {
+					row.ToolOverrides = map[string]ToolOverride{}
+				}
+				row.narrow(c.Connections[ownerID][id], view.Global.Preset)
+				row.narrow(loan, view.Global.Preset)
+				if loan.Preset == actions.PresetReadOnly && cmp.Or(row.Preset, view.Global.Preset) != actions.PresetNone {
+					row.Preset = actions.PresetReadOnly
+				}
+				if view.Connections[pluginID] == nil {
+					view.Connections[pluginID] = map[string]ConnectionPolicy{}
+				}
+				view.Connections[pluginID][id] = row
+			}
+		}
+	}
+	return view
+}
+
 // carriedPolicy is the first owner-scoped row of a borrowed connection: the restrictions of the row that a document saved before
 // borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, the preset "none" or
 // "read-only", a disabled tool and a required confirmation are carried; an allowance, the preset "all", a preset of the person's,
@@ -701,18 +732,7 @@ func (p *ConnectionPolicy) restrictAs(old ConnectionPolicy) {
 	if old.Preset == actions.PresetNone || (old.Preset == actions.PresetReadOnly && p.Preset == "") {
 		p.Preset = old.Preset
 	}
-	for name, override := range old.ToolOverrides {
-		kept := p.ToolOverrides[name]
-		if override.Enabled != nil && !*override.Enabled {
-			kept.Enabled = new(false)
-		}
-		if override.Confirm != nil && *override.Confirm {
-			kept.Confirm = new(true)
-		}
-		if !kept.empty() {
-			p.ToolOverrides[name] = kept
-		}
-	}
+	p.refuseTools(old.ToolOverrides)
 }
 
 // connectionRow is the row that an edit of a scope starts from: the scope's own, else, for a borrowed connection, what is carried
