@@ -150,6 +150,11 @@ export class Incompatibility {
  */
 export class KeptPluginFiles {
     "pluginID": string;
+
+    /**
+     * Name is the plugin's name as a package that was kept says it, for one that is no longer listed; empty where none was kept.
+     */
+    "name"?: string;
     "folders": string[];
 
     /** Creates a new KeptPluginFiles instance. */
@@ -168,10 +173,10 @@ export class KeptPluginFiles {
      * Creates a new KeptPluginFiles instance from a string or object.
      */
     static createFrom($$source: any = {}): KeptPluginFiles {
-        const $$createField1_0 = $$createType1;
+        const $$createField2_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("folders" in $$parsedSource) {
-            $$parsedSource["folders"] = $$createField1_0($$parsedSource["folders"]);
+            $$parsedSource["folders"] = $$createField2_0($$parsedSource["folders"]);
         }
         return new KeptPluginFiles($$parsedSource as Partial<KeptPluginFiles>);
     }

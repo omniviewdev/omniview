@@ -81,8 +81,10 @@ type IDRefusal struct {
 
 // KeptPluginFiles are the folders under the plugins directory that hold what recoveries of one plugin's interrupted installations set aside.
 type KeptPluginFiles struct {
-	PluginID string   `json:"pluginID"`
-	Folders  []string `json:"folders"`
+	PluginID string `json:"pluginID"`
+	// Name is the plugin's name as a package that was kept says it, for one that is no longer listed; empty where none was kept.
+	Name    string   `json:"name,omitempty"`
+	Folders []string `json:"folders"`
 }
 
 // What a person can do about an installation that was cut off and that the start could not end.

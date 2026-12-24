@@ -439,7 +439,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         } : undefined}
         footer={deps.kept === undefined ? undefined : (
           <Suspense fallback={null}>
-            <KeptFiles source={deps.kept} events={deps.events} nameOf={(pluginID) => model.row(pluginID)?.plugin.name ?? pluginID} />
+            <KeptFiles source={deps.kept} events={deps.events} nameOf={(pluginID) => model.row(pluginID)?.plugin.name} />
           </Suspense>
         )}
         working={installing} releaseChangingId={running?.id} localBusy={installFile.isPending || pickFolder.isPending || linkFolder.isPending} onLocalPick={deps.local === undefined ? undefined : (kind) => {

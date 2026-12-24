@@ -817,9 +817,9 @@ func (pm *pluginManager) createBackend(
 	})
 	process := new(processStart)
 	process.record = func(pid int) {
-		if err := pm.recordBackendProcess(id, location, pid); err != nil {
+		if recordErr := pm.recordBackendProcess(id, location, pid); recordErr != nil {
 			// A process is not always readable while it starts; it is recorded again once it has answered, and the load fails if it cannot be then.
-			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the plugin's process could not be recorded as it started", err, "pluginID", id)
+			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the plugin's process could not be recorded as it started", recordErr, "pluginID", id)
 		}
 	}
 	processLogger.RegisterSink(process)
@@ -892,9 +892,9 @@ func (pm *pluginManager) createBackend(
 		if pm.pidTracker != nil {
 			pm.pidTracker.Remove(id)
 		}
-		if err := pm.recordBackendProcess(id, location, process.pid); err != nil {
+		if recordErr := pm.recordBackendProcess(id, location, process.pid); recordErr != nil {
 			backend.Kill()
-			return nil, err
+			return nil, recordErr
 		}
 	}
 	// Closing the channel releases pending requests even when the transport

@@ -1837,7 +1837,7 @@ describe('the files a recovery kept', () => {
     return mounted;
   };
 
-  const files = [{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA'] }, { pluginID: 'gone', folders: ['/profile/plugins/.kept-gone-BBBB'] }];
+  const files = [{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA'] }, { pluginID: 'gone', name: 'Gone Plugin', folders: ['/profile/plugins/.kept-gone-BBBB'] }];
   const keptFiles = () => ({
     read: vi.fn<NonNullable<PluginsPageDeps['kept']>['read']>().mockResolvedValue(files),
     remove: vi.fn<NonNullable<PluginsPageDeps['kept']>['remove']>().mockResolvedValue(undefined),
@@ -1848,7 +1848,7 @@ describe('the files a recovery kept', () => {
     const { user } = await opened({ kept });
 
     expect(await screen.findByText('/profile/plugins/.kept-gone-BBBB')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Delete the files kept for gone…' }));
+    await user.click(screen.getByRole('button', { name: 'Delete the files kept for Gone Plugin…' }));
     expect(kept.remove).not.toHaveBeenCalled();
     kept.read.mockResolvedValue(files.slice(0, 1));
     await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: 'Delete', hidden: true }));
@@ -1859,6 +1859,7 @@ describe('the files a recovery kept', () => {
       expect(screen.queryByText('/profile/plugins/.kept-gone-BBBB')).toBeNull();
     });
     expect(screen.getByText('/profile/plugins/.kept-alpha-AAAA')).toBeVisible();
+    expect(document.activeElement?.closest('[data-pl-part="row"]')).not.toBeNull();
   });
 
   it('are named by the uninstall of their plugin, which deletes them', async () => {

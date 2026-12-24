@@ -121,7 +121,12 @@ export type LocalPluginPreview = {
 
 /** The work this page started on a plugin and has not seen the end of. */
 /** The folders that hold what recoveries of one plugin's interrupted installations set aside (`PluginManager.ListKeptPluginFiles`). */
-export type KeptFiles = { readonly pluginID: string; readonly folders: readonly string[] | null };
+export type KeptFiles = {
+  readonly pluginID: string;
+  /** The plugin's name as a package that was kept says it. */
+  readonly name?: string | undefined;
+  readonly folders: readonly string[] | null;
+};
 
 export type Operation = 'reload' | 'retry' | 'enable' | 'disable' | 'uninstall' | 'restore' | 'remove';
 

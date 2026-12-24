@@ -48,6 +48,7 @@ func TestAPersonIsToldWhereTheFilesWereKeptAndCanDeleteThem(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, kept, 2)
 	require.Equal(t, cutPlugin, kept[0].PluginID)
+	assert.Equal(t, "Acme", kept[0].Name, "a plugin that is no longer listed is still named")
 	require.Len(t, kept[0].Folders, 1)
 	assert.FileExists(t, filepath.Join(kept[0].Folders[0], "installed", theirs()[0]))
 	require.NoError(t, h.pm.DeleteKeptPluginFiles(cutPlugin))
