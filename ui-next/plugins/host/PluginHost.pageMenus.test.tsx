@@ -1394,7 +1394,9 @@ it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy ro
       expect(menus).toHaveLength(1);
       expect(menus[0].parentElement).toHaveAttribute('data-ov-menu-portal');
       const labels = Array.from(menus[0].querySelectorAll('[role="menuitem"]'), item => item.getAttribute('aria-label'));
-      expect(labels).toEqual(position === undefined ? HEADER_MENU_LABELS : ROW_MENU_LABELS[rows[position].tag === 'on' ? 'on' : 'off']);
+      // These rows have a name to copy, so their menu has the host's Copy after the kind's own entry.
+      const [own, ...offered] = position === undefined ? HEADER_MENU_LABELS : ROW_MENU_LABELS[rows[position].tag === 'on' ? 'on' : 'off'];
+      expect(labels).toEqual(position === undefined ? [own, ...offered] : [own, 'Copy', ...offered]);
       dismissMenu();
       expect(popups()).toHaveLength(0);
       return { rowIndex: position, ms, popups: menus.length };
