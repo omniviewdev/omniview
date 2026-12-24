@@ -173,8 +173,10 @@ function placeOf({ route, entry, page, kind, connection }: PageFacts): Place {
  * What a detail page is about: the resource the action host's instance names when it is the one the page says (it carries the incarnation the page displays), else the one the page's key names. A route that names its connection has its key in the tab's
  * context (the frame of that route is read in that connection alone). A route that names none is read in the plugin's only connection, which can change while the frame stays: its key is the frame's, and only while the frame says it was read in the
  * connection the page is read in now.
+ *
+ * The action host has no instance for a moment on every new version of the object: the view ends the record it had before the page draws the next one. While it has none, the reference that this visit's page already named for the key stands.
  */
-function detailSubject(facts: PageFacts, connection: string, evidence: ActionEvidence | undefined, frame: PageFrame | undefined): SubjectV1 | undefined {
+function detailSubject(facts: PageFacts, connection: string, evidence: ActionEvidence | undefined, frame: PageFrame | undefined, before: PageContextV1 | undefined): SubjectV1 | undefined {
   const context = facts.active.tab.face.context;
   const key = facts.connection.named !== undefined ? context?.resourceKey : frame?.about?.connection === connection ? frame.about.resourceKey : undefined;
   if (key === undefined || key === '') {
@@ -182,7 +184,8 @@ function detailSubject(facts: PageFacts, connection: string, evidence: ActionEvi
   }
 
   const held = evidence?.instance;
-  const reference = held?.kind === 'resource' && held.route.connection === connection && addressKey(held.reference.address) === key ? held.reference : undefined;
+  const said = held === undefined && before?.visit === facts.active.visit && before.connection === connection && before.subject?.kind === 'resource' ? { route: before.subject.route, reference: before.subject.reference } : held?.kind === 'resource' ? held : undefined;
+  const reference = said !== undefined && said.route.connection === connection && addressKey(said.reference.address) === key ? said.reference : undefined;
   const found = reference === undefined ? addressOfKey(key) : undefined;
   const name = context?.resource?.name;
   const label = typeof name === 'string' && name !== '' ? name : undefined;
@@ -193,7 +196,7 @@ function detailSubject(facts: PageFacts, connection: string, evidence: ActionEvi
   return found === undefined ? undefined : { kind: 'resource', route: { connection }, reference: { address: found }, ...labelled(label) };
 }
 
-function subjectOf(facts: PageFacts, place: Place, evidence: ActionEvidence | undefined, frame: PageFrame | undefined): SubjectV1 | undefined {
+function subjectOf(facts: PageFacts, place: Place, evidence: ActionEvidence | undefined, frame: PageFrame | undefined, before: PageContextV1 | undefined): SubjectV1 | undefined {
   const { connection } = place;
   switch (facts.kind) {
     case 'list':
@@ -203,7 +206,7 @@ function subjectOf(facts: PageFacts, place: Place, evidence: ActionEvidence | un
     }
 
     case 'detail':
-      return connection === undefined ? undefined : detailSubject(facts, connection, evidence, frame);
+      return connection === undefined ? undefined : detailSubject(facts, connection, evidence, frame, before);
     case 'overview':
       return connection === undefined ? undefined : { kind: 'connection', route: { connection } };
     case 'graph': {
@@ -246,12 +249,12 @@ function panelOf(tool: string | undefined, context: TabContext | undefined): Pag
   return { tool: named, subject };
 }
 
-function inputOf(facts: PageFacts, evidence: ActionEvidence | undefined, frame: PageFrame | undefined, parts: TabParts | undefined, panel: PageInput['panel']): PageInput {
+function inputOf(facts: PageFacts, evidence: ActionEvidence | undefined, frame: PageFrame | undefined, parts: TabParts | undefined, panel: PageInput['panel'], before: PageContextV1 | undefined): PageInput {
   const { active, kind } = facts;
   const { tab } = active;
   const live = evidence !== undefined && evidence.tabId === active.tabId && evidence.visit === active.visit ? evidence : undefined;
   const place = placeOf(facts);
-  const subject = subjectOf(facts, place, live, frame);
+  const subject = subjectOf(facts, place, live, frame, before);
   const focus = parts?.focus ?? (kind === 'list' || kind === 'filter-list' ? instanceFocus(live) : undefined);
   const scope = facts.scope?.flatMap((entry) => (entry.match === 'oneOf' ? [{ dimension: entry.dimension, values: entry.values }] : []));
   return {
@@ -336,7 +339,7 @@ export function createPageContext({ tabs, plugins, connections, scopes, parts, f
       return before.record;
     }
 
-    const record = derivePageContext(inputOf(now, evidence, frame, held, panelOf(tool, context)), before?.record);
+    const record = derivePageContext(inputOf(now, evidence, frame, held, panelOf(tool, context), before?.record), before?.record);
     made = { facts: now, parts: held, version, tool, context, evidence, frame, panelState, record };
     return record;
   };

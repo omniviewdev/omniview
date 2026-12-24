@@ -22,10 +22,12 @@ import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { ServesGate } from './ServesGate';
-import { PluginHost } from './PluginHost';
+import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
 import { NO_ROUTE } from './route';
+import { addressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
+import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 
 // The host's own points of a resource, on pages and rows of a plugin that does nothing for them: no scope key, no outlet. The contributors own no type. What a contributor is told of the resource is the host's
 // reading of it, which the fixture answers as the host's Go does, and never what the page's record says.
@@ -169,14 +171,14 @@ const changed = () => {
 
 const ROWS: readonly Row[] = Array.from({ length: 100 }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
 
-type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord };
+type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord; /** Is sent the record of the page on screen, as the host is. */ readonly shared?: (record: string) => void };
 /** The Overview of the fixture's owner as typed content, which cards of others follow: its one section says `Owner facts`. */
 const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }] };
 
 /** What a test does with a page once its record has gone silent and answered again. */
 type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
-async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [] }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
+async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
   const sidebar = contributors.includes(spanners);
   await authority.replaceSources([...contributors, sidebar ? sidebarOwner : owner]);
@@ -286,7 +288,11 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
   const session = openSession(memoryStorage(text).storage, text);
   let tabs!: TabsStore;
   // As the window's screen has them: what placements ask of connections is read beside the pages.
-  render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+  const pageSharing: PluginHostProps['pageSharing'] = shared === undefined ? undefined : {
+    host: { wants: async () => 'page', publish: async (_document, sent) => shared(sent), onWants: () => () => undefined },
+    server: { read: async () => ({ contextUnanswered: false, running: true }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
+  };
+  render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} pageSharing={pageSharing}
     terminals={{ shells: { getSnapshot: () => NO_SHELLS, subscribe: () => () => undefined } }}
     session={{ ...session, attach: (parts) => {
       tabs = parts.tabs as TabsStore;
@@ -537,6 +543,32 @@ describe('the host\'s points on the page of a resource', () => {
     show(recordOf('first'));
     expect(await screen.findByRole('tab', { name: 'Cog face', selected: false })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+  });
+
+  it('says the page with its object all the while a new version of it comes: the window sends nothing for it', async () => {
+    const sent: string[] = [];
+    const { show } = await mount('detail', [], { shared: (record) => sent.push(record) });
+    // A record of a live view has an extension root, which its view ends as soon as it has a newer one, before the page draws that one.
+    const view = new CollectionRootSource('owner', 'west', 'view', 'items', 'acme', 'saved', 'items');
+    const version = (revision: string) => {
+      // The host's key of an object is its address's: the tab holds it, and the record of the page names its subject by it.
+      const named = recordOf('first');
+      const record = { ...named, addressKey: addressKey(named.record.reference.address) ?? '' };
+      view.remember(record, revision);
+      act(() => {
+        view.publish('1', new Map([[record.key, record]]));
+      });
+      return record;
+    };
+
+    show(version('1'));
+    await waitFor(() => {
+      expect(sent.at(-1)).toContain('uid-first');
+    });
+    const before = sent.length;
+    show(version('2'));
+    await act(async () => {});
+    expect(sent.slice(before)).toEqual([]);
   });
 
   it('takes away a tab that no longer applies', async () => {
