@@ -18,8 +18,8 @@ const (
 )
 
 // Gate is what one call of an agent may be shown, in the policy that the call was admitted under. It is the one place
-// where page context asks for permission. An implementation answers from what it holds: it calls no plugin, and it
-// answers false for a plugin, a connection or a type that it does not know.
+// where page context asks for permission. It answers from the policy alone and calls no plugin: whether a plugin owns a
+// connection, or a type is declared, is not its answer, and a caller withholds what it does not know.
 type Gate interface {
 	// Principal is the agent of the call.
 	Principal() invocation.Principal
