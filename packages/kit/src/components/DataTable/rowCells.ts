@@ -14,15 +14,16 @@ function chipWords(chips: Element): string {
   return [...shown, ...(rest == null ? [] : [rest.slice(rest.indexOf(': ') + 2)])].join(', ');
 }
 
-/** The words of an element as a person reads them, a line for each part that is set apart: a button is a command and no value, and an age says its date. */
+/** The date an age cell is the age of, from the tip it says it in (`ageTip`). */
+function dateOf(cell: Element): string | undefined {
+  const tip = cell.querySelector('[data-ov-tip]');
+  return tip?.textContent === cell.textContent ? /^(\d{4}-\d\d-\d\d \d\d:\d\d UTC) \u00b7 /.exec(tip.getAttribute('data-ov-tip') ?? '')?.[1] : undefined;
+}
+
+/** The words of an element as a person reads them, a line for each part that is set apart: a button is a command and no value. */
 function words(element: Element): string[] {
   if (element.tagName === 'BUTTON') {
     return [];
-  }
-
-  const at = element.getAttribute('data-ov-at');
-  if (at !== null) {
-    return [new Date(Number(at)).toISOString()];
   }
 
   // Text of its own makes one run of an element, with the marks inside it.
@@ -35,10 +36,11 @@ function words(element: Element): string[] {
 
 /**
  * What the row of `trigger` (a `DataTable` row, or anything inside one) says, column by column as it is drawn: what a person reads there, whole where the screen cuts it. A column of the table's own (the selection, the row's menu), a
- * sensitive value, a missing value and a cell with no words say nothing. Read when it is asked (a menu that opens), never while rows render.
+ * sensitive value, a missing value and a cell with no words say nothing. An age says its date, and a column whose words `textOf` answers says those
+ * in place of what its cell draws (a name drawn as a button). Read when it is asked (a menu that opens), never while rows render.
  * @category Tables & lists
  */
-export function rowCells(trigger: Element): RowCell[] {
+export function rowCells(trigger: Element, textOf?: (column: string) => string | undefined): RowCell[] {
   const row = trigger.closest<HTMLTableRowElement>('tr[data-ov-index]');
   const heads = row?.closest('table')?.tHead?.rows[0]?.cells;
   if (row === null || heads === undefined) {
@@ -52,7 +54,10 @@ export function rowCells(trigger: Element): RowCell[] {
 
     const chips = cell.querySelector('[data-ov-part="chip-row"]');
     const header = heads[index]?.textContent.trim() ?? '';
-    const text = chips === null ? words(cell).filter((word) => word !== '').join('\n') : chipWords(chips);
+    const column = heads[index]?.getAttribute('data-ov-column');
+    const own = column == null ? undefined : textOf?.(column);
+    const drawn = () => words(cell).filter((word) => word !== '').join('\n');
+    const text = chips === null ? dateOf(cell) ?? (own === undefined || own === '' ? drawn() : own) : chipWords(chips);
     return header === '' || text === '' || text === MISSING ? [] : [{ header, text }];
   });
 }

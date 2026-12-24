@@ -732,7 +732,7 @@ describe('a held selection column', () => {
 
 describe('what a row says (rowCells)', () => {
   type Named = { readonly id: string };
-  const said = (cells: ReadonlyArray<DataTableColumn<Named>>) => {
+  const said = (cells: ReadonlyArray<DataTableColumn<Named>>, textOf?: (column: string) => string | undefined) => {
     let trigger: Element | undefined;
     const menus = { rows: (_key: string | undefined, element: HTMLElement) => {
       trigger = element;
@@ -744,7 +744,7 @@ describe('what a row says (rowCells)', () => {
       </MenuHost>,
     );
     fireEvent.contextMenu(screen.getAllByRole('cell')[0]!, { button: 2 });
-    return Object.fromEntries(rowCells(trigger!).map(({ header, text }) => [header, text]));
+    return rowCells(trigger!, textOf).map(({ header, text }) => [header, text]);
   };
 
   it('keeps stacked parts apart, gives every tag, the date of an age and no command', () => {
@@ -756,12 +756,27 @@ describe('what a row says (rowCells)', () => {
       { id: 'tags', header: 'Tags', fit: 'flex', cell: () => <CellView cell={{ kind: 'tags', items: tags }} /> },
       { id: 'age', header: 'Age', fit: 'fixed', width: 60, cell: () => <CellView cell={{ kind: 'age', at }} /> },
       { id: 'commands', header: 'Commands', fit: 'fixed', width: 80, cell: () => <button type="button">Connect</button> },
-    ])).toEqual({
-      Name: 'web-1\narn:1',
-      Marked: 'web',
-      Tags: `${tags.slice(0, 8).map((tag) => tag.text).join(', ')}, t8, t9, t10`,
-      Age: '2026-01-02T03:04:05.000Z',
-    });
+    ])).toEqual([
+      ['Name', 'web-1\narn:1'],
+      ['Marked', 'web'],
+      ['Tags', `${tags.slice(0, 8).map((tag) => tag.text).join(', ')}, t8, t9, t10`],
+      ['Age', '2026-01-02 03:04 UTC'],
+    ]);
+  });
+
+  it('asks a column for its own words first, by the column and not by its header, and offers a name that is drawn as a button', () => {
+    const at = Date.UTC(2026, 0, 2, 3, 4, 5);
+    expect(said([
+      { id: 'name', header: 'Name', fit: 'id', cell: (row) => <button type="button">{row.id}</button> },
+      { id: 'spec', header: 'Ready', fit: 'flex', cell: () => 'drawn' },
+      { id: 'status', header: 'Ready', fit: 'flex', cell: () => 'other' },
+      { id: 'age', header: 'Age', fit: 'fixed', width: 60, cell: () => <CellView cell={{ kind: 'age', at }} /> },
+    ], (column) => ({ name: 'web-1', status: 'own words', age: '3d' })[column])).toEqual([
+      ['Name', 'web-1'],
+      ['Ready', 'drawn'],
+      ['Ready', 'own words'],
+      ['Age', '2026-01-02 03:04 UTC'],
+    ]);
   });
 });
 

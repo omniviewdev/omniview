@@ -31,7 +31,7 @@ const definition = {
 } satisfies ListPageDefinition<Item>;
 
 const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({ state: { kind: 'ready' }, rows, complete: true, refreshing: false, refresh: async () => undefined });
-type Extra = Pick<ListPageProps<Item>, 'onCopyValue' | 'onRowMenuGone' | 'selection'>;
+type Extra = Pick<ListPageProps<Item>, 'onCopyValue' | 'onRowMenuNotice' | 'selection'>;
 const page = (extra: Extra = {}, rows?: readonly Item[], shown: ListPageDefinition<Item> = definition) => (
   <MenuHost>
     <ListPage definition={shown} source={source(rows)} {...extra} />
@@ -88,11 +88,11 @@ describe('ListPage: the button of a row and copying from it', () => {
 
   it('stays open while its row is the same object, and acts on the newest one at the click', async () => {
     const onCopyValue = vi.fn();
-    const onRowMenuGone = vi.fn();
+    const onRowMenuNotice = vi.fn();
     const chosen = vi.fn();
     const rowMenu = (row: Item): readonly MenuItem[] => [{ kind: 'action', id: 'open', label: 'Open', onSelect: () => chosen('own', row.address) }];
-    const selection: Extra['selection'] = { actions: [], getRowIdentity: (row) => (row as Item).key, rowItems: (row) => [{ kind: 'action', id: 'remove', label: 'Remove', onSelect: () => chosen('host', row.address) }] };
-    const props = { onCopyValue, onRowMenuGone, selection };
+    const selection: Extra['selection'] = { actions: [], getRowIdentity: (row) => row.key, rowItems: (row) => [{ kind: 'action', id: 'remove', label: 'Remove', onSelect: () => chosen('host', row.address) }] };
+    const props = { onCopyValue, onRowMenuNotice, selection };
     const shown = { ...definition, rowMenu };
     const user = userEvent.setup();
     const { rerender } = render(page(props, undefined, shown));
@@ -108,27 +108,63 @@ describe('ListPage: the button of a row and copying from it', () => {
     rerender(page(props, [ITEMS[0], { ...ITEMS[1], address: '10.0.0.9' }, ITEMS[2]], shown));
     await user.click(screen.getByRole('menuitem', { name: 'Address' }));
     expect(onCopyValue).toHaveBeenCalledExactlyOnceWith('10.0.0.9');
-    expect(onRowMenuGone).not.toHaveBeenCalled();
+    expect(onRowMenuNotice).not.toHaveBeenCalled();
   });
 
   it.each<[string, readonly Item[]]>([
-    ['went', [ITEMS[0]!, ITEMS[2]!]],
-    ['was replaced under its key', [ITEMS[0]!, { ...ITEMS[1]!, address: 'another' }, ITEMS[2]!]],
+    ['went', [ITEMS[0], ITEMS[2]]],
+    ['was replaced under its key', [ITEMS[0], { ...ITEMS[1], address: 'another' }, ITEMS[2]]],
   ])('closes and says so when its object %s', async (_how, rows) => {
-    const onRowMenuGone = vi.fn();
+    const onRowMenuNotice = vi.fn();
     // An object's identity: here its address says which object it is.
-    const selection: Extra['selection'] = { actions: [], getRowIdentity: (row) => (row as Item).address };
-    const props = { onRowMenuGone, selection, onCopyValue: vi.fn() };
+    const selection: Extra['selection'] = { actions: [], getRowIdentity: (row) => row.address };
+    const props = { onRowMenuNotice, selection, onCopyValue: vi.fn() };
     const { rerender } = render(page(props));
     await userEvent.setup().click(button('beta'));
     rerender(page(props, rows));
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(onRowMenuGone).toHaveBeenCalledExactlyOnceWith('beta');
+    expect(onRowMenuNotice).toHaveBeenCalledExactlyOnceWith('beta is no longer in the list');
+  });
+
+  it('acts on the newest row from inside a group too, and says so when that row no longer allows the item', async () => {
+    const onRowMenuNotice = vi.fn();
+    const chosen = vi.fn();
+    const rowMenu = (row: Item): readonly MenuItem[] => row.address === 'locked' ? [] : [{ kind: 'group', id: 'tools', items: [
+      { kind: 'action', id: 'open', label: 'Open', onSelect: () => chosen(row.address) },
+    ] }];
+    const shown = { ...definition, rowMenu };
+    const user = userEvent.setup();
+    const { rerender } = render(page({ onRowMenuNotice }, undefined, shown));
+    for (const address of ['10.0.0.7', 'locked']) {
+      await user.click(button('beta'));
+      rerender(page({ onRowMenuNotice }, [ITEMS[0], { ...ITEMS[1], address }, ITEMS[2]], shown));
+      await user.click(screen.getByRole('menuitem', { name: 'Open' }));
+    }
+
+    expect(chosen.mock.calls).toEqual([['10.0.0.7']]);
+    expect(onRowMenuNotice).toHaveBeenCalledExactlyOnceWith('beta changed, so nothing was done.');
+  });
+
+  it('says in the open menu what the newest row allows', async () => {
+    const chosen = vi.fn();
+    const rowMenu = (row: Item): readonly MenuItem[] => [{ kind: 'group', id: 'tools', items: [
+      { kind: 'action', id: 'open', label: 'Open', disabled: row.address === 'starting' && 'Not running', onSelect: () => chosen(row.address) },
+    ] }];
+    const shown = { ...definition, rowMenu };
+    const user = userEvent.setup();
+    const starting = [ITEMS[0], { ...ITEMS[1], address: 'starting' }, ITEMS[2]];
+    const { rerender } = render(page({ onRowMenuNotice: vi.fn() }, starting, shown));
+    await user.click(button('beta'));
+    expect(screen.getByRole('menuitem', { name: 'Open' })).toHaveAttribute('aria-disabled', 'true');
+    rerender(page({ onRowMenuNotice: vi.fn() }, ITEMS, shown));
+    expect(screen.getByRole('menuitem', { name: 'Open' })).not.toHaveAttribute('aria-disabled', 'true');
+    await user.click(screen.getByRole('menuitem', { name: 'Open' }));
+    expect(chosen).toHaveBeenCalledExactlyOnceWith(ITEMS[1].address);
   });
 
   it('copies the text a column says of the row, where it says one', async () => {
     const onCopyValue = vi.fn();
-    const stacked = { ...definition, columns: [{ id: 'name', header: 'Name', fit: 'id' as const, text: (row: Item) => row.name, cell: (row: Item) => <div><span>{row.name}</span><span>{row.key}</span></div> }] };
+    const stacked = { ...definition, columns: [{ id: 'name', header: 'Name', fit: 'id' as const, text: (row: Item) => row.name, cell: (row: Item) => <button type="button">{row.name}</button> }] };
     render(page({ onCopyValue }, undefined, stacked));
     const user = userEvent.setup();
     await user.click(button('alpha'));

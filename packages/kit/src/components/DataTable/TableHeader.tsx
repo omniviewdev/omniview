@@ -112,6 +112,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
           return (
             <th
               key={column.id}
+              data-ov-column={column.id}
               scope="col"
               className={styles.head}
               data-ov-align={column.align === 'end' ? 'end' : undefined}

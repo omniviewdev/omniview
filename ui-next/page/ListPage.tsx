@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, resolveColumns, useMenu, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuAction, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, resolveColumns, useMenu, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -39,8 +39,8 @@ type ListMenus<TRow> = {
    * Host-only: puts the text a person chose in a row's menu on the clipboard and says how that went. With it every row has a menu, which offers what each column of the row says and, from a selected row among several, their names.
    */
   readonly onCopyValue?: ((text: string) => void) | undefined;
-  /** Host-only: an open row menu was closed because the object of its row is gone or replaced. It is told what the row was called. */
-  readonly onRowMenuGone?: ((label: string) => void) | undefined;
+  /** Host-only: what the person is told about a row menu: it was closed because the object of its row is gone or replaced, or an item chosen from it is not offered by the row as it is now. */
+  readonly onRowMenuNotice?: ((title: string) => void) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   /** Host-only: changing the revision dismisses an open header menu even if the list scope is unchanged. */
@@ -96,40 +96,73 @@ function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow
   }
 }
 
-/** The action at `path`, the ids from the menu to it. */
-function actionAt(items: readonly MenuItem[], [id, ...rest]: readonly string[]): MenuAction | undefined {
-  const item = items.find((candidate) => 'id' in candidate && candidate.id === id);
-  if (rest.length === 0) {
-    return item?.kind === 'action' ? item : undefined;
+/** The entry of a menu with this id, wherever it stands. */
+function entryOf(items: readonly MenuItem[], id: string): MenuItem | undefined {
+  for (const item of items) {
+    const found = item.id === id ? item : item.kind === 'submenu' || item.kind === 'group' ? entryOf(item.items, id) : undefined;
+    if (found !== undefined) {
+      return found;
+    }
   }
 
-  return item?.kind === 'submenu' ? actionAt(item.items, rest) : undefined;
+  return undefined;
 }
 
-/**
- * The items of an open row menu, whose actions are those of the row as it is when one is chosen: `changed` answers its items then, or nothing while the row is the one they were made of. An action that the newer row does not offer, or
- * offers as unavailable, does nothing.
- */
-function latestItems(items: readonly MenuItem[], changed: () => readonly MenuItem[] | undefined, path: readonly string[] = []): readonly MenuItem[] {
-  return items.map((item) => {
-    if (item.kind === 'submenu') {
-      return { ...item, items: latestItems(item.items, changed, [...path, item.id]) };
-    }
-
-    if (item.kind !== 'action') {
+/** `items` with each of the page's own unavailable, or available, as `newer` says it is now; the same array while none differs. */
+function stated(items: readonly MenuItem[], newer: readonly MenuItem[]): readonly MenuItem[] {
+  let changed = false;
+  const next = items.map((item): MenuItem => {
+    if (item.kind === 'separator' || item.kind === 'radio') {
       return item;
     }
 
-    return {
-      ...item,
-      onSelect: () => {
-        const now = changed();
-        const action = now === undefined ? item : actionAt(now, [...path, item.id]);
-        if (action !== undefined && (action.disabled === undefined || action.disabled === false)) {
-          action.onSelect();
-        }
-      },
-    };
+    if (item.kind === 'group' || item.kind === 'submenu') {
+      const inner = stated(item.items, newer);
+      changed ||= inner !== item.items;
+      return inner === item.items ? item : { ...item, items: inner };
+    }
+
+    const found = entryOf(newer, item.id);
+    if (found?.kind !== item.kind || found.disabled === item.disabled) {
+      return item;
+    }
+
+    changed = true;
+    return { ...item, disabled: found.disabled };
+  });
+  return changed ? next : items;
+}
+
+/**
+ * The items of an open row menu, which act on the row as it is when one is chosen: `changed` answers its items then, or nothing while the row is the one they were made of. Where the newer row does not offer the chosen one, or offers it
+ * as unavailable, nothing is done and `refused` is told.
+ */
+function latestItems(items: readonly MenuItem[], changed: () => readonly MenuItem[] | undefined, refused: () => void): readonly MenuItem[] {
+  const newest = <T extends MenuItem>(made: T): T | undefined => {
+    const now = changed();
+    const found = now === undefined ? made : entryOf(now, made.id) as T | undefined;
+    if (found === undefined || ('disabled' in found && found.disabled !== undefined && found.disabled !== false)) {
+      refused();
+      return undefined;
+    }
+
+    return found;
+  };
+
+  return items.map((item) => {
+    switch (item.kind) {
+      case 'submenu':
+      case 'group':
+        return { ...item, items: latestItems(item.items, changed, refused) };
+      case 'action':
+        return { ...item, onSelect: () => newest(item)?.onSelect() };
+      case 'checkbox':
+        return { ...item, onChange: (checked: boolean) => newest(item)?.onChange(checked) };
+      case 'radio':
+        return { ...item, onChange: (value: string) => newest(item)?.onChange(value) };
+      case 'separator':
+        return item;
+    }
   });
 }
 
@@ -735,7 +768,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuGone,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -881,13 +914,16 @@ function ListCollection<TRow>({
     return identity === row ? undefined : identity;
   }, [getRowIdentity]);
   const opening = useRef<{
-    readonly row: TRow;
+    /** The version of the object the menu says the items of. */
+    row: TRow;
     readonly key: string;
     readonly object: unknown;
     /** The menu holds what the host or a filter list made of this list's readable rows, so it goes when they do. */
     readonly bound: boolean;
     readonly selectionScope: Record<string, unknown> | undefined;
     readonly dismiss: () => void;
+    /** Says what a newer version of the row's object allows of the page's own items. */
+    readonly redraw: (row: TRow) => void;
   } | undefined>(undefined);
   // Check identity only while a menu is open. An immutable row can survive a watch patch or sort by reference.
   useLayoutEffect(() => {
@@ -907,19 +943,22 @@ function ListCollection<TRow>({
     // A newer version of the object keeps the menu: its items act on the row as it is when they are chosen.
     const now = actionRows.includes(target.row) ? target.row : actionRows.find(row => getRowKey(row) === target.key);
     if (now === undefined || objectOf(now) !== target.object) {
-      onRowMenuGone?.(rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one);
+      onRowMenuNotice?.(`${rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one} is no longer in the list`);
       target.dismiss();
     } else if (target.selectionScope !== undefined && (!ready || rowItems === undefined || target.selectionScope !== selectionScope
       || (actionRows !== rows && !rows.some(row => getRowKey(row) === target.key)))) {
       target.dismiss();
+    } else if (now !== target.row) {
+      target.row = now;
+      target.redraw(now);
     }
-  }, [actionRows, definition, getRowKey, nameColumn, objectOf, onRowMenuGone, ready, rowItems, rows, selectionScope]);
+  }, [actionRows, definition, getRowKey, nameColumn, objectOf, onRowMenuNotice, ready, rowItems, rows, selectionScope]);
   useLayoutEffect(() => () => opening.current?.dismiss(), []);
 
   // Copying reads what is on screen, so rows that nothing may be done to offer it too.
   const copying = (row: TRow, key: string, trigger: Element) => onCopyValue === undefined ? NO_ITEMS
-    : rowCopyItems(trigger, selectedNames(key), onCopyValue, header => {
-      const text = columns.find(column => column.header === header)?.text?.(row);
+    : rowCopyItems(trigger, selectedNames(key), onCopyValue, id => {
+      const text = columns.find(column => column.id === id)?.text?.(row);
       return typeof text === 'string' ? text : text?.map(run => run.text).join('\n');
     });
 
@@ -968,22 +1007,43 @@ function ListCollection<TRow>({
     const items = latestItems(made.items, () => {
       const now = latest.current?.rows?.find((candidate) => getRowKey(candidate) === key);
       return now === row || now === undefined ? undefined : latest.current?.itemsOf(now, key, trigger)?.items ?? NO_ITEMS;
-    });
+    }, () => onRowMenuNotice?.(`${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} changed, so nothing was done.`));
     const actionScope = made.hosted ? selectionScope : undefined;
     const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
     const bound = compact === true || actionScope !== undefined;
-    if (!bound && onRowMenuGone === undefined) {
+    if (!bound && onRowMenuNotice === undefined) {
       return menu;
     }
 
     return {
       items: 'subscribe' in menu ? menu.items : menu,
       subscribe(update) {
+        let shown = 'subscribe' in menu ? menu.items : menu;
+        let drawn = shown;
+        let newer: readonly MenuItem[] | undefined;
+        const publish = () => {
+          const next = newer === undefined ? shown : stated(shown, newer);
+          if (next !== drawn) {
+            drawn = next;
+            update(next);
+          }
+        };
+
         const target = { row, key, object: objectOf(row), bound, selectionScope: actionScope, dismiss: () => {
           update(null);
+        }, redraw: (now: TRow) => {
+          newer = ownItems(definition, now);
+          publish();
         } };
         opening.current = target;
-        const unsubscribe = 'subscribe' in menu ? menu.subscribe(update) : undefined;
+        const unsubscribe = 'subscribe' in menu ? menu.subscribe((next) => {
+          if (next === null) {
+            update(null);
+          } else {
+            shown = next;
+            publish();
+          }
+        }) : undefined;
         return (selected) => {
           if (opening.current === target) {
             opening.current = undefined;

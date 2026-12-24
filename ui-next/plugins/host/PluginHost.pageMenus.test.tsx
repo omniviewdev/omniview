@@ -810,7 +810,9 @@ it('runs a chosen row action on the version of the object that the list has at t
   set([observedRow(ROWS[0], 'observed-a', 'west', '2')]);
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
   // The runner refuses a call whose version the list no longer has, so this call is bound to the newer one.
-  await waitFor(() => expect(nativeActions.startResourceAction).toHaveBeenCalledOnce());
+  await waitFor(() => {
+    expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+  });
   expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull();
 });
 

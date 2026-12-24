@@ -4448,7 +4448,7 @@ export type RowCell = {
 };
 
 // @public
-export function rowCells(trigger: Element): RowCell[];
+export function rowCells(trigger: Element, textOf?: (column: string) => string | undefined): RowCell[];
 
 // @public
 export function runChord(scope?: RunChordScope | undefined): string;

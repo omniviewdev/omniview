@@ -425,7 +425,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: var(--ov-spacing-4);
   }
 
   /* A control of the end pin is in view wherever the table is scrolled, but the region's scroll padding is for what the pin covers: without this the focus moves the table to clear the pin's own button. WebKit needs more than the pin's width. */
