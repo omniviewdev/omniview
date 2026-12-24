@@ -140,6 +140,9 @@ type held struct{}
 func (held) PluginName(string) (string, bool)   { return "Demo", true }
 func (held) Name(string, string) (string, bool) { return "Lab", true }
 func (held) Owners(string) []string             { return []string{plugin} }
+func (held) Facts(context.Context, agentcontext.SignalRequest) agentcontext.SignalFacts {
+	return agentcontext.SignalFacts{}
+}
 func (held) Workspaces() []agentcontext.Workspace {
 	return []agentcontext.Workspace{{Name: "main", Visible: true}}
 }
@@ -210,7 +213,7 @@ func newRig(t *testing.T) *rig {
 	r.source = healthsource.New(healthsource.Config{Host: r.host, Registry: r.registry, Checks: r.engine.Checks})
 	store := agentcontext.NewStore()
 	store.SetSharing(agentcontext.SharingPage)
-	r.view = agentcontext.NewView(store, held{}, held{}, r.source, held{}, time.Now)
+	r.view = agentcontext.NewView(store, held{}, held{}, r.source, held{}, held{}, time.Now)
 	t.Cleanup(r.view.Close)
 	record := `{"v":1,"visit":1,"unsaved":false,"connection":"c1","page":{"plugin":"demo","contribution":"widgets","kind":"detail",` +
 		`"title":"one","crumbs":[]},"subject":{"kind":"resource","route":{"connection":"c1"},"reference":{"address":` +
@@ -249,7 +252,7 @@ type health struct {
 
 func (r *rig) health(t *testing.T, g gate) (health, string) {
 	t.Helper()
-	body, err := r.view.Read(g, "", func([]byte) bool { return true })
+	body, err := r.view.Read(t.Context(), g, "", func([]byte) bool { return true })
 	require.NoError(t, err)
 	var answer struct {
 		Subject struct {

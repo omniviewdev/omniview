@@ -74,7 +74,9 @@ func (f *Family) current() toolcatalog.HostTool {
 				"A subject's health is what the checks found on it: open findings, the checks of its type and couldNotJudge of them; " +
 				"checked false means it was not checked, never that it is fine, and why says which: no-check (no check looks at the type), " +
 				"not-yet, gone (the object is not there), could-not-judge, off, turned-off, incomplete means only part of the type " +
-				"was listed, and any other word why the type cannot be read.",
+				"was listed, and any other word why the type cannot be read. A subject's signals are its current values and newest " +
+				"events of severity warning or worse, where telemetry may be read: age says how long ago a value was measured " +
+				"or not known, state no data means its source holds no value and not read that it could not be asked.",
 			Keywords: []string{"context", "page", "screen", "looking", "open", "selection", "window"},
 			Icon:     "", Scope: sdkaction.ScopePlugin, Streaming: false, Effect: sdkaction.EffectRead,
 			ParamsSchema: params.Ptr(), OutputSchema: nil, Hidden: false, Group: "", Order: 0, Confirmation: nil, Availability: nil, Cancellation: "",
@@ -113,7 +115,7 @@ func windowOf(arguments json.RawMessage) (string, bool) {
 // answer is what gate is shown of the window, cut to the room that the reply of the call has.
 func (f *Family) answer(ctx context.Context, gate agentcontext.Gate, window string) toolcatalog.HostResult {
 	room := agentout.BodyBytesFrom(ctx)
-	body, err := f.view.Read(gate, window, func(body []byte) bool { return agentout.BodyCost(body) <= room })
+	body, err := f.view.Read(ctx, gate, window, func(body []byte) bool { return agentout.BodyCost(body) <= room })
 	switch {
 	case errors.Is(err, agentcontext.ErrNoWindow):
 		return refused(refusedWindow)

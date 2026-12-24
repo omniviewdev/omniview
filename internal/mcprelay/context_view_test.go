@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -27,6 +28,10 @@ func (heldHost) Name(plugin, connection string) (string, bool) {
 func (heldHost) Owners(string) []string { return nil }
 
 func (heldHost) Follow(func()) func() { return func() {} }
+
+func (heldHost) Facts(context.Context, agentcontext.SignalRequest) agentcontext.SignalFacts {
+	return agentcontext.SignalFacts{}
+}
 
 // Findings is one open finding of whatever is asked.
 func (heldHost) Findings(plugin, _, _, _, _ string, named func(string) bool) agentcontext.Findings {
@@ -63,7 +68,7 @@ func TestPageContextAsksTheHostWhatExistsBeforeTheRelaysGate(t *testing.T) {
 
 	store := agentcontext.NewStore()
 	store.SetSharing(SharingSelection)
-	view := agentcontext.NewView(store, heldHost{}, heldHost{}, heldHost{}, heldHost{}, func() time.Time { return time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC) })
+	view := agentcontext.NewView(store, heldHost{}, heldHost{}, heldHost{}, heldHost{}, heldHost{}, func() time.Time { return time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC) })
 	t.Cleanup(view.Close)
 	answer := func(gate agentcontext.Gate, plugin, connection string) string {
 		record := `{"v":1,"visit":1,"unsaved":false,"connection":"` + connection + `","page":{"plugin":"` + plugin +
@@ -71,7 +76,7 @@ func TestPageContextAsksTheHostWhatExistsBeforeTheRelaysGate(t *testing.T) {
 			connection + `"},"reference":{"address":{"provider":"p","authority":"a","type":"t","scope":[],"id":"id-canary"}}}}`
 		window := agentcontext.Window{Name: "main", Scope: invocation.NewScope(invocation.KindWindow)}
 		require.NoError(t, store.Publish(window, record, func() bool { return true }))
-		body, err := view.Read(gate, "", func([]byte) bool { return true })
+		body, err := view.Read(t.Context(), gate, "", func([]byte) bool { return true })
 		require.NoError(t, err)
 		return string(body)
 	}

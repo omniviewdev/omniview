@@ -778,7 +778,7 @@ func TestAKeyThatMovedToAnotherAddressIsNotGone(t *testing.T) {
 	f := new(checkFollower)
 	row := func(key string) checkRow { return checkRow{receipt: "1", subject: checks.Subject{Key: key}} }
 	record := func(pass checkPass, gone []string) []string {
-		removed, _ := f.record(pass, gone)
+		removed, _, _ := f.record(pass, gone)
 		return removed
 	}
 	require.Empty(t, record(checkPass{rows: map[string]checkRow{"a": row("k"), "b": row("m")}}, nil))

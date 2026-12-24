@@ -1,0 +1,273 @@
+package agentcontext
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+)
+
+// The most signal values and events of one resource that an answer holds.
+const (
+	MaxSignalValues = 6
+	MaxSignalEvents = 5
+)
+
+const (
+	// maxEventBytes is the most of the message of one event.
+	maxEventBytes = 512
+	// signalDeadline is how long one read waits for the signals of all that it shows.
+	signalDeadline = 2 * time.Second
+)
+
+// What is said of a value or of events that there is none of. A value that could not be read, one that the source does not
+// hold and one whose age the source does not say read apart.
+const (
+	stateNoData  = "no data"
+	stateNotRead = "not read"
+	stateNone    = "none"
+	ageNotKnown  = "not known"
+	// whyRecordGone is why nothing of a read is said when the window shows another page by the time that it ends.
+	whyRecordGone = "unavailable"
+)
+
+// Signals is what the sources of the signals of a resource say now, as its page reads them.
+type Signals interface {
+	// Facts reads the signals of one resource. It may ask plugins, and ends when ctx does; no lock is held when it is
+	// called.
+	Facts(ctx context.Context, request SignalRequest) SignalFacts
+}
+
+// SignalRequest is one resource whose signals an agent is to be shown. Every gate of the resource itself has passed.
+type SignalRequest struct {
+	// Caller is the agent that the sources are read for.
+	Caller invocation.Principal
+	// Plugin owns the connection of the resource.
+	Plugin  string
+	Subject resourcev2.Subject
+	// Source says whether the agent may be shown what a connection serves. It is asked of every source of a signal, and
+	// what it refuses is neither read nor counted.
+	Source func(plugin, connection string) bool
+	// Current says whether what admitted the request is still there.
+	Current func() error
+}
+
+// SignalFacts is what was read of one resource. The zero value is that there is nothing to say: no signal that the agent
+// may be shown.
+type SignalFacts struct {
+	// NotRead is the class of the error for which no signal could be read, and empty where the sources were asked.
+	NotRead string
+	// Values are the first [MaxSignalValues] number and series signals in the order of the catalog, and More counts the
+	// others.
+	Values []SignalValue
+	More   int
+	// Events are the newest events of severity warning or worse, newest first, at most [MaxSignalEvents].
+	Events     []SignalEvent
+	MoreEvents int
+	// EventsAsked says that there is an events signal. EventsNotRead is then why it could not be read, or EventsNoData
+	// that its source holds nothing to say for the resource, or else what was read is in Events. EventsPartial says that
+	// the source holds more rows than were looked at.
+	EventsAsked   bool
+	EventsNotRead string
+	EventsNoData  bool
+	EventsPartial bool
+	// SourcesNotRead counts the sources that could not say which signals they serve.
+	SourcesNotRead int
+}
+
+// SignalValue is one signal and its current value.
+type SignalValue struct {
+	// Plugin is the plugin that serves the signal.
+	Plugin     string
+	ID         string
+	Name, Unit string
+	// Value is nil where there is none: NotRead then says why the signal could not be read, and empty, that its source
+	// holds no value.
+	Value   *float64
+	NotRead string
+	// ObservedAt is when the source measured the value, and zero where it does not say.
+	ObservedAt time.Time
+}
+
+// SignalEvent is one event of a resource. Its texts are the source's own.
+type SignalEvent struct {
+	// Plugin is the plugin that serves the event.
+	Plugin string
+	// At is when it last happened, and zero where the source does not say.
+	At       time.Time
+	Severity severity.Severity
+	Reason   string
+	Message  string
+	// Count is how often it happened, and zero where the source does not say.
+	Count int64
+}
+
+// answerSignals is what the sources of signals say of a resource now.
+type answerSignals struct {
+	NotRead string        `json:"notRead,omitempty"`
+	Values  []answerValue `json:"values,omitempty"`
+	// MoreSignals counts the signals beyond those that are listed.
+	MoreSignals int           `json:"moreSignals,omitempty"`
+	Events      []answerEvent `json:"events,omitempty"`
+	MoreEvents  int           `json:"moreEvents,omitempty"`
+	// EventsState is said where no event is listed: none of severity warning or worse, no data, or why they were not read.
+	EventsState    string `json:"eventsState,omitempty"`
+	EventsPartial  bool   `json:"eventsPartial,omitempty"`
+	SourcesNotRead int    `json:"sourcesNotRead,omitempty"`
+}
+
+type answerValue struct {
+	Signal string   `json:"signal"`
+	Name   string   `json:"name,omitempty"`
+	Unit   string   `json:"unit,omitempty"`
+	Value  *float64 `json:"value,omitempty"`
+	// State is said where there is no value, and Why with a signal that was not read.
+	State string `json:"state,omitempty"`
+	Why   string `json:"why,omitempty"`
+	// Age is how long before the read the source measured the value.
+	Age string `json:"age,omitempty"`
+}
+
+type answerEvent struct {
+	At       string            `json:"at,omitempty"`
+	Age      string            `json:"age"`
+	Severity severity.Severity `json:"severity"`
+	Reason   string            `json:"reason,omitempty"`
+	Message  string            `json:"message,omitempty"`
+	Count    int64             `json:"count,omitempty"`
+}
+
+// signalsOf asks the sources about the subject and the focus of an answer. It holds no lock. It answers an error only
+// when ctx ended, which is when the call is no longer admitted or nobody waits for it.
+func (v *View) signalsOf(ctx context.Context, gate Gate, out *answer) error {
+	bounded, cancel := context.WithTimeout(ctx, signalDeadline)
+	defer cancel()
+	current := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if record, found := v.store.Get(out.Window); !found || record != out.record {
+			return ErrNoWindow
+		}
+		return nil
+	}
+	source := func(plugin, connection string) bool {
+		return asIs(plugin) && gate.PluginOn(plugin) && gate.ReadsTelemetry(plugin, connection)
+	}
+	asked := false
+	for _, shown := range []*answerSubject{out.Subject, out.Focus} {
+		if shown == nil || shown.read == nil {
+			continue
+		}
+		asked = true
+		facts := v.signals.Facts(bounded, SignalRequest{
+			Caller: gate.Principal(), Plugin: shown.plugin, Subject: shown.read.Subject, Source: source, Current: current,
+		})
+		shown.Signals = v.saidOf(gate, shown.plugin, &facts)
+	}
+	if !asked {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// What was read for a page that the window no longer shows is not said of the one that it was asked for.
+	if current() != nil {
+		for _, shown := range []*answerSubject{out.Subject, out.Focus} {
+			if shown != nil && shown.Signals != nil {
+				shown.Signals = &answerSignals{NotRead: whyRecordGone}
+			}
+		}
+	}
+	return nil
+}
+
+// saidOf is the facts as gate is told them, and nil where there is nothing to say. The words of a plugin are said only to
+// an agent that may be shown the content of the plugin of the resource and of the one that serves them.
+func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSignals {
+	now := v.now()
+	content := func(served string) bool { return gate.PluginContent(plugin) && gate.PluginContent(served) }
+	out := new(answerSignals)
+	out.NotRead, out.MoreSignals, out.SourcesNotRead = facts.NotRead, facts.More, facts.SourcesNotRead
+	for _, held := range facts.Values {
+		// A signal whose id cannot be shown as it is is only counted.
+		if !asIs(held.ID) {
+			out.MoreSignals++
+			continue
+		}
+		value := answerValue{Signal: held.ID, Unit: shownID(held.Unit), Value: held.Value}
+		if content(held.Plugin) {
+			value.Name = shownText(held.Name)
+		}
+		switch {
+		case held.Value != nil:
+			value.Age = ageOf(now, held.ObservedAt)
+		case held.NotRead != "":
+			value.State, value.Why = stateNotRead, held.NotRead
+		default:
+			value.State = stateNoData
+		}
+		out.Values = append(out.Values, value)
+	}
+	for _, held := range facts.Events {
+		event := answerEvent{Age: ageOf(now, held.At), Severity: held.Severity, Count: held.Count}
+		if !held.At.IsZero() {
+			event.At = held.At.UTC().Format(time.RFC3339)
+		}
+		if content(held.Plugin) {
+			event.Reason, event.Message = eventText(held.Reason), eventText(held.Message)
+		}
+		out.Events = append(out.Events, event)
+	}
+	out.MoreEvents, out.EventsPartial = facts.MoreEvents, facts.EventsPartial
+	switch {
+	case !facts.EventsAsked || len(out.Events) != 0:
+	case facts.EventsNotRead != "":
+		out.EventsState = stateNotRead + ": " + facts.EventsNotRead
+	case facts.EventsNoData:
+		out.EventsState = stateNoData
+	default:
+		out.EventsState = stateNone
+	}
+	if out.NotRead == "" && len(out.Values) == 0 && out.MoreSignals == 0 && !facts.EventsAsked && out.SourcesNotRead == 0 {
+		return nil
+	}
+	return out
+}
+
+// ageOf is how long before now a source says that something was, in whole seconds, and that it is not known where it does
+// not say.
+func ageOf(now, at time.Time) string {
+	if at.IsZero() {
+		return ageNotKnown
+	}
+	return max(now.Sub(at), 0).Truncate(time.Second).String()
+}
+
+// eventText is a text of an event on one line, without compressed data and credentials, cut to [maxEventBytes].
+func eventText(text string) string {
+	return strings.TrimSpace(agentout.Inline(agentout.RedactText(text), maxEventBytes))
+}
+
+// cutSignal takes the last event of an answer out, of the focus first, or else its last value, and counts it.
+func (a *answer) cutSignal() bool {
+	for _, subject := range []*answerSubject{a.Focus, a.Subject} {
+		if subject != nil && subject.Signals != nil && len(subject.Signals.Events) > 0 {
+			subject.Signals.Events = subject.Signals.Events[:len(subject.Signals.Events)-1]
+			a.Truncated.Events++
+			return true
+		}
+	}
+	for _, subject := range []*answerSubject{a.Focus, a.Subject} {
+		if subject != nil && subject.Signals != nil && len(subject.Signals.Values) > 0 {
+			subject.Signals.Values = subject.Signals.Values[:len(subject.Signals.Values)-1]
+			a.Truncated.Signals++
+			return true
+		}
+	}
+	return false
+}
