@@ -175,7 +175,7 @@ func (s *sourceSession) viewOwnersLocked() []string {
 func (sc *sourceCoordinator) attachInterestLocked(interest *sourceInterest, s *sourceSession) {
 	interest.session = s
 	s.addOwnerLocked(interest)
-	s.idle.Store(0)
+	s.endIdleLocked()
 }
 
 // closeInterestLocked ends an interest, and counts it out of the owners of its session. An interest that is closed is not closed again. The caller holds the
