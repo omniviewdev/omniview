@@ -106,14 +106,46 @@ func (t *PIDTracker) Remove(id string) {
 func (t *PIDTracker) Save() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	data := map[string]json.RawMessage{}
-	if b, err := t.stateRoot.ReadFile(pluginPIDFileName); err == nil {
-		if err = json.Unmarshal(b, &data); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	data, err := t.saved()
+	if err != nil {
 		return err
 	}
+	return t.write(data)
+}
+
+// Ended forgets the records of a process whose end the system told of. Its process table can still list it for a moment, which is not a process that runs.
+func (t *PIDTracker) Ended(process devcontract.ProcessIdentity) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	data, err := t.saved()
+	if err != nil {
+		return err
+	}
+	for key, raw := range data {
+		var record devcontract.ProcessIdentity
+		if json.Unmarshal(raw, &record) == nil && record.PID == process.PID && record.StartIdentity == process.StartIdentity {
+			delete(t.pids, key)
+			t.removed[key] = true
+		}
+	}
+	return t.write(data)
+}
+
+// saved is what the file of the records holds. The caller holds the lock.
+func (t *PIDTracker) saved() (map[string]json.RawMessage, error) {
+	data := map[string]json.RawMessage{}
+	b, err := t.stateRoot.ReadFile(pluginPIDFileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return data, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return data, json.Unmarshal(b, &data)
+}
+
+// write puts what was saved in the file, with what this host has removed and recorded. The caller holds the lock.
+func (t *PIDTracker) write(data map[string]json.RawMessage) error {
 	for id := range t.removed {
 		delete(data, id)
 	}

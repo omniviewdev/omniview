@@ -64,7 +64,14 @@ func (pm *pluginManager) leftoverContext(parent context.Context) (context.Contex
 func (pm *pluginManager) recoverOnceGone(ctx, waitCtx context.Context, id string, process *devcontract.ProcessIdentity, held *plugintypes.PluginRecord) {
 	var waitErr error
 	if process != nil {
-		waitErr = devsession.AwaitProcessEnd(waitCtx, *process)
+		await := devsession.AwaitProcessEnd
+		if pm.leftoverEnd != nil {
+			await = pm.leftoverEnd
+		}
+		// The system's word that this very process ended is proof: its process table can list it a moment longer.
+		if waitErr = await(waitCtx, *process); waitErr == nil {
+			waitErr = pm.pidTracker.Ended(*process)
+		}
 	}
 	// A host that is quitting leaves the installation to the next start.
 	if ctx.Err() != nil || pm.quit.started.Load() {

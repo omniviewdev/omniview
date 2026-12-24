@@ -1973,6 +1973,18 @@ describe('the files a recovery kept', () => {
     expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-gone');
   });
 
+  it('are not said to be deleted where the uninstall under way leaves them', async () => {
+    const kept = keptFiles();
+    kept.read.mockResolvedValue([{ pluginID: 'alpha', folders: ['/profile/plugins/.kept-alpha-AAAA', '/profile/plugins/.kept-alpha-STAY'], stays: ['/profile/plugins/.kept-alpha-STAY'] }]);
+    await opened({ kept });
+    await screen.findByText('/profile/plugins/.kept-alpha-STAY');
+
+    await choose('Uninstall…');
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('are deleted too: /profile/plugins/.kept-alpha-AAAA');
+    expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-alpha-STAY');
+  });
+
   it.each([
     ['has not answered', async () => Promise.race<never>([])],
     ['failed to answer', async () => Promise.reject(new Error('unreadable'))],

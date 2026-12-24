@@ -44,12 +44,20 @@ func (pm *pluginManager) ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, e
 	}
 	kept := make([]plugintypes.KeptPluginFiles, 0, len(folders))
 	for id, names := range folders {
-		files := plugintypes.KeptPluginFiles{PluginID: id, Name: "", Folders: names}
+		files := plugintypes.KeptPluginFiles{PluginID: id, Name: "", Folders: names, Stays: nil}
+		// An uninstall that is under way leaves what it set aside. Without a marker that reads, none is: an uninstall is refused on one that does not.
+		stays := ""
+		if recovery, readErr := pm.readUninstallRecovery(id); readErr == nil && recovery != nil {
+			stays = keptOfUninstall(id, recovery.Stage)
+		}
 		for i, folder := range names {
 			if files.Name == "" {
 				files.Name = pm.keptName(folder)
 			}
 			names[i] = pm.pluginsRoot.ResolvePath(folder)
+			if folder == stays {
+				files.Stays = []string{names[i]}
+			}
 		}
 		kept = append(kept, files)
 	}

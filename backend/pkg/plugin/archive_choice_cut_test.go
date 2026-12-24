@@ -295,6 +295,25 @@ func TestWhatAnUninstallSetsAsideStaysAndIsListed(t *testing.T) {
 	})
 }
 
+// What the page lists as kept says which folders the uninstall under way leaves, so that its confirm does not say that they are deleted.
+func TestTheKeptListSaysWhichFoldersAPendingUninstallLeaves(t *testing.T) {
+	h := foreignUninstall(t)
+	recovery, err := h.pm.readUninstallRecovery(cutPlugin)
+	require.NoError(t, err)
+	require.NoError(t, h.pm.pluginsRoot.WriteFile(filepath.Join(recovery.Stage, "added"), []byte("x"), 0o600))
+	require.NoError(t, h.pm.pluginsRoot.MkdirAll(filepath.Join(keptPrefix+cutPlugin+"-EARLIER", "installed"), 0o700))
+	h.erased.gone = true
+	_, err = h.pm.UninstallPlugin(cutPlugin)
+	require.Error(t, err)
+
+	listed, err := h.pm.ListKeptPluginFiles()
+
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Len(t, listed[0].Folders, 2)
+	assert.Equal(t, h.keptListed("added"), listed[0].Stays)
+}
+
 // A failed plugin with nothing installed owes its erasure all the same, to the next start too.
 func TestAnUninstallWithNothingInstalledOwesItsErasureToTheNextStart(t *testing.T) {
 	h := newCutHost(t)
