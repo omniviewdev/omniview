@@ -296,16 +296,29 @@ describe('the publisher of the page context', () => {
     expect(host.calls).toHaveLength(3);
   });
 
-  it('sends nothing more and listens to nothing once it is stopped', async () => {
+  it('clears the record when it is stopped, and then sends nothing more and listens to nothing', async () => {
     const { source, host, stop } = await started();
     await source.show(page('two'));
     await source.show(page('three'));
 
     stop();
+    await settle();
+    // The clear follows the call that is open.
+    expect(host.records()).toHaveLength(2);
+    await host.last().answer();
+    expect(host.last()).toMatchObject({ method: 'publish', document: 'document-1', record: '' });
     await host.last().answer();
     await host.say('page');
-    expect(host.records()).toHaveLength(2);
+    expect(host.records()).toEqual([sent(page('one')), sent(page('two')), '']);
     expect(source.listeners.size).toBe(0);
     expect(host.listening()).toBe(false);
+  });
+
+  it('has nothing to clear when it is stopped while nothing is shared', async () => {
+    const { host, stop } = await started('off');
+
+    stop();
+    await settle();
+    expect(host.records()).toEqual([]);
   });
 });

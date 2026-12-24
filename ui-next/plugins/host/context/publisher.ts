@@ -45,7 +45,7 @@ function wireOf(record: PageContextV1 | undefined, sharing: Sharing): string {
 }
 
 /**
- * Sends the record of the page on screen to the host for as long as the answered function is not called. The host names the window by the call; `newDocument` names this page of it, and another name is taken after a call that is refused.
+ * Sends the record of the page on screen to the host until the answered function is called, which clears it there. The host names the window by the call; `newDocument` names this page of it, and another name is taken after a call that is refused.
  */
 export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subscribe'>, host: PageSharingHost, newDocument: () => string = () => crypto.randomUUID()): () => void {
   let name = newDocument();
@@ -105,6 +105,14 @@ export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subs
     }
   }
 
+  // What the host holds of this window goes when the publisher does. A clear that is refused is left: nothing is here to try it again.
+  async function clear(): Promise<void> {
+    if (sharing !== undefined && sharing !== 'off' && accepted !== '') {
+      accepted = '';
+      await host.publish(name, '').catch(() => undefined);
+    }
+  }
+
   async function drain(): Promise<void> {
     if (busy) {
       return;
@@ -136,6 +144,10 @@ export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subs
     }
 
     busy = false;
+    // Stopped while a call was open: the clear follows it, so that it is not the call that arrives first.
+    if (stopped) {
+      await clear();
+    }
   }
 
   function changed(): void {
@@ -162,5 +174,8 @@ export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subs
     stopped = true;
     unlisten();
     listen(false);
+    if (!busy) {
+      void clear();
+    }
   };
 }
