@@ -317,17 +317,19 @@ func TestDeleteAsksAgainForAnotherDependentOrLink(t *testing.T) {
 	}
 	links := &access.LinkedEvidence{Items: []access.LinkedResource{link}, Omitted: 0, Partial: false, Reason: ""}
 	changes := func(before, after *DeleteEvidence) string {
-		return deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil})
+		return deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil}, func(typ string) string {
+			return map[string]string{"pods": "Pod"}[typ]
+		})
 	}
 
 	require.Empty(t, changes(evidence("first", links), evidence("first", links)))
-	require.Equal(t, "new dependents", changes(evidence("first", nil), evidence("second", nil)))
-	require.Equal(t, "new linked resources", changes(evidence("first", nil), evidence("first", links)))
+	require.Equal(t, "New dependent: Pod member.", changes(evidence("first", nil), evidence("second", nil)))
+	require.Equal(t, "New linked resource: Pod consumer.", changes(evidence("first", nil), evidence("first", links)))
 	hidden := access.LinkedResource{Direction: "", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "", Hidden: true}
 	hiddenLinks := func(n int) *access.LinkedEvidence {
 		return &access.LinkedEvidence{Items: slices.Repeat([]access.LinkedResource{hidden}, n), Omitted: 0, Partial: false, Reason: ""}
 	}
-	require.Equal(t, "new linked resources", changes(evidence("first", hiddenLinks(1)), evidence("first", hiddenLinks(2))), "a second one like the first")
+	require.Equal(t, "New linked resource: Pod (hidden).", changes(evidence("first", hiddenLinks(1)), evidence("first", hiddenLinks(2))), "a second one like the first")
 	require.Empty(t, changes(evidence("first", hiddenLinks(2)), evidence("first", hiddenLinks(1))))
 
 	counted := func(uid string, cut bool, types ...access.DependentCount) *DeleteEvidence {
@@ -339,10 +341,30 @@ func TestDeleteAsksAgainForAnotherDependentOrLink(t *testing.T) {
 	of := func(typ string, n int) access.DependentCount {
 		return access.DependentCount{Type: typ, DependentNumber: access.DependentNumber{N: n, AtLeast: false}}
 	}
-	require.Equal(t, "new dependents", changes(counted("first", false, of("pods", 20)), counted("first", false, of("jobs", 1), of("pods", 19))), "another type under one total")
+	require.Equal(t, "New dependent: 1 more.", changes(counted("first", false, of("pods", 20)), counted("first", false, of("jobs", 1), of("pods", 19))), "another type under one total")
 	require.Empty(t, changes(counted("first", true, of("pods", 20)), counted("second", true, of("pods", 20))), "a member that the cut list did not hold is not new")
-	require.Equal(t, "new dependents", changes(counted("first", true, of("pods", 20)), counted("second", true, of("jobs", 1), of("pods", 19))))
+	require.Equal(t, "New dependent: 1 more.", changes(counted("first", true, of("pods", 20)), counted("second", true, of("jobs", 1), of("pods", 19))))
 
 	unread := access.LinksNotChecked()
 	require.Empty(t, changes(evidence("first", &unread), evidence("first", links)))
+}
+
+// The question names a few of what is new and counts the rest, each name cleaned as a question's names are.
+func TestDeleteQuestionNamesWhatIsNew(t *testing.T) {
+	evidence := func(finalizers []string, members ...string) *DeleteEvidence {
+		out := &DeleteEvidence{Propagation: "", Finalizers: finalizers, Dependents: nil, DependentsCut: false, Warnings: nil, DependentCounts: nil, LinkedEvidence: nil}
+		for _, id := range members {
+			out.Dependents = append(out.Dependents, resourcev2.ResourceReference{
+				Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "sets", Scope: nil, ID: id},
+				Incarnation: new("uid-" + id),
+			})
+		}
+		return out
+	}
+	before := []*DeleteEvidence{evidence(nil), evidence([]string{"example.com/old"})}
+	after := []*DeleteEvidence{evidence([]string{"example.com/hold"}, "web-\u202e7c9f", "b", "c", "d", "e"), evidence([]string{"example.com/hold"})}
+
+	said := deleteChanges(before, DeleteRecheck{Evidence: after, Lost: nil}, func(string) string { return "ReplicaSet" })
+
+	require.Equal(t, "New dependents: ReplicaSet web-7c9f, ReplicaSet b, ReplicaSet c and 2 more. New finalizer: example.com/hold. Finalizer removed: example.com/old.", said)
 }

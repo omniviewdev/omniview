@@ -793,11 +793,12 @@ describe('host resource deletion', () => {
   it('says why when the person answers for a resource that was replaced', async () => {
     const detail = 'This resource was replaced by another one with the same name. It was not deleted.';
     refuseNext(Object.assign(new Error(detail), {
-      type: 'omniview:resource/reset-required', title: 'Reset required', status: 409, code: 'RESET_REQUIRED', detail, notDispatched: true,
+      type: 'omniview:resource/reset-required', title: 'Resource replaced', status: 409, code: 'RESET_REQUIRED', detail, notDispatched: true, requestId: 'ask-7',
     }));
     const { user } = scenario(route('widget', { name: 'alpha' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText(detail)).toBeVisible();
+    expect(await screen.findByText(`alpha: ${detail}`)).toBeVisible();
+    expect(screen.queryByText(/ask-7/)).not.toBeInTheDocument();
   });
 
   it('names each object of a batch that was not deleted, and each reason once', async () => {
@@ -807,8 +808,8 @@ describe('host resource deletion', () => {
     submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
       record, outcomes: request.targets.map((target, index): DeleteBatchResult['outcomes'][number] => ({
         target, status: 'skipped', error: index === 0
-          ? { type: 'omniview:resource/reset-required', title: 'Reset required', status: 409, code: 'RESET_REQUIRED', detail: replaced, notDispatched: true }
-          : { type: 'omniview:resource/not-found', title: 'Not found', status: 404, code: 'NOT_FOUND', detail: gone, notDispatched: true },
+          ? { type: 'omniview:resource/reset-required', title: 'Resource replaced', status: 409, code: 'RESET_REQUIRED', detail: replaced, notDispatched: true }
+          : { type: 'omniview:resource/not-found', title: 'Resource gone', status: 404, code: 'NOT_FOUND', detail: gone, notDispatched: true },
       })),
     }));
     const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);

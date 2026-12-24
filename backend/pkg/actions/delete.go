@@ -1,9 +1,11 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -145,9 +148,11 @@ type NativeDeletePlan struct {
 	DisplayName string
 	Revision    uint64
 	Evidence    []*DeleteEvidence
-	Recheck     func(context.Context) (DeleteRecheck, error)
-	Dispatch    func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error)
-	Release     func()
+	// TypeName is the name a person knows a resource type of the provider by; a type it has none for keeps its own text.
+	TypeName func(string) string
+	Recheck  func(context.Context) (DeleteRecheck, error)
+	Dispatch func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error)
+	Release  func()
 }
 
 // DeleteRecheck is what the resource controller reads after an answer.
@@ -329,7 +334,7 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 		if len(now.Lost) == len(requests) {
 			return nil, now.Lost[0]
 		}
-		changed := deleteChanges(plan.Evidence, now)
+		changed := deleteChanges(plan.Evidence, now, plan.TypeName)
 		if changed == "" {
 			return now.Lost, nil
 		}
@@ -352,41 +357,84 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 	}
 }
 
-// deleteChanges names what the targets hold now that the last question did not show, and that a person has to see first: a dependent, a linked resource, a finalizer
-// that was added or removed, another propagation, a warning. Fewer dependents or links, and a graph that gave no count this time, are not such a thing. It names
-// kinds of change, never a value.
-func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck) string {
-	var dependents, links, finalizers, propagation, warnings bool
+// How many things of one kind of change a question asked again names; the rest it counts.
+const deleteChangesNamed = 3
+
+// deleteNews is one kind of change: what it can name, and how many more it can only count.
+type deleteNews struct {
+	names []string
+	more  int
+}
+
+// add names one thing, cleaned as the name of the question's subject is.
+func (n *deleteNews) add(kind, name string) {
+	name = agentout.Redact(apperror.CleanDisplayText(name))
+	if kind != "" {
+		name = agentout.Redact(apperror.CleanDisplayText(kind)) + " " + name
+	}
+	n.names = append(n.names, name)
+}
+
+// addNew names each value of after that before does not hold, once over all the targets.
+func (n *deleteNews) addNew(before, after []string) {
+	for _, value := range after {
+		if !slices.Contains(before, value) && !slices.Contains(n.names, value) {
+			n.names = append(n.names, value)
+		}
+	}
+}
+
+func (n deleteNews) sentence(one, many string) string {
+	count := len(n.names) + n.more
+	if count == 0 {
+		return ""
+	}
+	label := one
+	if count > 1 {
+		label = many
+	}
+	named := n.names[:min(len(n.names), deleteChangesNamed)]
+	if len(named) == 0 {
+		return fmt.Sprintf("%s: %d more.", label, count)
+	}
+	text := strings.TrimSuffix(strings.Join(named, ", "), ".")
+	if rest := count - len(named); rest > 0 {
+		text = fmt.Sprintf("%s and %d more", text, rest)
+	}
+	return label + ": " + text + "."
+}
+
+// deleteChanges says what the targets hold now that the last question did not show, and that a person has to see first: a dependent, a linked resource, a finalizer
+// that was added or removed, another propagation, a warning. Fewer dependents or links, and a graph that gave no count this time, are not such a thing. It is empty
+// when there is nothing to ask about.
+func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(string) string) string {
+	var dependents, links, finalizers, removed, propagation, warnings deleteNews
 	for i, before := range shown {
 		if i >= len(now.Evidence) || now.Lost[i] != nil {
 			continue
 		}
 		after := now.Evidence[i]
-		dependents = dependents || newDependents(before, after)
-		links = links || newLinks(before.LinkedEvidence, after.LinkedEvidence)
-		finalizers = finalizers || len(before.Finalizers) != len(after.Finalizers) || hasNew(before.Finalizers, after.Finalizers)
-		propagation = propagation || before.Propagation != after.Propagation
-		warnings = warnings || hasNew(before.Warnings, after.Warnings)
-	}
-	var changed []string
-	for _, kind := range []struct {
-		changed bool
-		name    string
-	}{{dependents, "new dependents"}, {links, "new linked resources"}, {finalizers, "finalizers"}, {propagation, "propagation"}, {warnings, "warnings"}} {
-		if kind.changed {
-			changed = append(changed, kind.name)
+		dependents.addDependents(before, after, typeName)
+		links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
+		finalizers.addNew(before.Finalizers, after.Finalizers)
+		removed.addNew(after.Finalizers, before.Finalizers)
+		if before.Propagation != after.Propagation {
+			propagation.addNew(nil, []string{cmp.Or(after.Propagation, "not stated")})
 		}
+		warnings.addNew(before.Warnings, after.Warnings)
 	}
-	return strings.Join(changed, ", ")
+	said := []string{
+		dependents.sentence("New dependent", "New dependents"), links.sentence("New linked resource", "New linked resources"),
+		finalizers.sentence("New finalizer", "New finalizers"), removed.sentence("Finalizer removed", "Finalizers removed"),
+		propagation.sentence("Propagation is now", "Propagation is now"), warnings.sentence("New warning", "New warnings"),
+	}
+	return strings.Join(slices.DeleteFunc(said, func(sentence string) bool { return sentence == "" }), " ")
 }
 
-func hasNew(before, after []string) bool {
-	return slices.ContainsFunc(after, func(value string) bool { return !slices.Contains(before, value) })
-}
-
-// newDependents says whether a listed dependent was not listed before, or the graph counts more of them. Of a list that was cut, a member that moved into it is not
-// new, so the counts alone say.
-func newDependents(before, after *DeleteEvidence) bool {
+// addDependents adds what a target has more of: the listed dependents that were not listed, and those that the graph alone counts. Of a list that was cut, a member
+// that moved into it is not new, so the counts alone say.
+func (n *deleteNews) addDependents(before, after *DeleteEvidence, typeName func(string) string) {
+	named := 0
 	if !before.DependentsCut {
 		listed := make(map[string]struct{}, len(before.Dependents))
 		for _, reference := range before.Dependents {
@@ -394,51 +442,57 @@ func newDependents(before, after *DeleteEvidence) bool {
 		}
 		for _, reference := range after.Dependents {
 			if _, seen := listed[dependentKey(reference)]; !seen {
-				return true
+				n.add(typeName(reference.Address.Type), reference.Address.ID)
+				named++
 			}
 		}
 	}
-	return countGrew(before.DependentCounts, after.DependentCounts)
+	n.more += max(countGrown(before.DependentCounts, after.DependentCounts)-named, 0)
 }
 
-// countGrew says whether the graph counts more dependents, in all or of one type. A type that the earlier count left out of its list may have been there already.
-func countGrew(before, after *access.DependentCounts) bool {
+// countGrown is how many more dependents the graph counts, in all or of single types. A type that the earlier count left out of its list may have been there already.
+func countGrown(before, after *access.DependentCounts) int {
 	if before == nil || after == nil || before.Total == nil || after.Total == nil {
-		return false
-	}
-	if after.Total.N > before.Total.N {
-		return true
+		return 0
 	}
 	counted := make(map[string]int, len(before.ByType))
 	for _, one := range before.ByType {
 		counted[one.Type] = one.N
 	}
-	return slices.ContainsFunc(after.ByType, func(one access.DependentCount) bool {
-		was, listed := counted[one.Type]
-		return one.N > was && (listed || before.OmittedTypes == 0)
-	})
+	byType := 0
+	for _, one := range after.ByType {
+		if was, listed := counted[one.Type]; one.N > was && (listed || before.OmittedTypes == 0) {
+			byType += one.N - was
+		}
+	}
+	return max(after.Total.N-before.Total.N, byType, 0)
 }
 
-// newLinks says whether a resource is linked that the question did not list. One that was not read before says nothing of what is new.
-func newLinks(before, after *access.LinkedEvidence) bool {
+// addLinks adds the linked resources that the question did not list. Links that were not read before say nothing of what is new. Hidden links of one plugin, type
+// and relationship are equal values: how many there are of each counts.
+func (n *deleteNews) addLinks(before, after *access.LinkedEvidence, typeName func(string) string) {
 	if after == nil || (before != nil && before.Reason != "") {
-		return false
+		return
 	}
-	if before == nil {
-		return len(after.Items) != 0 || after.Omitted != 0
-	}
-	// Hidden links of one plugin, type and relationship are equal values: how many there are of each counts.
-	listed := make(map[access.LinkedResource]int, len(before.Items))
-	for _, one := range before.Items {
-		listed[one]++
+	listed := make(map[access.LinkedResource]int)
+	omitted := 0
+	if before != nil {
+		omitted = before.Omitted
+		for _, one := range before.Items {
+			listed[one]++
+		}
 	}
 	for _, one := range after.Items {
-		if listed[one] == 0 {
-			return true
+		switch {
+		case listed[one] > 0:
+			listed[one]--
+		case one.Name == "":
+			n.add("", typeName(one.Type)+" (hidden)")
+		default:
+			n.add(typeName(one.Type), one.Name)
 		}
-		listed[one]--
 	}
-	return after.Omitted > before.Omitted
+	n.more += max(after.Omitted-omitted, 0)
 }
 
 // dependentKey names one incarnation of a dependent. The review lists none without an address key and an incarnation.
@@ -518,7 +572,7 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 	recordActionSnapshot(child, snapshot)
 }
 
-// deleteBatchConfirmation is the question of a delete. changed, for a question asked again, names what differs from the last one.
+// deleteBatchConfirmation is the question of a delete. changed, for a question asked again, says what differs from the last one.
 func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest, changed string) (access.Confirmation, []resourcev2.ActionRequest, error) {
 	first := requests[0]
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: deleteLabel}
@@ -529,7 +583,8 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 		text.Message = "Deleting these resources cannot be undone. Acceptance does not mean all resources are removed."
 	}
 	if changed != "" {
-		text.Message = "Changed since you were asked: " + changed + ". " + text.Message
+		text.Title = "Changed since you were asked"
+		text.Message = changed + " " + text.Message
 	}
 	target.Action = DeleteActionID
 	args := deleteApprovalArguments{Route: first.Route, Input: first.Input, Targets: make([]deleteApprovalTarget, len(requests))}

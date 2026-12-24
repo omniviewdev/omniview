@@ -45,10 +45,15 @@ func deleteRepresentation(descriptor resourcev2.ResourceType) string {
 	return ""
 }
 
-// A target that is no longer the object the person chose. The incarnation decides that, never the version.
+// A target that is no longer the object the person chose. The incarnation decides that, never the version. The window knows the two by their titles, and says
+// them of the object by its name.
 var (
-	errDeleteGone     = resourcev2.NewError("NOT_FOUND", "This resource is gone. It was not deleted.")
-	errDeleteReplaced = resourcev2.NewError("RESET_REQUIRED", "This resource was replaced by another one with the same name. It was not deleted.")
+	errDeleteGone = &resourcev2.ResourceOperationError{
+		Code: hostGraphNotFoundCode, Title: "Resource gone", Message: "This resource is gone. It was not deleted.",
+	}
+	errDeleteReplaced = &resourcev2.ResourceOperationError{
+		Code: scopeCodeResetRequired, Title: "Resource replaced", Message: "This resource was replaced by another one with the same name. It was not deleted.",
+	}
 )
 
 // The native record says whether the selected object is still there. Delete-only grants still use the provider's exact mutation preconditions.

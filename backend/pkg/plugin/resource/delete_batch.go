@@ -74,6 +74,14 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	}
 	return actions.NativeDeletePlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, Revision: stamp.Changes, Evidence: review.Evidence,
+		TypeName: func(typ string) string {
+			for _, declared := range catalog.Types {
+				if declared.Type == typ && declared.DisplayName != "" {
+					return declared.DisplayName
+				}
+			}
+			return typ
+		},
 		Recheck: func(ctx context.Context) (actions.DeleteRecheck, error) {
 			return c.recheckDeleteBatch(ctx, source, stamp, digest, requests)
 		},

@@ -16,8 +16,8 @@ const MAX_RECENT_REQUESTS = MAX_RESOURCE_DELETE_TARGETS * 10;
 const UNAVAILABLE = 'The resources are no longer available for deletion. Refresh and select them again.';
 const UNPINNED = 'Refresh the resource to verify its identity and revision before deleting it.';
 const ALREADY_REQUESTED = 'Deletion has already been requested for a selected resource.';
-// What the host skips after the answer it names by class. A notice's line is short, and holds these words beside the objects' names.
-const LOST: Readonly<Record<string, string | undefined>> = { NOT_FOUND: 'gone.', RESET_REQUIRED: 'replaced.' };
+// The titles the host gives an object it found gone or replaced (`errDeleteGone`, `errDeleteReplaced`). A notice's line is short, and holds these words beside the objects' names.
+const LOST: Readonly<Record<string, string | undefined>> = { 'Resource gone': 'gone.', 'Resource replaced': 'replaced.' };
 const RESOURCE_WITNESS = 'resource:';
 const OPAQUE_WITNESS = 'opaque:';
 
@@ -280,7 +280,12 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 
           // A decline in the confirmation window is the person's answer, as a cancellation is: nothing to report.
           if (error.code !== 'CANCELLED' && error.code !== 'DECLINED') {
-            refuse(error.detail, error.requestId);
+            // That the host found the object gone or replaced is said of the object, by its name, and needs no request to look up.
+            if (LOST[error.title] !== undefined) {
+              refuse(targets.length === 1 ? `${targets[0].name}: ${error.detail}` : error.detail);
+            } else {
+              refuse(error.detail, error.requestId);
+            }
           }
         } else {
           // Cancellation can race native dispatch. Do not assume that nothing happened or offer a retry.
@@ -314,7 +319,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 
           const changed = outcome.error.status === 404 || outcome.error.status === 409;
           if (changed && outcome.status !== 'uncertain') {
-            const why = (outcome.status === 'skipped' ? LOST[outcome.error.code ?? ''] : undefined) ?? outcome.error.detail;
+            const why = LOST[outcome.error.title] ?? outcome.error.detail;
             left.set(why, [...left.get(why) ?? [], targets[index].name]);
           }
 

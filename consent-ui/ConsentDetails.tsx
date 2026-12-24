@@ -87,8 +87,8 @@ export function dependentsSummary({ total, partial = false }: DependentCounts): 
   return `The graph counted ${number} dependency ${total.n === 1 && total.atLeast !== true ? 'link' : 'links'} to this.${incomplete}`;
 }
 
-/** What a count is, said once: advisory, from the moment the review was made. The host does not read it again before it asks. */
-export const DEPENDENTS_ADVISORY = 'Counted when this was asked and not checked again. A resource may be counted more than once.';
+/** What a count is, said once: advisory, from the moment the review was made. */
+export const DEPENDENTS_ADVISORY = 'Counted when this was asked. A resource may be counted more than once.';
 
 /** What a change list the host computed itself says: from the stored object and the edited copy, with no answer from the plugin's server. */
 export const CHANGES_UNCHECKED = 'The server has not checked this change.';

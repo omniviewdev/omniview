@@ -115,6 +115,7 @@ func TestPersonsDeleteSaysThatTheObjectWasReplacedOrIsGone(t *testing.T) {
 			problem := requireAppError(t, err)
 			require.Equal(t, tc.code, problem.Code)
 			require.Equal(t, tc.detail, problem.Detail)
+			require.Equal(t, "Resource "+tc.name, problem.Title, "the window knows the finding by its title")
 			require.True(t, problem.NotDispatched)
 			require.Len(t, w.asked, 1)
 			require.Empty(t, w.sent)
@@ -127,8 +128,8 @@ func TestPersonsDeleteAsksAgainForWhatTheQuestionDidNotShow(t *testing.T) {
 		name, changed string
 		change        func(w *deleteWorld)
 	}{
-		{"new dependents", "new dependents", func(w *deleteWorld) { w.dependents.Store(2) }},
-		{"a finalizer", "finalizers", func(w *deleteWorld) { w.finalizer.Store(true) }},
+		{"new dependents", "New dependents: 2 more.", func(w *deleteWorld) { w.dependents.Store(2) }},
+		{"a finalizer", "New finalizer: example.org/wait.", func(w *deleteWorld) { w.finalizer.Store(true) }},
 	} {
 		for _, approve := range []bool{true, false} {
 			t.Run(tc.name+"/"+strconv.FormatBool(approve), func(t *testing.T) {
@@ -143,7 +144,8 @@ func TestPersonsDeleteAsksAgainForWhatTheQuestionDidNotShow(t *testing.T) {
 				_, err := w.delete(t, "one")
 
 				require.Len(t, w.asked, 2)
-				require.Contains(t, w.asked[1].Message, "Changed since you were asked: "+tc.changed+".")
+				require.Equal(t, "Changed since you were asked", w.asked[1].Title)
+				require.Equal(t, tc.changed+" Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", w.asked[1].Message)
 				require.NotEqual(t, w.asked[0].ArgumentsJSON, w.asked[1].ArgumentsJSON, "the second question shows the new evidence")
 				if approve {
 					require.NoError(t, err)

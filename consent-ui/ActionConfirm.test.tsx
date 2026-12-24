@@ -2015,7 +2015,7 @@ describe('the next window for what depends on the target of a destructive reques
     const { prompt, dependents } = await section(counted);
     expect(dependents.getByRole('heading', { level: 2, name: 'Dependents' })).toBeVisible();
     expect(dependents.getByText('The graph counted 5 dependency links to this.')).toBeVisible();
-    expect(dependents.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+    expect(dependents.getByText('Counted when this was asked. A resource may be counted more than once.')).toBeVisible();
     const types = within(dependents.getByLabelText('Dependents by type')).getByRole('list');
     expect(types).toHaveTextContent('Pod: 3');
     expect(types).toHaveTextContent('ReplicaSet: 2');
@@ -2029,7 +2029,7 @@ describe('the next window for what depends on the target of a destructive reques
     expect(dependents.getByText('The graph gave no count of what depends on this, so nothing can be said about it.')).toBeVisible();
     expect(dependents.getByText('Not counted')).toBeVisible();
     expect(dependents.queryByText(/counted no dependency/)).toBeNull();
-    expect(dependents.queryByText(/not checked again/)).toBeNull();
+    expect(dependents.queryByText(/Counted when this was asked/)).toBeNull();
     expect(dependents.queryByRole('list')).toBeNull();
   });
 
@@ -2149,7 +2149,7 @@ describe('the next window for what depends on the target of a destructive reques
       });
       const section = within(prompt.getByRole('region', { name: 'Dependents' }));
       expect(section.getByText('At least 1 of 4 targets have dependency links; 2 not counted in full.')).toBeVisible();
-      expect(section.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+      expect(section.getByText('Counted when this was asked. A resource may be counted more than once.')).toBeVisible();
       expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
     });
 
