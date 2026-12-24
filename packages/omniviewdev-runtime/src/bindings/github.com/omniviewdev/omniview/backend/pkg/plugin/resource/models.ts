@@ -1938,6 +1938,77 @@ export class HostSourceStates {
 }
 
 /**
+ * LabelAnswer is one of the three answers.
+ */
+export enum LabelAnswer {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    LabelYes = "yes",
+    LabelNo = "no",
+    LabelUnknown = "unknown",
+};
+
+/**
+ * LabelTest asks whether a resource has a label, or has it with a value.
+ */
+export class LabelTest {
+    "label": string;
+    "equals"?: string | null;
+
+    /** Creates a new LabelTest instance. */
+    constructor($$source: Partial<LabelTest> = {}) {
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LabelTest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LabelTest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LabelTest($$parsedSource as Partial<LabelTest>);
+    }
+}
+
+/**
+ * LabelsChange is the payload of EventLabelsChanged.
+ */
+export class LabelsChange {
+    "pluginId": string;
+    "connectionId": string;
+    "key": string;
+
+    /** Creates a new LabelsChange instance. */
+    constructor($$source: Partial<LabelsChange> = {}) {
+        if (!("pluginId" in $$source)) {
+            this["pluginId"] = "";
+        }
+        if (!("connectionId" in $$source)) {
+            this["connectionId"] = "";
+        }
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LabelsChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LabelsChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LabelsChange($$parsedSource as Partial<LabelsChange>);
+    }
+}
+
+/**
  * ObservedResourceHit contains presentation and identity, not a resource body.
  * A handle is an opaque selection receipt, never a resource grant.
  */

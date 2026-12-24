@@ -109,6 +109,17 @@ export class Incompatibility {
      */
     "accepted": ProtocolRange;
 
+    /**
+     * Wire says that the plugin's protocol is one of these and what it answered or reported over it is of another host's build: it refused the resource wire, or it reports a capability this host no longer has. The
+     * numbers then say nothing to a person.
+     */
+    "wire"?: boolean;
+
+    /**
+     * WaitsFor is the id of the plugin this one reads through, where that one needs an update and this one cannot start before it has it.
+     */
+    "waitsFor"?: string;
+
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
         if (!("pluginProtocol" in $$source)) {

@@ -12,6 +12,7 @@ import type { PluginEntry } from './pluginStore';
 import { fakeProblemsService } from './problems/testing';
 // The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
 import './problems/ProblemsTool';
+import './operations/OperationsTool';
 import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { NO_ROUTE } from './route';
 
@@ -92,7 +93,7 @@ function mount() {
     report: (...records: readonly ActivityRecordLike[]) => {
       act(() => {
         control.push(records);
-        service.holds(records.map(rowOf));
+        service.holds(records.filter((record) => record.kind === 'alert').map(rowOf));
       });
     },
     /** The activity service cannot be observed: the provider holds no record, and says why. */
@@ -121,6 +122,29 @@ async function showProblems(user: UserEvent): Promise<void> {
 
 /** The Open button of the row about `north`: the row is about the connection once the window has read it from the host. */
 const openNorth = async (): Promise<HTMLElement> => screen.findByRole('button', { name: 'Open north' });
+
+// jsdom has no modal dialog.
+HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+
+describe('the link from an operation to its finding', () => {
+  it('opens the finding\'s sheet in the window, with the connection by its name', async () => {
+    const { user, report } = mount();
+    report({
+      id: 't-1', kind: 'task', severity: 'info', createdAt: '2026-11-24T10:00:00Z', source: { pluginID: 'acme', connectionID: 'c-1' }, presentation: { title: 'Scale' },
+      task: { state: 'succeeded', cancellation: 'unsupported' }, visibility: { read: true },
+      origin: { kind: 'fix', checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(screen.getByRole('tab', { name: /^Operations/ }));
+
+    await user.click(await screen.findByRole('button', { name: 'Fix for a finding: Scale' }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Widget without replicas' });
+    expect(await within(sheet).findByText('north')).toBeInTheDocument();
+  });
+});
 
 describe('choosing the row of a connection that cannot be opened', () => {
   it('says why when the plugin stopped while the window still lists the connection: an error toast that names the connection, with the host\'s sentence, and no page opens', async () => {

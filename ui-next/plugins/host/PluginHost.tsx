@@ -4,6 +4,7 @@ import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileConten
 import { useRecordingActivity } from '../../graph/recordingActivity';
 import { lazy, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
+import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../textSizeFailures';
 import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore, type DetailLayoutBinding } from '../../page/columnLayout';
@@ -71,7 +72,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -788,7 +789,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const terminals = createTerminals(store, { notices: notices.store, ...terminalOptions }, { screenReader: restored?.terminalScreenReader });
   // Where a session of the bottom panel belongs is said as a tab's is, from the window's plugins and the names it holds for their connections.
   const contextOf = contextResolver(plugins, names);
-  const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation, contextOf });
+  const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation, contextOf, shown: authority?.showShell });
   const panelHosts = panelHostsOf(logs, forwarding, shells, contextOf);
   // Showing a resource in the Graph page opens that page in a new tab beside the page that asked, as the palette's command does; the tab model's refusal is the answer.
   const openGraph: OpenGraph = ({ contribution, params }) => {
@@ -802,7 +803,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
   const resolve = resolverOf(plugins, connections?.store);
   // A window with no problems service (a test, a part that reports nothing) reads no list.
-  const problems = createHostProblems(problemsService, (plugin) => resolve.plugin(plugin).name);
+  const problems = createHostProblems(problemsService, (plugin) => resolve.plugin(plugin).name, (plugin, connection) => resolve.connection(plugin, connection));
   const operations = createOperations({ feed, resolve, retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
   } });
@@ -2247,6 +2248,8 @@ function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
 
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
+/** The body of the Operations tool, with the sheet of a finding that it opens: fetched when the tool is first drawn. */
+const OperationsTool = lazy(async () => import('./operations/OperationsTool'));
 
 /**
  * The owner's facts for one mount of its sidebar point, contained: a hook that throws or suspends costs the entries with a condition and nothing else (`NoFacts`), never the window. The boundary is made anew for each generation of the plugin, because another load can call another
@@ -2903,11 +2906,17 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => logs.attach(), [logs]);
   // The terminals are the host's too: each process is released with its session, with its plugin, and with the window.
   useEffect(() => terminals.attach(), [terminals]);
-  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal.
+  const unsavedTextSize = useContext(TextSizeFailures);
+  useEffect(() => {
+    if (unsavedTextSize > 0) {
+      host.notices.store.notify({ severity: 'warning', title: TEXT_SIZE_UNSAVED, initiator: 'user' });
+    }
+  }, [unsavedTextSize, host]);
+  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal. The zoom items are `TextZoom`'s.
   useEffect(
     () =>
       windows?.on('menu/command', (id) => {
-        if (typeof id !== 'string' || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
+        if (typeof id !== 'string' || id.startsWith('host.view.zoom') || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
             host.settings.getSnapshot().open || host.actions.runner.getSnapshot() !== null) {
           return;
         }
@@ -3009,7 +3018,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
         return toolId === OPERATIONS_TOOL_ID ? (
           <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title="Couldn't show Operations" onRetry={retry} />}>
-            <OperationsBody operations={host.operations} open={host.openers.operations} />
+            <Suspense fallback={null}>
+              <OperationsTool operations={host.operations} problems={host.problems} open={host.openers.operations} />
+            </Suspense>
           </PlacementBoundary>
         ) : undefined;
       },

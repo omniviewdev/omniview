@@ -1,0 +1,88 @@
+/* The body and the footer of a finding's sheet. The kit's sheet frames them and scrolls the body. */
+@layer ov.shell {
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .content h4 {
+    margin-block: var(--ov-spacing-12) var(--ov-spacing-4);
+    font-size: var(--ov-fs-12);
+  }
+
+  .content h3 {
+    margin-block: 0 var(--ov-spacing-4);
+    font-size: var(--ov-fs-12);
+  }
+
+  .content p {
+    margin: 0;
+  }
+
+  /* The check's description and its documentation are apart. */
+  .content p + section {
+    margin-block-start: var(--ov-spacing-8);
+  }
+
+  .history,
+  .list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+  }
+
+  .fix {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  /* A command names its fix, however long: it wraps rather than leave the sheet. */
+  .fix button,
+  .run button {
+    max-inline-size: 100%;
+    white-space: normal;
+    text-align: start;
+  }
+
+  .said {
+    flex: 1 0 100%;
+  }
+
+  /* Read, never drawn: the line that tells a screen reader of the latest run, which the runs show. */
+  .spoken {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The words of a run and its command wrap in a narrow window rather than leave the sheet. */
+  .run {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* The commands wrap in a narrow window rather than leave the sheet. */
+  .commands {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+  }
+}

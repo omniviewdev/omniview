@@ -49,10 +49,11 @@ type CheckedAction<A> = A extends {
 } : Declaration<A, 'kind'>;
 
 // Warning: (ae-forgotten-export) The symbol "Definition" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "PublishedProtocol" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "Distinct" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
-type CheckedDefinition<D extends Definition, Extra extends PropertyKey = never> = Declaration<D, Extra | keyof Extract<Definition, {
+type CheckedDefinition<D extends Definition | PublishedProtocol, Extra extends PropertyKey = never> = Declaration<D, Extra | keyof Extract<Definition, {
     readonly kind: D['kind'];
 }>> & {
     readonly fields: ClosedMap<D['fields']>;
@@ -91,6 +92,19 @@ type CheckedTarget<P extends Protocol, T> = T extends {
 type CheckedTargets<P extends Protocol, K extends Key<P['fields']>, Targets extends readonly unknown[]> = {
     readonly [I in keyof Targets]: Target<P, K> & CheckedTarget<P, Targets[I]>;
 };
+
+// @public (undocumented)
+type CheckHost<P extends PublishedProtocol, A extends {
+    readonly requests: readonly string[];
+}> = Distinct<A['requests']> & (A extends {
+    readonly when: infer W extends readonly unknown[];
+} ? {
+    readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | TypeConditionV2 | LabelConditionV2>;
+} & Distinct<MatchFields<W>> : unknown) & (A extends {
+    readonly action: infer Action;
+} ? {
+    readonly action: CheckedAction<Action>;
+} : unknown);
 
 // Warning: (ae-forgotten-export) The symbol "ProtocolOf" needs to be exported by the entry point v2.d.ts
 //
@@ -180,7 +194,6 @@ type ConcretePoint<T extends PointRef> = {
 };
 
 // Warning: (ae-forgotten-export) The symbol "CheckedDefinition" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "PublishedProtocol" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
 type ConcreteProtocol<P extends Protocol> = {
@@ -220,21 +233,21 @@ type Context<P extends Protocol> = Omit<Values<P['fields']>, OptionalKeys<P>> & 
 // @public (undocumented)
 type Declaration<A, K extends PropertyKey> = Only<Required<A>, K>;
 
-// Warning: (ae-forgotten-export) The symbol "HostPoint" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "HostPointOf" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "ItemOptions" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "CheckItem" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "ItemOffer" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export function defineItemOffer<const T extends HostPoint, const A extends ItemOptions<NoInfer<T>['protocol']>>(point: T, options: A & Declaration<NoInfer<A>, keyof ItemOptions<NoInfer<T>['protocol']>> & CheckItem<NoInfer<T>['protocol'], NoInfer<A>>): ItemOffer<T, A>;
+export function defineItemOffer<const T extends HostPointOf<'item'>, const A extends ItemOptions<NoInfer<T>['protocol']>>(point: T, options: A & Declaration<NoInfer<A>, keyof ItemOptions<NoInfer<T>['protocol']>> & CheckItem<NoInfer<T>['protocol'], NoInfer<A>>): ItemOffer<T, A>;
 
-// Warning: (ae-forgotten-export) The symbol "OfferBuilder" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "KindBuilder" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
-export const defineMenuOffer: OfferBuilder<ProtocolOf<'menu'>>;
+export const defineMenuOffer: KindBuilder<"menu">;
 
-// @public (undocumented)
-export const defineOffer: OfferBuilder<ProtocolOf<'section'>>;
+// @public
+export const defineOffer: KindBuilder<"section">;
 
 // Warning: (ae-forgotten-export) The symbol "CheckPlugin" needs to be exported by the entry point v2.d.ts
 //
@@ -242,9 +255,10 @@ export const defineOffer: OfferBuilder<ProtocolOf<'section'>>;
 export function definePlugin<const D extends Plugin_2>(descriptor: D & Declaration<NoInfer<D>, keyof Plugin_2> & CheckPlugin<NoInfer<D>>): D;
 
 // Warning: (ae-forgotten-export) The symbol "OwnerProtocol" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "OwnerPointOptions" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
-export function definePoint<const Owner extends string, const Id extends string, const P extends OwnerProtocol, const A extends PointOptions<NoInfer<P>>>(owner: Owner & Literal<NoInfer<Owner>>, id: Id & Literal<NoInfer<Id>>, protocol: P & ConcreteProtocol<NoInfer<P>>, options: A & Declaration<NoInfer<A>, keyof PointOptions<NoInfer<P>>>): A & {
+export function definePoint<const Owner extends string, const Id extends string, const P extends OwnerProtocol, const A extends OwnerPointOptions<NoInfer<P>>>(owner: Owner & Literal<NoInfer<Owner>>, id: Id & Literal<NoInfer<Id>>, protocol: P & ConcreteProtocol<NoInfer<P>>, options: A & Declaration<NoInfer<A>, keyof OwnerPointOptions<NoInfer<P>>>): A & {
     readonly owner: Owner;
     readonly id: Id;
     readonly protocol: P;
@@ -260,7 +274,7 @@ export function defineProtocol<const Id extends Versioned, const D extends Owner
 };
 
 // @public (undocumented)
-export const defineViewOffer: OfferBuilder<ProtocolOf<'view'>>;
+export const defineViewOffer: KindBuilder<"view">;
 
 // @public (undocumented)
 type Definition = OwnerDefinition | {
@@ -1176,12 +1190,124 @@ const HOST_POINTS: Readonly<{
         }>;
         readonly placement: "top-bar";
     }>;
+    readonly resourceTab: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-tab";
+        readonly label: "Resource tab";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-tab@1";
+            readonly published: true;
+            readonly kind: "view";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-tab";
+    }>;
+    readonly resourceItem: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-item";
+        readonly label: "Resource item";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-item@1";
+            readonly published: true;
+            readonly kind: "menu";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-item";
+    }>;
+    readonly resourceSection: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-section";
+        readonly label: "Resource section";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-section@1";
+            readonly published: true;
+            readonly kind: "section";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-section";
+    }>;
 }>;
+
+// Warning: (ae-forgotten-export) The symbol "Kind" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "HostOptions" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "CheckHost" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "HostOffer" needs to be exported by the entry point v2.d.ts
+//
+// @public (undocumented)
+type HostBuilder<K extends Kind> = <const T extends HostPointOf<K>, const A extends HostOptions<NoInfer<T>['protocol']>>(point: T, options: A & Declaration<NoInfer<A>, keyof HostOptions<NoInfer<T>['protocol']>> & CheckHost<NoInfer<T>['protocol'], NoInfer<A>>) => HostOffer<T, A>;
+
+// Warning: (ae-forgotten-export) The symbol "HostPoint" needs to be exported by the entry point v2.d.ts
+//
+// @public (undocumented)
+type HostOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
+    readonly protocol: T['protocol'];
+    readonly targets: readonly [A extends {
+        readonly when: infer W;
+    } ? {
+        readonly point: T;
+        readonly when: W;
+    } : T];
+};
+
+// @public (undocumented)
+type HostOptions<P extends PublishedProtocol> = {
+    readonly label: string;
+    readonly requests: readonly Key<P['fields']>[];
+    readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | TypeConditionV2 | LabelConditionV2>;
+    readonly order?: number;
+} & (P['kind'] extends 'menu' ? {
+    readonly action: MenuAction;
+} : {
+    readonly linked?: OfferLinkedV2;
+});
 
 // Warning: (ae-forgotten-export) The symbol "HOST_POINTS" needs to be exported by the entry point v2.d.ts
 //
 // @public
 type HostPoint = (typeof HOST_POINTS)[keyof typeof HOST_POINTS];
+
+// @public
+type HostPointOf<K extends Kind> = Extract<HostPoint, {
+    readonly protocol: {
+        readonly kind: K;
+    };
+}>;
 
 // @public
 export const hostPoints: Readonly<{
@@ -1221,13 +1347,83 @@ export const hostPoints: Readonly<{
         }>;
         readonly placement: "top-bar";
     }>;
+    readonly resourceTab: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-tab";
+        readonly label: "Resource tab";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-tab@1";
+            readonly published: true;
+            readonly kind: "view";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-tab";
+    }>;
+    readonly resourceItem: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-item";
+        readonly label: "Resource item";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-item@1";
+            readonly published: true;
+            readonly kind: "menu";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-item";
+    }>;
+    readonly resourceSection: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-section";
+        readonly label: "Resource section";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-section@1";
+            readonly published: true;
+            readonly kind: "section";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-section";
+    }>;
 }>;
 
-// Warning: (ae-forgotten-export) The symbol "MenuAction" needs to be exported by the entry point v2.d.ts
-//
 // @public (undocumented)
 type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, {
-    readonly kind: (typeof PLACEMENTS)[Extract<HostPoint, {
+    readonly kind: (typeof PLACEMENTS)[Extract<HostPointOf<'item'>, {
         readonly protocol: P;
     }>['placement']]['actions'][number];
 }>;
@@ -1276,6 +1472,14 @@ type Key<F extends Fields> = Extract<keyof F, string>;
 
 // @public (undocumented)
 type Kind = Protocol['kind'];
+
+// Warning: (ae-forgotten-export) The symbol "HostBuilder" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "OfferBuilder" needs to be exported by the entry point v2.d.ts
+//
+// @public
+type KindBuilder<K extends OwnerDefinition['kind']> = HostBuilder<K> & OfferBuilder<Extract<OwnerProtocol, {
+    readonly kind: K;
+}>>;
 
 // @public
 export type LabelConditionV2 = {
@@ -1382,7 +1586,9 @@ export type MenuActionItemV1 = {
 // Warning: (ae-forgotten-export) The symbol "OutletBuilder" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
-export const menuOutlet: OutletBuilder<PointRef<ProtocolOf<'menu'>>>;
+export const menuOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, {
+    readonly kind: 'menu';
+}>>>;
 
 // @public (undocumented)
 type NonEmpty<T> = readonly [T, ...T[]];
@@ -1460,10 +1666,14 @@ type Options<P extends Protocol> = {
 } : P extends ProtocolOf<'item'> ? {
     readonly order?: number;
     readonly action?: ItemAction<P>;
+} : unknown) & (P extends PublishedProtocol ? {
+    readonly order?: number;
 } : unknown);
 
 // @public (undocumented)
-export const outlet: OutletBuilder<PointRef<ProtocolOf<'section'>>>;
+export const outlet: OutletBuilder<PointRef<Extract<OwnerProtocol, {
+    readonly kind: 'section';
+}>>>;
 
 // @public (undocumented)
 type OutletBuilder<Base extends PointRef> = <const T extends Base, const C extends PointContext<NoInfer<T>> & object>(point: T & CheckedPoint<NoInfer<T>>, context: Only<C, keyof PointContext<NoInfer<T>>> & (C extends (...args: never[]) => unknown ? never : unknown)) => {
@@ -1487,9 +1697,15 @@ type OwnerDefinition = {
     readonly optional?: readonly string[];
 };
 
-// @public (undocumented)
+// @public
+type OwnerPointOptions<P extends Protocol> = {
+    readonly label: string;
+    readonly placement: Exclude<PlacementOf<P['kind']>, HostPoint['placement']>;
+};
+
+// @public
 type OwnerProtocol = Extract<Protocol, {
-    readonly kind: OwnerDefinition['kind'];
+    readonly published: false;
 }>;
 
 // @public
@@ -1510,6 +1726,7 @@ const PLACEMENTS: Readonly<{
     readonly 'overview-section': Readonly<{
         readonly placement: "overview-section";
         readonly kind: "section";
+    } & {
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
@@ -1525,6 +1742,7 @@ const PLACEMENTS: Readonly<{
     readonly 'context-menu': Readonly<{
         readonly placement: "context-menu";
         readonly kind: "menu";
+    } & {
         readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
         readonly linked: false;
         readonly scoped: true;
@@ -1540,6 +1758,7 @@ const PLACEMENTS: Readonly<{
     readonly 'detail-tab': Readonly<{
         readonly placement: "detail-tab";
         readonly kind: "view";
+    } & {
         readonly actions: readonly [];
         readonly linked: true;
         readonly scoped: true;
@@ -1555,6 +1774,7 @@ const PLACEMENTS: Readonly<{
     readonly sidebar: Readonly<{
         readonly placement: "sidebar";
         readonly kind: "view";
+    } & {
         readonly actions: readonly [];
         readonly linked: false;
         readonly scoped: false;
@@ -1570,6 +1790,7 @@ const PLACEMENTS: Readonly<{
     readonly 'status-bar': Readonly<{
         readonly placement: "status-bar";
         readonly kind: "item";
+    } & {
         readonly hostPoint: Readonly<{
             readonly id: "status-bar";
             readonly protocol: "host/status-item@1";
@@ -1607,6 +1828,7 @@ const PLACEMENTS: Readonly<{
                 }>;
             }>;
         }>;
+    } & {
         readonly actions: readonly ["info", "openView", "command"];
         readonly linked: false;
         readonly scoped: false;
@@ -1622,6 +1844,7 @@ const PLACEMENTS: Readonly<{
     readonly 'top-bar': Readonly<{
         readonly placement: "top-bar";
         readonly kind: "item";
+    } & {
         readonly hostPoint: Readonly<{
             readonly id: "top-bar";
             readonly protocol: "host/top-item@1";
@@ -1655,6 +1878,7 @@ const PLACEMENTS: Readonly<{
                 }>;
             }>;
         }>;
+    } & {
         readonly actions: readonly ["info", "openView", "command"];
         readonly linked: false;
         readonly scoped: false;
@@ -1670,6 +1894,7 @@ const PLACEMENTS: Readonly<{
     readonly 'settings-editor': Readonly<{
         readonly placement: "settings-editor";
         readonly kind: "view";
+    } & {
         readonly actions: readonly [];
         readonly linked: false;
         readonly scoped: false;
@@ -1685,6 +1910,7 @@ const PLACEMENTS: Readonly<{
     readonly 'settings-page': Readonly<{
         readonly placement: "settings-page";
         readonly kind: "view";
+    } & {
         readonly actions: readonly [];
         readonly linked: false;
         readonly scoped: false;
@@ -1697,10 +1923,110 @@ const PLACEMENTS: Readonly<{
         readonly orderable: false;
         readonly hideable: false;
     }>;
+    readonly 'resource-tab': Readonly<{
+        readonly placement: "resource-tab";
+        readonly kind: "view";
+    } & {
+        readonly hostPoint: Readonly<{
+            readonly id: "resource-tab";
+            readonly protocol: "host/resource-tab@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    } & {
+        readonly actions: readonly [];
+        readonly linked: true;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 4;
+            readonly contributor: 3;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "visible";
+        readonly orderable: true;
+        readonly hideable: true;
+    }>;
+    readonly 'resource-item': Readonly<{
+        readonly placement: "resource-item";
+        readonly kind: "menu";
+    } & {
+        readonly hostPoint: Readonly<{
+            readonly id: "resource-item";
+            readonly protocol: "host/resource-item@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    } & {
+        readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
+        readonly linked: false;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 12;
+            readonly contributor: 3;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "chosen";
+        readonly orderable: false;
+        readonly hideable: false;
+    }>;
+    readonly 'resource-section': Readonly<{
+        readonly placement: "resource-section";
+        readonly kind: "section";
+    } & {
+        readonly hostPoint: Readonly<{
+            readonly id: "resource-section";
+            readonly protocol: "host/resource-section@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    } & {
+        readonly actions: readonly [];
+        readonly linked: true;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 6;
+            readonly contributor: 2;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "visible";
+        readonly orderable: false;
+        readonly hideable: false;
+    }>;
 }>;
 
-// Warning: (ae-forgotten-export) The symbol "Kind" needs to be exported by the entry point v2.d.ts
-//
 // @public (undocumented)
 type Placements = {
     [K in Kind]: {
@@ -1796,6 +2122,60 @@ const PUBLISHED_PROTOCOLS: Readonly<{
         }>;
         readonly optional: readonly ["plugin", "connection", "resourceType", "resourceKey"];
     }>;
+    readonly 'host/resource-tab@1': Readonly<{
+        readonly id: "host/resource-tab@1";
+        readonly published: true;
+        readonly kind: "view";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
+    readonly 'host/resource-item@1': Readonly<{
+        readonly id: "host/resource-item@1";
+        readonly published: true;
+        readonly kind: "menu";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
+    readonly 'host/resource-section@1': Readonly<{
+        readonly id: "host/resource-section@1";
+        readonly published: true;
+        readonly kind: "section";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
 }>;
 
 // Warning: (ae-forgotten-export) The symbol "PUBLISHED_PROTOCOLS" needs to be exported by the entry point v2.d.ts
@@ -1834,13 +2214,18 @@ interface ResourceReference {
 }
 
 // @public
-type ResourceTest<P extends Protocol> = P extends ProtocolOf<'item'> ? TypeConditionV2 | LabelConditionV2 : never;
+type ResourceTest<P extends Protocol> = P extends PublishedProtocol ? TypeConditionV2 | LabelConditionV2 : never;
+
+// Warning: (ae-forgotten-export) The symbol "Results" needs to be exported by the entry point v2.d.ts
+//
+// @public (undocumented)
+type ResultOf<P extends PublishedProtocol> = P['id'] extends keyof Results ? Results[P['id']] : never;
 
 // @public
-type ResultOf<P extends PublishedProtocol> = {
+type Results = {
     'host/status-item@1': ItemV1;
     'host/top-item@1': TopItemV1;
-}[P['id']];
+};
 
 // @public (undocumented)
 type Scalar<Tag> = Tag extends 'number' ? number : Tag extends 'string' ? string : Tag extends 'list' ? readonly string[] : never;
@@ -1980,7 +2365,9 @@ type Signal = typeof globalThis extends {
 } ? S : never;
 
 // @public (undocumented)
-export const tabOutlet: OutletBuilder<PointRef<ProtocolOf<'view'>> & {
+export const tabOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, {
+    readonly kind: 'view';
+}>> & {
     readonly placement: 'detail-tab';
 }>;
 
@@ -2115,29 +2502,30 @@ export type ViewProps<O extends Offer> = O extends {
 // dist/ui-v2/resource/v2/graph-history.d.ts:1393:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1401:5 - (ae-forgotten-export) The symbol "GraphLinkedTypes" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:44:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:61:9 - (ae-forgotten-export) The symbol "PlacementOf" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:86:5 - (ae-forgotten-export) The symbol "ClosedMap" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:90:5 - (ae-forgotten-export) The symbol "FactSchema" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:94:5 - (ae-forgotten-export) The symbol "Key" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:118:5 - (ae-forgotten-export) The symbol "ConcreteProtocol" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:137:9 - (ae-forgotten-export) The symbol "Scalar" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:150:5 - (ae-forgotten-export) The symbol "Selectors" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:167:5 - (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:197:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:204:5 - (ae-forgotten-export) The symbol "NonEmpty" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:247:5 - (ae-forgotten-export) The symbol "Conditions" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:282:5 - (ae-forgotten-export) The symbol "CheckedTargets" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:340:5 - (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:347:5 - (ae-forgotten-export) The symbol "OneToFour" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:347:5 - (ae-forgotten-export) The symbol "Match" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:351:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:388:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:398:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:402:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:404:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:406:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:449:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:496:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:68:5 - (ae-forgotten-export) The symbol "PlacementOf" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:92:5 - (ae-forgotten-export) The symbol "ClosedMap" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:96:5 - (ae-forgotten-export) The symbol "FactSchema" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:100:5 - (ae-forgotten-export) The symbol "Key" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:124:5 - (ae-forgotten-export) The symbol "ConcreteProtocol" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:149:9 - (ae-forgotten-export) The symbol "Scalar" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:162:5 - (ae-forgotten-export) The symbol "Selectors" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:179:5 - (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:209:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:216:5 - (ae-forgotten-export) The symbol "NonEmpty" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:261:5 - (ae-forgotten-export) The symbol "Conditions" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:296:5 - (ae-forgotten-export) The symbol "CheckedTargets" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:319:5 - (ae-forgotten-export) The symbol "MenuAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:328:5 - (ae-forgotten-export) The symbol "OneToFour" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:328:5 - (ae-forgotten-export) The symbol "Match" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:332:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:473:5 - (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:521:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:531:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:535:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:537:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:539:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:582:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:629:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:68:5 - (ae-forgotten-export) The symbol "GraphByHandleV1" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:68:5 - (ae-forgotten-export) The symbol "GraphHistoryInfoRequest" needs to be exported by the entry point v2.d.ts

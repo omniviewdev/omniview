@@ -23,7 +23,21 @@ var (
 	// errSettingsUnchanged is what a change answers when it leaves the document as it is: updateKey says so to updateSettings, which
 	// then saves nothing.
 	errSettingsUnchanged = errors.New("mcp relay settings are as the change makes them")
+	// errNotSaved is what a change that takes something away answers when it is in force and the document could not be saved.
+	errNotSaved = errors.New("the change is in force, but it could not be saved: a restart would undo it")
 )
+
+// revokeKey marks the context of a change that takes something away from agents (revoking).
+type revokeKey struct{}
+
+// revoking marks a change that takes something away: it is put in force before it is saved, so that a disk that cannot be
+// written does not leave agents with what the person took from them.
+func revoking(ctx context.Context, takesAway bool) context.Context {
+	if !takesAway {
+		return ctx
+	}
+	return context.WithValue(ctx, revokeKey{}, true)
+}
 
 func settingsConfirmation(operation, title, message, label string, scope Scope, details map[string]string) access.Confirmation {
 	var request access.Confirmation
@@ -146,14 +160,14 @@ func (s *ServiceWrapper) updateSettings(ctx context.Context, change settingsChan
 	r.mu.Lock()
 	ready, err := s.updateSettingsLocked(ctx, change)
 	r.mu.Unlock()
-	if err != nil {
+	if err != nil && !errors.Is(err, errNotSaved) {
 		return err
 	}
 	if !ready {
 		r.resync()
 	}
 	r.emit(EventConfigChanged, "")
-	return nil
+	return err
 }
 
 // keyChange describes a change of an agent sharing control to [ServiceWrapper.updateKey].
@@ -228,6 +242,13 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 	}
 	next := r.cfg.clone()
 	request, err := change(&r.cfg, &next)
+	if errors.Is(err, errSettingsUnchanged) && r.unsaved {
+		// What is in force was not saved: the person who chooses it again is told of that, or it is saved now.
+		if saveErr := r.save(r.cfg); saveErr != nil {
+			return false, fmt.Errorf("%w: %w", errNotSaved, saveErr)
+		}
+		r.unsaved = false
+	}
 	if err != nil {
 		return false, err
 	}
@@ -251,10 +272,22 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 	}
 	next.ids = r.cfg.ids // The connections may have been read again while the person decided.
 	next.putRows(next.closedRows())
-	if err = r.save(next); err != nil {
-		return false, err
+	takesAway := request.MCPName == "" && ctx.Value(revokeKey{}) != nil
+	if !takesAway {
+		if err = r.save(next); err != nil {
+			return false, err
+		}
+		r.unsaved = false
 	}
 	r.adoptPolicyLocked(next)
 	r.projectPolicyLocked(r.configRevision, false)
+	if takesAway {
+		err = r.save(next)
+		r.unsaved = err != nil
+		if err != nil {
+			r.log.Errorw(ctx, "mcp relay: a change that takes access away is in force and could not be saved", errorLogFields(err)...)
+			return r.inventoryReady, fmt.Errorf("%w: %w", errNotSaved, err)
+		}
+	}
 	return r.inventoryReady, nil
 }

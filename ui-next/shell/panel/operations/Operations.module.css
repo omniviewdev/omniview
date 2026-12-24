@@ -60,4 +60,15 @@
     /* The box takes the cell's line (the row target less the two row paddings, 16 px in both densities); the taller buttons are centred and reach into the padding equally. */
     block-size: var(--ov-lh-16);
   }
+
+  /* The way to the finding of a fix, in the words of the Operation cell: a link's look on a button, for it opens a sheet and goes to no address. */
+  .origin {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ov-link);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
 }

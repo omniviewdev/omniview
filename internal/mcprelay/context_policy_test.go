@@ -316,7 +316,7 @@ func TestContextPolicyDefaults(t *testing.T) {
 	require.Empty(t, cfg.agentContentOff())
 
 	_, service, _ := keysRelay(t)
-	view := service.GetConfig()
+	view := service.configView()
 	require.Equal(t, SharingPage, view.ContextSharing)
 	require.False(t, view.ContextSearchText)
 	require.Empty(t, view.AgentContentOff)
@@ -341,7 +341,7 @@ func TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults(t *testing.T)
 	require.False(t, cfg.contentOn("off-plugin"), "a plugin that was switched off before the keys still shows nothing")
 
 	service, ctx := testSettingsService(t, relay)
-	view := service.GetConfig()
+	view := service.configView()
 	require.Equal(t, SharingPage, view.ContextSharing)
 	require.False(t, view.ContextSearchText)
 	require.Empty(t, view.AgentContentOff)
@@ -691,18 +691,18 @@ func TestContextPolicyConfigViewReportsTheKeys(t *testing.T) {
 	_, service, ctx := keysRelay(t)
 	apply(ctx, t, service, contentSwitch("zeta-plugin", false), contentSwitch("alpha-plugin", false), contentSwitch("mid-plugin", false),
 		pluginSwitch("mid-plugin", false), sharingLevel(SharingSelection), searchTextSwitch(true))
-	view := service.GetConfig()
+	view := service.configView()
 	require.Equal(t, SharingSelection, view.ContextSharing)
 	require.True(t, view.ContextSearchText)
 	require.Equal(t, []string{"alpha-plugin", "mid-plugin", "zeta-plugin"}, view.AgentContentOff, "sorted, and the key as stored whatever the plugin's own switch says")
 
 	apply(ctx, t, service, pluginSwitch("mid-plugin", true), contentSwitch("mid-plugin", true), contentSwitch("never-switched", true), sharingLevel(SharingOff))
-	view = service.GetConfig()
+	view = service.configView()
 	require.Equal(t, SharingOff, view.ContextSharing)
 	require.Equal(t, []string{"alpha-plugin", "zeta-plugin"}, view.AgentContentOff)
 	require.Error(t, service.SetAgentContent(ctx, "", false), "a switch of no plugin is refused")
 	require.Error(t, service.SetContextSharing(ctx, "everything"), "a level that is not one is refused")
-	require.Equal(t, SharingOff, service.GetConfig().ContextSharing)
+	require.Equal(t, SharingOff, service.configView().ContextSharing)
 }
 
 func TestContextPolicyABoundReadHoldsTheKeysItWasAdmittedUnder(t *testing.T) {

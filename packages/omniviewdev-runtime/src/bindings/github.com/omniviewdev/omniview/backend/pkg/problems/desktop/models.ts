@@ -145,6 +145,7 @@ export class Row {
     "stale"?: boolean;
     "unknown"?: boolean;
     "flapping"?: boolean;
+    "fixable"?: boolean;
     "reason"?: string;
 
     /** Creates a new Row instance. */

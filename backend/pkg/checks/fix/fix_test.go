@@ -616,7 +616,8 @@ func TestARollbackIsBoundOnlyToAnActionThatRuns(t *testing.T) {
 
 		unbound := offer(t, r.coordinator())
 
-		assert.Empty(t, unbound.Rollback, name)
+		assert.Equal(t, fix.RollbackUnavailable, unbound.Rollback, name)
+		assert.Contains(t, unbound.RollbackReason, "cannot be undone here", name)
 		assert.Len(t, unbound.Hash, 64, name)
 	}
 }

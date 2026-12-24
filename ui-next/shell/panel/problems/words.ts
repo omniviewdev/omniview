@@ -34,5 +34,15 @@ export const NO_PAGE = 'This problem has no page of its own';
 /** The kit's role of each severity: the glyph of the Condition cell is the role's, and the word beside it is the condition's own. A warning is `attention`: it needs a look, and nothing is broken. */
 export const ROLE_OF: Readonly<Record<Severity, StatusRole>> = { fatal: 'error', error: 'error', warning: 'attention', info: 'info' };
 
+export const DETAILS_ICON = 'info';
+
+/** The name of the button that opens a finding's sheet: what is wrong, and with what. */
+export const detailsLabel = (condition: Condition): string => `Details of ${condition.label} (${condition.target ?? condition.source.name})`;
+
+export const FIX_ICON = 'wrench';
+
+/** The name of the button that opens the sheet of a finding with a fix: the fix is chosen there. */
+export const fixLabel = (condition: Condition): string => `Fix ${condition.label} (${condition.target ?? condition.source.name})`;
+
 /** The name of a row's open button: the action and its object (`Open north`), the object being what the row is about, else the plugin it is from. */
 export const openLabel = (condition: Condition): string => `Open ${condition.target ?? condition.source.name}`;

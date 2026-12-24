@@ -74,7 +74,7 @@ func TestARollbackRunsWhatTheFixBoundToUndoIt(t *testing.T) {
 		require.Len(t, runs, 2)
 		assert.False(t, runs[1].Started.IsZero() || runs[1].Ended.IsZero(), "a run that ended says when it started and ended")
 		runs[1].Started, runs[1].Ended = time.Time{}, time.Time{}
-		assert.Equal(t, fix.Run{FixID: "resume", Record: "record-2", State: fix.StateRolledBack, OfRun: "record-1"}, runs[1])
+		assert.Equal(t, fix.Run{FixID: "resume", Title: "Resume the widget", Record: "record-2", State: fix.StateRolledBack, OfRun: "record-1"}, runs[1])
 		// Neither is undone again.
 		assert.False(t, runs[0].CanRollBack)
 		_, err = v.rollback(t)
@@ -116,6 +116,57 @@ func TestARollbackIsOfferedForAnyEndedFixAndNoOtherRun(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A run whose object is gone has nothing to write back to.
+func TestARunOfAnObjectThatIsGoneIsNotOfferedARollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.set(func(r *rig) { r.judged.State = checks.JudgeGone })
+
+		v.end(sdkaction.EventComplete)
+
+		require.Equal(t, fix.StateGone, v.state(t))
+		assert.False(t, v.history(t)[0].CanRollBack)
+		_, err := v.rollback(t)
+		require.Error(t, err)
+	})
+}
+
+// The object can go after its finding cleared, which decides no run again: what is told of the run is asked then.
+func TestAClearedRunWhoseObjectWentIsNotOfferedARollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.set(clearedOnAChangedObject)
+		v.end(sdkaction.EventComplete)
+		require.Equal(t, fix.StateCleared, v.state(t))
+		require.True(t, v.history(t)[0].CanRollBack)
+		was, other := v.judged.Reference.Incarnation, "uid-2"
+
+		v.set(func(r *rig) { r.judged.State = checks.JudgeGone })
+		assert.False(t, v.history(t)[0].CanRollBack, "gone")
+
+		v.set(func(r *rig) { r.judged.State, r.judged.Reference.Incarnation = checks.JudgeClear, &other })
+		assert.False(t, v.history(t)[0].CanRollBack, "replaced")
+
+		v.set(func(r *rig) { r.judged.Reference.Incarnation = was })
+		assert.True(t, v.history(t)[0].CanRollBack, "there again")
+	})
+}
+
+// A run says what its fix was called, which whoever reads it later may have no offer to learn from.
+func TestARunIsNamedByTheTitleOfItsFix(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := fixed(t)
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+
+		runs := v.history(t)
+
+		require.Len(t, runs, 2)
+		assert.Equal(t, "Resume the widget", runs[0].Title)
+		assert.Equal(t, "Resume the widget", runs[1].Title)
+	})
 }
 
 func TestARollbackNeedsTheObjectThatTheFixWrote(t *testing.T) {

@@ -18,6 +18,8 @@ type ServiceWrapper struct {
 	Mgr                      Manager
 	AuthorizePrivateRegistry func(context.Context) bool
 	AuthorizeLocalInstall    func(context.Context) bool
+	// ApproveInstall asks the person before a package file is installed. A host without it installs none.
+	ApproveInstall InstallApproval
 }
 
 func (s *ServiceWrapper) permitsPrivateRegistry(ctx context.Context) bool {
@@ -34,6 +36,12 @@ func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
 }
 
 var errLocalInstallOnly = errors.New("Installing from this computer requires a local Omniview window or loopback tool.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
+// A window's page, and so a plugin's, never names a path to install from: the person picks in the host's own dialog. A path is a first-party tool's to give.
+func (s *ServiceWrapper) allowPath(ctx context.Context) bool {
+	return s.AuthorizeLocalInstall != nil && s.AuthorizeLocalInstall(ctx)
+}
+
+var errPathInstall = errors.New("Omniview installs no plugin from a path that a window names. Choose the file or folder in the Plugins page.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
 
 type inventoryAudience struct{ local bool }
 
@@ -58,6 +66,9 @@ func (s *ServiceWrapper) InstallDevPluginFromPath(ctx context.Context, path stri
 	if !s.allowLocalInstall(ctx) {
 		return plugintypes.PluginInfo{}, errLocalInstallOnly
 	}
+	if !s.allowPath(ctx) {
+		return plugintypes.PluginInfo{}, errPathInstall
+	}
 	return s.Mgr.InstallDevPluginFromPath(path)
 }
 func (s *ServiceWrapper) UnlinkDevPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
@@ -67,11 +78,14 @@ func (s *ServiceWrapper) InstallFromPathPrompt(ctx context.Context) (*config.Plu
 	if !s.allowLocalInstall(ctx) {
 		return nil, errLocalInstallOnly
 	}
-	return s.Mgr.InstallFromPathPrompt()
+	return s.Mgr.InstallFromPathPrompt(ctx, s.ApproveInstall)
 }
 func (s *ServiceWrapper) InstallPluginFromPath(ctx context.Context, path string) (*config.PluginMeta, error) {
 	if !s.allowLocalInstall(ctx) {
 		return nil, errLocalInstallOnly
+	}
+	if !s.allowPath(ctx) {
+		return nil, errPathInstall
 	}
 	return s.Mgr.InstallPluginFromPath(path)
 }
@@ -87,11 +101,11 @@ func (s *ServiceWrapper) InstallRegistryRelease(ctx context.Context, pluginID st
 	}
 	return s.Mgr.InstallRegistryRelease(pluginID, selection)
 }
-func (s *ServiceWrapper) PickNewLocalPlugin(ctx context.Context, dev bool) (*LocalPluginPreview, error) {
+func (s *ServiceWrapper) PickNewLocalPlugin(ctx context.Context) (*LocalPluginPreview, error) {
 	if !s.allowLocalInstall(ctx) {
 		return nil, errLocalInstallOnly
 	}
-	return s.Mgr.PickNewLocalPlugin(dev)
+	return s.Mgr.PickNewLocalPlugin()
 }
 func (s *ServiceWrapper) InstallNewLocalPlugin(ctx context.Context, token string) error {
 	if !s.allowLocalInstall(ctx) {
@@ -102,6 +116,9 @@ func (s *ServiceWrapper) InstallNewLocalPlugin(ctx context.Context, token string
 func (s *ServiceWrapper) LoadPlugin(ctx context.Context, id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error) {
 	if opts != nil && (opts.DevMode || opts.DevModePath != "") && !s.allowLocalInstall(ctx) {
 		return plugintypes.PluginInfo{}, errLocalInstallOnly
+	}
+	if opts != nil && opts.DevModePath != "" && !s.allowPath(ctx) {
+		return plugintypes.PluginInfo{}, errPathInstall
 	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.LoadPlugin(id, opts))
 }

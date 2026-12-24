@@ -19,18 +19,38 @@ const OPERATIONS: Readonly<Record<ActionChangeOp, { readonly label: string; read
   remove: { label: 'Remove', icon: 'minus', tone: 'error' },
 };
 
+/** A side of a change: its value, or that the value is withheld, as the host's question says it. */
+function Value({ text }: { readonly text: string | undefined }) {
+  return text === undefined ? <Text tone="muted">Value withheld</Text> : <code className={styles.value}>{text}</code>;
+}
+
 function Change({ change }: { readonly change: ActionPreviewChange }) {
   const { label, icon, tone } = OPERATIONS[change.op];
   return (
     <li className={styles.change}>
       <Badge label={label} icon={icon} tone={tone} focusable={false} />
       <code className={styles.path}>{change.path === '' ? '(the object)' : change.path}</code>
-      {change.before === undefined ? null : <code className={styles.value}>{change.before}</code>}
-      {change.before !== undefined && change.after !== undefined ? <span role="img" aria-label="becomes">→</span> : null}
-      {change.after === undefined ? null : <code className={styles.value}>{change.after}</code>}
+      {change.op === 'add' ? null : <Value text={change.before} />}
+      {change.op === 'replace' ? <span role="img" aria-label="becomes">→</span> : null}
+      {change.op === 'remove' ? null : <Value text={change.after} />}
     </li>
   );
 }
+
+/** What the host says as the last warning of a preview that it took values out of (`backend/pkg/actions`, preview.go). */
+const WITHHELD_NOTICES = ['Values that may be secrets are withheld.', 'Values are withheld for this sensitive resource type.'];
+
+/** What the host adds to that notice when it left something out to make room for it. */
+const CUT_NOTES = ['', ' Some warnings were omitted.', ' Some changes were omitted.', ' Some warnings and changes were omitted.'];
+
+/** The host's own warning among those of a preview, or nothing. It is the last one, and it is the host's only where the preview has a value to withhold. */
+function hostNotice({ changes, warnings }: ActionPreview): string | undefined {
+  const last = warnings.at(-1);
+  const withheld = changes.length === 0 || changes.some((change) => (change.op !== 'add' && change.before === undefined) || (change.op !== 'remove' && change.after === undefined));
+  return withheld && WITHHELD_NOTICES.some((notice) => CUT_NOTES.some((cut) => last === `${notice}${cut}`)) ? last : undefined;
+}
+
+const saidByPlugin = (preview: ActionPreview): readonly string[] => (hostNotice(preview) === undefined ? preview.warnings : preview.warnings.slice(0, -1));
 
 /** Why a preview stops the run, or undefined when it does not. */
 export function previewBlock(step: PreviewStep): string | undefined {
@@ -51,7 +71,9 @@ export function previewBlock(step: PreviewStep): string | undefined {
   }
 }
 
-function summary({ changes, warnings, blockers }: ActionPreview): string {
+function summary(preview: ActionPreview): string {
+  const { changes, blockers } = preview;
+  const warnings = saidByPlugin(preview);
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
   return [count(changes.length, 'change'), count(warnings.length, 'warning'), ...(blockers.length ? [count(blockers.length, 'blocker')] : [])].join(', ');
 }
@@ -76,12 +98,13 @@ export function ActionPreviewResult({ step, pluginName }: { readonly step: Previ
         <section aria-label="Preview" className={styles.result} ref={result} tabIndex={-1}>
           {step.status === 'ready' ? (
             <Stack gap={8} align="stretch">
+              {hostNotice(step.preview) === undefined ? null : <Text as="p">{hostNotice(step.preview)}</Text>}
               <Text as="p">Preview from <bdi>{pluginName}</bdi>: the plugin was asked for a dry run. Omniview cannot verify that nothing changed.</Text>
               <Text variant="caption" tone="muted">{step.restored ? 'Previewed earlier' : 'Previewed just now'}</Text>
               {step.preview.blockers.map((text, index) => <div key={`b${index}`} role="alert">
                 <Badge label="Blocker" icon="status-error" tone="error" focusable={false} /> <Text selectable><q>{text}</q></Text>
               </div>)}
-              {step.preview.warnings.map((text, index) => <div key={`w${index}`}>
+              {saidByPlugin(step.preview).map((text, index) => <div key={`w${index}`}>
                 <Badge label="Warning" icon="triangle-alert" tone="warning" focusable={false} /> <Text selectable><q>{text}</q></Text>
               </div>)}
               {step.preview.changes.length === 0

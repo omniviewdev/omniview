@@ -88,7 +88,7 @@ function mount(initial: readonly Condition[] = [], open: OpenSubject = vi.fn(), 
         commits.push(phase);
       }}
     >
-      <ProblemsBody problems={problems} open={given} />
+      <ProblemsBody details={() => null} problems={problems} open={given} />
     </Profiler>
   );
   const view = render(ui(open));
@@ -165,7 +165,7 @@ describe('problem fixes', () => {
     const open = vi.fn();
     const fixes = [{ label: 'Restart device', run: restart }, { label: 'Diagnose device', run: diagnose }];
     problems.say('test', [{ ...ERROR, fixes }]);
-    render(<MenuHost><ProblemsBody problems={problems} open={open} /></MenuHost>);
+    render(<MenuHost><ProblemsBody details={() => null} problems={problems} open={open} /></MenuHost>);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Fix Did not start' }));
     const menu = within(await screen.findByRole('menu', { name: 'Fix Did not start' }));
@@ -188,7 +188,7 @@ describe('problem fixes', () => {
     const restart = vi.fn();
     const first = { label: 'Restart device', run: restart };
     problems.say('test', [{ ...ERROR, fixes: [first, { label: 'Diagnose device', run: vi.fn() }] }]);
-    render(<MenuHost><ProblemsBody problems={problems} open={vi.fn()} /></MenuHost>);
+    render(<MenuHost><ProblemsBody details={() => null} problems={problems} open={vi.fn()} /></MenuHost>);
     const trigger = screen.getByRole('button', { name: 'Fix Did not start' });
     act(() => {
       trigger.focus();
@@ -430,7 +430,7 @@ describe('searching the list', () => {
       problems.answer({ unsure: [INFO], unsureTotal: 40, total: 641 });
     });
     expect(footer(document.body)).toBe('1 of 601 problems');
-    expect(screen.getByText('Couldn\'t evaluate (40)')).toBeInTheDocument();
+    expect(screen.getByText('Couldn\'t evaluate (1 of 40)')).toBeInTheDocument();
   });
 
   it('says that the last read failed while the old rows are shown, and reads again when asked', async () => {
@@ -671,5 +671,93 @@ describe('what a change costs', () => {
     expect([subscribed, live]).toEqual([1, 1]);
     view.unmount();
     expect(live).toBe(0);
+  });
+});
+
+describe('what was not evaluated', () => {
+  it('says how many of them it lists when the host has more', async () => {
+    const { problems } = mount();
+
+    act(() => {
+      problems.answer({ unsure: [condition('u', { title: 'Not checked: one.' })], unsureTotal: 600, total: 600 });
+    });
+
+    expect(await screen.findByText('Couldn\'t evaluate (1 of 600)')).toBeInTheDocument();
+  });
+
+  it('is never said to be no problem at all', async () => {
+    const { problems } = mount();
+
+    act(() => {
+      problems.answer({ unsure: [condition('u', { title: 'Not checked: one.' })], total: 1 });
+    });
+
+    expect(await screen.findByText('Couldn\'t evaluate (1)')).toBeInTheDocument();
+    expect(screen.queryByText('No problems')).toBeNull();
+  });
+});
+
+describe('the focus on a row\'s button when the row goes', () => {
+  it('goes to the same button of the row that takes its place', async () => {
+    const { problems } = mount([ERROR, WARNING]);
+    const last = await screen.findByRole('button', { name: 'Open north' });
+    act(() => {
+      last.focus();
+    });
+
+    act(() => {
+      problems.say('p', [ERROR]);
+    });
+
+    expect(screen.getByRole('button', { name: 'Open Alpha Cloud' })).toHaveFocus();
+  });
+
+  it('goes to the search field when no row is left, not to the page', async () => {
+    const { problems } = mount([ERROR]);
+    const only = await screen.findByRole('button', { name: 'Open Alpha Cloud' });
+    act(() => {
+      only.focus();
+    });
+
+    act(() => {
+      problems.say('p', []);
+    });
+
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+  });
+
+  it('stays where a person moved it', async () => {
+    const { problems, user } = mount([ERROR, WARNING]);
+    const gone = await screen.findByRole('button', { name: 'Open north' });
+    act(() => {
+      gone.focus();
+    });
+    await user.click(screen.getByRole('searchbox'));
+
+    act(() => {
+      problems.say('p', [ERROR]);
+    });
+
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+  });
+});
+
+describe('a row whose check has a fix', () => {
+  const FINDING = { plugin: 'alpha', connection: 'c-1', id: 'f-1' };
+
+  it('has a Fix button in place of the details button, which opens the finding\'s sheet and goes to no page', async () => {
+    const problems = createProblems();
+    const details = vi.fn(() => null);
+    const open = vi.fn<OpenSubject>();
+    problems.say('p', [{ ...ERROR, finding: FINDING, fixable: true }, { ...WARNING, finding: { ...FINDING, id: 'f-2' } }]);
+    render(<MenuHost><ProblemsBody details={details} problems={problems} open={open} /></MenuHost>);
+    const user = userEvent.setup();
+
+    expect(screen.queryByRole('button', { name: 'Details of Did not start (Alpha Cloud)' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Details of Needs sign-in (north)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fix Did not start (Alpha Cloud)' }));
+
+    expect(details).toHaveBeenCalledWith(expect.objectContaining({ key: 'e' }), FINDING, expect.any(Function));
+    expect(open).not.toHaveBeenCalled();
   });
 });

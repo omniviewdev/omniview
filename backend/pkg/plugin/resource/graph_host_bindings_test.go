@@ -49,6 +49,7 @@ func TestAChangedBindingListsTheConnectionOfItsPluginAgain(t *testing.T) {
 	}
 	rig.connections("p1", types.Connection{ID: "east"}, types.Connection{ID: "unrecorded"})
 	rig.ingest.connectionsListed("p1")
+	rig.settle()
 	source := newFactsSource(facts("crd-one"))
 	rig.ingest.SetCredentialFacts(source)
 	source.passRead(t, rig)

@@ -1,5 +1,6 @@
 import { Line, Toggle } from '@omniviewdev/kit';
 import { memo } from 'react';
+import { waitsSentence } from '../../plugins/loader/failure';
 import { hasNewerPublication, type CatalogPlugin } from './core/catalog';
 import type { PluginsModel } from './core/model';
 import { useRow } from './hooks';
@@ -30,6 +31,8 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
   const toggle = plugin.enabled ? row.actions.disable : row.actions.enable;
   // A manifest may leave either out; what is there is said, joined by the separator the line uses.
   const summary = [plugin.publisher, plugin.description].filter((part) => part !== '').join(' · ');
+  // A plugin that waits names the other by its name, which is in that one's row and not in this state.
+  const sentence = state.waitsFor === undefined ? state.sentence : waitsSentence(model.row(state.waitsFor)?.plugin.name ?? state.waitsFor);
 
   return (
     <div className={styles.frame} data-pl-row-frame="">
@@ -70,8 +73,8 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
               </span>
             )}
             {' '}
-            <span className={styles.clip} data-ov-clip="" data-pl-part={isFailed ? 'row-sentence' : undefined}>
-              {isFailed ? state.sentence : summary}
+            <span className={styles.clip} data-ov-clip="" data-pl-part={isFailed ? 'row-sentence' : undefined} title={isFailed ? sentence : undefined}>
+              {isFailed ? sentence : summary}
             </span>
           </Line>
         </span>

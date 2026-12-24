@@ -2,8 +2,9 @@ import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { HOST_SOURCE } from '../../../shell/panel/activity';
 import { badgeOf, NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
-import type { Condition, FacetCount, Fixes, Problems, ProblemsSnapshot, Severity } from '../../../shell/panel/problems/types';
+import type { Condition, FacetCount, FindingRef, Fixes, Problems, ProblemsSnapshot, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
+import { FINDING_KEY } from '../checks/words';
 import { reading } from './reading';
 import type { HostProblems } from './store';
 
@@ -28,6 +29,11 @@ function subjectOf({ subject }: Row): Subject | undefined {
     default:
       return undefined;
   }
+}
+
+/** The finding a row of the checks is of. The other rows of the checks say what was not checked. */
+function findingOf({ source, key, subject: { plugin = '', connection = '' } }: Row): FindingRef | undefined {
+  return source === 'checks' && key.startsWith(FINDING_KEY) ? { plugin, connection, id: key.slice(FINDING_KEY.length) } : undefined;
 }
 
 const STATES: Readonly<Record<string, Condition['state']>> = { resolving: 'resolving', suppressed: 'suppressed', snoozed: 'snoozed' };
@@ -61,7 +67,7 @@ export function createProblemsList(host: HostProblems): Problems {
   function conditionOf(row: Row, next: typeof made): Condition {
     const plugin = row.subject.plugin ?? '';
     const name = nameOf(row, plugin);
-    const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.subject]);
+    const said = JSON.stringify([row.severity, row.label, row.title, name, row.targetName, row.state, row.subject, row.source, row.key, row.fixable]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const held = made.get(row.id);
     if (held?.said === said && sameFixes(held.fixes, fixes)) {
@@ -69,6 +75,7 @@ export function createProblemsList(host: HostProblems): Problems {
       return held.condition;
     }
 
+    const finding = findingOf(row);
     const condition: Condition = {
       key: row.id,
       severity: row.severity as Severity,
@@ -79,6 +86,8 @@ export function createProblemsList(host: HostProblems): Problems {
       subject: subjectOf(row),
       state: STATES[row.state],
       ...(fixes === undefined ? {} : { fixes }),
+      ...(finding === undefined ? {} : { finding }),
+      ...(row.fixable === true && finding !== undefined ? { fixable: true } : {}),
     };
     next.set(row.id, { said, fixes, condition });
     return condition;

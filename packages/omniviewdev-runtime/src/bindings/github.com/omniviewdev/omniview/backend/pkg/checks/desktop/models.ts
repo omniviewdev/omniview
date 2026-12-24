@@ -593,7 +593,7 @@ export class FixOffer {
     "effect"?: string;
 
     /**
-     * Rollback is "bound" or "none".
+     * Rollback is "bound", "none" where the check says why in RollbackReason, or "unavailable" where the host does.
      */
     "rollback"?: string;
     "rollbackReason"?: string;
@@ -639,6 +639,11 @@ export class FixOffer {
  */
 export class FixRun {
     "fix": string;
+
+    /**
+     * Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+     */
+    "title"?: string;
     "record": string;
     "state": string;
 

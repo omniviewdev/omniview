@@ -2,6 +2,7 @@ import { Button, GroupHeader, IconButton, Notice, SearchField, SegmentedControl,
 import { Fragment, useContext, useEffect, useReducer, useRef, useState, type RefObject } from 'react';
 import { hostAgentAccess } from '../agentAccessService';
 import { SettingsWindowShown } from '../context';
+import { failureText } from '../model/failureText';
 import { blockedByChoice, blockNotes, hasTwin, restrictionNotes, stateOf, titleOf, type AgentAccessClient, type AgentAccessRow, type Note } from '../model/agentAccess';
 import styles from './AgentAccess.module.css';
 
@@ -30,12 +31,6 @@ const FILTER_FROM = 20;
 const WAITING = 'Waiting for your answer.';
 
 const keyOf = (row: AgentAccessRow): string => `${row.pluginID}\u0000${row.ownerID}\u0000${row.connectionID}`;
-
-/** What the page says of a change the host did not save: the person's own no needs no reason. */
-function failureText(failed: string, error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.endsWith('settings approval denied') ? 'Not changed.' : `${failed}: ${message}`;
-}
 
 function Sentences({ notes }: { readonly notes: readonly Note[] }) {
   return notes.map((note, at) => (
@@ -287,7 +282,6 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
     <div ref={page}>
       <Stack gap={12}>
         {listed.stale ? <Notice tone="warning" live="status" actions={retry}>Couldn’t read the connections again. This list may be out of date.</Notice> : null}
-        {all.some((row) => row.serverOff) ? <Text as="p">The agent server is off: no agent reaches any connection until it is on.</Text> : null}
         {off.map(([pluginID, pluginName]) => <Text key={pluginID} as="p">{`Agents are switched off for ${pluginName}.`}</Text>)}
         {all.length < FILTER_FROM ? null : <SearchField label="Filter connections" value={filter} onValueChange={setFilter} />}
         {/* Not "No connections": the build guard of scripts/ui-flavour.test.mjs reads that as a word of a plugin's own list. */}

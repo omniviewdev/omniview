@@ -2,6 +2,46 @@
  "$comment": "What a manifest from a later Omniview is to this one, read by the window (newer.test.ts) and by the host (backend/pkg/plugin/extplace/newer_test.go). `unread` are the places left out, `kept` what loads; `refused` are refused whole.",
  "cases": [
   {
+   "name": "a test of the type at a point of a plugin, beside one at the host's point",
+   "manifest": {
+    "schemaVersion": 2, "id": "acme", "points": [],
+    "offers": [{ "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [] }, { "id": "panel", "label": "Panel", "kind": "view", "protocol": "peer/view@1", "fields": {}, "requests": [] }],
+    "bindings": [
+     { "offer": "tab", "target": "host/resource-tab", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }] }] },
+     { "offer": "panel", "target": "peer/place" },
+     { "offer": "panel", "target": "peer/other", "when": [{ "type": [{ "provider": "acme", "type": "widgets:/cogs" }] }] }
+    ]
+   },
+   "unread": ["offers.panel.targets[1].when[0]"],
+   "kept": { "points": [], "offers": ["tab", "panel"], "bindings": 2 }
+  },
+  {
+   "name": "a point of a plugin at a placement of a point of the host",
+   "manifest": {
+    "schemaVersion": 2, "id": "acme",
+    "points": [
+     { "id": "mine", "label": "Mine", "kind": "view", "protocol": "acme/view@1", "contract": { "package": "@acme/points", "version": "1.0.0", "export": "mine" }, "placement": "resource-tab", "fields": {} },
+     { "id": "ours", "label": "Ours", "kind": "view", "protocol": "acme/view@1", "contract": { "package": "@acme/points", "version": "1.0.0", "export": "ours" }, "placement": "detail-tab", "fields": {} }
+    ],
+    "offers": [], "bindings": []
+   },
+   "unread": ["points.mine.placement"],
+   "kept": { "points": ["ours"], "offers": [], "bindings": 0 }
+  },
+  {
+   "name": "an offer at a point of the host that this version does not have",
+   "manifest": {
+    "schemaVersion": 2, "id": "acme", "points": [],
+    "offers": [
+     { "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [] },
+     { "id": "whole", "label": "Whole", "kind": "view", "protocol": "host/resource-whole@1", "requests": [] }
+    ],
+    "bindings": [{ "offer": "tab", "target": "host/resource-tab" }, { "offer": "whole", "target": "host/resource-whole", "when": [{ "label": "tier" }] }]
+   },
+   "unread": ["offers.whole.protocol"],
+   "kept": { "points": [], "offers": ["tab"], "bindings": 1 }
+  },
+  {
    "name": "a test of a condition that this version does not know",
    "manifest": {
     "schemaVersion": 2,

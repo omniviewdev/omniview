@@ -120,7 +120,7 @@ describe('a command at each placement of the catalogue', () => {
   const taking = (entry: (typeof PLACEMENTS)[Placement]) => (entry.actions as readonly string[]).includes('command');
 
   // Where the owner's menu point is placed is the catalogue's to say, and so is whether a command runs there: the same offer, at each placement of the menu kind.
-  it.each(Object.values(PLACEMENTS).filter((entry) => entry.kind === 'menu'))('runs the code of a command chosen at $placement exactly where the catalogue lists the command action, and says nothing where it does not', async (entry) => {
+  it.each(Object.values(PLACEMENTS).filter((entry) => entry.kind === 'menu' && !('hostPoint' in entry)))('runs the code of a command chosen at $placement exactly where the catalogue lists the command action, and says nothing where it does not', async (entry) => {
     const h = await host(peer, entry.placement);
     await carryOutCommand(h.choice(), h.demand('run'));
     expect(invoke).toHaveBeenCalledTimes(taking(entry) ? 1 : 0);

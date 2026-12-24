@@ -111,7 +111,7 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 	if err != nil {
 		return nil, undo{}, bound{}, err
 	}
-	run.of, run.bound = runID, of.bound
+	run.of, run.title, run.bound = runID, of.title, of.bound
 	c.asked(run)
 	taken := *of.undo
 	taken.failed = of.state == StateRunFailed

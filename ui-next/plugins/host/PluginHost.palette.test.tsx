@@ -151,7 +151,7 @@ describe('Change theme through the shell palette', () => {
 
     let saved = snapshot(1, 'light');
     let changed: ((revision: number) => void) | undefined;
-    const commitTheme = vi.fn<NonNullable<AppearanceSource['commitTheme']>>();
+    const commitTheme = vi.fn<NonNullable<AppearanceSource['commit']>>();
     render(
       <WindowAppearance
         source={{
@@ -162,7 +162,7 @@ describe('Change theme through the shell palette', () => {
             };
           },
           reconnect: () => () => undefined,
-          commitTheme,
+          commit: commitTheme,
         }}
         themeSource={themeSource}
       >

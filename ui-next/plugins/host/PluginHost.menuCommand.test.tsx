@@ -8,6 +8,7 @@ import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader } from '../..
 import { createSettingsSession } from '../../shell/settings/model/session';
 import { fakeHost } from '../../shell/settings/model/testing';
 import type * as settingsRuntime from '../../shell/settings/runtime';
+import { TextSizeFailures } from '../../textSizeFailures';
 import { acme, startedOn } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -135,6 +136,38 @@ describe('the menu\'s commands in a native window', () => {
 
     world.emit('host.search');
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('tells the person that the text size could not be saved', async () => {
+    const world = service();
+    const host = (failures: number) => (
+      <TextSizeFailures value={failures}>
+        <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} windows={world.windows} />
+      </TextSizeFailures>
+    );
+    const view = render(host(0));
+    expect(screen.queryByText('Couldn’t save the text size')).toBeNull();
+    view.rerender(host(1));
+    expect(await screen.findByText('Couldn’t save the text size')).toBeInTheDocument();
+  });
+
+  it('leaves the zoom items to the window\'s appearance reader, and says nothing of its own about them', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const world = service();
+    mount(world.windows);
+    const region = told();
+
+    world.emit('host.view.zoomIn');
+    world.emit('host.view.zoomOut');
+    world.emit('host.view.zoomReset');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        queueMicrotask(resolve);
+      });
+    });
+    region.stop();
+
+    expect(region.said).toEqual([]);
   });
 
   it('is ignored by a window that does not have the focus', () => {

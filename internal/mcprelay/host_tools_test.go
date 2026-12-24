@@ -126,7 +126,7 @@ func hostHarness(t *testing.T, family toolcatalog.HostTools, plugins map[string]
 	require.NoError(t, relay.loadConfig())
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	t.Cleanup(relay.stopListener)
-	status := service.GetStatus()
+	status := service.statusView()
 	require.True(t, status.Running, status.Error)
 	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, hub: hub, store: &memoryStore{}, url: status.Endpoint,
 		token: relayToken(relay), presenter: presenter, activity: activity}

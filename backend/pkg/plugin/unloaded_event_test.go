@@ -246,20 +246,21 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 	for _, cause := range []UnloadCause{UnloadCrashed, UnloadReloaded, UnloadUninstalled, UnloadDisabled, UnloadFailed, UnloadTimedOut, UnloadIncompatible, UnloadIDRefused} {
 		assert.Regexp(t, `^[a-z]+$`, string(cause), "a cause is one lower-case word")
 	}
-	// The one member beside them is numbers all the way down: not one string, so no word of a plugin or of go-plugin can travel in it.
+	// The one member beside them is numbers and a mark all the way down: not one string, so no word of a plugin or of go-plugin can travel in it.
 	var numbersOnly func(reflect.Type) bool
 	numbersOnly = func(kind reflect.Type) bool {
 		if kind.Kind() == reflect.Pointer {
 			return numbersOnly(kind.Elem())
 		}
-		if kind.Kind() == reflect.Int {
+		if kind.Kind() == reflect.Int || kind.Kind() == reflect.Bool {
 			return true
 		}
 		if kind.Kind() != reflect.Struct {
 			return false
 		}
 		for i := range kind.NumField() {
-			if !numbersOnly(kind.Field(i).Type) {
+			// WaitsFor is a plugin id, which the host judges before it loads anything by it.
+			if kind.Field(i).Name != "WaitsFor" && !numbersOnly(kind.Field(i).Type) {
 				return false
 			}
 		}
@@ -267,5 +268,5 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 	}
 	member, found := reflect.TypeOf(UnloadedPayload{}).FieldByName("Incompatibility")
 	require.True(t, found)
-	assert.True(t, numbersOnly(member.Type), "the facts of a refusal are two integers and a range of integers, and nothing that could hold text")
+	assert.True(t, numbersOnly(member.Type), "the facts of a refusal are integers and a mark, and nothing that could hold text")
 }

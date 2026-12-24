@@ -11,7 +11,7 @@ import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
-import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, unanswered, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
+import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement };
@@ -269,7 +269,7 @@ function accepted(binding: ExtensionBinding, screen: MenuScreen | undefined): bo
 export type Asking = readonly [
   leases: ReadonlyMap<ExtensionPlacement, Lease>,
   points: ReadonlyMap<string, Published>,
-  shown: ReadonlyArray<readonly [owner: string, connection: string]>,
+  shown: ReadonlyArray<readonly [owner: string, connection: string] | undefined>,
   served: Map<string, Connected>,
   snapshot: (point: string) => PointSnapshot,
   reanswer: (changed: (lease: Lease) => boolean) => void,
@@ -300,7 +300,7 @@ export class ExtensionAuthority {
   readonly #served = new Map<string, Connected>();
   /** The page on screen: what the menus of its owner ask of the connection is needed before one opens. */
   #page: readonly [owner: string, connection: string] | undefined;
-  #shells: ReadonlyArray<readonly [owner: string, connection: string]> = [];
+  readonly #shells = new Set<readonly [owner: string, connection: string]>();
   #selectedView?: Demand;
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
@@ -1158,17 +1158,20 @@ export class ExtensionAuthority {
     return [...this.#edges.values()].some(offers => [...offers.values()].some(offered => offered.edge.rules));
   }
 
-  /** The plugins and connections of the live resource shells, whose menus ask as a page's do. */
-  showShells(shells: ReadonlyArray<readonly [owner: string, connection: string]>): void {
-    if (String(shells) !== String(this.#shells)) {
-      this.#shells = shells;
+  /** A resource shell is live, until what this answers is called: its menu asks as a page's does, and no page of its connection may be on screen. */
+  readonly showShell = (owner: string, connection: string): () => void => {
+    const shell = [owner, connection] as const;
+    this.#shells.add(shell);
+    this.#slotsChanged();
+    return () => {
+      this.#shells.delete(shell);
       this.#slotsChanged();
-    }
-  }
+    };
+  };
 
   /** What `servedNeeds.ts`, loaded only when an offer tests what its outlet is at, reads and says: the data stays here, what is made of it there. */
   asking(): Asking {
-    return [this.#leases, this.#points, this.#page ? [this.#page, ...this.#shells] : this.#shells, this.#served, point => this.#snapshot(point), changed => {
+    return [this.#leases, this.#points, [this.#page, ...this.#shells], this.#served, point => this.#snapshot(point), changed => {
       this.#reanswer(changed);
     }];
   }
@@ -1841,6 +1844,11 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
+        } else if (published.source.row.id === HOST_OWNER && !isPlacementOf('item', declaration.placement)) {
+          // Of the points of the host, the window places the items of its bars. A point of a resource is in the catalogue before any page places it.
+          state = 'waiting';
+          sentence = `${who} is listed, and Omniview places nothing at ${said(declaration.label)} yet.`;
+          brief = { problem: 'Nothing places it yet.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           const { edgeWindow } = PLACEMENTS[declaration.placement].caps;
@@ -1848,11 +1856,6 @@ export class ExtensionAuthority {
           brief = { problem: `It is not looked at: it offers more than ${String(edgeWindow)} there, and only the first ${String(edgeWindow)} count.` };
         } else if (row === undefined) {
           continue; // The owner's own rules left it out: nothing is said of it.
-        } else if (unanswered(peer.edge.edge.when)) {
-          state = 'waiting';
-          const why = 'This version of Omniview cannot answer its conditions yet.';
-          sentence = `${who} is waiting. ${why}`;
-          brief = { problem: why };
         } else {
           // The limit leaves an offer out wherever as many offers of its contributor as it allows come before it and hold there (`crowdOf`): never shown when they hold wherever it does, whatever its own condition, and else only where enough of them hold, which the catalogue, made for no one place, says as a condition.
           const limit = PLACEMENTS[declaration.placement].caps.contributor;

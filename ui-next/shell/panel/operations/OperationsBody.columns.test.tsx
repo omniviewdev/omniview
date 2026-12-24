@@ -78,7 +78,7 @@ function mount(feed: readonly ActivityRecordLike[], { document, answered = true,
         commits.push(phase);
       }}
     >
-      <OperationsBody operations={operations} open={open} />
+      <OperationsBody finding={() => null} operations={operations} open={open} />
     </Profiler>
   );
   const view = render(provided ? <ColumnLayoutsContext.Provider value={layouts}>{body}</ColumnLayoutsContext.Provider> : body);
@@ -306,5 +306,14 @@ describe('the choices persist', () => {
     expect(headers()).toEqual(before);
     expect(commits).toEqual([]);
     expect([...held.cells.keys()]).toEqual([]);
+  });
+});
+
+describe('the words the Operation column is fitted to', () => {
+  it('hold what the cell says of an operation that a fix made, before its title', () => {
+    mount([{ ...task('a', { source: { pluginID: 'alpha', connectionID: 'c-1' } }), origin: { kind: 'fix', checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' } }]);
+    const column = lastTable().columns.find((one) => one.id === 'operation');
+
+    expect(column?.text?.(lastTable().rows[0])).toBe('Fix for a finding Task a');
   });
 });

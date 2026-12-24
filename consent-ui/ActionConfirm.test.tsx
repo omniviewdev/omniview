@@ -264,6 +264,42 @@ it.each([
   }
 });
 
+// The host's question before it installs a package file a person picked: its words, the package as the subject, and the verb of the button.
+it.each([
+  ['the current page', CurrentActionConfirm, 'dialog'],
+  ['the new page', NextActionConfirm, 'alertdialog'],
+] as const)('draws a package installation on %s', async (_name, Confirm, role) => {
+  const installation = {
+    ...request,
+    stage: 'plugin-install',
+    kind: 'window',
+    providerDeclared: false,
+    title: 'Downgrade Flux to 1.0.0?',
+    message: 'Version 2.0.0 is installed and this file is older.',
+    label: 'Downgrade',
+    effect: 'write',
+    argumentsJSON: '{"id":"flux","version":"1.0.0"}',
+    subject: { name: 'Flux', kind: 'Plugin package', meta: 'flux.tar.gz' },
+    target: { Provider: '', Connection: '', ResourceType: '', Object: 'flux', Action: 'plugin.install-file', Scope: null },
+    pluginName: '',
+    connectionName: '',
+    incarnation: '',
+  } satisfies ActionConfirmProps['request'];
+  privateChannel(Response.json({ request: installation, challenge }));
+  render(<ConsentPage Confirm={Confirm} />);
+  const dialog = await screen.findByRole(role);
+  // The current shell's page words its button itself; the new one takes the verb the host names.
+  expect(within(dialog).getByRole('button', { name: role === 'dialog' ? 'Allow' : 'Downgrade' })).toBeVisible();
+  expect(dialog).toHaveTextContent('Version 2.0.0 is installed and this file is older.');
+  if (role === 'alertdialog') {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
+  }
+
+  const stage = within(dialog).getByText('Approval stage').nextElementSibling;
+  expect(stage).toHaveTextContent('Plugin installation from a file');
+  expect(stage).toHaveTextContent('Allows this package to be installed and its code to run.');
+});
+
 it.each([
   { missing: 'agent session', fields: { sessionID: '' } },
   { missing: 'approval stage', fields: { stage: undefined } },

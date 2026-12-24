@@ -35,7 +35,8 @@ import { memoryLayoutHost } from '../../plugins/host/layout/testing';
 import { badgesOf } from '../../plugins/host/panelTools';
 import type { ToolInput } from '../core/panel';
 import { createActivityFeed, HOST_SOURCE, type ActivityProgress, type ActivityRecordLike, type SourceResolver, type TaskState } from '../panel/activity';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
+import { OperationsBody } from '../panel/operations/OperationsBody';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
 import { ProblemsBody } from '../panel/problems/ProblemsBody';
 import { createProblems } from '../panel/problems/testing';
@@ -307,7 +308,7 @@ function Looping(): ReactElement {
     };
   }, []);
 
-  return <OperationsBody operations={operations} open={open} />;
+  return <OperationsBody finding={() => null} operations={operations} open={open} />;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -320,11 +321,11 @@ const panel = staticPanel({
   badges: badgesOf(problems, operations),
   renderTool: (tool) => {
     if (tool === PROBLEMS_TOOL_ID) {
-      return profiled('problems', <ProblemsBody problems={problems} open={open} />);
+      return profiled('problems', <ProblemsBody details={() => null} problems={problems} open={open} />);
     }
 
     if (tool === OPERATIONS_TOOL_ID) {
-      return profiled('operations', CONTROL === 'render-loop' ? <Looping /> : <OperationsBody operations={operations} open={open} />);
+      return profiled('operations', CONTROL === 'render-loop' ? <Looping /> : <OperationsBody finding={() => null} operations={operations} open={open} />);
     }
 
     return undefined;
@@ -537,7 +538,7 @@ const api = {
             commits.push({ phase, actualDuration });
           }}
         >
-          {kind === 'problems' ? <ProblemsBody problems={problems} open={open} /> : <OperationsBody operations={operations} open={open} />}
+          {kind === 'problems' ? <ProblemsBody details={() => null} problems={problems} open={open} /> : <OperationsBody finding={() => null} operations={operations} open={open} />}
         </Profiler>
       </ThemeProvider>,
     );

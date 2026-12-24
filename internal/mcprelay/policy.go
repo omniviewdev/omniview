@@ -1014,6 +1014,135 @@ func (p ConnectionPolicy) answeredFor(id string, row ConnectionPolicy) Connectio
 	return row
 }
 
+// resetChange is what a reset of the agent tools changes.
+type resetChange struct {
+	// Choices are the choices for single tools that it removes, Connections the connections whose policy it changes, and Wider
+	// those of them that have a preset of their own that gives more than read-only.
+	Choices, Connections, Wider int
+}
+
+// resetToReadOnly leaves agents nothing that they may change, and opens nothing that was refused, except the read tools where
+// the global preset was none. The global preset becomes read-only, as does a preset of a connection that gives more; "none",
+// blocks, disabled tools and required confirmations stay; enabled tools and waived confirmations go. reads are the tools that
+// read-only gives. A preset of the person's holds some of them or none: those that it leaves out stay refused.
+func (c *Config) resetToReadOnly(reads []string) resetChange {
+	var change resetChange
+	if global := c.Global.Preset; global != actions.PresetReadOnly && global != actions.PresetNone && global != actions.PresetAll {
+		c.Global.ToolOverrides = c.refuseLeftOut(c.Global.ToolOverrides, global, reads)
+	}
+	c.Global.Preset, c.GraphReads = actions.PresetReadOnly, false
+	c.Global.ToolOverrides, change.Choices = restrictOverrides(c.Global.ToolOverrides)
+	for _, rows := range c.Connections {
+		c.restrictRows(rows, reads, &change)
+	}
+	for _, owners := range c.BorrowedConnections {
+		for _, rows := range owners {
+			c.restrictRows(rows, reads, &change)
+		}
+	}
+	// The rows that a loan is still to carry carry no preset that gives more than read-only, only the choices go.
+	for _, rows := range c.LegacyConnections {
+		for id, row := range rows {
+			var removed int
+			row.ToolOverrides, removed = restrictOverrides(row.ToolOverrides)
+			change.Choices += removed
+			rows[id] = row
+		}
+	}
+	return change
+}
+
+// restrictRows is the reset of the connections of one plugin, or of those it borrows from one owner, counted into change.
+func (c *Config) restrictRows(rows map[string]ConnectionPolicy, reads []string, change *resetChange) {
+	for id, row := range rows {
+		wider := c.widerThanReadOnly(row.Preset, reads)
+		if wider {
+			if row.Preset != actions.PresetAll {
+				row.ToolOverrides = c.refuseLeftOut(row.ToolOverrides, row.Preset, reads)
+			}
+			row.Preset = actions.PresetReadOnly
+			change.Wider++
+		}
+		var removed int
+		row.ToolOverrides, removed = restrictOverrides(row.ToolOverrides)
+		change.Choices += removed
+		if wider || removed > 0 {
+			change.Connections++
+			rows[id] = row
+		}
+	}
+}
+
+// widerThanReadOnly says that the preset of a connection gives a tool that read-only does not.
+func (c *Config) widerThanReadOnly(preset string, reads []string) bool {
+	switch preset {
+	case "", actions.PresetReadOnly, actions.PresetNone:
+		return false
+	case actions.PresetAll:
+		return true
+	}
+	return slices.ContainsFunc(c.UserPresets[preset].Tools, func(name string) bool { return !slices.Contains(reads, name) })
+}
+
+// refuseLeftOut adds to the choices of a scope a refusal of each read tool that the preset of the person's does not give, unless
+// a choice already decides the tool.
+func (c *Config) refuseLeftOut(choices map[string]ToolOverride, preset string, reads []string) map[string]ToolOverride {
+	out := cloneOverrides(choices)
+	for _, name := range reads {
+		if out[name].Enabled == nil && !slices.Contains(c.UserPresets[preset].Tools, name) {
+			choice := out[name]
+			choice.Enabled = new(false)
+			out[name] = choice
+		}
+	}
+	return out
+}
+
+// restrictOverrides is the choices with only what takes away, and how many of them gave more.
+func restrictOverrides(choices map[string]ToolOverride) (map[string]ToolOverride, int) {
+	kept, removed := make(map[string]ToolOverride, len(choices)), 0
+	for name, choice := range choices {
+		restricting := choice
+		if choice.Enabled != nil && *choice.Enabled {
+			restricting.Enabled = nil
+		}
+		if choice.Confirm != nil && !*choice.Confirm {
+			restricting.Confirm = nil
+		}
+		if restricting != choice {
+			removed++
+		}
+		if !restricting.empty() {
+			kept[name] = restricting
+		}
+	}
+	return kept, removed
+}
+
+// toolChoices is how many choices for single tools are saved, on the global policy, on connections and on the rows that a loan
+// is still to carry.
+func (c *Config) toolChoices() int {
+	count := len(c.Global.ToolOverrides)
+	for _, rows := range c.LegacyConnections {
+		for _, row := range rows {
+			count += len(row.ToolOverrides)
+		}
+	}
+	for _, rows := range c.Connections {
+		for _, row := range rows {
+			count += len(row.ToolOverrides)
+		}
+	}
+	for _, owners := range c.BorrowedConnections {
+		for _, rows := range owners {
+			for _, row := range rows {
+				count += len(row.ToolOverrides)
+			}
+		}
+	}
+	return count
+}
+
 // dropEnabled clears the enable overrides of p whose value drop says.
 func (p *Policy) dropEnabled(drop func(enabled bool) bool) {
 	for mcpName, override := range p.ToolOverrides {

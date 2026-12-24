@@ -89,7 +89,8 @@ func TestResolveExtensionCommandRequiresTheExactManifestBinding(t *testing.T) {
 }
 
 // Which placements take a command is the catalogue's, not a placement's kind or name: a point of the owner's menu kind is placed at each placement
-// of the catalogue in turn, and its command resolves exactly where the catalogue lists the command action. A name the catalogue does not list takes none.
+// of the catalogue in turn, and its command resolves exactly where the catalogue lists the command action and a plugin can have a point: the placement
+// of a point of the host is the host's alone. A name the catalogue does not list takes none.
 func TestResolveExtensionCommandResolvesOnlyAtThePlacementsThatTakeACommand(t *testing.T) {
 	type probe struct {
 		placement string
@@ -98,8 +99,9 @@ func TestResolveExtensionCommandResolvesOnlyAtThePlacementsThatTakeACommand(t *t
 	probes := []probe{{placement: "no-such-placement"}}
 	taking := 0
 	for _, entry := range extplace.All() {
-		probes = append(probes, probe{placement: entry.Placement, takes: entry.Takes(extplace.ActionCommand)})
-		if entry.Takes(extplace.ActionCommand) {
+		takes := entry.HostPoint == nil && entry.Takes(extplace.ActionCommand)
+		probes = append(probes, probe{placement: entry.Placement, takes: takes})
+		if takes {
 			taking++
 		}
 	}
@@ -262,7 +264,7 @@ func TestResolveExtensionCommandRetiresEitherInstallation(t *testing.T) {
 }
 
 // A `type` and a `serves` test are the window's to decide, as a test on a link is: they grant nothing, so a command that
-// asks first and has one resolves. A `label` test is answered by nothing yet.
+// asks first and has one resolves at a point of the host; so does a `label` test.
 func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 	selectors := []any{map[string]any{"provider": "kubernetes", "type": "core::v1::Pod"}}
 	entry, ok := extplace.Lookup(extplace.PlacementStatusBar)
@@ -271,9 +273,10 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 		condition map[string]any
 		resolves  bool
 	}{
-		"serves": {condition: map[string]any{"serves": selectors}, resolves: true},
-		"type":   {condition: map[string]any{"type": selectors}, resolves: true},
-		"label":  {condition: map[string]any{"label": "app"}, resolves: false},
+		"serves":       {condition: map[string]any{"serves": selectors}, resolves: true},
+		"type":         {condition: map[string]any{"type": selectors}, resolves: true},
+		"label":        {condition: map[string]any{"label": "app"}, resolves: true},
+		"label equals": {condition: map[string]any{"label": "app", "equals": "web"}, resolves: true},
 	} {
 		t.Run("host point, "+name, func(t *testing.T) {
 			pm, request, _ := hostCommandPlugin(t, entry, nil, probe.condition)
@@ -290,8 +293,8 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 			require.NoError(t, err)
 			request.ContributorGeneration = extensionGeneration(t, pm, "peer")
 			_, resolved := pm.ResolveExtensionCommand(request)
-			// A type test can never hold at a point a plugin declares: the offer is left out of the manifest.
-			require.Equal(t, probe.resolves && name != "type", resolved)
+			// A type or label test can never hold at a point a plugin declares: the offer is left out of the manifest.
+			require.Equal(t, name == "serves", resolved)
 		})
 	}
 }

@@ -75,7 +75,7 @@ export function publishedProtocolOf(published: PublishedProtocol): Protocol {
 
 function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
   // The decoder permits an omitted definition only for what the host publishes, and forbids overriding it: the catalogue holds that definition, not the manifest.
-  if (definition.kind === 'item') {
+  if (definition.fields === undefined) {
     return publishedProtocolOf(PUBLISHED[definition.protocol]);
   }
 
@@ -127,7 +127,7 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
   const edges = manifest.bindings.map(edge => {
     const offer = offers.get(edge.offer)!; // The canonical decoder resolved every local offer.
     // The rules go with a condition that tests its outlet and is answered: a later manifest is read with them whether or not it has one.
-    const rules = edge.when?.some(test => test.type !== undefined || test.serves !== undefined) ? newer?.rules : undefined;
+    const rules = edge.when?.some(test => test.type !== undefined || test.label !== undefined || test.serves !== undefined) ? newer?.rules : undefined;
     return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules), rules };
   });
   const points = manifest.points.map(declaration => {
