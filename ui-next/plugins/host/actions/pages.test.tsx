@@ -368,3 +368,42 @@ it('uses a current delete-only snapshot without discovering instance actions', a
     stop();
   }
 });
+
+// macOS hides the document of a window that is only covered. A detail page's own `current` asks for a visible page, so
+// what it published has to be taken as it stood.
+it('keeps the object of a detail page for the record while its window is covered', async () => {
+  const { actions, options, stop } = windowHost();
+  const shown = record('1');
+  const view: DetailPageViewV1 = {
+    source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
+    record: () => shown,
+  };
+  const cover = async (hidden: boolean) => {
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    const { rerender } = await act(async () => renderHook(() => useDetailActionPage(options, view)));
+    const held = actions.evidence();
+    expect(held?.instance).toMatchObject({ reference: { incarnation: 'original' } });
+
+    await cover(true);
+    expect(actions.evidence()).toBe(held);
+    expect(actions.active()).toEqual([]);
+    // The page is drawn again while it is covered, and publishes nothing.
+    await act(async () => {
+      rerender();
+    });
+    expect(actions.evidence()).toBe(held);
+
+    await cover(false);
+    expect(actions.evidence()).toEqual(held);
+    expect(actions.active().map((item) => item.ref.action)).toContain('restart');
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+    stop();
+  }
+});

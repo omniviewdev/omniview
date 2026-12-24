@@ -41,6 +41,7 @@ import (
 	hostsettings "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
@@ -359,6 +360,7 @@ type pluginManager struct {
 	// leftoverBound bounds the wait of a start for a plugin process that a host which died left (recoverOnceGone); nil is leftoverProcessGrace. leftoverWaits counts those waits.
 	leftoverBound      func(context.Context) (context.Context, context.CancelFunc)
 	leftoverWaits      sync.WaitGroup
+	leftoverEnd        func(context.Context, devcontract.ProcessIdentity) error // waits for such a process to end; nil: devsession.AwaitProcessEnd
 	pluginLogMgr       *pluginlog.Manager
 	stderrRings        sync.Map              // plugin id -> *stderrRing of its running process (stderr_ring.go)
 	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
