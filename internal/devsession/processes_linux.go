@@ -87,7 +87,7 @@ func awaitProcessEnd(ctx context.Context, pid int, start string) error {
 	stop := context.AfterFunc(ctx, func() { _ = wake.Close() })
 	defer stop()
 	//nolint:gosec // Descriptors fit in the int32 that poll takes.
-	watched := []unix.PollFd{{Fd: int32(descriptor), Events: unix.POLLIN}, {Fd: int32(ended.Fd()), Events: unix.POLLIN}}
+	watched := []unix.PollFd{{Fd: int32(descriptor), Events: unix.POLLIN, Revents: 0}, {Fd: int32(ended.Fd()), Events: unix.POLLIN, Revents: 0}}
 	for {
 		if _, err = unix.Poll(watched, -1); errors.Is(err, unix.EINTR) {
 			continue

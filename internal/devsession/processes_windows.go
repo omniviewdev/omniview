@@ -31,7 +31,7 @@ func processStartIdentity(pid int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer windows.CloseHandle(handle)
+	defer func() { _ = windows.CloseHandle(handle) }()
 	return windowsHandleStart(handle)
 }
 
@@ -43,7 +43,7 @@ func awaitProcessEnd(ctx context.Context, pid int, start string) error {
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(handle)
+	defer func() { _ = windows.CloseHandle(handle) }()
 	current, err := windowsHandleStart(handle)
 	if errors.Is(err, ErrProcessGone) || (err == nil && current != start) {
 		return nil
@@ -92,7 +92,7 @@ func windowsHandleStart(handle windows.Handle) (string, error) {
 	if err := windows.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
 		return "", fmt.Errorf("inspect process start: %w", err)
 	}
-	start := uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime)
+	start := uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime) //nolint:mnd // The two halves of a FILETIME.
 	if start == 0 {
 		return "", fmt.Errorf("%w: Windows creation time unavailable", ErrUnsupportedIdentity)
 	}

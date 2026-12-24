@@ -61,7 +61,6 @@ func awaitProcessEnd(ctx context.Context, pid int, start string) error {
 	var exit, cancelled unix.Kevent_t
 	unix.SetKevent(&exit, pid, unix.EVFILT_PROC, unix.EV_ADD)
 	exit.Fflags = unix.NOTE_EXIT
-	//nolint:gosec // A descriptor fits in an int.
 	unix.SetKevent(&cancelled, int(ended.Fd()), unix.EVFILT_READ, unix.EV_ADD)
 	_, err = unix.Kevent(queue, []unix.Kevent_t{exit, cancelled}, nil, nil)
 	if errors.Is(err, unix.ESRCH) {
