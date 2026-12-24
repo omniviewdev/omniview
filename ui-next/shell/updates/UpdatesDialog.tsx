@@ -24,8 +24,8 @@ const PluginSection = lazy(async () => import('./PluginSection').catch(() => ({ 
 
 type Actions = ComponentProps<typeof FormActions>;
 
-/** One primary button for the state, and Later or Close beside it. */
-function footerOf(updates: Updates, { status, checking, restart, error }: UpdatesSnapshot, disabled: string | undefined): Actions {
+/** One primary button for the state, and Later or Close beside it. Where the app has nothing to take and plugins have (`pluginsFirst`), the check steps back: their update is the main button. */
+function footerOf(updates: Updates, { status, checking, restart, error }: UpdatesSnapshot, disabled: string | undefined, pluginsFirst: boolean): Actions {
   const close = { label: 'Close', onSelect: updates.close };
   const later = { label: 'Later', onSelect: updates.close };
   if (restart.phase === 'restarting') {
@@ -43,9 +43,13 @@ function footerOf(updates: Updates, { status, checking, restart, error }: Update
     } }, cancel: { label: 'Later', onSelect: updates.cancelRestart }, autoFocus: 'cancel' };
   }
 
-  const checkButton = (label: string) => ({ label, busy: checking, onSelect: () => {
-    void updates.check();
-  } });
+  const checkOnly = (label: string, cancel: Actions['cancel']): Actions => {
+    const action = { label, busy: checking, onSelect: () => {
+      void updates.check();
+    } };
+    return pluginsFirst ? { secondary: [action], cancel } : { primary: action, cancel };
+  };
+
   if (status === undefined) {
     return error === '' ? { cancel: close } : { primary: { label: 'Try again', onSelect: () => {
       void updates.refresh();
@@ -78,7 +82,7 @@ function footerOf(updates: Updates, { status, checking, restart, error }: Update
       }
 
       return status.installerUrl === ''
-        ? { primary: checkButton('Check for updates'), cancel: later }
+        ? checkOnly('Check for updates', later)
         : { primary: { label: 'Download installer', onSelect: () => {
           updates.openURL(status.installerUrl);
         } }, cancel: later };
@@ -89,9 +93,9 @@ function footerOf(updates: Updates, { status, checking, restart, error }: Update
         } }, cancel: close };
       }
 
-      return { primary: checkButton('Try again'), cancel: close };
+      return checkOnly('Try again', close);
     default:
-      return { primary: checkButton(status.error === '' ? 'Check for updates' : 'Try again'), cancel: close };
+      return checkOnly(status.error === '' ? 'Check for updates' : 'Try again', close);
   }
 }
 
@@ -227,6 +231,7 @@ export function UpdatesDialog({ updates, onReview, reload = () => {
   const { restart } = snapshot;
   const restarting = restart.phase === 'restarting';
   const disabled = restarting ? 'Omniview is restarting.' : undefined;
+  const footer = footerOf(updates, snapshot, disabled, snapshot.plugins.available.length > 0 || snapshot.updating);
   const body = useRef<HTMLDivElement>(null);
   // A button that goes with a change of state, or with the last plugin update, takes the focus with it: it goes to Close or Later, which stays.
   useLayoutEffect(() => {
@@ -236,7 +241,7 @@ export function UpdatesDialog({ updates, onReview, reload = () => {
     }
   }, [snapshot.status?.state, restart.phase, snapshot.plugins.available.length, snapshot.updating]);
   return (
-    <Sheet title={UPDATES_TITLE} icon="download" onClose={updates.close} closeDisabledReason={disabled} data-updates-part="dialog" footer={<FormActions {...footerOf(updates, snapshot, disabled)} />}>
+    <Sheet title={UPDATES_TITLE} icon="download" onClose={updates.close} closeDisabledReason={disabled} data-updates-part="dialog" footer={<FormActions {...footer} />}>
       <div ref={body} className={styles.body}>
         {restart.phase === 'confirm' ? (
           <section className={styles.section} aria-label="Active work">
@@ -253,7 +258,7 @@ export function UpdatesDialog({ updates, onReview, reload = () => {
           <>
             <AppUpdate updates={updates} snapshot={snapshot} disabled={disabled} />
             <Suspense fallback={null}>
-              <PluginSection updates={updates} snapshot={snapshot} onReview={onReview} reload={reload} />
+              <PluginSection updates={updates} snapshot={snapshot} main={footer.primary === undefined} onReview={onReview} reload={reload} />
             </Suspense>
           </>
         )}

@@ -366,6 +366,21 @@ describe('a route that names a plugin', () => {
   });
 });
 
+describe('a route that asks for the registry', () => {
+  it('shows Registry on a page that is open already, and uses the request up', async () => {
+    const { tabs, tabId } = await mount(four, { seeded: true });
+    expect(screen.getByRole('radio', { name: /^Installed/ })).toHaveAttribute('aria-checked', 'true');
+
+    await act(async () => {
+      tabs.replace(tabId, { ...PLUGINS_ROUTE, params: { source: 'registry' } });
+      await settle();
+    });
+
+    expect(screen.getByRole('radio', { name: /^Registry/ })).toHaveAttribute('aria-checked', 'true');
+    expect(tabs.selectors.location(tabs.getSnapshot(), tabId)?.route).not.toHaveProperty('params.source');
+  });
+});
+
 describe('registry', () => {
   it('offers the release a review names when the recommendation window does not lead to it, and confirms it as any other', async () => {
     const reviewed = publishedRelease('2.0.0');

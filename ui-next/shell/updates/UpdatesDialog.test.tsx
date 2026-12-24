@@ -348,13 +348,41 @@ describe('the Software update dialog', () => {
     await vi.waitFor(() => expect(button('Close', 'footer')).toHaveFocus());
   });
 
-  it('offers no step for all where one plugin has an update', async () => {
+  it('updates a single plugin with one press too', async () => {
     const host = fakeHost();
     host.held.plugins = { available: [gadgetUpdate] };
     const { updates } = await mount(host);
     await updates.check();
     const section = await screen.findByRole('region', { name: 'Plugins' });
-    expect(within(section).queryByRole('button', { name: /^Update \d/ })).toBeNull();
+    expect(within(section).getByRole('button', { name: 'Update 1 plugin' })).toBeInTheDocument();
+  });
+
+  it('makes the plugin update the main button where the app has nothing to take', async () => {
+    const host = fakeHost(wireStatus({ state: 'error', error: 'The feed could not be read.' }));
+    host.held.plugins = { available: [gadgetUpdate, { ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }] };
+    const { updates } = await mount(host);
+    await updates.check();
+
+    expect(await screen.findByRole('button', { name: 'Update 2 plugins' })).toHaveAttribute('data-ov-variant', 'primary');
+    expect(button('Try again', 'footer')).toHaveAttribute('data-ov-variant', 'secondary');
+  });
+
+  it('keeps the app\'s own update as the main button where there is one', async () => {
+    const host = fakeHost(available());
+    host.held.plugins = { available: [gadgetUpdate, { ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }] };
+    const { updates } = await mount(host);
+    await updates.check();
+
+    expect(await screen.findByRole('button', { name: 'Update 2 plugins' })).toHaveAttribute('data-ov-variant', 'secondary');
+    expect(button('Download', 'footer')).toHaveAttribute('data-ov-variant', 'primary');
+  });
+
+  it('says that no release is published on the channel, and that nothing failed', async () => {
+    await mount(fakeHost(wireStatus({ state: 'up-to-date', unpublished: true })));
+
+    expect(screen.getByText('No release is published on the Stable channel yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/failed|up to date/)).toBeNull();
+    expect(button('Check for updates', 'footer')).toBeInTheDocument();
   });
 
   it('says what stands in the way of a release, with nothing to press', async () => {

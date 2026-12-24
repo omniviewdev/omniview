@@ -46,6 +46,7 @@ type UpdateStatus struct {
 	ReleaseURL        string            `json:"releaseUrl"`
 	LastCheckedAt     string            `json:"lastCheckedAt"`
 	UnsupportedReason string            `json:"unsupportedReason"`
+	Unpublished       bool              `json:"unpublished"` // the channel has no release yet, so nothing is offered
 	Size              int64             `json:"size"`        // bytes, 0 unknown
 	PublishedAt       string            `json:"publishedAt"` // RFC3339 UTC or ""
 	Changes           []feed.Change     `json:"changes"`     // what is new since the running build; never null
@@ -121,7 +122,7 @@ func (s *UpdateService) Status() UpdateStatus {
 		State: string(state), Version: s.version, AvailableVersion: found,
 		Error: s.lastError, Channel: s.channel, SwitchTarget: s.switchTarget,
 		Canceled: s.canceled, ReleaseURL: s.available.releaseURL, LastCheckedAt: s.lastCheckedAt,
-		UnsupportedReason: s.unsupportedReason, Size: size, PublishedAt: s.available.publishedAt,
+		UnsupportedReason: s.unsupportedReason, Unpublished: s.unpublished, Size: size, PublishedAt: s.available.publishedAt,
 		Changes: changes, ChangesPartial: s.available.changesPartial, CompareURL: s.available.compareURL,
 		InstallerURL: s.available.installerURL, Installation: s.installation, InstallProblem: s.installProblem, Mode: mode,
 	}
