@@ -323,6 +323,26 @@ func TestDeleteAsksAgainForAnotherDependentOrLink(t *testing.T) {
 	require.Empty(t, changes(evidence("first", links), evidence("first", links)))
 	require.Equal(t, "new dependents", changes(evidence("first", nil), evidence("second", nil)))
 	require.Equal(t, "new linked resources", changes(evidence("first", nil), evidence("first", links)))
+	hidden := access.LinkedResource{Direction: "", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "", Hidden: true}
+	hiddenLinks := func(n int) *access.LinkedEvidence {
+		return &access.LinkedEvidence{Items: slices.Repeat([]access.LinkedResource{hidden}, n), Omitted: 0, Partial: false, Reason: ""}
+	}
+	require.Equal(t, "new linked resources", changes(evidence("first", hiddenLinks(1)), evidence("first", hiddenLinks(2))), "a second one like the first")
+	require.Empty(t, changes(evidence("first", hiddenLinks(2)), evidence("first", hiddenLinks(1))))
+
+	counted := func(uid string, cut bool, types ...access.DependentCount) *DeleteEvidence {
+		out := evidence(uid, nil)
+		out.DependentsCut = cut
+		out.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: 20, AtLeast: false}, ByType: types, OmittedTypes: 0, Partial: false, Reason: ""}
+		return out
+	}
+	of := func(typ string, n int) access.DependentCount {
+		return access.DependentCount{Type: typ, DependentNumber: access.DependentNumber{N: n, AtLeast: false}}
+	}
+	require.Equal(t, "new dependents", changes(counted("first", false, of("pods", 20)), counted("first", false, of("jobs", 1), of("pods", 19))), "another type under one total")
+	require.Empty(t, changes(counted("first", true, of("pods", 20)), counted("second", true, of("pods", 20))), "a member that the cut list did not hold is not new")
+	require.Equal(t, "new dependents", changes(counted("first", true, of("pods", 20)), counted("second", true, of("jobs", 1), of("pods", 19))))
+
 	unread := access.LinksNotChecked()
 	require.Empty(t, changes(evidence("first", &unread), evidence("first", links)))
 }

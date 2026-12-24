@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -314,4 +315,29 @@ func TestDeleteReviewListsNothingOfAHolderThatWasReplacedWhileTheGraphWasRead(t 
 	require.Error(t, err)
 	assert.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	assert.Empty(t, evidence.Dependents, "the members of the replacement are not listed as the dependents of the resource that was selected")
+}
+
+// A review that lists as many dependents as it can says so only where there are more: the host then does not take a member that moved into the list for a new one.
+func TestDeleteReviewSaysThatItsListOfDependentsIsCut(t *testing.T) {
+	for _, tc := range []struct {
+		members int
+		cut     bool
+	}{{3, false}, {deleteEvidenceItems, false}, {deleteEvidenceItems + 4, true}} {
+		t.Run(strconv.Itoa(tc.members), func(t *testing.T) {
+			provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
+			provider.GetRelationshipsFunc = ownedByName
+
+			evidence, err := reviewOf(t, provider, nil, func(open scriptedSourceOpen) {
+				observations := make([]resourcev2.SourceObservation, tc.members)
+				for i := range observations {
+					observations[i] = resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(demandRecord(t, open.request.Target, fmt.Sprintf("member-%d", i), "holder"))}
+				}
+				polledSnapshot(open, resourcev2.EnumerationExhausted, observations...)
+			})
+
+			require.NoError(t, err)
+			require.Len(t, evidence.Dependents, min(tc.members, deleteEvidenceItems))
+			require.Equal(t, tc.cut, evidence.DependentsCut)
+		})
+	}
 }

@@ -123,6 +123,8 @@ type DeleteEvidence struct {
 	Propagation string                         `json:"propagation,omitempty"`
 	Finalizers  []string                       `json:"finalizers,omitempty"`
 	Dependents  []resourcev2.ResourceReference `json:"dependents,omitempty"`
+	// DependentsCut says that the resource has more dependents than Dependents lists. Which of them are listed can then change while none is new.
+	DependentsCut bool `json:"-"`
 	Warnings    []string                       `json:"warnings,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the target, as the person who deletes it can read it. It is the graph's count and Dependents is the exact list that the
 	// provider and the host's ownership walk could verify: the list names at most a few members and the count says how many there are of each type.
@@ -316,6 +318,8 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 // there to delete is not deleted; when none is left, the first of those reasons ends the delete.
 func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, cancel context.CancelFunc) (map[int]error, error) {
 	for {
+		// The read is the whole review again: it is not charged the time the person took to answer.
+		approval.renew()
 		now, err := observeDeleteCall(approval.ctx, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
 			return plan.Recheck(approval.ctx)
 		}, nil)
@@ -379,19 +383,39 @@ func hasNew(before, after []string) bool {
 	return slices.ContainsFunc(after, func(value string) bool { return !slices.Contains(before, value) })
 }
 
-// newDependents says whether a listed dependent was not listed before, or the graph counts more of them.
+// newDependents says whether a listed dependent was not listed before, or the graph counts more of them. Of a list that was cut, a member that moved into it is not
+// new, so the counts alone say.
 func newDependents(before, after *DeleteEvidence) bool {
-	listed := make(map[string]struct{}, len(before.Dependents))
-	for _, reference := range before.Dependents {
-		listed[dependentKey(reference)] = struct{}{}
-	}
-	for _, reference := range after.Dependents {
-		if _, seen := listed[dependentKey(reference)]; !seen {
-			return true
+	if !before.DependentsCut {
+		listed := make(map[string]struct{}, len(before.Dependents))
+		for _, reference := range before.Dependents {
+			listed[dependentKey(reference)] = struct{}{}
+		}
+		for _, reference := range after.Dependents {
+			if _, seen := listed[dependentKey(reference)]; !seen {
+				return true
+			}
 		}
 	}
-	old, current := before.DependentCounts, after.DependentCounts
-	return old != nil && current != nil && old.Total != nil && current.Total != nil && current.Total.N > old.Total.N
+	return countGrew(before.DependentCounts, after.DependentCounts)
+}
+
+// countGrew says whether the graph counts more dependents, in all or of one type. A type that the earlier count left out of its list may have been there already.
+func countGrew(before, after *access.DependentCounts) bool {
+	if before == nil || after == nil || before.Total == nil || after.Total == nil {
+		return false
+	}
+	if after.Total.N > before.Total.N {
+		return true
+	}
+	counted := make(map[string]int, len(before.ByType))
+	for _, one := range before.ByType {
+		counted[one.Type] = one.N
+	}
+	return slices.ContainsFunc(after.ByType, func(one access.DependentCount) bool {
+		was, listed := counted[one.Type]
+		return one.N > was && (listed || before.OmittedTypes == 0)
+	})
 }
 
 // newLinks says whether a resource is linked that the question did not list. One that was not read before says nothing of what is new.
@@ -402,7 +426,18 @@ func newLinks(before, after *access.LinkedEvidence) bool {
 	if before == nil {
 		return len(after.Items) != 0 || after.Omitted != 0
 	}
-	return after.Omitted > before.Omitted || slices.ContainsFunc(after.Items, func(one access.LinkedResource) bool { return !slices.Contains(before.Items, one) })
+	// Hidden links of one plugin, type and relationship are equal values: how many there are of each counts.
+	listed := make(map[access.LinkedResource]int, len(before.Items))
+	for _, one := range before.Items {
+		listed[one]++
+	}
+	for _, one := range after.Items {
+		if listed[one] == 0 {
+			return true
+		}
+		listed[one]--
+	}
+	return after.Omitted > before.Omitted
 }
 
 // dependentKey names one incarnation of a dependent. The review lists none without an address key and an incarnation.

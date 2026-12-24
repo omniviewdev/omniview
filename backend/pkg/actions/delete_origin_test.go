@@ -262,6 +262,34 @@ func TestWailsDeleteOriginCannotBypassNativeDenial(t *testing.T) {
 	})
 }
 
+// A person may take nearly all of the question's time. The read after the yes is not charged it.
+func TestWailsDeleteOriginLateYesStillGetsItsRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteOriginFixture(t)
+		f.recheck = func(ctx context.Context) error {
+			select {
+			case <-time.After(5 * time.Second):
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		token := wailsTestDeleteToken()
+		done := f.start(token)
+		receiveConsentTest(t, f.prompt)
+		<-time.After(confirmationTimeout - time.Second)
+		f.decision <- true
+		<-time.After(6 * time.Second)
+		synctest.Wait()
+		challenge := f.current(f.caller, t, wailsTestDeletePlugin, token, "")
+		require.NotEmpty(t, challenge, "the read ran past the question's time, and the window is asked for its echo")
+		f.current(f.caller, t, wailsTestDeletePlugin, token, challenge)
+
+		require.NoError(t, receiveConsentTest(t, done).err)
+		require.EqualValues(t, 1, f.dispatched.Load())
+	})
+}
+
 func TestWailsDeleteOriginTimesOutWithoutEcho(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -269,7 +297,7 @@ func TestWailsDeleteOriginTimesOutWithoutEcho(t *testing.T) {
 		budget     time.Duration
 	}{
 		{name: "transport loss", budget: 8 * time.Second},
-		{name: "native approval deadline", promptOpen: confirmationTimeout - time.Second, budget: time.Second},
+		{name: "a late yes", promptOpen: confirmationTimeout - time.Second, budget: deleteOriginTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

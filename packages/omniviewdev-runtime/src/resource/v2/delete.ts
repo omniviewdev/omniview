@@ -24,6 +24,11 @@ const STALE: AppError = {
   detail: 'The resources are no longer available for deletion. Refresh and select them again.',
   recovery: 'restartQuery', notDispatched: true,
 };
+// The window took its own question back: the person did not answer it, and is told so.
+const CLOSED: AppError = {
+  ...STALE, title: 'Delete question closed',
+  detail: 'The page or connection changed while the delete question was open, so it was closed. Nothing was deleted.',
+};
 
 function rejectBatch(error: AppError): never {
   throw Object.assign(new Error(error.detail), error);
@@ -205,6 +210,7 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
     // Once observed, receipts survive a post-flight readiness change. A lost reply does not prove no write happened.
     if (observed !== undefined) return observed;
     const error = parseAppError(cause);
+    if (invalidated && error.code === 'CANCELLED' && (error.notDispatched === true || !submitted)) rejectBatch(CLOSED);
     return rejectBatch(submitted ? error : { ...error, notDispatched: true });
   } finally {
     offOrigin?.();

@@ -3,6 +3,7 @@ import type * as Runtime from '@omniviewdev/runtime/runtime';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CancellablePromise } from '@wailsio/runtime';
+import type * as Wails from '@wailsio/runtime';
 import type { ActivityRecord } from '@omniviewdev/runtime';
 import type { ActionDescriptor, HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
@@ -30,6 +31,18 @@ vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), a
   ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn(),
 }));
 const hostChanged = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
+const statusHeard = vi.hoisted(() => new Set<(event: { data: unknown }) => void>());
+vi.mock('@wailsio/runtime', async original => {
+  const wails = await original<typeof Wails>();
+  return { ...wails, Events: { ...wails.Events, On: (name: string, listen: (event: { data: unknown }) => void) => {
+    if (name !== 'connection/status') {
+      return wails.Events.On(name, listen as never);
+    }
+
+    statusHeard.add(listen);
+    return () => statusHeard.delete(listen);
+  } } };
+});
 vi.mock('@omniviewdev/runtime/runtime', async original => {
   const runtime = await original<typeof Runtime>();
   const on: typeof runtime.Events.On = (name, listen) => {
@@ -743,6 +756,40 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
+  it.each(['DISCONNECTED', 'CONNECTED'])('says why it closes the question when the connection reports %s', async status => {
+    pendingDelete();
+    const { user } = scenario(route('widget', { name: 'alpha' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await act(async () => {
+      for (const listen of statusHeard) {
+        listen({ data: { pluginID: 'acme', connectionID: 'north', status } });
+      }
+    });
+
+    expect(withdraw).toHaveBeenCalledOnce();
+    expect(await screen.findByText(MOVED)).toBeVisible();
+  });
+
+  it('keeps the question while the window is hidden', async () => {
+    const native = pendingDelete();
+    const { user } = scenario(route('widget', { name: 'alpha' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(withdraw).not.toHaveBeenCalled();
+    } finally {
+      hidden.mockRestore();
+    }
+
+    await act(async () => {
+      native.finish(accepted(openedDelete()));
+    });
+    expect(within(screen.getByRole('main')).getByText('Deletion requested')).toBeVisible();
+  });
+
   it('says why when the person answers for a resource that was replaced', async () => {
     const detail = 'This resource was replaced by another one with the same name. It was not deleted.';
     refuseNext(Object.assign(new Error(detail), {
@@ -753,18 +800,21 @@ describe('host resource deletion', () => {
     expect(await screen.findByText(detail)).toBeVisible();
   });
 
-  it('says why one of a batch was not deleted', async () => {
-    const detail = 'This resource is gone. It was not deleted.';
+  it('names each object of a batch that was not deleted, and each reason once', async () => {
+    const replaced = 'This resource was replaced by another one with the same name. It was not deleted.';
+    const gone = 'This resource is gone. It was not deleted.';
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
-      record, outcomes: request.targets.map((target, index): DeleteBatchResult['outcomes'][number] => index === 1
-        ? { target, status: 'skipped', error: { type: 'omniview:resource/not-found', title: 'Not found', status: 404, code: 'NOT_FOUND', detail, notDispatched: true } }
-        : { target, status: 'accepted', reference: target.reference }),
+      record, outcomes: request.targets.map((target, index): DeleteBatchResult['outcomes'][number] => ({
+        target, status: 'skipped', error: index === 0
+          ? { type: 'omniview:resource/reset-required', title: 'Reset required', status: 409, code: 'RESET_REQUIRED', detail: replaced, notDispatched: true }
+          : { type: 'omniview:resource/not-found', title: 'Not found', status: 404, code: 'NOT_FOUND', detail: gone, notDispatched: true },
+      })),
     }));
     const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
     await user.click(bulk());
-    expect(await screen.findByText(`2 of 3 deletion requests accepted. ${detail}`)).toBeVisible();
+    expect(await screen.findByText('0 of 3 deletion requests accepted. alpha: replaced. beta, gamma: gone.')).toBeVisible();
   });
 
   it('keeps the selection and reports uncertainty when the native result is lost', async () => {

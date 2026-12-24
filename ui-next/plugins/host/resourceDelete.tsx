@@ -16,8 +16,8 @@ const MAX_RECENT_REQUESTS = MAX_RESOURCE_DELETE_TARGETS * 10;
 const UNAVAILABLE = 'The resources are no longer available for deletion. Refresh and select them again.';
 const UNPINNED = 'Refresh the resource to verify its identity and revision before deleting it.';
 const ALREADY_REQUESTED = 'Deletion has already been requested for a selected resource.';
-// The window took its question back: the person did not answer it, so they are told.
-const MOVED = 'The page or connection changed while the delete question was open, so it was closed. Nothing was deleted.';
+// What the host skips after the answer it names by class. A notice's line is short, and holds these words beside the objects' names.
+const LOST: Readonly<Record<string, string | undefined>> = { NOT_FOUND: 'gone.', RESET_REQUIRED: 'replaced.' };
 const RESOURCE_WITNESS = 'resource:';
 const OPAQUE_WITNESS = 'opaque:';
 
@@ -266,28 +266,20 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
   }
 
   async function submit(origin: DeleteOrigin, targets: readonly SnapshotTarget[]) {
-    // What changes in the object is the host's to judge, after the answer. The window takes its question back only when the page it was asked from has moved.
-    let moved = false;
-    const current = () => {
-      moved ||= !origin.current();
-      return !moved;
-    };
-
+    // What changes in the object is the host's to judge, after the answer: `origin.current` speaks of the page and the connection alone.
     try {
       const result = await runBuiltinDelete(actions, origin.owner.id, {
         route: { connection: origin.connection },
         targets: targets.map(({ reference }) => ({ reference })),
-      }, current, origin.watch).catch(cause => {
+      }, origin.current, origin.watch).catch(cause => {
         const error = parseAppError(cause);
         if (error.notDispatched) {
           if ((error.status === 404 || error.status === 409) && origin.current()) {
             origin.refresh();
           }
 
-          if (moved && error.code === 'CANCELLED') {
-            refuse(MOVED);
-          } else if (error.code !== 'CANCELLED' && error.code !== 'DECLINED') {
-            // A decline in the confirmation window is the person's answer, as a cancellation is: nothing to report.
+          // A decline in the confirmation window is the person's answer, as a cancellation is: nothing to report.
+          if (error.code !== 'CANCELLED' && error.code !== 'DECLINED') {
             refuse(error.detail, error.requestId);
           }
         } else {
@@ -310,8 +302,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       let accepted = 0;
       let uncertain = 0;
       let refresh = false;
-      // Why one was left: gone, replaced, or refused as out of date.
-      let left: string | undefined;
+      // Why some were left (gone, replaced, or refused as out of date): each reason once, with the objects it holds for.
+      const left = new Map<string, string[]>();
       let acceptedRows: Set<string> | undefined;
       let receipts: Set<string> | undefined;
       for (const [index, outcome] of result.outcomes.entries()) {
@@ -322,7 +314,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 
           const changed = outcome.error.status === 404 || outcome.error.status === 409;
           if (changed && outcome.status !== 'uncertain') {
-            left ??= outcome.error.detail;
+            const why = (outcome.status === 'skipped' ? LOST[outcome.error.code ?? ''] : undefined) ?? outcome.error.detail;
+            left.set(why, [...left.get(why) ?? [], targets[index].name]);
           }
 
           refresh ||= outcome.status === 'uncertain' || changed;
@@ -370,10 +363,18 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           detail: name ?? `${total} ${total === 1 ? 'resource' : 'resources'}`, source: origin.owner.id,
         });
       } else {
+        const said = Array.from(left, ([why, names]) => `${names.join(', ')}: ${why}`);
+        if (uncertain > 0) {
+          said.unshift('Verify unconfirmed outcomes before trying again.');
+        } else if (said.length === 0) {
+          said.push('See Operations for details.');
+        }
+
+        const detail = `${accepted} of ${total} deletion requests accepted. ${said.join(' ')}`;
         notices.notify({
           title: uncertain > 0 ? 'Deletion outcome unverified' : 'Deletion incomplete',
           severity: 'warning', initiator: 'user', source: origin.owner.id,
-          detail: `${accepted} of ${total} deletion requests accepted. ${uncertain > 0 ? 'Verify unconfirmed outcomes before trying again.' : left ?? 'See Operations for details.'}`,
+          detail: line(detail, LIMITS.detail), details: detail.length > LIMITS.detail ? line(detail, 4096) : undefined,
         });
       }
     } finally {
@@ -497,7 +498,8 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
         (generation === undefined || getConnectionReadinessGeneration(entry.id, connection) === generation);
     };
 
-    const current = () => stillBound() && place.current() && tabs.getSnapshot().tabs[tabId]?.location === location;
+    // A covered window reads as hidden (macOS), and the native question is what covers it: the page has not moved for that.
+    const current = () => stillBound() && (document.hidden || place.current()) && tabs.getSnapshot().tabs[tabId]?.location === location;
     // What is asked for is what the page shows at the press.
     const stillReady = (asked: readonly SnapshotTarget[]) => {
       if (selection !== undefined && selection.current() === undefined) {

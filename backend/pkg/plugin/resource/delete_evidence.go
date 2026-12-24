@@ -385,6 +385,8 @@ func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deleteP
 	}
 	owned, complete := walk.owned(ctx, again.Reference)
 	p.limited = p.limited || !complete
+	// The walk stops at the most that a review lists, so a full list that is not complete has more behind it.
+	p.DependentsCut = len(owned) > deleteEvidenceItems || (!complete && len(owned) == deleteEvidenceItems)
 	for _, reference := range owned {
 		if !c.addDeleteDependent(ctx, r.source, r.catalog, p, reference, "") {
 			break
