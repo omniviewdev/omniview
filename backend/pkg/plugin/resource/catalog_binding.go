@@ -86,7 +86,7 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 		c.visuals.ObserveCatalog(pluginID, route.Connection, catalog)
 	}
 	admission := captureCatalogAdmission(ctx, generation)
-	c.observeHintCatalog(pluginID, route, admission, catalog, order)
+	c.observeHintCatalog(ctx, pluginID, route, admission, catalog, order)
 	return catalogAcquisition{catalogAdmission: admission, read: order}, catalog, nil
 }
 

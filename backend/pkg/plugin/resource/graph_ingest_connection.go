@@ -223,11 +223,14 @@ func (c *ingestConnection) retryLater(message string, err error) <-chan time.Tim
 	return g.clock.After(graphIngestPlanRetry)
 }
 
+// planningReadKey marks the context of the read of a catalog that a plan is made from.
+type planningReadKey struct{}
+
 // loadPlan reads the catalog of a connection and the relationships its plugin declares, and decides what to record.
 func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (ingestPlan, error) {
 	var none ingestPlan
 	c := g.ctrl
-	ctx = invocation.HostContext(ctx)
+	ctx = context.WithValue(invocation.HostContext(ctx), planningReadKey{}, true)
 	admission, catalog, err := c.routeCatalog(ctx, pluginID, route)
 	if err != nil {
 		return none, err
