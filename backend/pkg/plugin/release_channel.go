@@ -188,7 +188,7 @@ func (plugin hostChannelCandidate) selection(current *plugintypes.PluginRecord, 
 		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: "",
 		Version: version.Version, Channel: version.Channel, PinChannel: false,
 		RegistrySource: version.RegistrySource, ArtifactChecksum: version.ArtifactChecksum,
-		RequireDataOnly: current.Metadata.IsDataOnly(),
+		RequireDataOnly: current.Metadata.IsDataOnly(), Unreviewed: true,
 	}, true
 }
 
