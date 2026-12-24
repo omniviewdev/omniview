@@ -591,7 +591,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	features, featureErr := resource.DetectFeatures(featureCtx, provider)
 	featureCancel()
 	if featureErr != nil {
-		return featureErr
+		return c.featureRefusal(watchCtx, pluginID, version, featureErr)
 	}
 	if features.Has(resource.FeatureConnectionMetadata) {
 		if _, ok := provider.(resource.ConnectionMetadataProvider); !ok {
@@ -642,6 +642,18 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 
 	return watchCtx.Err()
+}
+
+// featureRefusal is the error of a start whose features the provider would not say. A provider built for another resource wire refuses that first question, as UNSUPPORTED or as gRPC's Unimplemented: the plugin needs
+// an update, which is the host's typed incompatibility, and its own words go to the log. Every other failure is itself.
+func (c *controller) featureRefusal(ctx context.Context, pluginID string, protocol int, err error) error {
+	if resource.ErrorCode(err) != scopeCodeUnsupported && status.Code(err) != codes.Unimplemented {
+		return err
+	}
+	c.logger.Warnw(ctx, "plugin refused the resource wire; it needs an update", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+		PluginProtocol: protocol, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "",
+	}}
 }
 
 func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {

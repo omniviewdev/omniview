@@ -605,7 +605,7 @@
     {"match": "exact", "name": "themes/changed", "decision": "allow", "reason": "refreshes declarative themes after an owner's active families change; carries only the owner ID"},
     {"match": "exact", "name": "plugin/rail_changed", "decision": "allow", "reason": "the order of the window's rail changed; carries nothing, the window reads the order again"},
     {"match": "exact", "name": "plugin/enablement_changed", "decision": "allow", "reason": "plugin inventory refresh"},
-    {"match": "exact", "name": "plugin/unloaded", "decision": "allow", "reason": "a plugin stopped serving the window or could not start (crashed, reloaded, uninstalled, disabled, failed, timeout or incompatible); carries the plugin id and the cause code, and for incompatible the two protocol numbers of the refusal, no text"},
+    {"match": "exact", "name": "plugin/unloaded", "decision": "allow", "reason": "a plugin stopped serving the window or could not start (crashed, reloaded, uninstalled, disabled, failed, timeout or incompatible); carries the plugin id and the cause code, and for incompatible the two protocol numbers of the refusal, the mark of a refused wire and the id of the plugin it waits for, no text"},
     {"match": "exact", "name": "plugin/crash", "decision": "allow", "reason": "plugin readiness banner; carries the plugin's last error log line, filtered for token-like text but not for paths"},
     {"match": "exact", "name": "plugin/crash_recovery_failed", "decision": "allow", "reason": "plugin readiness banner; carries recovery error text"},
     {"match": "exact", "name": "plugin/recovered", "decision": "allow", "reason": "plugin readiness banner"},

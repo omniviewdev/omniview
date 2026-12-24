@@ -693,11 +693,15 @@ func (pm *pluginManager) installPluginArchive(
 			pm.emitter.Emit(EventInstallError, metadata)
 		}
 		if statePublished {
+			// A committed update whose cleanup failed has the new version running: what waited for it can start it.
+			pm.loadWaiting(metadata.ID)
 			pm.forgetPluginSyncFailure(metadata.ID)
 			return metadata, err
 		}
 		return nil, err
 	}
+	// The update is committed: the plugins that waited for it can start it.
+	pm.loadWaiting(metadata.ID)
 
 	pm.forgetPluginSyncFailure(metadata.ID)
 	return metadata, nil
