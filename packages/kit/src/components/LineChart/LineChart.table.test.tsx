@@ -77,6 +77,8 @@ it('tells a repeated hour, two years and parts of a second apart', () => {
   expect(times('UTC', [START, START + 250])).toEqual(['Dec 14, 11:00:00.000', 'Dec 14, 11:00:00.250']);
   // One reading at midnight is not a daily figure.
   expect(times('UTC', [Date.UTC(2026, 11, 14)])).toEqual(['Dec 14, 00:00']);
+  // Havana's clock change repeats midnight itself.
+  expect(times('America/Havana', [Date.UTC(2026, 10, 1, 4), Date.UTC(2026, 10, 1, 5)])).toEqual(['Nov 1, 00:00 CDT', 'Nov 1, 00:00 CST']);
   // Local midnights on both sides of a clock change are still dates.
   expect(times('America/New_York', [Date.UTC(2026, 10, 1, 4), Date.UTC(2026, 10, 2, 5)])).toEqual(['Nov 1', 'Nov 2']);
 });

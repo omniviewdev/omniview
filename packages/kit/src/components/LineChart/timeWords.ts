@@ -16,11 +16,15 @@ export function timeWords(instants: readonly number[], timeZone: string): { read
   let zones = false;
   let year: number | undefined;
   let offset: number | undefined;
+  let before: number | undefined;
   for (const instant of instants) {
     const civil = civilOf(instant, timeZone);
     const second = Math.floor(instant / 1000) * 1000;
-    const shift = civilMillis(civil) - second;
-    daily &&= civil.hour === 0 && civil.minute === 0 && instant % MINUTE === 0;
+    const wall = civilMillis(civil);
+    const shift = wall - second;
+    // A clock change at midnight gives one date two midnights.
+    daily &&= civil.hour === 0 && civil.minute === 0 && instant % MINUTE === 0 && wall !== before;
+    before = wall;
     seconds ||= instant % MINUTE !== 0;
     millis ||= instant !== second;
     years ||= civil.year !== (year ??= civil.year);
