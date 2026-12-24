@@ -111,6 +111,9 @@ const INCOMPATIBLE_SENTENCE = 'This plugin was built for a different version of 
 /** The sentence of a plugin that waits for `owner`, the other plugin's name or id. */
 export const waitsSentence = (owner: string): string => `Waits for ${owner}, which needs an update.`;
 
+/** What is said instead where the window has no plugin by the id that one waits for, so that nothing is claimed of it. */
+export const waitsUnavailableSentence = (owner: string): string => `Waits for ${owner}, which is not available.`;
+
 /**
  * The failure of a plugin built for another version of Omniview: the host's sentence, followed, where it was refused by protocol number, by the two versions the host decided on (the plugin's protocol and the range this Omniview
  * accepts), in words composed here from the numbers: the host sends none (`Incompatibility.String` in backend/pkg/plugin/types/protocol.go words the same for its log and the old shell's page, and a test of each side holds the one
