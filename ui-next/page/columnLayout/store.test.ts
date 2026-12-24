@@ -758,6 +758,20 @@ describe('detail pages and bars in the same document', () => {
     expect(layouts.detailsOf('acme').snapshot('widgets').tabs.map(({ id }) => id)).toEqual(['events', 'ghost', 'logs']);
   });
 
+  it('keeps the trees of each plugin\'s sidebar, with the ids it does not know, and hears of another window', async () => {
+    const stored = { ...DETAILS, sidebars: { acme: { trees: [{ id: 'main' }, { id: 'gone', hidden: true }], pinned: true }, other: { trees: [{ id: 'x' }] } } };
+    const { backend, layouts } = windowLayouts(stored);
+    const { snapshot, write } = layouts.sidebarOf('acme');
+    expect(snapshot()).toEqual({ trees: [{ id: 'main' }, { id: 'gone', hidden: true }], writable: true });
+    expect(snapshot()).toBe(snapshot());
+    write([{ id: 'orders' }, { id: 'main' }, { id: 'gone', hidden: true }]);
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps[0]?.value).toEqual({ ...stored, sidebars: { acme: { trees: [{ id: 'orders' }, { id: 'main' }, { id: 'gone', hidden: true }], pinned: true }, other: { trees: [{ id: 'x' }] } } });
+    backend.remote({ ...stored, sidebars: { acme: { trees: [{ id: 'main', hidden: true }] } } });
+    expect(snapshot().trees).toEqual([{ id: 'main', hidden: true }]);
+    expect(layouts.sidebarOf('other').snapshot().trees).toEqual([]);
+  });
+
   it('takes a scope out of the document when its arrangement says nothing, and leaves the members of the entry it does not write', async () => {
     const stored = { ...DETAILS, details: { 'acme/widgets': { tabs: [{ id: 'logs' }], sections: [], pinned: true }, 'acme/nodes': { tabs: [{ id: 'a' }] } } };
     const { backend, layouts } = windowLayouts(stored);

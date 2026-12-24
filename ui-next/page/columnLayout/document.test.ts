@@ -5,7 +5,7 @@ import { entryFrom, entryOf, fitsLimit, layoutOf, LAYOUT_LIMIT, listOf, MAX_COLU
 
 const doc = (lists: unknown, more: Record<string, unknown> = {}) => ({ version: 1, lists, ...more });
 const list = (...columns: StoredColumn[]): StoredList => ({ columns });
-const NOTHING = { lists: new Map(), details: new Map(), chrome: undefined };
+const NOTHING = { lists: new Map(), details: new Map(), sidebars: new Map(), chrome: undefined };
 
 describe('readDocument', () => {
   it('reads nothing stored as nothing, written as the first write', () => {

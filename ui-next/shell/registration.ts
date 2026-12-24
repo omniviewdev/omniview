@@ -1,4 +1,4 @@
-import type { IconName, ScopePickerModel, StatusRole } from '@omniviewdev/kit';
+import type { ColumnChooserColumn, DataTableLayout, IconName, ScopePickerModel, StatusRole } from '@omniviewdev/kit';
 import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ReactNode } from 'react';
 import type { ModifierEvent } from './core/tabs';
@@ -24,6 +24,26 @@ export type ShellSidebar = {
   readonly accent?: ShellAccent | undefined;
   /** More trees under this one, each in a pane the person sizes, closes and opens. Absent: one tree, with no pane around it. Empty: a sidebar whose panes have nothing now, so the main tree stands alone in its pane and stays the same tree when they come. A sidebar that has panes and no `nodes` draws the panes alone. */
   readonly panes?: readonly ShellSidebarPane[] | undefined;
+  /** Every tree from the top, by its pane's id, the main one (`MAIN_PANE`) among them. Absent: the main one first, then `panes`. */
+  readonly order?: readonly string[] | undefined;
+  /** What the person can show, hide and move of this sidebar. Absent: nothing. */
+  readonly views?: ShellSidebarViews | undefined;
+};
+
+/** The trees of a sidebar as a person arranges them, in the words of the kit's chooser: the ones that are hidden included. */
+export type ShellSidebarViews = {
+  readonly items: readonly ColumnChooserColumn[];
+  readonly layout: DataTableLayout | undefined;
+  /** Something the list says of what it does. */
+  readonly note?: string | undefined;
+  /** The whole next choice. Absent, with `onMove`: a choice cannot be kept now. */
+  readonly onChange?: ((next: DataTableLayout) => void) | undefined;
+  /** A pane was moved in the sidebar itself: it now stands before another that is drawn, or last. */
+  readonly onMove?: ((id: string, before: string | undefined) => void) | undefined;
+  /** The list is open. */
+  readonly open: boolean;
+  readonly onOpen: () => void;
+  readonly onClose: () => void;
 };
 
 /** One more tree of the sidebar, in a pane of its own. The id of a node is unique in this tree: the shell says the pane with it. */

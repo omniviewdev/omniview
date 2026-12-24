@@ -2,12 +2,13 @@ import { IconButton, RailItem, RovingGroup, Text, menuTrigger, tip, useMenu, typ
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useCommandChord } from './chords/useKeymap';
 import type { Platform } from './core/chords';
-import { SIDEBAR_COLLAPSED, sidebarLimits, type PanelStore, type SidebarLayout } from './core/panel';
+import { MAIN_PANE, SIDEBAR_COLLAPSED, sidebarLimits, type PanelStore, type SidebarLayout } from './core/panel';
 import type { ModifierEvent } from './core/tabs';
 import type { TreeMemory } from '@omniviewdev/kit/tree';
 import { useMaybePanel } from './panel/context';
 import type { ShellSidebar, ShellSidebarPane } from './registration';
 import styles from './Sidebar.module.css';
+import { paneDefaults } from './paneRegions';
 import { SidebarPanes } from './SidebarPanes';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import { flyoutGroups, flyoutItems, holdsCurrent } from './sidebarMenus';
@@ -204,7 +205,7 @@ type OpenFlyout = { readonly id: string; readonly pane: string | undefined; read
 /**
  * The collapsed sidebar: the toggle, then one item for each top-level node, drawn with the node's own visual. A group is a flyout (`menuTrigger(…, 'flyout')`): the pointer resting on it, a click, Enter,
  * Space or the right arrow open its entries beside it, and choosing one tells `onChoose` as the tree does. An entry navigates on a click and is named by its tip. The node that holds the page on screen
- * carries the accent bar, and is where F6 lands (else the first). A sidebar with more trees has one item for each of the others, after a line: its flyout is that whole tree, and what asks for that tree runs while the flyout is open. The groups of the open flyout are told as open, so the plugin loads their counts, and the flyout takes them as they arrive.
+ * carries the accent bar, and is where F6 lands (else the first). A sidebar with more trees has one item for each of the others, parted from its own by a line: its flyout is that whole tree, and what asks for that tree runs while the flyout is open. The groups of the open flyout are told as open, so the plugin loads their counts, and the flyout takes them as they arrive.
  */
 function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: ColumnProps) {
   const nodes = sidebar?.nodes;
@@ -298,6 +299,27 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
 
   const currentPane = panes?.find((pane) => pane.current !== undefined);
   const landing = nodes?.find((node) => holdsCurrent(node, current))?.id ?? (currentPane && paneNodeId(currentPane)) ?? nodes?.[0]?.id ?? (panes?.[0] && paneNodeId(panes[0]));
+  // The panes stand before and after the main tree's own items, as they do in the expanded sidebar.
+  const ordered = sidebar === undefined ? [] : paneDefaults(sidebar).map(({ id }) => id);
+  const main = ordered.indexOf(MAIN_PANE);
+  const placed = (ids: readonly string[]) => ids.flatMap((id) => panes?.filter((pane) => pane.id === id) ?? []);
+  const above = placed(ordered.slice(0, main));
+  const below = placed(ordered.slice(main + 1));
+  const paneItem = (pane: ShellSidebarPane) => (
+    <RailItem
+      key={paneNodeId(pane)}
+      icon={pane.icon}
+      visual={{ visual: pane.visual, fallback: pane.icon }}
+      label={pane.note === undefined ? pane.title : `${pane.title}, ${pane.note}`}
+      status={pane.status?.role}
+      problem={pane.status?.label}
+      current={pane.current !== undefined}
+      data-shell-focus={paneNodeId(pane) === landing ? '' : undefined}
+      data-shell-part="sidebarNode"
+      data-ov-menu-label={pane.title}
+      {...menuTrigger(flyout, paneNodeId(pane), 'flyout')}
+    />
+  );
   return (
     <>
       <div className={styles.columnHeader} data-shell-part="sidebarHeader">{toggle}</div>
@@ -320,6 +342,8 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
           }}
         >
           <RovingGroup label={sidebar.label} kind="column" data-ov-tip-side="right">
+            {above.map(paneItem)}
+            {above.length > 0 && nodes.length > 0 ? <div className={styles.columnLine} /> : null}
             {nodes.map((node) => (
               <RailItem
                 key={node.id}
@@ -348,22 +372,8 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
                   : { ...menuTrigger(flyout, node.id, 'flyout'), 'data-ov-menu-label': node.label })}
               />
             ))}
-            {panes !== undefined && panes.length > 0 && nodes.length > 0 ? <div className={styles.columnLine} /> : null}
-            {panes?.map((pane) => (
-              <RailItem
-                key={paneNodeId(pane)}
-                icon={pane.icon}
-                visual={{ visual: pane.visual, fallback: pane.icon }}
-                label={pane.note === undefined ? pane.title : `${pane.title}, ${pane.note}`}
-                status={pane.status?.role}
-                problem={pane.status?.label}
-                current={pane.current !== undefined}
-                data-shell-focus={paneNodeId(pane) === landing ? '' : undefined}
-                data-shell-part="sidebarNode"
-                data-ov-menu-label={pane.title}
-                {...menuTrigger(flyout, paneNodeId(pane), 'flyout')}
-              />
-            ))}
+            {below.length > 0 && nodes.length > 0 ? <div className={styles.columnLine} /> : null}
+            {below.map(paneItem)}
           </RovingGroup>
         </div>
       )}

@@ -932,11 +932,11 @@ const followOf = (active: string | null, route: TabRoute | undefined, selection:
  * The sidebar as the shell reads it: the contribution's words, the nodes that open something (`openable`), and the entry of the page on screen as current, when it is this plugin's. On a page that is read in no connection (`bare`) the sidebar may be called something else (`pluginScope`,
  * KL7): each of its members that is left out is the sidebar's own.
  */
-function sidebarOf(contribution: ContributionV1, nodes: readonly SidebarNodeV1[], panes: readonly ShellSidebarPane[], current: string | undefined, bare: boolean, group: SidebarGroup | undefined): ShellSidebar {
+function sidebarOf(contribution: ContributionV1, nodes: readonly SidebarNodeV1[], trees: Pick<ShellSidebar, 'panes' | 'order' | 'views'> | undefined, current: string | undefined, bare: boolean, group: SidebarGroup | undefined): ShellSidebar {
   const { label, title, pluginScope } = contribution.sidebar;
   return { label: (bare ? pluginScope?.label : undefined) ?? label, title: (bare ? pluginScope?.title : undefined) ?? title,
     nodes: group ? [...nodes, group.node] : nodes,
-    ...(contribution.sidebar.panes === undefined || contribution.sidebar.panes.length === 0 ? {} : { panes }),
+    ...trees,
     auxiliary: group && { group: group.node.id, leaves: group.leaves.map(leaf => leaf.node.id) }, current, accent: contribution.plugin.accent };
 }
 
@@ -969,6 +969,9 @@ type FrameInputs = {
   readonly bare: boolean;
   /** The other trees of that sidebar, and what a command of a pane's header does. */
   readonly panes: readonly DrawnPane[];
+  /** Every tree that is drawn, from the top, and the list the person arranges them in. */
+  readonly order: readonly string[];
+  readonly views: ShellSidebar['views'];
   readonly onPaneAction: (pane: string, action: string, event: ModifierEvent | undefined) => void;
   /** What the host pages' entries of the rail's bottom group say of what needs a person behind them, by the page's id. */
   readonly badges: ReadonlyMap<string, RailBadge>;
@@ -1021,7 +1024,7 @@ const NO_HIDDEN: ReadonlySet<string> = new Set();
  * plugin has settled once they are held (`held`): reserved empty, chosen when the last plugin has said what it is, so a plugin that registers late moves no entry that is drawn. With no plugin
  * that contributes there is nothing to reserve for and nothing to show: the frame is bare.
  */
-function registrationOf({ entries, coming, waiting, held, route, lane, inspector, rail, failed, hidden, railPlugin, opened, bare, panes, onPaneAction, group, badges }: FrameInputs): ShellRegistration {
+function registrationOf({ entries, coming, waiting, held, route, lane, inspector, rail, failed, hidden, railPlugin, opened, bare, panes, order, views, onPaneAction, group, badges }: FrameInputs): ShellRegistration {
   const active = route === undefined ? undefined : entries.find((candidate) => candidate.id === route.plugin);
   const loading = entries.find((candidate) => candidate.phase === 'loading');
 
@@ -1058,7 +1061,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
         onPaneAction(pane.id, action.id, event);
       } })),
     }));
-    return sidebarOf(contribution, opened, stacked, current, bare, group);
+    return sidebarOf(contribution, opened, (contribution.sidebar.panes?.length ?? 0) === 0 && contribution.sidebar.usePanes === undefined ? undefined : { panes: stacked, order, views }, current, bare, group);
   })();
   // Every entry in the place the host gave it, the ones that did not load among them: a plugin that is being updated or failed is where the person put it, and not at the end.
   const listed = listedOf(rail, failed);
@@ -3103,13 +3106,14 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     [panel, logs, terminals, ports, entries, userTabs, platform, host],
   );
 
-  const paneHooks = (tree: string): SidebarHookProps | undefined => (shown === undefined || railRoute === undefined ? undefined : {
+  const paneHooks = (tree?: string): SidebarHookProps | undefined => (shown === undefined || railRoute === undefined ? undefined : {
     plugin: shown.id, route: railRoute, open: host.sidebarOpen, tree, panelHost: panelHosts(shown.id, bare ? undefined : railConnection), graph: host.graphs.page(shown.id), connections: host.connectionsHosts(shown.id),
     selection: host.scopes?.selection, dimensions: contributed?.scopes, readIn: bare ? undefined : railConnection,
   });
-  const panes = useSidebarPanes(host.panes, verifiedTree ? contributed : undefined, { plugin: railPlugin ?? '', connection: bare ? undefined : railConnection, bare, bound }, paneHooks);
+  const sidebarLayouts = shown === undefined ? undefined : layouts?.sidebarOf(shown.id);
+  const { panes, order: treeOrder, views: treeViews, source: panesSource } = useSidebarPanes(host.panes, verifiedTree ? contributed : undefined, { plugin: railPlugin ?? '', connection: bare ? undefined : railConnection, bare, bound }, sidebarLayouts, paneHooks);
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
-  const registration = registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, opened: mainNodes, bare, panes, onPaneAction, group: mount.group, badges: railBadges });
+  const registration = registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, opened: mainNodes, bare, panes, order: treeOrder, views: treeViews, onPaneAction, group: mount.group, badges: railBadges });
   // The palette has a command for each pane that is on screen.
   useEffect(() => {
     host.palette.showPanes(railPlugin, registration.sidebar);
@@ -3133,6 +3137,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             </Suspense>
           </PlacementBoundary>
         ) : null}
+        {panesSource}
         {panes.map((pane) => pane.header)}
         {mount.scope !== undefined && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useOutletContext !== undefined ? (
           <SidebarFacts plugin={shown.id} generation={shown.generation} visit={origin} route={railRoute} useOutletContext={sidebar.useOutletContext} open={host.sidebarOpen}

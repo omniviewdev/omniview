@@ -10,6 +10,7 @@
 //   panes.column    Mod+B: one item for each pane, whose flyout has its tree, and back at the sizes there were
 //   panes.natural   a pane that nobody sized is as high as its tree, and follows it when a group closes and opens
 //   panes.scroll    in a window too low for every least height each open body has 88 px, the stack scrolls with the header of the pane in view at its top, F6 brings a pane into view, there are no edges, and nothing of it is saved
+//   panes.order     a header that is dragged and dropped moves its pane, and so does Alt with Up on a title, which keeps the focus; the list of views hides one
 //   panes.actions   a header's commands are seen with the pointer or the focus on its pane
 //   panes.axe       axe-core: nothing serious or critical
 //   panes.errors    the page raised no error and no request failed
@@ -171,6 +172,29 @@ export async function panesSection({ browser, engine, origin, axe, shots, fail, 
       await page.setViewportSize(viewport);
       await page.waitForFunction(() => !document.querySelector('[data-ov-part="pane-stack"]').hasAttribute('data-ov-scrolls')).catch(() => undefined);
       expect('scroll', JSON.stringify((await read(page)).layout) === JSON.stringify(before), 'a low window was saved');
+
+      const order = async () => (await read(page)).panes.map(({ region }) => region).join();
+      const from = await title('Notes').boundingBox(), to = await title('Orders').boundingBox();
+      await page.mouse.move(from.x + 30, from.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 30, to.y - 20, { steps: 8 });
+      await page.mouse.up();
+      expect('order', await order() === 'sidebar,sidebar:notes,sidebar:orders', `after a drag: ${await order()}`);
+      expect('order', !(await read(page)).panes[1].open, 'the drop of a header opened its pane');
+      await title('Orders').focus();
+      await page.keyboard.press('Alt+ArrowUp');
+      expect('order', await order() === 'sidebar,sidebar:orders,sidebar:notes' && (await read(page)).region === 'sidebar:orders', `after Alt and Up: ${await order()}, focus in ${(await read(page)).region}`);
+      await title('Orders').hover();
+      await page.getByRole('button', { name: 'More actions for Orders' }).click();
+      await page.getByRole('menuitem', { name: 'Choose views…' }).click();
+      const list = page.getByRole('dialog', { name: 'Sidebar views' });
+      await list.waitFor();
+      if (shots) await page.screenshot({ path: path.join(shots, `panes-views-${engine}-${name}.png`) });
+      await list.getByRole('checkbox', { name: /Notes/ }).click();
+      expect('order', await order() === 'sidebar,sidebar:orders', `after Notes was hidden: ${await order()}`);
+      await list.getByRole('checkbox', { name: /Notes/ }).click();
+      await page.keyboard.press('Escape');
+      expect('order', await list.count() === 0 && await order() === 'sidebar,sidebar:orders,sidebar:notes', await order());
 
       if (axe !== undefined) {
         await page.addScriptTag({ content: axe });
