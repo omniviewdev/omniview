@@ -136,12 +136,14 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	records := recordsByID(waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" && len(e.Records) == 2 }).Records)
-	snapshot := waitSourceView(t, events, view.ViewID, toldWithVisuals("gold"))
-	gold := recordsByID(snapshot.Records)["gold"]
+	snapshot := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return toldWithVisuals("gold")(e) && len(e.Records) == 2 })
+	coloured := recordsByID(snapshot.Records)
+	gold := coloured["gold"]
 	require.NotNil(t, gold.Visuals.Self)
 	require.Equal(t, visuals.ToneRed, gold.Visuals.Self.Tone)
 	require.Equal(t, "gold", gold.Visuals.Self.Identity)
-	require.Nil(t, records["hostile"].Visuals, "facts the type does not declare are dropped, so no rule reads them")
+	require.Contains(t, coloured, "hostile")
+	require.Nil(t, coloured["hostile"].Visuals, "facts the type does not declare are dropped, so no rule reads them")
 	facts, ok := engine.Facts(records["hostile"].AddressKey)
 	require.True(t, ok, "the member is kept without its facts")
 	encoded, err := json.Marshal(facts.Facts)
