@@ -289,7 +289,9 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
   let tabs!: TabsStore;
   // As the window's screen has them: what placements ask of connections is read beside the pages.
   const pageSharing: PluginHostProps['pageSharing'] = shared === undefined ? undefined : {
-    host: { wants: async () => 'page', publish: async (_document, sent) => shared(sent), onWants: () => () => undefined },
+    host: { wants: async () => 'page', publish: async (_document, sent) => {
+      shared(sent);
+    }, onWants: () => () => undefined },
     server: { read: async () => ({ contextUnanswered: false, running: true }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
   };
   render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} pageSharing={pageSharing}
@@ -567,7 +569,9 @@ describe('the host\'s points on the page of a resource', () => {
     });
     const before = sent.length;
     show(version('2'));
-    await act(async () => {});
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(sent.slice(before)).toEqual([]);
   });
 

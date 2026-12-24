@@ -186,7 +186,7 @@ function detailSubject(facts: PageFacts, connection: string, evidence: ActionEvi
   const held = evidence?.instance;
   const named = before?.visit === facts.active.visit && before.connection === connection && before.subject?.kind === 'resource' ? before.subject : undefined;
   const said = held === undefined ? named : held.kind === 'resource' ? held : undefined;
-  const reference = said !== undefined && said.route.connection === connection && addressKey(said.reference.address) === key ? said.reference : undefined;
+  const reference = said?.route.connection === connection && addressKey(said.reference.address) === key ? said.reference : undefined;
   const found = reference === undefined ? addressOfKey(key) : undefined;
   const name = context?.resource?.name;
   const label = typeof name === 'string' && name !== '' ? name : undefined;
