@@ -77,6 +77,9 @@ export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & { 
 
 const DetailPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.DetailPlaces })));
 
+/** The host's points that a page of an object places. */
+export const PAGE_POINTS = ['host/resource-tab', 'host/resource-item', 'host/resource-section'] as const;
+
 /** Whether anything is offered at a point of the host that is at a resource: a page where nothing is loads no code for it and asks nothing. */
 export function useResourceOffers(...points: readonly string[]): boolean {
   const authority = useContext(ExtensionAuthorityContext);
@@ -214,7 +217,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   const owner = useOwnerScope(host);
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.menu);
   const { entry, route, tabs, tabId, source, layout, connections } = host;
-  const wanted = useResourceOffers('host/resource-tab', 'host/resource-item', 'host/resource-section') && places !== undefined;
+  const wanted = useResourceOffers(...PAGE_POINTS) && places !== undefined;
   const [made, publish] = useState<Hosted>();
   const hosted = wanted ? made ?? AWAITED : undefined;
   // The one read of the page's record in this draw: the host's points are made from its answer.
