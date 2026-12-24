@@ -1,3 +1,4 @@
+import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import type { ReleaseFailure } from './Detail';
 
 // What the window says of the host's refusals of a release change, by the error's class. A rejected review or an uncertain commit needs an explicit decision, never a blind retry.
@@ -9,3 +10,12 @@ export const RELEASE_REFUSALS: Readonly<Record<string, ReleaseFailure>> = {
   'omniview:plugin/theme-consent-mismatch': { title: 'Package is not a data-only theme', detail: 'The signed package did not match the reviewed theme capabilities. Nothing was installed. Refresh the listing or contact the registry administrator.' },
   'omniview:settings/invalid-config': { title: 'Invalid registry signing key', detail: 'Check the signing key for this registry in Developer settings.' },
 };
+
+/** What the window says of a refused release change, or undefined where it has no words for it. A refusal that names another plugin is in the host's words: only the host knows that name. */
+export function releaseRefusal({ type, title, detail }: AppError): ReleaseFailure | undefined {
+  if (type === 'omniview:plugin/owner-update-needed') {
+    return { title, detail };
+  }
+
+  return Object.hasOwn(RELEASE_REFUSALS, type) ? RELEASE_REFUSALS[type] : undefined;
+}

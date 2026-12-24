@@ -136,7 +136,7 @@ export const credentialsClient: CredentialsClient = {
       : (metadata.capabilities as readonly string[] | null | undefined)?.includes(PluginCapability.Credential) === true)));
     return listed
       .filter((_, at) => takes[at])
-      .map(({ id, metadata, enabled, phase, iconUrl }) => ({ id, name: metadata.name, running: enabled && phase === 'Running', icon: metadata.icon, iconUrl }));
+      .map(({ id, origin, metadata, enabled, phase, iconUrl }) => ({ id, name: metadata.name, running: enabled && phase === 'Running', builtin: origin === 'builtin', icon: metadata.icon, iconUrl }));
   },
   onEvent: (listener) => {
     const stops = Object.values(EVENTS).map((name) =>

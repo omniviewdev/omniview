@@ -26,6 +26,9 @@ func (s *ScopedRoot) Quarantine(name string) (string, error) {
 	if err := validate(name); err != nil {
 		return "", err
 	}
+	if err := s.changing(); err != nil {
+		return "", err
+	}
 	root, done := s.acquire()
 	defer done()
 	base := fmt.Sprintf("%s.invalid.%d", name, time.Now().Unix())

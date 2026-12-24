@@ -34,6 +34,7 @@ import (
 	agentcontextdesktop "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
@@ -1085,6 +1086,10 @@ func main() {
 	})
 	defer checkProblems.Close()
 	checkHost.OnChange(checkProblems.Changed)
+	// Visual rules read the worst finding of an object and how many it has.
+	checkFacts := factsource.New(checkHost, visualEngine)
+	defer checkFacts.Close()
+	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
 	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
 	// worded again after each of its reads.
