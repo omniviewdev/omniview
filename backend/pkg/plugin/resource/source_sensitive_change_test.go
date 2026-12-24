@@ -55,19 +55,22 @@ func TestTheDerivedStoreIsGivenTheIDOfAnObjectOfASensitiveType(t *testing.T) {
 // A window that never searched is told no name either once the type is sensitive: a detail page, a list whose source only
 // lists, also when it is refreshed, a list with no search open, and a list whose source contract the same catalog changes.
 func TestATypeThatBecomesSensitiveIsNotNamedToAWindowThatNeverSearched(t *testing.T) {
-	for name, c := range map[string]struct{ detail, listOnly, contract bool }{
+	for name, c := range map[string]struct{ detail, listOnly, contract, late bool }{
 		"a detail page alone":                 {detail: true},
 		"a list whose source only lists":      {listOnly: true},
 		"a list that follows, with no search": {},
 		"a source contract that changes too":  {contract: true},
+		"first rows that arrive after it":     {listOnly: true, late: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			neverSearched(t, c.detail, c.listOnly, c.contract)
+			neverSearched(t, c.detail, c.listOnly, c.contract, c.late)
 		})
 	}
 }
 
-func neverSearched(t *testing.T, detail, listOnly, contract bool) {
+// neverSearched opens a window on the type and makes it sensitive. With late, the source sends its first rows only after the second catalog, on the stream that was
+// opened under the first: a source that only lists is not opened again for a new catalog, and its stream still describes the type as it was.
+func neverSearched(t *testing.T, detail, listOnly, contract, late bool) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		var sensitive atomic.Bool
@@ -109,6 +112,18 @@ func neverSearched(t *testing.T, detail, listOnly, contract bool) {
 			sourceSend(open.stream, boundary)
 			synctest.Wait()
 		}
+		if late {
+			sensitive.Store(true)
+			admittedReadTarget(t, rig.ctrl, "p1", "conn-1", visualPodType)
+			synctest.Wait()
+			opens, _ := rig.provider.drain()
+			require.Empty(t, opens, "the stream opened under the first catalog is the one that sends")
+			send(open)
+			told := toldNames(t, rig, view, 0)
+			require.NotEmpty(t, told, "the row is told")
+			require.NotContains(t, told, name)
+			return
+		}
 		send(open)
 		require.Equal(t, []string{name}, toldNames(t, rig, view, 0))
 		before := len(rig.events.EventsWithKey(view.ViewID))
@@ -126,6 +141,61 @@ func neverSearched(t *testing.T, detail, listOnly, contract bool) {
 			sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &row}}}})
 			synctest.Wait()
 		}
+
+		told := toldNames(t, rig, view, before)
+		require.NotEmpty(t, told, "the row is told again")
+		require.NotContains(t, told, name)
+	})
+}
+
+// unconditionalWindows is a readerGate that no policy of its own can turn against a window.
+type unconditionalWindows struct{ *readerGate }
+
+func (unconditionalWindows) Unconditional(p invocation.Principal) bool {
+	return p.Kind() == invocation.KindWindow
+}
+
+// A reader that joins the session between the commit of a new catalog and the refresh of its sessions is the first to describe the session by it. The readers that
+// were there are told their rows again then: the refresh finds nothing left to change.
+func TestAReaderThatJoinsBeforeTheCatalogRefreshHasTheHeldRowsToldAgainByID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var sensitive atomic.Bool
+		rig := newAudienceRig(t, func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := visualCatalog(ctx, request)
+			if sensitive.Load() {
+				catalog.Revision = "r2"
+				catalog.Types[0].History = &resourcev2.HistoryPolicy{Sensitive: true}
+			}
+			return catalog, err
+		})
+		// The host shows a window all it asks for, so that a detail page reads its object from a list that the host holds.
+		gate := newReaderGate()
+		rig.ctrl.boundary = invocation.NewBoundary(unconditionalWindows{gate})
+		// The host reads the list and each window reads one object of it, so that no search of a window reads the session.
+		rig.ingest(t)
+		synctest.Wait()
+		open := nextOpenOf(t, rig.provider.scriptedSourceProvider, visualPodType)
+		name := "a name the plugin chose"
+		row := podRow(open.request.Target, "a", "1", true, "1")
+		row.DisplayName = &name
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		window, ctx := rig.window(t)
+		view := rig.openDetail(ctx, t, "a", "")
+		require.Equal(t, []string{name}, toldNames(t, rig, view, 0))
+		before := len(rig.events.EventsWithKey(view.ViewID))
+
+		// The refresh asks the host about the window before it takes the session, and is held there: the catalog is committed and no session is described by it.
+		sensitive.Store(true)
+		refresh := gate.parkNext(window, observedWatchOperation, nil)
+		admittedReadTarget(t, rig.ctrl, "p1", "conn-1", visualPodType)
+		<-refresh.reached
+		_, joining := rig.window(t)
+		rig.openDetail(joining, t, "a", "")
+		require.Equal(t, 1, rig.sessions())
+		close(refresh.release)
+		synctest.Wait()
 
 		told := toldNames(t, rig, view, before)
 		require.NotEmpty(t, told, "the row is told again")
