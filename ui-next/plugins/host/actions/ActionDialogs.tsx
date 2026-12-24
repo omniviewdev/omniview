@@ -33,6 +33,7 @@ export function ActionDialogs({ runner, pluginName }: { readonly runner: ActionR
           blocked={dialog.blocked}
           refused={dialog.refused}
           keep={dialog.keep}
+          onEdit={dialog.edit}
           onSubmit={dialog.submit}
           onCancel={dialog.dismiss}
         />

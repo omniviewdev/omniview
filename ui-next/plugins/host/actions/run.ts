@@ -22,7 +22,7 @@ type LiveOptions = {
 };
 type BulkOptions = LiveOptions & { readonly input?: Value };
 /** The newest version of the object an action was chosen on, or why that object can no longer take it. */
-export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn';
+export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn' | 'elsewhere';
 type RunOptions = BulkOptions & {
   /**
    * The same action on the newest version of the same object. With it, `current` speaks of the place alone, and a new version of the object withdraws nothing:
@@ -63,6 +63,8 @@ type ActionDialog = DialogBase & (
     /** The last run of this form, refused by field. */
     readonly refused: Refused | undefined;
     readonly keep: (draft: Refused['draft']) => void;
+    /** The input changed: a submit that waits is of the input before, and is dropped. */
+    readonly edit: () => void;
     readonly submit: (input: Value) => void; readonly dismiss: () => void;
   }
   | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly dismiss: () => void }
@@ -92,11 +94,31 @@ const lapses = {
   gone: 'This resource is no longer here. It was deleted, or it left this view.',
   replaced: 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.',
   withdrawn: 'This action is no longer offered for this resource.',
+  elsewhere: 'Another resource is in focus now. Go back to this one to continue.',
 } as const;
+const mayBeReplaced = 'This resource changed and may have been replaced by another one with the same name. Close this form and open the action again.';
 const unread = 'Waiting for the resource to be read again.';
-// The call was sent to the host, and no answer says what became of it: nothing here may say that it did not run.
-const replacedAfterSend = 'The resource was replaced after the action was sent. Check Operations to see whether it ran.';
-const movedAfterSend = 'The page or connection changed after the action was sent. Check Operations to see whether it ran.';
+/** What a call handed to the host is withdrawn for, said for a call that waited on the host's question and for one that did not. */
+type Withdrawal = { readonly asked: string; readonly unasked: string };
+const moved: Withdrawal = { asked: 'The page, connection or selection changed', unasked: 'The page, connection or selection changed' };
+const replacedObject: Withdrawal = { asked: 'This resource was replaced by another one with the same name', unasked: 'The resource was replaced' };
+const goneObject: Withdrawal = { asked: 'This resource is no longer here', unasked: 'The resource left this view or was deleted' };
+const changedObject: Withdrawal = { asked: 'This resource changed and may have been replaced', unasked: 'The resource changed and may have been replaced' };
+
+/**
+ * The host dispatches nothing that it asks the person about until it has acknowledged the call, so a call withdrawn before that ran nothing. One that
+ * it asks nothing about may already be on its way: nothing here may say that it did not run.
+ */
+function withdrawnCall(why: Withdrawal, asked: boolean): string {
+  return asked ? `${why.asked}, so the action was cancelled. Nothing was sent.`
+    : `${why.unasked} after the action was sent. Check Operations to see whether it ran.`;
+}
+
+/** The host's own rule for asking before it runs (`DescriptorRequiresConfirmation`). */
+function asksFirst({ confirmation, effect }: ActionItemV1['descriptor']): boolean {
+  return confirmation !== undefined || effect === 'destructive';
+}
+
 const catalogChanged = 'The available actions changed. Select the action again.';
 const failed = 'The action could not be completed.';
 const unknown = 'The action outcome is unknown.';
@@ -148,11 +170,16 @@ export function bulkPendingKey(pluginID: string, connection: string, action: str
 }
 
 /** `follow` for an action of what is offered now: the item of the same action on the same object, verified by the host's own check. */
-export function followActive(host: Pick<ActionHost, 'active' | 'current'>, item: ActionItemV1): () => Followed | undefined {
+export function followActive(host: Pick<ActionHost, 'active' | 'current' | 'gone'>, item: ActionItemV1): () => Followed | undefined {
   const key = actionPendingKey(item);
   const { pluginID, route, reference } = item.ref.target;
   return () => {
+    if (reference !== undefined && host.gone(item)) {
+      return 'gone';
+    }
+
     let offersOthers = false;
+    let elsewhere = false;
     for (const one of host.active()) {
       const { target } = one.ref;
       if (actionPendingKey(one) === key) {
@@ -163,11 +190,14 @@ export function followActive(host: Pick<ActionHost, 'active' | 'current'>, item:
         return host.current(one) ? one : undefined;
       }
 
-      offersOthers ||= reference !== undefined && target.reference !== undefined && target.pluginID === pluginID &&
-        target.route.connection === route.connection && sameReference(reference, target.reference);
+      if (reference !== undefined && target.reference !== undefined && target.pluginID === pluginID && target.route.connection === route.connection) {
+        const same = sameReference(reference, target.reference);
+        offersOthers ||= same;
+        elsewhere ||= !same;
+      }
     }
 
-    return offersOthers ? 'withdrawn' : undefined;
+    return offersOthers ? 'withdrawn' : elsewhere ? 'elsewhere' : undefined;
   };
 }
 
@@ -545,8 +575,8 @@ type Intent = {
   readonly signal: AbortSignal;
   readonly current: () => boolean;
   readonly check: () => void;
-  /** `writes` marks a send after which only the host's record says what happened. */
-  readonly sent: (pluginID: string, route: AccessRoute, writes?: boolean) => void;
+  /** `writes` marks a send after which only the host's record says what happened, and says whether the host asks before it runs it. */
+  readonly sent: (pluginID: string, route: AccessRoute, writes?: { readonly asked: boolean }) => void;
   readonly cancel: () => void;
   readonly withdraw: (issue: RunIssue) => void;
 };
@@ -607,7 +637,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   const ask = async (
     { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
     refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined, subject?: string,
-    blocked?: string, admit: (value: Value) => boolean = () => true,
+    blocked?: string, admit: (value: Value) => boolean = () => true, edit: () => void = () => undefined,
   ): Promise<Value> => {
     return new Promise<Value>((resolve, reject) => {
       const abort = () => {
@@ -616,7 +646,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       signal.addEventListener('abort', abort, { once: true });
       show({
-        id, kind: 'parameters', item, subject, blocked, validateInput, preview, refused, keep, dismiss: cancel,
+        id, kind: 'parameters', item, subject, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;
@@ -691,8 +721,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         }
       } else if (!signal.aborted) {
         if (!current()) {
-          // A sent write that lost its place may still have run.
-          withdraw(new RunIssue(written ? movedAfterSend : stale));
+          // A write handed to the host is withdrawn: what is said of it depends on whether the host had a question to hold it at.
+          withdraw(new RunIssue(written === undefined ? stale : withdrawnCall(moved, written.asked)));
         } else if (intent !== undefined) {
           revise?.(intent);
         }
@@ -701,9 +731,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
     let unwatchReadiness: (() => void) | undefined;
     let dispatched = false;
-    let written = false;
+    let written: { readonly asked: boolean } | undefined;
     let owner = catalogItem?.ref.target.pluginID;
-    const sent = (pluginID: string, route: AccessRoute, writes = false) => {
+    const sent = (pluginID: string, route: AccessRoute, writes?: { readonly asked: boolean }) => {
       dispatched = true;
       written = writes;
       owner = pluginID;
@@ -778,7 +808,11 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const hasEvidence = !needsRevision || (Boolean(item.expectedSourceRevision) && (options?.current !== undefined || follow !== undefined));
     // The newest version of the object, and why it cannot take the action, as `follow` last told.
     let latest = item;
-    let lapse: { readonly message: string; readonly replaced?: boolean } | undefined;
+    /** `why` withdraws a call already handed to the host: for an object that is gone, is another one, or may be. */
+    let lapse: { readonly message: string; readonly why?: Withdrawal } | undefined;
+    const reference = item.ref.target.reference;
+    // Without an incarnation nothing tells a new version from another object under the same name.
+    const unpinned = reference !== undefined && reference.incarnation === undefined;
     /** Whether `follow` could tell just now. */
     const look = (): boolean => {
       if (follow === undefined) {
@@ -791,7 +825,16 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
 
       if (typeof seen === 'string') {
-        lapse = { message: lapses[seen], replaced: seen === 'replaced' };
+        if (lapse?.message !== mayBeReplaced) {
+          const why = seen === 'replaced' ? replacedObject : seen === 'gone' ? goneObject : undefined;
+          lapse = { message: lapses[seen], ...(why === undefined ? {} : { why }) };
+        }
+
+        return true;
+      }
+
+      if (lapse?.message === mayBeReplaced || (unpinned && seen.unpinnedVersion !== item.unpinnedVersion)) {
+        lapse = { message: mayBeReplaced, why: changedObject };
         return true;
       }
 
@@ -823,8 +866,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         } else if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision)) {
           show({ ...dialog, item: latest, blocked: lapse?.message });
         }
-      } else if (sentToHost && lapse?.replaced === true) {
-        withdraw(new RunIssue(replacedAfterSend));
+      } else if (sentToHost && lapse?.why !== undefined) {
+        withdraw(new RunIssue(withdrawnCall(lapse.why, asksFirst(descriptor))));
       }
     };
 
@@ -902,9 +945,16 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         return true;
       };
 
+      const edit = () => {
+        if (held !== undefined && dialog?.kind === 'parameters') {
+          held = undefined;
+          show({ ...dialog, item: latest, blocked: lapse?.message });
+        }
+      };
+
       const sendWrite = (route: AccessRoute) => {
         verify();
-        sent(pluginID, route, true);
+        sent(pluginID, route, { asked: asksFirst(descriptor) });
         signal.throwIfAborted();
         sentToHost = true;
       };
@@ -918,10 +968,11 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         }
 
         shown = latest;
+        held = undefined;
         const input = asks
           ? await ask(intent, latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
-          }, options?.subject, lapse?.message, admit)
+          }, options?.subject, lapse?.message, admit, edit)
           : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
         verify();
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
@@ -1018,7 +1069,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       setPending(new Set([bulkPendingKey(pluginID, route.connection, first.ref.action), ...selected.map(actionPendingKey)]));
       const record = await admitMutation(pluginID, route, signal, { lane: 'bulk', request: request(input) }, () => {
         check();
-        sent(pluginID, route, true);
+        sent(pluginID, route, { asked: asksFirst(descriptor) });
         signal.throwIfAborted();
       });
       if (record.task === undefined) {

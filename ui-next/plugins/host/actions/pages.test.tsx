@@ -11,6 +11,7 @@ import { createPageContext } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createActionHost } from './host';
 import { useDetailActionPage, useListActionPage } from './pages';
+import { followActive } from './run';
 
 const readiness = vi.hoisted(() => ({
   generation: undefined as number | undefined,
@@ -110,10 +111,14 @@ it('warms acquisition-only scopes without reading rows and follows a revised foc
     // The focus is of the object, so the new version is offered; the item of the old one is not current.
     expect(actions.active()[0]?.ref.action).toBe('restart');
     expect(actions.current(focused)).toBe(false);
+    const [shownItem] = actions.active();
+    const seen = followActive(actions, shownItem);
     act(() => {
-      result.current.bind?.([], 'filtered', () => true); 
+      result.current.bind?.([], 'applied', () => true); 
     });
     expect(actions.active()).toEqual([]);
+    // A row the list no longer holds is said to be gone: nothing waits for it.
+    expect(seen()).toBe('gone');
     act(() => {
       result.current.bind?.([row], 'applied', () => true); 
     });

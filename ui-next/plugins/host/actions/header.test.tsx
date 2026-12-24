@@ -54,7 +54,7 @@ function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial =
   const runner = createActionRunner(store);
   const publications = new Set<() => void>();
   const host: ActionHost = {
-    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(shown), evidence: () => undefined, applyRecord: () => undefined,
+    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(shown), evidence: () => undefined, applyRecord: () => undefined, pin: () => () => true, gone: () => false, markGone: () => undefined,
     subscribe(listener) {
       publications.add(listener);
       const unwatch = store.subscribe(listener);
@@ -169,6 +169,27 @@ it('keeps the form of a detail page through many versions of its object, and say
   act(mounted.dispose);
 });
 
+it('asks to open the action again when an object without an identity gets a new version, and sends nothing', async () => {
+  const reference = { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'item' } };
+  const at = (sourceRevision: string): ActionTargetV1 => ({
+    pluginID: target.pluginID, route: target.route, reference,
+    record: { reference, body: null, representation: { id: 'main', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision },
+  });
+  const mounted = setup({
+    ...inspect, scope: 'instance', label: 'Tag item', presentation: { primary: true },
+    paramsSchema: { type: 'object', properties: { tag: { type: 'string' } } },
+  }, undefined, at('1'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
+  const form = within(await screen.findByRole('dialog', { name: 'Tag item' }));
+  mounted.show(at('2'));
+  expect(form.getByRole('alert')).toHaveTextContent(
+    'This resource changed and may have been replaced by another one with the same name. Close this form and open the action again.',
+  );
+  fireEvent.click(form.getByRole('button', { name: 'Continue' }));
+  expect(native.callHostAction).not.toHaveBeenCalled();
+  act(mounted.dispose);
+});
+
 it.each(['publication', 'commit'] as const)('cancels pending native consent when the page moves or shows a replacement, by %s', async (kind) => {
   const reference = { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'item' }, incarnation: 'original' };
   const record = { reference, body: null, representation: { id: 'main', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision: '1' } as const;
@@ -206,8 +227,8 @@ it.each(['publication', 'commit'] as const)('cancels pending native consent when
 
   const failure = await screen.findByRole('dialog', { name: 'Action failed' });
   expect(within(failure).getByRole('alert')).toHaveTextContent(kind === 'publication'
-    ? 'The page or connection changed after the action was sent. Check Operations to see whether it ran.'
-    : 'The resource was replaced after the action was sent. Check Operations to see whether it ran.');
+    ? 'The page, connection or selection changed, so the action was cancelled. Nothing was sent.'
+    : 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent.');
   expect(cancel).toHaveBeenCalledOnce();
   act(mounted.dispose);
 });

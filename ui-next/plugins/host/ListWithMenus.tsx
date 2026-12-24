@@ -222,7 +222,8 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
 
       const now = latest.rows.includes(chosen) ? chosen : latest.rows.find(candidate => definition.getRowKey(candidate) === rowKey);
       if (now === undefined) {
-        return 'gone';
+        // An object made again under the same name may have a row key of its own.
+        return latest.rows.some(candidate => rowEvidence(latest.recordOf, latest.typeTarget, candidate, connection)?.addressKey === addressKey) ? 'replaced' : 'gone';
       }
 
       const found = rowEvidence(latest.recordOf, latest.typeTarget, now, connection);
