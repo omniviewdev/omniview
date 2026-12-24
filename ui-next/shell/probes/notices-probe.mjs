@@ -62,7 +62,7 @@
 //                         no timer or frame callback runs while it is closed.
 //               commits   development build (React's Profiler): a new notice while the centre is open costs ONE commit, the announcement and the bell included, and no toast; 50 notices raised in one tick cost at most one commit for each
 //                         time the model told the view (two times at most).
-// Exit code 1 when anything differs.
+// Exit code 1 when anything differs from the mock, or, where the product left the mock by a later decision (DECIDED, MENU_INSET), from what was decided.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -837,8 +837,33 @@ function compareScene(mock, shell) {
   return { problems, worst, classes, widths };
 }
 
-/** The paint of one scene: every entry of STYLES that the mock has, compared exactly. The dismiss control's margins are the mock's on the control and the shell's on the box that holds it: each is read where it is. */
-function comparePaint(mock, shell, wrapper) {
+/**
+ * Where the product left the mock's paint by a decision made after the mock was measured: the part, the property, the mock's value, the value that was decided, and the change that decided it. The decided value is what is compared,
+ * exactly, so a part that goes back to the mock's value fails as one that takes a third value does. `scene` names the one scene an entry holds in, where the part is painted another way in the others.
+ */
+const DECIDED = [
+  // #1816: the window keeps the arrow cursor on its controls, as a native one does; only a link in text has the hand.
+  { part: /./, prop: 'cursor', mock: 'pointer', shell: 'default' },
+  // #1816: a secondary command has a quiet fill (`--ov-hover-row`). A ghost one, as in a closed row, has none.
+  { part: /^action#/, prop: 'backgroundColor', mock: 'rgba(0, 0, 0, 0)', shell: 'rgba(255, 255, 255, 0.063)', scene: 'cap' },
+  { part: /^rowAction#0$/, prop: 'backgroundColor', mock: 'rgba(0, 0, 0, 0)', shell: 'rgba(255, 255, 255, 0.063)', scene: 'expanded' },
+  // #1078: the audited palette's red.
+  { part: /^(bellDot|rowDot#\d+)$/, prop: 'backgroundColor', mock: 'rgb(245, 126, 132)', shell: 'rgb(251, 131, 137)' },
+  // #1078: the popup shadow is mixed from the theme's shadow colour, and an engine prints the mix in its own syntax: 0x40 of 0xff, which the mock's computed style rounds to 0.25.
+  { part: /^centre(Menu)?$/, prop: 'boxShadow', mock: 'rgba(0, 0, 0, 0.25) 0px 8px 24px 0px', shell: 'color(srgb 0 0 0 / 0.25098) 0px 8px 24px 0px' },
+  // #1569: the 4 px the dismiss control sits into the toast's insets are the toast's smaller padding, not a negative margin. Every box stays where the mock has it, which the geometry holds.
+  { part: /^dismiss$/, prop: 'marginTop', mock: '-4px', shell: '0px' },
+  { part: /^dismiss$/, prop: 'marginRight', mock: '-4px', shell: '0px' },
+  { part: /^toast$/, prop: 'paddingTop', mock: '8px', shell: '4px' },
+  { part: /^toast$/, prop: 'paddingRight', mock: '12px', shell: '8px' },
+];
+
+/** The value a part is held to: the decided one where there is a decision, else the mock's. */
+const wantedPaint = (scene, name, prop, value) =>
+  DECIDED.find((entry) => entry.part.test(name) && entry.prop === prop && entry.mock === value && (entry.scene === undefined || entry.scene === scene))?.shell ?? value;
+
+/** The paint of one scene: every entry of STYLES that the mock has, compared exactly (DECIDED). The dismiss control's margins are the mock's on the control and the shell's on the box that holds it: each is read where it is. */
+function comparePaint(scene, mock, shell, wrapper) {
   const problems = [];
   for (const [name, wanted] of Object.entries(mock)) {
     const got = shell[name];
@@ -849,7 +874,8 @@ function comparePaint(mock, shell, wrapper) {
 
     for (const [prop, value] of Object.entries(wanted)) {
       const have = name === 'dismiss' && (prop === 'marginTop' || prop === 'marginRight') ? wrapper?.[prop] : got[prop];
-      if (have !== value) problems.push(`${name} ${prop}: mock ${value} shell ${have}`);
+      const want = wantedPaint(scene, name, prop, value);
+      if (have !== want) problems.push(`${name} ${prop}: ${want === value ? 'mock' : 'decided'} ${want} shell ${have}`);
     }
   }
 
@@ -883,7 +909,7 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
 
     const result = compareScene(rows[scene].parts, shellParts);
     for (const problem of result.problems) fail(`geometry ${where}`, problem);
-    const paint = comparePaint(rows[scene].styles, shellStyles, wrapper);
+    const paint = comparePaint(scene, rows[scene].styles, shellStyles, wrapper);
     for (const problem of paint) fail(`paint ${where}`, problem);
     report.geometry[where] = { worst: result.worst, problems: result.problems.length };
     report.geometryClasses[where] = result.classes;
@@ -1886,6 +1912,8 @@ const BELL = '[data-notices-part="bell"]';
 const VIEW = 36;
 const FOOTER = 33;
 const SEVERITY = 153;
+/** The kit's menu insets its items 4 px from the panel, where the mock's has 8 (#1419): the mock's items are moved by the difference, and its menu is that much shorter at both ends. */
+const MENU_INSET = 4;
 /** The parts the segmented view's row pushes down in the mock (everything of the bar from the tools on, and the list under it). The bar's own height and the body's are moved by hand. */
 const BELOW_VIEW = ['centreTools', 'centreTool', 'centreNote', 'centreNoteText', 'centreNoteButton', 'centreList', 'centreLabel', 'row', 'rowToggle', 'rowGlyph', 'rowTitle', 'rowText', 'rowTime', 'rowDot', 'rowDismiss', 'rowDetail', 'rowActions', 'rowAction', 'centreEmpty', 'centreEmptyIcon', 'centreEmptyTitle', 'centreEmptyHint'];
 
@@ -2086,7 +2114,7 @@ function compareCentre(scene, mock, shell) {
 const partsOf = (parts, name) => parts[name] ?? [];
 
 /**
- * The Filter menu against the mock's: below the Filter button (4 px) and on its right edge, as tall as the mock's less the severity group, and each item inside it at the same place and as wide as the menu less its 18 px (the menu
+ * The Filter menu against the mock's: below the Filter button (4 px) and on its right edge, as tall as the mock's less the severity group and MENU_INSET, and each item inside it at its place and as wide as the menu less its 10 px (the menu
  * is as wide as its longest word, so everything is read from the menu's own edges). The shell's six items are the mock's first four, and its last two; the mock's other five (the severity group) are not built.
  */
 function compareCentreMenu(mock, shell, off, classes) {
@@ -2108,7 +2136,7 @@ function compareCentreMenu(mock, shell, off, classes) {
   classes.severity += 1;
   off('menu', 'below the Filter button', my - (mockFilter[1] + mockFilter[3]), sy - (shellFilter[1] + shellFilter[3]));
   off('menu', 'right edge on the Filter button\'s', mx + mw - (mockFilter[0] + mockFilter[2]), sx + sw - (shellFilter[0] + shellFilter[2]));
-  off('menu', 'h', mh - SEVERITY, sh);
+  off('menu', 'h', mh - SEVERITY - 2 * MENU_INSET, sh);
   widths.menu = [mw, sw];
   const mockItems = partsOf(mock, 'centreMenuItem');
   const shellItems = shell.centreMenuItem ?? [];
@@ -2120,9 +2148,9 @@ function compareCentreMenu(mock, shell, off, classes) {
     const label = `menu item ${index + 1}`;
     classes.full += 1;
     if (at >= 9) classes.severity += 1;
-    off(label, 'x from the menu', box[0] - mx, item[0] - sx);
-    off(label, 'y from the menu', box[1] - my - (at >= 9 ? SEVERITY : 0), item[1] - sy);
-    off(label, 'w from the menu', mw - box[2], sw - item[2]);
+    off(label, 'x from the menu', box[0] - mx - MENU_INSET, item[0] - sx);
+    off(label, 'y from the menu', box[1] - my - (at >= 9 ? SEVERITY : 0) - MENU_INSET, item[1] - sy);
+    off(label, 'w from the menu', mw - box[2] - 2 * MENU_INSET, sw - item[2]);
     off(label, 'h', box[3], item[3]);
   });
   classes.absent += Math.max(0, mockItems.length - shellItems.length);
@@ -2145,7 +2173,7 @@ function centreExpected(rows, scene) {
   };
 }
 
-/** The paint of one scene: every style entry the mock has for it, compared exactly (the entries of what the shell has not built are counted and left). */
+/** The paint of one scene: every style entry the mock has for it, compared exactly (DECIDED; the entries of what the shell has not built are counted and left). */
 function paintCentre(scene, mock, shell) {
   const problems = [];
   let compared = 0;
@@ -2172,7 +2200,8 @@ function paintCentre(scene, mock, shell) {
       }
 
       compared += 1;
-      if (got[prop] !== value) problems.push(`${name} ${prop}: mock ${value} shell ${got[prop]}`);
+      const want = wantedPaint(scene, name, prop, value);
+      if (got[prop] !== want) problems.push(`${name} ${prop}: ${want === value ? 'mock' : 'decided'} ${want} shell ${got[prop]}`);
     }
   }
 
@@ -2556,6 +2585,9 @@ async function centreClosed(browser, engine, viewportName, viewport, production)
   await centrePart(where, 'closed', browser, production.origin, viewport, 'case=real&centre=1&seed=list', { init: [script(watch), script(observers)], font: false }, async (page) => {
     await sleep(800);
     for (const problem of await page.evaluate(() => window.__watch.selfTest())) say(`the instrumentation is wrong: ${problem}`);
+    // The page waits for something to give the focus to until the person does anything (the kit's `requestFocus`: three listeners and an observer). This page has nothing for it, so a key that does nothing ends the wait before
+    // the first reading; else the press on the bell would, and the page would hold less after the centre than before it.
+    await page.keyboard.press('Shift');
     // A source is muted before the first reading, so that a notice of it raises no toast later and its own timer (the mute ends in an hour) is part of what the page held before the first open.
     await page.evaluate(() => window.__notices.mute('p9'));
     await sleep(200);

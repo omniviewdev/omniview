@@ -110,6 +110,7 @@ const groups = {
     ]),
     secondaryText('fg-muted', 'bg-editor', overWindow),
     secondaryText('fg-muted', 'bg-inline', overIsland),
+    secondaryText('fg-muted', 'bg-feedback', overIsland), // the sentence of a host toast
     ...diffFills.map(([, fill]) => secondaryText('fg-muted', fill, overIsland)), // DiffView truncation indicator
   ],
   'disabled-text': [
