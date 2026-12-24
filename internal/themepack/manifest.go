@@ -91,6 +91,8 @@ type Manifest struct {
 	DroppedTelemetry error
 	// Retired is what was read otherwise than it is written, in words for the log: the keys and names of an earlier host in the manifest of an installed plugin (DecodeInstalled).
 	Retired []string
+	// MinIDEVersion is the oldest Omniview that runs the plugin (min_ide_version): empty where it names none.
+	MinIDEVersion string
 }
 
 // DecodeManifest decodes and validates one plugin.yaml. A manifest whose
@@ -100,10 +102,14 @@ type Manifest struct {
 // record no telemetry of their own, as for a plugin that declares none. Any
 // other manifest error fails the decode, as before.
 func DecodeManifest(raw []byte) (Manifest, error) {
+	raw, minimum, err := takeMinimum(raw)
+	if err != nil {
+		return Manifest{}, err
+	}
 	var meta config.PluginMeta
-	err := meta.Load(bytes.NewReader(raw))
+	err = meta.Load(bytes.NewReader(raw))
 	if err == nil {
-		return Manifest{Meta: meta, DroppedTelemetry: nil, Retired: nil}, nil
+		return Manifest{Meta: meta, DroppedTelemetry: nil, Retired: nil, MinIDEVersion: minimum}, nil
 	}
 	if !errors.Is(err, config.ErrInvalidTelemetry) {
 		return Manifest{}, err
@@ -116,12 +122,13 @@ func DecodeManifest(raw []byte) (Manifest, error) {
 	if retryErr := retry.Load(bytes.NewReader(stripped)); retryErr != nil {
 		return Manifest{}, retryErr
 	}
-	return Manifest{Meta: retry, DroppedTelemetry: err, Retired: nil}, nil
+	return Manifest{Meta: retry, DroppedTelemetry: err, Retired: nil, MinIDEVersion: minimum}, nil
 }
 
 // DecodeInstalled is DecodeManifest for a plugin that a person already has. A release made for a host before this one names its accent `theme`, and could list the
-// capability `tools`: such a manifest is read with the accent under its name and the capability as EarlierCapabilities reads it, and Retired says what was read so. A
-// package that is installed now is held to DecodeManifest, which refuses both.
+// capability `tools`: such a manifest is read with the accent under its name and the capability as EarlierCapabilities reads it, and Retired says what was read so.
+// Such a host also ignored a min_ide_version that is not a version, which is left out the same way. A package that is installed now is held to DecodeManifest, which
+// refuses all three.
 func DecodeInstalled(raw []byte) (Manifest, error) {
 	manifest, err := DecodeManifest(raw)
 	if err == nil {
@@ -210,6 +217,12 @@ func withoutTelemetry(mapping *yaml.Node) bool {
 // withoutRetired names `theme` as `accent`, where no accent is named besides, and reads the capabilities as EarlierCapabilities does. It answers what it changed.
 func withoutRetired(mapping *yaml.Node) []string {
 	var edits []string
+	if at := keyAt(mapping, minimumKey); at >= 0 {
+		if _, ok := minimumOf(mapping.Content[at+1]); !ok {
+			mapping.Content = slices.Delete(mapping.Content, at, at+mappingPair)
+			edits = append(edits, "a `"+minimumKey+"` that is not a version left out")
+		}
+	}
 	if theme := keyAt(mapping, "theme"); theme >= 0 && keyAt(mapping, "accent") < 0 {
 		mapping.Content[theme].Value = "accent"
 		edits = append(edits, "`theme` read as `accent`")

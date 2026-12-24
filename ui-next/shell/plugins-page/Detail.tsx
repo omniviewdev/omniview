@@ -265,7 +265,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
               } }}
         />
       )}
-      {health === undefined || state?.kind !== 'incompatible' ? failed ?? lane : (
+      {health === undefined || state?.kind !== 'incompatible' || state.needsOmniview ? failed ?? lane : (
         <Suspense fallback={failed ?? lane}>
           <OutdatedLane health={health} state={state} model={model} published={published} registryMissing={registryMissing === true} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
             releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} plain={failed ?? lane} />

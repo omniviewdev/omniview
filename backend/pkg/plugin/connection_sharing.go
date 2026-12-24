@@ -262,7 +262,7 @@ func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, o
 		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
 			// An owner that waits itself passes on what it waits for: that update is the one that starts them all.
 			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
-				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: cmp.Or(facts.WaitsFor, id),
+				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: cmp.Or(facts.WaitsFor, id), MinOmniview: nil,
 			}}
 		}
 		return ownerUnavailable()
@@ -327,7 +327,7 @@ func (pm *pluginManager) bindConnectionSharing(meta config.PluginMeta, backend p
 	if spoken := info.GetHostConnectionsVersion(); spoken < contract.HostConnectionsWire {
 		// A process of an older host's build: the plugin needs an update, and the owner has no part in it.
 		return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
-			PluginProtocol: backend.NegotiatedVersion(), Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "",
+			PluginProtocol: backend.NegotiatedVersion(), Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "", MinOmniview: nil,
 		}}
 	} else if spoken != contract.HostConnectionsWire {
 		return ownerUnavailable()

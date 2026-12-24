@@ -44,7 +44,7 @@ func (r ProtocolRange) String() string {
 // has to change, and the window offers neither today.
 const IncompatibleSentence = "This plugin was built for a different version of Omniview."
 
-// Incompatibility is why the host refused a plugin by protocol number, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
+// Incompatibility is why the host refused a plugin by protocol number, or for the Omniview its manifest needs, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
 // entry, where the window words them. Nothing of go-plugin's, the plugin's or an error's text is in it.
 type Incompatibility struct {
 	// PluginProtocol is the plugin protocol the plugin's process negotiated: the number it said in the handshake.
@@ -56,12 +56,32 @@ type Incompatibility struct {
 	Wire bool `json:"wire,omitempty"`
 	// WaitsFor is the id of the plugin this one reads through, where that one needs an update and this one cannot start before it has it.
 	WaitsFor string `json:"waitsFor,omitempty"`
+	// MinOmniview is the oldest Omniview that runs the plugin, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
+	MinOmniview *HostVersion `json:"minOmniview,omitempty"`
+}
+
+// HostVersion is a release of Omniview as three numbers, so that no word of a plugin's travels in it.
+type HostVersion struct {
+	Major int `json:"major"`
+	Minor int `json:"minor"`
+	Patch int `json:"patch"`
+}
+
+// String is the release as a person reads it: 0.37 for 0.37.0, and 0.37.1.
+func (v HostVersion) String() string {
+	if v.Patch == 0 {
+		return fmt.Sprintf("%d.%d", v.Major, v.Minor)
+	}
+	return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
 }
 
 // String is the host's sentence for the refusal, composed from the two numbers. It is what the log and the old shell's plugin page show; the new window words the same facts itself.
 func (i Incompatibility) String() string {
 	if i.WaitsFor != "" {
 		return "Waits for " + i.WaitsFor + ", which needs an update."
+	}
+	if i.MinOmniview != nil {
+		return "Needs Omniview " + i.MinOmniview.String() + " or newer. Update Omniview, or install an earlier version of this plugin."
 	}
 	if i.Wire {
 		return IncompatibleSentence
