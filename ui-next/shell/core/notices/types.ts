@@ -119,6 +119,8 @@ export type NoticeInput = {
   /** One sentence of cause or effect, at most 120 characters. */
   readonly detail?: string | undefined;
   readonly severity?: Severity | undefined;
+  /** A question of the host's: its toast stays until it is answered or dismissed, whatever its severity. A plugin's is not one. */
+  readonly asks?: boolean | undefined;
   /** Diagnostics, behind a disclosure and an explicit Copy; may hold secrets or paths. */
   readonly details?: string | undefined;
   readonly target?: TargetInput | undefined;

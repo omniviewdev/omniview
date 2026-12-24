@@ -36,6 +36,8 @@ import { CrashNoticeBinding } from './hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
+import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
+import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
 import { observedResourceTransport, startEstateInventory } from './resourceSearch';
@@ -153,6 +155,17 @@ const crashNoticeHost: CrashNoticeHost = {
   },
 };
 
+/**
+ * The host's page context service (`backend/pkg/agentcontext/desktop`) and its word that it wants another amount. The binding is imported here and not from the runtime package, which plugins import.
+ */
+const pageSharingHost: PageSharingHost = {
+  wants: async (document) => PageContextBinding.Wants(document),
+  publish: async (document, record) => PageContextBinding.Publish(document, record),
+  onWants: (listener) => Events.On('agentcontext:wants', () => {
+    listener();
+  }),
+};
+
 /** The live document identity, not the underlying persistence key. */
 const windowName = async (): Promise<string> => resolveWindowName({ name: async () => Window.Name(), list: async () => WindowClient.List() });
 
@@ -224,6 +237,8 @@ export function PluginHostScreen() {
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
   const [openReportWindow] = useState(() => (isNativeWindow() ? showReportWindow : undefined));
+  // The host takes the page on screen from a window it made, and from no browser.
+  const [pageSharing] = useState(() => (isNativeWindow() ? { host: pageSharingHost } : undefined));
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
   // What each person arranged (the columns of the lists, the tabs and sections of the detail pages, the bars' order): ONE store for the window, over the host's `layout` document, started with the window and before any page of any plugin
@@ -381,6 +396,7 @@ export function PluginHostScreen() {
                   unreadSetups={takeUnreadSetups}
                   earlierTabs={takeEarlier}
                   agentAccess={hostAgentAccess}
+                  pageSharing={pageSharing}
                   rail={rail}
                   updates={hostUpdateClient}
                 />

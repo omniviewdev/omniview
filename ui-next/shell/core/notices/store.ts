@@ -831,6 +831,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       read: isMuted(source),
     });
     rec.decls = declared.decls;
+    rec.asks = input.asks === true && source === 'host';
     if (declared.decls.length > 0) {
       registerRuns(rec, declared);
     }

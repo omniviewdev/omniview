@@ -145,6 +145,7 @@ import { FindingsSlot, type FindingsSlotProps } from './checks/FindingsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { watchAgentAccessNotice } from './agentAccessNotice';
 import type { UnreadSetups } from './unreadSetupNotice';
+import type { PageSharingClient } from './context/PageSharing';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
 import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
 import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
@@ -303,6 +304,8 @@ export type PluginHostProps = {
   readonly earlierTabs?: (() => Promise<boolean>) | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
   readonly agentAccess?: Pick<AgentAccessClient, 'list' | 'onChanged'> | undefined;
+  /** The host's services of page context (`context/PageSharing.tsx`): the window sends the record of the page on screen while the host wants it, and says so on the status bar. Absent in a browser tab, whose word the host refuses: nothing is computed or sent. */
+  readonly pageSharing?: PageSharingClient | undefined;
   /**
    * The host's order of the rail and what the person can do with it (`railLayout.ts`): which plugins they took off the rail, and the two things they say, an entry dropped before another and an entry taken off the rail or put back. The window waits for the host's
    * answer before it draws the rail (`status`), so no entry is drawn and then moved. Absent: no order but the plugins' own, and a rail that cannot be arranged (a test of another part).
@@ -2294,6 +2297,9 @@ function NoFacts({ clear }: { readonly clear: SidebarMount['clear'] }) {
   return null;
 }
 
+/** What sends the page on screen for agents, and says so: fetched by a window the host made. */
+const PageSharing = lazy(async () => import('./context/PageSharing'));
+
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
 
@@ -2471,7 +2477,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, earlierTabs, agentAccess, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -3193,6 +3199,13 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         <SlotOverlayGate slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} connection={(plugin, connection) => host.names.named(plugin, connection) ?? 'the connection'} onUnloaded={() => {
           host.notices.store.notify({ severity: 'error', title: 'Extension slots did not load', detail: 'Turn them on again to retry.', initiator: 'user' });
         }} />
+        {pageSharing === undefined ? null : (
+          <PlacementBoundary placement="page sharing" fallback={() => null}>
+            <Suspense fallback={null}>
+              <PageSharing source={host.pageContext} client={pageSharing} notices={host.notices.store} openSettings={host.settings.open} isMain={isMainWindow} />
+            </Suspense>
+          </PlacementBoundary>
+        )}
         {updates === undefined ? null : <UpdatesHost updates={updates} isMain={isMainWindow} notices={host.notices.store} onReview={reviewPlugin} />}
       </WindowProviders>
     </UpdatesContext></ContributorLinksContext>

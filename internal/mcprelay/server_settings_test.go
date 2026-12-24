@@ -135,11 +135,22 @@ func TestWhatIsTakenAwayHoldsAlsoWhenItCannotBeSaved(t *testing.T) {
 	store := &documentStore{}
 	store.failing.Store(true)
 	h.relay.store = store
+	h.relay.mu.Lock()
+	h.relay.cfg.Context.Sharing, h.relay.cfg.Context.Seen = SharingSelection, true
+	h.relay.mu.Unlock()
 
+	require.ErrorContains(t, h.service.SetContextSharing(h.settingsCtx, SharingPage), "could not be saved")
+	require.Equal(t, SharingPage, h.service.configView().ContextSharing)
+	require.ErrorContains(t, h.service.SetContextSharing(h.settingsCtx, SharingOff), "could not be saved")
+	require.Equal(t, SharingOff, h.service.configView().ContextSharing)
 	require.ErrorContains(t, h.service.SetBlockConnectionsByDefault(h.settingsCtx, true), "could not be saved")
 	require.True(t, h.service.configView().BlockConnectionsByDefault)
 	require.ErrorContains(t, h.service.SetPluginEnabled(h.settingsCtx, "kubernetes", false), "could not be saved")
-	require.False(t, h.relay.cfg.PluginOn("kubernetes"))
+	// The catalog reads the connections of its own accord and stores the policy again, so it is read under the lock.
+	h.relay.mu.Lock()
+	on := h.relay.cfg.PluginOn("kubernetes")
+	h.relay.mu.Unlock()
+	require.False(t, on)
 	require.ErrorContains(t, h.service.SetEnabled(h.settingsCtx, false), "could not be saved")
 	require.False(t, h.service.statusView().Running)
 
