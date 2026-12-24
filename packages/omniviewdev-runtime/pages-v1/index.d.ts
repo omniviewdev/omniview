@@ -3,7 +3,7 @@ import type { DataTableLayout, IconName, LogFeed, LogFeedSnapshot, LogFeedSource
 import type { ExtensionRootV1, GraphHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from './definition.js';
 import type { DetailPageDefinition, DetailSource, DetailTab } from './detailDefinition.js';
-import type { ShellAccent, ShellScopeFace, ShellTreeNode } from './shell.js';
+import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from './shell.js';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
 export type {
@@ -337,16 +337,24 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // when the host did not answer in time (the answer is applied when it comes). `unreadable()` is true when the host cannot read the choices (its read failed, or it holds a document of another build): the page draws the columns it declares and says why it offers no change. The handle is bound to the plugin whose page it is given to, so a page reads and writes
 // the choices of its own plugin's lists and of no other's, and it is the same object for as long as the page is drawn. It has no way to start, stop or write out the store, which are the window's. A contributor never has it (decision A29): the page context is made in one place, `CustomContribution`, for the owner's Body.
 //
+// The panes of a sidebar are minor, on the terms of the object of a custom page: `SidebarV1` gains ONE NEW optional member, `panes`, more trees under the main one, as many as the plugin has. (1) Nothing that exists is removed, renamed or given another meaning: a sidebar without it is drawn as it was, with no pane around its tree.
+// (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `definition`: admission never refused a member it does not know, so a host that predates it draws the main tree alone, and what a plugin has in a pane cannot be reached from its sidebar there. A
+// plugin that moves entries to a pane raises the least host version it installs on. The host that ships it refuses malformed panes by name.
+//
 // Everything a plugin may use at run time is on the host's shared module list: React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
 /**
  * A node of the sidebar's tree: an entry (a leaf) or a group (it has `children`). A leaf opens one PLACE; by default it is the page whose key is the leaf's `id`, and (KL5) a leaf says another place with one of two targets: a page with the
- * route parameters it is opened with (`page` and `params`), or one of the plugin's connections (`connection`). A leaf names one target: `connection` with `page` or `params` is not a leaf the window can open, and it is left out. A group opens
+ * route parameters it is opened with (`page` and `params`), or one of the plugin's connections (`connection`). `connection` with `page` is that page in that connection, for an entry a hook answers. With `params` and no `page` it is not a leaf the window can open, and it is left out. A group opens
  * nothing, whatever it names: it only expands (a group that both opens a place and expands is not built).
  *
  * Which leaf is selected is a question of place: the leaf whose page and `params` are those of the page on screen is, and where none has the very parameters of the page on screen, the leaf of that page that names none (a page opened with a parameter nobody
  * listed, and an object's page, whose list is selected: a detail page's parameters are its object's). A leaf that opens a connection is never selected.
+ *
+ * A leaf that a hook answers may open the page of one object (a detail page, or a custom page with a `definition`) when its `params` have the object's name and every facet of `definition.identity`; it is then current while that object is on screen. One whose `params` do not is
+ * left out, and the plugin's author is told in the log, once. A leaf of the static skeleton opens no such page: admission refuses it. The object is one of the connection the tree is read in, unless the leaf names another with `connection`. Where the tree is read in none (a
+ * page of scope `plugin`, or several connections and a route that names none) the leaf must name it, and is left out when it does not.
  *
  * `keywords` (C1e) are the other names the entry's page is known by, which its label does not say: the short name a tool gives the thing (`ws` for Workshops, `rk` for Racks), or its kind written out. The window's palette
  * finds the page by them as it finds it by its label: typed whole, a keyword ranks the page with an exact match on its label, and typed as the start of one, with a prefix of it; nothing of them is drawn. A keyword is
@@ -371,6 +379,8 @@ export type SidebarNodeV1 = Omit<ShellTreeNode, 'children'> & {
    * The key of one of the plugin's connections (KL5, `ConnectionV1.key`): the leaf opens it as `ConnectionsHostV1.open` does, the plugin's `home` in that connection, and the host starts the connection first when it is not connected (a leaf is pressed by a person: Enter, Space,
    * a click, and Command or Control with a click opens a tab in the background). A start that fails, and an open the window refuses, are told in the window's own notice, `Couldn't open <name>`, with the reason; nothing of the leaf changes. The keywords of such a leaf are not read, and it is no
    * row of the palette (the palette lists the connections itself).
+   *
+   * With `page`, in an entry that a hook answers: the connection that page is opened in, whatever the tab on screen is read in. It does not start the connection. The entry is current only in that connection. A page that is read in no connection has none to name.
    */
   readonly connection?: string | undefined;
   readonly children?: readonly SidebarNodeV1[];
@@ -967,6 +977,11 @@ export type SidebarV1 = {
   readonly nodes: readonly SidebarNodeV1[];
   readonly useNodes?: ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined) | undefined;
   /**
+   * More trees under the main one, in this order, as many as the plugin has. A person sizes, closes and opens each, and the window remembers it. Absent: one tree, drawn as it always was. A pane is for another way of working with a scope of its own ("Orders" under "Parts"), or
+   * for one of several like things that is worked in by itself, not for a kind of thing, which is a group of the main tree. How many the host draws is the host's to say, and never a reason to refuse the plugin. The host's Extensions group stays in the main tree.
+   */
+  readonly panes?: readonly SidebarPaneV1[] | undefined;
+  /**
    * The facts of the sidebar's extension point (`outlet`) for the connection the sidebar is for: what a contributor's entry may test (`{ field: 'capabilities', includes: 'logs' }`) and be told, by the names the point declares. A string, a finite number, or a list of at most 64 strings of
    * at most 256 characters; a fact that is anything else is no fact, and a field the point does not declare reaches nobody. It is called with the context `useNodes` is, in a component of its own inside the sidebar's boundary, where it may read a hook of the plugin's own.
    * What it answers is one of three things, and the host never takes one for another. An object is KNOWN: every condition is tested against it, and a field it lacks never matches. `undefined` is NOT KNOWN YET (the data has not arrived, or is being read again): the host keeps what it last knew, so a
@@ -975,6 +990,70 @@ export type SidebarV1 = {
    */
   readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
+
+/** What the hooks of a pane are told: what the main tree's hook is, and which pane it is, so that one function serves panes made from data. `open` has the open groups of this tree. */
+export type PaneContextV1 = SidebarContextV1 & { readonly pane: string };
+
+/**
+ * What the hook of a tree answers. `loading`: the pane's `nodes` stand, else the host says that it loads. `ready`: the tree, whole each time; with no entry that opens anything the host says that nothing is here. `unavailable`: why there is no live tree, which the host says in its own words
+ * under the pane's `nodes`, and never as an empty tree. A hook that throws is told so too, with a Retry, and costs no other tree anything. The host draws a bounded number of nodes and levels, says to the person what it left out, and takes a bounded number of answers a second (the last one always).
+ */
+export type TreeV1 =
+  | { readonly state: 'loading' }
+  | {
+    readonly state: 'ready';
+    readonly nodes: readonly SidebarNodeV1[];
+    /** Commands of the open pane, after those of `useHeader`. */
+    readonly actions?: readonly SidebarPaneActionV1[] | undefined;
+  }
+  | { readonly state: 'unavailable'; readonly reason: 'no-access' | 'not-lent' | 'not-running' | 'failed' };
+
+/**
+ * One more tree of the sidebar, in a pane of its own under the main one. It stays the same pane when the tree above it changes from a page to another: its size and its open groups are kept by the plugin and `id`.
+ *
+ * The page on screen has one current entry in all the trees together: the trees are read in order, and the first entry that fits is it. The tree of a pane that was closed is known as its hook last answered in this connection. A pane with no `useTree` is not drawn where none of its
+ * `nodes` can be opened (a page that is read in no connection). The palette lists the entries of `nodes`, by the pane's title and the entry's groups, and never those of the hook alone.
+ */
+export type SidebarPaneV1 = {
+  /** 1 to 128 characters, none of them a control character (the host keeps those for its own keys), unique among the plugin's panes: a word of the plugin's (`orders`), or the name of what the pane is of. The size and the open groups are kept under it, so it stays the same. `main` is the main tree's. */
+  readonly id: string;
+  /** The pane's header, the accessible name of its tree and the heading of its flyout. One or two words. */
+  readonly title: string;
+  /** Its one entry in the collapsed sidebar, whose flyout holds the tree. */
+  readonly icon: IconName;
+  readonly visual?: string | undefined;
+  /** The whole tree of a pane with no `useTree`; else what is drawn until the hook has answered. On a page that is read in no connection, only its entries that need none are there. The id of a node is unique in this tree. */
+  readonly nodes?: readonly SidebarNodeV1[] | undefined;
+  /** The live tree. The host mounts it while the tree can be seen (the pane is open, or its flyout is) and only then, so a closed pane reads nothing. It is one function for as long as the pane is there: what differs between panes is `context.pane`. */
+  readonly useTree?: ((context: PaneContextV1) => TreeV1) | undefined;
+  /** What the pane's header has. It is mounted while the pane is closed too, so it reads nothing the window does not hold already. */
+  readonly useHeader?: ((context: PaneContextV1) => SidebarPaneHeaderV1 | undefined) | undefined;
+  /** Its share of the height against the 100 of the main tree, 25 to 100, until the person sizes it. A pane is no higher than what is in it before that. Default 80. */
+  readonly size?: number | undefined;
+  /** The pane is closed until the person opens it. */
+  readonly collapsed?: true | undefined;
+};
+
+export type SidebarPaneHeaderV1 = {
+  /** What a closed pane still has to say ("2 failed"). It is drawn while the pane is closed. */
+  readonly status?: ShellRowStatus | undefined;
+  /** The first two are buttons, and the others are in the header's More menu, where the host has Collapse all groups and Reset pane sizes. */
+  readonly actions?: readonly SidebarPaneActionV1[] | undefined;
+};
+
+/** A command of a pane's header: it opens a page of the plugin, as an entry of the tree does, or runs a function. */
+export type SidebarPaneActionV1 = {
+  /** Unique in the header. */
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+  /** Why it cannot run now: it stays where it is, and says so. */
+  readonly disabledReason?: string | undefined;
+  readonly busy?: boolean | undefined;
+} & (
+  | { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined; /** As an entry's: the connection the page is opened in. */ readonly connection?: string | undefined; readonly onSelect?: undefined }
+  | { readonly onSelect: () => void; readonly page?: undefined }
+);
 
 /**
  * What a sidebar is called on a page that is read in no connection (KL7: a custom page of scope `plugin`, such as the landing). A member that is left out is the sidebar's own: `title` heads the sidebar, and `label` names its landmark and its tree. A label of its own makes the tree another tree than the one of a page of a

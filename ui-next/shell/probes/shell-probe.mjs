@@ -9,7 +9,7 @@
 //   MATERIALS_ONLY=1          probe just the real host's surface paints and accessibility override
 //   AXE=<path to axe.min.js>   also run axe-core over every case (default: the kit's own axe-core)
 //   SHOTS=<dir>                write a screenshot per engine and viewport
-//   ONLY=inspector             run just the section of the right region      NEGATIVE_CONTROL=<inspector-overlay|inspector-unfocused>   run that section alone at 1440 x 900, clean and with one fault planted, in EACH engine of ENGINES (both by
+//   ONLY=inspector             run just the section of the right region      ONLY=panes   just the section of a sidebar with more trees      NEGATIVE_CONTROL=<inspector-overlay|inspector-unfocused>   run that section alone at 1440 x 900, clean and with one fault planted, in EACH engine of ENGINES (both by
 //                              default: AGENTS rule 25), which the assertion the control is named for must see and no other (exit 0 detected in every engine; else the first engine's 1 NOT DETECTED, 2 another assertion trips, 3 the clean run trips it);
 //                              ASSERTION_OFF=says takes that assertion out: NOT DETECTED in every engine
 //   REPORT=<file>              write the full report as JSON
@@ -25,6 +25,7 @@
 //   a11y        axe-core, when AXE is given, on every case
 //   inspector   the right region (LH4b; inspector-checks.mjs names each assertion) with the kit's InspectorPanel in it, at 1440 x 900 and 1280 x 800 whatever VIEWPORTS says (decision A15): the landmark, beside the page and fixed, the focus
 //               and the keys with real key presses, the least window, axe
+//   panes       a sidebar with more trees (panes-checks.mjs names each assertion), at the same two viewports: the division, the drag, the keys, closing, F6, the collapsed column, a low window, axe
 // Exit code 1 when anything outside KNOWN differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -33,6 +34,7 @@ import { ENGINES, VIEWPORTS, launch, normalizeFont, setContext } from '../../../
 import { AXE, buildFixtures, open as openPage, SAMPLER, serveFixtures, sleep } from './harness.mjs';
 import { compare, compareStates, readSide, readStates } from './lib.mjs';
 import { CONTROLS, inspectorSection, runControl } from './inspector-checks.mjs';
+import { panesSection } from './panes-checks.mjs';
 import { CONTEXTS, THEME_MAP } from './targets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +51,7 @@ const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
 const failures = [];
-const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, inspector: {}, a11y: {}, notes: [] };
+const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, inspector: {}, panes: {}, a11y: {}, notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 /** The frame with every region, in the words of the mock's reference screen (`?case=injected`: `open` injects them): the shell's one subject, compared with the mock. */
@@ -387,6 +389,12 @@ const inspecting = (browser, engine) => ({
   },
 });
 
+/** What the section of a sidebar with more trees needs (panes-checks.mjs); ONLY=panes runs it alone. */
+const stacked = (browser, engine) => ({ ...inspecting(browser, engine), record: (key, value) => {
+  report.panes[key] = value;
+  console.log(`panes ${key}: ${value}`);
+} });
+
 // A negative control runs the section of the right region alone, clean and planted, in each engine asked for, and ends the run (inspector-checks.mjs). Every engine says its verdict; the exit code is the first that is not 0.
 if (CONTROL !== '') {
   let code = 0;
@@ -401,6 +409,12 @@ if (CONTROL !== '') {
 
 for (const engineName of engineNames) {
   const browser = await launch(engineName);
+  if (process.env.ONLY === 'panes') {
+    await panesSection(stacked(browser, engineName));
+    await browser.close();
+    continue;
+  }
+
   if (process.env.ONLY === 'inspector') {
     await inspectorSection(inspecting(browser, engineName));
     await browser.close();
@@ -422,6 +436,7 @@ for (const engineName of engineNames) {
   await keyboard(browser, engineName, origins);
   await variants(browser, engineName, origins);
   await inspectorSection(inspecting(browser, engineName));
+  await panesSection(stacked(browser, engineName));
   if (axe) await a11y(browser, engineName, origins, axe);
   await browser.close();
   console.log(engineName, 'done');
