@@ -472,6 +472,18 @@ func TestASourceIsAskedForTheValuesOfNow(t *testing.T) {
 	})
 }
 
+// hanging answers as [answering] does with one warning, and where hangs is true never answers a read of current values.
+func hanging(plugin string, values map[string]any, hangs bool) func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+	answer := answering(plugin, values, []scripted{{severity.Warning, time.Minute, "a warning"}})
+	return func(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+		if hangs && request.Window.Rows == nil {
+			<-ctx.Done()
+			return signals.QueryResponse{}, ctx.Err()
+		}
+		return answer(ctx, request)
+	}
+}
+
 // A source that does not answer takes nothing of what the others and the events say.
 func TestASourceThatHangsHidesNothingOfTheOthers(t *testing.T) {
 	for name, item := range map[string]struct {
@@ -485,29 +497,8 @@ func TestASourceThatHangsHidesNothingOfTheOthers(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newFixture(t, true, own(), bound())
 				f.differential()
-				hang := func(fake *hubtest.Fake, plugin string) {
-					answer := answering(plugin, map[string]any{}, nil)
-					events := []scripted{{severity.Warning, time.Minute, "a warning"}}
-					fake.OnQuery(func(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
-						if request.Window.Rows != nil {
-							return answering(plugin, nil, events)(ctx, request)
-						}
-						if plugin == item.hangs {
-							<-ctx.Done()
-							return signals.QueryResponse{}, ctx.Err()
-						}
-						if plugin == hubtest.Alpha {
-							return answering(plugin, map[string]any{"cpu": 0.25}, nil)(ctx, request)
-						}
-						return answer(ctx, request)
-					})
-				}
-				hang(f.alpha, hubtest.Alpha)
-				if item.hangs == hubtest.Beta {
-					hang(f.beta, hubtest.Beta)
-				} else {
-					f.beta.OnQuery(answering(hubtest.Beta, map[string]any{"remote": 7.0}, nil))
-				}
+				f.alpha.OnQuery(hanging(hubtest.Alpha, map[string]any{"cpu": 0.25}, item.hangs == hubtest.Alpha))
+				f.beta.OnQuery(hanging(hubtest.Beta, map[string]any{"remote": 7.0}, item.hangs == hubtest.Beta))
 				start := time.Now()
 
 				body, got := f.agent(t, newGate())
