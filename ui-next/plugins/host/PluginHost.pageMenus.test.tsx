@@ -793,7 +793,7 @@ it('dismisses an open row-only menu when its enabled evidence is replaced', asyn
   expect(screen.getByRole('menuitem', { name: 'Check item' })).toHaveAttribute('aria-disabled', 'true');
 });
 
-it.each([false, true])('admits the first tracked row action on cold readiness and cancels stale pending consent (%s)', async stale => {
+it.each([false, true])('admits the first tracked row action on cold readiness and cancels pending consent for a replaced object (%s)', async replaced => {
   const restart = { ...actionBase, id: 'restart', label: 'Restart item', effect: 'write',
     confirmation: { title: 'Restart item?', label: 'Restart' } } satisfies ActionDescriptor;
   serveRowActions([restart]);
@@ -818,10 +818,13 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   expect(nativeActions.startResourceAction.mock.calls[0]?.[0]).toMatchObject({
     request: { action: 'restart', reference: { incarnation: 'observed-a' } },
   });
-  if (stale) {
-    set([observedRow(ROWS[0], 'observed-a', 'west', '2')]);
+  // A new version of the same object between the question and the call withdraws nothing.
+  set([observedRow(ROWS[0], 'observed-a', 'west', '2')]);
+  expect(cancel).not.toHaveBeenCalled();
+  if (replaced) {
+    set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
     expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
-      'This action is no longer available for the current target.',
+      'The resource was replaced after the action was sent. Check Operations to see whether it ran.',
     );
     expect(cancel).toHaveBeenCalledOnce();
   } else {
@@ -850,6 +853,10 @@ it.each([false, true])('keeps idle readiness through the row popup and draft, bu
   });
   await act(async () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Report item' }));
+  });
+  // The form loads on its first opening; the fake clock drives no query retry.
+  await act(async () => {
+    await vi.dynamicImportSettled();
   });
   expect(screen.getByRole('dialog', { name: 'Report item' })).toBeVisible();
 
@@ -881,51 +888,76 @@ it.each([false, true])('keeps idle readiness through the row popup and draft, bu
   expect(start).not.toHaveBeenCalled();
 });
 
-it.each(['replaced', 'revised in place', 'filtered out', 'on a retired visit'] as const)(
-  'does not submit an already opened action form when the displayed record is %s',
+it.each(['revised in place', 'redrawn with a new row'] as const)(
+  'keeps an open row action form and its typed text through many versions of the object, %s',
   async (change) => {
-    const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
+    const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
     serveRowActions([descriptor]);
     const original = observedRow(ROWS[0]);
-    const other = observedRow(ROWS[1]);
     let current = original.record;
-    const { set, tabs } = await mount('list', {
-      rows: [original, other], record: row => row === original ? current : row.record,
-      filterList: true, menu: false, outlet: false, two: true,
-    });
+    const { set } = await mount('list', { rows: [original], record: row => row === original ? current : row.record, menu: false, outlet: false });
     await act(async () => undefined);
-    const search = screen.getByRole('searchbox', { name: 'Search Items' });
-    const openingRow = rowOf('alpha');
     openRow('alpha');
-    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Report item' }));
-    expect(screen.getByRole('dialog', { name: 'Report item' })).toBeVisible();
-    if (change === 'filtered out') {
-      fireEvent.change(search, { target: { value: 'beta' } });
-      fireEvent.keyDown(search, { key: 'Enter' });
-      expect(openingRow).not.toBeInTheDocument();
-    } else if (change === 'revised in place') {
-      current = observedRow(ROWS[0], 'observed-a', 'west', '2').record;
-    } else if (change === 'on a retired visit') {
-      act(() => {
-        tabs().activate('U');
-        tabs().activate('T');
-      });
-      expect(openingRow).toBeInTheDocument();
-    } else {
-      set([observedRow(ROWS[0], 'new-incarnation'), other]);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
+    const form = screen.getByRole('dialog', { name: 'Report item' });
+    await user.type(within(form).getByRole('textbox', { name: 'note' }), 'kept');
+    for (let version = 2; version < 6; version++) {
+      const next = observedRow(ROWS[0], 'observed-a', 'west', String(version));
+      if (change === 'revised in place') {
+        current = next.record;
+        set([original]);
+      } else {
+        set([next]);
+      }
     }
 
-    const form = screen.queryByRole('dialog', { name: 'Report item' });
-    if (form !== null) {
-      await userEvent.setup().click(within(form).getByRole('button', { name: 'Continue' }));
-    }
-
-    expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
-      'This action is no longer available for the current target.',
-    );
-    expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+    expect(within(form).getByRole('textbox', { name: 'note' })).toHaveValue('kept');
+    await user.click(within(form).getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('dialog', { name: 'Action result' });
+    expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
+    expect(nativeActions.callHostAction.mock.calls[0]?.[0]).toMatchObject({
+      request: { action: 'report', reference: { incarnation: 'observed-a' }, input: { value: { note: { value: 'kept' } } } },
+    });
   },
 );
+
+it.each([
+  ['replaced', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
+  ['removed', 'This resource is no longer here. It was deleted, or it left this view.'],
+] as const)('keeps the typed text readable and Continue off when the object of a row action form is %s', async (change, message) => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const { set } = await mount('list', { rows: [observedRow(ROWS[0]), observedRow(ROWS[1])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
+  const form = screen.getByRole('dialog', { name: 'Report item' });
+  await user.type(within(form).getByRole('textbox', { name: 'note' }), 'kept');
+  set(change === 'replaced' ? [observedRow(ROWS[0], 'new-incarnation'), observedRow(ROWS[1])] : [observedRow(ROWS[1])]);
+  expect(await within(form).findByRole('alert')).toHaveTextContent(message);
+  expect(within(form).getByRole('textbox', { name: 'note' })).toHaveValue('kept');
+  await user.click(within(form).getByRole('button', { name: 'Continue' }));
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+});
+
+it('closes an opened action form on a retired visit', async () => {
+  const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
+  serveRowActions([descriptor]);
+  const { tabs } = await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false, two: true });
+  await act(async () => undefined);
+  openRow('alpha');
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Report item' }));
+  act(() => {
+    tabs().activate('U');
+    tabs().activate('T');
+  });
+  expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
+    'This action is no longer available for the current target.',
+  );
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+});
 
 it('MNR-T6: opens one row popup and resolves no action targets on list render or scroll', async () => {
   serveRowActions(rowActions);

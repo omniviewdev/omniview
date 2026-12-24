@@ -104,11 +104,13 @@ const UNDRAWN = 'The parameters cannot be shown.';
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, pluginName, validateInput, preview, autoPreview = false, refused, keep, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, pluginName, blocked, validateInput, preview, autoPreview = false, refused, keep, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
   readonly pluginName?: string | undefined;
+  /** Why the action cannot be sent now. The form stays with what was typed. */
+  readonly blocked?: string | undefined;
   /** Preflight the exact dispatch envelope without closing or dispatching. */
   readonly validateInput?: ((input: Value) => void) | undefined;
   /** Present only for an action that can preview. Without it the dialog has no Preview step. */
@@ -161,6 +163,14 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
   const root = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   const errors = problem === undefined || problem.kind === 'envelope' ? undefined : problem.errors;
+  // A revision that moves under the form is said, and the last answer was for the revision before.
+  const [opened] = useState(revision);
+  const [basis, setBasis] = useState(revision);
+  if (basis !== revision) {
+    setBasis(revision);
+    setStep({ status: 'idle' });
+    setProblem(undefined);
+  }
 
   // Only the person's own missing or unreadable values take the focus: nothing a plugin says moves it.
   useLayoutEffect(() => {
@@ -174,11 +184,11 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
     setUndrawn(editable && root.current?.querySelector('form') === null);
   }, [editable, fields]);
 
-  // Closing the dialog, or leaving it for another, drops the question and its answer.
+  // Closing the dialog, leaving it for another, or a new revision drops the question and its answer.
   useEffect(() => () => {
     question.current?.abort.abort();
     question.current = undefined;
-  }, []);
+  }, [revision]);
 
   /** The exact input of this draft, or nothing after showing why not. */
   const readInput = (value: SchemaFormObject): Value | undefined => {
@@ -338,14 +348,14 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
               request('preview');
             },
             busy: step.status === 'loading',
-            disabledReason: undrawn ? UNDRAWN : undefined,
+            disabledReason: blocked ?? (undrawn ? UNDRAWN : undefined),
           }] : undefined}
           primary={{
             label: 'Continue',
             onSelect: () => {
               request('continue');
             },
-            disabledReason: undrawn ? UNDRAWN : block,
+            disabledReason: blocked ?? (undrawn ? UNDRAWN : block),
           }}
         />
       )}
@@ -353,6 +363,16 @@ export function ActionParameters({ item, subject, pluginName, validateInput, pre
       <div ref={root} className={styles.body}>
         <Stack gap={12} align="stretch">
           {schema?.description ? <div id={descriptionId}><Text as="p">{schema.description}</Text></div> : null}
+          {blocked !== undefined && (
+            <Notice tone="error" live="alert">
+              {blocked}
+            </Notice>
+          )}
+          {blocked === undefined && opened !== revision && (
+            <Notice tone="warning" live="status">
+              This resource changed after the form opened. Check what you typed before you continue.
+            </Notice>
+          )}
           {problem !== undefined && (
             <Notice tone="error" live="alert">
               {problemText(problem)}

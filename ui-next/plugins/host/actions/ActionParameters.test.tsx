@@ -399,3 +399,32 @@ it('says an action takes nothing to enter when no field of its schema is one a p
   click('Continue');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {} });
 });
+
+it('keeps what was typed readable and Continue off while the action cannot be sent', () => {
+  const action = item({ type: 'object', properties: { key: { type: 'string' } } });
+  const onSubmit = vi.fn();
+  const view = render(<ActionParameters item={action} onSubmit={onSubmit} onCancel={vi.fn()} />);
+  text('key', 'team');
+  view.rerender(<ActionParameters item={action} blocked="This action is no longer offered for this resource." onSubmit={onSubmit} onCancel={vi.fn()} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('This action is no longer offered for this resource.');
+  expect(screen.getByRole('textbox', { name: 'key' })).toHaveValue('team');
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('says that the resource changed when the bound revision moves under an open form', () => {
+  const action = item({
+    type: 'object', required: ['expectedSourceRevision'],
+    properties: { expectedSourceRevision: { type: 'string' }, chart: { type: 'string' } },
+  });
+  const at = (expectedSourceRevision: string): ActionItemV1 => ({ ...action, descriptor: { ...action.descriptor, scope: 'instance' }, expectedSourceRevision });
+  const onSubmit = vi.fn();
+  const view = render(<ActionParameters item={at('1')} onSubmit={onSubmit} onCancel={vi.fn()} />);
+  text('chart', 'nginx');
+  expect(screen.queryByText('This resource changed after the form opened. Check what you typed before you continue.')).toBeNull();
+  view.rerender(<ActionParameters item={at('2')} onSubmit={onSubmit} onCancel={vi.fn()} />);
+  expect(screen.getByText('This resource changed after the form opened. Check what you typed before you continue.')).toBeVisible();
+  expect(screen.getByRole('textbox', { name: /^expectedSourceRevision/ })).toHaveValue('2');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledWith({ kind: 'map', value: { chart: { kind: 'string', value: 'nginx' }, expectedSourceRevision: { kind: 'string', value: '2' } } });
+});

@@ -639,8 +639,15 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     const header: PageActionBinding = {
       target: projection.target,
       revision: String(++bindingRevision),
-      capture: () => binding(slot, scope) !== header ? undefined : () =>
-        binding(slot, scope) === header && verifyPage(publication, reference) && binding(slot, scope) === header,
+      // The press is verified against the version it was made on. What runs from it then holds to the place, and follows the object by itself.
+      capture: () => {
+        if (binding(slot, scope) !== header || !verifyPage(publication, reference) || binding(slot, scope) !== header) {
+          return undefined;
+        }
+
+        const pressed = foreground;
+        return () => pressed !== undefined && readForeground() === pressed;
+      },
     };
     bindings.set(scope, { projection, header });
     return header;

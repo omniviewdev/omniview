@@ -8,8 +8,9 @@ import { useActionHost } from './actions/context';
 import { ACCESS_CHECKING } from './actions/availability';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
-import { triggerAction } from './actions/run';
+import { triggerAction, type Followed } from './actions/run';
 import { addressInActionType } from './actions/target';
+import type { ActionItemV1 } from './actions/types';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
 import { useResourceOffers } from './DetailOutlets';
@@ -102,11 +103,12 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     readonly recordOf: typeof recordOf;
     readonly typeTarget: typeof typeTarget;
     readonly visibleRows: typeof visibleRows;
+    readonly rows: typeof rows;
   };
   const [committed] = useState(createMenuBinding<Binding>);
   useLayoutEffect(() => {
-    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows });
-  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows]);
+    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows });
+  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows]);
   useLayoutEffect(() => () => {
     committed.publish(undefined);
   }, [committed]);
@@ -177,6 +179,45 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         updated.record.reference.incarnation === incarnation;
     };
 
+    // A run is chosen on the object: it holds to the place, and follows the object through its versions and rows.
+    const here = () => {
+      const latest = committed.read();
+      return latest !== undefined && latest.scope === scope && latest.verifyFilter?.() !== false && samePlace();
+    };
+
+    // Where the object's row was found last: a list that redraws may give it another row object.
+    const found = { row };
+    const follow = (chosen: ActionItemV1) => (): Followed | undefined => {
+      const latest = committed.read();
+      if (latest === undefined || latest.scope !== scope || latest.rows === undefined || latest.recordOf === undefined) {
+        return undefined;
+      }
+
+      const { recordOf: resolve, typeTarget: type } = latest;
+      const read = (one: TRow) => rowEvidence(resolve, type, one, connection);
+      let updated = latest.rows.includes(found.row) ? read(found.row) : undefined;
+      if (updated?.addressKey !== addressKey) {
+        const moved = latest.rows.find(one => read(one)?.addressKey === addressKey);
+        if (moved === undefined) {
+          return 'gone';
+        }
+
+        found.row = moved;
+        updated = read(moved);
+      }
+
+      if (updated === undefined) {
+        return undefined;
+      }
+
+      if (updated.record.reference.incarnation !== incarnation) {
+        return 'replaced';
+      }
+
+      const offered = store.items({ pluginID: entry.id, route: updated.route, reference: updated.record.reference, record: updated.record });
+      return offered.find(one => one.ref.action === chosen.ref.action) ?? (offered.length === 0 ? undefined : 'withdrawn');
+    };
+
     const watch = (notify: () => void) => {
       const stopRows = committed.subscribe(notify);
       const stopPlace = place.watch(notify);
@@ -191,9 +232,9 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     };
 
     const project = (list: typeof items) => projectRowMenu(list, item => {
-      triggerAction(runner, item, { current, watch });
+      triggerAction(runner, item, { current: here, follow: follow(item), watch });
     }, item => {
-      triggerAction(runner, item, { current, watch, preview: true });
+      triggerAction(runner, item, { current: here, follow: follow(item), watch, preview: true });
     });
     const first = project(items);
     if (first === undefined) {
@@ -262,7 +303,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         };
       },
     };
-  }, [committed, actionScope, owned, entry, route, tabs, tabId, connections, plugins, announcer]);
+  }, [committed, scope, actionScope, owned, entry, route, tabs, tabId, connections, plugins, announcer]);
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(

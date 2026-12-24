@@ -8,8 +8,9 @@ import {
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
 import type { Refused } from './refusal';
-import { pluginSays } from './availability';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
+import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
+import type { ActionHost } from './host';
 import type { ActionStore } from './store';
 import { canPreview, isHostActionID, type ActionItemV1 } from './types';
 
@@ -20,7 +21,14 @@ type LiveOptions = {
   readonly signal?: AbortSignal;
 };
 type BulkOptions = LiveOptions & { readonly input?: Value };
+/** The newest version of the object an action was chosen on, or why that object can no longer take it. */
+export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn';
 type RunOptions = BulkOptions & {
+  /**
+   * The same action on the newest version of the same object. With it, `current` speaks of the place alone, and a new version of the object withdraws nothing:
+   * the form and the call belong to the object. `undefined` where it cannot be told just now, from which nothing is concluded.
+   */
+  readonly follow?: () => Followed | undefined;
   readonly authorize?: () => Promise<boolean>;
   /** Open the parameters dialog and start its preview at once, for an action that declares a dry run. Nothing runs until the person continues. */
   readonly preview?: boolean;
@@ -48,6 +56,8 @@ type ActionDialog = DialogBase & (
   | {
     readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
     readonly subject: string | undefined;
+    /** Why the newest version of the object cannot take the action now: the form stays and nothing is sent. */
+    readonly blocked: string | undefined;
     /** Present only when the action declares a dry run. */
     readonly preview: PreviewDialog | undefined;
     /** The last run of this form, refused by field. */
@@ -78,6 +88,15 @@ export type ActionRunner = {
 };
 
 const stale = 'This action is no longer available for the current target.';
+const lapses = {
+  gone: 'This resource is no longer here. It was deleted, or it left this view.',
+  replaced: 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.',
+  withdrawn: 'This action is no longer offered for this resource.',
+} as const;
+const unread = 'The resource could not be checked just now. Try again.';
+// The call was sent to the host, and no answer says what became of it: nothing here may say that it did not run.
+const replacedAfterSend = 'The resource was replaced after the action was sent. Check Operations to see whether it ran.';
+const movedAfterSend = 'The page or connection changed after the action was sent. Check Operations to see whether it ran.';
 const catalogChanged = 'The available actions changed. Select the action again.';
 const failed = 'The action could not be completed.';
 const unknown = 'The action outcome is unknown.';
@@ -126,6 +145,30 @@ export function actionPendingKey({ ref: { action, target: { pluginID, route, ref
 /** Identifies a batch command by its action across targets, for the control that offers it. */
 export function bulkPendingKey(pluginID: string, connection: string, action: string): string {
   return JSON.stringify([pluginID, connection, action, 'bulk']);
+}
+
+/** `follow` for an action of what is offered now: the item of the same action on the same object, verified by the host's own check. */
+export function followActive(host: Pick<ActionHost, 'active' | 'current'>, item: ActionItemV1): () => Followed | undefined {
+  const key = actionPendingKey(item);
+  const { pluginID, route, reference } = item.ref.target;
+  return () => {
+    let offersOthers = false;
+    for (const one of host.active()) {
+      const { target } = one.ref;
+      if (actionPendingKey(one) === key) {
+        if (target.reference?.incarnation !== reference?.incarnation) {
+          return 'replaced';
+        }
+
+        return host.current(one) ? one : undefined;
+      }
+
+      offersOthers ||= reference !== undefined && target.reference !== undefined && target.pluginID === pluginID &&
+        target.route.connection === route.connection && sameReference(reference, target.reference);
+    }
+
+    return offersOthers ? 'withdrawn' : undefined;
+  };
 }
 
 /** For void event handlers. Direct callers receive the same fixed failure shown in the window. */
@@ -183,14 +226,16 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
 
 /** The dry run of the same request the run would send: same target, same pinned descriptor, same bound revision. */
 function previewFor(
-  item: ActionItemV1, revision: string | undefined, store: ActionStore, check: () => void, beforeDispatch?: () => Promise<void>,
+  chosen: ActionItemV1, newest: () => ActionItemV1, store: ActionStore, check: () => void, beforeDispatch?: () => Promise<void>,
 ): PreviewAsk | undefined {
-  if (!canPreview(item)) {
+  if (!canPreview(chosen)) {
     return undefined;
   }
 
-  const { ref: { target: { pluginID } } } = item;
+  const { ref: { target: { pluginID } } } = chosen;
   return async (value, signal) => {
+    const item = newest();
+    const revision = revisionOf(item);
     const request = requestFor(item, revision === undefined ? value : bindSourceRevision(value, revision));
     let sent = false;
     try {
@@ -215,6 +260,11 @@ function previewFor(
       throw error;
     }
   };
+}
+
+/** The revision the item binds its input to, where its action requires one. */
+function revisionOf({ descriptor, expectedSourceRevision }: ActionItemV1): string | undefined {
+  return requiresSourceRevision(descriptor) ? expectedSourceRevision : undefined;
 }
 
 function fitsActivityTitle(title: string): boolean {
@@ -495,8 +545,10 @@ type Intent = {
   readonly signal: AbortSignal;
   readonly current: () => boolean;
   readonly check: () => void;
-  readonly sent: (pluginID: string, route: AccessRoute) => void;
+  /** `writes` marks a send after which only the host's record says what happened. */
+  readonly sent: (pluginID: string, route: AccessRoute, writes?: boolean) => void;
   readonly cancel: () => void;
+  readonly withdraw: (issue: RunIssue) => void;
 };
 
 /** One runner per window. The store supplies catalog-issued items with body-free targets. */
@@ -555,6 +607,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   const ask = async (
     { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
     refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined, subject?: string,
+    blocked?: string, admit: () => boolean = () => true,
   ): Promise<Value> => {
     return new Promise<Value>((resolve, reject) => {
       const abort = () => {
@@ -563,9 +616,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       signal.addEventListener('abort', abort, { once: true });
       show({
-        id, kind: 'parameters', item, subject, validateInput, preview, refused, keep, dismiss: cancel,
+        id, kind: 'parameters', item, subject, blocked, validateInput, preview, refused, keep, dismiss: cancel,
         submit: value => {
-          if (dialog?.id !== id || dialog.kind !== 'parameters') {
+          if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit()) {
             return;
           }
 
@@ -578,7 +631,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
   async function invoke<T>(
     available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>,
-    { catalogItem, showErrors = true, currentBeforeSend, release }: {
+    { catalogItem, showErrors = true, currentBeforeSend, release, revise }: {
+      /** Hears each change that leaves the run current, to bring its form up to the newest version. */
+      readonly revise?: (intent: Intent) => void;
       readonly catalogItem?: ActionItemV1 | undefined;
       readonly showErrors?: boolean; readonly currentBeforeSend?: () => boolean; readonly release?: () => void;
     } = {},
@@ -624,21 +679,33 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
     };
 
+    const withdraw = (issue: RunIssue) => {
+      abort.abort(issue);
+    };
+
+    let intent: Intent | undefined;
     const changed = () => {
       if (dialog?.kind === 'result' && dialog.id === id) {
         if (!current()) {
           show(null);
         }
-      } else if (!signal.aborted && !current()) {
-        abort.abort(new RunIssue(stale));
+      } else if (!signal.aborted) {
+        if (!current()) {
+          // A sent write that lost its place may still have run.
+          withdraw(new RunIssue(written ? movedAfterSend : stale));
+        } else if (intent !== undefined) {
+          revise?.(intent);
+        }
       }
     };
 
     let unwatchReadiness: (() => void) | undefined;
     let dispatched = false;
+    let written = false;
     let owner = catalogItem?.ref.target.pluginID;
-    const sent = (pluginID: string, route: AccessRoute) => {
+    const sent = (pluginID: string, route: AccessRoute, writes = false) => {
       dispatched = true;
+      written = writes;
       owner = pluginID;
       // Native retry admission publishes a successor before consent, retiring the predecessor.
       preflight = undefined;
@@ -665,7 +732,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
 
       check();
-      return await work({ id, signal, current, check, sent, cancel });
+      intent = { id, signal, current, check, sent, cancel, withdraw };
+      return await work(intent);
     } catch (error) {
       if (!showErrors) {
         throw error;
@@ -704,14 +772,75 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
   async function runAction(item: ActionItemV1, options?: RunOptions): Promise<void> {
     const { descriptor } = item;
+    const follow = options?.follow;
     const needsRevision = requiresSourceRevision(descriptor);
-    const revision = needsRevision ? item.expectedSourceRevision : undefined;
     // A catalog receipt alone does not prove that its instance is still displayed.
-    const hasEvidence = !needsRevision || (typeof revision === 'string' && revision.length > 0 && options?.current !== undefined);
-    return invoke(() => hasEvidence && item.disabledReason === undefined && store.current(item), options, async intent => {
+    const hasEvidence = !needsRevision || (Boolean(item.expectedSourceRevision) && (options?.current !== undefined || follow !== undefined));
+    // The newest version of the object, and why it cannot take the action, as `follow` last told.
+    let latest = item;
+    let lapse: { readonly message: string; readonly replaced?: boolean } | undefined;
+    /** Whether `follow` could tell just now. */
+    const look = (): boolean => {
+      if (follow === undefined) {
+        return true;
+      }
+
+      const seen = follow();
+      if (seen === undefined) {
+        return false;
+      }
+
+      if (typeof seen === 'string') {
+        lapse = { message: lapses[seen], replaced: seen === 'replaced' };
+        return true;
+      }
+
+      latest = seen;
+      const { disabledReason } = seen;
+      // What the person reads and confirms must still be the declaration they chose. A catalog read again declares it in a new object.
+      if (!store.current(seen) || (seen.descriptor !== descriptor && JSON.stringify(seen.descriptor) !== JSON.stringify(descriptor)) ||
+          (needsRevision && !seen.expectedSourceRevision)) {
+        lapse = { message: needsRevision && !seen.expectedSourceRevision ? lapses.withdrawn : catalogChanged };
+      } else if (disabledReason !== undefined && disabledReason !== ACCESS_NOT_CHECKED && disabledReason !== ACCESS_CHECKING && disabledReason !== ACCESS_UNKNOWN) {
+        // The provider arm was answered when the action was chosen; a new version has no answer yet, and the plugin enforces it.
+        lapse = { message: `This action is no longer offered: ${disabledReason}` };
+      } else {
+        lapse = undefined;
+      }
+
+      return true;
+    };
+
+    let sentToHost = false;
+    const revise = ({ id, withdraw }: Intent) => {
+      look();
+      if (dialog?.kind === 'parameters' && dialog.id === id) {
+        if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision)) {
+          show({ ...dialog, item: latest, blocked: lapse?.message });
+        }
+      } else if (sentToHost && lapse?.replaced === true) {
+        withdraw(new RunIssue(replacedAfterSend));
+      }
+    };
+
+    const available = () => hasEvidence && item.disabledReason === undefined && (follow !== undefined || store.current(item));
+    return invoke(available, options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
       const { authorize, retryOf } = options ?? {};
+      /** Before anything is sent: the place stands and the newest version takes the action. */
+      const verify = () => {
+        check();
+        look();
+        if (lapse !== undefined) {
+          throw new RunIssue(lapse.message);
+        }
+      };
+
+      if (!store.current(item)) {
+        throw new RunIssue(stale);
+      }
+
       if (descriptor.effect === 'open-ui') {
         throw new RunIssue('This action requires a local UI handler.');
       }
@@ -721,21 +850,20 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw new RunIssue(stale);
       }
 
-      const catalogToken = tracked ? store.catalogToken(item) : undefined;
       const supplied = options?.input;
-      if (retryOf !== undefined && revision !== undefined && supplied !== undefined) {
-        rejectRevisionMismatch(supplied, revision);
+      if (retryOf !== undefined && needsRevision && supplied !== undefined) {
+        rejectRevisionMismatch(supplied, item.expectedSourceRevision!);
       }
 
       const beforeDispatch = authorize === undefined ? undefined : async () => {
-        check();
+        verify();
         if (!await authorize()) {
           throw new RunIssue(stale);
         }
       };
 
       const previewFirst = options?.preview === true;
-      const dryRun = previewFor(item, revision, store, check, beforeDispatch);
+      const dryRun = previewFor(item, () => latest, store, verify, beforeDispatch);
       // Only an action that declares a dry run, asked for by a person with no input already in hand, opens in preview mode.
       if (previewFirst && (dryRun === undefined || retryOf !== undefined || supplied !== undefined)) {
         throw new RunIssue(stale);
@@ -743,18 +871,52 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(descriptor) || previewFirst);
       let refused: Refused | undefined;
+      // What the form showed when it was submitted is what runs.
+      let shown = latest;
+      const fits = (value: Value) => {
+        const catalogToken = tracked ? store.catalogToken(latest) : undefined;
+        assertHostActionRequestBudget(pluginID, singleEnvelope(latest, value, tracked, retryOf, revisionOf(latest), catalogToken));
+      };
+
+      /** Whether the form's submit is taken: not while the newest version cannot take the action, or moved the revision the form shows. */
+      const admit = (): boolean => {
+        if (follow !== undefined && current() && dialog?.kind === 'parameters') {
+          const told = look();
+          const moved = needsRevision && latest.expectedSourceRevision !== dialog.item.expectedSourceRevision;
+          if (!told || lapse !== undefined || moved) {
+            show({ ...dialog, item: latest, blocked: lapse?.message ?? (told ? undefined : unread) });
+            return false;
+          }
+        }
+
+        shown = latest;
+        return true;
+      };
+
+      const sendWrite = (route: AccessRoute) => {
+        verify();
+        sent(pluginID, route, true);
+        signal.throwIfAborted();
+        sentToHost = true;
+      };
+
       // Once, and again for each run that sends the form back with the fields it refused.
       for (;;) {
         let draft: Refused['draft'] = {};
+        // A form sent back keeps what was typed, so it reopens and says what it cannot send.
+        if (refused === undefined) {
+          verify();
+        }
+
+        shown = latest;
         const input = asks
-          ? await ask(intent, item, value => {
-            assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision, catalogToken));
-          }, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
+          ? await ask(intent, latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
-          }, options?.subject)
+          }, options?.subject, lapse?.message, admit)
           : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
-        check();
-        const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);
+        verify();
+        const catalogToken = tracked ? store.catalogToken(shown) : undefined;
+        const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken);
         // Close the form; the triggering control shows the wait while the host confirms and dispatches.
         show(null);
         setPending(new Set([actionPendingKey(item)]));
@@ -762,22 +924,20 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
           const { route } = envelope.request.request;
           await admitMutation(pluginID, route, signal, envelope, () => {
-            check();
-            sent(pluginID, route);
-            signal.throwIfAborted();
+            sendWrite(route);
           }, beforeDispatch);
           // Admission is not completion. The operation's host-owned activity reports its outcome.
           show(null);
           return;
         }
 
-        check();
+        verify();
         const { request } = envelope;
         let value: Value | undefined;
         try {
           value = envelope.lane === 'stream'
             ? await streamRead(pluginID, request, signal, () => {
-              check();
+              verify();
               sent(pluginID, request.route);
               signal.throwIfAborted();
             }, beforeDispatch)
@@ -811,6 +971,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
     }, {
       catalogItem: item,
+      revise: follow === undefined ? undefined : revise,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
       release: options?.release,
     });
@@ -848,7 +1009,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       setPending(new Set([bulkPendingKey(pluginID, route.connection, first.ref.action), ...selected.map(actionPendingKey)]));
       const record = await admitMutation(pluginID, route, signal, { lane: 'bulk', request: request(input) }, () => {
         check();
-        sent(pluginID, route);
+        sent(pluginID, route, true);
         signal.throwIfAborted();
       });
       if (record.task === undefined) {

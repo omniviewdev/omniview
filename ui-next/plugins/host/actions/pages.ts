@@ -248,10 +248,13 @@ export function useListActionPage<TRow>(options: PageOptions & {
     }
 
     const focused = focus.current;
-    if (focused !== undefined && (!current() || previous?.visit !== visit || !previous.current() || previous.chosen !== chosen || previous.scope !== scope ||
-      rows?.includes(focused.row) !== true || recordOf === undefined ||
-      !matchesWitness(focused.witness, instanceAt(place, () => recordOf(focused.row), type.typeTarget), focused.witness.target.reference))) {
-      focus.current = undefined;
+    if (focused !== undefined) {
+      // The focus is of the object: a new version of it, or a new row that says it, is followed. Another object under its key is not.
+      const stands = current() && previous?.visit === visit && previous.current() && previous.chosen === chosen && previous.scope === scope;
+      const row = !stands ? undefined : rows?.includes(focused.row) === true ? focused.row : rows?.find(one => getRowKey(one) === focused.key);
+      const witness = row === undefined || recordOf === undefined ? undefined : instanceAt(place, () => recordOf(row), type.typeTarget);
+      focus.current = row === undefined || witness === undefined || !sameReference(focused.witness.target.reference, witness.target.reference) ? undefined
+        : { row, key: focused.key, witness: matchesWitness(focused.witness, witness, witness.target.reference) ? focused.witness : witness };
     }
 
     publish(binding);

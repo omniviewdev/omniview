@@ -5,7 +5,7 @@ import { isReservedChord, resolveChord, type Platform } from '../../../../shell/
 import { actionCommand, isActionCommand, sameAction, type ActionIdentity } from '../../../../shell/core/keymap/document';
 import { isRouted, type Context } from '../../../../shell/core/keymap/keymap';
 import type { ActionHost } from '../host';
-import { triggerAction } from '../run';
+import { followActive, triggerAction } from '../run';
 import type { ActionItemV1 } from '../types';
 
 /**
@@ -123,8 +123,8 @@ export function useActionChords(host: Pick<ActionHost, 'active' | 'current' | 'r
 
     event.preventDefault();
     triggerAction(host.runner, item, {
-      current: () => bindings.getSnapshot().actions.some(one => one.revision === binding.revision && one.chord === binding.chord && sameAction(one, binding)) &&
-        host.current(item) && actionFor(host.active(), binding) === item,
+      current: () => bindings.getSnapshot().actions.some(one => one.revision === binding.revision && one.chord === binding.chord && sameAction(one, binding)),
+      follow: followActive(host, item),
       watch: bindings.subscribe,
     });
   }, { enabled: host !== undefined || run !== undefined });

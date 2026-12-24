@@ -79,7 +79,7 @@ function windowHost(connectionAction?: ActionDescriptor) {
   return { actions, load, options, stop: actions.attach() };
 }
 
-it('warms acquisition-only scopes without reading rows and withdraws a revised focused record', async () => {
+it('warms acquisition-only scopes without reading rows and follows a revised focused record', async () => {
   const { actions, options, stop } = windowHost();
   let shown = record('1');
   let filterOK = true;
@@ -107,12 +107,9 @@ it('warms acquisition-only scopes without reading rows and withdraws a revised f
     act(() => {
       result.current.bind?.([row], 'applied', () => true); 
     });
-    expect(actions.active()).toEqual([]);
-    expect(actions.current(focused)).toBe(false);
-    act(() => {
-      result.current.onRowFocus?.(row, row.id); 
-    });
+    // The focus is of the object, so the new version is offered; the item of the old one is not current.
     expect(actions.active()[0]?.ref.action).toBe('restart');
+    expect(actions.current(focused)).toBe(false);
     act(() => {
       result.current.bind?.([], 'filtered', () => true); 
     });

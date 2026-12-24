@@ -158,14 +158,16 @@ describe('running a shortcut in the host', () => {
     expect(press()).toBe(false);
     expect(runAction).toHaveBeenCalledTimes(1);
     expect(runAction.mock.calls[0]?.[0]).toBe(first);
-    const supplied = runAction.mock.calls[0]?.[1]?.current;
-    expect(supplied?.()).toBe(true);
+    const follow = runAction.mock.calls[0]?.[1]?.follow;
+    expect(follow?.()).toBe(first);
 
+    // Another object in its place is not the one the shortcut ran on.
     active = [replacement];
-    expect(supplied?.()).toBe(false);
+    expect(follow?.()).not.toBe(replacement);
     expect(press()).toBe(false);
     expect(runAction.mock.calls[1]?.[0]).toBe(replacement);
     const current = runAction.mock.calls[1]?.[1]?.current;
+    expect(current?.()).toBe(true);
     await bindings.setAction(key, custom, bindings.getSnapshot().actions[0]?.revision);
     expect(current?.()).toBe(false);
     expect(press()).toBe(true);

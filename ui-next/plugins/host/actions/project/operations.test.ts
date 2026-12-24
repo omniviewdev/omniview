@@ -124,17 +124,17 @@ describe('retry projection', () => {
     expect(retry.available(attempt)).toBe(true);
     await retry.run(attempt, () => sameAttempt, () => () => undefined);
     expect(runAction).toHaveBeenCalledExactlyOnceWith(item, {
-      retryOf: 'second-attempt', retryCurrent: expect.any(Function), current: expect.any(Function), watch: expect.any(Function),
+      retryOf: 'second-attempt', retryCurrent: expect.any(Function), follow: expect.any(Function), watch: expect.any(Function),
     });
     const options = runAction.mock.calls[0][1];
     expect(options?.retryCurrent?.()).toBe(true);
-    expect(options?.current?.()).toBe(true);
+    expect(options?.follow?.()).toBe(item);
     // Native admission supersedes the original before consent can answer.
     sameAttempt = false;
     expect(options?.retryCurrent?.()).toBe(false);
-    expect(options?.current?.()).toBe(true);
+    expect(options?.follow?.()).toBe(item);
     currentItem = undefined;
-    expect(options?.current?.()).toBe(false);
+    expect(options?.follow?.()).toBeUndefined();
     await retry.run(attempt, () => true, () => () => undefined);
     expect(runAction).toHaveBeenCalledTimes(1);
   });

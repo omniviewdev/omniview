@@ -4,6 +4,7 @@ import { retryableActivity, type ActivityRecordLike } from '../../../../shell/pa
 import type { OperationRetry } from '../../../../shell/panel/operations';
 import { sameReference } from '../availability';
 import type { ActionHost } from '../host';
+import { followActive } from '../run';
 import type { ActionItemV1 } from '../types';
 
 const EMPTY: readonly ActionItemV1[] = Object.freeze([]);
@@ -88,7 +89,7 @@ export function createOperationRetry(host: RetryHost): OperationRetry {
       await host.runner.runAction(item, {
         retryOf: record.id,
         retryCurrent,
-        current: () => host.current(item),
+        follow: followActive(host, item),
         watch(listener) {
           const stopHost = host.subscribe(listener);
           const stopActivity = watchActivity(listener);

@@ -578,14 +578,11 @@ describe('foreground actions in the Commands source', () => {
         throw new Error('Missing parameter form');
       }
 
-      // A visit that leaves and returns to the same resource does not revive the draft.
+      // The draft belongs to the object: while another is in its place nothing is sent, and the form stays.
       w.focus('three', false);
-      w.focus('two', false);
       form.submit({ kind: 'map', value: {} });
       await vi.advanceTimersByTimeAsync(0);
-      expect(w.runner.getSnapshot()).toMatchObject({
-        kind: 'failure', message: 'This action is no longer available for the current target.',
-      });
+      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters', blocked: 'The resource could not be checked just now. Try again.' });
     } finally {
       w.dispose();
     }
