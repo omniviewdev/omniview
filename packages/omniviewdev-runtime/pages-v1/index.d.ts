@@ -433,7 +433,7 @@ export type ContextV1 = {
   readonly panel?: PanelHostV1 | undefined;
   /** What a page reads of the graph of its plugin's own connections (`GraphHostV1`): the resources around a resource, its versions, what changed, what was observed, and the way to the Graph page. The hub answers every connection, recorded or not, and says in each answer what was not recorded. Absent on a host that predates it. */
   readonly graph?: GraphHostV1 | undefined;
-  /** What a detail or custom page asks of the settings of its own plugin (LH5): `connection`, the values each connection holds of the settings the plugin lets them override. Absent on a host that predates it, and on any other page. */
+  /** What a detail or custom page asks of the settings of its own plugin (LH5): `connection`, the values each connection holds of the settings the plugin lets them override. A list page is given it too, for what its `layer` asks. Absent on a host that predates it, and on any other page. */
   readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
   /** What the person chose in the connection the page is read in (SC1): the one its route names, else the plugin's only connection. One entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a page that is read in no connection (its route names none and the plugin has not exactly one); read it as every value. */
   readonly scope?: readonly ScopeSelectionV1[] | undefined;
@@ -491,6 +491,11 @@ export type ListSummaryV1 = {
 export type ListPageViewV1<TRow> = {
   readonly frame: FrameV1;
   readonly source: ListSource<TRow>;
+  /**
+   * The sheets and dialogs the page's row menus open, as `DetailView.layer` is of a detail page: mounted once beside the list, in a boundary of its own. A surface in the top layer takes no room. A host that predates it draws none, so a page offers an
+   * item that needs it only once what it put here is mounted.
+   */
+  readonly layer?: ReactNode;
   /** The figures of the list (pages-summary): what its rows add up to, drawn between the page header and the toolbar. An older host ignores this member. */
   readonly summary?: ListSummaryV1 | undefined;
   /**

@@ -371,3 +371,20 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
     expect(rowNames()).toEqual(['alpha', 'beta', 'gamma']);
   });
 });
+
+describe('a plugin\'s list through the host: what its hook may open', () => {
+  it('draws the layer the hook answers, and gives the hook the settings of the connections', () => {
+    const seen: ContextV1[] = [];
+    const page: ListPageV1<Row> = {
+      ...sortable('Widgets'),
+      usePage: (context) => {
+        seen.push(context);
+        return { ...answer('Widgets')(context), layer: <div role="dialog" aria-label="Asked of a row" /> };
+      },
+    };
+    mount([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: page } }) }], [{ id: 't1', page: 'widgets' }]);
+
+    expect(screen.getByRole('dialog', { name: 'Asked of a row' })).toBeInTheDocument();
+    expect(seen.at(-1)?.settings?.connection).toBeDefined();
+  });
+});
