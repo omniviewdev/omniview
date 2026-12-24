@@ -230,6 +230,16 @@ jobs:
           git diff --no-ext-diff --no-color "${{ github.event.pull_request.base.sha }}" HEAD > "$lint_patch"
           printf 'directory=%s\n' "$lint_directory" >> "$GITHUB_OUTPUT"
           printf 'patch=%s\n' "$lint_patch" >> "$GITHUB_OUTPUT"
+          echo "GOLANGCI_LINT_CACHE=$RUNNER_TEMP/golangci-lint-cache" >> "$GITHUB_ENV"
+
+      # Made on main by main-lint-cache.yml: only packages that this pull request reaches are analyzed again.
+      - name: Restore the lint cache of main
+        if: ${{ !cancelled() && steps.lint-source.outcome == 'success' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.GOLANGCI_LINT_CACHE }}
+          key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: golangci-lint-${{ runner.os }}-${{ runner.arch }}-
 
       # Reports only issues the PR introduces; the existing backlog is not fixed yet.
       # Supply the root-relative patch directly: the action would filter it out
@@ -239,7 +249,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
-          skip-save-cache: true
+          skip-cache: true # the action's own cache: its key holds for a week, so it would go stale
           only-new-issues: false
           working-directory: ${{ steps.lint-source.outputs.directory }}
           args: >-
