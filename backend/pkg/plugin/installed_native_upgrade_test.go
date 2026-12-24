@@ -20,7 +20,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -109,11 +108,10 @@ func installedNativeMetadata(id, version string) string {
 
 func newInstalledNativeManager(t *testing.T) (*pluginManager, hostresource.Controller) {
 	t.Helper()
-	pm := newTestManager(t)
+	// One state service for the manager and the controller, as in the application: it lets go of the store roots the controller
+	// holds while the manager moves a plugin's directory, which Windows refuses to do with anything open beneath it.
+	pm, service := newTestManagerWithState(t)
 	pm.ctx = context.Background()
-	service, err := appstate.New(appstate.WithRoot(pm.stateRoot.ResolvePath("")), appstate.WithFlock(false))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, service.Close()) })
 	controller := hostresource.NewController(pm.logger, nil, service.PluginStore, invocation.NewBoundary(nil))
 	controller.Run(context.Background())
 	pm.connfullControllers[capability.Resource] = controller
