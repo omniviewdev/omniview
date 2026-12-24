@@ -76,10 +76,12 @@ func TestApplyRefusalNamesTheHostsOwnFieldsAndReasons(t *testing.T) {
 // declares, set or not. A key the person typed as data, and a name the schema does not have, is not shown.
 func TestApplyRefusalNamesAFieldInsideAChangedOneOnlyByNamesTheTypeHas(t *testing.T) {
 	const marker = "plugin-authored"
-	const schema = `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"containers":{"type":"array","items":{` +
+	long := strings.Repeat("a", 64)
+	schema := `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"containers":{"type":"array","items":{` +
 		`"type":"object","properties":{"name":{"type":"string"},"image":{"type":"string"},"imagePullPolicy":{"type":"string"},` +
 		`"password":{"type":"object","properties":{"length":{"type":"integer"}}},` +
-		`"limits":{"type":"object","additionalProperties":{"type":"string"}}}}}}}`
+		`"limits":{"type":"object","additionalProperties":{"type":"string"}},` +
+		`"your session expired, sign in again":{"type":"string"},"` + long + `":{"type":"string"}}}}}}`
 	container := func(name string, members map[string]resourcev2.Value) resourcev2.Value {
 		all := map[string]resourcev2.Value{"name": str(name)}
 		maps.Copy(all, members)
@@ -97,8 +99,11 @@ func TestApplyRefusalNamesAFieldInsideAChangedOneOnlyByNamesTheTypeHas(t *testin
 		"a position the list does not have": {"/containers/2/image", "required", true, "containers (a field inside it: required)"},
 		"a position written otherwise":      {"/containers/01/image", "required", true, "containers (a field inside it: required)"},
 		"a name that is no position":        {"/containers/image", "required", true, "containers (a field inside it: required)"},
-		"beneath a hidden member":           {"/containers/1/password/length", "not valid", true, "containers > 1 > password (a field inside it: not valid)"},
-		"no schema":                         {"/containers/1/image", "required", false, "containers > 1 (a field inside it: required)"},
+		// The schema is the plugin's too: a member it declares is named only where its name reads as one.
+		"a declared name that is a sentence": {"/containers/1/your session expired, sign in again", "required", true, "containers > 1 (a field inside it: required)"},
+		"a declared name that is too long":   {"/containers/1/" + long, "required", true, "containers > 1 (a field inside it: required)"},
+		"beneath a hidden member":            {"/containers/1/password/length", "not valid", true, "containers > 1 > password (a field inside it: not valid)"},
+		"no schema":                          {"/containers/1/image", "required", false, "containers > 1 (a field inside it: required)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)

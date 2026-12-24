@@ -2,6 +2,7 @@ package actions
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,6 +71,9 @@ func refusedFields(patch []resourcev2.FieldChange, fields map[string]string, sco
 	return held
 }
 
+// memberIdentifier is what the name of a member of a type looks like.
+var memberIdentifier = regexp.MustCompile(`^[A-Za-z0-9_.$/-]{1,63}$`)
+
 // innerPath is the place that rest names under a change, as far as the host knows its names: a position of a list of the sent value, or a member the
 // type's schema declares, which a required member that is not set is. Any other segment is a key of a value, or nothing of the type, and ends the path,
 // as the first hidden field does. whole says that the path reaches the place.
@@ -96,7 +100,8 @@ func innerPath(scope ApplyScope, change resourcev2.FieldChange, rest []string) (
 			value = value.List[i]
 		} else {
 			segment = strings.ReplaceAll(strings.ReplaceAll(segment, "~1", "/"), "~0", "~")
-			if !scope.Declares(segment) {
+			// The schema is the plugin's too: a name it declares is shown only where it reads as a member's and not as a sentence.
+			if !memberIdentifier.MatchString(segment) || !scope.Declares(segment) {
 				return path, false
 			}
 			value = value.Map[segment]
