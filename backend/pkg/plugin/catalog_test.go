@@ -741,27 +741,57 @@ func TestBuiltinArchiveRecoveryBlocksActivationAndStageOnly(t *testing.T) {
 }
 
 func TestUnreadSetupsAreTheOnesOfEnabledBuiltins(t *testing.T) {
-	ui := func(id string, unread func() (bool, error)) CatalogEntry {
+	ui := func(id string, unread func() (string, error)) CatalogEntry {
 		return CatalogEntry{Metadata: config.PluginMeta{ID: id, Name: "Name of " + id, Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: id, TakeUnreadSetup: unread}
 	}
 	asked := []string{}
-	says := func(id string, found bool, err error) func() (bool, error) {
-		return func() (bool, error) {
+	says := func(id, file string, err error) func() (string, error) {
+		return func() (string, error) {
 			asked = append(asked, id)
-			return found, err
+			return file, err
 		}
 	}
 	pm := catalogManager(t, []CatalogEntry{
-		ui("holds", says("holds", true, nil)),
-		ui("has-none", says("has-none", false, nil)),
-		ui("broken", says("broken", false, errors.New("unreadable"))),
-		ui("off", says("off", true, nil)),
+		ui("holds", says("holds", "/state/holds/old", nil)),
+		ui("has-none", says("has-none", "", nil)),
+		ui("broken", says("broken", "", errors.New("unreadable"))),
+		ui("off", says("off", "/state/off/old", nil)),
 		ui("says-nothing", nil),
 	})
 	require.NoError(t, pm.Initialize(context.Background()))
 	_, err := pm.SetPluginEnabled("off", false)
 	require.NoError(t, err)
 
-	require.Equal(t, []string{"Name of holds"}, pm.TakeUnreadSetups())
+	require.Equal(t, []UnreadSetup{{Name: "Name of holds", File: "/state/holds/old"}}, pm.TakeUnreadSetups())
 	require.ElementsMatch(t, []string{"holds", "has-none", "broken"}, asked, "one that is off is not asked, so it is told of once it is on")
+}
+
+// The notice has room for a short path alone, so the person's home is written as they write it.
+func TestAnUnreadSetupsFileUnderTheHomeIsNamedFromIt(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	file := filepath.Join(home, ".state", "old.json")
+	pm := catalogManager(t, []CatalogEntry{{Metadata: config.PluginMeta{ID: "holds", Name: "Holds", Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: "holds", TakeUnreadSetup: func() (string, error) { return file, nil }}})
+	require.NoError(t, pm.Initialize(context.Background()))
+
+	require.Equal(t, []UnreadSetup{{Name: "Holds", File: filepath.Join("~", ".state", "old.json")}}, pm.TakeUnreadSetups())
+}
+
+func TestOnlyTheMainWindowTakesTheUnreadSetups(t *testing.T) {
+	asked := 0
+	pm := catalogManager(t, []CatalogEntry{{Metadata: config.PluginMeta{ID: "holds", Name: "Holds", Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: "holds", TakeUnreadSetup: func() (string, error) {
+		asked++
+		return "/state/holds/old", nil
+	}}})
+	require.NoError(t, pm.Initialize(context.Background()))
+	type mainKey struct{}
+	fromMain := func(ctx context.Context) bool { return ctx.Value(mainKey{}) == true }
+
+	require.Empty(t, (&ServiceWrapper{Mgr: pm}).TakeUnreadSetups(context.Background()), "a host that cannot tell the main window answers nobody")
+	wrapper := &ServiceWrapper{Mgr: pm, AuthorizeMainWindow: fromMain}
+	require.Empty(t, wrapper.TakeUnreadSetups(context.Background()))
+	require.Zero(t, asked, "another caller takes nothing from the main window")
+	require.Len(t, wrapper.TakeUnreadSetups(context.WithValue(context.Background(), mainKey{}, true)), 1)
 }

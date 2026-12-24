@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 )
 
 const (
@@ -16,31 +17,31 @@ const (
 	emptyEarlier = 2
 )
 
-// takeUnreadSetup says, one time only, that there are connections of an earlier build and that nothing was saved in
-// their place.
-func takeUnreadSetup(openState func() (*os.Root, error)) (bool, error) {
+// takeUnreadSetup answers, one time only, the file of the connections of an earlier build when nothing was saved in
+// their place, and "" otherwise.
+func takeUnreadSetup(openState func() (*os.Root, error)) (string, error) {
 	root, err := openState()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer root.Close()
 	old, err := root.Lstat(earlierFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil || !old.Mode().IsRegular() || old.Size() <= emptyEarlier {
-		return false, err
+		return "", err
 	}
 	if _, err = root.Lstat(stateFile); !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+		return "", err
 	}
 	// Creating the mark is the taking of it, so two windows cannot both be told.
 	told, err := root.OpenFile(toldFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, stateMode)
 	if errors.Is(err, fs.ErrExist) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	return true, told.Close()
+	return filepath.Join(root.Name(), earlierFile), told.Close()
 }

@@ -40,7 +40,7 @@ func CatalogEntry(openState func() (*os.Root, error)) plugin.CatalogEntry {
 		ID: ID, Name: Name, Icon: "SiGrafana", Version: "1.0.0",
 		Description: "Metrics from a Grafana or a Prometheus-compatible server", Capabilities: []string{"signals", "ui"},
 	}
-	unread := func() (bool, error) { return takeUnreadSetup(openState) }
+	unread := func() (string, error) { return takeUnreadSetup(openState) }
 	return plugin.CatalogEntry{Metadata: meta, FrontendModule: ID, NewBackend: nil, TakeUnreadSetup: unread, Credentials: &plugin.BuiltinCredentials{
 		Declarations: credential.Inventory{Types: nil, Issuers: nil, Slots: []credential.Slot{{
 			Name: Slot, Title: "Datasource token", Description: "The bearer token that is sent to a datasource.", Accepts: []string{credential.TypeBearer},

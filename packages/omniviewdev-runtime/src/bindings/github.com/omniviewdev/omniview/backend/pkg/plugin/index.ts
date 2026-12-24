@@ -87,6 +87,7 @@ export {
     ThemeVariantRefusal,
     UnloadCause,
     UnloadedPayload,
+    UnreadSetup,
     UpdateErrorPayload,
     UpdatePayload,
     UserThemeRecord

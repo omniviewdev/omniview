@@ -3376,6 +3376,38 @@ export class UnloadedPayload {
 }
 
 /**
+ * UnreadSetup is a setup of an earlier build that a built-in does not read.
+ */
+export class UnreadSetup {
+    "name": string;
+
+    /**
+     * File still holds what the earlier build saved, secrets included.
+     */
+    "file": string;
+
+    /** Creates a new UnreadSetup instance. */
+    constructor($$source: Partial<UnreadSetup> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("file" in $$source)) {
+            this["file"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnreadSetup instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnreadSetup {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UnreadSetup($$parsedSource as Partial<UnreadSetup>);
+    }
+}
+
+/**
  * UpdateErrorPayload is sent with EventUpdateError.
  */
 export class UpdateErrorPayload {

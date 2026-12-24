@@ -10,8 +10,8 @@ import (
 	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
 )
 
-// unread asks the built-in, over the state in dir, whether there is a setup of an earlier build to tell of.
-func unread(t *testing.T, dir string) bool {
+// unread asks the built-in, over the state in dir, for the file of an earlier setup to tell of.
+func unread(t *testing.T, dir string) string {
 	t.Helper()
 	entry := grafana.CatalogEntry(func() (*os.Root, error) { return os.OpenRoot(dir) })
 	found, err := entry.TakeUnreadSetup()
@@ -31,8 +31,8 @@ func stateWith(t *testing.T, files map[string]string) string {
 func TestASetupOfAnEarlierBuildIsToldOfOnce(t *testing.T) {
 	dir := stateWith(t, map[string]string{"connections.json": `{"one":{"public":{},"secret":"s"}}`})
 
-	require.True(t, unread(t, dir))
-	require.False(t, unread(t, dir), "it was told of already, by this process or an earlier one")
+	require.Equal(t, filepath.Join(dir, "connections.json"), unread(t, dir), "the person is told where the old tokens are")
+	require.Empty(t, unread(t, dir), "it was told of already, by this process or an earlier one")
 
 	old, err := os.ReadFile(filepath.Join(dir, "connections.json"))
 	require.NoError(t, err)
@@ -47,7 +47,7 @@ func TestThereIsNoEarlierSetupToTellOf(t *testing.T) {
 		"it was set up again":          {"connections.json": saved, "datasources.json": `[]`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.False(t, unread(t, stateWith(t, files)))
+			require.Empty(t, unread(t, stateWith(t, files)))
 		})
 	}
 }
