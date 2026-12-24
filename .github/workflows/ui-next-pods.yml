@@ -12,7 +12,8 @@ name: UI next Pods cluster check
 # the plugin connects to a cluster that already has the group, and reads that host's first Pods page, never pressing Retry: the page must list the Pods as kubectl does, the host must refuse no request of it, and the host's facts for
 # the connection must name the group (`unavailable-group` mode of pods-cluster.check.mjs, unavailable.mjs). Against the plugin before #281 (ec5a06ea) that check fails on the first load.
 #
-# THE PIN. Kubernetes #494 on `feature/ui-next` (b7bd53dd86: the page built with the host's `omniviewBundleV1()`, with no list of shared names of its own), vendored from host 621f9678fe (#1633).
+# THE PIN. Kubernetes #522 (3a4a2f7af8: with #524, the kit, runtime and Vite plugin come from npm by exact version, published from host ae900742c9).
+# Before #522: b7bd53dd864881f80643d6523e4c5eb026442ad9, the last vendored pin. Kubernetes #494 on `feature/ui-next` (b7bd53dd86: the page built with the host's `omniviewBundleV1()`, with no list of shared names of its own), vendored from host 621f9678fe (#1633).
 # Before it: 0828533cdca2f4277eff3535c29b53c51095b58e.
 # Earlier: Kubernetes #393 on `feature/ui-next` prevents implicit action replay and reports observation loss. It retains host vendor a8e444c05d35a8fb44cb7b8d04a6ea8a55e59b18 (#1102).
 # Before #393: b6a7c7462881ce0bee0426650ab3607e78da0d56 (#392: cordon example and real RBAC samples), including #391 (873bece95c36e63b9052eae91ca8e919c26f634b: drain receipts and History, same host vendor).
@@ -29,10 +30,11 @@ name: UI next Pods cluster check
 # and a Pod's Logs from its page, presses the Forward port entry of a Pod that declares a port and reads the forward the Ports tool lists (PF3-k8s: `localhost:<port>`, never an address the plugin did not state), holds the sidebar's counts to kubectl's, and holds the scope lane's Connection text to the context's NAME: the ID is derived from the path of the check's temporary kubeconfig, so it differs on every run
 # and the check reads it from the host's list of connections (lane.mjs). To bump it, in a pull request of this repository that changes nothing else about the check (the bump to #281 changed it by the one check named above, which fails against the pin before; the bump to #288 added the Forward port step, which fails against the pin before it, #287, a plugin whose Pod page has no such entry; the bump to #289 changed the way in, the plugin's row now opens its landing and the connection is pressed there, and added the one fact about the landing named above, which the Overview check fails against the pin before it, #288, a plugin whose row opens the Overview in one tab and has no landing; the bump to #292 changed no line of what the check does, only what its comments say of the landing, which has a sidebar now: the table is where it was, with the same headers, the name as the first button of its row and the state and the version in its cells, and the check passed on it as it was):
 #   1. take the commit: `git ls-remote https://github.com/omniviewdev/omniview-plugin-kubernetes refs/heads/feature/ui-next`, or the merge commit of the plugin pull request you want;
-#   2. put it in KUBERNETES_PLUGIN_REF, check the plugin out at it and run `node scripts/ui-next-pods/pin.mjs <that checkout>`: it fails when the host commit the plugin
-#      vendored from (`ui/vendor/HOST_COMMIT`) is not in this host's history. The step "Check the pin" runs the same script, and one more that the commit is on the branch;
+#   2. put it in KUBERNETES_PLUGIN_REF, check the plugin out at it and run `node scripts/ui-next-pods/pin.mjs <that checkout>`: it fails when the host commit that the
+#      plugin's `@omniviewdev` packages were published from (npm's provenance of the versions in its `ui/package.json`) is not in this host's history, or when the names
+#      that commit shares with a plugin are not this host's `SHARED_SPECIFIERS_V1`. The step "Check the pin" runs the same script, and one more that the commit is on the branch;
 #   3. the job is green: the pinned plugin renders the Pods of the cluster as kubectl lists them, and each control turns the job red.
-# A plugin commit that was vendored from a newer host (the plugin's `hack/vendor-host.sh`) needs this host to contain that commit first.
+# A plugin commit whose packages are of a newer host needs this host to contain that commit first.
 #
 # NOT ON PULL REQUESTS AND NOT ON PUSHES TO MAIN (N34, the owner's order of 2026-11-25): it runs every night and on request, and `ci-main-red` opens its issue when a night is red. Authors run it locally before a push when their change touches it (docs/ui-next/AGENTS.md, rule 25).
 on:
@@ -62,7 +64,7 @@ env:
   # The Kubernetes plugin: its `feature/ui-next` branch at the pin described above. Bump it deliberately.
   KUBERNETES_PLUGIN_REPOSITORY: omniviewdev/omniview-plugin-kubernetes
   KUBERNETES_PLUGIN_BRANCH: feature/ui-next
-  KUBERNETES_PLUGIN_REF: b7bd53dd864881f80643d6523e4c5eb026442ad9
+  KUBERNETES_PLUGIN_REF: 3a4a2f7af803aaed944307f282bc37917383b1bf
   # The host in the mode the skeleton used: browser server mode, channel feature-ui-next, a private HOME per host (scripts/ui-next-pods/host.sh).
   # OMNIVIEW_UI=next is set on the step that builds the host only: the plugin has no flavour switch (decision A16) and its build must not see one.
   OMNIVIEW_E2E_WORK: ${{ github.workspace }}/.ui-next-pods
@@ -75,7 +77,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      # The whole history: "Check the pin" asks whether the host commit the plugin vendored from is one of this checkout's ancestors.
+      # The whole history: "Check the pin" asks whether the host commit the plugin's packages were published from is one of this checkout's ancestors.
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -134,7 +136,7 @@ jobs:
       - name: Contracts that need no cluster
         run: node --test scripts/ui-next-pods/*.test.mjs
 
-      # Before anything is built: the pin is a commit of the plugin's branch, its list of shared names is this host's, and the host it was vendored from is in this history.
+      # Before anything is built: the pin is a commit of the plugin's branch, the host its packages were published from is in this history, and shares this host's names.
       - name: Check the pin
         env:
           GH_TOKEN: ${{ github.token }}
