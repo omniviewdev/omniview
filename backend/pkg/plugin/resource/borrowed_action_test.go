@@ -19,7 +19,7 @@ type allowedLoan struct{}
 
 func (allowedLoan) MayBorrow(string, sdkaction.Descriptor) error { return nil }
 
-func (allowedLoan) Borrow(ctx context.Context, _ string, _ sdkaction.Descriptor, _ string, _ *sdkresource.ResourceAddress) (actions.Loan, error) {
+func (allowedLoan) Borrow(ctx context.Context, _ string, _ sdkaction.Descriptor, _ string, _ *sdkresource.ResourceReference) (actions.Loan, error) {
 	return actions.Loan{Context: ctx, PluginName: "Guest", OwnerName: "Widgets", ChosenKind: "Nodes", Check: func() error { return nil }}, nil
 }
 

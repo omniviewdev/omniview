@@ -33,7 +33,7 @@ func (f *fakeBorrowing) MayBorrow(_ string, descriptor sdkaction.Descriptor) err
 	return f.may(descriptor)
 }
 
-func (f *fakeBorrowing) Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, _ *resourcev2.ResourceAddress) (Loan, error) {
+func (f *fakeBorrowing) Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, _ *resourcev2.ResourceReference) (Loan, error) {
 	if err := f.MayBorrow(consumer, descriptor); err != nil {
 		return Loan{}, err
 	}

@@ -504,6 +504,8 @@ describe('a named backend action', () => {
     await Promise.resolve();
     startResourceAction.mockResolvedValue({ id: 'recorded' });
     const reference = { address: { provider: 'p', authority: 'a', type: 'nodes', scope: [{ dimension: 'zone', value: 'one' }], id: 'ip-10-0-1-7' } };
+    // A page may hand the menu more than a reference holds: the host reads a reference strictly, so only its members are sent.
+    const handed = { address: { ...reference.address, title: 'Node' }, shownAt: 1 };
     const standing = surface();
     const { user, show } = await trigger(
       [contributor('alpha', [
@@ -526,12 +528,14 @@ describe('a named backend action', () => {
         { id: 'no-fact', label: 'No incarnation', action: 'mark', fill: { node: 'incarnation' } },
         { id: 'no-parameter', label: 'No parameter', action: 'mark', fill: { other: 'id' } },
       ])],
-      authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => reference } }),
+      authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => handed } }),
     );
     await onObject.show();
     expect(drawn()).toEqual(['Copy name', 'Describe', 'Mark this']);
     await onObject.user.click(screen.getByRole('menuitem', { name: 'Mark this' }));
-    await waitFor(() => expect(runner.getSnapshot()?.kind).toBe('parameters'));
+    await waitFor(() => {
+      expect(runner.getSnapshot()?.kind).toBe('parameters');
+    });
     const form = runner.getSnapshot();
     if (form?.kind !== 'parameters') {
       throw new Error('no form');
@@ -540,7 +544,9 @@ describe('a named backend action', () => {
     // The form draws what the person still gives, and not what the host fills.
     expect(form.item.descriptor.paramsSchema).toEqual({ type: 'object', additionalProperties: false, properties: { note: { type: 'string' } }, required: [] });
     form.submit({ kind: 'map', value: {} });
-    await waitFor(() => expect(startResourceAction).toHaveBeenCalledOnce());
+    await waitFor(() => {
+      expect(startResourceAction).toHaveBeenCalledOnce();
+    });
     expect(startResourceAction.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
       pluginID: 'alpha', request: { route: { connection: 'west' }, action: 'mark', input: { kind: 'map', value: {} }, expectedDescriptor: borrowed },
       chosen: { reference, fill: { node: 'id' } },

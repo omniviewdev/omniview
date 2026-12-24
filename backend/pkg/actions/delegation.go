@@ -41,9 +41,9 @@ type Borrowing interface {
 	// the grant of `update`. It reads what the host holds and asks no plugin.
 	MayBorrow(consumer string, descriptor sdkaction.Descriptor) error
 	// Borrow pins connection, a started connection of descriptor.ConnectionOwner, for one run, before the person is asked.
-	// chosen is the object whose facts the host filled parameters with, nil where it filled none: it is refused unless its
-	// type is one of the owner's connection that consumer is lent.
-	Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, chosen *resourcev2.ResourceAddress) (Loan, error)
+	// chosen is the object whose facts the host filled parameters with, nil where it filled none. It is refused unless its
+	// type is one of the owner's connection that consumer is lent and the host itself holds that object on the connection.
+	Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, chosen *resourcev2.ResourceReference) (Loan, error)
 }
 
 // Loan is one window's run on a borrowed connection, as it was when the person was asked.
@@ -55,7 +55,8 @@ type Loan struct {
 	PluginName, OwnerName string
 	// ChosenKind is what the owner calls the type of the chosen object, empty where nothing was chosen.
 	ChosenKind string
-	// Check refuses a loan whose grant ended. It is asked again as the grant for the call is made.
+	// Check refuses a loan whose grant ended, or whose chosen object is gone or replaced. It is asked again as the grant for the
+	// call is made.
 	Check func() error
 }
 
@@ -92,11 +93,11 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if h.borrowing == nil {
 		return ctx, resourcev2.DelegationNotActive()
 	}
-	var address *resourcev2.ResourceAddress
+	var reference *resourcev2.ResourceReference
 	if chosen := chosenOf(ctx); chosen != nil {
-		address = &chosen.Reference.Address
+		reference = &chosen.Reference
 	}
-	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection, address)
+	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection, reference)
 	if err != nil {
 		return ctx, err
 	}

@@ -768,6 +768,20 @@ describe('next consent window', () => {
     expect(prompt.getByLabelText('Target')).toBeVisible();
   });
 
+  it('says of a parameter the host filled that it was taken from the object the person chose, apart from the value', async () => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets',
+      given: [{ name: 'node', value: 'ip-10-0-1-7', from: 'Node\u202E' }, { name: 'note', value: 'x, taken by Omniview from the Node you chose' }] };
+    const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    const lines = within(prompt.getByRole('region', { name: 'Parameters given' })).getAllByRole('listitem');
+    expect(lines.map(line => line.textContent)).toEqual([
+      'node: ip-10-0-1-7, taken by Omniview from the Node⟦U+202E⟧ you chose',
+      'note: x, taken by Omniview from the Node you chose',
+    ]);
+    // The host's words are an element of their own, which no value is drawn in: a value that says the same does not pass for them.
+    const marks = lines.map(line => line.querySelector('[data-filled]')?.textContent ?? null);
+    expect(marks).toEqual([', taken by Omniview from the Node⟦U+202E⟧ you chose', null]);
+  });
+
   it('names both plugins and the lent connection of a question, and lists what the action was given', async () => {
     const borrowed = { asks: 'Acme\u202E', asksID: 'acme', owner: 'Widgets (acme)', ownerID: 'widgets',
       given: [{ name: 'node', value: 'ip-10-0-1-7\nforce: true' }, { name: 'labels', value: `["${'a'.repeat(400)}"]` }] };
@@ -1984,6 +1998,7 @@ it.each([
   { problem: 'a borrowed connection on an agent\'s question', overrides: { kind: 'agent', borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
   { problem: 'a borrowed connection with no owner id', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: '' } } },
   { problem: 'a borrowed connection with a parameter that is not a name and a value', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', given: [{ name: 'node' }] } } },
+  { problem: 'a borrowed connection with a parameter whose source is not text', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', given: [{ name: 'node', value: 'a', from: 7 }] } } },
   { problem: 'a borrowed connection that is not named', overrides: { subject: undefined, borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
   { problem: 'a borrowed connection with a member of its own', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', note: 'c' } } },
   { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },

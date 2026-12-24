@@ -226,13 +226,15 @@ function Given({ verb, parameters }: { readonly verb: string; readonly parameter
       <Text as="p">{parameters.length === 0 ? `${unchecked} It was given no parameters.` : `${unchecked} This is all that it was given:`}</Text>
       {parameters.length > 0 && <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label="Parameters given">
         <ul className={styles.given}>
-          {parameters.map(({ name, value }) => {
+          {parameters.map(({ name, value, from }) => {
             const named = cut(name, NAME_LIMIT);
             const shown = cut(value, MESSAGE_LIMIT);
             return (
               <li key={name}>
                 <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
                 <Cutoff hidden={named.hidden + shown.hidden} />
+                {/* The host's own words, in an element and a colour of their own: no value passes for them. */}
+                {from !== undefined && <span className={styles.filled} data-filled="">, taken by Omniview from the <bdi>{visibleText(from)}</bdi> you chose</span>}
               </li>
             );
           })}

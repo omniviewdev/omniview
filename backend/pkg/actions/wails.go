@@ -418,7 +418,7 @@ func (s *Service) runAction(ctx context.Context, caller invocation.Principal, pl
 	var err error
 	if lane == laneChosen {
 		err = decodeRunObject(ctx, operation, pluginID, lane, encoded, runObject{
-			{name: "request", destination: &request, optional: false},
+			{name: actionRequestField, destination: &request, optional: false},
 			{name: "chosen", destination: &chosen, optional: false},
 		})
 		if err == nil {
@@ -448,6 +448,7 @@ func (s *Service) runAction(ctx context.Context, caller invocation.Principal, pl
 const (
 	actionCatalogResetEvent = "action/catalog-reset"
 	actionCatalogTokenField = "catalogToken"
+	actionRequestField      = "request"
 )
 
 type actionCatalogToken string
@@ -491,7 +492,7 @@ func (s *Service) runTracked(ctx context.Context, caller invocation.Principal, p
 	// ParentID has no wire field. Only native batch admission can set it.
 	if err := decodeRunObject(ctx, "resource.Action.Prepare", pluginID, laneTracked, encoded, runObject{
 		{name: "pluginID", destination: &input.PluginID, optional: false},
-		{name: "request", destination: &input.Request, optional: false},
+		{name: actionRequestField, destination: &input.Request, optional: false},
 		{name: "presentation", destination: &input.Presentation, optional: false},
 		{name: "targetId", destination: &input.TargetID, optional: true},
 		{name: "representation", destination: &input.Representation, optional: true},
@@ -527,7 +528,7 @@ func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, plu
 	var input RetryRequest
 	var token actionCatalogToken
 	if err := decodeRunObject(ctx, "resource.Action.Retry", pluginID, laneRetry, encoded, runObject{
-		{name: "request", destination: &input.Request, optional: false},
+		{name: actionRequestField, destination: &input.Request, optional: false},
 		{name: "retryOf", destination: &input.RetryOf, optional: false},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {

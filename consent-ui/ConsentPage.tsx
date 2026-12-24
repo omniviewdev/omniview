@@ -97,8 +97,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly pageOf?: string;
   /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
   readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
-    /** Everything the action was given, one entry for each parameter. */
-    readonly given?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+    /** Everything the action was given, one entry for each parameter. `from` is what the owner calls the type of the object the person chose, on a parameter the host filled from it. */
+    readonly given?: ReadonlyArray<{ readonly name: string; readonly value: string; readonly from?: string }>;
   };
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
@@ -187,7 +187,7 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isGiven(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['name', 'value']) && isText(value.name) && isText(value.value);
+  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'from']) && isText(value.name) && isText(value.value) && (value.from === undefined || isText(value.from));
 }
 
 function isBorrowed(value: unknown): boolean {

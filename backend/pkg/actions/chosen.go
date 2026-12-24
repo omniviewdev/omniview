@@ -10,9 +10,9 @@ import (
 )
 
 // Chosen is the object a person chose a contributor's item on, and the fact of it that fills each parameter. The window says
-// which object it shows. The host takes each value from that object's reference, and the input holds none of its own for a
-// parameter that is filled, so what the question says was taken from the object was. Only an action on a borrowed connection
-// takes one, and it is asked about every time.
+// which object it shows, and the input holds no value of its own for a parameter that is filled. [Borrowing.Borrow] refuses a
+// reference that is not what the host itself holds on the connection, so each value is one of the host's reading of the object.
+// Only an action on a borrowed connection takes one, and it is asked about every time.
 type Chosen struct {
 	Reference resourcev2.ResourceReference `json:"reference"`
 	// Fill holds, by the name of a parameter, the fact that fills it: `id`, `key`, `incarnation` or `scope.<dimension>`.
@@ -47,7 +47,7 @@ func (c *Chosen) fact(name string) (string, bool) {
 
 // fill puts the chosen object's facts into the input of a request.
 func (c *Chosen) fill(request *resourcev2.ActionRequest) error {
-	if kind := request.Input.Kind; kind != "map" && kind != valueKindNull {
+	if kind := request.Input.Kind; kind != mcpMapKind && kind != valueKindNull {
 		return resourcev2.NewError("INVALID_REQUEST", "Omniview fills the parameters of an input that is an object.")
 	}
 	values := maps.Clone(request.Input.Map)
@@ -67,7 +67,7 @@ func (c *Chosen) fill(request *resourcev2.ActionRequest) error {
 		values[parameter] = value
 	}
 	var input resourcev2.Value
-	input.Kind, input.Map = "map", values
+	input.Kind, input.Map = mcpMapKind, values
 	request.Input = input
 	return nil
 }

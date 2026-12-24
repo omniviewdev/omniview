@@ -480,8 +480,14 @@ function filledFrom(item: ActionItemV1, fill: ChosenObject['fill'], lent: LentCo
   const properties = item.descriptor.paramsSchema?.properties;
   const has = (fact: string) => fact === 'key' || (fact === 'id' ? reference?.address.id : fact === 'incarnation' ? reference?.incarnation
     : reference?.address.scope.find(({ dimension }) => `scope.${dimension}` === fact)?.value);
-  return reference && Object.entries(fill).every(([name, fact]) => properties && Object.hasOwn(properties, name) && properties[name]?.type === 'string' && has(fact))
-    ? { reference, fill } : undefined;
+  if (!reference || !Object.entries(fill).every(([name, fact]) => properties && Object.hasOwn(properties, name) && properties[name]?.type === 'string' && has(fact))) {
+    return undefined;
+  }
+
+  // The host reads a reference strictly, and a page's may hold more: only its own members are sent.
+  const { address: { provider, authority, type, scope, id }, incarnation } = reference;
+  const address = { provider, authority, type, scope: scope.map(({ dimension, value }) => ({ dimension, value })), id };
+  return { reference: incarnation === undefined ? { address } : { address, incarnation }, fill };
 }
 
 /** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
