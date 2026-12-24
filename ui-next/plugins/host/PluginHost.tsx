@@ -176,7 +176,6 @@ import { sameLoad, type PluginEntry } from './pluginStore';
 import { PageFrames } from './frameLifetime';
 import { Published } from './published';
 import { useRouteGeneration } from './useRouteGeneration';
-import { SchemaObject } from './schemaPages/detail';
 import { ObjectEditorHold } from './schemaPages/editor';
 import { SchemaList } from './schemaPages/list';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
@@ -1498,6 +1497,9 @@ function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location
   }, [tabs, tabId, location, unsaved]);
 }
 
+// The host's page of one object is loaded when a route names one. Until it is there the tab shows the page before it, as for a plugin that loads: the page says when it is settled.
+const SchemaObject = lazy(async () => import('./schemaPages/detail').then(({ SchemaObject: page }) => ({ default: page })));
+
 /**
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
@@ -2100,7 +2102,9 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
             )}
           </SchemaList>
         ) : page === SCHEMA_OBJECT_PAGE ? (
-          <SchemaObject entry={entry} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graphs={graphs} memory={memory} findings={findings} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} selection={selection} deletes={deletes} plugins={source} />
+          <Suspense fallback={null}>
+            <SchemaObject entry={entry} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graphs={graphs} memory={memory} findings={findings} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} selection={selection} deletes={deletes} plugins={source} />
+          </Suspense>
         ) : found?.kind === 'detail' ? (
           <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} findings={findings} />
         ) : found?.kind === 'overview' ? (
