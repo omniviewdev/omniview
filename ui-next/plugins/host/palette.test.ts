@@ -582,7 +582,7 @@ describe('foreground actions in the Commands source', () => {
       w.focus('three', false);
       form.submit({ kind: 'map', value: {} });
       await vi.advanceTimersByTimeAsync(0);
-      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters', blocked: 'The resource could not be checked just now. Try again.' });
+      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters', blocked: 'Waiting for the resource to be read again.' });
     } finally {
       w.dispose();
     }

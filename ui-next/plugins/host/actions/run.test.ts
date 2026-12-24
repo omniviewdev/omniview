@@ -1069,6 +1069,19 @@ describe('a form belongs to the object, not to one version of it', () => {
     expect(native.startResourceAction).toHaveBeenCalledOnce();
   });
 
+  it('takes a submit pressed while the object was being read as soon as it can be told', async () => {
+    const action = item(taint);
+    const { runner, follow, see } = followed(action);
+    const run = runner.runAction(action, { follow });
+    see(undefined);
+    formOf(runner).submit(input);
+    expect(formOf(runner).blocked).toBe('Waiting for the resource to be read again.');
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    see({ ...action });
+    await run;
+    expect(native.startResourceAction.mock.calls[0]?.[0]).toMatchObject({ request: { input } });
+  });
+
   it('shows the newest revision of a revision-bound action and sends the one that was shown', async () => {
     const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: '1' };
     const { runner, follow, see } = followed(action);

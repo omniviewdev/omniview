@@ -93,7 +93,7 @@ const lapses = {
   replaced: 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.',
   withdrawn: 'This action is no longer offered for this resource.',
 } as const;
-const unread = 'The resource could not be checked just now. Try again.';
+const unread = 'Waiting for the resource to be read again.';
 // The call was sent to the host, and no answer says what became of it: nothing here may say that it did not run.
 const replacedAfterSend = 'The resource was replaced after the action was sent. Check Operations to see whether it ran.';
 const movedAfterSend = 'The page or connection changed after the action was sent. Check Operations to see whether it ran.';
@@ -607,7 +607,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   const ask = async (
     { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
     refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined, subject?: string,
-    blocked?: string, admit: () => boolean = () => true,
+    blocked?: string, admit: (value: Value) => boolean = () => true,
   ): Promise<Value> => {
     return new Promise<Value>((resolve, reject) => {
       const abort = () => {
@@ -618,7 +618,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       show({
         id, kind: 'parameters', item, subject, blocked, validateInput, preview, refused, keep, dismiss: cancel,
         submit: value => {
-          if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit()) {
+          if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;
           }
 
@@ -812,10 +812,15 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     };
 
     let sentToHost = false;
+    let held: Value | undefined;
     const revise = ({ id, withdraw }: Intent) => {
-      look();
+      const told = look();
       if (dialog?.kind === 'parameters' && dialog.id === id) {
-        if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision)) {
+        if (held !== undefined) {
+          if (told) {
+            dialog.submit(held);
+          }
+        } else if (dialog.blocked !== lapse?.message || (needsRevision && dialog.item.expectedSourceRevision !== latest.expectedSourceRevision)) {
           show({ ...dialog, item: latest, blocked: lapse?.message });
         }
       } else if (sentToHost && lapse?.replaced === true) {
@@ -878,10 +883,14 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         assertHostActionRequestBudget(pluginID, singleEnvelope(latest, value, tracked, retryOf, revisionOf(latest), catalogToken));
       };
 
-      /** Whether the form's submit is taken: not while the newest version cannot take the action, or moved the revision the form shows. */
-      const admit = (): boolean => {
+      /**
+       * Whether the form's submit is taken: not while the newest version cannot take the action, or moved the revision the form shows. A page reads its object
+       * again for each version, so a press can fall in between: it is held, and taken as soon as the object can be told.
+       */
+      const admit = (value: Value): boolean => {
         if (follow !== undefined && current() && dialog?.kind === 'parameters') {
           const told = look();
+          held = told ? undefined : value;
           const moved = needsRevision && latest.expectedSourceRevision !== dialog.item.expectedSourceRevision;
           if (!told || lapse !== undefined || moved) {
             show({ ...dialog, item: latest, blocked: lapse?.message ?? (told ? undefined : unread) });
