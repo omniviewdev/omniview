@@ -1362,6 +1362,11 @@ export class Source {
 export class SourceHealth {
     "pluginId": string;
     "connection": string;
+
+    /**
+     * ProviderID tells apart the sources of a connection that have no datasource, and is empty for a datasource.
+     */
+    "providerId": string;
     "datasource": string;
 
     /**
@@ -1374,6 +1379,12 @@ export class SourceHealth {
     "stopped": SavedConnection[];
     "stoppedCut": boolean;
 
+    /**
+     * UnansweredSince is in microseconds, and 0 while the source has not given answers of failed rows alone.
+     */
+    "unansweredSince": number;
+    "unanswered": number;
+
     /** Creates a new SourceHealth instance. */
     constructor($$source: Partial<SourceHealth> = {}) {
         if (!("pluginId" in $$source)) {
@@ -1381,6 +1392,9 @@ export class SourceHealth {
         }
         if (!("connection" in $$source)) {
             this["connection"] = "";
+        }
+        if (!("providerId" in $$source)) {
+            this["providerId"] = "";
         }
         if (!("datasource" in $$source)) {
             this["datasource"] = "";
@@ -1403,6 +1417,12 @@ export class SourceHealth {
         if (!("stoppedCut" in $$source)) {
             this["stoppedCut"] = false;
         }
+        if (!("unansweredSince" in $$source)) {
+            this["unansweredSince"] = 0;
+        }
+        if (!("unanswered" in $$source)) {
+            this["unanswered"] = 0;
+        }
 
         Object.assign(this, $$source);
     }
@@ -1411,10 +1431,10 @@ export class SourceHealth {
      * Creates a new SourceHealth instance from a string or object.
      */
     static createFrom($$source: any = {}): SourceHealth {
-        const $$createField7_0 = $$createType41;
+        const $$createField8_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("stopped" in $$parsedSource) {
-            $$parsedSource["stopped"] = $$createField7_0($$parsedSource["stopped"]);
+            $$parsedSource["stopped"] = $$createField8_0($$parsedSource["stopped"]);
         }
         return new SourceHealth($$parsedSource as Partial<SourceHealth>);
     }
