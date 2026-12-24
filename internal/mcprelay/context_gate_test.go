@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -10,6 +11,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -176,4 +179,63 @@ func TestContextWantsIsToldTheLevelInForce(t *testing.T) {
 
 	require.NoError(t, h.service.SetEnabled(h.settingsCtx, false))
 	require.Equal(t, SharingOff, last(), "nothing is shared while the relay is off")
+}
+
+// A view of the connections that is read while a host tool runs can put a block on a connection that was listed: the
+// call holds a gate of the policy before it, which answers as it did, so the reply is dropped.
+func TestAHostToolCallEndsWhenAViewOfTheConnectionsTakesOneAway(t *testing.T) {
+	family := &fakeFamily{offered: true}
+	r := newRenaming(t, func(o *Options) { o.HostTools = []toolcatalog.HostTools{family} }, "alpha", "beta")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	rediscover(r.relay)
+	session := r.connect(t, nil)
+
+	got := make(chan error, 1)
+	family.during(func(ctx context.Context) {
+		gate, ok := agentcontext.GateFrom(ctx)
+		if !ok || !gate.Sees("widgets", "beta") {
+			got <- errors.New("the call was not admitted to beta")
+			return
+		}
+		// alpha is no longer listed, so its block now holds for beta, which may be the same connection renamed.
+		r.relay.takeView(listedAs(map[string][]string{"widgets": {"beta"}}))
+		got <- ctx.Err()
+	})
+
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: fakeEchoName, Arguments: map[string]any{"word": "hello"}})
+
+	require.Len(t, got, 1, "the handler did not run")
+	require.ErrorIs(t, <-got, context.Canceled)
+	require.True(t, err != nil || result.IsError, "the reply of the call is dropped")
+}
+
+func TestContextWantsIsToldTheSavedLevelWhenTheDocumentIsRead(t *testing.T) {
+	store := &memoryStore{}
+	saved := DefaultConfig("shared-secret")
+	saved.Enabled = true
+	saved.Context.Sharing = SharingSelection
+	require.NoError(t, store.SaveMCPRelayConfig(saved))
+	var told []agentcontext.Sharing
+	relay := New(Options{
+		Log: logging.NewNop(), Store: store, Connections: &fakeConnections{}, Version: "test",
+		ContextWants: func(level agentcontext.Sharing) { told = append(told, level) },
+	})
+	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
+
+	require.NoError(t, relay.loadConfig())
+
+	require.Equal(t, []agentcontext.Sharing{SharingSelection}, told)
+}
+
+func TestAContextThatHoldsNoCallHasAGateThatShowsNothing(t *testing.T) {
+	a, _, _, _ := authorityFixture(t)
+
+	gate := a.callGate(context.Background(), nil)
+
+	require.Equal(t, SharingOff, gate.Sharing())
+	require.False(t, gate.PluginOn("plugin"))
+	require.False(t, gate.PluginContent("plugin"))
+	require.False(t, gate.Sees("plugin", "c1"))
+	require.False(t, gate.ReadsResources("plugin", "c1"))
+	require.False(t, gate.ReadsTelemetry("plugin", "c1"))
 }

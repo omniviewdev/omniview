@@ -30,16 +30,19 @@ type Gate interface {
 	Principal() invocation.Principal
 	// Sharing is how much of what the person has open the agent may be shown.
 	Sharing() Sharing
-	// PluginOn says whether the plugin is switched on for agents.
+	// PluginOn says whether the plugin is switched on for agents. A plugin that the policy does not name is on, also one
+	// that does not exist: the caller checks first that it knows the plugin.
 	PluginOn(plugin string) bool
 	// PluginContent says whether the agent may be shown what the plugin says.
 	PluginContent(plugin string) bool
-	// Sees says whether the agent may be told that the connection exists.
+	// Sees says whether the agent may be told that the connection exists. It can answer true for an id that names no
+	// connection, or one that the plugin does not own: the caller checks first that the plugin owns it.
 	Sees(plugin, connection string) bool
 	// ReadsResources says whether the agent may read the resources of the connection: the resource read group is on
-	// there and the connection's preset is not "none".
+	// there and the connection's preset is not "none". As for [Gate.Sees], an unknown id can answer true: the caller
+	// checks first that the plugin owns the connection.
 	ReadsResources(plugin, connection string) bool
-	// ReadsTelemetry says the same for the telemetry group.
+	// ReadsTelemetry says the same for the telemetry group, and the caller checks ownership first in the same way.
 	ReadsTelemetry(plugin, connection string) bool
 	// Withholds says whether the values of the type are withheld from agents.
 	Withholds(kind resourcev2.ResourceType) bool
