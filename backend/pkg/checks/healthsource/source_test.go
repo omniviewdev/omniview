@@ -78,7 +78,7 @@ func (h *host) TypeNames(string, string, string) [3]string { return [3]string{"W
 
 // Subject is the object of the address as the checks hold it: the one that the tests put a finding on, and whatever a
 // test took away.
-func (h *host) Subject(_, _, _, addressKey string) (string, bool) {
+func (h *host) Subject(string, string, string, string) (string, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.gone {
@@ -578,7 +578,7 @@ func TestWhenNoCheckCouldJudgeTheObjectIsNotChecked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		unknown := func(row *checks.CoverageRow) {
-			row.Cleared, row.Unknown = 0, map[check.Reason]uint64{check.ReasonMissing: 1}
+			row.Cleared, row.Unknown = 0, map[check.Reason]uint64{check.ReasonMissing: 1} //nolint:exhaustive // The one reason there was.
 		}
 		r.host.set(func() { r.host.coverage = covered(func(rows []checks.CoverageRow) { unknown(&rows[0]) }) })
 		got, body := r.health(t, gate{})

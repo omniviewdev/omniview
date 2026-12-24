@@ -71,7 +71,7 @@ func TestOnlyAnAgentsCallIsAnswered(t *testing.T) {
 func TestTheDescriptionSaysWhatTheWordsOfHealthMean(t *testing.T) {
 	view := agentcontext.NewView(agentcontext.NewStore(), nothing{}, nothing{}, nothing{}, nothing{}, time.Now)
 	t.Cleanup(view.Close)
-	description := New(view).Tools()[0].Descriptor.Description
+	description := New(view).Tools()[0].Description
 	for _, word := range []string{
 		"health", "checked", "why", "open", "checks", "couldNotJudge", "no-check", "not-yet", "gone", "could-not-judge",
 		"off", "turned-off", "incomplete means only part of the type was listed",
