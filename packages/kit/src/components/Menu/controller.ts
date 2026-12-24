@@ -1,5 +1,5 @@
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
-import { type MenuSubmenu, buildMenu, farFirst, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
+import { type MenuSubmenu, buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
 
 const MENU = 'data-ov-menu';
 const MODE = 'data-ov-menu-mode';
@@ -61,9 +61,7 @@ export type MenuController = {
   readonly attachPanel: (level: MenuLevel, element: HTMLDivElement) => () => void;
   /** Where the root level's trigger is while the menu is laid out against it: the box the panel measured, or, for a menu that opens at a point, the one the controller reads. A scroll that leaves it there does not dismiss the menu. */
   readonly anchor: (level: MenuLevel, edges: Edges | undefined) => void;
-  /** The menu opened upward: true where that draws its items again in another order, to be measured and placed once more. */
-  readonly openedUpward: (level: MenuLevel) => boolean;
-  readonly panelReady: (level: MenuLevel) => void;
+  readonly panelReady: (level: MenuLevel, upward: boolean) => void;
   readonly panelBlur: (level: MenuLevel) => void;
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
   readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
@@ -82,9 +80,6 @@ type Session = {
   pendingSource: MenuSource | undefined;
   anchored: Edges | undefined;
   focusBeforeUpdate?: HTMLElement;
-  /** The items the menu opened with, and which way it then opened: what may still be coming is drawn at its far end. */
-  readonly items: readonly MenuItem[];
-  upward: boolean;
   dismiss?: (selected?: MenuRow) => void;
   /** A flyout the pointer opened and nothing else has claimed: it closes when the pointer leaves its trigger and its menu. A click on the trigger or a key keeps it. */
   hovered?: boolean;
@@ -548,8 +543,6 @@ export function createMenuController(rootId: string): MenuController {
       disconnect: () => undefined,
       anchored: undefined,
       pendingSource: source,
-      items,
-      upward: false,
     };
     session = open;
     open.disconnect = observe(open);
@@ -589,7 +582,7 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     const levels: MenuLevel[] = [];
-    let model = buildMenu(open.upward ? farFirst(items) : items);
+    let model = buildMenu(items);
     let parent: MenuLevel | undefined;
     for (const level of previous) {
       let position = level.position;
@@ -620,22 +613,6 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     setLevels(open, levels);
-  }
-
-  function openedUpward(level: MenuLevel): boolean {
-    const open = session;
-    if (open?.view.levels[level.depth] !== level || open.upward) {
-      return false;
-    }
-
-    open.upward = true;
-    const items = farFirst(open.items);
-    if (items === open.items) {
-      return false;
-    }
-
-    setLevels(open, [{ ...level, model: buildMenu(items) }]);
-    return true;
   }
 
   function closeBranch(open: Session, level: MenuLevel) {
@@ -716,7 +693,7 @@ export function createMenuController(rootId: string): MenuController {
     panels.get(level)?.element.focus({ preventScroll: true });
   }
 
-  function panelReady(level: MenuLevel) {
+  function panelReady(level: MenuLevel, upward: boolean) {
     const open = live(level);
     if (open === undefined) {
       return;
@@ -746,7 +723,7 @@ export function createMenuController(rootId: string): MenuController {
 
       const unsubscribe = source.subscribe((items) => {
         update(open, items);
-      });
+      }, upward);
       open.dismiss = (row) => {
         unsubscribe(row?.entry.id);
         row?.select?.();
@@ -1249,7 +1226,6 @@ export function createMenuController(rootId: string): MenuController {
         open.anchored = edges ?? open.trigger.element.getBoundingClientRect();
       }
     },
-    openedUpward,
     panelReady,
     panelBlur(level: MenuLevel) {
       if (session?.view.levels[level.depth] === level) {

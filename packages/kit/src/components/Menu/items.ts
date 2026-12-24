@@ -80,20 +80,18 @@ export type MenuGroup = {
 export type MenuSeparator = {
   readonly kind: 'separator';
   readonly id: string;
-  /**
-   * The items after it may still be coming from the menu's source (a disabled `Reading…`, then what takes its place). A menu that opened upward draws them above the items before it, so that those do not move. Read
-   * in the top list of a menu only.
-   */
-  readonly later?: boolean | undefined;
 };
 
 export type MenuItem = MenuAction | MenuCheckbox | MenuRadioGroup | MenuSubmenu | MenuGroup | MenuSeparator;
 
-/** A single menu opening. Subscribe after the initial items are visible; publish replacement items or null to dismiss. */
+/**
+ * A single menu opening. Subscribe after the initial items are visible; publish replacement items or null to dismiss. A menu that opened upward keeps its bottom edge and says so (`upward`): rows that come to it go
+ * above the others, so that those do not move, and a row that only stands for them (`Reading…`) is published there at once.
+ */
 export type MenuSource = {
   readonly items: readonly MenuItem[];
   /** Cleanup runs on every dismissal, before the selected row's callback. Only selection supplies an entry ID. */
-  readonly subscribe: (update: (items: readonly MenuItem[] | null) => void) => (selected?: string) => void;
+  readonly subscribe: (update: (items: readonly MenuItem[] | null) => void, upward?: boolean) => (selected?: string) => void;
 };
 
 /** A list or a resolver called only on invocation. An array is a snapshot; a source can update only its own opening. */
@@ -144,12 +142,6 @@ function hasRows(items: readonly MenuItem[]): boolean {
 
     return true;
   });
-}
-
-/** The items as a menu that opened upward draws them: what may still be coming stands at the far end. The same list where nothing is. */
-export function farFirst(items: readonly MenuItem[]): readonly MenuItem[] {
-  const at = items.findIndex((item) => item.kind === 'separator' && item.later === true);
-  return at < 0 ? items : [...items.slice(at + 1), ...items.slice(at, at + 1), ...items.slice(0, at)];
 }
 
 /** Build only this level. Groups share its navigation order; child menus get their own model when opened. */

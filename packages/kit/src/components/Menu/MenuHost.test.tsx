@@ -1259,12 +1259,22 @@ function reading(top: number, mode: 'context' | 'dropdown' = 'dropdown') {
   const rows = (...names: readonly string[]) => names.map((name) => action(name, name, () => {
     chosen(name);
   }));
-  const own = [...rows('Copy', 'Delete'), { kind: 'separator', id: 'later', later: true }] as const;
+  const own = rows('Copy', 'Delete');
+  const later = { kind: 'separator', id: 'later' } as const;
+  /** As a source draws them: what is still to come below the rows of its own, or above them where the menu says it opened upward. */
+  let upward: boolean | undefined;
+  const drawn = (...come: readonly MenuItem[]) => (upward ? [...come, later, ...own] : [...own, later, ...come]);
+  const waiting = { ...action('reading', 'Reading…'), disabled: true };
   let update!: (items: readonly MenuItem[] | null) => void;
   const source: MenuSource = {
-    items: [...own, { ...action('reading', 'Reading…'), disabled: true }],
-    subscribe: (next) => {
+    items: [...own, later, waiting],
+    subscribe: (next, up) => {
       update = next;
+      upward = up;
+      if (up) {
+        next(drawn(waiting));
+      }
+
       return () => undefined;
     },
   };
@@ -1287,7 +1297,7 @@ function reading(top: number, mode: 'context' | 'dropdown' = 'dropdown') {
     trigger, chosen,
     answer: (count: number) => {
       act(() => {
-        update([...own, ...rows(...Array.from({ length: count }, (_, at) => `Plugin ${String(at + 1)}`))]);
+        update(drawn(...rows(...Array.from({ length: count }, (_, at) => `Plugin ${String(at + 1)}`))));
       });
     },
     names: () => screen.getAllByRole('menuitem').map((element) => element.getAttribute('aria-label')),
@@ -1310,7 +1320,7 @@ describe('a menu that rows come to while it is open', () => {
     expect(menu.box()).toEqual({ top: 128, height: 144, bottom: 272 });
   });
 
-  it('keeps its bottom edge when it opened upward, and draws them above the rows it had', () => {
+  it('keeps its bottom edge when it opened upward and says so to its source, so that they come above the rows it had', () => {
     const menu = reading(560);
     expect(menu.names()).toEqual(['Reading…', 'Copy', 'Delete']);
     expect(menu.box()).toMatchObject({ bottom: 556 });

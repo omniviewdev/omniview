@@ -3357,13 +3357,12 @@ export type MenuRegistry = Readonly<Record<string, MenuDefinition>>;
 export type MenuSeparator = {
     readonly kind: 'separator';
     readonly id: string;
-    readonly later?: boolean | undefined;
 };
 
 // @public
 export type MenuSource = {
     readonly items: readonly MenuItem[];
-    readonly subscribe: (update: (items: readonly MenuItem[] | null) => void) => (selected?: string) => void;
+    readonly subscribe: (update: (items: readonly MenuItem[] | null) => void, upward?: boolean) => (selected?: string) => void;
 };
 
 // @public (undocumented)

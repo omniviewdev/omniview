@@ -230,8 +230,8 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
   const ref = useRef<HTMLDivElement>(null);
   const measured = useRef<MenuLevel>(undefined);
   const placed = useRef<MenuPlacement>(undefined);
-  /** How far from the end of its rows the body of a menu that opened upward is scrolled. */
-  const fromEnd = useRef<number>(undefined);
+  /** How far the body of a menu that opened upward can scroll. */
+  const past = useRef<number>(undefined);
   const [layout, setLayout] = useState<{ level: MenuLevel; placement: MenuPlacement }>();
   const [focused, setFocused] = useState<number>();
 
@@ -269,30 +269,23 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     const room = { width: viewport.clientWidth, height: viewport.clientHeight };
     // A submenu is placed again, beside the row that holds it; the menu itself is placed once for an opening.
     placed.current = level.depth === 0 && placed.current !== undefined ? keepMenu(placed.current, natural, room) : placeMenu(position, natural, room, rtl);
-    // Drawn again with what may still be coming at its far end: the next run measures that.
-    if (level.depth === 0 && placed.current.side === 'top' && controller.openedUpward(level)) {
-      return;
-    }
-
     setLayout({ level, placement: placed.current });
   }, [controller, level, mode, parentPlaced, rtl]);
 
   useLayoutEffect(() => {
     const popup = ref.current;
     if (layout?.level === level && popup !== null) {
-      const body = popup.firstElementChild;
-      if (level.depth === 0 && layout.placement.side === 'top' && body !== null) {
+      const upward = layout.placement.side === 'top';
+      if (upward) {
         // The rows on screen keep their distance from the edge that stays: what comes is above them.
-        const end = body.scrollHeight - body.clientHeight;
-        if (fromEnd.current !== undefined) {
-          body.scrollTop = end - fromEnd.current;
-        }
-
-        fromEnd.current = end - body.scrollTop;
+        const body = popup.firstElementChild!;
+        const next = body.scrollHeight - body.clientHeight;
+        body.scrollTop += next - (past.current ?? next);
+        past.current = next;
       }
 
       describeClippedRows(popup, level);
-      controller.panelReady(level);
+      controller.panelReady(level, upward);
       if (level.focus === 'none') {
         const active = popup.ownerDocument.activeElement;
         setFocused(popup.contains(active) ? rowAt(level, active)?.index : undefined);
@@ -375,10 +368,6 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
         data-ov-icon={model.icon ? '' : undefined}
         data-ov-arrow={model.arrow ? '' : undefined}
         data-ov-metadata-icon={model.metadataIcon ? '' : undefined}
-        onScroll={(event) => {
-          const { scrollHeight, clientHeight, scrollTop } = event.currentTarget;
-          fromEnd.current = scrollHeight - clientHeight - scrollTop;
-        }}
       >
         <MenuRows nodes={model.nodes} expanded={expanded} />
       </div>

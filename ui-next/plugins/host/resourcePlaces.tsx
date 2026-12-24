@@ -43,14 +43,20 @@ const needOf = (plugin: string, connection: string, key: string): string => JSON
 const readingOf = (authority: ExtensionAuthority, need: string | undefined) => (need === undefined ? undefined : authority.asking()[7].get(need));
 
 const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' };
-/** The separator before items that are not in the menu when it opens: a menu that opened upward draws them above the rest, so that no item moves. */
-const BEFORE_LATER: MenuItem = { ...SEPARATOR, later: true };
+/** The separator before what is still to come when a menu opens (`upwardOf`). */
+const BEFORE_LATER: MenuItem = { ...SEPARATOR };
 /** How long a row's menu says that it reads. Nothing else ends that read: neither the call to the host nor the host has a limit of its own for it. */
 const READING_LIMIT_MS = 10_000;
 /** What a row's menu has in place of the host's items while the host has not answered of the row. */
 const READING: readonly MenuItem[] = [{ id: 'extension:host:reading', kind: 'action', label: 'Reading…', disabled: true, onSelect: () => undefined }];
 type Menu = readonly MenuItem[] | MenuSource;
 const itemsOf = (menu: Menu): readonly MenuItem[] => ('subscribe' in menu ? menu.items : menu);
+
+/** The items as a menu that opened upward has them: what stands after `BEFORE_LATER` goes above what was there, which so does not move. */
+function upwardOf(items: readonly MenuItem[]): readonly MenuItem[] {
+  const at = items.indexOf(BEFORE_LATER);
+  return at < 0 ? items : [...items.slice(at + 1), BEFORE_LATER, ...items.slice(0, at)];
+}
 
 /** Two menus as one: the first's items and then the second's, `between` them where both have some. It is dismissed when either is. */
 function joined(first: Menu, second: Menu, between: readonly MenuItem[]): Menu {
@@ -397,10 +403,19 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
       const all = joined(menu, contributed, late ? [BEFORE_LATER] : itemsOf(menu).at(-1)?.id.startsWith('extension:') ? [] : [SEPARATOR]);
       return !('subscribe' in all) ? all : {
         items: all.items,
-        subscribe: (update) => {
+        subscribe: (update, upward) => {
           supersedeOthers(openings, made);
           made.shown = true;
-          return all.subscribe(update);
+          if (!upward || !late) {
+            return all.subscribe(update);
+          }
+
+          const draw = (items: readonly MenuItem[] | null) => {
+            update(items && upwardOf(items));
+          };
+
+          draw(all.items);
+          return all.subscribe(draw);
         },
       };
     };

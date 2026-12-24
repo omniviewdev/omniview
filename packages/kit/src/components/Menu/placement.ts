@@ -97,17 +97,14 @@ export function placeMenu(position: MenuPosition, size: Size, viewport: Size, rt
  * A menu that is on screen keeps the edge at its anchor while its rows change: its bottom when it opened upward, else its top. It grows and shrinks at the far edge, never over what opened it, and what it has no room
  * for there scrolls.
  */
-export function keepMenu({ side, left, top, bottom }: MenuPlacement, size: Size, viewport: Size): MenuPlacement {
-  const rightEdge = Math.max(MARGIN, viewport.width - MARGIN);
-  const maxWidth = rightEdge - MARGIN;
-  const room = bottom === undefined ? Math.max(MARGIN, viewport.height - MARGIN) - top : bottom - MARGIN;
+export function keepMenu(kept: MenuPlacement, size: Size, viewport: Size): MenuPlacement {
+  const { bottom, maxWidth } = kept;
+  const room = bottom === undefined ? viewport.height - MARGIN - kept.top : bottom - MARGIN;
   const natural = Math.ceil(size.height);
   return {
-    side,
-    left: Math.max(MARGIN, Math.min(left, rightEdge - Math.min(Math.ceil(size.width), maxWidth))),
-    top: bottom === undefined ? top : bottom - Math.min(natural, room),
-    bottom,
+    ...kept,
+    left: Math.max(MARGIN, Math.min(kept.left, MARGIN + maxWidth - Math.ceil(size.width))),
+    top: bottom === undefined ? kept.top : bottom - Math.min(natural, room),
     maxHeight: room < natural ? room : undefined,
-    maxWidth,
   };
 }
