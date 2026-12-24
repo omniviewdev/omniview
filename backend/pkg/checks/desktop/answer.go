@@ -153,6 +153,8 @@ type CoverageRow struct {
 	EvidenceErrors uint64            `json:"evidenceErrors"`
 	Quarantined    bool              `json:"quarantined"`
 	Refused        []string          `json:"refused"`
+	// First says no pass of the check over the type has ended: no finding of it does not yet say anything.
+	First bool `json:"first,omitempty"`
 }
 
 // Quarantine is a check that does not run on the connection.

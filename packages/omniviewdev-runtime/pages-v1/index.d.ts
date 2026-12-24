@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { DataTableLayout, IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, PageLinkTarget, StackBarPart, StatItem, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
-import type { ExtensionRootV1, GraphHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
+import type { ExtensionRootV1, FindingsHostV1, GraphHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from './definition.js';
 import type { DetailPageDefinition, DetailSource, DetailTab } from './detailDefinition.js';
 import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from './shell.js';
@@ -300,6 +300,10 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // the context, which is gone: a bundle that reads that finds it absent, as on a host with no history, and offers no view of it (docs/graph/MIGRATING.md has the member table). Its requests name the connection, and the resource where a read is about one, as the hub's reads do, and the host refuses any plugin's but the page's. It reads and never writes,
 // and holds no statement of the history's own language: a statement is the host's. A page follows what changes through `useBinding({ source: 'graph' })`.
 //
+// What a page reads of its own checks' findings (C4 PR 9) is minor, on the terms of the panel handle: `ContextV1` gains ONE NEW optional member that the HOST fills in on a list, detail, overview and custom page, `findings` (`FindingsHostV1`, declared in the
+// runtime's entry and read with its `useFindings`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it leaves the member absent, which
+// `useFindings` answers as `unavailable`, never as no findings; its entry has no `useFindings` either, so a plugin tests for the name. It reads and never writes, holds no evidence and answers for the plugin's own objects and checks alone.
+//
 // `DetailView.extraTabs` is minor, on the terms of the panel handle: (1) nothing that exists is removed, renamed or given another meaning; (2) a view with no `extraTabs` has the tabs its definition names; (3) a host that predates it never reads it and draws the
 // strip of the definition. What `extraTabs` is for, and how a tab that is not in the definition is selected and restored, is written at `DetailView.extraTabs`.
 //
@@ -443,6 +447,8 @@ export type ContextV1 = {
   readonly panel?: PanelHostV1 | undefined;
   /** What a page reads of the graph of its plugin's own connections (`GraphHostV1`): the resources around a resource, its versions, what changed, what was observed, and the way to the Graph page. The hub answers every connection, recorded or not, and says in each answer what was not recorded. Absent on a host that predates it. */
   readonly graph?: GraphHostV1 | undefined;
+  /** What a page reads of what its plugin's own checks found on its plugin's own resources (`FindingsHostV1`): read it with `useFindings`. A list, detail, overview and custom page is given it; a sidebar hook and `usePrefetch` are not. Absent on a host that predates it. */
+  readonly findings?: FindingsHostV1 | undefined;
   /** What a detail or custom page asks of the settings of its own plugin (LH5): `connection`, the values each connection holds of the settings the plugin lets them override. A list page is given it too, for what its `layer` asks. Absent on a host that predates it, and on any other page. */
   readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
   /** What the person chose in the connection the page is read in (SC1): the one its route names, else the plugin's only connection. One entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a page that is read in no connection (its route names none and the plugin has not exactly one); read it as every value. */

@@ -1,5 +1,5 @@
 import { PluginGraphClient, ResourceClient, type AuthorityClient, type Cancellable, type GraphHistoryReads } from '@omniviewdev/runtime/api';
-import type { GraphAnchorV1, GraphHostV1, GraphShowRequestV1, GraphShowResultV1, GraphTarget, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import type { FindingsHostV1, GraphAnchorV1, GraphHostV1, GraphShowRequestV1, GraphShowResultV1, GraphTarget, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
@@ -80,6 +80,8 @@ export type Graphs = {
   readonly window: WindowGraph | undefined;
   /** What `ctx.graph` is for a plugin. */
   readonly page: (plugin: string, subject?: GraphTarget, shown?: () => boolean) => GraphHostV1;
+  /** What `ctx.findings` is for a plugin (`findingsHost.ts`): what a page is given to read its own plugin with, beside the graph. */
+  readonly findings: (plugin: string) => FindingsHostV1;
 };
 
 /** Shows the Graph page with the parameters of a route (`{ plugin: 'host', contribution: 'graph', params }`) in a new tab, and answers why not when the tab model refuses. */

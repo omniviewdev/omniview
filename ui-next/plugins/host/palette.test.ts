@@ -325,6 +325,8 @@ describe('foreground actions in the Commands source', () => {
         return items;
       }),
       current: item => origins.get(item) === focused && catalog.current(item),
+      gone: () => false,
+      pin: () => () => true,
       snapshot: () => revision, runner,
       subscribe: listener => {
         listeners.add(listener);
@@ -578,14 +580,11 @@ describe('foreground actions in the Commands source', () => {
         throw new Error('Missing parameter form');
       }
 
-      // A visit that leaves and returns to the same resource does not revive the draft.
+      // The draft belongs to the object: while another is in its place nothing is sent, and the form stays.
       w.focus('three', false);
-      w.focus('two', false);
       form.submit({ kind: 'map', value: {} });
       await vi.advanceTimersByTimeAsync(0);
-      expect(w.runner.getSnapshot()).toMatchObject({
-        kind: 'failure', message: 'This action is no longer available for the current target.',
-      });
+      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters', blocked: 'Another resource is in focus now. Go back to this one to continue.' });
     } finally {
       w.dispose();
     }

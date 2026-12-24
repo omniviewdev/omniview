@@ -16,6 +16,7 @@ import type { DonutPart } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import type { FacetVisual } from '@omniviewdev/kit';
 import type { FindingCell } from '@omniviewdev/kit';
+import type { FindingsHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { GraphHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { IconName } from '@omniviewdev/kit';
@@ -149,6 +150,7 @@ export type ContextV1 = {
     readonly route: RouteV1;
     readonly panel?: PanelHostV1 | undefined;
     readonly graph?: GraphHostV1 | undefined;
+    readonly findings?: FindingsHostV1 | undefined;
     readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
     readonly scope?: readonly ScopeSelectionV1[] | undefined;
     readonly deleteResources?: ((targets: readonly ResourceDeleteTargetV1[]) => void) | undefined;

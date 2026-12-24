@@ -93,7 +93,7 @@ describe('retry projection', () => {
     let revision = 0;
     const active = vi.fn<() => readonly ActionItemV1[]>().mockReturnValue([item]);
     const retry = createOperationRetry({
-      active, snapshot: () => revision,
+      active, snapshot: () => revision, gone: () => false, pin: () => () => true,
       current: candidate => candidate === item && revision === 0, subscribe: () => () => undefined,
       runner: { runAction: vi.fn() },
     });
@@ -117,6 +117,8 @@ describe('retry projection', () => {
     const retry = createOperationRetry({
       active: () => currentItem ? [currentItem] : [],
       current: (candidate) => candidate === currentItem,
+      gone: () => false,
+      pin: () => () => true,
       subscribe: () => () => undefined,
       snapshot: () => 0,
       runner: { runAction },
@@ -124,17 +126,17 @@ describe('retry projection', () => {
     expect(retry.available(attempt)).toBe(true);
     await retry.run(attempt, () => sameAttempt, () => () => undefined);
     expect(runAction).toHaveBeenCalledExactlyOnceWith(item, {
-      retryOf: 'second-attempt', retryCurrent: expect.any(Function), current: expect.any(Function), watch: expect.any(Function),
+      retryOf: 'second-attempt', retryCurrent: expect.any(Function), current: expect.any(Function), follow: expect.any(Function), watch: expect.any(Function),
     });
     const options = runAction.mock.calls[0][1];
     expect(options?.retryCurrent?.()).toBe(true);
-    expect(options?.current?.()).toBe(true);
+    expect(options?.follow?.()).toBe(item);
     // Native admission supersedes the original before consent can answer.
     sameAttempt = false;
     expect(options?.retryCurrent?.()).toBe(false);
-    expect(options?.current?.()).toBe(true);
+    expect(options?.follow?.()).toBe(item);
     currentItem = undefined;
-    expect(options?.current?.()).toBe(false);
+    expect(options?.follow?.()).toBeUndefined();
     await retry.run(attempt, () => true, () => () => undefined);
     expect(runAction).toHaveBeenCalledTimes(1);
   });

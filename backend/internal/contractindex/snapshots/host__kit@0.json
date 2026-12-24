@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 10,
+  "revision": 11,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:5a552df18806313e3462c29119d2491367458b4b3380fcb63720a126d96a71ac",
+  "digest": "sha256:d0b63083a1ad5b7157e079e778044acd4058c337eb5fc6eb7f7c17bd4c8d03d9",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1480,6 +1480,10 @@
     {
       "key": "export:LineChartThreshold",
       "since": 0
+    },
+    {
+      "key": "export:LineChartView",
+      "since": 11
     },
     {
       "key": "export:LineElement",
@@ -9192,6 +9196,10 @@
     {
       "key": "member:LineChartProps.thresholds",
       "since": 0
+    },
+    {
+      "key": "member:LineChartProps.view",
+      "since": 11
     },
     {
       "key": "member:LineChartProps.zone",

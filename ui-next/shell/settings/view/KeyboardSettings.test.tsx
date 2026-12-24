@@ -55,7 +55,7 @@ async function rig(items: readonly ActionItemV1[], host = memoryHost(), options:
 /** The workspace around the sheet: its action catalogue and the commands its palette registers. */
 function workspace(items: readonly ActionItemV1[]) {
   const store = createActionStore(async () => []);
-  const actions: ActionHost = { store, runner: createActionRunner(store), snapshot: store.snapshot, current: store.current, active: () => items, evidence: () => undefined, applyRecord: () => undefined, subscribe: () => () => undefined };
+  const actions: ActionHost = { store, runner: createActionRunner(store), snapshot: store.snapshot, current: store.current, active: () => items, evidence: () => undefined, applyRecord: () => undefined, pin: () => () => true, markGone: () => undefined, gone: () => false, subscribe: () => () => undefined };
   return ({ children }: PropsWithChildren) => (
     <ActionHostContext value={actions}>
       <HostCommandsContext value={() => COMMANDS}>

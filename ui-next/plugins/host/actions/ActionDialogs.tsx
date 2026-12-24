@@ -1,8 +1,16 @@
-import { FormActions, Sheet, Stack, Text } from '@omniviewdev/kit';
-import { useId, useSyncExternalStore } from 'react';
-import { ActionParameters } from './ActionParameters';
+import { FormActions, Notice, Sheet, Stack, Text } from '@omniviewdev/kit';
+import { lazy, Suspense, useId, useSyncExternalStore } from 'react';
 import type { ActionRunner } from './run';
 import styles from './ActionDialogs.module.css';
+
+// The form, its preview and its schema model load when the first form opens.
+const ActionParameters = lazy(async () => import('./ActionParameters').then(module => ({ default: module.ActionParameters }),
+  // A form that did not load says so and can be closed, which ends the run that waits for it.
+  () => ({ default: ({ onCancel }: { readonly onCancel: () => void }) => (
+    <Sheet title="Action parameters" size="narrow" onClose={onCancel} footer={<FormActions cancel={{ label: 'Cancel', onSelect: onCancel }} autoFocus="cancel" />}>
+      <Notice tone="error" live="alert">The parameters cannot be shown.</Notice>
+    </Sheet>
+  ) })));
 
 export function ActionDialogs({ runner, pluginName }: { readonly runner: ActionRunner; readonly pluginName?: (id: string) => string }) {
   const dialog = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
@@ -13,19 +21,23 @@ export function ActionDialogs({ runner, pluginName }: { readonly runner: ActionR
 
   if (dialog.kind === 'parameters') {
     return (
-      <ActionParameters
-        key={dialog.id}
-        item={dialog.item}
-        subject={dialog.subject}
-        pluginName={pluginName?.(dialog.item.ref.target.pluginID)}
-        validateInput={dialog.validateInput}
-        preview={dialog.preview?.ask}
-        autoPreview={dialog.preview?.auto}
-        refused={dialog.refused}
-        keep={dialog.keep}
-        onSubmit={dialog.submit}
-        onCancel={dialog.dismiss}
-      />
+      <Suspense fallback={null}>
+        <ActionParameters
+          key={dialog.id}
+          item={dialog.item}
+          subject={dialog.subject}
+          pluginName={pluginName?.(dialog.item.ref.target.pluginID)}
+          validateInput={dialog.validateInput}
+          preview={dialog.preview?.ask}
+          autoPreview={dialog.preview?.auto}
+          blocked={dialog.blocked}
+          refused={dialog.refused}
+          keep={dialog.keep}
+          onEdit={dialog.edit}
+          onSubmit={dialog.submit}
+          onCancel={dialog.dismiss}
+        />
+      </Suspense>
     );
   }
 
