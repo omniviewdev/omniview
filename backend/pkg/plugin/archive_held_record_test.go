@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -268,4 +269,53 @@ func TestARecoveryWhoseEndFailsNeverGivesTheOldVersionTheNewOnesRecord(t *testin
 		}
 	}
 	require.Positive(t, restored, "no failure came after the record was restored")
+}
+
+// An entry that names no process, as far as it can be read, is not kept beside the new one, where it would hold recoveries back for good.
+func TestAnEntryThatNamesNoProcessIsDroppedWhenTheNextStarts(t *testing.T) {
+	asRelease(t)
+	h := newCutHost(t)
+	data, err := json.Marshal(map[string]devcontract.ProcessIdentity{cutPlugin: {PID: os.Getpid(), StartIdentity: "another", Role: "plugin-backend"}})
+	require.NoError(t, err)
+	require.NoError(t, h.pm.stateRoot.WriteFile(pluginPIDFileName, data, 0o600))
+	pid, end := otherProcess(t)
+	require.NoError(t, h.pm.pidTracker.RecordOwned(cutPlugin, pid, h.releaseOwner()))
+	require.NoError(t, h.pm.pidTracker.Save())
+
+	end()
+	h.pm.forgetBackendProcess(cutPlugin)
+	require.NoError(t, h.pm.pidTracker.Save())
+
+	require.NoError(t, h.pm.processMayRun(cutPlugin))
+}
+
+// The system can say that a process ended before its process table drops it.
+func TestAProcessTheSystemSaysEndedIsGoneWhileItsTableStillListsIt(t *testing.T) {
+	h, _ := updateWithDataMoved(t)
+	h.backendRecord() // This process: the table lists it throughout.
+	h.bound = func(parent context.Context) (context.Context, context.CancelFunc) {
+		h.pm.leftoverEnd = func(context.Context, devcontract.ProcessIdentity) error { return nil }
+		return context.WithCancel(parent)
+	}
+
+	require.NoError(t, h.start())
+	h.pm.leftoverWaits.Wait()
+
+	h.requireWhole("1.0.0", true)
+}
+
+// The end of one process says nothing of another that the plugin has a record of.
+func TestTheEndOfOneProcessKeepsTheRecordOfAnother(t *testing.T) {
+	asRelease(t)
+	h := newCutHost(t)
+	pid, _ := otherProcess(t)
+	h.recordOfARunningProcess()
+	require.NoError(t, h.pm.pidTracker.RecordOwned(cutPlugin, pid, h.releaseOwner()))
+	require.NoError(t, h.pm.pidTracker.Save())
+	newest, found := h.processRecord()
+	require.True(t, found)
+
+	require.NoError(t, h.pm.pidTracker.Ended(newest))
+
+	require.ErrorContains(t, h.pm.processMayRun(cutPlugin), strconv.Itoa(os.Getpid()))
 }
