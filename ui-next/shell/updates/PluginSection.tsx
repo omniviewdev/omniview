@@ -13,6 +13,7 @@ const HOST_SENTENCE: ReadonlySet<string> = new Set([
   'omniview:plugin/selection-changed',
   'omniview:plugin/verification-failed',
   'omniview:plugin/theme-consent-mismatch',
+  'omniview:plugin/owner-update-needed',
   'omniview:settings/invalid-config',
 ]);
 // A release that is in, or may be, has the words of the Plugins page: the host's own name the recovery folder.
@@ -24,10 +25,11 @@ function wordsOf({ problem }: PluginUpdateRefusal): { readonly title: string; re
   return applied ?? { title: problem.title, detail: HOST_SENTENCE.has(problem.type) || problem.status === 502 ? problem.detail : '' };
 }
 
-export default function PluginSection({ updates, snapshot, onReview }: { readonly updates: Updates; readonly snapshot: UpdatesSnapshot; readonly onReview: (update: PluginUpdate) => void }) {
+export default function PluginSection({ updates, snapshot, onReview, reload }: { readonly updates: Updates; readonly snapshot: UpdatesSnapshot; readonly onReview: (update: PluginUpdate) => void; readonly reload: () => void }) {
   const { available, applied, blocked } = snapshot.plugins;
-  const { updating, step, updated, refused } = snapshot;
-  const { failed } = snapshot.plugins;
+  const { updating, step, updated, refused, unstarted } = snapshot;
+  // What a press met says more than what the automatic update had met before it.
+  const failed = snapshot.plugins.failed.filter(({ pluginID }) => refused.every((item) => item.pluginID !== pluginID));
   const pressed = useRef(false);
   const end = useRef<HTMLParagraphElement>(null);
   // The press's button goes with the last update: the focus goes to what says how it ended.
@@ -75,6 +77,12 @@ export default function PluginSection({ updates, snapshot, onReview }: { readonl
         </>
       )}
       <p ref={end} className={styles.line} role="status" tabIndex={-1}>{progress}</p>
+      {unstarted ? (
+        <>
+          <Notice tone="error" live="alert">The update could not start. Reload the window to try again.</Notice>
+          <Button size="row" icon="refresh" onClick={reload}>Reload window</Button>
+        </>
+      ) : null}
       {applied.length === 0 ? null : (
         <>
           <Text tone="muted">Updated automatically</Text>

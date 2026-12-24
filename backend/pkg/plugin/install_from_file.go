@@ -198,9 +198,13 @@ func askToInstall(ctx context.Context, ask InstallApproval, question access.Conf
 	}
 }
 
-// shownName is a name that a package gave, fit to stand in a sentence: short, on one line, else the id.
+// shownName is a name that a package gave, fit to stand in a sentence: short, on one line, else the id. Its format
+// characters, which can turn the words around it, are left out.
 func shownName(name, id string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
 		if unicode.IsControl(r) || r == '“' || r == '”' {
 			return ' '
 		}

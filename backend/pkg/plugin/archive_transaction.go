@@ -637,6 +637,18 @@ func themeConsentMismatch() error {
 		"Package is not data-only", "This change requires consent to install plugin code. Nothing was installed. Review the release and contact the registry administrator.")
 }
 
+// ownerUpdateNeeded is the refusal of an install whose plugin reads through one that needs an update itself: it says whose, by the name that one is installed with. title says what was not done.
+func (pm *pluginManager) ownerUpdateNeeded(cause error, owner, title string) *apperror.AppError {
+	pm.recordsMu.RLock()
+	name := owner
+	if record := pm.records[owner]; record != nil {
+		name = shownName(record.Metadata.Name, owner)
+	}
+	pm.recordsMu.RUnlock()
+	return apperror.WrapWithDetail(cause, apperror.TypePluginOwnerUpdateNeeded, http.StatusUnprocessableEntity, title,
+		fmt.Sprintf("This plugin needs the “%s” update first.", name))
+}
+
 // unreviewedCodeUpdate is the refusal of an update that was not chosen in a release
 // review: the person's window cannot be assumed to have a place to review it, so the
 // sentence says only what happened to the plugin.
@@ -849,6 +861,13 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	if _, err = pm.LoadPlugin(metadata.ID, &LoadPluginOptions{archive: recovery}); err != nil {
 		cause := apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError, "Failed to load plugin after install")
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused && facts.WaitsFor != "" {
+			title := "Update not installed"
+			if previous == nil {
+				title = "Plugin not installed"
+			}
+			cause = pm.ownerUpdateNeeded(err, facts.WaitsFor, title)
+		}
 		return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, true, cause)
 	}
 	pm.recordsMu.Lock()

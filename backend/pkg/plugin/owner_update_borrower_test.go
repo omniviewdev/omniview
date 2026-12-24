@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -297,6 +298,42 @@ func TestAHostThatQuitsStartsNoBorrower(t *testing.T) {
 	pm.borrowerStarts.Wait()
 
 	assert.NotContains(t, pm.pluginOpsLocks, borrowerID, "no load of it was begun")
+}
+
+// An install of a borrower whose owner is not updated says whose update comes first, by the name that the owner is installed with, and what was not done.
+func TestAnUpdateOfABorrowerNamesTheOwnerThatIsToBeUpdatedFirst(t *testing.T) {
+	for title, installed := range map[string]bool{"Update not installed": true, "Plugin not installed": false} {
+		t.Run(title, func(t *testing.T) {
+			refused := map[string]bool{}
+			pm := borrowingManager(t, "supported", refused)
+			// A name is the plugin's own text: what would turn the sentence around is left out.
+			installManifest(t, pm, "owner", strings.Replace(exportingOwner, "name: owner", "name: \"Ce\\u202Edar\"", 1))
+			if installed {
+				waitingBorrower(t, pm, refused)
+			} else {
+				require.NoError(t, os.RemoveAll(pm.pluginsRoot.ResolvePath(borrowerID)))
+			}
+			refused["owner"] = true
+			if !installed {
+				_, err := pm.LoadPlugin("owner", nil)
+				require.Error(t, err)
+			}
+			archive := writeTestTarball(t, []tarEntry{
+				{name: "plugin.yaml", mode: 0o644, body: requiringManifest(borrowerID, "owner")},
+				{name: "bin/", mode: 0o755, dir: true},
+				{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
+			})
+
+			_, err := pm.InstallPluginFromPath(archive)
+
+			var answer *apperror.AppError
+			require.ErrorAs(t, err, &answer)
+			assert.Equal(t, "omniview:plugin/owner-update-needed", answer.Type)
+			assert.Equal(t, title, answer.Title)
+			assert.Equal(t, "This plugin needs the “Cedar” update first.", answer.Detail)
+			assert.Equal(t, answer.Detail, pluginUpdateMessage(err), "the automatic pass says the same")
+		})
+	}
 }
 
 // An owner that itself waits passes on what it waits for: that update is the one that starts them all.
