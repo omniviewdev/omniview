@@ -320,7 +320,7 @@ const panel = staticPanel({
   badges: badgesOf(problems, operations),
   renderTool: (tool) => {
     if (tool === PROBLEMS_TOOL_ID) {
-      return profiled('problems', <ProblemsBody problems={problems} open={open} />);
+      return profiled('problems', <ProblemsBody details={() => null} problems={problems} open={open} />);
     }
 
     if (tool === OPERATIONS_TOOL_ID) {
@@ -537,7 +537,7 @@ const api = {
             commits.push({ phase, actualDuration });
           }}
         >
-          {kind === 'problems' ? <ProblemsBody problems={problems} open={open} /> : <OperationsBody operations={operations} open={open} />}
+          {kind === 'problems' ? <ProblemsBody details={() => null} problems={problems} open={open} /> : <OperationsBody operations={operations} open={open} />}
         </Profiler>
       </ThemeProvider>,
     );

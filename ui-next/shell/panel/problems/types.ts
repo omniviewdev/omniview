@@ -7,6 +7,9 @@ import type { Subject } from '../subject';
 /** How bad it is, in the host's scale. An open error or fatal is counted on the tab as a number; a warning is a dot (S114), and an info is never on the tab. */
 export type Severity = 'fatal' | 'error' | 'warning' | 'info';
 
+/** A finding of a check, by what the host names it with: what a row of one opens. */
+export type FindingRef = { readonly plugin: string; readonly connection: string; readonly id: string };
+
 export type Condition = {
   /** The host's id of the row: its identity for as long as the problem lasts. */
   readonly key: string;
@@ -25,6 +28,8 @@ export type Condition = {
   readonly state?: 'resolving' | 'suppressed' | 'snoozed' | undefined;
   /** Catalog commands offered for this problem. They never replace Open. */
   readonly fixes?: Fixes | undefined;
+  /** The finding the row is of, where it is one: it has a sheet. */
+  readonly finding?: FindingRef | undefined;
 };
 
 export type Fixes = ReadonlyArray<{

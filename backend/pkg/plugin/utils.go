@@ -23,6 +23,15 @@ import (
 const pluginMetaFile = "plugin.yaml"
 const maxPluginMetadataSize = 1 << 20
 
+// maxArchiveEntries is how many files and folders a package may hold: each is a file made on the disk.
+const maxArchiveEntries = 20_000
+
+var (
+	errTooManyEntries  = errors.New("the plugin archive holds too many files")
+	errMissingManifest = errors.New("missing required plugin.yaml")
+	errMissingBinary   = errors.New("missing required binary")
+)
+
 // errInvalidPluginManifest marks a plugin.yaml that was read in full but that
 // this host's SDK refuses to decode, such as a manifest written for an older
 // SDK. The package is intact, so downloading it again cannot help.
@@ -39,11 +48,14 @@ func checkTarballForPlatform(filePath, binaryName string, requireExecutable bool
 	}
 	defer file.Close()
 
-	_, err = inspectTarball(file, binaryName, requireExecutable)
+	_, err = inspectTarball(file, binaryName, requireExecutable, nil)
 	return err
 }
 
-func inspectTarball(compressed io.Reader, binaryName string, requireExecutable bool) (*config.PluginMeta, error) {
+// inspectTarball reads a package and answers its manifest. Where programs is not nil it is given the first bytes of each
+// program under bin/plugin and bin/plugin.exe, and a package that misses this system's program answers its manifest with
+// errMissingBinary.
+func inspectTarball(compressed io.Reader, binaryName string, requireExecutable bool, programs map[string][]byte) (*config.PluginMeta, error) {
 	gzipReader, err := gzip.NewReader(compressed)
 	if err != nil {
 		return nil, err
@@ -55,8 +67,9 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 	hasBinPlugin := false
 	var metadata *config.PluginMeta
 	var totalBytes int64
+	var notExecutable bool
 
-	for {
+	for entries := 1; ; entries++ {
 		header, readErr := tarReader.Next()
 		if errors.Is(readErr, io.EOF) {
 			break
@@ -64,16 +77,21 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 		if readErr != nil {
 			return nil, readErr
 		}
+		if entries > maxArchiveEntries {
+			return nil, errTooManyEntries
+		}
 		if totalBytes, err = addExtractedSize(totalBytes, header.Size); err != nil {
 			return nil, err
 		}
+		name := filepath.ToSlash(filepath.Clean(header.Name))
+		if err = keepProgramHead(programs, name, tarReader); err != nil {
+			return nil, err
+		}
 		// check for required files and executable
-		switch filepath.ToSlash(filepath.Clean(header.Name)) {
+		switch name {
 		case "bin/" + binaryName:
 			hasBinPlugin = true
-			if requireExecutable && header.FileInfo().Mode()&0111 == 0 {
-				return nil, fmt.Errorf("bin/%s is not executable", binaryName)
-			}
+			notExecutable = requireExecutable && header.FileInfo().Mode()&0111 == 0
 		case pluginMetaFile:
 			metadata, err = decodeArchiveMetadata(tarReader, header.Size)
 			if err != nil {
@@ -82,17 +100,33 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 		}
 	}
 
-	if metadata == nil {
-		return nil, errors.New("missing required plugin.yaml")
-	}
+	return metadata, checkPackaged(metadata, binaryName, hasBinPlugin, notExecutable)
+}
 
+// keepProgramHead reads into programs the first bytes of an entry that is a program of the package.
+func keepProgramHead(programs map[string][]byte, name string, entry io.Reader) error {
+	if programs == nil || (name != "bin/plugin" && name != "bin/plugin.exe") {
+		return nil
+	}
+	head, err := io.ReadAll(io.LimitReader(entry, binaryHeaderSize))
+	programs[name] = head
+	return err
+}
+
+// checkPackaged refuses a package that misses its manifest, or the program that its manifest needs.
+func checkPackaged(metadata *config.PluginMeta, binaryName string, hasBinary, notExecutable bool) error {
+	switch {
+	case metadata == nil:
+		return errMissingManifest
+	case notExecutable:
+		return fmt.Errorf("bin/%s is not executable: %w", binaryName, errMissingBinary)
 	// Only plugins with backend capabilities ship a binary; UI-only plugins
 	// consist of plugin.yaml and their compiled assets.
-	if metadata.HasBackendCapabilities() && !hasBinPlugin {
-		return nil, errors.New("missing required binary")
+	case metadata.HasBackendCapabilities() && !hasBinary:
+		return errMissingBinary
+	default:
+		return nil
 	}
-
-	return metadata, nil
 }
 
 func decodeArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, error) {
@@ -180,7 +214,7 @@ func unpackPluginStream(compressed io.Reader, destination string, themes *themeA
 	var totalBytes int64
 
 	// iterate through the files in the tarball
-	for {
+	for entries := 1; ; entries++ {
 		var header *tar.Header
 		header, err = tarReader.Next()
 		if err != nil {
@@ -189,6 +223,9 @@ func unpackPluginStream(compressed io.Reader, destination string, themes *themeA
 			}
 
 			return err
+		}
+		if entries > maxArchiveEntries {
+			return errTooManyEntries
 		}
 
 		// Check file size against MaxPluginSize before extraction

@@ -1044,7 +1044,7 @@ func TestShutdownClosesTheSessionsOfTheListenerWhenARequestOutlastsTheDrain(t *t
 
 	h.relay.drain = drainHTTPServer
 	h.relay.restartListener()
-	h.url = h.service.GetStatus().Endpoint
+	h.url = h.service.statusView().Endpoint
 	later := h.connect(t, nil)
 
 	h.relay.gens.release(gate, blocked) // the forced close ends the blocked write, and the request returns

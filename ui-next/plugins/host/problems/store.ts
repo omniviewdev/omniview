@@ -3,7 +3,7 @@ import { badgeOf, UNSEARCHED } from '../../../shell/panel/problems/model';
 import type { Fixes, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
 import type { ProblemsApi } from './api';
-import { reading } from './reading';
+import { reading, withLimit } from './reading';
 
 // What a window needs of the host's list of problems before anybody opens it: the badge of the tool's tab, and the publication of what only the window knows (a plugin whose interface did not load, the activity
 // service it cannot observe, extensions it refused). The list itself (`./list.ts`) is loaded with the tool's body.
@@ -33,12 +33,14 @@ export type HostProblems = {
   readonly publish: (source: WindowSource, rows: readonly Published[]) => void;
   /** The commands offered for firing alerts, by the id of each alert's record. */
   readonly fixes: (byRecord: ReadonlyMap<string, Fixes>) => void;
-  /** A plugin's name changed: the rows that name one are made again. */
+  /** A name changed, of a plugin or a connection: what names one is made again. */
   readonly renamed: () => void;
 
   // What the list is made from.
   readonly api: ProblemsApi | undefined;
   readonly nameOfPlugin: (plugin: string) => string;
+  /** What the window calls a connection, or nothing where it has no name for it. */
+  readonly nameOfConnection: (plugin: string, connection: string) => string | undefined;
   readonly offered: () => ReadonlyMap<string, Fixes>;
   /** Calls `changed` when the host's list may be another, and `made` when only what the window adds to its rows is. */
   readonly follow: (changed: () => void, made: () => void) => () => void;
@@ -81,7 +83,7 @@ export function publication(source: WindowSource, rows: readonly Published[]): s
 }
 
 /** With no `api` the window has no problems service: nothing is read or told, and the tool says nothing. */
-export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string): HostProblems {
+export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (plugin: string) => string, nameOfConnection: HostProblems['nameOfConnection']): HostProblems {
   const listeners = new Set<() => void>();
   const followers = new Set<{ readonly changed: () => void; readonly made: () => void }>();
   let snapshot: { readonly badge: ToolBadge | undefined } = { badge: undefined };
@@ -107,6 +109,8 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
 
   /** What each source of this window says, and what the host was last told of it. */
   const said = new Map<WindowSource, { latest: string; told: string | undefined; telling: boolean }>();
+  /** How often the window reached its host again: a publication answered across that was told to a host that is gone. */
+  let reconnects = 0;
 
   async function tell(source: WindowSource): Promise<void> {
     const state = said.get(source);
@@ -117,9 +121,12 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     state.telling = true;
     while (state.latest !== state.told && attached) {
       const body = state.latest;
+      const to = reconnects;
       try {
-        await api.publish(body);
-        state.told = body;
+        await withLimit(api.publish(body));
+        if (to === reconnects) {
+          state.told = body;
+        }
       } catch (error) {
         // It is told again with the next change, of the list or of what the window says.
         console.error('[problems] could not publish what the window knows', error);
@@ -159,6 +166,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       attached = true;
       // A host that the window reconnected to may be another one, which holds nothing the window said.
       const stop = api?.onChange(changed, () => {
+        reconnects += 1;
         for (const state of said.values()) {
           state.told = undefined;
         }
@@ -194,6 +202,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
     renamed: made,
     api,
     nameOfPlugin,
+    nameOfConnection,
     offered: () => offered,
     follow: (onChanged, onMade) => {
       const follower = { changed: onChanged, made: onMade };

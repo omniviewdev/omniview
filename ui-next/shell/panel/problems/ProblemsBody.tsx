@@ -1,5 +1,5 @@
 import { Button, Chip, DataView, IconButton, MissingValue, SearchField, Status, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
-import { createContext, useContext, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -8,14 +8,17 @@ import { ToolColumn } from '../ToolColumn';
 import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
-import type { Condition, FacetCount, Problems, ProblemsSnapshot } from './types';
-import { leftOutLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, ROLE_OF, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
+import { DETAILS_ICON, detailsLabel, leftOutLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, ROLE_OF, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
 // host) with the severities and categories of what matches; below it, what the host could not evaluate, which never counts on the tab. While nothing is listed, it shows the panel's empty state, but never for a list it
 // could not read. It reads the store through `useSyncExternalStore`, so it renders when the store said something changed
 // and for nothing else, and the store keeps every row's object while it says the same, so a row renders only when its own problem did (the kit's table renders a row when its object changes).
+//
+// A row of a finding opens the finding's sheet, by its click and by a button of its own; the host gives the sheet. A button of a row that has the focus goes with its row, or with the sheet that was opened from it:
+// the focus then goes to the same button of the row, or of the one that took its place, and not to the page.
 //
 // No Since column and no inspector yet (docs/ui-next/status/PT1.md), and no control stands in for
 // work that is not built. A row goes to its subject; the button in the row does the same as the row's click, because a row is not a Tab stop and every control is one (A14). The tool's one command is Columns, in the column of tools at the left
@@ -27,6 +30,7 @@ const TOOLS_LABEL = 'Problems tools';
 /** The open command of the window, which the buttons of the rows reach without the stable column list having to know it: the list is made once, and a cell is a function of its row alone. */
 const OpenContext = createContext<OpenSubject | null>(null);
 const FixMenuContext = createContext<string | null>(null);
+const DetailsContext = createContext<((condition: Condition) => void) | null>(null);
 
 function useOpen(): OpenSubject {
   const open = useContext(OpenContext);
@@ -48,6 +52,8 @@ function OpenButton({ condition }: { readonly condition: Condition }) {
       variant="ghost"
       size="row"
       disabledReason={subject === undefined ? NO_PAGE : undefined}
+      data-problem-command="open"
+      data-problem={condition.key}
       onClick={(event) => {
         if (subject !== undefined) {
           open(subject, event);
@@ -57,12 +63,26 @@ function OpenButton({ condition }: { readonly condition: Condition }) {
   );
 }
 
+function DetailsButton({ condition }: { readonly condition: Condition }) {
+  const details = useContext(DetailsContext);
+  if (condition.finding === undefined) {
+    return null;
+  }
+
+  return <IconButton icon={DETAILS_ICON} label={detailsLabel(condition)} variant="ghost" size="row" data-problem-command="details" data-problem={condition.key} onClick={() => details?.(condition)} />;
+}
+
 function ProblemCommands({ condition }: { readonly condition: Condition }) {
   const menu = useContext(FixMenuContext);
   const { fixes } = condition;
   const fix = fixes?.[0];
   if (fix === undefined) {
-    return <OpenButton condition={condition} />;
+    return condition.finding === undefined ? <OpenButton condition={condition} /> : (
+      <div className={styles.actions}>
+        <OpenButton condition={condition} />
+        <DetailsButton condition={condition} />
+      </div>
+    );
   }
 
   const more = `Fix ${condition.label}`;
@@ -157,12 +177,15 @@ function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly
 
   return (
     <details className={styles.unsure}>
-      <summary>{`${UNSURE_LABEL} (${String(total)})`}</summary>
+      <summary>{`${UNSURE_LABEL} (${rows.length < total ? `${String(rows.length)} of ${String(total)}` : String(total)})`}</summary>
       <ul aria-label={UNSURE_LABEL}>
         {rows.map((row) => (
           <li key={row.key}>
             <span>{row.title}</span>
-            <OpenButton condition={row} />
+            <span className={styles.actions}>
+              <OpenButton condition={row} />
+              <DetailsButton condition={row} />
+            </span>
           </li>
         ))}
       </ul>
@@ -197,21 +220,39 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <OpenButton condition={row} /> },
 ];
 
-const FIX_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
+const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   ...COLUMNS.slice(0, -1),
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> },
 ];
 
 const keyOf = (row: Condition): string => row.key;
 
+/** Where the focus was on a row: the button's command, its row, and its place among the buttons of that command. */
+type RowFocus = { readonly element: Element | null; readonly command: string; readonly key: string; readonly index: number };
+
+const commandsOf = (body: Element, command: string): HTMLElement[] => [...body.querySelectorAll<HTMLElement>(`[data-problem-command="${command}"]`)];
+
+/** Gives a focus that is lost to the button it was on, else to that button of the row in its place, else to the search. */
+function refocus(body: HTMLElement | null, { command, key, index }: RowFocus): void {
+  if (body === null || (document.activeElement !== null && document.activeElement !== document.body)) {
+    return;
+  }
+
+  const buttons = commandsOf(body, command);
+  const button = buttons.find((one) => one.dataset.problem === key) ?? buttons[Math.min(index, buttons.length - 1)];
+  (button ?? body.querySelector<HTMLElement>('[data-shell-part="problemsSearch"] input'))?.focus();
+}
+
 type ProblemsBodyProps = {
   /** What is wrong now. */
   readonly problems: Problems;
   /** Opens a row's subject: the host's, by the open model's rules (the click's modifiers pick the disposition). */
   readonly open: OpenSubject;
+  /** Draws the sheet of a row's finding: mounting is opening, and `close` takes it away. */
+  readonly details: (condition: Condition, finding: FindingRef, close: () => void) => ReactNode;
 };
 
-export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElement {
+export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
   const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded } = snapshot;
   const columns = useHostColumns(HOST_SCOPES.problems, COLUMNS, 'tools');
@@ -246,9 +287,51 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
     };
   }, problems);
 
+  const body = useRef<HTMLDivElement>(null);
+  const focused = useRef<RowFocus | null>(null);
+  const [opened, setOpened] = useState<Condition | null>(null);
+  const openedFrom = useRef<RowFocus | null>(null);
+
+  const focusOf = (command: string, key: string, element: Element | null): RowFocus => ({
+    element, command, key, index: body.current === null ? 0 : commandsOf(body.current, command).findIndex((one) => one.dataset.problem === key),
+  });
+  const onFocus = (event: FocusEvent): void => {
+    const { problemCommand, problem } = (event.target as HTMLElement).dataset;
+    focused.current = problemCommand === undefined || problem === undefined ? null : focusOf(problemCommand, problem, event.target);
+  };
+
+  useLayoutEffect(() => {
+    const held = focused.current;
+    if (held !== null && held.element?.isConnected === false) {
+      focused.current = null;
+      refocus(body.current, held);
+    }
+  }, [rows, unsure]);
+
+  useLayoutEffect(() => {
+    const from = openedFrom.current;
+    if (opened === null && from !== null) {
+      openedFrom.current = null;
+      // After the sheet gave the focus back to what had it, where that is still there.
+      queueMicrotask(() => {
+        refocus(body.current, from);
+      });
+    }
+  }, [opened]);
+
+  const showDetails = (condition: Condition): void => {
+    // The row's button takes the focus before the sheet opens, so that it is what the sheet gives it back to: a press does not focus a button in every engine, and a press on the row focuses the table.
+    if (body.current !== null) {
+      commandsOf(body.current, 'details').find((one) => one.dataset.problem === condition.key)?.focus({ preventScroll: true });
+    }
+
+    openedFrom.current = focusOf('details', condition.key, null);
+    setOpened(condition);
+  };
+
   // The tool's body: its column of tools where the window keeps choices of columns, and what the state of the tool draws beside it.
   const frame = (content: ReactNode): ReactElement => (
-    <div className={styles.problems} data-shell-part="problemsBody">
+    <div ref={body} className={styles.problems} data-shell-part="problemsBody" onFocus={onFocus}>
       {columns.chooser === undefined ? null : <ToolColumn label={TOOLS_LABEL}>{columns.chooser}</ToolColumn>}
       {content}
     </div>
@@ -282,34 +365,41 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
   return (
     <OpenContext value={open}>
       <FixMenuContext value={fixMenu}>
-        {frame(
-          <div className={styles.view}>
-            <Search problems={problems} snapshot={snapshot} />
-            {nothing()}
-            {columns.waiting || rows.length === 0 ? null : (
-              <DataView<Condition>
-                label={PROBLEMS_LABEL}
-                table={{
-                  rows,
-                  getRowKey: keyOf,
-                  columns: rows.some((row) => row.fixes?.length) ? FIX_COLUMNS : COLUMNS,
-                  layout: columns.layout,
-                  onLayoutChange: columns.onLayoutChange,
-                  lines: 1,
-                  rowsAreImmutable: true,
-                  onRowActivate: (row, event) => {
-                    if (row.subject !== undefined) {
-                      open(row.subject, event);
-                    }
-                  },
-                }}
-                footer={{ shown: rows.length, total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
-              />
-            )}
-            <Unsure rows={unsure} total={unsureTotal} />
-            {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
-          </div>,
-        )}
+        <DetailsContext value={showDetails}>
+          {frame(
+            <div className={styles.view}>
+              <Search problems={problems} snapshot={snapshot} />
+              {nothing()}
+              {columns.waiting || rows.length === 0 ? null : (
+                <DataView<Condition>
+                  label={PROBLEMS_LABEL}
+                  table={{
+                    rows,
+                    getRowKey: keyOf,
+                    columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined) ? COMMAND_COLUMNS : COLUMNS,
+                    layout: columns.layout,
+                    onLayoutChange: columns.onLayoutChange,
+                    lines: 1,
+                    rowsAreImmutable: true,
+                    onRowActivate: (row, event) => {
+                      if (row.finding !== undefined) {
+                        showDetails(row);
+                      } else if (row.subject !== undefined) {
+                        open(row.subject, event);
+                      }
+                    },
+                  }}
+                  footer={{ shown: rows.length, total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+                />
+              )}
+              <Unsure rows={unsure} total={unsureTotal} />
+              {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
+            </div>,
+          )}
+          {opened?.finding === undefined ? null : details(opened, opened.finding, () => {
+            setOpened(null);
+          })}
+        </DetailsContext>
       </FixMenuContext>
     </OpenContext>
   );

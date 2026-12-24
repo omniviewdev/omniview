@@ -21,9 +21,13 @@ function host() {
   const asked: Array<{ readonly query: string; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
   const published: string[] = [];
   const refusing = { publications: 0 };
+  /** Publications that are out until the test ends them. */
+  const out: Array<() => Promise<void>> = [];
+  const holding = { publications: 0 };
   let changed = (): void => undefined;
   let reconnected = (): void => undefined;
   const api: ProblemsApi = {
+    findings: async () => new Promise(() => undefined),
     search: async (encoded) => {
       const { promise, resolve, reject } = Promise.withResolvers<SearchAnswer>();
       const after = async (): Promise<void> => {
@@ -62,6 +66,17 @@ function host() {
       }
 
       published.push(encoded);
+      if (holding.publications > 0) {
+        holding.publications -= 1;
+        const { promise, resolve } = Promise.withResolvers<void>();
+        out.push(async () => {
+          resolve();
+          for (let turn = 0; turn < 4; turn += 1) {
+            await Promise.resolve();
+          }
+        });
+        await promise;
+      }
     },
     onChange: (listener, again) => {
       changed = listener;
@@ -73,7 +88,7 @@ function host() {
     },
   };
   return {
-    api, asked, badges, published, refusing,
+    api, asked, badges, published, refusing, out, holding,
     change: () => {
       changed();
     },
@@ -85,7 +100,7 @@ function host() {
 
 /** A window's problems with its tool on screen: what the window holds from its start, and the list its body reads. */
 function problems(of: ReturnType<typeof host>, nameOfPlugin = (id: string) => (id === '' ? 'Omniview' : `The ${id}`)) {
-  const window = createHostProblems(of.api, nameOfPlugin);
+  const window = createHostProblems(of.api, nameOfPlugin, () => undefined);
   const list = createProblemsList(window);
   return {
     ...list,
@@ -99,6 +114,11 @@ function problems(of: ReturnType<typeof host>, nameOfPlugin = (id: string) => (i
     },
   };
 }
+
+/** Every promise step that is due has run: a timer of no length is after them all. */
+const settled = async (): Promise<void> => new Promise((resolve) => {
+  setTimeout(resolve, 0);
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -298,11 +318,10 @@ describe('what the window publishes, when it has to say it again', () => {
     of.refusing.publications = 1;
     store.attach();
     store.publish('plugins', [plugin]);
-    await Promise.resolve();
-    await Promise.resolve();
+    await settled();
 
     of.change();
-    await Promise.resolve();
+    await settled();
 
     expect(of.published).toHaveLength(1);
   });
@@ -312,13 +331,13 @@ describe('what the window publishes, when it has to say it again', () => {
     const store = problems(of);
     store.attach();
     store.publish('plugins', [plugin]);
-    await Promise.resolve();
+    await settled();
     of.change();
-    await Promise.resolve();
+    await settled();
     expect(of.published).toHaveLength(1);
 
     of.reconnect();
-    await Promise.resolve();
+    await settled();
 
     expect(of.published).toEqual([of.published[0], of.published[0]]);
   });
@@ -334,11 +353,11 @@ describe('what the window publishes', () => {
     store.publish('activity', []);
     store.publish('plugins', [plugin]);
     store.publish('plugins', [plugin]);
-    await Promise.resolve();
+    await settled();
 
     expect(of.published).toHaveLength(1);
     store.publish('plugins', []);
-    await Promise.resolve();
+    await settled();
     expect(JSON.parse(of.published[1])).toEqual({ source: 'plugins', rows: [], gone: [] });
   });
 
@@ -350,5 +369,95 @@ describe('what the window publishes', () => {
 
     expect([size(body.rows[0].key), size(body.rows[0].label), size(body.rows[0].title), size(body.rows[0].sourceName), size(body.rows[0].targetName)].every((bytes, index) => bytes <= [256, 256, 2048, 128, 128][index])).toBe(true);
     expect(body.rows[0].subject).toEqual({ kind: 'page', page: 'p' });
+  });
+});
+
+describe('a publication that is out too long, or across a reconnect', () => {
+  const plugin = { key: 'plugin:a', severity: 'error', label: 'Stopped', title: 'Alpha stopped.', source: { id: 'a', name: 'Alpha' }, target: 'Alpha', subject: { kind: 'plugin', plugin: 'a' } } as const;
+
+  it('is given up when the host never answers, so that a later one is made', async () => {
+    vi.useFakeTimers();
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const of = host();
+    const store = problems(of);
+    of.holding.publications = 1;
+    store.attach();
+    store.publish('plugins', [plugin]);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    store.publish('plugins', []);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(of.published).toHaveLength(2);
+    expect(failed.mock.calls).toEqual([['[problems] could not publish what the window knows', new Error('The host did not answer.')]]);
+  });
+
+  it('is not taken as told to the host that the window reconnected to', async () => {
+    const of = host();
+    const store = problems(of);
+    of.holding.publications = 1;
+    store.attach();
+    store.publish('plugins', [plugin]);
+
+    of.reconnect();
+    await of.out[0]();
+
+    expect(of.published).toEqual([of.published[0], of.published[0]]);
+  });
+});
+
+describe('what bounds a read and a publication', () => {
+  it('reads nothing more once nobody looks at the list', async () => {
+    const of = host();
+    const window = createHostProblems(of.api, (id) => id, () => undefined);
+    window.attach();
+    const stop = createProblemsList(window).subscribe(() => undefined);
+    of.change();
+
+    stop();
+    await of.asked[0].reply(answer([row('a')]));
+
+    expect(of.asked).toHaveLength(1);
+  });
+
+  it('says nothing of the failure of a search that was replaced', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    store.search('kind:x');
+
+    await of.asked[0].fail(new Error('gone'));
+
+    expect(store.getSnapshot()).toMatchObject({ failed: false, refusal: undefined });
+  });
+
+  it('takes a refusal of the empty search for a list that was not read', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+
+    await of.asked[0].fail(Object.assign(new Error('refused'), { cause: { type: 'omniview:validation', title: 'Invalid', status: 400, detail: 'Unknown key "kind".' } }));
+
+    expect(store.getSnapshot()).toMatchObject({ failed: true, refusal: undefined });
+  });
+
+  it('shows no answer that comes after its read was given up', async () => {
+    vi.useFakeTimers();
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    await of.asked[0].reply(answer([row('late')]));
+
+    expect(store.getSnapshot()).toMatchObject({ failed: true, rows: [] });
+  });
+
+  it('publishes no more rows than the host takes', () => {
+    const rows = Array.from({ length: 501 }, (_, index) => ({ key: String(index), severity: 'info', label: 'l', title: 't', source: { id: 'a', name: 'A' }, target: undefined, subject: undefined }) as const);
+
+    const body = JSON.parse(publication('extensions', rows)) as { rows: unknown[] };
+
+    expect(body.rows).toHaveLength(500);
   });
 });

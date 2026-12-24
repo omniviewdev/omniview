@@ -72,6 +72,7 @@ function goneState(failure: LoadFailure, name: string): State {
     cause,
     title: GONE_TITLES[cause](name),
     sentence: failure.message,
+    waitsFor: failure.incompatibility?.waitsFor,
     faulted: words.faulted,
   };
 }

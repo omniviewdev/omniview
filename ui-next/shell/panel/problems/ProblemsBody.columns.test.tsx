@@ -84,7 +84,7 @@ function mount(rows: readonly Condition[], { document, answered = true, provided
         commits.push(phase);
       }}
     >
-      <ProblemsBody problems={problems} open={vi.fn<OpenSubject>()} />
+      <ProblemsBody details={() => null} problems={problems} open={vi.fn<OpenSubject>()} />
     </Profiler>
   );
   const view = render(provided ? <ColumnLayoutsContext.Provider value={layouts}>{body}</ColumnLayoutsContext.Provider> : body);

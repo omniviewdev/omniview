@@ -109,7 +109,6 @@ export type LocalPluginPreview = {
   readonly version: string;
   readonly description: string;
   readonly path: string;
-  readonly dev: boolean;
 };
 
 /** The work this page started on a plugin and has not seen the end of. */
@@ -138,6 +137,8 @@ export type State = {
   readonly cause: Cause | undefined;
   /** The status lane's headline, with the plugin's name. */
   readonly title: string;
+  /** The id of the plugin this one waits for, where that one needs an update. */
+  readonly waitsFor?: string | undefined;
   /** The status lane's sentence, in the host's words. For a failure it is the sentence the rail's tip says. */
   readonly sentence: string;
   /** Whether the state is a fault (the error glyph) and not a plugin on its way. */

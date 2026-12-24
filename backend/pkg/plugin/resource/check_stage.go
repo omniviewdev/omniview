@@ -190,7 +190,7 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 	if known && before.receipt == h.memberRevision && (f.rereading || (before.subject.Body != nil) == (body != nil)) {
 		return before, true, true
 	}
-	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m)), f.spec.history)
+	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m, !f.spec.sensitive())), f.spec.history)
 	made := madeAt(m.metadata)
 	version := uint64(0)
 	if known {

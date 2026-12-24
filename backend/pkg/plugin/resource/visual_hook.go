@@ -99,10 +99,11 @@ func (s *sourceSession) priorFacts(key string, touched map[string]*sourceMember)
 	return s.stale[key].facts
 }
 
-func observedOf(key string, member sourceMember) derived.Observed {
+// observedOf is a member as the derived store and the checks are given it, by the name the plugin chose only where it may be told.
+func observedOf(key string, member sourceMember, named bool) derived.Observed {
 	h := member.header
 	name := h.reference.Address.ID
-	if h.displayName != nil {
+	if named && h.displayName != nil {
 		name = *h.displayName
 	}
 	var labels map[string]string
@@ -155,7 +156,7 @@ func (s *sourceSession) visualSnapshotLocked(replaced map[string]sourceMember, e
 	}
 	for key, member := range s.members {
 		if member.header != nil {
-			batch.tx().Upsert(observedOf(key, member))
+			batch.tx().Upsert(observedOf(key, member, s.searchNamed))
 		}
 	}
 	batch.commit()
@@ -211,11 +212,25 @@ func (s *sourceSession) visualChangesLocked(touched map[string]*sourceMember, go
 	}
 	for key, next := range touched {
 		if next != nil && next.header != nil {
-			batch.tx().Upsert(observedOf(key, *next))
+			batch.tx().Upsert(observedOf(key, *next, s.searchNamed))
 		}
 	}
 	batch.commit()
 	s.coordinator.ctrl.visualDemand.observe(s)
+}
+
+// visualRenameLocked gives the derived store the members it holds again, after what they may be named by changed.
+func (s *sourceSession) visualRenameLocked() {
+	if s.visuals == nil || len(s.members) == 0 {
+		return
+	}
+	batch := newVisualBatch(s.visuals)
+	for key, member := range s.members {
+		if member.header != nil {
+			batch.tx().Upsert(observedOf(key, member, s.searchNamed))
+		}
+	}
+	batch.commit()
 }
 
 // visualDetachLocked releases the session's membership without saying any

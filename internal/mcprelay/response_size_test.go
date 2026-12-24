@@ -75,7 +75,7 @@ func TestResponseSizeOnlyAnAbsentKeyTakesTheDefault(t *testing.T) {
 
 	t.Run("the document of an older relay", func(t *testing.T) {
 		_, service, _ := keysRelayOver(t, olderDocument, nil)
-		require.Equal(t, agentout.DefaultResponseBytes, service.GetConfig().ResponseBytes)
+		require.Equal(t, agentout.DefaultResponseBytes, service.configView().ResponseBytes)
 	})
 }
 
@@ -85,36 +85,36 @@ func TestResponseSizeOnlyAnAbsentKeyTakesTheDefault(t *testing.T) {
 func TestResponseSizeAChangeAsksOnlyWhenItRaises(t *testing.T) {
 	store := &countingStore{memoryStore: &memoryStore{}}
 	relay, service, ctx := keysRelayWith(t, store, nil)
-	require.Equal(t, agentout.DefaultResponseBytes, service.GetConfig().ResponseBytes)
+	require.Equal(t, agentout.DefaultResponseBytes, service.configView().ResponseBytes)
 
 	refusing := &askedBroker{answer: false}
 	relay.broker = refusing.broker()
 	savesBefore, revision := store.saves.Load(), configRevisionOf(relay)
 	require.ErrorContains(t, service.SetResponseBytes(ctx, 65536), "approval denied")
-	require.Equal(t, agentout.DefaultResponseBytes, service.GetConfig().ResponseBytes, "a refused raise changes nothing")
+	require.Equal(t, agentout.DefaultResponseBytes, service.configView().ResponseBytes, "a refused raise changes nothing")
 	require.Equal(t, savesBefore, store.saves.Load())
 	require.Equal(t, revision, configRevisionOf(relay))
 	asked := refusing.questions()
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"response-bytes", asked[0].MCPName)
 	require.Equal(t, "Replies to AI tools go from 32 KiB to 64 KiB. "+
-		"Clients with the relay credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
+		"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
 	require.Equal(t, map[string]string{"scope": "Reply size in bytes", "before": "32768", "after": "65536"}, detailsOf(t, asked[0]))
 
 	relay.broker = nil
 	require.ErrorContains(t, service.SetResponseBytes(ctx, 65536), "approval unavailable")
-	require.Equal(t, agentout.DefaultResponseBytes, service.GetConfig().ResponseBytes)
+	require.Equal(t, agentout.DefaultResponseBytes, service.configView().ResponseBytes)
 
 	person := &askedBroker{answer: true}
 	relay.broker = person.broker()
 	require.NoError(t, service.SetResponseBytes(ctx, 65536))
-	require.Equal(t, 65536, service.GetConfig().ResponseBytes)
+	require.Equal(t, 65536, service.configView().ResponseBytes)
 	require.Len(t, person.questions(), 1)
 	require.Greater(t, store.saves.Load(), savesBefore)
 
 	revision = configRevisionOf(relay)
 	require.NoError(t, service.SetResponseBytes(ctx, 16384), "lowering applies at once")
-	require.Equal(t, 16384, service.GetConfig().ResponseBytes)
+	require.Equal(t, 16384, service.configView().ResponseBytes)
 	require.Greater(t, configRevisionOf(relay), revision)
 
 	revision, saves := configRevisionOf(relay), store.saves.Load()
@@ -125,7 +125,7 @@ func TestResponseSizeAChangeAsksOnlyWhenItRaises(t *testing.T) {
 
 	for _, size := range []int{0, -1, agentout.MinPersonBytes - 1, agentout.MaxResponseBytes + 1} {
 		require.ErrorContains(t, service.SetResponseBytes(ctx, size), "response bytes "+strconv.Itoa(size), "a size that a person may not set is refused")
-		require.Equal(t, 16384, service.GetConfig().ResponseBytes)
+		require.Equal(t, 16384, service.configView().ResponseBytes)
 	}
 	require.Len(t, person.questions(), 1, "and asks no one")
 
@@ -157,7 +157,7 @@ func TestResponseSizeTheQuestionSaysBothSizesOnItsFace(t *testing.T) {
 			require.NoError(t, service.SetResponseBytes(ctx, c.to))
 			asked := person.questions()
 			require.Len(t, asked, 1)
-			require.Equal(t, c.wantSentence+"Clients with the relay credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
+			require.Equal(t, c.wantSentence+"Clients with the agent server credential may be sent larger replies of what they are already allowed to read.", asked[0].Message)
 			require.Equal(t, c.wantAfterSize, detailsOf(t, asked[0])["after"], "the details are as they were")
 		})
 	}
@@ -222,7 +222,7 @@ func TestResponseSizeACallerThatIsNotTheWindowOfThePersonChangesNothing(t *testi
 	for _, size := range []int{agentout.MinPersonBytes, agentout.DefaultResponseBytes, agentout.MaxResponseBytes} {
 		require.ErrorIs(t, service.SetResponseBytes(t.Context(), size), errSettingsWindow)
 	}
-	require.Equal(t, agentout.DefaultResponseBytes, service.GetConfig().ResponseBytes)
+	require.Equal(t, agentout.DefaultResponseBytes, service.configView().ResponseBytes)
 	require.Equal(t, revision, configRevisionOf(relay))
 	require.Empty(t, person.questions())
 	require.NoError(t, service.SetResponseBytes(ctx, agentout.MinPersonBytes))

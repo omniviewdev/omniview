@@ -55,7 +55,7 @@ export const APPEARANCE = category('appearance', 'Appearance', 'Customize the lo
   setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'void', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('themeLight', 'text', 'Light theme', 'Used while the system appearance is light.', 'light', { group: 'theme', order: 4, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('density', 'text', 'Density', 'Choose comfortable spacing or a compact layout.', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']), group: 'layout-text', order: 5, display: 'segmented' }),
-  setting('textSize', 'text', 'Text size', 'Scale interface text independently of density. Terminal and code editor fonts stay unchanged.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
+  setting('textSize', 'text', 'Text size', 'Scale interface, terminal and code editor text independently of density.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
   setting('tabLabels', 'text', 'Tab labels', 'How much of a tab\'s name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab\'s tooltip always says the full name.', 'full', { options: opts(['full', 'Full'], ['short', 'Short'], ['icon', 'Icon only']), group: 'layout-text', order: 7, display: 'segmented' }),
   setting('windowMaterial', 'text', 'Window material', 'Whether the window is solid or lets the desktop show through. The four opacity settings below apply only when it is not Opaque.', 'opaque', { options: opts(['opaque', 'Opaque'], ['translucent', 'Translucent'], ['glass', 'Liquid Glass']), group: 'window-material', order: 8 }),
   setting('glassStyle', 'text', 'Glass style', 'How much of the desktop shows through Liquid Glass.', 'regular', { options: opts(['regular', 'Regular'], ['clear', 'Clear']), group: 'window-material', order: 9, display: 'segmented', visibleWhen: { setting: 'windowMaterial', equals: 'glass' } }),
@@ -169,7 +169,7 @@ export function withKeymap(client: SettingsClient): SettingsClient {
 }
 
 /** The Agent access page as the Go side declares it (`internal/settings/agent_access.go`): a view of the host draws it, and it holds no setting. */
-export const AGENT_ACCESS = category('agentAccess', 'Agent access', 'Which connections agents may use.', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
+export const AGENT_ACCESS = category('agentAccess', 'Agent access', 'The agent server, and which connections agents may use.', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
 
 /** A host that declares the Agent access page. */
 export function withAgentAccess(client: SettingsClient): SettingsClient {

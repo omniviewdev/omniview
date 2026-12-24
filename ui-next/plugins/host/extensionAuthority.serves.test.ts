@@ -35,6 +35,72 @@ async function rig(when: ReadonlyArray<Record<string, unknown>> = [widgets]) {
 const C1 = JSON.stringify(['owner', 'c1']);
 const C2 = JSON.stringify(['owner', 'c2']);
 
+describe('a label of the resource an outlet is at', () => {
+  const at = { plugin: 'owner', connection: 'c1', resourceKey: 'one' };
+  const key = JSON.stringify(['owner', 'c1', 'one', 'tier', 'web']);
+
+  it('draws an offer only where the host says yes, keeps it while the answer is not known, and follows the answer', async () => {
+    const { authority, drawn, at: go } = await rig([{ label: 'tier', equals: 'web' }]);
+    expect(servedNeeds(authority)).toEqual('');
+    go(at);
+    expect(servedNeeds(authority)).toEqual(key);
+    expect(drawn()).toEqual([]);
+
+    setServed(authority, key, null);
+    expect(drawn()).toEqual([]);
+    setServed(authority, key, true);
+    expect(drawn()).toEqual(['tested/pulse']);
+    setServed(authority, key, null);
+    expect(drawn()).toEqual(['tested/pulse']);
+    setServed(authority, key, false);
+    expect(drawn()).toEqual([]);
+
+    go({ ...at, resourceKey: 'two' });
+    expect(drawn()).toEqual([]);
+  });
+
+  it('takes the tests of the plugins in turn, so that none takes the places of another', async () => {
+    const offers = Array.from({ length: 4 }, (_, i) => ({ ...item, id: `pulse${i}` }));
+    const many = (id: string, of: typeof offers): ExtensionSource => ({ id, generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: of,
+      bindings: of.map((offer, i) => ({ offer: offer.id, target: 'host/status-bar', when: [{ label: `${id}${i}` }] })) }) });
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([many('aaa', offers), many('zzz', offers.slice(0, 1))]);
+    authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit: {}, subject: 'host', context: at });
+    const labels = servedNeeds(authority).split('\n').map(need => (JSON.parse(need) as string[])[3]);
+    expect(labels.slice(0, 2)).toEqual(['aaa0', 'zzz0']);
+  });
+
+  it('shares the tests of each resource out, whatever a plugin asks of other resources', async () => {
+    const offers = Array.from({ length: 3 }, (_, i) => [
+      { target: 'host/status-bar', at: i, offer: { ...item, id: `pulse${i}` } },
+      { target: 'host/top-bar', at: i, offer: { ...item, id: `top${i}`, protocol: 'host/top-item@1' } },
+    ]).flat();
+    const many = (id: string, targets: readonly string[]): ExtensionSource => {
+      const bound = offers.filter(entry => targets.includes(entry.target));
+
+      return { id, generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: bound.map(entry => entry.offer),
+        bindings: bound.map(({ target, at: i, offer }) => ({ offer: offer.id, target, when: [{ label: `${id}${i}` }] })) }) };
+    };
+
+    const authority = new ExtensionAuthority();
+    // aaa asks of both resources, zzz only of the second.
+    await authority.replaceSources([many('aaa', ['host/top-bar', 'host/status-bar']), many('zzz', ['host/status-bar'])]);
+    const put = (point: string, placement: 'top-bar' | 'status-bar', resourceKey: string) =>
+      authority.setPlacement({}, { point, owner: 'host', placement, ready: true, visible: true, visit: {}, subject: 'host', context: { ...at, resourceKey } });
+    put('host/top-bar', 'top-bar', 'one');
+    put('host/status-bar', 'status-bar', 'two');
+    const two = servedNeeds(authority).split('\n').map(need => JSON.parse(need) as string[]).filter(need => need[2] === 'two').map(need => need[3]);
+    expect(two.slice(0, 4)).toEqual(['aaa0', 'zzz0', 'aaa1', 'zzz1']);
+  });
+
+  it('asks once for two offers of the same test', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([source('tested', [{ label: 'tier' }]), source('other', [{ label: 'tier' }])]);
+    authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit: {}, subject: 'host', context: at });
+    expect(servedNeeds(authority)).toEqual(JSON.stringify(['owner', 'c1', 'one', 'tier', null]));
+  });
+});
+
 describe('what a connection serves', () => {
   it('draws an offer only where the answer is yes, and follows the catalog with the page open', async () => {
     const { authority, drawn } = await rig();
@@ -149,9 +215,12 @@ describe('what a connection serves', () => {
     expect(told).toBe(1);
   });
 
-  it('says that nothing asks when a later manifest tests nothing of an outlet that is answered', async () => {
-    expect((await rig([{ label: 'tier' }])).authority.asks()).toBe(false);
-    expect((await rig()).authority.asks()).toBe(true);
+  it('says that nothing asks when a later manifest tests nothing of its outlet', async () => {
+    const authority = new ExtensionAuthority();
+    const later = source('later', []);
+    await authority.replaceSources([{ ...later, manifest: JSON.stringify({ ...JSON.parse(later.manifest) as Record<string, unknown>, bindings: [{ offer: 'pulse', target: 'host/status-bar' }], fromLater: true }) }]);
+    expect(authority.asks()).toBe(false);
+    expect((await rig([{ label: 'tier' }])).authority.asks()).toBe(true);
   });
 
   it('needs no catalog for a placement whose offers ask nothing of one', async () => {

@@ -395,10 +395,9 @@ describe('Agent access', () => {
     expect(screen.getAllByRole('listitem').map((item) => item.querySelector('code')?.textContent)).toEqual(['a1', 'b2']);
   });
 
-  it('says at the top that no agent gets in while the server or a plugin is off for agents', async () => {
+  it('says at the top that no agent gets in while a plugin is off for agents', async () => {
     await page([agentRow({ serverOff: true, pluginOff: true })]);
 
-    expect(screen.getByText('The agent server is off: no agent reaches any connection until it is on.')).toBeInTheDocument();
     expect(screen.getByText('Agents are switched off for Acme.')).toBeInTheDocument();
     expect(screen.getByText('Connections of plugins that are not running are not shown.')).toBeInTheDocument();
   });

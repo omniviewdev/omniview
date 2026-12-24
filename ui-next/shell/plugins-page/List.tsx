@@ -99,9 +99,13 @@ type ListProps = {
   readonly onListingChoice: (id: string) => void;
   readonly releaseChangingId?: string | undefined;
   readonly onLocalPick?: ((kind: LocalPluginPick) => void) | undefined;
+  /** A plugin is being added: the button stays, so the focus has where to return, and takes no press. */
+  readonly localBusy?: boolean | undefined;
+  /** What the host is doing to a plugin that is not in the list yet. */
+  readonly working?: string | undefined;
 };
 
-export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick }: ListProps) {
+export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick, localBusy, working }: ListProps) {
   const { status, ids, selected } = useList(model);
   const localMenu = useMenu(onLocalPick === undefined ? [] : [
     { id: 'archive', kind: 'action', label: 'Install from file…', onSelect: () => {
@@ -251,7 +255,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
           <Button size="compact" variant="ghost" {...menuTrigger(sortMenu)}>Sort</Button>
           <span className={styles.refresh}>
             <IconButton label="Refresh the registry" icon="refresh" variant="ghost" size="row" disabledReason={catalog.fetching ? 'Refreshing the registry…' : undefined} onClick={catalog.refresh} />
-            {onLocalPick === undefined ? null : <IconButton label="Add a plugin" icon="plus" variant="ghost" size="row" {...menuTrigger(localMenu)} />}
+            {onLocalPick === undefined ? null : <IconButton label="Add a plugin" icon="plus" variant="ghost" size="row" disabledReason={localBusy === true ? 'Adding a plugin…' : undefined} {...menuTrigger(localMenu)} />}
           </span>
         </RovingGroup>
       </div>
@@ -260,6 +264,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
           {catalog.fetching ? 'Refreshing the registry…' : failed ? 'Registry unavailable' : catalog.failed ? `Can’t reach the registry. Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
         </div>
       ) : null}
+      {working === undefined ? null : <div className={styles.lane} role="status">{working}</div>}
       <div className={styles.scroll} data-pl-part="list-scroll" onKeyDownCapture={browse ? undefined : moveInstalledFocus}>{body}</div>
       {!loading && !failed ? <CollectionFooter shown={count} total={{ kind: 'exact', value: total }} noun="plugin" plural="plugins" data-pl-part="list-foot" /> : null}
     </section>

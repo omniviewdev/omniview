@@ -93,9 +93,9 @@ func checkPoint(name string, point *extmanifest.Point) error {
 	if err := checkFacts(name, point.Kind, point.Fields, point.Schema); err != nil {
 		return err
 	}
-	// Which kind a placement takes is the window's to hold a point to: here, a place this host does not have.
-	if _, ok := Lookup(point.Placement); !ok {
-		return refuse("placement of "+name, "a placement that this host has")
+	// Which kind a placement takes is the window's to hold a point to: here, a place this host does not have, or one of a point of its own.
+	if entry, ok := Lookup(point.Placement); !ok || entry.HostPoint != nil {
+		return refuse("placement of "+name, "a placement that a point of a plugin can have")
 	}
 	return nil
 }
@@ -184,7 +184,7 @@ func checkPublished(name string, offer *extmanifest.Offer, entry *Entry) error {
 	for _, own := range []struct {
 		member string
 		there  bool
-	}{{"fields", offer.Fields != nil}, {"schema", offer.Schema != nil}, {"optional", offer.Optional != nil}, {"linked", offer.Linked != nil}} {
+	}{{"fields", offer.Fields != nil}, {"schema", offer.Schema != nil}, {"optional", offer.Optional != nil}, {"linked", offer.Linked != nil && !entry.Linked}} {
 		if own.there {
 			return refuse(own.member+" of "+name, "this member to be omitted: the host publishes the definition of "+entry.HostPoint.Protocol)
 		}
@@ -194,8 +194,17 @@ func checkPublished(name string, offer *extmanifest.Offer, entry *Entry) error {
 			return refuse("requests of "+name, "distinct keys declared in fields")
 		}
 	}
+	if err := checkLinked(name, offer.Kind, offer.Linked); err != nil {
+		return err
+	}
 	if offer.Order != nil && !inOrderRange(offer.Order) {
 		return refuse("order of "+name, "a whole number from "+strconv.Itoa(OfferOrderMin)+" to "+strconv.Itoa(OfferOrderMax))
+	}
+	switch {
+	case entry.Kind == KindMenu && offer.Action == nil:
+		return refuse("action of "+name, "what the item does")
+	case len(entry.Actions) == 0 && offer.Action != nil:
+		return refuse("action of "+name, "this member to be omitted")
 	}
 	if err := knownAction(name, offer.Action); err != nil {
 		return err
@@ -232,5 +241,5 @@ func checkBinding(source string, offer declared, binding *extmanifest.Binding, p
 	if offer.point != nil && offer.point.Placement != point.Placement || offer.point == nil && isHostPoint {
 		return refuse("target of the binding of "+offer.name, "the point of the protocol of the offer")
 	}
-	return checkConditions(offer.name, placementsOf(binding.Target, offer.kind, points), binding.When)
+	return checkConditions(offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When)
 }

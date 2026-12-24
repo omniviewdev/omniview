@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -227,7 +228,14 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 }
 
 func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, opts *LoadPluginOptions) error {
-	if _, err := pm.LoadPlugin(id, opts); err != nil {
+	// An owner that runs a committed installation is not loaded again: an update of it whose cleanup is still pending refuses a load.
+	if err := pm.ensureOwnerRuns(id, opts); err != nil {
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+			// An owner that waits itself passes on what it waits for: that update is the one that starts them all.
+			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: cmp.Or(facts.WaitsFor, id),
+			}}
+		}
 		return ownerUnavailable()
 	}
 	pm.recordsMu.RLock()
@@ -240,6 +248,20 @@ func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, o
 		return grantDenied()
 	}
 	return nil
+}
+
+func (pm *pluginManager) ensureOwnerRuns(id string, opts *LoadPluginOptions) error {
+	pm.recordsMu.RLock()
+	record := pm.records[id]
+	running := record != nil && record.Phase == lifecycle.PhaseRunning
+	pm.recordsMu.RUnlock()
+	if running {
+		if recovery, err := pm.readArchiveRecovery(id); err == nil && recovery != nil && recovery.committed {
+			return nil
+		}
+	}
+	_, err := pm.LoadPlugin(id, opts)
+	return err
 }
 
 func (pm *pluginManager) bindConnectionSharing(meta config.PluginMeta, backend plugintypes.PluginBackend) error {
@@ -264,7 +286,15 @@ func (pm *pluginManager) bindConnectionSharing(meta config.PluginMeta, backend p
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	info, err := client.GetInfo(ctx)
-	if err != nil || info.GetPluginId() != meta.ID || info.GetHostConnectionsVersion() != contract.HostConnectionsWire {
+	if err != nil || info.GetPluginId() != meta.ID {
+		return ownerUnavailable()
+	}
+	if spoken := info.GetHostConnectionsVersion(); spoken < contract.HostConnectionsWire {
+		// A process of an older host's build: the plugin needs an update, and the owner has no part in it.
+		return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+			PluginProtocol: backend.NegotiatedVersion(), Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "",
+		}}
+	} else if spoken != contract.HostConnectionsWire {
 		return ownerUnavailable()
 	}
 	service := connshare.New(meta.ID, resources, pm.sharing.boundary)

@@ -4,120 +4,55 @@
 // A point the host declares itself also has the protocol it publishes (`hostPoint`), the facts it supplies (`facts`, `optional`) and the result it validates (`result`).
 // The runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority read it from here, and the Go checks read the same file as placements_gen.go: no other code keeps a list of placements, a table of caps or a test of what a placement takes.
 
+// The builders of the entries below name their members once, for the size of the window's entry; each keeps the literal type of what it is given.
+function placed<const P extends string, const K extends string, const A extends readonly string[], const L extends boolean, const S extends boolean, const Su extends number, const C extends number, const W extends number, const Ld extends string, const O extends boolean, const H extends boolean, const X extends object>(
+  placement: P, kind: K, actions: A, linked: L, scoped: S, surface: Su, contributor: C, edgeWindow: W, load: Ld, orderable: O, hideable: H, host: X,
+) {
+  return Object.freeze({ placement, kind, ...host, actions: Object.freeze(actions), linked, scoped, caps: Object.freeze({ surface, contributor, edgeWindow } as const), load, orderable, hideable } as const);
+}
+
+function published<const I extends string, const K extends string, const F extends object, const O extends readonly string[]>(id: I, kind: K, fields: F, optional: O) {
+  return Object.freeze({ id, published: true, kind, fields, optional } as const);
+}
+
+function declared<const I extends string, const L extends string, const Pr extends object, const Pl extends string>(id: I, label: L, protocol: Pr, placement: Pl) {
+  return Object.freeze({ owner: 'host', id, label, protocol, placement } as const);
+}
+
+const FACTS_1 = Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' } as const);
+const OPTIONAL_1 = Object.freeze(['plugin', 'connection', 'resourceType', 'resourceKey'] as const);
+const FACTS_2 = Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' } as const);
+const OPTIONAL_2 = Object.freeze(['resourceType', 'resourceKey', 'provider', 'type', 'id', 'name', 'scope', 'version'] as const);
+
 export const PLACEMENTS = Object.freeze({
-  'overview-section': Object.freeze({
-    placement: 'overview-section',
-    kind: 'section',
-    actions: Object.freeze([] as const),
-    linked: true,
-    scoped: true,
-    caps: Object.freeze({ surface: 4, contributor: 3, edgeWindow: 32 } as const),
-    load: 'visible',
-    orderable: false,
-    hideable: false,
-  } as const),
-  'context-menu': Object.freeze({
-    placement: 'context-menu',
-    kind: 'menu',
-    actions: Object.freeze(['info', 'openView', 'openLinked', 'command', 'action'] as const),
-    linked: false,
-    scoped: true,
-    caps: Object.freeze({ surface: 12, contributor: 3, edgeWindow: 32 } as const),
-    load: 'chosen',
-    orderable: false,
-    hideable: false,
-  } as const),
-  'detail-tab': Object.freeze({
-    placement: 'detail-tab',
-    kind: 'view',
-    actions: Object.freeze([] as const),
-    linked: true,
-    scoped: true,
-    caps: Object.freeze({ surface: 4, contributor: 3, edgeWindow: 32 } as const),
-    load: 'visible',
-    orderable: true,
-    hideable: true,
-  } as const),
-  'sidebar': Object.freeze({
-    placement: 'sidebar',
-    kind: 'view',
-    actions: Object.freeze([] as const),
-    linked: false,
-    scoped: false,
-    caps: Object.freeze({ surface: 16, contributor: 8, edgeWindow: 32 } as const),
-    load: 'chosen',
-    orderable: false,
-    hideable: false,
-  } as const),
-  'status-bar': Object.freeze({
-    placement: 'status-bar',
-    kind: 'item',
-    hostPoint: Object.freeze({ id: 'status-bar', protocol: 'host/status-item@1' } as const),
-    facts: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' } as const),
-    optional: Object.freeze(['plugin', 'connection', 'resourceType', 'resourceKey'] as const),
-    result: Object.freeze({
-      name: 'ItemV1',
-      members: Object.freeze({
-        text: Object.freeze({ type: 'text', max: 48 } as const),
-        icon: Object.freeze({ vocabulary: 'icon', optional: true } as const),
-        tone: Object.freeze({ vocabulary: 'tone', optional: true } as const),
-        tip: Object.freeze({ type: 'text', max: 256, optional: true } as const),
-        busy: Object.freeze({ type: 'flag', optional: true } as const),
-      } as const),
+  'overview-section': placed('overview-section', 'section', [], true, true, 4, 3, 32, 'visible', false, false, {}),
+  'context-menu': placed('context-menu', 'menu', ['info', 'openView', 'openLinked', 'command', 'action'], false, true, 12, 3, 32, 'chosen', false, false, {}),
+  'detail-tab': placed('detail-tab', 'view', [], true, true, 4, 3, 32, 'visible', true, true, {}),
+  'sidebar': placed('sidebar', 'view', [], false, false, 16, 8, 32, 'chosen', false, false, {}),
+  'status-bar': placed('status-bar', 'item', ['info', 'openView', 'command'], false, false, 8, 2, 32, 'idle-after-paint', true, true, { hostPoint: Object.freeze({ id: 'status-bar', protocol: 'host/status-item@1' } as const), facts: FACTS_1, optional: OPTIONAL_1, result: Object.freeze({
+    name: 'ItemV1',
+    members: Object.freeze({
+      text: Object.freeze({ type: 'text', max: 48 } as const),
+      icon: Object.freeze({ vocabulary: 'icon', optional: true } as const),
+      tone: Object.freeze({ vocabulary: 'tone', optional: true } as const),
+      tip: Object.freeze({ type: 'text', max: 256, optional: true } as const),
+      busy: Object.freeze({ type: 'flag', optional: true } as const),
     } as const),
-    actions: Object.freeze(['info', 'openView', 'command'] as const),
-    linked: false,
-    scoped: false,
-    caps: Object.freeze({ surface: 8, contributor: 2, edgeWindow: 32 } as const),
-    load: 'idle-after-paint',
-    orderable: true,
-    hideable: true,
-  } as const),
-  'top-bar': Object.freeze({
-    placement: 'top-bar',
-    kind: 'item',
-    hostPoint: Object.freeze({ id: 'top-bar', protocol: 'host/top-item@1' } as const),
-    facts: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' } as const),
-    optional: Object.freeze(['plugin', 'connection', 'resourceType', 'resourceKey'] as const),
-    result: Object.freeze({
-      name: 'TopItemV1',
-      members: Object.freeze({
-        icon: Object.freeze({ vocabulary: 'icon' } as const),
-        tip: Object.freeze({ type: 'text', max: 256 } as const),
-        tone: Object.freeze({ vocabulary: 'tone', optional: true } as const),
-        count: Object.freeze({ type: 'whole', min: 0, max: 99, optional: true } as const),
-      } as const),
+  } as const) }),
+  'top-bar': placed('top-bar', 'item', ['info', 'openView', 'command'], false, false, 4, 1, 32, 'idle-after-paint', true, true, { hostPoint: Object.freeze({ id: 'top-bar', protocol: 'host/top-item@1' } as const), facts: FACTS_1, optional: OPTIONAL_1, result: Object.freeze({
+    name: 'TopItemV1',
+    members: Object.freeze({
+      icon: Object.freeze({ vocabulary: 'icon' } as const),
+      tip: Object.freeze({ type: 'text', max: 256 } as const),
+      tone: Object.freeze({ vocabulary: 'tone', optional: true } as const),
+      count: Object.freeze({ type: 'whole', min: 0, max: 99, optional: true } as const),
     } as const),
-    actions: Object.freeze(['info', 'openView', 'command'] as const),
-    linked: false,
-    scoped: false,
-    caps: Object.freeze({ surface: 4, contributor: 1, edgeWindow: 32 } as const),
-    load: 'idle-after-paint',
-    orderable: true,
-    hideable: true,
-  } as const),
-  'settings-editor': Object.freeze({
-    placement: 'settings-editor',
-    kind: 'view',
-    actions: Object.freeze([] as const),
-    linked: false,
-    scoped: false,
-    caps: Object.freeze({ surface: 2, contributor: 32, edgeWindow: 32 } as const),
-    load: 'visible',
-    orderable: false,
-    hideable: false,
-  } as const),
-  'settings-page': Object.freeze({
-    placement: 'settings-page',
-    kind: 'view',
-    actions: Object.freeze([] as const),
-    linked: false,
-    scoped: false,
-    caps: Object.freeze({ surface: 2, contributor: 8, edgeWindow: 32 } as const),
-    load: 'chosen',
-    orderable: false,
-    hideable: false,
-  } as const),
+  } as const) }),
+  'settings-editor': placed('settings-editor', 'view', [], false, false, 2, 32, 32, 'visible', false, false, {}),
+  'settings-page': placed('settings-page', 'view', [], false, false, 2, 8, 32, 'chosen', false, false, {}),
+  'resource-tab': placed('resource-tab', 'view', [], true, true, 4, 3, 32, 'visible', true, true, { hostPoint: Object.freeze({ id: 'resource-tab', protocol: 'host/resource-tab@1' } as const), facts: FACTS_2, optional: OPTIONAL_2 }),
+  'resource-item': placed('resource-item', 'menu', ['info', 'openView', 'openLinked', 'command', 'action'], false, true, 12, 3, 32, 'chosen', false, false, { hostPoint: Object.freeze({ id: 'resource-item', protocol: 'host/resource-item@1' } as const), facts: FACTS_2, optional: OPTIONAL_2 }),
+  'resource-section': placed('resource-section', 'section', [], true, true, 6, 2, 32, 'visible', false, false, { hostPoint: Object.freeze({ id: 'resource-section', protocol: 'host/resource-section@1' } as const), facts: FACTS_2, optional: OPTIONAL_2 }),
 } as const);
 
 /** The id of a placement. */
@@ -139,9 +74,9 @@ export function placementTakes(placement: Placement, action: ActionKind): boolea
 
 /** The placements of each kind, in the order of the catalogue. */
 export const PLACEMENTS_BY_KIND = Object.freeze({
-  section: Object.freeze(['overview-section'] as const),
-  menu: Object.freeze(['context-menu'] as const),
-  view: Object.freeze(['detail-tab', 'sidebar', 'settings-editor', 'settings-page'] as const),
+  section: Object.freeze(['overview-section', 'resource-section'] as const),
+  menu: Object.freeze(['context-menu', 'resource-item'] as const),
+  view: Object.freeze(['detail-tab', 'sidebar', 'settings-editor', 'settings-page', 'resource-tab'] as const),
   item: Object.freeze(['status-bar', 'top-bar'] as const),
 });
 
@@ -157,7 +92,7 @@ export const OWNER_KINDS = Object.freeze(['section', 'menu', 'view'] as const);
 export const HOST_OWNER = 'host';
 
 /** The generation of the host's own source: names this build of the catalogue, and is fixed for as long as the window runs. */
-export const HOST_GENERATION = 'bc2b3e2489fd2568';
+export const HOST_GENERATION = 'b7a9926df15406f1';
 
 /** The owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one. */
 export const RESERVED_OWNERS = Object.freeze(['host', 'visuals', 'navigation'] as const);
@@ -172,20 +107,11 @@ export const OFFER_ORDER = Object.freeze({ min: 0, max: 100, default: 50 } as co
 
 /** The protocols the host publishes, by id: an offer names one and carries no definition of its own, so the catalogue is the definition. */
 export const PUBLISHED_PROTOCOLS = Object.freeze({
-  'host/status-item@1': Object.freeze({
-    id: 'host/status-item@1',
-    published: true,
-    kind: 'item',
-    fields: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' } as const),
-    optional: Object.freeze(['plugin', 'connection', 'resourceType', 'resourceKey'] as const),
-  } as const),
-  'host/top-item@1': Object.freeze({
-    id: 'host/top-item@1',
-    published: true,
-    kind: 'item',
-    fields: Object.freeze({ plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' } as const),
-    optional: Object.freeze(['plugin', 'connection', 'resourceType', 'resourceKey'] as const),
-  } as const),
+  'host/status-item@1': published('host/status-item@1', 'item', FACTS_1, OPTIONAL_1),
+  'host/top-item@1': published('host/top-item@1', 'item', FACTS_1, OPTIONAL_1),
+  'host/resource-tab@1': published('host/resource-tab@1', 'view', FACTS_2, OPTIONAL_2),
+  'host/resource-item@1': published('host/resource-item@1', 'menu', FACTS_2, OPTIONAL_2),
+  'host/resource-section@1': published('host/resource-section@1', 'section', FACTS_2, OPTIONAL_2),
 } as const);
 
 /** A protocol the host publishes. */
@@ -198,8 +124,11 @@ export function publishedProtocol(id: string): PublishedProtocol | undefined {
 
 /** The points the host declares, by the name an author writes. */
 export const HOST_POINTS = Object.freeze({
-  statusBar: Object.freeze({ owner: 'host', id: 'status-bar', label: 'Status bar', protocol: PUBLISHED_PROTOCOLS['host/status-item@1'], placement: 'status-bar' } as const),
-  topBar: Object.freeze({ owner: 'host', id: 'top-bar', label: 'Top bar', protocol: PUBLISHED_PROTOCOLS['host/top-item@1'], placement: 'top-bar' } as const),
+  statusBar: declared('status-bar', 'Status bar', PUBLISHED_PROTOCOLS['host/status-item@1'], 'status-bar'),
+  topBar: declared('top-bar', 'Top bar', PUBLISHED_PROTOCOLS['host/top-item@1'], 'top-bar'),
+  resourceTab: declared('resource-tab', 'Resource tab', PUBLISHED_PROTOCOLS['host/resource-tab@1'], 'resource-tab'),
+  resourceItem: declared('resource-item', 'Resource item', PUBLISHED_PROTOCOLS['host/resource-item@1'], 'resource-item'),
+  resourceSection: declared('resource-section', 'Resource section', PUBLISHED_PROTOCOLS['host/resource-section@1'], 'resource-section'),
 } as const);
 
 /** A point the host declares. */
@@ -238,4 +167,5 @@ export type TopItemV1 = {
 };
 
 /** What an offer answers, by the protocol it is built to. */
-export type ResultOf<P extends PublishedProtocol> = { 'host/status-item@1': ItemV1; 'host/top-item@1': TopItemV1 }[P['id']];
+type Results = { 'host/status-item@1': ItemV1; 'host/top-item@1': TopItemV1 };
+export type ResultOf<P extends PublishedProtocol> = P['id'] extends keyof Results ? Results[P['id']] : never;

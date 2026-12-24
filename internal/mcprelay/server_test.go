@@ -296,7 +296,7 @@ func newHarnessWith(t *testing.T, configure func(*Options)) *harness {
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	cleanupRelayListener(t, relay)
 
-	status := service.GetStatus()
+	status := service.statusView()
 	require.True(t, status.Running, status.Error)
 	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, hub: hub, store: store, url: status.Endpoint,
 		token: relayToken(relay), presenter: presenter, activity: activity}
@@ -598,7 +598,7 @@ func newNativeRelayHarnessWith(t *testing.T, source *generatedNativeSource, hist
 	require.NoError(t, relay.loadConfig())
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
-	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, url: service.GetStatus().Endpoint, token: relayToken(relay),
+	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, url: service.statusView().Endpoint, token: relayToken(relay),
 		presenter: presenter, activity: activity}, provider, stopPlugin
 }
 
@@ -770,7 +770,7 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 func TestRelayViewsAndPresets(t *testing.T) {
 	h := newHarness(t)
 
-	views, err := h.service.ListTools(Scope{})
+	views, err := h.service.toolViews(Scope{})
 	require.NoError(t, err)
 	byName := map[string]ToolView{}
 	for _, v := range views {
@@ -785,16 +785,16 @@ func TestRelayViewsAndPresets(t *testing.T) {
 	require.Equal(t, "required", byName["kubernetes_delete_resource"].ConfirmSource)
 	require.True(t, byName["kubernetes_list_connections"].BuiltIn)
 
-	connectionViews, err := h.service.ListTools(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
+	connectionViews, err := h.service.toolViews(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
 	require.NoError(t, err)
 	require.Equal(t, "inherited", connectionViews[0].EnabledSource)
 
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
 	require.NoError(t, h.service.SaveUserPreset(h.settingsCtx, "Ops"))
-	presets := h.service.ListPresets()
+	presets := h.service.presetViews()
 	require.Equal(t, "Ops", presets[3].Name)
-	require.Equal(t, "Ops", h.service.GetConfig().GlobalPreset)
-	require.Equal(t, []string{"Ops"}, h.service.GetConfig().UserPresets)
+	require.Equal(t, "Ops", h.service.configView().GlobalPreset)
+	require.Equal(t, []string{"Ops"}, h.service.configView().UserPresets)
 
 	policies, err := h.service.ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
@@ -805,24 +805,24 @@ func TestRelayViewsAndPresets(t *testing.T) {
 	require.Equal(t, "Ops", policies[0].EffectivePreset)
 
 	require.ErrorContains(t, h.service.DeleteUserPreset(h.settingsCtx, "Ops"), "in use")
-	require.ErrorContains(t, h.service.SetPort(80), "port must be")
+	require.ErrorContains(t, h.service.SetPort(h.settingsCtx, 80), "port must be")
 	require.ErrorContains(t, h.service.ListToolsErr(Scope{PluginID: "kubernetes"}), "scope needs")
 }
 
 func (s *ServiceWrapper) ListToolsErr(scope Scope) error {
-	_, err := s.ListTools(scope)
+	_, err := s.toolViews(scope)
 	return err
 }
 
 func TestRelayDisableStopsListener(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.service.SetEnabled(h.settingsCtx, false))
-	status := h.service.GetStatus()
+	status := h.service.statusView()
 	require.False(t, status.Running)
 	require.False(t, status.Enabled)
 	_, err := http.Post(h.url, "application/json", nil)
 	require.Error(t, err)
-	require.NoError(t, h.service.RotateToken())
+	require.NoError(t, h.service.RotateToken(h.settingsCtx))
 	require.NotEqual(t, h.token, relayToken(h.relay))
 }
 
@@ -876,7 +876,7 @@ func TestRelayHTTPRunsActionsOnTheirRoutesAndPreservesIntegers(t *testing.T) {
 	require.NoError(t, service.ApplyPreset(settingsCtx, Scope{}, actions.PresetAll))
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	cleanupRelayListener(t, relay)
-	h := &harness{url: service.GetStatus().Endpoint, token: relayToken(relay)}
+	h := &harness{url: service.statusView().Endpoint, token: relayToken(relay)}
 	session := h.connect(t, nil)
 	for _, scope := range []string{"plugin", "connection"} {
 		t.Run(scope, func(t *testing.T) {
@@ -930,7 +930,7 @@ func TestStoppedRelayIgnoresLateInventory(t *testing.T) {
 	delete(h.hub.declared, "alpha")
 	h.hub.mu.Unlock()
 	h.relay.resync()
-	views, err := h.service.ListTools(Scope{})
+	views, err := h.service.toolViews(Scope{})
 	require.NoError(t, err)
 	for _, view := range views {
 		require.False(t, view.Listed, "stopped relay must not publish tools")
@@ -943,7 +943,7 @@ func TestScopedActionToolReadinessUsesNativeState(t *testing.T) {
 	connections.states = map[string][]resource.ConnectionState{
 		"kubernetes": {{Connection: sdktypes.Connection{ID: "prod"}, Readiness: sdktypes.ConnectionStatusDisconnected}},
 	}
-	views, err := h.service.ListTools(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
+	views, err := h.service.toolViews(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
 	require.NoError(t, err)
 	require.NotEmpty(t, views)
 	for _, view := range views {
@@ -956,7 +956,7 @@ func TestScopedActionToolReadinessUsesNativeState(t *testing.T) {
 		}
 	}
 	connections.stateErr = errors.New("readiness unavailable")
-	_, err = h.service.ListTools(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
+	_, err = h.service.toolViews(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
 	require.ErrorContains(t, err, "readiness unavailable")
 }
 
@@ -1078,7 +1078,7 @@ func TestGeneratedViewUsesSelectedScopePolicy(t *testing.T) {
 		{Scope{}, false, false},
 		{Scope{PluginID: "kubernetes", ConnectionID: "prod"}, true, true},
 	} {
-		views, err := h.service.ListTools(tc.scope)
+		views, err := h.service.toolViews(tc.scope)
 		require.NoError(t, err)
 		found := false
 		for _, view := range views {
