@@ -192,7 +192,7 @@ func TestADocumentThatIsNoNameIsRefused(t *testing.T) {
 func TestTheWindowsAreToldWhenWhatTheyAreToSendChanges(t *testing.T) {
 	store := agentcontext.NewStore()
 	var told []string
-	wants := SharingSink(store, func(topic, payload string) { told = append(told, topic+" "+payload) })
+	wants := NewEvents(store, func(topic, payload string) { told = append(told, topic+" "+payload) }).SetSharing
 
 	wants(agentcontext.SharingOff)
 	require.Empty(t, told, "nothing was shared before")
@@ -205,4 +205,21 @@ func TestTheWindowsAreToldWhenWhatTheyAreToSendChanges(t *testing.T) {
 		`agentcontext:wants {"sharing":"page"}`, `agentcontext:wants {"sharing":"selection"}`, `agentcontext:wants {"sharing":"off"}`,
 	}, told)
 	assert.Equal(t, agentcontext.SharingOff, store.Sharing())
+}
+
+// The loaded callback can run after the page that it speaks of has published, and a page sends its record only when it
+// changes: the windows are asked for it again.
+func TestAPageLoadDropsTheRecordAndAsksTheWindowsForTheirs(t *testing.T) {
+	r := newRig(t)
+	window := r.open(1)
+	var told []string
+	events := NewEvents(r.store, func(topic, payload string) { told = append(told, topic+" "+payload) })
+	require.NoError(t, r.service.Publish(call(window), "a", recordOf("one")))
+
+	events.PageLoaded("window-1")
+
+	assert.Empty(t, r.holds("window-1"))
+	assert.Equal(t, []string{`agentcontext:wants {"sharing":"selection"}`}, told)
+	require.NoError(t, r.service.Publish(call(window), "a", recordOf("one")))
+	assert.Equal(t, "one", r.holds("window-1"))
 }

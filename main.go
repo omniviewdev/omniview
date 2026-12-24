@@ -1014,6 +1014,7 @@ func main() {
 	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageWindows{&windowService}, time.Now)
 	app.OnShutdown(pageView.Close)
 	pageHost.Observe(pageView.Changed)
+	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -1531,7 +1532,7 @@ func main() {
 		HostTools:           hostFamilies,
 		Access:              graphAccess,
 		Notifier:            mcprelay.NewWailsNotifier(),
-		ContextWants:        agentcontextdesktop.SharingSink(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) }),
+		ContextWants:        pageEvents.SetSharing,
 		RefusedPluginIDs:    pluginManager.RefusedPluginIDs,
 		QuarantineSettled:   pluginManager.SettleRefusedIDs,
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
@@ -1821,7 +1822,7 @@ func main() {
 		},
 	})
 	// A page that loads says nothing of what the one before it showed.
-	window.Observe(windowService, pageView.Changed, pageStore.Unload)
+	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
 	audit.verifyAuditPolicy(windowService)
 	app.RegisterService(application.NewService(windowService))
 	audit.verifyServiceTypes(append(registered, windowService)...)

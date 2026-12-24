@@ -86,3 +86,21 @@ func TestAnObserverHearsOfFocusVisibilityAndWindowsThatComeAndGo(t *testing.T) {
 	h.service.windowLoaded(MainWindowName)
 	assert.Equal(t, []string{MainWindowName}, loaded)
 }
+
+func TestAnObserverHearsOfASavedWindowThatIsMade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), SessionFileName)
+	first := newTestHarness(t, path, time.Second)
+	saved, err := first.service.Open(OpenRequest{Kind: KindWorkspace})
+	require.NoError(t, err)
+	require.NoError(t, first.service.ServiceShutdown())
+	restored := newTestHarness(t, path, time.Second)
+	changes := 0
+	Observe(restored.service, func() { changes++ }, func(string) {})
+
+	// The first saved window is made when the main window's page has loaded.
+	_, err = restored.service.GetState(callFrom(MainWindowName), MainWindowName)
+	require.NoError(t, err)
+
+	require.Contains(t, Workspaces(restored.service).Workspaces(), shown(saved))
+	assert.Positive(t, changes)
+}

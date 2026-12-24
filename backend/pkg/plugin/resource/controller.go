@@ -179,6 +179,8 @@ type pluginState struct {
 	generationID  string
 	features      resource.FeatureSet
 	featuresReady bool
+	// listed says that a listing of the plugin's connections has succeeded in this generation.
+	listed atomic.Bool
 	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
 	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by profilesMu.
 	laid                     *resource.ConnectionOverlay

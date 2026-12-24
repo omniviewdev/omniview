@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,14 +12,20 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+// listConnections publishes a list of the plugin's as a listing that succeeded does.
 func listConnections(c *controller, plugin string, ids ...string) {
-	c.connsMu.Lock()
-	defer c.connsMu.Unlock()
+	c.pluginsMu.RLock()
+	generation := c.plugins[plugin]
+	c.pluginsMu.RUnlock()
 	listed := make([]types.Connection, len(ids))
 	for i, id := range ids {
 		listed[i] = types.Connection{ID: id, Name: "Source " + id}
 	}
-	c.connections[plugin] = listed
+	c.profilesMu.Lock()
+	defer c.profilesMu.Unlock()
+	if err := c.publishListedConnections(context.Background(), plugin, generation, nil, listed); err != nil {
+		panic(err)
+	}
 }
 
 func pageContextOf(t *testing.T, c *controller) PageContext {
@@ -30,6 +37,8 @@ func pageContextOf(t *testing.T, c *controller) PageContext {
 
 func TestPageContextNamesAPluginsOwnConnections(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{})
+	registerMockPlugin(ctrl, "p2", &mockProvider{})
 	listConnections(ctrl, "p1", "c1")
 	listConnections(ctrl, "p2", "c2")
 	page := pageContextOf(t, ctrl)
@@ -110,4 +119,60 @@ func TestPageContextIsToldWhenWhatIsHeldOfAConnectionMayBeAnother(t *testing.T) 
 	_, err = f.ctrl.StopConnection(testInvocationContext(), "p1", "conn-1")
 	require.NoError(t, err)
 	<-told // Retirements are told on their own goroutine.
+}
+
+// Until a plugin that runs has listed its connections, nothing says which it owns: it owns any that another does. An id
+// that nothing lists has no owner for that.
+func TestPageContextAPluginThatHasNotListedYetOwnsEveryConnectionThatAnotherDoes(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "listing", &mockProvider{})
+	listConnections(ctrl, "listing", "c1")
+	page := pageContextOf(t, ctrl)
+
+	registerMockPlugin(ctrl, "pending", &mockProvider{})
+	assert.ElementsMatch(t, []string{"listing", "pending"}, page.Owners("c1"), "its first list is pending")
+	assert.Empty(t, page.Owners("nowhere"))
+
+	ctrl.pluginsMu.RLock()
+	pending := ctrl.plugins["pending"]
+	ctrl.pluginsMu.RUnlock()
+	ctrl.emptyConnections("pending", pending)
+	assert.ElementsMatch(t, []string{"listing", "pending"}, page.Owners("c1"), "its first list failed")
+
+	listConnections(ctrl, "pending")
+	assert.Equal(t, []string{"listing"}, page.Owners("c1"), "it listed none")
+
+	registerMockPlugin(ctrl, "without", &mockProvider{})
+	ctrl.pluginsMu.Lock()
+	ctrl.plugins["without"].featuresReady = true
+	ctrl.pluginsMu.Unlock()
+	assert.Equal(t, []string{"listing"}, page.Owners("c1"), "a plugin that says it has no connections owns none")
+}
+
+func TestPageContextAStoppedPluginThatListsAgainOwnsWhatItListsNow(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	for _, plugin := range []string{"other", "p1"} {
+		registerMockPlugin(ctrl, plugin, &mockProvider{})
+		listConnections(ctrl, plugin, "c1")
+	}
+	page := pageContextOf(t, ctrl)
+	require.NoError(t, ctrl.OnPluginStop("p1", config.PluginMeta{}))
+
+	registerMockPlugin(ctrl, "p1", &mockProvider{})
+	listConnections(ctrl, "p1")
+
+	assert.Equal(t, []string{"other"}, page.Owners("c1"))
+}
+
+func TestPageContextIsToldWhenAStoppedPluginIsUninstalled(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{})
+	listConnections(ctrl, "p1", "c1")
+	require.NoError(t, ctrl.OnPluginStop("p1", config.PluginMeta{}))
+	told := 0
+	pageContextOf(t, ctrl).Observe(func() { told++ })
+
+	require.NoError(t, ctrl.OnPluginUninstalled("p1"))
+
+	assert.Positive(t, told)
 }

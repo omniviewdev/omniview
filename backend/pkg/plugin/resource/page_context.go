@@ -47,8 +47,11 @@ func (p PageContext) Name(plugin, connection string) (string, bool) {
 
 // Owners are the plugins that own a connection of that id: those that list it, those whose list a failure emptied, and
 // those that listed it when they stopped, whether or not they were switched off since. One that is uninstalled owns
-// nothing.
+// nothing. To those of an id that one of these has come the plugins that run and have not listed their connections yet:
+// nothing says that the id is not theirs. An id that nothing lists has no owner.
 func (p PageContext) Owners(connection string) []string {
+	p.c.pluginsMu.RLock()
+	defer p.c.pluginsMu.RUnlock()
 	p.c.connsMu.RLock()
 	defer p.c.connsMu.RUnlock()
 	var owners []string
@@ -67,7 +70,22 @@ func (p PageContext) Owners(connection string) []string {
 			owners = append(owners, plugin)
 		}
 	}
+	if len(owners) == 0 {
+		return nil
+	}
+	for plugin, state := range p.c.plugins {
+		if state.listPendingLocked() && !slices.Contains(owners, plugin) {
+			owners = append(owners, plugin)
+		}
+	}
 	return owners
+}
+
+// listPendingLocked says whether the plugin runs, can have connections and has listed none successfully in this
+// generation: an empty list is a list. pluginsMu is held.
+func (s *pluginState) listPendingLocked() bool {
+	return s.ctx.Err() == nil && !s.listed.Load() && (!s.featuresReady ||
+		s.features.Has(resourcev2.FeatureConnections) || s.features.Has(resourcev2.FeatureConnectionBrowser))
 }
 
 func hasID(connection string) func(types.Connection) bool {

@@ -294,6 +294,8 @@ func (s *Service) createNativeWindow(spec windowSpec) {
 	defer s.mu.Unlock()
 	if entry, ok := s.registry.get(spec.Name); ok {
 		entry.native = native
+		// A saved window shows pages from now on.
+		s.changed()
 	}
 }
 
