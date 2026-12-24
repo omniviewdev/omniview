@@ -90,9 +90,15 @@ func (c *controller) tellServedRevision(life context.Context, at schemaRoute) {
 		return
 	}
 	// A read that fails says nothing: the next facts of the connection ask again.
-	_, catalog, err := c.routeCatalog(invocation.HostContext(life), at.pluginID, resourcev2.AccessRoute{Connection: at.connection})
+	ctx, route := invocation.HostContext(life), resourcev2.AccessRoute{Connection: at.connection}
+	admission, catalog, err := c.routeCatalog(ctx, at.pluginID, route)
 	if err != nil {
 		return
+	}
+	// The connection is bound to another revision before its windows are told of it, so that what it says of a type, one newly hidden from agents too, holds at once. A bind that fails is made by the
+	// next read of a type, and the windows are told all the same.
+	if c.servedAnother(at, catalog.Revision) {
+		_, _ = c.resolveCatalogAuthorities(ctx, at.pluginID, route, catalog, admission)
 	}
 	c.presentationMu.Lock()
 	defer c.presentationMu.Unlock()
@@ -102,6 +108,14 @@ func (c *controller) tellServedRevision(life context.Context, at schemaRoute) {
 	}
 	record.served = catalog.Revision
 	emitRevision(record.windows(), CatalogRevisionChange{PluginID: at.pluginID, ConnectionID: at.connection, Revision: catalog.Revision})
+}
+
+// servedAnother says that the windows of a route were told another revision than this one.
+func (c *controller) servedAnother(at schemaRoute, revision string) bool {
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	record := c.hintRoutes[at]
+	return record != nil && record.served != revision
 }
 
 // EventCatalogRevision tells a window that a connection's catalog has another revision. It names a plugin, a connection
