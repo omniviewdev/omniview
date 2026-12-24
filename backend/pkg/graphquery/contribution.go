@@ -166,7 +166,6 @@ func (s *answerSet) unfollow(of *subjectKeys) {
 	of.keys, of.known = nil, false
 }
 
-
 // heldState is what an answer read of the listing of a type.
 type heldState struct {
 	plugin, connection, typ string
@@ -764,12 +763,12 @@ type askJoin struct {
 	of      *subjectKeys
 	have    *ownTypes
 	// own are the ends of the contributor's own types, and lentEnds those of what it is lent of the page's connection, whose listing is listed.
-	own      joinedEnds
-	lentEnds joinedEnds
-	page     access.Key
-	lent     map[string]access.Lending
-	listed   ownTypes
-	admitted map[links.Resource]namedEnd
+	own        joinedEnds
+	lentEnds   joinedEnds
+	page       access.Key
+	lent       map[string]access.Lending
+	listed     ownTypes
+	admitted   map[links.Resource]namedEnd
 	probable   bool
 	declared   map[string]*declaredEnds
 	unfollowed bool

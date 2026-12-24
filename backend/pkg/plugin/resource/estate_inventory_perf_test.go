@@ -354,13 +354,13 @@ type estatePerfWindow struct {
 	closing func(*application.WindowEvent)
 
 	mu   sync.Mutex
-	told []application.CustomEvent
+	told []*application.CustomEvent
 }
 
 func (w *estatePerfWindow) DispatchWailsEvent(event *application.CustomEvent) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.told = append(w.told, *event)
+	w.told = append(w.told, event)
 }
 
 func (w *estatePerfWindow) ID() uint { return w.id }
