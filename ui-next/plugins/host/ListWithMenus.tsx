@@ -3,7 +3,7 @@ import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { useMaybeNotices } from '../../shell';
+import { copyToClipboard, useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
 import { ACCESS_CHECKING } from './actions/availability';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
@@ -35,7 +35,7 @@ type Props<TRow> = {
   /** The installed plugins, by which a contributor is named. */
   readonly entries: readonly PluginEntry[];
   readonly view: ListPageViewV1<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -125,7 +125,21 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     };
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
   const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
-  const announcer = useMaybeNotices()?.announcer.polite;
+  const notices = useMaybeNotices();
+  const announcer = notices?.announcer.polite;
+  // A copy that worked is only said. One that did not, and a menu that closed under the person, are notices: they see why nothing happened.
+  const copyValue = useCallback((text: string) => {
+    void copyToClipboard(text).then((copied) => {
+      if (copied) {
+        announcer?.announce('Copied to the clipboard.');
+      } else {
+        notices?.store.notify({ severity: 'warning', title: 'Couldn\u2019t copy. The clipboard isn\u2019t available here.', initiator: 'user' });
+      }
+    });
+  }, [announcer, notices]);
+  const rowMenuNotice = useCallback((title: string) => {
+    notices?.store.notify({ severity: 'info', title, initiator: 'user' });
+  }, [notices]);
   const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
   // The host's own points of a row's resource, where something is offered at them and the list vouches for its rows with a record.
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
@@ -150,32 +164,34 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       return menu;
     }
 
-    const { key, addressKey, targetId, record } = evidence;
-    const { reference, sourceRevision } = record;
-    const target = { pluginID: entry.id, route: evidence.route, reference, record };
-    const items = store.items(target);
-    if (items.length === 0) {
-      return menu;
-    }
-
-    const recordPin = new WeakRef(record);
-    const incarnation = reference.incarnation;
+    const { key, addressKey, targetId } = evidence;
     const openedAt = committed.revision();
+    const incarnation = evidence.record.reference.incarnation;
     const readiness = pinActionReadiness(entry.id, evidence.route);
     const samePlace = () => place.current() && tabs.getSnapshot().tabs[tabId]?.location === place.visit.location &&
       plugins.getSnapshot().includes(entry) && readiness.current();
 
-    const current = () => {
+    const rowKey = definition.getRowKey(row);
+    /** The row's object as the list has it now, whatever its version; nothing when it is gone or replaced, or when nothing may be done here. */
+    const follow = () => {
       const latest = committed.read();
-      if (latest?.actionScope !== actionScope || !latest.visibleRows?.includes(row) || latest.verifyFilter?.() === false || !samePlace()) {
-        return false;
+      if (latest?.actionScope !== actionScope || latest.verifyFilter?.() === false || !samePlace()) {
+        return undefined;
       }
 
-      const updated = rowEvidence(latest.recordOf, latest.typeTarget, row, connection);
-      return updated?.key === key && updated.addressKey === addressKey && updated.targetId === targetId &&
-        updated.record === recordPin.deref() && updated.record.sourceRevision === sourceRevision &&
-        updated.record.reference.incarnation === incarnation;
+      const now = latest.visibleRows?.includes(row) ? row : latest.visibleRows?.find(candidate => definition.getRowKey(candidate) === rowKey);
+      const found = now === undefined ? undefined : rowEvidence(latest.recordOf, latest.typeTarget, now, connection);
+      return found?.key === key && found.addressKey === addressKey && found.targetId === targetId && found.record.reference.incarnation === incarnation
+        ? { row: now!, ...found } : undefined;
     };
+
+    const actionTarget = (of: typeof evidence) => ({ pluginID: entry.id, route: of.route, reference: of.record.reference, record: of.record });
+    let version = { record: evidence.record, sourceRevision: evidence.record.sourceRevision };
+    let target = actionTarget(evidence);
+    let items = store.items(target);
+    if (items.length === 0) {
+      return menu;
+    }
 
     const watch = (notify: () => void) => {
       const stopRows = committed.subscribe(notify);
@@ -190,10 +206,25 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       };
     };
 
+    // A chosen action is bound to the version of the object that the list has at that moment, and runs only while it still has it.
+    const choose = (id: string, preview: boolean) => {
+      const chosen = follow();
+      const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
+      if (item === undefined) {
+        return;
+      }
+
+      const sourceRevision = chosen!.record.sourceRevision;
+      triggerAction(runner, item, { current: () => {
+        const now = follow();
+        return now?.row === chosen!.row && now.record === chosen!.record && now.record.sourceRevision === sourceRevision;
+      }, watch, ...(preview ? { preview } : {}) });
+    };
+
     const project = (list: typeof items) => projectRowMenu(list, item => {
-      triggerAction(runner, item, { current, watch });
+      choose(item.descriptor.id, false);
     }, item => {
-      triggerAction(runner, item, { current, watch, preview: true });
+      choose(item.descriptor.id, true);
     });
     const first = project(items);
     if (first === undefined) {
@@ -210,11 +241,13 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       items: joinRowMenu(existing, sections),
       subscribe(update) {
         // Ask the provider once for the items of this opening that declare its access arm, and let the answer go when the menu closes.
-        const stopAccess = store.requestAccess(target);
-        const redraw = () => {
-          // An answer from the provider changes why an item is disabled, and nothing else about the menu.
-          const next = armed ? store.items(target) : undefined;
-          if (next?.some((item, index) => item.disabledReason !== shown[index]?.disabledReason)) {
+        let stopAccess = store.requestAccess(target);
+        const redraw = (hold = false) => {
+          // An answer from the provider, or a newer version of the object, changes why an item is disabled and nothing else about the menu.
+          const next = store.items(target);
+          // What is shown of a newer version of the object stays (`hold`) while the provider is asked about it.
+          const asking = (index: number) => hold && next[index]?.disabledReason === ACCESS_CHECKING && shown[index] !== undefined && shown[index].disabledReason !== ACCESS_CHECKING;
+          if (next.length !== shown.length || next.some((item, index) => item.disabledReason !== shown[index]?.disabledReason && !asking(index))) {
             const waited = shown.some(({ disabledReason }) => disabledReason === ACCESS_CHECKING);
             shown = next;
             sections = project(next) ?? sections;
@@ -227,21 +260,37 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         };
 
         // The items now wait for the answer, and the open menu says so.
-        redraw();
+        if (armed) {
+          redraw();
+        }
+
+        // The menu stays while the row is the same object. A newer version of it is what its items are now about.
+        const check = () => {
+          const now = follow();
+          if (now === undefined) {
+            update(null);
+          } else if (now.record !== version.record || now.record.sourceRevision !== version.sourceRevision) {
+            version = { record: now.record, sourceRevision: now.record.sourceRevision };
+            target = actionTarget(now);
+            items = store.items(target);
+            const release = stopAccess;
+            stopAccess = store.requestAccess(target);
+            release();
+            redraw(true);
+          }
+        };
 
         // Watch only this opening. Selecting it stops the popup watch before the runner takes over.
-        const stopRow = watch(() => {
-          if (!current()) {
-            update(null);
-          }
-        });
+        const stopRow = watch(check);
         const stopCatalog = store.subscribe(() => {
           if (!store.current(items[0])) {
             update(null);
             return;
           }
 
-          redraw();
+          if (armed) {
+            redraw(true);
+          }
         });
         const stopExtension = extension?.subscribe(next => {
           if (next !== null) {
@@ -250,8 +299,10 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
 
           update(next === null ? null : joinRowMenu(next, sections));
         });
-        if (!store.current(items[0]) || !samePlace() || (committed.revision() !== openedAt && !current())) {
+        if (!store.current(items[0])) {
           update(null);
+        } else if (committed.revision() !== openedAt) {
+          check();
         }
 
         return (selected) => {
@@ -262,7 +313,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         };
       },
     };
-  }, [committed, actionScope, owned, entry, route, tabs, tabId, connections, plugins, announcer]);
+  }, [committed, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(
@@ -273,7 +324,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, extendMenu, tableData })}
+    {children({ commands, extendRowMenu, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
     {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
   </>;
 }

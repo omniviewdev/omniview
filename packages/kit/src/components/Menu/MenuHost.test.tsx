@@ -85,7 +85,7 @@ describe('delegated MenuHost', () => {
     expect(a.hasAttribute('aria-controls')).toBe(false);
     expect(a.hasAttribute('aria-expanded')).toBe(false);
     expect(item('Inspect b').isConnected).toBe(true);
-    expect(resolver.mock.calls).toEqual([[undefined], ['a'], ['b']]);
+    expect(resolver.mock.calls.map(([key]) => key)).toEqual([undefined, 'a', 'b']);
     expect(first).not.toHaveBeenCalled();
 
     expect(fireEvent.pointerDown(b, { button: 0 })).toBe(false);
@@ -107,7 +107,7 @@ describe('delegated MenuHost', () => {
     expect(fireEvent.click(screen.getByRole('button', { name: 'Missing ID' }))).toBe(true);
     expect(resolve).not.toHaveBeenCalled();
     expect(fireEvent.click(screen.getByRole('button', { name: 'Empty ID' }))).toBe(false);
-    expect(resolve).toHaveBeenCalledExactlyOnceWith('');
+    expect(resolve).toHaveBeenCalledExactlyOnceWith('', expect.any(HTMLElement));
     expect(panel().getAttribute('data-ov-menu-owner')).toBe('');
     expect(document.activeElement).toBe(item('Inspect'));
   });
@@ -612,7 +612,7 @@ describe('delegated MenuHost', () => {
     expect(panel().style.getPropertyValue('--_x')).toBe('100px');
     expect(panel().style.getPropertyValue('--_y')).toBe('88px');
     expect(fireEvent.contextMenu(trigger, { button: 0 })).toBe(false);
-    expect(resolve.mock.calls).toEqual([['one'], ['one']]);
+    expect(resolve.mock.calls.map((call: unknown[]) => call[0])).toEqual(['one', 'one']);
     key('Escape');
     expect(fireEvent.keyDown(trigger, { key: 'ContextMenu' })).toBe(false);
     expect(document.activeElement).toBe(item('Inspect'));

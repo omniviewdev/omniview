@@ -76,7 +76,7 @@ function source(filtering: Partial<ListFilterSource<Item>['filtering']> = {}, ro
 }
 
 const search = () => screen.getByRole('searchbox', { name: 'Search Items' });
-const names = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getByRole('cell').textContent);
+const names = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
 const toolbar = () => screen.getByRole('group', { name: 'Search and filter Items' });
 
 function filterButton(root: HTMLElement, kind: 'field' | 'section', id: string): HTMLButtonElement {

@@ -527,7 +527,8 @@ afterEach(() => {
 
 const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr')!;
 /** What the open menu draws, in order, by the labels of its items. */
-const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
+// Without the host's own Copy, which every row's menu has (`page/ListPage.rowActions.test.tsx`).
+const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label')).filter((label) => label !== 'Copy');
 const told = (store: NoticesStore) => store.selectors.recent().map((record) => [record.source, record.title, record.text, record.severity]);
 const openRow = (name: string) => fireEvent.contextMenu(rowOf(name), { button: 2, clientX: 40, clientY: 60 });
 const dismissMenu = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
@@ -543,7 +544,8 @@ it.each([false, true])('extends a row menu with the row’s facts only at openin
   openRow('alpha');
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
   const rule = within(screen.getByRole('menu')).getByRole('separator');
-  expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy name', 'Always item']);
+  // The host's Copy closes the page's own group.
+  expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy', 'Always item']);
   expect(screen.getByRole('menuitem', { name: 'Gated item' })).toHaveAttribute('aria-description', 'peer');
   expect(rowOutlet.mock.calls.map(([row]) => row.key)).toEqual(['a']);
   expect(rowLabel.mock.calls.map(([row]) => row.key)).toEqual(['a']);
@@ -779,7 +781,7 @@ it('does not show actions outside the page type target’s selected dimensions',
   expect(screen.getByRole('menuitem', { name: 'Inspect item' })).toBeVisible();
 });
 
-it('dismisses an open row-only menu when its enabled evidence is replaced', async () => {
+it('keeps an open row-only menu through a new version of its object, and ends it when the object is replaced', async () => {
   serveRowActions(rowActions);
   const initial = observedRow(ROWS[0]);
   const { set } = await mount('list', { rows: [initial], record: row => row.record, menu: false, outlet: false });
@@ -787,10 +789,31 @@ it('dismisses an open row-only menu when its enabled evidence is replaced', asyn
   openRow('alpha');
   expect(screen.getByRole('menuitem', { name: 'Check item' })).not.toHaveAttribute('aria-disabled', 'true');
 
+  // The same object in a newer version: the menu stays, and the item says what that version allows.
   set([observedRow({ ...initial, tag: 'off' }, 'observed-a', 'west', '2')]);
-  expect(screen.queryByRole('menu')).toBeNull();
-  openRow('alpha');
+  await act(async () => undefined);
   expect(screen.getByRole('menuitem', { name: 'Check item' })).toHaveAttribute('aria-disabled', 'true');
+  set([observedRow({ ...initial, tag: 'on' }, 'observed-a', 'west', '3')]);
+  await act(async () => undefined);
+  expect(screen.getByRole('menuitem', { name: 'Check item' })).not.toHaveAttribute('aria-disabled', 'true');
+  // Another object under the same key is not the row the menu was opened of.
+  set([observedRow(initial, 'observed-b', 'west', '4')]);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('runs a chosen row action on the version of the object that the list has at that moment', async () => {
+  serveRowActions([{ ...actionBase, id: 'restart', label: 'Restart item', effect: 'write' } satisfies ActionDescriptor]);
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel: vi.fn() }));
+  const { set } = await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+  openRow('alpha');
+  set([observedRow(ROWS[0], 'observed-a', 'west', '2')]);
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  // The runner refuses a call whose version the list no longer has, so this call is bound to the newer one.
+  await waitFor(() => {
+    expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+  });
+  expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull();
 });
 
 it.each([false, true])('admits the first tracked row action on cold readiness and cancels stale pending consent (%s)', async stale => {
@@ -1657,12 +1680,12 @@ it.each([false, true])('keeps menus open across changes to other rows, but close
   expect(screen.queryByRole('menu')).toBeNull();
 });
 
-it('releases a filter-list menu when its own row object is replaced at the same key', async () => {
+it('keeps a filter-list menu when its own row object is replaced at the same key', async () => {
   const { set } = await mount('list', { filterList: true });
   openRow('alpha');
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
   set([{ ...ROWS[0] }, ROWS[1], ROWS[2]]);
-  expect(screen.queryByRole('menu')).toBeNull();
+  expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
 });
 
 it.each([false, true])('keeps menus tied to their row across reordering (filter-list: %s)', async (filterList) => {

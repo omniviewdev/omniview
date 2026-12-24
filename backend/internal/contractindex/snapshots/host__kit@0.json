@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 9,
+  "revision": 10,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:fccf1c11bf598113a426d50b38a09b7bdab0bf9d73a2e4c26e0cfd758c04f8fa",
+  "digest": "sha256:5a552df18806313e3462c29119d2491367458b4b3380fcb63720a126d96a71ac",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2378,6 +2378,10 @@
       "since": 0
     },
     {
+      "key": "export:RowCell",
+      "since": 10
+    },
+    {
       "key": "export:RunChordScope",
       "since": 0
     },
@@ -3540,6 +3544,10 @@
     {
       "key": "export:resolveColumns",
       "since": 0
+    },
+    {
+      "key": "export:rowCells",
+      "since": 10
     },
     {
       "key": "export:runChord",
@@ -5342,6 +5350,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.rowMenuLabel",
+      "since": 10
+    },
+    {
       "key": "member:DataTableProps.rows",
       "since": 0
     },
@@ -5524,6 +5536,10 @@
     {
       "key": "member:DataViewProps.table.rowMenu",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowMenuLabel",
+      "since": 10
     },
     {
       "key": "member:DataViewProps.table.rows",
@@ -12716,6 +12732,14 @@
     {
       "key": "member:RovingGroupProps.wrap",
       "since": 0
+    },
+    {
+      "key": "member:RowCell.header",
+      "since": 10
+    },
+    {
+      "key": "member:RowCell.text",
+      "since": 10
     },
     {
       "key": "member:RunChordScope.maxTouchPoints",

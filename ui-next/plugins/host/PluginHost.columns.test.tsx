@@ -111,7 +111,8 @@ function mount(initial: readonly PluginEntry[], page: string) {
   };
 }
 
-const headers = () => screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+// Without the column of the rows' menu buttons, which every list has.
+const headers = () => screen.getAllByRole('columnheader').filter((cell) => cell.getAttribute('data-ov-kind') !== 'menu').map((cell) => cell.textContent);
 
 beforeEach(() => {
   seen.length = 0;
