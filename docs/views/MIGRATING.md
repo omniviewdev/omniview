@@ -1,6 +1,20 @@
 # Migrate views
 
 Each entry names what was removed, why, and what replaces it.
+
+## A custom page can name the object it shows
+
+Nothing was removed. `CustomPageV1.definition` is new and optional: the `kind`, `tile`, `identity` and `list` of a detail page's definition, for a custom page of scope `connection` that is the page of one object.
+
+| Without it | With it |
+| --- | --- |
+| every tab of the page is called by its `title`, with its `icon` | `{name} · {Kind}`, with the shortest qualifier and the type's glyph |
+| the path ends in the `title` | the path links to the list and ends in the object's name |
+| no entry of the sidebar is current | the list's entry is |
+| a connection chosen on the tab keeps the page and drops its parameters | the list opens in that connection |
+
+`list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
+
 ## A detail page names the type it shows (BREAKING)
 
 Changes to what a contribution may say, in `@omniviewdev/runtime/ui/pages/v1` and in the admission of a bundle:

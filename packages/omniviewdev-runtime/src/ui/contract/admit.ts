@@ -271,8 +271,11 @@ function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set
   });
 }
 
-/** A detail page: the page of one object. */
-const isDetail = (page: unknown): boolean => isRecord(page) && page.kind === 'detail';
+/** A page of one object: a detail page, or a custom page whose definition names one. A route to it needs the object. */
+const isObjectPage = (page: unknown): boolean => isRecord(page) && (page.kind === 'detail' || (page.kind === 'custom' && page.definition !== undefined));
+
+/** An object's page in a message. */
+const objectPageWord = (page: unknown): string => (isRecord(page) && page.kind === 'custom' ? 'a custom page of one object' : 'a detail page');
 
 /**
  * What keeps a sidebar leaf from opening the page it names, for the skeleton at admission and for every tree a hook answers alike: the host's list of a type needs the type, and any other page is one of the contribution's that needs no object.
@@ -286,7 +289,7 @@ function leafFault(page: string, params: Params, pages: Readonly<Record<string, 
     return 'missing';
   }
 
-  return isDetail(pages[page]) ? 'detail' : undefined;
+  return isObjectPage(pages[page]) ? 'detail' : undefined;
 }
 
 /** What draws a custom page's Body: a function (a component), or the object React makes of one (`memo`, `forwardRef`, `lazy`), which is no function and carries React's own symbol. */
@@ -322,8 +325,8 @@ function checkTabs(definition: Readonly<Record<string, unknown>>, at: string, pr
   });
 }
 
-/** What a detail page's static definition must say: the words and the identity the host draws its heading, its tab and its strip from, before any data is read. */
-function checkDetailDefinition(definition: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
+/** What names the object of a page: a detail page's definition, and a custom page's that is the page of one object. */
+function checkObject(definition: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
   if (!isText(definition.kind)) {
     problems.push(`${at}.kind is not a non-empty string`);
   }
@@ -341,6 +344,11 @@ function checkDetailDefinition(definition: Readonly<Record<string, unknown>>, at
   if (list !== undefined && !(isRecord(list) && isText(list.page) && isText(list.label))) {
     problems.push(`${at}.list needs a page and a label`);
   }
+}
+
+/** What a detail page's static definition must say: the words and the identity the host draws its heading, its tab and its strip from, before any data is read. */
+function checkDetailDefinition(definition: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
+  checkObject(definition, at, problems);
 
   if (definition.tabPoints !== undefined && !(Array.isArray(definition.tabPoints) && definition.tabPoints.every(isExtensionIdSegment))) {
     problems.push(`${at}.tabPoints is not a list of point IDs`);
@@ -359,7 +367,7 @@ function checkOverviewDefinition(definition: Readonly<Record<string, unknown>>, 
   checkTabs(definition, at, problems);
 }
 
-/** What a custom page must say: where it is read, its tab's words and glyph, who scrolls it (optional) and the component that draws it. It has no definition and no data hook: the plugin draws the whole page. */
+/** What a custom page must say: where it is read, its tab's words and glyph, who scrolls it (optional) and the component that draws it. It has no data hook: the plugin draws the whole page. A `definition` names the one object the page is about. */
 function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
   if (page.scope !== 'plugin' && page.scope !== 'connection') {
     problems.push(`${at}.scope is ${quoted(page.scope)}, and a custom page is read in the "plugin" or in a "connection"`);
@@ -381,6 +389,14 @@ function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, pr
     problems.push(`${at}.subject is not a non-empty string`);
   }
 
+  if (page.definition !== undefined) {
+    if (page.scope !== 'connection' || !isRecord(page.definition)) {
+      problems.push(`${at}.definition names the object of a page of scope "connection"`);
+    } else {
+      checkObject(page.definition, `${at}.definition`, problems);
+    }
+  }
+
   if (!isComponent(page.Body)) {
     problems.push(`${at}.Body is not a component`);
   }
@@ -395,15 +411,16 @@ function checkPrefetch(page: Readonly<Record<string, unknown>>, at: string, prob
   }
 }
 
-/** A detail page's list is a list page of this contribution: its crumb and its sidebar entry would lead nowhere otherwise. */
+/** The list of an object's page is a list page of this contribution, or for a custom page a custom page of a connection too: its crumb and its sidebar entry would lead nowhere otherwise. */
 function checkListOf(page: unknown, pages: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
-  if (!isDetail(page) || !isRecord(page) || !isRecord(page.definition) || !isRecord(page.definition.list)) {
+  if (!isRecord(page) || !(page.kind === 'detail' || page.kind === 'custom') || !isRecord(page.definition) || !isRecord(page.definition.list)) {
     return;
   }
 
   const target = page.definition.list.page;
   const listed = typeof target === 'string' && Object.hasOwn(pages, target) ? pages[target] : undefined;
-  if (isText(target) && !(isRecord(listed) && (listed.kind === 'list' || listed.kind === 'filter-list'))) {
+  const custom = page.kind === 'custom' && isRecord(listed) && listed.kind === 'custom' && listed.scope === 'connection' && listed.definition === undefined;
+  if (isText(target) && !custom && !(isRecord(listed) && (listed.kind === 'list' || listed.kind === 'filter-list'))) {
     problems.push(`${at}.definition.list.page ${quoted(target)} is not a list page of this contribution`);
   }
 }
@@ -891,7 +908,7 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
       if (fault === 'missing') {
         problems.push(leaf.page === leaf.id ? `the sidebar entry ${quoted(leaf.id)} opens no page` : `the sidebar entry ${quoted(leaf.id)} opens no page ${quoted(leaf.page)}`);
       } else if (fault === 'detail') {
-        problems.push(`the sidebar entry ${quoted(leaf.id)} opens a detail page, which needs an object`);
+        problems.push(`the sidebar entry ${quoted(leaf.id)} opens ${objectPageWord(pages[leaf.page])}, which needs an object`);
       } else if (fault === 'untyped') {
         problems.push(`the sidebar entry ${quoted(leaf.id)} opens the list of no type`);
       }
@@ -899,8 +916,8 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
 
     if (typeof value.home !== 'string' || !Object.hasOwn(pages, value.home)) {
       problems.push(`home ${quoted(value.home)} is not one of the pages`);
-    } else if (isDetail(pages[value.home])) {
-      problems.push(`home ${quoted(value.home)} is a detail page, which needs an object: the window could not open it`);
+    } else if (isObjectPage(pages[value.home])) {
+      problems.push(`home ${quoted(value.home)} is ${objectPageWord(pages[value.home])}, which needs an object: the window could not open it`);
     }
 
     if (value.landing !== undefined) {
