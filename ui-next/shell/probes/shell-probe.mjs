@@ -32,7 +32,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, VIEWPORTS, launch, normalizeFont, setContext } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, buildFixtures, open as openPage, SAMPLER, serveFixtures, sleep } from './harness.mjs';
-import { compare, compareStates, readSide, readStates } from './lib.mjs';
+import { compare, compareStates, readSide, readStates, railChrome } from './lib.mjs';
 import { CONTROLS, inspectorSection, runControl } from './inspector-checks.mjs';
 import { panesSection } from './panes-checks.mjs';
 import { CONTEXTS, THEME_MAP } from './targets.mjs';
@@ -97,7 +97,7 @@ async function parity(browser, engine, viewportName, viewport, origins) {
     await normalized(page, contextName);
     const got = await readSide(page, 'shell');
     const mock = reference.data[engine][viewportName][contextName];
-    const result = compare(mock, got);
+    const result = compare(mock, got, { chrome: await railChrome(page) });
     // Scope takes the width of its faces, up to its track, immediately before the window actions' 144 px. Its first face and the gap are checked relative to the group by TARGETS.
     if (got.lane && got.face2) {
       const [x, , w] = got.lane.rect;
@@ -113,13 +113,25 @@ async function parity(browser, engine, viewportName, viewport, origins) {
   }
 }
 
+/** The roles whose colour is no longer the mock's, by theme, and where the mock's reading has that role: the text of the audited palettes (#1078: muted in Obsidian and Carbon, plain in Solarized) and Obsidian's lighter window (#1816). */
+const MUTED = { '--ov-fg-muted': ['statusBar', 'color'] };
+const TEXT = { '--ov-fg': ['tabTitle', 'color'] };
+const OWN_ROLES = { obsidian: { ...MUTED, '--ov-bg-window': ['window', 'backgroundColor'] }, carbon: MUTED, 'solarized-dark': TEXT, 'solarized-light': TEXT };
+
 async function themes(browser, engine, origins) {
   const { page, context } = await open(browser, full(origins), VIEWPORTS['1440x900']);
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
+  const token = (name) => page.evaluate((property) => { const el = document.createElement('i'); el.style.color = `var(${property})`; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color; }, name);
   for (const themeId of Object.keys(THEME_MAP)) {
     await page.evaluate((id) => document.documentElement.setAttribute('data-ov-theme', id), themeId);
     await sleep(150);
-    const result = compare(reference.themes[engine][themeId], await readSide(page, 'shell'), { stylesOnly: true });
+    let mock = reference.themes[engine][themeId];
+    if (OWN_ROLES[themeId] !== undefined) {
+      // Where the shipped palette left the mock's, the mock's colour is read as the shell's token of the same role: a part painted with another role still differs.
+      const swaps = new Map(await Promise.all(Object.entries(OWN_ROLES[themeId]).map(async ([property, [part, prop]]) => [mock[part].style[prop], await token(property)])));
+      mock = JSON.parse(JSON.stringify(mock), (key, value) => swaps.get(value) ?? value);
+    }
+    const result = compare(mock, await readSide(page, 'shell'), { stylesOnly: true });
     report.themes[`${engine} ${themeId}`] = result.problems.length;
     for (const problem of result.problems) fail(`theme ${engine} ${themeId}`, problem);
   }
@@ -140,7 +152,8 @@ async function materialPaints(browser, engine, origins) {
     const bg = (element) => element.evaluate((el) => getComputedStyle(el).backgroundColor);
     const check = async (name, element, opacity) => {
       const fill = await bg(element);
-      const percent = fill.startsWith('rgb(') ? 100 : Math.round(100 * Number(/^rgba\([^()]+,\s*([\d.]+)\)$/.exec(fill)?.[1]));
+      // An opaque mix of two colours reads as `color(srgb r g b)`, with no alpha (#796).
+      const percent = /^(?:rgb\([^)]*|color\(srgb [^/)]*)\)$/.test(fill) ? 100 : Math.round(100 * Number(/^(?:rgba\([^()]+,|color\(srgb [^/]+\/)\s*([\d.]+)\)$/.exec(fill)?.[1]));
       if (percent !== opacity) fail(`material ${engine}`, `${name}: ${fill}, expected ${opacity}%`);
     };
     const setMode = (mode) => root.evaluate((el, value) => { el.dataset.ovMaterial = value; }, mode);
@@ -349,7 +362,9 @@ async function variants(browser, engine, origins) {
   const small = await page('full', { width: 960, height: 640 });
   const smallRects = await rects(small.page);
   report.variants[`${engine} 960x640`] = smallRects;
-  if (smallRects.island[2] !== 661) fail(`variants ${engine} 960x640`, `island width ${smallRects.island[2]}, wanted 661`);
+  // The mock's 661 px, less what the rail's track takes beyond the mock's rail (#1013).
+  const island = 661 - await railChrome(small.page);
+  if (smallRects.island[2] !== island) fail(`variants ${engine} 960x640`, `island width ${smallRects.island[2]}, wanted ${island}`);
   if (smallRects.statusBar.join() !== '0,608,960,32') fail(`variants ${engine} 960x640`, `status bar ${smallRects.statusBar}`);
   await small.context.close();
 }

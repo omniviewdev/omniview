@@ -212,16 +212,20 @@ const READ_TEXT = () => {
 /** The tabs of a case, as the fixture opens them (`?case=titles`): read the same way, in the same font, as the mock's. */
 async function readText(browser, engine, viewport, origin, pages, perturb) {
   const { page, context, errors } = await open(browser, fixtureUrl(origin, `case=titles&pages=${encodeURIComponent(JSON.stringify(pages))}`), viewport);
+  // The shell keeps a track for the scope beside the strip, and 6 px more for its window actions, than the mock does (#1562): both are given back, so the strip has the room the mock's strip was read in. strip-probe.mjs holds the track.
+  await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 0 0 !important; margin-inline-end: -6px; }' });
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
   if (perturb !== undefined) await page.evaluate(perturb);
   await sleep(200);
   const got = await page.evaluate(READ_TEXT);
+  // A face is as tall as the strip that holds it (32 px since #1816, 28 px in the mock), about the same centre line.
+  const faceHeight = await page.evaluate(() => document.querySelector('[role=tablist]').getBoundingClientRect().height);
   await context.close();
-  return { got, errors };
+  return { got, faceHeight, errors };
 }
 
 /** The rectangles of one tab of the shell against the mock's, within 1 px: the problems, one line for each part that is where the mock's is not (or that one engine draws and the other does not). */
-function textDifferences(mock, got) {
+function textDifferences(mock, got, faceHeight) {
   const problems = [];
   const near = (name, a, b) => {
     if (a === null && b === null) return;
@@ -231,7 +235,9 @@ function textDifferences(mock, got) {
     }
     for (const k of [0, 1, 2, 3]) if (Math.abs(a[k] - b[k]) > 1) problems.push(`${name}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]}`);
   };
-  for (const part of ['face', 'lead', 'content', 'title', 'head', 'tail', 'qualifier']) near(part, mock[part], got[part]);
+  const [x, y, w, h] = mock.face;
+  near('face', [x, y - (faceHeight - h) / 2, w, faceHeight], got.face);
+  for (const part of ['lead', 'content', 'title', 'head', 'tail', 'qualifier']) near(part, mock[part], got[part]);
   if (mock.headCut !== got.headCut) problems.push(`the head is ${got.headCut ? '' : 'not '}cut, the mock's is ${mock.headCut ? '' : 'not '}cut`);
   for (const part of ['headText', 'tailText']) if ((mock[part] === null) !== (got[part] === null) || (mock[part] !== null && Math.abs(mock[part] - got[part]) > 1)) problems.push(`${part}: mock ${String(mock[part])} shell ${String(got[part])}`);
   if (mock.qualifierText !== got.qualifierText) problems.push(`the qualifier reads ${JSON.stringify(got.qualifierText)}, the mock's ${JSON.stringify(mock.qualifierText)}`);
@@ -248,8 +254,8 @@ async function titles(browser, engine, viewportName, viewport, origin) {
   for (const { id, pages } of TEXT_CASES.filter(({ id: name }) => !name.startsWith('twin') && name !== 'lone-scoped')) {
     const where = `titles ${engine} ${viewportName} ${id}`;
     const perturb = CONTROL === 'title-cut' ? () => document.querySelectorAll('[data-shell-part="tab"] [role=tab] > :nth-child(2) > :first-child > :nth-child(2)').forEach((tail) => tail.remove()) : undefined;
-    const { got, errors } = await readText(browser, engine, viewport, origin, pages, perturb);
     const mock = textReference.data[engine][viewportName][id];
+    const { got, faceHeight, errors } = await readText(browser, engine, viewport, origin, pages, perturb);
     report.titles[`${engine} ${viewportName} ${id}`] = { got, mock };
     if (got.length !== mock.length) {
       fail(where, `the shell draws ${got.length} tabs, the mock ${mock.length}`);
@@ -259,7 +265,7 @@ async function titles(browser, engine, viewportName, viewport, origin) {
     if (REMOVE !== 'title-cut') {
       got.forEach((tab, index) => {
         const subject = `"${pages[index].title}"`;
-        for (const problem of textDifferences(mock[index], tab)) {
+        for (const problem of textDifferences(mock[index], tab, faceHeight)) {
           // A control that takes the tail away is seen as the tail of the demo's own title not being drawn.
           fail(where, problem.startsWith('tail') || problem.startsWith('tailText') ? `the tail of ${subject} is not where the mock's is: ${problem}` : `the title ${subject} is not cut as the mock's is: ${problem}`);
         }
@@ -304,8 +310,8 @@ async function twins(browser, engine, viewportName, viewport, origin) {
         : CONTROL === 'twin-hidden'
           ? () => document.querySelectorAll('[data-shell-part="tab"] [role=tab]').forEach((button) => button.children[1].children[1]?.remove())
           : undefined;
-    const { got, errors } = await readText(browser, engine, viewport, origin, pages, perturb);
     const mock = textReference.data[engine][viewportName][id];
+    const { got, faceHeight, errors } = await readText(browser, engine, viewport, origin, pages, perturb);
     report.twins[`${engine} ${viewportName} ${id}`] = { got, mock };
     if (got.length !== mock.length) {
       fail(where, `the shell draws ${got.length} tabs, the mock ${mock.length}`);
@@ -314,7 +320,7 @@ async function twins(browser, engine, viewportName, viewport, origin) {
     // With the assertion of a twin control left out (ASSERTION_OFF) the tabs are not compared with the mock's and that control's explicit check is not made: its perturbation must then pass.
     if (REMOVE !== 'twin-lone' && REMOVE !== 'twin-hidden') {
       got.forEach((tab, index) => {
-        for (const problem of textDifferences(mock[index], tab)) fail(where, `tab ${index + 1}: ${problem}`);
+        for (const problem of textDifferences(mock[index], tab, faceHeight)) fail(where, `tab ${index + 1}: ${problem}`);
       });
     }
     // What the spec says, whatever the mock does: the qualifier each tab draws is the one the case names (so that a shell and a mock that both draw nothing are not taken for agreeing).
