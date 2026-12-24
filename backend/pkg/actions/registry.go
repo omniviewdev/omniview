@@ -162,7 +162,7 @@ type Registry struct {
 	loading      int
 	version      uint64
 	now          func() time.Time
-	previewKey   func() *runParamsHasher
+	previewKey   func() []byte
 }
 
 func NewRegistry() *Registry {
@@ -175,7 +175,7 @@ func NewRegistry() *Registry {
 		loading:      0,
 		version:      0,
 		now:          time.Now,
-		previewKey:   sync.OnceValue(newRunParamsHasher),
+		previewKey:   sync.OnceValue(newPreviewKey),
 	}
 }
 

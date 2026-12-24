@@ -956,7 +956,7 @@ func main() {
 		graphIngest.SetLinks(graphLinks)
 		runHistories = append(runHistories, graphIngest)
 	}
-	actionHistory := actions.WithRunParamsKey(actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns())...))
+	actionHistory := actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns())...)
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
 	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,

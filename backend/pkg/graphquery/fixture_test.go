@@ -316,7 +316,7 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	stamp := ref.Clock()
 	digest := strings.Repeat("a", 64)
 	require.NoError(t, ref.RecordActionRun(ctx, graphhistory.ActionRun{
-		Environment: env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+		Environment: env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
 		Outcome: "succeeded", Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{{Node: podRef(env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))
 	if withOutside {
@@ -361,7 +361,7 @@ func (f *fixture) recordOutside(t *testing.T) {
 	f.ref.Advance(time.Second)
 	stamp, digest := f.ref.Clock(), strings.Repeat("a", 64)
 	require.NoError(t, f.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: f.env, RunID: "run-secret", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", Outcome: "succeeded",
+		Environment: f.env, RunID: "run-secret", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ActorKind: "person", Outcome: "succeeded",
 		Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{{Node: secret, Incarnation: "uid-token", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))
 }

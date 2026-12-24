@@ -21,7 +21,7 @@ export const explanationOf = (over: { finding?: Partial<Explanation['detail']['f
     ...over.detail,
   },
   ...(over.check === null ? {} : {
-    check: { id: 'fixture/check', version: '1', title: 'Widget without replicas', description: 'A widget with no replica serves nothing.', category: 'reliability', maturity: 'stable', enabled: true, severity: 'error', declaredSeverity: 'error', docs: 'Read the [guide](https://example.test/guide).', ...over.check },
+    check: { id: 'fixture/check', version: '1', title: 'Widget without replicas', description: 'A widget with no replica serves nothing.', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', docs: 'Read the [guide](https://example.test/guide).', ...over.check },
   }),
 });
 

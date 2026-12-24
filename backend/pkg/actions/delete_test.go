@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -93,8 +92,7 @@ func TestDeleteRunDigestIsTheHashOfTheDeleteID(t *testing.T) {
 	require.Equal(t, deleteRunDigest, hex.EncodeToString(sum[:]))
 
 	request := resourcev2.ActionRequest{Action: DeleteActionID}
-	digest, _ := (&keyedRunHistory{params: sync.OnceValue(newRunParamsHasher)}).digests(&request, nil)
-	require.Equal(t, deleteRunDigest, digest)
+	require.Equal(t, deleteRunDigest, descriptorDigest(&request, nil))
 
 	// A run recorded before the id changed carries the hash of the old string. Nothing matches it to a run of the delete now.
 	old := sha256.Sum256([]byte("omniview/native/action/v1:" + "@" + "host/delete"))

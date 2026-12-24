@@ -132,7 +132,7 @@ func (s *changeScope) projectPopulationRuns(
 			return ActionRunsResult{}, invalidRunPage()
 		}
 		runs[i] = ActionRun{
-			RunID: told[i].RunID, ActionID: told[i].ActionID, ActorKind: told[i].ActorKind, SessionLabel: told[i].SessionLabel, ParamsHash: told[i].ParamsHash,
+			RunID: told[i].RunID, ActionID: told[i].ActionID, ActorKind: told[i].ActorKind, SessionLabel: told[i].SessionLabel,
 			Origin: origins.project(run, names), Started: told[i].Started, Finished: told[i].Finished, Outcome: told[i].Outcome, Role: "", Disposition: "",
 			Incomplete: told[i].Incomplete, Links: told[i].Links,
 		}
