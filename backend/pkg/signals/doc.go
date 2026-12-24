@@ -62,6 +62,11 @@
 // and flags the characters that are not ASCII in the value of a setting that has no origin: nothing else says that a host is not the one it looks like. The audit gateway
 // keeps these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
 //
+// [Hub.TrySource] and [Hub.SetUpSource] are for a source that is not saved. A sign-in reaches it only through the host's port ([SignIns]): no message holds a
+// secret. [Hub.SetUpSource] is all or none: what it is about to make is written with the saved routes before it makes it, and the write that saves the sharing
+// takes that off. What a set-up that did not finish left is removed, as far as that needs no plugin, by [Hub.SetSignIns] at the start, and the plugin's datasource
+// before the next operation on its connection; until then it is not listed, offered or leased.
+//
 // # Health
 //
 // The hub keeps in memory, for each source (a provider's connection and a datasource of it), what it has heard of it ([SourceHealth]): when it last answered; since
