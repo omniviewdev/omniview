@@ -123,3 +123,19 @@ it('says so when the window holds no instant, and draws the chart again on reque
   expect(screen.getByRole('img', { name: /^Latency: p50 latest 30 ms/ })).toBeTruthy();
   expect(screen.queryByRole('region')).toBeNull();
 });
+
+it('takes the line of the key the chart draws for its series, so that the switch moves nothing below it', () => {
+  const heightOf = (props: Partial<LineChartProps> = {}) => {
+    const view = render(chart(props));
+    const height = Number.parseFloat(view.container.querySelector<HTMLElement>('[style*="--_max-height"]')?.style.getPropertyValue('--_max-height') ?? '');
+    view.unmount();
+    return height;
+  };
+
+  const one = heightOf({ series: [series[0]] });
+  expect(heightOf() - one).toBe(24);
+  expect(heightOf({ legend: false })).toBe(one);
+  expect(heightOf({ legend: true, series: [series[0]] }) - one).toBe(24);
+  // The limits have a line of their own under the table.
+  expect(heightOf({ thresholds: [{ value: 80, label: 'Objective 80 ms' }] })).toBe(one);
+});
