@@ -837,16 +837,8 @@ export type FieldPath = readonly string[];
 
 // @public
 export type FindingsHostV1 = {
-    readonly subscribe: (object: FindingsObjectV1, listener: () => void) => () => void;
-    readonly getSnapshot: (object: FindingsObjectV1) => FindingsV1;
-};
-
-// @public
-export type FindingsObjectV1 = {
-    readonly pluginID: string;
-    readonly connection: string;
-    readonly type: string;
-    readonly addressKey: string;
+    readonly subscribe: (target: GraphResourceTarget, listener: () => void) => () => void;
+    readonly getSnapshot: (target: GraphResourceTarget) => FindingsV1;
 };
 
 // @public

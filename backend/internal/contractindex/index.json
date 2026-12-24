@@ -14,7 +14,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:5f8b583a31c58aa44c5fde44693f0d42214f80e1de832be1b6efe555ca402e6d",
+      "digest": "sha256:df3a9b83224e2d2e1d78fa2653812390dd70e15a0d4d1aed0350dd903857dcfe",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -286,10 +286,6 @@
         },
         {
           "key": "export:FindingsHostV1",
-          "since": 39
-        },
-        {
-          "key": "export:FindingsObjectV1",
           "since": 39
         },
         {

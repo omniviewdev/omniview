@@ -14,13 +14,13 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
   'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents'];
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'exactAt', 'exactBody', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
-/** The hooks given as they are: the window's visuals, which the host resolves for the window and not for a plugin, and `useFindings`, which reads through a page's handle, of which a contributor is given none. */
-const WINDOW = ['useFindings', 'useVisual', 'useWatchedVisual', 'visualSource'];
+/** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
+const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The copy shares the entry's graph helpers, immutable presets and access-free demand hook. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** Owner-page capabilities that never reach a contribution. */
-const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry'];
+const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry', 'useFindings'];
 
 function entry() {
   const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });

@@ -1,4 +1,4 @@
-import type { FindingsObjectV1, FindingsV1, FindingV1 } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, type FindingsV1, type FindingV1, type GraphResourceTarget } from '@omniviewdev/runtime/ui/v2';
 import type { Check, CoverageAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { HostProblems } from '../problems/store';
@@ -48,9 +48,13 @@ function judgement(coverage: CoverageAnswer, checks: readonly Check[], type: str
   return { missed, pending };
 }
 
-async function readObject(api: FindingApi, { pluginID: plugin, connection, type, addressKey }: FindingsObjectV1): Promise<FindingsV1> {
+/** One object as the host is asked about it. */
+type Asked = { readonly plugin: string; readonly connection: string; readonly type: string; readonly addressKey: string };
+
+async function readObject(api: FindingApi, object: Asked): Promise<FindingsV1> {
+  const { plugin, connection, type } = object;
   const [{ findings, coverage, gap }, listed] = await Promise.all([
-    readSubject(api, { plugin, connection, type, addressKey }),
+    readSubject(api, object),
     api.checks(JSON.stringify({ plugin, connection })),
   ]);
   if (listed === null) {
@@ -72,17 +76,28 @@ async function readObject(api: FindingApi, { pluginID: plugin, connection, type,
 /** The views of the objects that are read now, of each window. */
 const views = new WeakMap<HostProblems, Map<string, { readonly view: Followed<FindingsV1>; listeners: number }>>();
 
-const keyOf = ({ pluginID, connection, type, addressKey }: FindingsObjectV1): string => JSON.stringify([pluginID, connection, type, addressKey]);
+/** What the host is asked for a target, or nothing where the handle of `plugin` answers none: another plugin's resource, an address that the host would refuse, or a window with no list of problems. */
+function askedOf(host: HostProblems, plugin: string, { pluginID, route, reference }: GraphResourceTarget): Asked | undefined {
+  const key = addressKey(reference.address);
+  return pluginID !== plugin || key === undefined || host.api === undefined ? undefined : { plugin, connection: route.connection, type: reference.address.type, addressKey: key };
+}
 
 /** Reads the object and follows its changes until the function it answers is called; readers of one object share one read, and the last to leave ends it. */
-export function watchObject(host: HostProblems, object: FindingsObjectV1, listener: () => void): () => void {
+export function watchObject(host: HostProblems, plugin: string, target: GraphResourceTarget, listener: () => void): () => void {
+  const object = askedOf(host, plugin, target);
+  if (object === undefined) {
+    // The reader was told "loading" before this code had come.
+    listener();
+    return () => undefined;
+  }
+
   let held = views.get(host);
   if (held === undefined) {
     held = new Map();
     views.set(host, held);
   }
 
-  const key = keyOf(object);
+  const key = JSON.stringify(object);
   let entry = held.get(key);
   if (entry === undefined) {
     // A read that failed keeps nothing: what was shown may be of an access that has ended.
@@ -104,4 +119,7 @@ export function watchObject(host: HostProblems, object: FindingsObjectV1, listen
   };
 }
 
-export const objectSnapshot = (host: HostProblems, object: FindingsObjectV1): FindingsV1 => views.get(host)?.get(keyOf(object))?.view.getSnapshot() ?? LOADING;
+export function objectSnapshot(host: HostProblems, plugin: string, target: GraphResourceTarget): FindingsV1 {
+  const object = askedOf(host, plugin, target);
+  return object === undefined ? UNAVAILABLE : views.get(host)?.get(JSON.stringify(object))?.view.getSnapshot() ?? LOADING;
+}
