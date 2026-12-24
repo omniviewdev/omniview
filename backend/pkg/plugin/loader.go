@@ -656,19 +656,19 @@ func startFailure(capability string, err error) error {
 
 // processStart records a plugin's process as soon as it runs. go-plugin starts it and then waits for its handshake inside one call, and says to its logger in between that it has started, with the process id.
 type processStart struct {
-	record   func(pid int) error
-	recorded bool
-	err      error
+	record func(pid int)
+	pid    int
 }
 
 // Accept is the logger's sink, which the logger calls one at a time. The host's own words come before anything the plugin writes is logged, and only a number of the host's own type is taken for an id.
 func (s *processStart) Accept(_ string, _ hclog.Level, message string, args ...interface{}) {
-	if s.recorded || message != "plugin started" {
+	if s.pid != 0 || message != "plugin started" {
 		return
 	}
 	for i := 0; i+1 < len(args); i += 2 {
 		if pid, ok := args[i+1].(int); ok && args[i] == "pid" {
-			s.recorded, s.err = true, s.record(pid)
+			s.pid = pid
+			s.record(pid)
 		}
 	}
 }
@@ -816,7 +816,12 @@ func (pm *pluginManager) createBackend(
 		JSONFormat: true,
 	})
 	process := new(processStart)
-	process.record = func(pid int) error { return pm.recordBackendProcess(id, location, pid) }
+	process.record = func(pid int) {
+		if err := pm.recordBackendProcess(id, location, pid); err != nil {
+			// A process is not always readable while it starts; it is recorded again once it has answered, and the load fails if it cannot be then.
+			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the plugin's process could not be recorded as it started", err, "pluginID", id)
+		}
+	}
 	processLogger.RegisterSink(process)
 	pluginClient := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: sdk.HandshakeConfig(metadata.ID),
@@ -882,10 +887,15 @@ func (pm *pluginManager) createBackend(
 	}
 
 	backend := plugintypes.NewExternalBackend(pluginClient, rpcClient)
-	// A process that could not be recorded is not left to run: nothing would know it after a crash of the host.
-	if process.err != nil {
-		backend.Kill()
-		return nil, process.err
+	// Recorded again now that it has answered: what it runs is settled. A process that cannot be recorded is not left to run, because nothing would know it after a crash of the host.
+	if process.pid != 0 {
+		if pm.pidTracker != nil {
+			pm.pidTracker.Remove(id)
+		}
+		if err := pm.recordBackendProcess(id, location, process.pid); err != nil {
+			backend.Kill()
+			return nil, err
+		}
 	}
 	// Closing the channel releases pending requests even when the transport
 	// cannot observe process exit. Do not retain retired generations until quit.
