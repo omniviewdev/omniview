@@ -46,9 +46,9 @@ func TestPageContextAsksTheHostWhatExistsBeforeTheRelaysGate(t *testing.T) {
 		require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "widgets", ConnectionID: "c1"}, actions.AccessBlocked))
 	})
 
-	store := agentcontext.NewStore(func() time.Time { return time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC) })
+	store := agentcontext.NewStore()
 	store.SetSharing(SharingSelection)
-	view := agentcontext.NewView(store, heldHost{}, heldHost{}, heldHost{})
+	view := agentcontext.NewView(store, heldHost{}, heldHost{}, heldHost{}, func() time.Time { return time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC) })
 	t.Cleanup(view.Close)
 	answer := func(gate agentcontext.Gate, plugin, connection string) string {
 		record := `{"v":1,"visit":1,"unsaved":false,"connection":"` + connection + `","page":{"plugin":"` + plugin +

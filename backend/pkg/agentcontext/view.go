@@ -99,9 +99,12 @@ func bare(level Sharing, note string) *answer {
 	return out
 }
 
-// choose is the window that a call asks of, the names of the other visible ones, and whether the chosen one is hidden.
-// With no name it is the first visible window.
-func (v *View) choose(window string) (chosen string, others []string, hidden, found bool) {
+// choose is the window that a call asks of, the names of the other visible ones, whether the chosen one is hidden, and
+// whether there is one. With no name it is the first visible window.
+func (v *View) choose(window string) (string, []string, bool, bool) {
+	var chosen string
+	var others []string
+	hidden, found := false, false
 	for _, workspace := range v.windows.Workspaces() {
 		switch {
 		case !found && (window == workspace.Name || window == "" && workspace.Visible):

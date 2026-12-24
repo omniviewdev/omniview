@@ -205,12 +205,13 @@ func TestAReadThatOutlivesItsConnectionHoldsNoCatalog(t *testing.T) {
 		<-release
 		return answer(context.WithoutCancel(ctx), request)
 	}
-	done := make(chan error, 1)
+	done := make(chan struct{})
 	go func() {
-		_, err := f.ctrl.ResolveReference(testInvocationContext(), "p1", ResolveReferenceRequest{
+		defer close(done)
+		// What the caller of a stopped connection is answered is not this test's: only what is held after it.
+		_, _ = f.ctrl.ResolveReference(testInvocationContext(), "p1", ResolveReferenceRequest{
 			Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets", Scope: []resource.ScopeEntry{}, ID: "w-1",
 		})
-		done <- err
 	}()
 	<-asked
 	_, err := f.ctrl.StopConnection(testInvocationContext(), "p1", "conn-1")
