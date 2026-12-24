@@ -127,7 +127,7 @@ const said = new WeakSet<Record<string, unknown>>();
  * Where the page of a row's object is, as the list says it (`rowDetail`) and the host can open it: a detail page of the plugin, the parameters that name the object in it and nothing that opening it would drop or override, and the key the page gives its object (the row's own when the list states none). The
  * list's code is read as data and contained: it states no page for the row (`undefined`), or it is wrong, which costs that row the items that open a tab and is said once for the list's `rowDetail`, naming what is wrong. It lives outside the hook, which has no `try`.
  */
-function targetOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pick<ListPageDefinition<TRow>, 'rowDetail'>, row: TRow, rowKey: string): RowTarget | undefined {
+export function targetOf<TRow>(entry: PlaceHost['entry'], list: string, definition: Pick<ListPageDefinition<TRow>, 'rowDetail'>, row: TRow, rowKey: string): RowTarget | undefined {
   const { rowDetail } = definition;
   if (rowDetail === undefined) {
     return undefined;

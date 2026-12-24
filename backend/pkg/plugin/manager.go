@@ -294,6 +294,9 @@ func NewManager(
 	if logger != nil {
 		lifecycle.SetLogger(logger.Named("lifecycle"))
 	}
+	if reading, ok := resourceController.(resourceReading); ok {
+		pm.resources = reading
+	}
 	pm.configureConnectionSharing(resourceController, boundary)
 	pm.configureCredentialSources(resourceController)
 	return pm
@@ -318,6 +321,7 @@ type pluginManager struct {
 	catalog             *Catalog
 	icons               iconCache                                 // the icons the host has described; its own lock
 	extensionInstalls   map[string]*extensionInstall              // recordsMu; bound to one runtime state machine
+	resources           resourceReading                           // the host's own reading of the resources its windows show
 	extensionsOff       bool                                      // startup-only emergency override
 	pendingArchiveState map[string]*plugintypes.PluginStateRecord // recordsMu protects durable preimages until archive commit
 

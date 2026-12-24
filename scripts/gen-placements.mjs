@@ -491,7 +491,9 @@ export type ResultOf<P extends PublishedProtocol> = P['id'] extends keyof Result
 
 /** What a test of an outlet asks of. It is a module of its own, so that the window reads it with the rules of those tests and not with its entry. */
 const renderOutlets = ({ placements: entries }) => {
-  const naming = strings(entries.filter((entry) => entry.names !== undefined).map((entry) => `${HOST_OWNER}/${entry.hostPoint.id}`));
+  const named = entries.filter((entry) => entry.names !== undefined);
+  const naming = strings(named.map((entry) => `${HOST_OWNER}/${entry.hostPoint.id}`));
+  const namingIds = named.map((entry) => strings([entry.hostPoint.id])).join(' | ');
   const connected = strings(entries.filter((entry) => entry.connection !== undefined).map((entry) => entry.placement));
   return `// ${HEADER}
 
@@ -499,6 +501,9 @@ import type { Placement } from './placements.js';
 
 /** The points that name a resource, as a binding names them: points of the host, and what a \`type\` or a \`label\` test asks of. It is told by point and never by placement. */
 export const NAMING_POINTS: ReadonlySet<string> = new Set([${naming}]);
+
+/** The ids of those points of the host: what the types of an offer's \`when\` are held to. */
+export type NamingPointId = ${namingIds};
 
 /** The placements whose outlet is read in a connection: what a \`serves\` test asks of. */
 export const IN_CONNECTION: ReadonlySet<Placement> = new Set([${connected}] as const);

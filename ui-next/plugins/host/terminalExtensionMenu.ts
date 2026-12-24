@@ -8,7 +8,7 @@ import { focusPage, focusPanel } from '../../shell/panel/focus';
 import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
 import type { TerminalMenuOriginV1, TerminalMenuOutletV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
-import { carryOutCommand, commandsOf, type CommandChosen } from './extensionCommand';
+import { commandsOf, runChosen, type CommandChosen } from './extensionCommand';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { backendActionActs, contributedMenu, withContributions, type Contributed, type ExtensionActionHost, type MenuActs } from './extensionMenu';
 import { menuDestination, type ExtensionMenuNavigation } from './extensionMenuNavigation';
@@ -213,14 +213,14 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
 
       // A command chosen here: the question the host asks first, then the run, then a notice in the contributor's name. Until it starts the opening holds it and ends with it, and with the session, the shell, the facts and the window it was chosen for, as it does for information: the facts are verified
       // before the code is given them. Once it has started it depends on none of them (a terminal has the window's one outlet, so the next menu opened here ends a command that has not started, and nothing ends one that has).
-      async function run(binding: ExtensionBinding, demand: ExtensionDemand, held: CommandChosen, notify: NoticesStore) {
+      function run(binding: ExtensionBinding, demand: ExtensionDemand, held: CommandChosen, notify: NoticesStore) {
         if (!begin(binding, demand)) {
           held.release();
           return;
         }
 
         window.removeEventListener('blur', close); // A person who looks away from the window does not drop the question that is showing.
-        await carryOutCommand({
+        runChosen({
           authority, notices: notify, current: () => phase === 'selected' && chosen === binding && current(),
           host: { name, openPage: (contributor, page, params, on) => navigation?.openPage(contributor, page, params, on) === true },
           authorize: verifyFacts,
@@ -240,7 +240,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
           void select(binding, demand, destination);
         },
         ...(notices === undefined ? {} : { command: { commands: commandsOf(authority), run: (binding: ExtensionBinding, demand: ExtensionDemand, held: CommandChosen) => {
-          void run(binding, demand, held, notices);
+          run(binding, demand, held, notices);
         } } }),
         ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, current, {
           claim(binding, demand) {

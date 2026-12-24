@@ -89,6 +89,8 @@ type Observed struct {
 	Labels    map[string]string
 	HasLabels bool
 	Facts     *FactSet
+	// Version is the representation the object was served in.
+	Version string
 }
 
 // Engine is the derived-metadata store and its visual projection.
@@ -134,9 +136,9 @@ type Engine struct {
 	pass   uint64
 	walk   uint64
 
-	// labelWatches are those told of a key's labels, and labelTold the ones to tell at the next unlock (labels.go).
-	labelWatches map[string]map[*labelWatch]struct{}
-	labelTold    []func()
+	// watches are those told of a key's labels, and told the ones to tell at the next unlock (labels.go).
+	watches map[string]map[*watcher]struct{}
+	told    []func()
 
 	local   []*entity
 	queue   []*entity
@@ -163,7 +165,7 @@ func NewEngine(opts Options) *Engine {
 		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, catalogs: map[catalogRoute]string{},
 		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,
 		styles: styles{byKey: nil, next: 0}, pass: 0, walk: 0,
-		local: nil, queue: nil, head: 0, graph: nil, path: nil, labelWatches: nil, labelTold: nil,
+		local: nil, queue: nil, head: 0, graph: nil, path: nil, watches: nil, told: nil,
 		wake: make(chan struct{}, 1), stop: nil, stopped: sync.WaitGroup{}, cancel: nil,
 	}
 }
@@ -246,8 +248,8 @@ func (e *Engine) signal() {
 // unlockAndWake releases the lock and wakes the worker when work is queued.
 func (e *Engine) unlockAndWake() {
 	more := e.head < len(e.queue)
-	told := e.labelTold
-	e.labelTold = nil
+	told := e.told
+	e.told = nil
 	e.mu.Unlock()
 	for _, changed := range told {
 		go changed()
@@ -369,10 +371,13 @@ func (t Tx) Upsert(o Observed) {
 	n := e.entities[o.Key]
 	if n == nil {
 		n = e.addEntity(o)
-		e.relabelled(o.Key)
+		e.changedAt(o.Key)
 		n.holders = append(n.holders, t.h)
 		e.touchLocal(n, flagUser|flagPack|flagParts|flagDirty)
 		return
+	}
+	if len(n.holders) == 0 {
+		e.changedAt(o.Key) // held again (Held)
 	}
 	if !slices.Contains(n.holders, t.h) {
 		n.holders = append(n.holders, t.h)
@@ -380,9 +385,10 @@ func (t Tx) Upsert(o Observed) {
 	if o.Facts != n.facts && n.facts.equal(o.Facts) {
 		o.Facts = n.facts
 	}
-	if n.hasLabels != o.HasLabels || !sameDict(n.labels, o.Labels) {
-		e.relabelled(o.Key)
+	if n.hasLabels != o.HasLabels || !sameDict(n.labels, o.Labels) || n.name != o.Name || n.version != o.Version || incarnation(o.Reference) != n.uid {
+		e.changedAt(o.Key)
 	}
+	n.version = o.Version
 	if n.name != o.Name || n.hasLabels != o.HasLabels || n.facts != o.Facts || !sameDict(n.labels, o.Labels) {
 		if flags := e.observeChange(n, o); flags != 0 {
 			e.touchLocal(n, flags)
@@ -422,7 +428,8 @@ func (e *Engine) drop(key string, h *Holder, removed bool) {
 	}
 	if e.pins[key] > 0 {
 		if !removed {
-			return // watched: keep the last values
+			e.changedAt(key) // watched: keep the last values, which no session holds any more (Held)
+			return
 		}
 		e.retract(n, nil, routeWatchers)
 	}
@@ -455,7 +462,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 	address := o.Reference.Address
 	n := &entity{
 		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, authority: address.Authority, provider: address.Provider, typ: address.Type, scope: address.Scope,
-		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts, checks: e.checked[o.Key],
+		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts, version: o.Version, checks: e.checked[o.Key],
 		holders: nil, deleted: false, flags: 0,
 		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
 		user: nil, pack: nil, inherited: nil, lastParent: nil, style: nil, parts: nil, visuals: nil,
@@ -479,7 +486,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 func (e *Engine) deleteEntity(n *entity) {
 	n.deleted = true
 	delete(e.entities, n.key)
-	e.relabelled(n.key)
+	e.changedAt(n.key)
 	key := n.typeOf()
 	if members := e.byType[key]; members != nil {
 		delete(members, n)

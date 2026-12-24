@@ -375,15 +375,24 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	}
 	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
 	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
-	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
-	if !ok || subject.Meta == "" || confirmation.Stage == "command" {
-		return nil
-	}
-	connection := names.ConsentConnectionName(confirmation.PluginID, confirmation.ConnectionID)
-	if text, safe := apperror.PublicText(connection, subjectLabelRunes); safe && text != subject.Meta {
-		subject.Meta = text + " (" + subject.Meta + ")"
+	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
+	if confirmation.Stage != "command" {
+		subject.Meta = h.namedConnection(confirmation.PluginID, confirmation.ConnectionID, subject.Meta)
 	}
 	return nil
+}
+
+// namedConnection is a connection as a question says it: the name the host has for it with what is already said of it,
+// and that alone where the host has none.
+func (h *Hub) namedConnection(plugin, connection, said string) string {
+	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
+	if !ok || said == "" {
+		return said
+	}
+	if text, safe := apperror.PublicText(names.ConsentConnectionName(plugin, connection), subjectLabelRunes); safe && text != said {
+		return text + " (" + said + ")"
+	}
+	return said
 }
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {

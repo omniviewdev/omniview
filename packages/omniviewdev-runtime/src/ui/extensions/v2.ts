@@ -1,5 +1,6 @@
 import type { GraphCoverage } from '../../resource/v2/graph-history.js';
 import type { GraphAnchorV1, GraphHostV1, Signal } from '../graphHost.js';
+import type { NamingPointId } from './outlets.gen.js';
 import type { Selector } from './typeselect.js';
 import { HOST_POINTS, type HostPoint, type Placement, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
 
@@ -127,8 +128,8 @@ export type LabelConditionV2 = { readonly label: string; readonly equals?: strin
 export function types<const S extends SelectorV2>(selector: S): S {
   return selector;
 }
-/** A test of the resource an outlet is at. Only points of the host are at one, and they are the ones that have the protocols the host publishes. */
-type ResourceTest<P extends Protocol> = P extends PublishedProtocol ? TypeConditionV2 | LabelConditionV2 : never;
+/** A test of the resource an outlet is at. Only the points of the host that the catalogue says name one are at one. */
+type ResourceTest<P extends Protocol> = P extends Extract<HostPoint, { readonly id: NamingPointId }>['protocol'] ? TypeConditionV2 | LabelConditionV2 : never;
 type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
   readonly point: PointRef<P>;
   readonly when: OneToFour<Match<P['fields'], K> | ResourceTest<P>>;
@@ -205,14 +206,14 @@ type HostOptions<P extends PublishedProtocol> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
   /** A point of the host is at a resource and in a connection, so a condition here may test the type and the labels besides. */
-  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | TypeConditionV2 | LabelConditionV2>;
+  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
   /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
   readonly order?: number;
 } & (P['kind'] extends 'menu' ? { readonly action: MenuAction } : { readonly linked?: OfferLinkedV2 });
 // Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
 type CheckHost<P extends PublishedProtocol, A extends { readonly requests: readonly string[] }> = Distinct<A['requests']>
   & (A extends { readonly when: infer W extends readonly unknown[] }
-    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | TypeConditionV2 | LabelConditionV2> } & Distinct<MatchFields<W>>
+    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
     : unknown)
   & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
 type HostOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
@@ -250,7 +251,7 @@ type ItemOptions<P extends ProtocolOf<'item'>> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
   /** A point of the host is at a resource and in a connection, so a condition here may test the type and the labels besides. */
-  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | TypeConditionV2 | LabelConditionV2>;
+  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
   /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
   readonly order?: number;
   readonly action?: ItemAction<P>;
@@ -258,7 +259,7 @@ type ItemOptions<P extends ProtocolOf<'item'>> = {
 // Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
 type CheckItem<P extends ProtocolOf<'item'>, A extends { readonly requests: readonly string[] }> = Distinct<A['requests']>
   & (A extends { readonly when: infer W extends readonly unknown[] }
-    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | TypeConditionV2 | LabelConditionV2> } & Distinct<MatchFields<W>>
+    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
     : unknown)
   & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
 type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {

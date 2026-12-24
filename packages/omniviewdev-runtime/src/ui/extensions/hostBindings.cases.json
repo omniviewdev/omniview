@@ -659,5 +659,41 @@
       "offers": [{ "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "fields": {}, "requests": [] }],
       "bindings": [{ "offer": "tab", "target": "host/resource-tab" }]
     }
+  },
+  {
+    "name": "an item of a bar that opens a tab of a resource, which it has no page to open on",
+    "refused": "target of the binding of offer \"pulse\"",
+    "words": "host/resource-item, the menu of the resource whose tab it opens",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "pulse", "label": "Show", "kind": "item", "protocol": "host/status-item@1", "requests": [], "action": { "kind": "openView", "point": "host/resource-tab", "offer": "tab" } },
+        { "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [] }
+      ],
+      "bindings": [{ "offer": "pulse", "target": "host/status-bar" }, { "offer": "tab", "target": "host/resource-tab" }]
+    }
+  },
+  {
+    "name": "an item of a bar that opens a tab of a resource, which it has no page to open on",
+    "refused": "target of the binding of offer \"badge\"",
+    "words": "host/resource-item, the menu of the resource whose tab it opens",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "badge", "label": "Show", "kind": "item", "protocol": "host/top-item@1", "requests": [], "action": { "kind": "openView", "point": "host/resource-tab", "offer": "tab" } },
+        { "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [] }
+      ],
+      "bindings": [{ "offer": "badge", "target": "host/top-bar" }, { "offer": "tab", "target": "host/resource-tab" }]
+    }
+  },
+  {
+    "name": "a tab at the host's point that reads links of a type of the host's own",
+    "refused": "linked.kinds of offer \"tab\"",
+    "words": "a type of the plugin",
+    "manifest": {
+      "schemaVersion": 2, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "tab", "label": "Tab", "kind": "view", "protocol": "host/resource-tab@1", "requests": [], "linked": { "kinds": ["omniview/environment"] } }],
+      "bindings": [{ "offer": "tab", "target": "host/resource-tab" }]
+    }
   }
 ]

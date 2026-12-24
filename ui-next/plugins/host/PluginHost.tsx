@@ -1563,7 +1563,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       // The object as the header's menu names it, to the items that open what is linked to it.
       menu: { plugin: entry.id, connection: readIn, reference: () => resourceReference, tab: tabId },
     };
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), graphs.page, linked);
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), graphs.page, linked, { record: evidence.record, relationships: relationshipsSource, names });
   const gone = requested && state.kind === 'not-found';
   const shown = gone
     ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
@@ -1624,21 +1624,24 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord, generation, readIn]);
 
   return (
-    <DetailPage
-      definition={definition}
-      params={route.params}
-      source={displayed}
-      notFoundAction={returnToList}
-      operationFallback={requested && !gone && view !== undefined ? DELETE_PENDING : undefined}
-      memory={memory}
-      guardedCommands={guardedCommands}
-      menuRevision={actionHeader?.revision}
-      renderStrip={outlets.renderStrip}
-      extendMenu={outlets.extendMenu}
-      hostSections={found}
-      relationships={relationships}
-      layout={layout}
-    />
+    <>
+      {outlets.follower}
+      <DetailPage
+        definition={definition}
+        params={route.params}
+        source={displayed}
+        notFoundAction={returnToList}
+        operationFallback={requested && !gone && view !== undefined ? DELETE_PENDING : undefined}
+        memory={memory}
+        guardedCommands={guardedCommands}
+        menuRevision={actionHeader?.revision}
+        renderStrip={outlets.renderStrip}
+        extendMenu={outlets.extendMenu}
+        hostSections={found}
+        relationships={relationships}
+        layout={layout}
+      />
+    </>
   );
 }
 
