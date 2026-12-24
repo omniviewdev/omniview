@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { boot, tool } from './core/panel/testing';
 import { panelSplitterModel } from './panel/useSplitter';
-import { createSplitter, type KeyLike, type PointerLike, type SplitterAxis } from './splitter';
+import { createSplitter, type KeyLike, type PointerLike, type SplitterAxis } from '@omniviewdev/kit/splitter';
 import { sidebarSplitterModel } from './useSidebarSplitter';
 
 // The splitter's cost is its point (docs/ui-next/optimisations.md HLT-34, HLT-35): a drag writes ONE style, the region element's own size along its axis, ONCE per frame, reads nothing per frame,

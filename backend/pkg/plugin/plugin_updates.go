@@ -142,6 +142,10 @@ func pluginUpdateMessage(err error) string {
 	case errors.Is(err, registry.ErrRegistryChanged):
 		return "The registry changed while the update was being checked."
 	case errors.As(err, &problem):
+		// The host's own words; the title says which release is needed.
+		if problem.Type == apperror.TypePluginNeedsNewerOmniview {
+			return problem.Title + ". " + problem.Detail
+		}
 		if problem.Type == apperror.TypePluginThemeConsentMismatch || problem.Type == apperror.TypePluginVerificationFailed ||
 			problem.Type == apperror.TypePluginSelectionChanged || problem.Type == apperror.TypePluginOwnerUpdateNeeded || problem.Status == http.StatusBadGateway {
 			return problem.Detail

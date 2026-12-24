@@ -62,13 +62,13 @@ func contextWindow(uri string) (string, error) {
 }
 
 // Read is the answer of the view, quoted as data, cut to the room that the reply of the read has.
-func (p contextResources) Read(_ context.Context, call BoundRead, uri string) (agentout.Result, error) {
+func (p contextResources) Read(ctx context.Context, call BoundRead, uri string) (agentout.Result, error) {
 	var none agentout.Result
 	window, err := contextWindow(uri)
 	if err != nil {
 		return none, err
 	}
-	body, err := p.view.Read(call, window, func(body []byte) bool {
+	body, err := p.view.Read(ctx, call, window, func(body []byte) bool {
 		size, sizeErr := encodedSize(resourceReadResult(uri, contextMIMEType, agentcontext.Quoted(body)))
 		return sizeErr == nil && size <= call.Budget().ResponseBytes
 	})

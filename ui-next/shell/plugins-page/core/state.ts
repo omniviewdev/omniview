@@ -1,5 +1,5 @@
 import type { PluginEntry } from '../../../plugins/host/pluginStore';
-import { failureWords, unloadedFailure, type GoneCause, type LoadFailure } from '../../../plugins/loader/failure';
+import { failureWords, releaseName, unloadedFailure, type GoneCause, type LoadFailure } from '../../../plugins/loader/failure';
 import { SENTENCES } from './words';
 import type { Cause, Installed, State, StateKind, Tone } from './types';
 
@@ -64,15 +64,17 @@ const done = (facts: Facts, name: string): State => ({
 function goneState(failure: LoadFailure, name: string): State {
   const cause = failure.cause ?? 'crashed';
   const words = failureWords(failure);
+  const needed = failure.incompatibility?.minOmniview;
   return {
     kind: cause === 'reloaded' ? 'starting' : cause === 'incompatible' ? 'incompatible' : 'failed',
     word: words.caption,
     tone: words.faulted ? 'error' : 'neutral',
     busy: !words.faulted,
     cause,
-    title: GONE_TITLES[cause](name),
+    title: needed === undefined || failure.incompatibility?.waitsFor !== undefined ? GONE_TITLES[cause](name) : `${name} needs Omniview ${releaseName(needed)} or newer`,
     sentence: failure.message,
     waitsFor: failure.incompatibility?.waitsFor,
+    needsOmniview: needed === undefined ? undefined : true,
     faulted: words.faulted,
   };
 }

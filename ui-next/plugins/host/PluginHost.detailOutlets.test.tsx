@@ -37,6 +37,8 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-clie
   ...await original<Record<string, unknown>>(),
   Contribution: contribution,
 }));
+// The reads rest on the catalog of the page's connection besides; how they follow it is `useLinkedContributions.test.ts`'s to say.
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', () => ({ useResourceCatalog: () => ({ data: 'r1', isFetching: false }) }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
   ...await original<Record<string, unknown>>(),
   GetActions: async () => [],
@@ -207,6 +209,17 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   expect(network).not.toHaveBeenCalled();
+});
+
+it('asks a card at the owner\'s outlet again when the person presses Refresh', async () => {
+  let asks = 0;
+  vi.stubGlobal('__asked', () => ++asks);
+  const counted = features.replace('String(p.used)+\'/\'+String(p.capacity)', 'String(globalThis.__asked())');
+  readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? counted : views));
+  await mount(view('first', scope, true));
+  await screen.findByText('1');
+  fireEvent.click(screen.getByRole('button', { name: /^Refresh / }));
+  expect(await screen.findByText('2')).toBeVisible();
 });
 
 it('gives a view on the page of a resource that resource as an anchor of its graph', async () => {

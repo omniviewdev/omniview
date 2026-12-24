@@ -67,9 +67,9 @@ export function useMenu(definition: MenuDefinition, revision?: unknown): string 
       controller?.invalidate(id);
     }
   }, [controller, definition, id, revision]);
-  useLayoutEffect(() => controller?.register(id, (key) => {
+  useLayoutEffect(() => controller?.register(id, (key, trigger) => {
     const current = latest.current;
-    return typeof current === 'function' ? current(key) : current;
+    return typeof current === 'function' ? current(key, trigger) : current;
   }), [controller, id]);
   return id;
 }

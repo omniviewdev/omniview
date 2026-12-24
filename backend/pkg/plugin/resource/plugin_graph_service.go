@@ -129,6 +129,8 @@ func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGrap
 		return result, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
 	}
 	contributor := invocation.ForPluginUI(caller.Plugin, window).Principal()
+	// Before the read: what changes while it is made is told to this window too.
+	s.queries.ingest.readsLinks(ctx, window)
 	// An answer is joined once more when what it rests on changed before it could go out; a subject whose links keep changing says nothing.
 	for range 2 {
 		var admission graphquery.LinkedRequest

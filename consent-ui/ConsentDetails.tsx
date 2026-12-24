@@ -87,8 +87,8 @@ export function dependentsSummary({ total, partial = false }: DependentCounts): 
   return `The graph counted ${number} dependency ${total.n === 1 && total.atLeast !== true ? 'link' : 'links'} to this.${incomplete}`;
 }
 
-/** What a count is, said once: advisory, from the moment the review was made. The host does not read it again before it asks. */
-export const DEPENDENTS_ADVISORY = 'Counted when this was asked and not checked again. A resource may be counted more than once.';
+/** What a count is, said once: advisory, from the moment the review was made. */
+export const DEPENDENTS_ADVISORY = 'Counted when this was asked. A resource may be counted more than once.';
 
 /** What a change list the host computed itself says: from the stored object and the edited copy, with no answer from the plugin's server. */
 export const CHANGES_UNCHECKED = 'The server has not checked this change.';
@@ -379,17 +379,13 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
       <h2>Affected targets ({targets.length})</h2>
       {deleting && <p>Warnings may include provider text. This preview may not include every dependent or finalizer.</p>}
       <ol aria-label="Affected targets">
-        {targets.map(({ reference, expectedRevision, evidence, dependentCounts, linkedEvidence }, index) => (
+        {targets.map(({ reference, evidence, dependentCounts, linkedEvidence }, index) => (
           <li key={index}>
             {deleting && <DeletionIdentity address={reference.address} />}
             <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference.address, null, 2), true)}</pre>
             <dl>
               <dt>Incarnation</dt>
               <dd><bdi>{reference.incarnation === undefined ? 'Not pinned' : visibleText(reference.incarnation)}</bdi></dd>
-              {deleting && <>
-                <dt>Expected revision</dt>
-                <dd><bdi>{expectedRevision === undefined ? 'Not pinned' : visibleText(expectedRevision)}</bdi></dd>
-              </>}
             </dl>
             {deleting && <DeletionEvidence evidence={evidence} />}
             {dependentCounts !== undefined && <dl>
@@ -437,6 +433,12 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         </>}
         <dt>Request ID</dt>
         <dd><bdi>{visibleText(request.id)}</bdi></dd>
+        {request.borrowed !== undefined && <>
+          <dt>Plugin that acts</dt>
+          <dd><bdi>{visibleText(request.borrowed.asks)}</bdi> <code><bdi>{visibleText(request.borrowed.asksID)}</bdi></code></dd>
+          <dt>Owner of the connection</dt>
+          <dd><bdi>{visibleText(request.borrowed.owner)}</bdi> <code><bdi>{visibleText(request.borrowed.ownerID)}</bdi></code></dd>
+        </>}
         <dt>Actor</dt>
         <dd>{isAgent ? 'External agent' : 'You (IDE window, including its plugins)'}</dd>
         <dt>Session</dt>

@@ -31,6 +31,7 @@ type routeHints struct {
 	verdicts   map[string]hintVerdict
 	holders    map[string]application.Window // the windows served, by their owner
 	served     string                        // the revision of the catalog they were first served, or last told of
+	awaited    bool                          // a lent read did not find the catalog held, and is told once it is
 	vetting    map[string]*hintFlight        // the schema reads under way beside list opens, by type
 	ctx        context.Context               //nolint:containedctx // It ends the reads made for this catalog.
 	end        context.CancelFunc
@@ -116,6 +117,7 @@ func (c *controller) observeHintCatalog(ctx context.Context, pluginID string, ro
 	emitWithdrawn(windows, at, gone)
 	if moved {
 		c.heldChanged()
+		c.tellAwaited(pluginID, route.Connection)
 	}
 	// The ingest plans again from a catalog of another revision, also where no session reads it. Its own read is what it
 	// plans from: it would otherwise wake itself without end where a plugin answers another revision each time.

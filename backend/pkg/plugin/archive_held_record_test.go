@@ -17,6 +17,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -318,4 +319,96 @@ func TestTheEndOfOneProcessKeepsTheRecordOfAnother(t *testing.T) {
 	require.NoError(t, h.pm.pidTracker.Ended(newest))
 
 	require.ErrorContains(t, h.pm.processMayRun(cutPlugin), strconv.Itoa(os.Getpid()))
+}
+
+// whenSaid runs do as the host says message.
+type whenSaid struct {
+	message string
+	do      func()
+}
+
+func (w whenSaid) Write(_ context.Context, record logging.Record) error {
+	if record.Message == w.message {
+		w.do()
+	}
+	return nil
+}
+
+// A left process can end just after the start looked at it and held its plugin for it: that start still ends the installation, and nobody is asked to.
+func TestAProcessThatEndsAsTheStartHoldsItsPluginIsRecoveredByThatStart(t *testing.T) {
+	h, _ := updateWithDataMoved(t)
+	pid, end := otherProcess(t)
+	require.NoError(t, h.pm.pidTracker.RecordOwned(cutPlugin, pid, h.releaseOwner()))
+	require.NoError(t, h.pm.pidTracker.Save())
+	h.bound = context.WithCancel
+	h.logger = logging.New(logging.Config{Name: "plugins", Backend: logging.NewSinkBackend(whenSaid{"interrupted installation was not recovered", end}),
+		Level: logging.NewLevelController(logging.LevelDebug)})
+
+	require.NoError(t, h.start())
+	h.pm.leftoverWaits.Wait()
+
+	h.requireWhole("1.0.0", true)
+}
+
+// asTheStartHolds has the next host do as it says that it could not recover the installation.
+func (h *cutHost) asTheStartHolds(do func()) {
+	h.logger = logging.New(logging.Config{Name: "plugins", Backend: logging.NewSinkBackend(whenSaid{"interrupted installation was not recovered", do}),
+		Level: logging.NewLevelController(logging.LevelDebug)})
+}
+
+// A marker that cannot be read any more is moved aside, and there is then nothing to wait for.
+func TestAPluginWhoseMarkerCannotBeReadAfterTheStartHeldItIsNotListedAsStarting(t *testing.T) {
+	h, _ := updateWithDataMoved(t)
+	h.backendRecord()
+	h.asTheStartHolds(func() {
+		require.NoError(t, h.pm.stateRoot.WriteFile(archiveRecoveryName(cutPlugin), []byte("{"), 0o600))
+	})
+
+	require.NoError(t, h.start())
+
+	listed := h.pm.ListPlugins()
+	require.Len(t, listed, 1)
+	assert.Equal(t, string(lifecycle.PhaseFailed), listed[0].Phase)
+	assert.Contains(t, listed[0].LastError, "moved aside")
+}
+
+// A process that could not be looked at as the start held its plugin may be gone a moment later: it is asked after once more.
+func TestAProcessThatCouldNotBeLookedAtIsAskedAfterOnceMore(t *testing.T) {
+	h, _ := updateWithDataMoved(t)
+	data, err := json.Marshal(map[string]devcontract.ProcessIdentity{cutPlugin: {PID: os.Getpid(), StartIdentity: "unreadable", Role: "plugin-backend"}})
+	require.NoError(t, err)
+	require.NoError(t, h.pm.stateRoot.WriteFile(pluginPIDFileName, data, 0o600))
+	h.asTheStartHolds(func() { require.NoError(t, h.pm.stateRoot.Remove(pluginPIDFileName)) })
+
+	require.NoError(t, h.start())
+
+	h.requireWhole("1.0.0", true)
+}
+
+// A plugin can have left more than one process: the one wait is for each of them.
+func TestAStartWaitsForEveryProcessThatAPluginLeft(t *testing.T) {
+	h, _ := updateWithDataMoved(t)
+	ends := map[int]func(){}
+	for range 2 {
+		pid, end := otherProcess(t)
+		ends[pid] = end
+		require.NoError(t, h.pm.pidTracker.RecordOwned(cutPlugin, pid, h.releaseOwner()))
+		require.NoError(t, h.pm.pidTracker.Save())
+	}
+	var waited []context.Context
+	h.bound = func(parent context.Context) (context.Context, context.CancelFunc) {
+		h.pm.leftoverEnd = func(ctx context.Context, process devcontract.ProcessIdentity) error {
+			waited = append(waited, ctx)
+			ends[process.PID]()
+			return nil
+		}
+		return context.WithCancel(parent)
+	}
+
+	require.NoError(t, h.start())
+	h.pm.leftoverWaits.Wait()
+
+	require.Len(t, waited, 2)
+	assert.Equal(t, waited[0], waited[1], "within the same bound")
+	h.requireWhole("1.0.0", true)
 }

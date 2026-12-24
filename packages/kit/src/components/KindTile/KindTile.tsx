@@ -63,7 +63,11 @@ function Picture({ src, fallback, size }: { readonly src: string; readonly fallb
   }} />;
 }
 
-/** An image drawn in the tile's colour, through a mask. A mask cannot say that its image failed, so a hidden image of the same source does, and the glyph is drawn instead. */
+/**
+ * An image drawn in the tile's colour, through a mask. A mask cannot say that its image failed, so a hidden image of the same source does, and the glyph is drawn instead.
+ * A mask asks for its image in CORS mode, and every other loader of a mask's source must ask the same way (`crossOrigin="anonymous"`): WebKit keeps one copy of an address,
+ * a request in another mode replaces it, and the next mask of it is blank until the image has been loaded again.
+ */
 function Mask({ src, fallback, size }: { readonly src: string; readonly fallback: IconName; readonly size: IconSize }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
@@ -72,7 +76,7 @@ function Mask({ src, fallback, size }: { readonly src: string; readonly fallback
 
   return <>
     <span className={styles.mask} data-ov-size={size} style={{ '--_mask': `url("${src}")` }} />
-    <img src={src} alt="" hidden onError={() => {
+    <img crossOrigin="anonymous" src={src} alt="" hidden onError={() => {
       setFailed(true);
     }} />
   </>;

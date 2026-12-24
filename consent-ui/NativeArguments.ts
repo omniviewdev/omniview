@@ -61,7 +61,6 @@ type DeleteEvidence = {
 
 type BatchTarget = {
   readonly reference: Reference;
-  readonly expectedRevision?: string;
   readonly evidence?: DeleteEvidence;
   /** Only the target of a destructive batch action has one: a delete carries its counts in its evidence. */
   readonly dependentCounts?: DependentCounts;
@@ -313,11 +312,10 @@ function isBatchTarget(value: unknown, deleting: boolean, destructive: boolean):
     return false;
   }
 
-  // Bulk actions bind the reference but do not carry mutation revision
-  // preconditions. The native delete lane requires both pins.
+  // Neither lane binds a version of the object. The native delete lane requires its incarnation.
   if (deleting) {
-    return onlyFields(value, ['reference', 'expectedRevision', 'evidence'])
-      && text(value.reference.incarnation) && text(value.expectedRevision)
+    return onlyFields(value, ['reference', 'evidence'])
+      && text(value.reference.incarnation)
       && (value.evidence === undefined || isEvidence(value.evidence));
   }
 

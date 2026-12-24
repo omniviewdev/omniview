@@ -26,3 +26,32 @@ func TestResolveCompatibilityVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestOlderJudgesABuildByTheReleaseItHolds(t *testing.T) {
+	baseline := sourceCompatibilityVersion
+	for _, tc := range []struct {
+		name        string
+		build       string
+		development bool
+		minimum     string
+		want        bool
+	}{
+		{"an older release", "0.36.0", false, "0.37.0", true},
+		{"an older patch", "0.37.0", false, "0.37.1", true},
+		{"that release", "0.37.0", false, "0.37.0", false},
+		{"a newer release", "0.38.0", false, "0.37.0", false},
+		{"no minimum", "0.36.0", false, "", false},
+		// A build that is no stable release is compared as the release its source holds, never by its own number.
+		{"a feature prerelease", "0.1.1-feature-ui-next.7.1", true, baseline, false},
+		{"a nightly", "0.0.0-nightly.20261224.1.1", false, baseline, false},
+		{"a nightly and a later release", "0.0.0-nightly.20261224.1.1", false, "999.0.0", true},
+		{"a development build and a later release", "0.0.0-dev", true, "999.0.0", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := resolveCompatibilityVersion(tc.build, tc.development)
+			if got := older(host, tc.minimum); got != tc.want {
+				t.Fatalf("host=%q minimum=%q: older=%v, want %v", host, tc.minimum, got, tc.want)
+			}
+		})
+	}
+}

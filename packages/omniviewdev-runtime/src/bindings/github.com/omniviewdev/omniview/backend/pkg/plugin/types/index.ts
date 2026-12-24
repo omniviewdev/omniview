@@ -4,6 +4,7 @@
 export {
     ArchiveProvenance,
     ExtensionSource,
+    HostVersion,
     IDRefusal,
     Incompatibility,
     InterruptedProcess,

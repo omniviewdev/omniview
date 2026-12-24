@@ -36,6 +36,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/healthsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
@@ -64,6 +65,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
@@ -483,7 +485,6 @@ func main() {
 		os.Getenv("OMNIVIEW_PROCESS_BRIDGE_ENDPOINT") != "" && os.Getenv(diagnostics.StartupExitEnv) != "1" {
 		nativeQuit = &instance.NativeQuit{}
 		options.ShouldQuit = nativeQuit.ShouldQuit
-		options.PostShutdown = nativeQuit.PostShutdown
 	}
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
@@ -594,8 +595,8 @@ func main() {
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
-	// <state>/telemetry/crashes for the next start to collect. It is closed on a clean quit only, so a crash or a log.Fatal leaves
-	// its marker. The error is logged once the logger exists.
+	// <state>/telemetry/crashes for the next start to collect. It is closed at the end of a clean quit only, so a crash, a kill, a hang
+	// of the shutdown or a log.Fatal leaves its marker. The error is logged once the logger exists.
 	hostCrashDir := crashcapture.Root(stateDir.RootDir().ResolvePath(""))
 	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
 		SessionID:  telemetryidentity.SessionID(),
@@ -604,6 +605,15 @@ func main() {
 		Channel:    profile.Descriptor.Channel,
 		Commit:     version.GitCommit,
 	})
+	if options.SingleInstance != nil {
+		if discardErr := discardFinishedQuit(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
+			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
+		}
+	}
+	atQuitEnd := installQuitEnd(&options, hostCrash)
+	if nativeQuit != nil {
+		atQuitEnd.confirm = nativeQuit.PostShutdown
+	}
 	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (crash_trigger_dev.go).
 	fireTestCrash(os.Getenv)
 
@@ -737,14 +747,17 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: diagnostics initialization: %v\n", err)
 		os.Exit(1)
 	}
-	defer applicationDiagnostics.Close()
 	diagnosticsHTTP, err := appdiagnostics.StartHTTP(context.Background(), applicationDiagnostics, appdiagnostics.HTTPOptions{RuntimeDirectory: profile.RuntimeRoot, WorkspaceID: profile.Descriptor.WorkspaceID, StateRoot: profile.Descriptor.StateRoot, Source: diagnosticsSource})
 	if err != nil {
 		// A stale or invalid discovery file must not keep the IDE from starting.
 		// In-app diagnostics keep working; only the agent endpoint is unavailable.
 		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
-	} else {
-		defer diagnosticsHTTP.Close()
+	}
+	atQuitEnd.closeDiagnostics = func() {
+		if diagnosticsHTTP != nil {
+			_ = diagnosticsHTTP.Close()
+		}
+		_ = applicationDiagnostics.Close()
 	}
 
 	// Bootstrap telemetry (tracing, metrics, log shipping, profiling).
@@ -1006,21 +1019,6 @@ func main() {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
 	}
-	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
-	// answers of it and of what the host holds of its plugins.
-	pageStore := agentcontext.NewStore()
-	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
-		name, nameErr := pluginName(id)
-		return name, nameErr == nil
-	})
-	if pageHostErr != nil {
-		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
-		os.Exit(1)
-	}
-	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageWindows{&windowService}, time.Now)
-	app.OnShutdown(pageView.Close)
-	pageHost.Observe(pageView.Changed)
-	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -1092,6 +1090,23 @@ func main() {
 	defer checkFacts.Close()
 	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
+	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
+	// answers of it, of what the host holds of its plugins and of what the checks found.
+	pageStore := agentcontext.NewStore()
+	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
+		name, nameErr := pluginName(id)
+		return name, nameErr == nil
+	})
+	if pageHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
+		os.Exit(1)
+	}
+	pageHealth := healthsource.New(healthsource.Config{Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks})
+	pageSignals := contextsource.New(contextsource.Config{Hub: signals.hub, Serves: signals.checks.Serves})
+	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageSignals, pageWindows{&windowService}, time.Now)
+	app.OnShutdown(pageView.Close)
+	pageHost.Observe(pageView.Changed)
+	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
 	// worded again after each of its reads.
 	problemPlugin := func(id string) string {
@@ -1881,10 +1896,8 @@ func main() {
 		}
 	}
 	perf.Mark("host.wails.run.return")
-	// A clean quit: the session's marker goes, so the next start finds no unclean exit.
-	if closeErr := hostCrash.Close(); closeErr != nil {
-		log.Debugw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(closeErr))
-	}
+	// Wails has not run it when app.Run failed, when the last window closed on Windows, or in the server build.
+	atQuitEnd.run()
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
@@ -83,15 +83,33 @@ describe('WorkspaceToolbar', () => {
 describe('the examples of WorkspaceToolbar', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
-  it('has an example for the search alone and for a lane with filters and an end group', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'WithFiltersAndEnd'].sort());
+  it('keeps the query across boards and clears only filters when resetting the current board', () => {
+    render(<examples.Dashboard />);
+    const choose = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
+    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search panels' });
+    choose('Time range', '6h');
+    choose('Connection', 'east');
+    expect(screen.getByText(/Worker queue delayed; storage threshold crossed/)).toBeTruthy();
+    fireEvent.change(search, { target: { value: '  RESUME ' } });
+    expect(screen.getByText('Worker history')).toBeTruthy();
+    choose('Dashboard', 'overview');
+    expect(screen.getByText(/No matching panels on Overview/)).toBeTruthy();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByText(/Worker queue delayed; storage threshold crossed/)).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'capacity' } });
+    expect(screen.getByText('Storage headroom: 12%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(search.value).toBe('');
+    expect(screen.getByText('Gateway release paused')).toBeTruthy();
+    expect(screen.getByText('Storage headroom: 38%')).toBeTruthy();
   });
 
   for (const [name, Example] of entries) {
     it(`renders ${name} as a named group with a named search box and no title or inline style`, () => {
       const { container } = render(<Example />);
       expect(screen.getByRole('group', { name: /\S/ })).toBeTruthy();
-      expect(screen.getByRole('searchbox', { name: 'Search items' })).toBeTruthy();
+      expect(screen.getByRole('searchbox', { name: name === 'Dashboard' ? 'Search panels' : 'Search items' })).toBeTruthy();
       expect(container.querySelector('[title], [style]')).toBeNull();
     });
   }

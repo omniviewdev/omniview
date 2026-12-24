@@ -11,9 +11,9 @@ export const RELEASE_REFUSALS: Readonly<Record<string, ReleaseFailure>> = {
   'omniview:settings/invalid-config': { title: 'Invalid registry signing key', detail: 'Check the signing key for this registry in Developer settings.' },
 };
 
-/** What the window says of a refused release change, or undefined where it has no words for it. A refusal that names another plugin is in the host's words: only the host knows that name. */
+/** What the window says of a refused release change, or undefined where it has no words for it. A refusal that names another plugin, or the Omniview a release needs, is in the host's words: only the host knows those. */
 export function releaseRefusal({ type, title, detail }: AppError): ReleaseFailure | undefined {
-  if (type === 'omniview:plugin/owner-update-needed') {
+  if (type === 'omniview:plugin/owner-update-needed' || type === 'omniview:plugin/needs-newer-omniview') {
     return { title, detail };
   }
 

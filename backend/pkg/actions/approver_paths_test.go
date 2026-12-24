@@ -339,7 +339,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 // laneRequestJSON is the request of the window's deletion lane for one exact resource.
 func laneRequestJSON(token string) string {
 	const reference = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"},"incarnation":"uid"}`
-	return `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `,"expectedRevision":"v1"}],"token":"` + token + `"}`
+	return `{"route":{"connection":"conn-1"},"targets":[{"reference":` + reference + `}],"token":"` + token + `"}`
 }
 
 func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
@@ -358,8 +358,7 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 		Incarnation: new("uid"),
 	}
 	type target struct {
-		Reference        resourcev2.ResourceReference `json:"reference"`
-		ExpectedRevision *string                      `json:"expectedRevision,omitempty"`
+		Reference resourcev2.ResourceReference `json:"reference"`
 	}
 	arguments, err := json.Marshal(struct {
 		Route   resourcev2.AccessRoute `json:"route"`
@@ -367,7 +366,7 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 		Targets []target               `json:"targets"`
 	}{
 		Route: resourcev2.AccessRoute{Connection: "conn-1"}, Input: resourcev2.Value{Kind: "null"},
-		Targets: []target{{Reference: reference, ExpectedRevision: new("v1")}},
+		Targets: []target{{Reference: reference}},
 	})
 	require.NoError(t, err)
 	// The hub's own entry for a caller that is not one of the lane's windows: the lane admits only a window before it reaches it.

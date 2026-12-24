@@ -1,5 +1,5 @@
-// The shell's one resize primitive (ch16 S99 to S102): the drag and keys of a separator that sizes one region along one axis. The bottom panel's top edge (`panel/useSplitter.ts`, axis `y`) and the
-// sidebar's inline end (`Sidebar.tsx`, axis `x`) are two uses of it. What it costs is the point (docs/ui-next/optimisations.md HLT-34, HLT-35, MNR-K3, MNR-X4, the old app's `ResizableSplitPane`):
+// The one resize engine of the new UI (ch16 S99 to S102): the drag and keys of a separator that sizes one region along one axis. The shell's bottom panel (its top edge, axis `y`) and sidebar (its inline end,
+// axis `x`) are two uses of it, and the edge between two panes of a `PaneStack`, which divides one length between two regions (`other`, `apply`), is the third. What it costs is the point (docs/ui-next/optimisations.md HLT-34, HLT-35, MNR-K3, MNR-X4, the old app's `ResizableSplitPane`):
 //   - the splitter writes no state and causes no React render of its own on a pointer move: the position is recorded, and ONE animation-frame callback writes ONE style, the region element's own size
 //     along the axis (`block-size` or `inline-size`). Never a custom property (it would restyle every descendant) and never the document root's (it restyles the whole page: the old drawer's cost was
 //     about 20 ms a toggle). What the new size costs is the layout's and its observers': the sidebar's drag narrows the page, and a kit `DataTable` there measures its width with a ResizeObserver and
@@ -26,6 +26,14 @@ export type SplitterModel = {
   /** The size drawn while the pointer is below the collapse line, so that the region snaps to its collapsed form as the drag goes (the sidebar's column). Absent: the minimum is drawn, and the release collapses.
    * With it, a drag that went below the line comes back above it only `COLLAPSE_BAND` px past it, so a pointer resting on the line does not swap the form each frame. */
   readonly collapsedSize?: number | undefined;
+  /** The region on the separator's other side, for a separator that divides one length between two: what is under ITS collapse line, in this region's sizes. Absent: only this region collapses. */
+  readonly other?: {
+    readonly collapses: (raw: number) => boolean;
+    /** This region's size while the other is drawn closed: all there is. */
+    readonly size: () => number;
+    /** The release: as `commit`. */
+    readonly collapse: () => boolean;
+  } | undefined;
   /** The release: whether the model changed. When it did, React draws the new size and the inline size is given back then (`release`); when it did not, at once. */
   readonly commit: (change: SplitterChange) => boolean;
   /** A key on the separator, without modifiers: whether it was the separator's (it is then prevented). */
@@ -44,6 +52,8 @@ export type SplitterOptions = {
   /** The region element: the one thing a drag writes to. */
   readonly target: () => HTMLElement | null;
   readonly model: SplitterModel;
+  /** Draws a size of the drag instead of the region element's own size (the tracks of a stack, which hold two regions); `null` gives back what stood before the drag. It writes one style. */
+  readonly apply?: ((size: number | null) => void) | undefined;
   /** Called once a release has collapsed the region, while the separator that was pressed is still drawn. */
   readonly onCollapse?: (() => void) | undefined;
   /**
@@ -108,6 +118,8 @@ type Drag = {
   applied: number;
   /** Whether what is drawn is below the collapse line: at first, whether the region was collapsed. */
   below: boolean;
+  /** Whether the region on the other side is drawn closed. */
+  beyond: boolean;
   dirty: boolean;
   frame: number;
 };
@@ -119,7 +131,7 @@ const windowOf = (element: HTMLElement): HTMLElement | null => element.closest<H
 const COLLAPSE_BAND = 8;
 const DRAGGING = 'data-dragging';
 
-export function createSplitter({ axis, grow, target, model, onCollapse, onPreview }: SplitterOptions): Splitter {
+export function createSplitter({ axis, grow, target, model, apply, onCollapse, onPreview }: SplitterOptions): Splitter {
   let drag: Drag | null = null;
   /** Whether the owner holds a form `onPreview` told it. */
   let previewing = false;
@@ -127,6 +139,16 @@ export function createSplitter({ axis, grow, target, model, onCollapse, onPrevie
   const at = (event: PointerMoveLike): number => (axis === 'y' ? event.clientY : event.clientX);
   const rawOf = (session: Drag, event: PointerMoveLike): number => session.size + grow * (at(event) - session.start);
   const collapses = (raw: number): boolean => model.collapses?.(raw) === true;
+  /** Draws a size, or gives the region's own back (`null`). */
+  const draw = (element: HTMLElement, size: number | null): void => {
+    if (apply !== undefined) {
+      apply(size);
+    } else {
+      element.style[property] = size === null ? '' : `${String(size)}px`;
+    }
+  };
+
+  const beyondLine = (session: Drag, raw: number): boolean => model.other?.collapses(session.beyond ? raw + COLLAPSE_BAND : raw) === true;
   const belowLine = (session: Drag, raw: number): boolean => collapses(session.below && model.collapsedSize !== undefined ? raw - COLLAPSE_BAND : raw);
 
   const onEscape = (event: KeyboardEvent): void => {
@@ -145,7 +167,8 @@ export function createSplitter({ axis, grow, target, model, onCollapse, onPrevie
 
     session.dirty = false;
     const below = belowLine(session, session.raw);
-    const size = below && model.collapsedSize !== undefined ? model.collapsedSize : Math.min(session.max, Math.max(session.min, session.raw));
+    session.beyond = beyondLine(session, session.raw);
+    const size = below && model.collapsedSize !== undefined ? model.collapsedSize : session.beyond && model.other !== undefined ? model.other.size() : Math.min(session.max, Math.max(session.min, session.raw));
     const element = target();
     if (element === null) {
       return;
@@ -160,7 +183,7 @@ export function createSplitter({ axis, grow, target, model, onCollapse, onPrevie
 
     if (size !== session.applied) {
       session.applied = size;
-      element.style[property] = `${String(size)}px`;
+      draw(element, size);
     }
   };
 
@@ -194,6 +217,8 @@ export function createSplitter({ axis, grow, target, model, onCollapse, onPrevie
     if (moved) {
       if (collapsing) {
         changed = model.commit({ collapse: true });
+      } else if (model.other !== undefined && beyondLine(session, final)) {
+        changed = model.other.collapse();
       } else {
         const now = model.measure();
         changed = model.commit({ size: Math.min(now.max, Math.max(now.min, final)) });
@@ -206,7 +231,7 @@ export function createSplitter({ axis, grow, target, model, onCollapse, onPrevie
 
     // A commit that changed the model is drawn by React in a moment, and `release` hands the size back then; any other end gives it back here.
     if (element !== null && !changed) {
-      element.style[property] = '';
+      draw(element, null);
     }
 
     if (!changed) {
@@ -222,7 +247,7 @@ export function createSplitter({ axis, grow, target, model, onCollapse, onPrevie
       }
 
       const { size, min, max } = model.measure();
-      drag = { pointerId: event.pointerId, handle: event.currentTarget, start: at(event), size, min, max, raw: size, applied: size, below: collapses(size), dirty: false, frame: 0 };
+      drag = { pointerId: event.pointerId, handle: event.currentTarget, start: at(event), size, min, max, raw: size, applied: size, below: collapses(size), beyond: false, dirty: false, frame: 0 };
       // WebKit starts a selection on the first move whatever `user-select` the handle has, so the press is cancelled; the focus a press gives is given by hand.
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -279,7 +304,7 @@ export function createSplitter({ axis, grow, target, model, onCollapse, onPrevie
       }
 
       if (element !== null) {
-        element.style[property] = '';
+        draw(element, null);
       }
 
       dropPreview();

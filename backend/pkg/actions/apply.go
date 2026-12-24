@@ -682,6 +682,8 @@ type ApplyScope interface {
 	Member(token string) ApplyScope
 	// Hidden says that the value here, and every value beneath it, is never shown.
 	Hidden() bool
+	// Declares says that the type's schema declares a member of this name here, set or not.
+	Declares(name string) bool
 }
 
 // diffApply compares the stored body with the edited copy. Objects are compared member by member and lists element by element, in order, with what a list

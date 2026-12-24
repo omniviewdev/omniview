@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 37,
+  "revision": 39,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f3e14e8fc3921b1c26fc88b12897e52aeba2943c1b9bb3e1b6f71d43e85900cc",
+  "digest": "sha256:df3a9b83224e2d2e1d78fa2653812390dd70e15a0d4d1aed0350dd903857dcfe",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -272,6 +272,18 @@
     {
       "key": "export:FieldPath",
       "since": 15
+    },
+    {
+      "key": "export:FindingV1",
+      "since": 39
+    },
+    {
+      "key": "export:FindingsHostV1",
+      "since": 39
+    },
+    {
+      "key": "export:FindingsV1",
+      "since": 39
     },
     {
       "key": "export:GraphActionRun",
@@ -1548,6 +1560,10 @@
     {
       "key": "export:useConnections",
       "since": 0
+    },
+    {
+      "key": "export:useFindings",
+      "since": 39
     },
     {
       "key": "export:useGraphSignalDemand",
@@ -2990,6 +3006,74 @@
       "since": 0
     },
     {
+      "key": "member:FindingV1.check",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.firstSeen",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.id",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.lastSeen",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.part",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.part.kind",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.part.name",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.sentence",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.severity",
+      "since": 39
+    },
+    {
+      "key": "member:FindingV1.stale",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsHostV1.getSnapshot",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsHostV1.subscribe",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.checked",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.couldNotJudge",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.findings",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.state",
+      "since": 39
+    },
+    {
+      "key": "member:FindingsV1.why",
+      "since": 39
+    },
+    {
       "key": "member:GraphActionRun.actionID",
       "since": 0
     },
@@ -3452,6 +3536,10 @@
     {
       "key": "member:GraphCoverage.dangling",
       "since": 19
+    },
+    {
+      "key": "member:GraphCoverage.historyOff",
+      "since": 38
     },
     {
       "key": "member:GraphCoverage.historyStart",

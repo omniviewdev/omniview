@@ -152,6 +152,9 @@ func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidPluginManifest, err)
 	}
+	if needed := neededHost(decoded.MinIDEVersion); needed != nil {
+		return nil, newerHostRefusal(shownName(decoded.Meta.Name, decoded.Meta.ID), needed)
+	}
 	return &decoded.Meta, nil
 }
 

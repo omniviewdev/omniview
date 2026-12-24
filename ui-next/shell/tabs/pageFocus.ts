@@ -104,7 +104,7 @@ export function usePageEntry(shown: boolean, staged = false) {
     const active = doc.activeElement;
     // Only navigation chrome, a departing page or an unclaimed keyboard may yield to a page.
     if (active && active !== doc.body) {
-      const navigation = active.closest(`${ISLAND}, [data-shell-region="sidebar"], [data-shell-region="rail"], [data-shell-region="topRow"]`);
+      const navigation = active.closest(`${ISLAND}, [data-shell-region="sidebar"], [data-shell-region^="sidebar:"], [data-shell-region="rail"], [data-shell-region="topRow"]`);
       if (!navigation || layer.contains(active) || active.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [popover]')) {
         return;
       }

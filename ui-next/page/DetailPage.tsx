@@ -11,6 +11,7 @@ import {
   PageHeader,
   SectionCard,
   SectionGrid,
+  SegmentedControl,
   Stack,
   StackBar,
   StatStrip,
@@ -20,6 +21,7 @@ import {
   Text,
   type DataTableProps,
   type FormAction,
+  type LineChartView,
   type PageHeaderCommands,
   type PageHeaderProps,
   type PageOperation,
@@ -53,6 +55,8 @@ export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'select
   /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
   readonly header: ReactNode;
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
+  /** How many times the person has pressed Refresh on this page: what the page draws beside the source is read again with each. */
+  readonly refreshes: number;
 };
 
 export type DetailPageProps = {
@@ -71,6 +75,8 @@ export type DetailPageProps = {
   readonly layout?: DetailLayoutBinding | undefined;
   /** Retires open command menus when the host withdraws or replaces the displayed action target. */
   readonly menuRevision?: PageHeaderProps['menuRevision'];
+  /** Host-only: what to say when an item chosen in an open command menu was no longer offered, so nothing was done. */
+  readonly onMenuNotice?: ((title: string) => void) | undefined;
   /** Host-only return action after a confirmed deletion is observed. */
   readonly notFoundAction?: FormAction | undefined;
   /**
@@ -95,6 +101,28 @@ function SectionTable({ section, initialFit }: { readonly section: Extract<Detai
   const given: readonly unknown[] = section.columns;
   const columns = useMemo(() => tableColumns(given), [given]);
   return <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
+}
+
+const CHART_VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }] as const;
+
+/** A chart section, with the switch between its lines and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
+function ChartSection({ section, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' }>; readonly actions: ReactNode }) {
+  const [view, setView] = useState<LineChartView>('chart');
+  return (
+    <SectionCard title={section.title} count={section.count} actions={<>{actions}<SegmentedControl label={`${section.title} view`} options={CHART_VIEWS} value={view} onValueChange={setView} /></>} pad data-detail-section={section.id}>
+      <LineChart
+        label={section.label ?? section.title}
+        view={view}
+        series={section.series}
+        range={section.range}
+        format={section.format}
+        min={section.min}
+        max={section.max}
+        thresholds={section.thresholds}
+        height={section.height}
+      />
+    </SectionCard>
+  );
 }
 
 /** The fixed lines of a section the limits cut: how many rows and how many columns it left out, and no more. */
@@ -158,20 +186,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
         </SectionCard>
       );
     case 'chart':
-      return (
-        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
-          <LineChart
-            label={section.label ?? section.title}
-            series={section.series}
-            range={section.range}
-            format={section.format}
-            min={section.min}
-            max={section.max}
-            thresholds={section.thresholds}
-            height={section.height}
-          />
-        </SectionCard>
-      );
+      return <ChartSection section={section} actions={actions} />;
     case 'donut':
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
@@ -320,6 +335,17 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
   return null;
 }
 
+/** What a page's hook mounts beside it for its sheets and dialogs: in a box that takes no room of its own and a boundary of its own, so that a layer that cannot be drawn is not drawn and the page stays. */
+export function PageLayer({ name, layer, ...rest }: { readonly name: string; readonly layer: ReactNode } & Readonly<Record<`data-${string}`, string>>) {
+  return (
+    <div {...rest} className={styles.layer}>
+      <PlacementBoundary placement={name} resetKey={layer} fallback={() => null}>
+        {layer}
+      </PlacementBoundary>
+    </div>
+  );
+}
+
 /**
  * The detail page of one object (design 12 PH1 to PH3, FS1; design 13 OVW1): the page header (kind tile, the one h1, the state chip, the facts, the commands in the one order the
  * design allows, the operation slot), the in-page tabs, and the tab's panel. It is a pure function of its definition, its route's parameters and its source: it reads no data layer
@@ -329,12 +355,13 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, relationships, hostSections, operationFallback, layout }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => memory?.read());
+  const [refreshes, setRefreshes] = useState(0);
   // What the person arranged for this kind of page: the order and hiding of the owner's tabs and sections, from the first frame (the store holds it before any page is drawn).
   const { arrangement } = useDetailLayout(layout);
   // The host settles from the live source. Keep the route chrome and loading
@@ -378,7 +405,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       id: 'refresh',
       label: `Refresh ${model.heading}`,
       icon: 'refresh',
-      onSelect: feedback.ask,
+      onSelect: () => {
+        setRefreshes(refreshes + 1);
+        feedback.ask();
+      },
       disabledReason: refreshReason(feedback.felt || source.refreshing, waiting),
     },
   };
@@ -399,6 +429,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         facts={model.facts}
         commands={commands}
         menuRevision={menuRevision}
+        onMenuRefused={() => onMenuNotice?.(`${model.heading} changed, so nothing was done.`)}
         extendMenu={extendMenu}
         operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
       />
@@ -412,7 +443,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   return (
     <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
-        ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        ...strip, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
         panel: afterMainSections => <Body body={model.body} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
       }) : (
         <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
@@ -422,13 +453,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       <span className={styles.live} role="status">
         {feedback.announcement}
       </span>
-      {model.layer === undefined ? null : (
-        <div className={styles.layer} data-detail-layer="">
-          <PlacementBoundary placement="detail layer" resetKey={model.layer} fallback={() => null}>
-            {model.layer}
-          </PlacementBoundary>
-        </div>
-      )}
+      {model.layer === undefined ? null : <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />}
     </div>
   );
 }

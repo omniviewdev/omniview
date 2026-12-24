@@ -152,13 +152,13 @@ func runShutdownDeleteBatch(f bulkTestFixture, dispatches chan<- string) error {
 		Token: strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString(),
 	}
 	for i, request := range f.input.Requests {
-		input.Targets[i] = DeleteBatchTarget{Reference: request.Reference, ExpectedRevision: new("revision")}
+		input.Targets[i] = DeleteBatchTarget{Reference: request.Reference}
 	}
 	_, err := f.hub.RunNativeDeleteBatch(f.ctx, pipelineGuardPlugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
 		lifetime, release := context.WithCancel(f.ctx)
 		return NativeDeletePlan{
 			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
-			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
+			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: recheckUnchanged, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 				target := referenceInvocation(pipelineGuardPlugin, request.Route, request.Reference)
 				target.Action = request.Operation
@@ -207,7 +207,6 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 				Provider: "provider", Authority: "authority", Type: "pods", ID: id,
 				Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}},
 			}, Incarnation: new("uid-" + id)},
-			ExpectedRevision: new("revision-" + id),
 		}
 	}
 	var batchID string
@@ -220,7 +219,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		lifetime, release := context.WithCancel(t.Context())
 		return NativeDeletePlan{
 			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
-			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
+			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: recheckUnchanged, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 				target := referenceInvocation(plugin, request.Route, request.Reference)
 				target.Action = request.Operation
@@ -304,4 +303,9 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		require.NoError(t, marshalErr)
 		require.NotContains(t, string(wire), secret, id)
 	}
+}
+
+// recheckUnchanged is the reading after a yes of a plan whose targets show what they showed before it.
+func recheckUnchanged(ctx context.Context) (DeleteRecheck, error) {
+	return DeleteRecheck{Evidence: nil, Lost: nil}, invocation.Recheck(ctx)
 }

@@ -61,6 +61,8 @@ func (s applyTestScope) Member(token string) ApplyScope {
 
 func (s applyTestScope) Hidden() bool { return s.hidden }
 
+func (s applyTestScope) Declares(string) bool { return false }
+
 func applyTestList(values ...resourcev2.Value) resourcev2.Value {
 	return resourcev2.Value{Kind: "list", List: values}
 }

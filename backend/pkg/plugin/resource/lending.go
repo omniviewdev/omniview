@@ -57,7 +57,7 @@ func (l windowLenders) Terms(_ context.Context, contributor string, owner access
 			Listed:   false, NeverLent: false,
 		}
 		if l.held != nil {
-			declared, listed, known := l.held.heldDeclaration(owner.Plugin, owner.Connection, typ)
+			declared, listed, known := l.held.heldDeclaration(owner.Plugin, owner.Connection, typ, true)
 			terms[i].Listed, terms[i].NeverLent = known, listed && NeverLent(declared)
 		}
 	}

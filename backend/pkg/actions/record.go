@@ -79,6 +79,14 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: input.Route.Connection, Resource: nil},
 		Severity:     "",
 	}
+	// A run on a borrowed connection is recorded as an agent's is ([WithRecordedOwner]): the source names the plugin that ran
+	// it and no connection, whose id would name one of that plugin's own, and the title names the owner and its connection.
+	// Such a row pins no descriptor, which would be one of a connection, and so is not offered again.
+	var via string
+	if lent := loanOf(ctx); lent != nil {
+		via = titleVia(spec.Presentation.Title, lent.record)
+		spec.Presentation.Title, spec.Source.ConnectionID = via, ""
+	}
 	if err := requireRuledCaller(ctx); err != nil {
 		return nil, err
 	}
@@ -94,6 +102,8 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	switch {
 	case retryOf != "" && !user:
 		return nil, resourcev2.NewError("FORBIDDEN", "Retry requires an admitted local caller.")
+	case user && via != "":
+		started, err = r.service.BeginUserActionTask(owner, spec, origin)
 	case user:
 		if pin, hosted := ctx.Value(hostPinKey{}).(*sdkactivity.ActionPin); hosted {
 			started, err = r.service.BeginUserActionAttempt(owner, spec, *pin, "", origin)
@@ -119,7 +129,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		return nil, err
 	}
 	recording := r.recording(ctx, owner, started)
-	recording.diagnostic = diagnostic
+	recording.diagnostic, recording.title = diagnostic, via
 	if (user || automation) && r.history != nil {
 		var evidence RunStart
 		evidence.PluginID, evidence.Request, evidence.Origin = plugin, input, origin
@@ -250,8 +260,11 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 	return parentRecording, recordings, nil
 }
 
+// maxRecordTitle is the SDK's bound of a presentation's title.
+const maxRecordTitle = 512
+
 func validActionRecordTitle(title string) bool {
-	return title != "" && len(title) <= 512
+	return title != "" && len(title) <= maxRecordTitle
 }
 
 func actionRecordTitle(input *resourcev2.ActionRequest) string {
@@ -294,6 +307,7 @@ func (r *nativeRecorder) recording(ctx context.Context, owner string, started sd
 		presentation:   started.Presentation,
 		contextual:     started.Presentation.Actions,
 		running:        false,
+		title:          "",
 	}
 }
 
@@ -370,6 +384,8 @@ type nativeRecording struct {
 	presentation resourcev2.ActivityPresentation // Last accepted presentation, even if progress is queued.
 	contextual   []resourcev2.ActivityAction
 	running      bool
+	// title is the title of a run on a borrowed connection, empty for every other.
+	title string
 }
 
 func (r *nativeRecording) Observe(snapshot ActionSnapshot) {
@@ -456,14 +472,14 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 		if update == nil && r.running {
 			return false, nil // Data-only progress does not affect activity presentation.
 		}
-		return r.progress(mergeActivityPresentation(r.presentation, update, r.contextual))
+		return r.progress(mergeActivityPresentation(r.presentation, r.titled(update), r.contextual))
 	}
 
 	// Without a terminal presentation change, let the store fold in queued progress.
 	if update == nil && snapshot.Event.Error == nil && !snapshot.ResultUnavailable {
 		return r.finish(r.outcome, nil)
 	}
-	presentation := mergeActivityPresentation(r.presentation, update, r.contextual)
+	presentation := mergeActivityPresentation(r.presentation, r.titled(update), r.contextual)
 	if snapshot.Event.Error != nil {
 		// Hub snapshots already carry only public-safe error details.
 		presentation.Details = snapshot.Event.Error.Detail
@@ -537,6 +553,25 @@ func (r *nativeRecording) progress(presentation resourcev2.ActivityPresentation)
 	_, fallbackErr := r.service.ReportActionProgress(r.owner, report)
 	r.running = fallbackErr == nil
 	return fallbackErr != nil, errors.Join(err, fallbackErr)
+}
+
+// titled keeps the title of a run on a borrowed connection: what a plugin reports never takes the owner out of it.
+func (r *nativeRecording) titled(update *resourcev2.ActivityPresentation) *resourcev2.ActivityPresentation {
+	if update == nil || r.title == "" {
+		return update
+	}
+	kept := *update
+	kept.Title = r.title
+	return &kept
+}
+
+// titleVia is [agentOperationTitleVia] within the bound of a title: what a long one gives up is its own end, never the owner.
+func titleVia(title string, lent recordedOwner) string {
+	said := agentOperationTitleVia("", lent)
+	if over := len(title) + len(said) - maxRecordTitle; over > 0 {
+		title = strings.ToValidUTF8(title[:max(len(title)-over, 0)], "")
+	}
+	return title + said
 }
 
 func mergeActivityPresentation(current resourcev2.ActivityPresentation, update *resourcev2.ActivityPresentation, contextual []resourcev2.ActivityAction) resourcev2.ActivityPresentation {

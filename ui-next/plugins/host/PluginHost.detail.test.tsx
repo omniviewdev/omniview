@@ -523,7 +523,7 @@ describe('describeDetail: the face of a detail route is the route\'s, the defini
 });
 
 describe('the settings of a plugin\'s connections (LH5)', () => {
-  it('are in the context of a detail page, as the four verbs, and not in the context of a list page', () => {
+  it('are in the context of a detail page and of a list page, as the four verbs', () => {
     const detail = vi.fn(sprocketPage.usePage);
     const list = vi.fn(answering(WIDGETS));
     const held = [{ ...ready(), contribution: acme({ pages: { ...acme().pages, widgets: widgetPage('Widgets', list), sprocket: { ...sprocketPage, usePage: detail } } }) }];
@@ -534,6 +534,6 @@ describe('the settings of a plugin\'s connections (LH5)', () => {
     mount({ ...over, link: { plugin: 'acme', page: 'widgets', connection: 'north', params: {} } });
 
     expect(Object.keys(detail.mock.calls[0]?.[0].settings?.connection ?? {}).sort()).toEqual(['read', 'resetAll', 'subscribe', 'write']);
-    expect(list.mock.calls[0]?.[0].settings).toBeUndefined();
+    expect(Object.keys(list.mock.calls[0]?.[0].settings?.connection ?? {}).sort()).toEqual(['read', 'resetAll', 'subscribe', 'write']);
   });
 });

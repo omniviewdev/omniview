@@ -119,6 +119,16 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
     expect(stateOf({ installed: plugin(), entry: gone(cause), removing: false })).toMatchObject({ kind, word, faulted, cause, sentence: unloadedFailure(cause).message, busy: cause === 'reloaded' });
   });
 
+  it('a plugin that needs a newer Omniview says which in its title', () => {
+    const refused: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, minOmniview: { major: 0, minor: 37, patch: 0 } }) };
+
+    expect(stateOf({ installed: plugin({ phase: 'Failed' }), entry: refused, removing: false })).toMatchObject({
+      kind: 'incompatible',
+      title: 'Alpha Metrics needs Omniview 0.37 or newer',
+      needsOmniview: true,
+    });
+  });
+
   it('a plugin the host refused for the protocol it speaks says update required in the rail\'s word and the host\'s sentence with both versions, and is of its own kind so that no Retry is drawn for it (S4)', () => {
     const refused: PluginEntry = { id: 'alpha', name: 'Alpha Metrics', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } }) };
 

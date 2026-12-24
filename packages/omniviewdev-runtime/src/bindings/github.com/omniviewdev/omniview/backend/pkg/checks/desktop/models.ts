@@ -293,6 +293,11 @@ export class CoverageRow {
     "quarantined": boolean;
     "refused": string[];
 
+    /**
+     * First says no pass of the check over the type has ended: no finding of it does not yet say anything.
+     */
+    "first"?: boolean;
+
     /** Creates a new CoverageRow instance. */
     constructor($$source: Partial<CoverageRow> = {}) {
         if (!("type" in $$source)) {

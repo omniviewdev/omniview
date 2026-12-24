@@ -40,7 +40,7 @@ function emitConnectionStatus(status: string) {
   transport.listeners.get('connection/status')?.({ data: { pluginID, connectionID: route.connection, status } });
 }
 
-function target(scope: string, expectedRevision = 'native:92'): DeleteBatchTarget {
+function target(scope: string): DeleteBatchTarget {
   return {
     reference: {
       address: {
@@ -49,7 +49,6 @@ function target(scope: string, expectedRevision = 'native:92'): DeleteBatchTarge
       },
       incarnation: `current/uid/${scope}`,
     },
-    expectedRevision,
   };
 }
 
@@ -84,11 +83,11 @@ afterEach(() => {
 });
 
 describe('executeResourceDelete', () => {
-  it('mints the deletion token after readiness and sends one batch with exact revisions', async () => {
+  it('mints the deletion token after readiness and sends one batch with exact incarnations', async () => {
     vi.useFakeTimers();
     const checked = Promise.withResolvers<{ status: string }>();
     transport.check.mockReturnValueOnce(checked.promise);
-    const targets = [target('one', '9007199254740993'), target('two'), target('three')];
+    const targets = [target('one'), target('two'), target('three')];
     const denied = {
       type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403,
       code: 'FORBIDDEN', detail: 'The operation is not permitted.', recovery: 'none', requestId: 'delete-refusal-123',
@@ -430,7 +429,7 @@ describe('executeResourceDelete', () => {
     const { address } = first.reference;
     const duplicate = { ...first, reference: { address: { ...address, scope: [...address.scope].reverse() }, incarnation: 'replacement' } };
     const mixed = { ...first, reference: { ...first.reference, address: { ...address, authority: 'other-authority' } } };
-    for (const targets of [[], [first, duplicate], [first, mixed], [{ ...first, reference: { address } }], [{ reference: first.reference }]]) {
+    for (const targets of [[], [first, duplicate], [first, mixed], [{ ...first, reference: { address } }]]) {
       await expect(executeResourceDelete({ pluginID, route, targets, current: fresh })).rejects.toMatchObject({
         code: 'INVALID_REQUEST', notDispatched: true,
       });

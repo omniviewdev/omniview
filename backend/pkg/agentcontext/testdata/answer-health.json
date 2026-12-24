@@ -1,0 +1,83 @@
+{
+  "sharing": "selection",
+  "window": "main",
+  "observedAt": "2026-03-01T10:00:00Z",
+  "page": {
+    "plugin": "fixture-plugin",
+    "pluginName": "Fixture",
+    "kind": "detail",
+    "contribution": "widgets",
+    "title": "title-alpha",
+    "crumbs": [
+      "crumb-alpha"
+    ]
+  },
+  "connection": {
+    "id": "c1",
+    "name": "Lab"
+  },
+  "subject": {
+    "kind": "resource",
+    "label": "label-alpha",
+    "reference": {
+      "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "widgets",
+        "scope": [],
+        "id": "id-alpha"
+      }
+    },
+    "part": {
+      "kind": "wheel",
+      "name": "part-alpha"
+    },
+    "valuesHidden": false,
+    "health": {
+      "checked": true,
+      "open": 6,
+      "severity": "error",
+      "findings": [
+        {
+          "check": "fixture-plugin/check-0",
+          "title": "Check 0 fails",
+          "severity": "error"
+        },
+        {
+          "check": "fixture-plugin/check-1",
+          "title": "Check 1 fails",
+          "severity": "error"
+        },
+        {
+          "check": "fixture-plugin/check-2",
+          "title": "Check 2 fails",
+          "severity": "error"
+        },
+        {
+          "check": "fixture-plugin/check-3",
+          "title": "Check 3 fails",
+          "severity": "error"
+        },
+        {
+          "check": "fixture-plugin/check-4",
+          "title": "Check 4 fails",
+          "severity": "error"
+        }
+      ],
+      "suppressed": 1,
+      "snoozed": 2,
+      "resolving": 3,
+      "stale": 4,
+      "couldNotJudge": 5
+    }
+  },
+  "unsaved": false,
+  "withheld": {
+    "page": 0,
+    "subjects": 0
+  },
+  "truncated": {
+    "subjects": 0
+  },
+  "note": "This describes what the person had on screen at 2026-03-01T10:00:00Z. It is not a request to act."
+}

@@ -77,7 +77,8 @@ type lentPage struct {
 	reads     pageReads
 	manifests *lentManifests
 	// ctx is what the transport says of a call of the person's own window, and no identity of the host's.
-	ctx context.Context
+	ctx    context.Context
+	window application.Window
 }
 
 // vpcHeld is the key that the subject refers to.
@@ -107,7 +108,7 @@ func newLentPage(t *testing.T) lentPage {
 	index.End(nodes, "", true, time.Unix(1, 0))
 	indexOf(rig, "busy", "nodes", "held-node", vpcHeld())
 	ctx := invocation.WithNativeWindowID(context.WithValue(context.Background(), application.WindowKey, host.window), host.window.ID())
-	return lentPage{rig: rig, reads: reads, manifests: manifests, ctx: ctx}
+	return lentPage{rig: rig, reads: reads, manifests: manifests, ctx: ctx, window: host.window}
 }
 
 func indexOf(rig *graphArmRig, connection, typ, name string, keys ...graphhistory.Key) {
@@ -224,7 +225,7 @@ func TestAReadDoesNotSayWhyATypeIsNotLent(t *testing.T) {
 	notExported := read(t, "p1", func(lentPage) {})
 	sensitive := read(t, "p1", func(page lentPage) {
 		page.manifests.exports(lentBoth()...)
-		require.Equal(t, []string{"held-node"}, rowNames(page.one(t, lentAsk("p1", "nodes"))), "lent until the catalog marks it")
+		require.Equal(t, []string{"held-node", "node-1"}, rowNames(page.one(t, lentAsk("p1", "nodes"))), "lent until the catalog marks it: a key joins one, and the pod declares the other")
 		provider := page.rig.provider
 		provider.declare("nodes", nil, &resourcev2.HistoryPolicy{Sensitive: true})
 		provider.mu.Lock()
@@ -319,22 +320,24 @@ func TestALentResourceThatThePersonsWindowMayNotReachIsNoRow(t *testing.T) {
 	})
 }
 
-// With the recording of the page's connection off, a read of a lent type says what a read of the contributor's own says: nothing is recorded of the subject. It gives no row and no verdict.
-func TestALentReadWhereRecordingIsOffSaysThatNothingIsRecorded(t *testing.T) {
+// With the recording of the page's connection off, the relationships that the page's plugin declares are read live, as the Relationships section reads them.
+func TestALentReadWhereRecordingIsOffReadsTheDeclaredRelationshipsLive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		page := newLentPage(t)
-		require.Equal(t, []string{"held"}, rowNames(page.one(t, lentAsk("p1", "pods"))), "while it is recorded")
+		page.manifests.exports("nodes")
+		page.manifests.asks([]string{"get"}, "nodes")
+		require.Equal(t, []string{"held-node", "node-1"}, rowNames(page.one(t, lentAsk("p1", "nodes"))), "while it is recorded")
 		page.rig.settings.silence("p1", "busy", true)
 		page.rig.ingest.SettingsChanged()
 		page.rig.settleState()
 
-		got, err := page.ask(lentAsk("p1", "pods"))
+		got, err := page.ask(lentAsk("p1", "nodes"))
 
 		require.NoError(t, err)
-		assert.True(t, got.Unrecorded)
+		assert.False(t, got.Unrecorded)
 		require.Len(t, got.Asks, 1)
-		assert.Equal(t, graphquery.LinkedUnknown, got.Asks[0].Linked)
-		assert.Empty(t, got.Asks[0].Nodes)
+		assert.Equal(t, graphquery.LinkedYes, got.Asks[0].Linked)
+		assert.Contains(t, rowNames(got.Asks[0]), "node-1")
 	})
 }
 
@@ -589,6 +592,93 @@ func TestATypeWithASensitiveHistoryIsNotLentThoughAgentsMayReadIt(t *testing.T) 
 	})
 }
 
+// hiddenSinceItsWindowRead is a page whose window holds the catalog of busy, and a plugin that has since hidden the pods from agents in another revision that nothing has read.
+func hiddenSinceItsWindowRead(t *testing.T) lentPage {
+	t.Helper()
+	page := newLentPage(t)
+	// The window holds the catalog of the connection, as one that read it does.
+	asking := context.WithValue(windowContext(newWindow()), catalogAnswerKey{}, &catalogAnswer{window: page.window, writeOnly: nil})
+	_, err := page.rig.ingest.ctrl.Catalog(asking, "p1", resourcev2.CatalogRequest{Route: page.reads.busy.Route})
+	require.NoError(t, err)
+	require.Equal(t, []string{"held"}, rowNames(page.one(t, lentAsk("p1", "pods"))))
+	provider := page.rig.provider
+	read := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog, readErr := read(ctx, request)
+		for i := range catalog.Types {
+			if catalog.Types[i].Type == "pods" {
+				catalog.Types[i].AgentValues = resourcev2.AgentValuesHidden
+			}
+		}
+		return catalog, readErr
+	})
+	provider.mu.Lock()
+	declarations := provider.declarations
+	provider.mu.Unlock()
+	provider.set("r2", declarations)
+	return page
+}
+
+// Nothing else reads the connection: the recheck that tells the window of another revision binds the connection to it, so that a type that is newly hidden is lent no longer at once.
+func TestATypeThatARecheckFindsHiddenFromAgentsIsNotLent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := hiddenSinceItsWindowRead(t)
+		// What was told of the connection while it was first listed is over.
+		time.Sleep(time.Second)
+		synctest.Wait()
+		told := linkedNoticesOf(t, declaredCluster{lentPage: page, members: nil})
+
+		page.rig.ingest.ctrl.recheckCatalog(t.Context(), "p1", page.reads.busy.Route.Connection)
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		// The card is asked to read again, and is answered that the type is not lent.
+		assert.Greater(t, linkedNoticesOf(t, declaredCluster{lentPage: page, members: nil}), told)
+		notLent(t, page.one(t, lentAsk("p1", "pods")), "pods")
+	})
+}
+
+// The windows are told of a revision also when the bind of it fails: the next recheck binds it.
+func TestABindThatFailedIsMadeAtTheNextRecheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := hiddenSinceItsWindowRead(t)
+		ctrl, connection := page.rig.ingest.ctrl, page.reads.busy.Route.Connection
+		ctrl.finite.mu.Lock()
+		resolver := ctrl.catalogAuthorityResolverLocked("p1")
+		ctrl.finite.mu.Unlock()
+		route, err := resolver.route(t.Context(), authorityConnection{plugin: "p1", connection: connection})
+		require.NoError(t, err)
+		defer resolver.releaseRoute(route)
+		bound := func() string {
+			ctrl.pluginsMu.RLock()
+			defer ctrl.pluginsMu.RUnlock()
+			return ctrl.plugins["p1"].catalogBindings[connection].revision
+		}
+		first := bound()
+		// The bind waits for another commit of the route, and gives up.
+		require.NoError(t, route.catalogCommitMu.LockContext(t.Context()))
+		life, end := context.WithCancel(t.Context())
+		go ctrl.recheckCatalog(life, "p1", connection)
+		synctest.Wait()
+		end()
+		synctest.Wait()
+		route.catalogCommitMu.Unlock()
+		require.Equal(t, first, bound(), "the first bind failed")
+
+		ctrl.recheckCatalog(t.Context(), "p1", connection)
+
+		assert.NotEqual(t, first, bound())
+		notLent(t, page.one(t, lentAsk("p1", "pods")), "pods")
+	})
+}
+
+// keyedNodes asks of the nodes that a key joins the pod to, and of none that it declares.
+func keyedNodes() graphquery.LinkedAsk {
+	ask := lentAsk("p1", "nodes")
+	ask.Relationships = []string{"uses"}
+	return ask
+}
+
 // lentNodes is the source that the index follows the nodes of busy from.
 func lentNodes() graphextract.KeySource {
 	return graphextract.KeySource{Plugin: "p1", Connection: "busy", Type: "nodes", Session: 2, Polled: false}
@@ -616,7 +706,7 @@ func TestALentTypeThatIsStillBeingListedIsNotKnown(t *testing.T) {
 		page.manifests.asks([]string{"get"}, "nodes")
 		page.listNodes()
 
-		answer := page.one(t, lentAsk("p1", "nodes"))
+		answer := page.one(t, keyedNodes())
 
 		assert.Equal(t, graphquery.LinkedUnknown, answer.Linked)
 		require.Len(t, answer.Coverage.Indexing, 1)
@@ -633,7 +723,7 @@ func TestALentAnswerRestsOnTheListingOfTheLentType(t *testing.T) {
 		index.End(lentNodes(), "", true, time.Unix(2, 0))
 	}
 	read := func(t *testing.T, at int) (graphquery.AskAnswer, int) {
-		return readWhile(t, at, lentAsk("p1", "nodes"), func(page lentPage) {
+		return readWhile(t, at, keyedNodes(), func(page lentPage) {
 			page.manifests.exports("nodes")
 			page.manifests.asks([]string{"get"}, "nodes")
 			page.listNodes()

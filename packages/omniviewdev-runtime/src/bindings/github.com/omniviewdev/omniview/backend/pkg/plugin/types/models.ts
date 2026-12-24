@@ -70,6 +70,38 @@ export class ExtensionSource {
 }
 
 /**
+ * HostVersion is a release of Omniview as three numbers, so that no word of a plugin's travels in it.
+ */
+export class HostVersion {
+    "major": number;
+    "minor": number;
+    "patch": number;
+
+    /** Creates a new HostVersion instance. */
+    constructor($$source: Partial<HostVersion> = {}) {
+        if (!("major" in $$source)) {
+            this["major"] = 0;
+        }
+        if (!("minor" in $$source)) {
+            this["minor"] = 0;
+        }
+        if (!("patch" in $$source)) {
+            this["patch"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new HostVersion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): HostVersion {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new HostVersion($$parsedSource as Partial<HostVersion>);
+    }
+}
+
+/**
  * IDRefusal is why the host refused a plugin by its ID: the sentence of the rule that the ID breaks (ident.CheckPluginID), which holds no text of the ID. It rides the plugin's inventory entry
  * (PluginInfo.IDRefused); the event that tells the window the load failed carries only a code (plugin.UnloadIDRefused).
  */
@@ -95,7 +127,7 @@ export class IDRefusal {
 }
 
 /**
- * Incompatibility is why the host refused a plugin by protocol number, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
+ * Incompatibility is why the host refused a plugin by protocol number, or for the Omniview its manifest needs, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
  * entry, where the window words them. Nothing of go-plugin's, the plugin's or an error's text is in it.
  */
 export class Incompatibility {
@@ -120,6 +152,11 @@ export class Incompatibility {
      */
     "waitsFor"?: string;
 
+    /**
+     * MinOmniview is the oldest Omniview that runs the plugin, or the one it waits for, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
+     */
+    "minOmniview"?: HostVersion | null;
+
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
         if (!("pluginProtocol" in $$source)) {
@@ -137,9 +174,13 @@ export class Incompatibility {
      */
     static createFrom($$source: any = {}): Incompatibility {
         const $$createField1_0 = $$createType0;
+        const $$createField4_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accepted" in $$parsedSource) {
             $$parsedSource["accepted"] = $$createField1_0($$parsedSource["accepted"]);
+        }
+        if ("minOmniview" in $$parsedSource) {
+            $$parsedSource["minOmniview"] = $$createField4_0($$parsedSource["minOmniview"]);
         }
         return new Incompatibility($$parsedSource as Partial<Incompatibility>);
     }
@@ -200,8 +241,8 @@ export class KeptPluginFiles {
      * Creates a new KeptPluginFiles instance from a string or object.
      */
     static createFrom($$source: any = {}): KeptPluginFiles {
-        const $$createField2_0 = $$createType1;
-        const $$createField3_0 = $$createType1;
+        const $$createField2_0 = $$createType3;
+        const $$createField3_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("folders" in $$parsedSource) {
             $$parsedSource["folders"] = $$createField2_0($$parsedSource["folders"]);
@@ -330,15 +371,15 @@ export class PluginInfo {
      * Creates a new PluginInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginInfo {
-        const $$createField1_0 = $$createType2;
-        const $$createField6_0 = $$createType3;
-        const $$createField13_0 = $$createType4;
-        const $$createField17_0 = $$createType6;
-        const $$createField18_0 = $$createType8;
-        const $$createField19_0 = $$createType3;
-        const $$createField20_0 = $$createType10;
-        const $$createField21_0 = $$createType12;
-        const $$createField23_0 = $$createType14;
+        const $$createField1_0 = $$createType4;
+        const $$createField6_0 = $$createType5;
+        const $$createField13_0 = $$createType6;
+        const $$createField17_0 = $$createType8;
+        const $$createField18_0 = $$createType10;
+        const $$createField19_0 = $$createType5;
+        const $$createField20_0 = $$createType12;
+        const $$createField21_0 = $$createType14;
+        const $$createField23_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -429,17 +470,19 @@ export class RefusedRequirement {
 
 // Private type creation functions
 const $$createType0 = ProtocolRange.createFrom;
-const $$createType1 = $Create.Array($Create.Any);
-const $$createType2 = config$0.PluginMeta.createFrom;
+const $$createType1 = HostVersion.createFrom;
+const $$createType2 = $Create.Nullable($$createType1);
 const $$createType3 = $Create.Array($Create.Any);
-const $$createType4 = ArchiveProvenance.createFrom;
-const $$createType5 = ExtensionSource.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
-const $$createType7 = Incompatibility.createFrom;
+const $$createType4 = config$0.PluginMeta.createFrom;
+const $$createType5 = $Create.Array($Create.Any);
+const $$createType6 = ArchiveProvenance.createFrom;
+const $$createType7 = ExtensionSource.createFrom;
 const $$createType8 = $Create.Nullable($$createType7);
-const $$createType9 = RefusedRequirement.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = IDRefusal.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = InterruptedProcess.createFrom;
+const $$createType9 = Incompatibility.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);
+const $$createType11 = RefusedRequirement.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = IDRefusal.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = InterruptedProcess.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);

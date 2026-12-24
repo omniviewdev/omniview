@@ -224,7 +224,7 @@ func TestActionDiscoveryRejectsOverdeepDescriptorJSON(t *testing.T) {
 	_, err = ctrl.GetActions(testInvocationContext(), "p1", route, "pods")
 	require.NoError(t, err, "fixture must pass typed catalog admission")
 
-	catalogRoute := actions.CatalogRoute(route)
+	catalogRoute := actions.CatalogRoute{Connection: route.Connection, Owner: ""}
 	encoded, err := binding.List(ctx, "p1", catalogRoute, "pods")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	require.Empty(t, encoded)

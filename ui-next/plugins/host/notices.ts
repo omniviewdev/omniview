@@ -1,6 +1,7 @@
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
 import { activePageIn } from '../../shell/core/context';
+import { line } from '../../shell/core/notices/text';
 import type { TabRoute } from '../../shell/core/tabs';
 import { routeKey, type PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';
@@ -97,6 +98,14 @@ export function nameOf(entries: readonly PluginEntry[], id: string): string | un
  */
 export function contributorName(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceName'> | null | undefined, id: string): string {
   return nameOf(entries, id) ?? authority?.sourceName(id) ?? id;
+}
+
+/** The most of a plugin's name said beside what it added to a page of another. */
+const SIGNATURE_LIMIT = 80;
+
+/** Whose a card or a tab is: the inventory's name of the plugin and not the one its code gives itself, so that nothing of one signs itself as another. */
+export function contributorSignature(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceName'>, id: string): string {
+  return line(entries.find((entry) => entry.id === id)?.name ?? authority.sourceName(id) ?? id, SIGNATURE_LIMIT);
 }
 
 export function createHostNotices(deps: HostNoticesDeps): HostNotices {

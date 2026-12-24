@@ -717,7 +717,7 @@ describe('observed resources through the host palette', () => {
     expect(input()).toHaveValue('Readable valve');
     expect(tabs.getSnapshot().order).toEqual([]);
 
-    answer = { ...verified, reference: { ...verified.reference, incarnation: undefined } };
+    answer = { ...verified, reference: { ...verified.reference, incarnation: '' } };
     enter();
     await advance(0);
     expect(tabs.getSnapshot().order).toEqual([]);
@@ -734,6 +734,18 @@ describe('observed resources through the host palette', () => {
     expect(tabs.serialise().tabs.map(({ route }) => route)).toEqual([
       { plugin: 'acme', contribution: 'widget-inspector', params: { area: 'east', connection: 'north', serial: 'valve-42' } },
     ]);
+  });
+
+  it('opens a resource whose type states no incarnation, once the host has found it at its address', async () => {
+    const item = hit('opaque-pick', 'valve', 'exact', 'valve-42');
+    const { reference: { address }, ...found } = resolution(item);
+    mount({ search: async () => searchAnswer([item]), resolve: async () => ({ ...found, reference: { address } }) }, false, [nativeEntry]);
+    show();
+    query('valve');
+    await advance(40);
+    enter();
+    await advance(0);
+    expect(screen.getByRole('heading', { name: 'valve-42' })).toBeVisible();
   });
 
   it('opens the host’s page of the object where the owner maps none and no detail page of it claims the type', async () => {
@@ -975,9 +987,10 @@ describe('observed resources through the host palette', () => {
     }
   });
 
-  it.each(['unavailable', 'replaced'] as const)('keeps the draft when the resource is %s before confirmation', async (change) => {
+  it.each(['unavailable', 'replaced', 'found with an incarnation it did not state'] as const)('keeps the draft when the resource is %s before confirmation', async (change) => {
     const item = hit('opaque-pick', 'valve');
-    let answer: unknown = resolution(item);
+    const stated = resolution(item);
+    let answer: unknown = change === 'found with an incarnation it did not state' ? { ...stated, reference: { address: stated.reference.address } } : stated;
     const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => answer);
     const { tabs } = mount({ search: async () => searchAnswer([item]), resolve }, false, [nativeEntry]);
     const list = { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } };

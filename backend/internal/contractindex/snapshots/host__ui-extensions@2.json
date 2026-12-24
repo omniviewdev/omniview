@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 8,
+  "revision": 9,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:8e4e8af809cc6134c88797158188c2e0ddd6d5a25bb88a574f0afe19130c0f98",
+  "digest": "sha256:b43c4b868498f8c796f6bc208b59eea3fbbe00c780cd0d64e78237253d7e1245",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -1188,6 +1188,10 @@
     {
       "key": "member:GraphCoverage.dangling",
       "since": 0
+    },
+    {
+      "key": "member:GraphCoverage.historyOff",
+      "since": 9
     },
     {
       "key": "member:GraphCoverage.historyStart",

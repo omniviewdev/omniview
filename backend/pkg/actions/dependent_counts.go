@@ -225,7 +225,7 @@ func (h *Hub) boundLinkedEvidence(found *access.LinkedEvidence) *access.LinkedEv
 		return new(access.LinksNotChecked())
 	}
 	names, _ := h.host.(interface{ ConsentConnectionName(string, string) string })
-	bounded := access.LinkedEvidence{Items: nil, Omitted: found.Omitted, Partial: found.Partial, Reason: ""}
+	bounded := access.LinkedEvidence{Items: nil, Omitted: found.Omitted, Partial: found.Partial, Reason: "", Every: found.Every}
 	for _, item := range found.Items {
 		if len(bounded.Items) == access.MaxLinkedEvidence {
 			bounded.Omitted++
@@ -312,7 +312,10 @@ func boundDependentCounts(counts access.DependentCounts) access.DependentCounts 
 	if len(listed) == 0 {
 		listed = nil
 	}
-	bounded := access.DependentCounts{Total: &total, ByType: listed, OmittedTypes: omitted, Partial: counts.Partial, Reason: ""}
+	bounded := access.DependentCounts{Total: &total, ByType: listed, OmittedTypes: omitted, Partial: counts.Partial, Reason: "", EveryType: nil}
+	if omitted > 0 {
+		bounded.EveryType = counts.ByType
+	}
 	if !bounded.Consistent() {
 		// A hub that says what cannot be true is not counting: the question says so, and never carries what the window refuses.
 		return access.NotCounted()

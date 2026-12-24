@@ -137,7 +137,7 @@ func (s graphLinkSource) Declared(allowed []access.Key) []graphquery.ConnectionD
 		if !slices.Contains(allowed, access.Key{Plugin: held.key.pluginID, Connection: held.key.connection}) {
 			continue
 		}
-		plan, planned := held.currentPlan()
+		plan, planned := s.plannedNow(held)
 		one := graphquery.ConnectionDeclarations{Plugin: held.key.pluginID, Connection: held.key.connection, Planned: planned, Types: nil}
 		if planned {
 			one.Types = plan.declares
@@ -147,6 +147,15 @@ func (s graphLinkSource) Declared(allowed []access.Key) []graphquery.ConnectionD
 	return out
 }
 
+// plannedNow is the plan of a connection, and whether it is one of the catalog that the host holds of it: what a catalog added that the ingest has not heard of yet is not known.
+func (s graphLinkSource) plannedNow(held *ingestConnection) (ingestPlan, bool) {
+	plan, planned := held.currentPlan()
+	if revision, read := s.ingest.ctrl.heldRevision(held.key.pluginID, held.key.connection); read && revision != plan.revision {
+		planned = false
+	}
+	return plan, planned
+}
+
 // Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those it left out, of which the host cannot say
 // that they do not. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet: also while the catalog that the host holds of it is another than the
 // plan's, before the ingest has heard of it, for what that catalog added is not known to bear no key.
@@ -154,10 +163,7 @@ func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 	connections := s.ingest.held()
 	out := make([]graphquery.KeyBearing, 0, len(connections))
 	for _, held := range connections {
-		plan, planned := held.currentPlan()
-		if revision, read := s.ingest.ctrl.heldRevision(held.key.pluginID, held.key.connection); read && revision != plan.revision {
-			planned = false
-		}
+		plan, planned := s.plannedNow(held)
 		bearing := graphquery.KeyBearing{Plugin: held.key.pluginID, Connection: held.key.connection, Planned: planned, Types: nil}
 		if bearing.Planned {
 			for i := range plan.types {

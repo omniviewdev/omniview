@@ -19,8 +19,13 @@ import {
   togglePanel,
   togglePanelMaximized,
   equaliseTool,
+  focusPane,
   focusSashOfActivePane,
+  MAIN_PANE,
   moveToPane,
+  paneDefaults,
+  resetPanes,
+  sidebarPanes,
   type Contributions,
   type Description,
   type OpenPalette,
@@ -33,6 +38,7 @@ import {
   type PaletteSource,
   type PanelStore,
   type Route,
+  type ShellSidebar,
   type TabsStore,
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
@@ -50,13 +56,13 @@ import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniv
 import type { ActionHost } from './actions/host';
 import { actionChordKey, KEYMAP_PROBLEMS, projectChords } from './actions/project/chords';
 import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
-import { triggerAction } from './actions/run';
+import { followActive, triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
 import { laneNameOf, type ConnectionNames } from './connectionName';
 import type { HostConnections } from './connections';
 import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
-import { connectionOf, routeKey, type PluginSource } from './contributions';
+import { connectionOf, objectOf, routeKey, type PluginSource } from './contributions';
 import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './slotSwitch';
@@ -172,7 +178,7 @@ export type HostPaletteDeps = {
    */
   readonly identifiers?: (Pick<GraphIdentifierHost, 'find' | 'offered' | 'recorded' | 'active'> & { readonly open: NonNullable<PaletteSeam['openDeferred']> }) | undefined;
   /** The window's single catalog and runner for actions eligible in the foreground. */
-  readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
+  readonly actions?: Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
   /** What a person chose for the keys (the host commands and the actions they accepted a chord for). Absent: the defaults, and no suggestion is offered. */
   readonly bindings?: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'> | undefined;
 };
@@ -197,6 +203,8 @@ export type HostPalette = PaletteBindings & {
   readonly commands: () => ReadonlyArray<{ readonly id: string; readonly title: string }>;
   /** Tells the palette which bars the window draws once the code that draws them is read (`placements/chrome.ts`), and none when it goes: Customize layout is listed for each bar that has something to arrange, and for none before. */
   readonly seat: (bars: ChromeBindings | undefined) => void;
+  /** Tells the palette the sidebar that is on screen and the plugin it is of: with panes, there is a command that goes to each and one that resets their sizes. */
+  readonly showPanes: (owner: string | undefined, sidebar: ShellSidebar | undefined) => void;
 };
 
 /** What the model calls the host's own sources, and the plugin it says owns them. */
@@ -345,12 +353,16 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
     const found = [name, title];
     const homeWords: string[] = [];
     const pages = new Map<string, { readonly node: SidebarNodeV1; groups: readonly string[]; readonly route: Route; readonly words: string[]; readonly places: string[] }>();
-    const leaves = entry.phase === 'ready' ? leavesOf(openable(nodes.get(entry.id) ?? entry.contribution.sidebar.nodes, entry.contribution.pages)) : [];
+    // The entries of the panes are their skeletons': what a pane's hook answers is live, and comes from the search.
+    const leaves = entry.phase === 'ready'
+      ? [...leavesOf(openable(nodes.get(entry.id) ?? entry.contribution.sidebar.nodes, entry.contribution.pages)), ...(entry.contribution.sidebar.panes ?? []).flatMap((pane) => leavesOf(openable(pane.nodes ?? [], entry.contribution.pages), [pane.title]))]
+      : [];
     for (const { node, groups } of leaves) {
       // What an entry opens (KL5): a page with the parameters it opens with is that place, one row for each place; an entry that opens a connection is no page (the palette lists the plugin's connections itself).
       const opens = readTarget(node);
-      const plain = 'target' in opens && opens.target.kind === 'page' ? normaliseRoute({ plugin: entry.id, contribution: opens.target.page, params: opens.target.params }) : undefined;
-      if (plain === undefined) {
+      const plain = 'target' in opens && opens.target.kind === 'page' && opens.target.connection === undefined ? normaliseRoute({ plugin: entry.id, contribution: opens.target.page, params: opens.target.params }) : undefined;
+      // An object that a hook lists is no page of the plugin's to go to: objects come from the search.
+      if (plain === undefined || (entry.phase === 'ready' && objectOf(entry.contribution.pages[plain.contribution]) !== undefined)) {
         continue;
       }
 
@@ -506,12 +518,18 @@ const WINDOW_PAGES: readonly string[] = [HOME_PAGE_ID, 'plugins'];
 
 const PAGE_SEARCH = 'host.page.search';
 
+/** What the ids of the commands of a sidebar's panes begin with. They are of the plugin on the rail, so a person binds no key to one. */
+const PANE_COMMAND = 'host.pane.';
+
+/** The sidebar on screen, when it has panes, and the plugin it is of. */
+type Stacked = { readonly owner: string; readonly sidebar: ShellSidebar };
+
 /**
  * The commands the host can run from here, made from what is true now: the tab commands (`shell/tabs/commands.ts`, the tab context menu's too), Toggle panel (when there is a panel), New terminal and the Terminal's screen reader switch (when the window has the Terminal tool), Settings (when the window has them),
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined, stacked: Stacked | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
@@ -602,6 +620,44 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
         return true;
       },
     });
+  }
+
+  if (panel !== undefined && stacked !== undefined) {
+    const { owner, sidebar } = stacked;
+    const defaults = paneDefaults(sidebar);
+    const panes = () => sidebarPanes(panel.getSnapshot().sidebar, owner, defaults);
+    for (const { id } of defaults) {
+      const shown = id === MAIN_PANE ? sidebar : sidebar.panes?.find((pane) => pane.id === id);
+      if (shown !== undefined && (shown.nodes.length > 0 || ('source' in shown && shown.source !== undefined))) {
+        commands.push({ id: `${PANE_COMMAND}focus.${encodeURIComponent(id)}`, title: `Focus ${shown.title} pane`, context: 'Sidebar', icon: 'panel-left', run: () => {
+          if (panel.getSnapshot().sidebar.collapsed) {
+            panel.toggleSidebar();
+          }
+
+          panel.setPanes(owner, defaults, Object.fromEntries(panes().filter((pane) => pane.id === id).map(({ weight }) => [id, { weight, collapsed: false }])));
+          // The palette gives the focus back when it closes, so the pane takes it one task later.
+          setTimeout(focusPane, 0, id);
+          return true;
+        } });
+      }
+    }
+
+    if (sidebar.views !== undefined) {
+      const { onOpen } = sidebar.views;
+      commands.push({ id: `${PANE_COMMAND}views`, title: 'Choose sidebar views', context: 'Sidebar', icon: 'panel-left', run: () => {
+        if (panel.getSnapshot().sidebar.collapsed) {
+          panel.toggleSidebar();
+        }
+
+        setTimeout(onOpen, 0);
+        return true;
+      } });
+    }
+
+    commands.push({ id: `${PANE_COMMAND}reset`, title: 'Reset pane sizes', context: 'Sidebar', icon: 'panel-left', run: () => {
+      panel.setPanes(owner, defaults, resetPanes(panel.getSnapshot().sidebar, owner, defaults));
+      return true;
+    } });
   }
 
   if (newTerminal !== undefined) {
@@ -896,6 +952,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     },
   }));
   let bars: ChromeBindings | undefined;
+  let stacked: Stacked | undefined;
   let actionLaunchPending = false;
   let lastActionReceipt = 0;
   const actionReceipts = new WeakMap<ActionItemV1, number>();
@@ -916,7 +973,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         applied ? true : { ok: false, reason: 'Could not save this theme.' });
     }
 
-    const found = commandsOf(deps, changeTheme, bars).find((candidate) => candidate.id === command.id);
+    const found = commandsOf(deps, changeTheme, bars, stacked).find((candidate) => candidate.id === command.id);
     if (found !== undefined) {
       return found.unavailable === undefined ? found.run() : { ok: false, reason: found.unavailable };
     }
@@ -984,7 +1041,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       setTimeout(() => {
         actionLaunchPending = false;
         // The receipt fences the pick; the exact catalog item and foreground visit fence the draft.
-        triggerAction(runner, item, { current: () => actions.current(item), watch: changed => actions.subscribe(changed), preview });
+        triggerAction(runner, item, { current: actions.pin(), follow: followActive(actions, item), watch: changed => actions.subscribe(changed), preview });
       }, 0);
       return true;
     }
@@ -1072,7 +1129,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       title: 'Commands',
       section: 'commands',
       match: (_query, scope) => {
-        const rows = commandsOf(deps, changeTheme, bars).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
+        const rows = commandsOf(deps, changeTheme, bars, stacked).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
         if (actions === undefined) {
           return rows;
         }
@@ -1361,9 +1418,12 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       },
     },
     // What Keyboard settings lists: every command but the page search, whose key is fixed (`isPageSearchKey`).
-    commands: () => commandsOf(deps, changeTheme, bars).filter(({ id }) => id !== PAGE_SEARCH).map(({ id, title }) => ({ id, title })),
+    commands: () => commandsOf(deps, changeTheme, bars, undefined).filter(({ id }) => id !== PAGE_SEARCH).map(({ id, title }) => ({ id, title })),
     seat: (next) => {
       bars = next;
+    },
+    showPanes: (owner, sidebar) => {
+      stacked = owner === undefined || sidebar?.panes === undefined || (sidebar.panes.length === 0 && sidebar.views === undefined) ? undefined : { owner, sidebar };
     },
   };
 }

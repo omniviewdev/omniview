@@ -33,8 +33,8 @@ export type ExtensionMenuNavigation = {
 export const ExtensionMenuNavigationContext = createContext<ExtensionMenuNavigation | null>(null);
 
 /**
- * Resolve the exact admitted destination of a menu item or of an item of a bar. Never use the first matching label or expose a contributor page. A menu's destination is a view of its own owner, of the load of it that the menu was issued from. An item of a bar is the host's,
- * which owns no view: it names a view of the plugin whose sidebar the window has mounted, `owner`, and `candidates` are the bindings that sidebar admits as they stand, so there is no load of the owner to hold it to.
+ * Resolve the exact admitted destination of a menu item or of an item of a bar. Never use the first matching label or expose a contributor page. A menu's destination is a view of its own owner, of the load of it that the menu was issued from. An item of a bar, and an item of the host's menu of a resource that names a
+ * sidebar, is the host's, which owns no view: it names a view of the plugin whose sidebar the window has mounted, `owner`, and `candidates` are the bindings that sidebar admits as they stand, so there is no load of the owner to hold it to.
  */
 export function menuDestination(menu: ExtensionBinding, candidates: readonly ExtensionBinding[], placement: PlacementOf<'view'>, owner?: string): ExtensionBinding | undefined {
   const action = openViewActionOf(menu.declaration);
