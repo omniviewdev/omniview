@@ -300,6 +300,10 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // the context, which is gone: a bundle that reads that finds it absent, as on a host with no history, and offers no view of it (docs/graph/MIGRATING.md has the member table). Its requests name the connection, and the resource where a read is about one, as the hub's reads do, and the host refuses any plugin's but the page's. It reads and never writes,
 // and holds no statement of the history's own language: a statement is the host's. A page follows what changes through `useBinding({ source: 'graph' })`.
 //
+// What a page reads of its own checks' findings (C4 PR 9) is minor, on the terms of the panel handle: `ContextV1` gains ONE NEW optional member that the HOST fills in on a list, detail, overview and custom page, `findings` (`FindingsHostV1`, declared in the
+// runtime's entry and read with its `useFindings`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it leaves the member absent, which
+// `useFindings` answers as `unavailable`, never as no findings; its entry has no `useFindings` either, so a plugin tests for the name. It reads and never writes, holds no evidence and answers for the plugin's own objects and checks alone.
+//
 // `DetailView.extraTabs` is minor, on the terms of the panel handle: (1) nothing that exists is removed, renamed or given another meaning; (2) a view with no `extraTabs` has the tabs its definition names; (3) a host that predates it never reads it and draws the
 // strip of the definition. What `extraTabs` is for, and how a tab that is not in the definition is selected and restored, is written at `DetailView.extraTabs`.
 //
