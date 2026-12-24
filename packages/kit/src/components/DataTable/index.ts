@@ -1,5 +1,6 @@
 export { DataTable } from './DataTable';
 export { resolveColumns } from './resolveColumns';
+export { rowCells, type RowCell } from './rowCells';
 export type {
   DataTableAlign,
   DataTableColumn,

@@ -1,13 +1,14 @@
 import { IconButton, RailItem, RovingGroup, Text, menuTrigger, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useCommandChord } from './chords/useKeymap';
 import type { Platform } from './core/chords';
 import { SIDEBAR_COLLAPSED, sidebarLimits, type PanelStore, type SidebarLayout } from './core/panel';
 import type { ModifierEvent } from './core/tabs';
 import type { TreeMemory } from '@omniviewdev/kit/tree';
 import { useMaybePanel } from './panel/context';
-import type { ShellSidebar } from './registration';
+import type { ShellSidebar, ShellSidebarPane } from './registration';
 import styles from './Sidebar.module.css';
+import { SidebarPanes } from './SidebarPanes';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import { flyoutGroups, flyoutItems, holdsCurrent } from './sidebarMenus';
 import { Tree, useToldIntent, type TreeIntent } from './Tree';
@@ -16,12 +17,12 @@ import { sidebarWidth, useSidebarSplitter } from './useSidebarSplitter';
 type SidebarProps = {
   /** Absent while the plugin's frame is on its way: the region is there, at its rectangle, with no title and no tree. */
   readonly sidebar: ShellSidebar | undefined;
-  /** An entry was chosen: its id, and the click that chose it (its modifiers pick the disposition, ch16 S64). */
-  readonly onChoose: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
+  /** An entry was chosen: its id, the click that chose it (its modifiers pick the disposition, ch16 S64), and the pane of its tree when that is not the main one. */
+  readonly onChoose: ((id: string, event: ModifierEvent | undefined, pane?: string) => void) | undefined;
   /** The rail entry whose sidebar this is. The tree is another tree when it changes: what was opened in one entry's sidebar stays with that entry, even if another's is called the same and has the same ids. */
   readonly owner: string | undefined;
-  /** The groups whose entries are on screen, and the rail entry whose sidebar they are of: the tree's open groups (told when it mounts, on each change, and as none when it goes away), or, collapsed, those of the open flyout. */
-  readonly onOpen: ((owner: string | undefined, open: readonly string[]) => void) | undefined;
+  /** The groups whose entries are on screen, and the rail entry whose sidebar they are of: the tree's open groups (told when it mounts, on each change, and as none when it goes away), or, collapsed, those of the open flyout; with the id of the pane whose tree they are of, for one that is not the main tree's. */
+  readonly onOpen: ((owner: string | undefined, open: readonly string[], pane?: string) => void) | undefined;
   /** What the window remembers of its sidebars' trees: the tree of this entry recalls its groups there when it mounts, so a plugin that stopped and was loaded again shows them as they were left. Absent: the tree forgets with its screen. */
   readonly memory?: TreeMemory | undefined;
   /** An entry may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), and which of the two it was. Told as the tree tells it. */
@@ -91,7 +92,7 @@ function SizedSidebar({ store, platform, ...props }: SidebarProps & { readonly s
   const unmeasured = previewing && !drawn.collapsed;
   return (
     <>
-      <SidebarRegion {...props} platform={platform} id={id} element={element} layout={drawn} toggle={toggle} onFocusWithin={(within) => {
+      <SidebarRegion {...props} platform={platform} id={id} element={element} layout={drawn} store={store} toggle={toggle} onFocusWithin={(within) => {
         inside.current = within;
       }} />
       <div
@@ -118,31 +119,41 @@ function SizedSidebar({ store, platform, ...props }: SidebarProps & { readonly s
   );
 }
 
+/** The sidebar of a window with no layout model. */
+const DEFAULT_LAYOUT: SidebarLayout = { width: null, collapsed: false };
+
 type RegionProps = SidebarProps & {
   readonly id?: string | undefined;
   readonly element?: RefObject<HTMLElement | null> | undefined;
   readonly layout?: SidebarLayout | undefined;
+  readonly store?: PanelStore | undefined;
   readonly toggle?: ReactNode;
   /** Told whether the focus is inside the region: what `SizedSidebar` gives back when a change of form removed the control that held it. */
   readonly onFocusWithin?: ((within: boolean) => void) | undefined;
 };
 
-function SidebarRegion({ sidebar, owner, onChoose, onOpen, memory, onIntent, id, element, layout, toggle, onFocusWithin }: RegionProps) {
+function SidebarRegion({ sidebar, owner, onChoose, onOpen, memory, onIntent, id, element, layout, store, toggle, onFocusWithin }: RegionProps) {
   const report = useCallback(
-    (open: readonly string[]) => {
-      onOpen?.(owner, open);
+    (open: readonly string[], pane?: string) => {
+      if (pane === undefined) {
+        onOpen?.(owner, open);
+      } else {
+        onOpen?.(owner, open, pane);
+      }
     },
     [onOpen, owner],
   );
   // The tree of one entry's sidebar, by the entry and by its name: what a user opened in one is that tree's (the key of the element and of the memory are the same), even when another is called the same and has the same ids.
   const treeKey = `${owner ?? ''}\u0000${sidebar?.label ?? ''}`;
   const collapsed = layout?.collapsed === true;
+  // One tree is drawn with nothing around it. A sidebar with panes, all of them empty or not, is a stack: the main tree is then never mounted anew by what a hook answers. Each pane is a region of its own, and the sidebar around them is none.
+  const stacked = sidebar?.panes !== undefined;
   return (
     <nav
       ref={element}
       id={id}
       className={styles.sidebar}
-      data-shell-region="sidebar"
+      data-shell-region={stacked && !collapsed ? undefined : 'sidebar'}
       data-collapsed={collapsed ? '' : undefined}
       aria-label={sidebar?.label ?? 'Loading navigation'}
       aria-busy={sidebar === undefined ? 'true' : undefined}
@@ -159,6 +170,8 @@ function SidebarRegion({ sidebar, owner, onChoose, onOpen, memory, onIntent, id,
     >
       {collapsed ? (
         <Column sidebar={sidebar} revision={treeKey} onChoose={onChoose} onOpen={onOpen === undefined ? undefined : report} onIntent={onIntent} toggle={toggle} />
+      ) : stacked ? (
+        <SidebarPanes sidebar={sidebar} owner={owner} layout={layout ?? DEFAULT_LAYOUT} store={store} toggle={toggle} memory={memory} treeKey={treeKey} onChoose={onChoose} onOpen={onOpen === undefined ? undefined : report} onIntent={onIntent} />
       ) : (
         <>
           <div className={styles.header} data-shell-part="sidebarHeader">
@@ -175,21 +188,28 @@ function SidebarRegion({ sidebar, owner, onChoose, onOpen, memory, onIntent, id,
 type ColumnProps = Pick<SidebarProps, 'sidebar' | 'onChoose' | 'onIntent'> & {
   /** Which sidebar this is: an open flyout closes when it becomes another's. */
   readonly revision: string;
-  readonly onOpen: ((open: readonly string[]) => void) | undefined;
+  readonly onOpen: ((open: readonly string[], pane?: string) => void) | undefined;
   readonly toggle: ReactNode;
 };
 
+/** What a flyout of the column shows: a group of the main tree, or a whole pane as if it were one. */
+type ColumnGroup = { readonly group: ShellTreeNode; readonly pane: ShellSidebarPane | undefined };
+
+/** The id a pane has among the main tree's nodes. */
+const paneNodeId = (pane: ShellSidebarPane): string => `~pane/${pane.id}`;
+
 /** The flyout on screen: its group, and how it is given the group's entries again. */
-type OpenFlyout = { readonly id: string; readonly update: (items: readonly MenuItem[] | null) => void };
+type OpenFlyout = { readonly id: string; readonly pane: string | undefined; readonly update: (items: readonly MenuItem[] | null) => void };
 
 /**
  * The collapsed sidebar: the toggle, then one item for each top-level node, drawn with the node's own visual. A group is a flyout (`menuTrigger(…, 'flyout')`): the pointer resting on it, a click, Enter,
  * Space or the right arrow open its entries beside it, and choosing one tells `onChoose` as the tree does. An entry navigates on a click and is named by its tip. The node that holds the page on screen
- * carries the accent bar, and is where F6 lands (else the first). The groups of the open flyout are told as open, so the plugin loads their counts, and the flyout takes them as they arrive.
+ * carries the accent bar, and is where F6 lands (else the first). A sidebar with more trees has one item for each of the others, after a line: its flyout is that whole tree, and what asks for that tree runs while the flyout is open. The groups of the open flyout are told as open, so the plugin loads their counts, and the flyout takes them as they arrive.
  */
 function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: ColumnProps) {
   const nodes = sidebar?.nodes;
   const current = sidebar?.current;
+  const panes = sidebar?.panes;
   const excluded = sidebar?.auxiliary?.group;
   const told = useToldIntent(onIntent);
   const shown = useRef<OpenFlyout | undefined>(undefined);
@@ -198,31 +218,51 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
   useLayoutEffect(() => {
     latest.current = { onChoose, onIntent };
   });
-  const choose = useCallback((chosen: string) => {
-    latest.current.onChoose?.(chosen, undefined);
-  }, []);
-  const intent = useCallback<TreeIntent>((entry, phase, how) => {
-    latest.current.onIntent?.(entry, phase, how);
-  }, []);
+  const [flown, setFlown] = useState<string>();
+  const choose = (chosen: string, ...pane: readonly string[]) => {
+    latest.current.onChoose?.(chosen, undefined, ...pane);
+  };
+
   // The group's name heads its flyout (a labelled group of the kit's menu), so the menu says which group it is; it also names the menu (`data-ov-menu-label`).
-  const itemsOf = (group: ShellTreeNode): readonly MenuItem[] => [{ kind: 'group', id: 'heading', label: group.label, items: flyoutItems(group.children ?? [], current, choose, intent) }];
-  const groupAt = (key: string | undefined) => nodes?.find((node) => node.id === key && node.children !== undefined);
+  const itemsOf = ({ group, pane }: ColumnGroup): readonly MenuItem[] => {
+    const of = pane === undefined ? [] : [pane.id];
+    const entries = flyoutItems(group.children ?? [], pane === undefined ? current : pane.current, (chosen) => {
+      choose(chosen, ...of);
+    }, (entry, phase, how) => {
+      latest.current.onIntent?.(entry, phase, how, ...of);
+    });
+    const { say } = pane ?? {};
+    return [{ kind: 'group', id: 'heading', label: group.label, items: [
+      ...entries,
+      ...(say === undefined ? [] : [{ kind: 'action', id: 'say', label: say.text, ...(say.onRetry === undefined ? { disabled: true, onSelect: () => undefined } : { hint: 'Retry', onSelect: say.onRetry }) } as const]),
+    ] }];
+  };
+
+  const groupAt = (key: string | undefined): ColumnGroup | undefined => {
+    const pane = panes?.find((one) => paneNodeId(one) === key);
+    const group = pane === undefined ? nodes?.find((node) => node.id === key && node.children !== undefined) : { id: paneNodeId(pane), label: pane.title, icon: pane.icon, children: pane.nodes };
+    return group && { group, pane };
+  };
+
+  const openOf = ({ group, pane }: ColumnGroup) => flyoutGroups(group, pane === undefined ? excluded : group.id);
   const flyout = useMenu((key) => {
-    const group = groupAt(key);
-    if (group === undefined) {
+    const found = groupAt(key);
+    if (found === undefined) {
       return null;
     }
 
     return {
-      items: itemsOf(group),
+      items: itemsOf(found),
       subscribe: (update) => {
-        const opened = { id: group.id, update };
+        const opened = { id: found.group.id, pane: found.pane?.id, update };
         shown.current = opened;
-        onOpen?.(flyoutGroups(group, excluded));
+        setFlown(opened.pane);
+        onOpen?.(openOf(found), opened.pane);
         return () => {
+          setFlown(undefined);
           if (shown.current === opened) {
             shown.current = undefined;
-            onOpen?.([]);
+            onOpen?.([], opened.pane);
           }
         };
       },
@@ -235,30 +275,33 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
       return;
     }
 
-    const group = groupAt(opened.id);
-    opened.update(group === undefined ? null : itemsOf(group));
-    if (group !== undefined) {
-      onOpen?.(flyoutGroups(group, excluded));
+    const found = groupAt(opened.id);
+    opened.update(found === undefined ? null : itemsOf(found));
+    if (found !== undefined) {
+      onOpen?.(openOf(found), opened.pane);
     }
   });
   useLayoutEffect(() => {
     refresh();
-  }, [nodes, current]);
+  }, [nodes, current, panes]);
   // The column that goes away (the sidebar expands) says none are open before the tree says which of its own are: the menu closes later, and says nothing then.
   useLayoutEffect(
     () => () => {
       if (shown.current !== undefined) {
+        const { pane } = shown.current;
         shown.current = undefined;
-        onOpen?.([]);
+        onOpen?.([], pane);
       }
     },
     [onOpen],
   );
 
-  const landing = nodes?.find((node) => holdsCurrent(node, current))?.id ?? nodes?.[0]?.id;
+  const currentPane = panes?.find((pane) => pane.current !== undefined);
+  const landing = nodes?.find((node) => holdsCurrent(node, current))?.id ?? (currentPane && paneNodeId(currentPane)) ?? nodes?.[0]?.id ?? (panes?.[0] && paneNodeId(panes[0]));
   return (
     <>
       <div className={styles.columnHeader} data-shell-part="sidebarHeader">{toggle}</div>
+      {panes?.find((pane) => pane.id === flown)?.source}
       {sidebar === undefined || nodes === undefined ? null : (
         <div
           className={styles.column}
@@ -303,6 +346,22 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
                     },
                   }
                   : { ...menuTrigger(flyout, node.id, 'flyout'), 'data-ov-menu-label': node.label })}
+              />
+            ))}
+            {panes !== undefined && panes.length > 0 && nodes.length > 0 ? <div className={styles.columnLine} /> : null}
+            {panes?.map((pane) => (
+              <RailItem
+                key={paneNodeId(pane)}
+                icon={pane.icon}
+                visual={{ visual: pane.visual, fallback: pane.icon }}
+                label={pane.note === undefined ? pane.title : `${pane.title}, ${pane.note}`}
+                status={pane.status?.role}
+                problem={pane.status?.label}
+                current={pane.current !== undefined}
+                data-shell-focus={paneNodeId(pane) === landing ? '' : undefined}
+                data-shell-part="sidebarNode"
+                data-ov-menu-label={pane.title}
+                {...menuTrigger(flyout, paneNodeId(pane), 'flyout')}
               />
             ))}
           </RovingGroup>

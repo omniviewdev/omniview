@@ -980,7 +980,7 @@ describe('the pages source: the plugin\'s keywords, where each page says it is, 
       w.store.open({ kind: 'goto' });
 
       expect(titlesOf(w, 'goto')).toEqual(['Acme', 'Gadgets']);
-      expect(problems).toEqual(['sidebar entry "gadgets": keywords could not be read: it is left out']);
+      expect(problems).toEqual(['sidebar entry "gadgets": keywords is not a list of words: it is left out']);
     });
   });
 
@@ -1627,6 +1627,9 @@ describe('the host\'s sources', () => {
   it('are named for the status band as the host\'s own, and a source that fails takes none of the others with it', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const w = build({
+      entries: [ready('acme', 'Acme plugin', { sidebar: { label: 'Acme', title: 'Acme', nodes: [], get panes(): never {
+        throw new Error('The panes could not be read.');
+      } } })],
       tabs: (real) => ({
         ...real,
         selectors: {
@@ -1638,8 +1641,6 @@ describe('the host\'s sources', () => {
       }),
     });
     w.open(at('acme', 'widgets'));
-    // A hook that answered something that is not a list of nodes.
-    w.nodes.publish('acme', 'not a list' as unknown as readonly SidebarNodeV1[]);
     w.store.open();
     w.store.setQuery('tab');
 

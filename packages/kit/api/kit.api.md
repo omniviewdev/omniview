@@ -825,6 +825,7 @@ export type DataTableProps<TRow> = {
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
+    readonly rowMenuLabel?: ((row: TRow) => string) | undefined;
     readonly pending?: boolean | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
@@ -3278,7 +3279,7 @@ export type MenuCheckbox = MenuEntry & {
 };
 
 // @public
-export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined) => readonly MenuItem[] | MenuSource | null | undefined);
+export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined, trigger: HTMLElement) => readonly MenuItem[] | MenuSource | null | undefined);
 
 // @public (undocumented)
 export type MenuEntry = {
@@ -3362,7 +3363,7 @@ export type MenuSeparator = {
 // @public
 export type MenuSource = {
     readonly items: readonly MenuItem[];
-    readonly subscribe: (update: (items: readonly MenuItem[] | null) => void) => (selected?: string) => void;
+    readonly subscribe: (update: (items: readonly MenuItem[] | null) => void, upward?: boolean) => (selected?: string) => void;
 };
 
 // @public (undocumented)
@@ -4441,6 +4442,15 @@ export type RovingGroupProps = {
 } & DataAttributes;
 
 // @public
+export type RowCell = {
+    readonly header: string;
+    readonly text: string;
+};
+
+// @public
+export function rowCells(trigger: Element, textOf?: (column: string) => string | undefined): RowCell[];
+
+// @public
 export function runChord(scope?: RunChordScope | undefined): string;
 
 // @public
@@ -5266,6 +5276,7 @@ export type TabsItem = {
     readonly label: string;
     readonly icon?: IconName | undefined;
     readonly count?: number | undefined;
+    readonly note?: string | undefined;
 };
 
 // @public (undocumented)

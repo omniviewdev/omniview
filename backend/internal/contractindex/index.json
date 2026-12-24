@@ -1641,12 +1641,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 6,
+      "revision": 7,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:27f4e042e1d83137a50a835c0754512b017133163b8d67d2667c4688c70ff7a4",
+      "digest": "sha256:55558da883bd67df796f24a73b585071373055d798b532907f59a5eeeeefcdf8",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2065,6 +2065,10 @@
           "since": 0
         },
         {
+          "key": "export:PaneContextV1",
+          "since": 7
+        },
+        {
           "key": "export:PanelBodyPropsV1",
           "since": 0
         },
@@ -2185,6 +2189,18 @@
           "since": 0
         },
         {
+          "key": "export:SidebarPaneActionV1",
+          "since": 7
+        },
+        {
+          "key": "export:SidebarPaneHeaderV1",
+          "since": 7
+        },
+        {
+          "key": "export:SidebarPaneV1",
+          "since": 7
+        },
+        {
           "key": "export:SidebarPluginScopeV1",
           "since": 0
         },
@@ -2203,6 +2219,10 @@
         {
           "key": "export:TerminalSessionsV1",
           "since": 0
+        },
+        {
+          "key": "export:TreeV1",
+          "since": 7
         }
       ]
     },
@@ -2406,13 +2426,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 7,
+      "revision": 9,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:10c1a34e1d4e4aed556e1ab4b22ff840c9dbe8cc58fd821a2252e62c69153cec",
+      "digest": "sha256:c16334edcb3b336912c480c3608cadb1ce16ad03adaad184d2dc4a727942e44f",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4767,6 +4787,10 @@
           "since": 0
         },
         {
+          "key": "export:RowCell",
+          "since": 9
+        },
+        {
           "key": "export:RunChordScope",
           "since": 0
         },
@@ -5929,6 +5953,10 @@
         {
           "key": "export:resolveColumns",
           "since": 0
+        },
+        {
+          "key": "export:rowCells",
+          "since": 9
         },
         {
           "key": "export:runChord",

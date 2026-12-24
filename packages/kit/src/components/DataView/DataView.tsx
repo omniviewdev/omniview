@@ -100,6 +100,7 @@ function TableOf<TRow>({ label, table, rows, pending = table.pending }: TableOfP
       initialFit={table.initialFit}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
+      rowMenuLabel={table.rowMenuLabel}
       pending={pending}
       rowGlyph={table.rowGlyph}
       groupStart={table.groupStart}

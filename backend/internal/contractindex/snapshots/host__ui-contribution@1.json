@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 6,
+  "revision": 7,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:27f4e042e1d83137a50a835c0754512b017133163b8d67d2667c4688c70ff7a4",
+  "digest": "sha256:55558da883bd67df796f24a73b585071373055d798b532907f59a5eeeeefcdf8",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -425,6 +425,10 @@
       "since": 0
     },
     {
+      "key": "export:PaneContextV1",
+      "since": 7
+    },
+    {
       "key": "export:PanelBodyPropsV1",
       "since": 0
     },
@@ -545,6 +549,18 @@
       "since": 0
     },
     {
+      "key": "export:SidebarPaneActionV1",
+      "since": 7
+    },
+    {
+      "key": "export:SidebarPaneHeaderV1",
+      "since": 7
+    },
+    {
+      "key": "export:SidebarPaneV1",
+      "since": 7
+    },
+    {
       "key": "export:SidebarPluginScopeV1",
       "since": 0
     },
@@ -563,6 +579,10 @@
     {
       "key": "export:TerminalSessionsV1",
       "since": 0
+    },
+    {
+      "key": "export:TreeV1",
+      "since": 7
     },
     {
       "key": "member:ColumnLayoutSnapshotV1.layout",
@@ -4749,6 +4769,46 @@
       "since": 0
     },
     {
+      "key": "member:PaneContextV1.connections",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.deleteResources",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.graph",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.open",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.pane",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.panel",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.plugin",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.route",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.scope",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.settings",
+      "since": 7
+    },
+    {
       "key": "member:PanelBodyPropsV1.session",
       "since": 0
     },
@@ -5409,6 +5469,86 @@
       "since": 0
     },
     {
+      "key": "member:SidebarPaneActionV1.busy",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.connection",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.disabledReason",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.icon",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.id",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.label",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.onSelect",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.page",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.params",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneHeaderV1.actions",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneHeaderV1.status",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.collapsed",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.icon",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.id",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.nodes",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.size",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.title",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.useHeader",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.useTree",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.visual",
+      "since": 7
+    },
+    {
       "key": "member:SidebarPluginScopeV1.label",
       "since": 0
     },
@@ -5427,6 +5567,10 @@
     {
       "key": "member:SidebarV1.outlet",
       "since": 0
+    },
+    {
+      "key": "member:SidebarV1.panes",
+      "since": 7
     },
     {
       "key": "member:SidebarV1.pluginScope",
@@ -5495,6 +5639,46 @@
     {
       "key": "member:TerminalSessionsV1.useMenuOutlet",
       "since": 0
+    },
+    {
+      "key": "member:TreeV1.actions",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1.nodes",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1.reason",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1.state",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=loading].state",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=ready].actions",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=ready].nodes",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=ready].state",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=unavailable].reason",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=unavailable].state",
+      "since": 7
     }
   ]
 }

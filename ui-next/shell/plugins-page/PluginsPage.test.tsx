@@ -26,6 +26,8 @@ import type { RegistryClient, ReleaseHistory } from './core/catalog';
 import type { InventoryEntry } from './core/types';
 import type * as Hooks from './hooks';
 import { catalogKey, watchRegistryCache } from './registry';
+// A chunk of its own: loaded here, its first load is not part of the first test that draws it.
+import './OutdatedLane';
 import { createPluginsPage, openThemeRegistry, PLUGINS_ROUTE, type PluginsPageDeps } from './PluginsPage';
 
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is

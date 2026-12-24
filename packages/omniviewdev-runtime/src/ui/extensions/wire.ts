@@ -533,7 +533,8 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   if (placed !== undefined && (offer.kind === 'item' || offer.kind === 'menu') && offer.action !== undefined && !placementTakes(placed.placement, offer.action.kind)) {
     fail(`action of offer "${offer.id}"`, `a kind that ${placed.placement} takes (${PLACEMENTS[placed.placement].actions.join(', ')})`);
   }
-  if (offer.kind === 'menu' && offer.action.kind === 'openView' && ownerOf(offer.action.point) !== owner) {
+  // A menu of a plugin's point opens a view at a point of that plugin. A menu of the host's is no plugin's: like an item of a bar, it may open its own view in the sidebar of any.
+  if (offer.kind === 'menu' && offer.action.kind === 'openView' && placed === undefined && ownerOf(offer.action.point) !== owner) {
     fail(`${at}.target`, 'the same owner as the openView destination');
   }
   // Only the menu of a resource has a page to open a tab of one on: an item of a bar that named such a tab would do nothing.
