@@ -2013,11 +2013,13 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
   });
   beforeEach(() => {
     held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     vi.mocked(runDeleteBatch).mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve({
-      record: { id: 'delete-1' } as never, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
+      record: undefined as never, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
     }));
-    vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(((_id: string, _generation: string, role: string) =>
-      Object.assign(Promise.resolve(role === 'features' ? extensionFeatures : extensionViews), { cancel: async () => undefined })) as never);
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((_id: string, _generation: string, role: string) =>
+      CancellablePromise.resolve(role === 'features' ? extensionFeatures : extensionViews));
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -2077,7 +2079,7 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     await waitFor(() => {
       expect(runDeleteBatch).toHaveBeenCalledTimes(1);
     }, LONG);
-    const [plugin, request] = vi.mocked(runDeleteBatch).mock.calls[0]!;
+    const [plugin, request] = vi.mocked(runDeleteBatch).mock.calls[0];
     expect(plugin).toBe('acme');
     expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ expectedRevision: '7', reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
   });
@@ -2115,7 +2117,7 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
       expect(pageTabs()).toEqual(['Overview', 'Cog face']);
     }, LONG);
     expect(opens()).toEqual([expect.objectContaining({ projection: { noBody: true } })]);
-    expect(opens()[0]!.binding).not.toHaveProperty('require');
+    expect(opens()[0].binding).not.toHaveProperty('require');
     expect(screen.getByText('This type is marked sensitive, so its values are not shown.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
     await user.click(screen.getByRole('tab', { name: 'Cog face' }));
