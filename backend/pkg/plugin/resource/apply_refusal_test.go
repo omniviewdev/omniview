@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -34,12 +35,16 @@ func TestApplyRefusalNamesTheHostsOwnFieldsAndReasons(t *testing.T) {
 			plainRefusal + " Refused fields: extra (duplicate), ids (not one of the allowed values), labels > app (cannot be changed after creation), " +
 				"labels > tier (required), ports (too long or too many), replicas (not valid).",
 		},
+		"frozen": {
+			map[string]string{"/replicas": "cannot be changed while the object is marked immutable"},
+			plainRefusal + " Refused fields: replicas (cannot be changed while the object is marked immutable).",
+		},
 		"hostile": {
 			map[string]string{
 				"/replicas": hostile, "/labels/app": "Required.", "/token": "required", "/" + marker: "required", "/labels/tier/" + marker: hostile,
 				"/<b>": hostile,
 			},
-			plainRefusal + " Refused fields: labels > app (refused), replicas (refused).",
+			plainRefusal + " Refused fields: labels > app (refused), labels > tier (a field inside it: refused), replicas (refused).",
 		},
 		"a policy": {
 			map[string]string{"/extra": "forbidden by a policy", "/replicas": "forbidden by a policy"},
@@ -63,6 +68,52 @@ func TestApplyRefusalNamesTheHostsOwnFieldsAndReasons(t *testing.T) {
 			require.Equal(t, tc.detail, problem.Detail)
 			require.NotContains(t, fmt.Sprint(problem, record, f.logs.Records()), marker)
 			requireNoSecret(t, f, problem.Error(), record)
+		})
+	}
+}
+
+// A field inside a changed one is named as far as the host knows its names: the positions of the sent lists, and the members the type's schema
+// declares, set or not. A key the person typed as data, and a name the schema does not have, is not shown.
+func TestApplyRefusalNamesAFieldInsideAChangedOneOnlyByNamesTheTypeHas(t *testing.T) {
+	const marker = "plugin-authored"
+	const schema = `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"containers":{"type":"array","items":{` +
+		`"type":"object","properties":{"name":{"type":"string"},"image":{"type":"string"},"imagePullPolicy":{"type":"string"},` +
+		`"password":{"type":"object","properties":{"length":{"type":"integer"}}},` +
+		`"limits":{"type":"object","additionalProperties":{"type":"string"}}}}}}}`
+	container := func(name string, members map[string]resourcev2.Value) resourcev2.Value {
+		all := map[string]resourcev2.Value{"name": str(name)}
+		maps.Copy(all, members)
+		return obj(all)
+	}
+	for name, tc := range map[string]struct {
+		key, reason string
+		schema      bool
+		named       string
+	}{
+		"a required member that is absent":  {"/containers/1/image", "required", true, "containers > 1 > image (required)"},
+		"a declared member":                 {"/containers/0/imagePullPolicy", "not one of the allowed values", true, "containers > 0 > imagePullPolicy (not one of the allowed values)"},
+		"a key of a map":                    {"/containers/1/limits/typed-key", "not valid", true, "containers > 1 > limits (a field inside it: not valid)"},
+		"a name the type does not have":     {"/containers/1/" + marker, "required", true, "containers > 1 (a field inside it: required)"},
+		"a position the list does not have": {"/containers/2/image", "required", true, "containers (a field inside it: required)"},
+		"a position written otherwise":      {"/containers/01/image", "required", true, "containers (a field inside it: required)"},
+		"a name that is no position":        {"/containers/image", "required", true, "containers (a field inside it: required)"},
+		"beneath a hidden member":           {"/containers/1/password/length", "not valid", true, "containers > 1 > password (a field inside it: not valid)"},
+		"no schema":                         {"/containers/1/image", "required", false, "containers > 1 (a field inside it: required)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			if tc.schema {
+				f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+					return inlineSchemaBinding(schema), nil
+				}
+			}
+			provider := f.withModes(t, applyModes{patch: true})
+			provider.patchErr = &resourcev2.ResourceOperationError{Code: "INVALID_REQUEST", Message: marker, Fields: map[string]string{tc.key: tc.reason}}
+			f.stored.Body.Map["containers"] = arr(container("a", nil), container("b", map[string]resourcev2.Value{"image": str("nginx")}))
+			edited := arr(container("a", nil), container("b", map[string]resourcev2.Value{"limits": obj(map[string]resourcev2.Value{"typed-key": str("x")})}))
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", map[string]resourcev2.Value{"containers": edited}))
+			problem := requireAppError(t, err)
+			require.Equal(t, plainRefusal+" Refused fields: "+tc.named+".", problem.Detail)
 		})
 	}
 }
