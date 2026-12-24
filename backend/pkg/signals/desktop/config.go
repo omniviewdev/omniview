@@ -22,6 +22,8 @@ const (
 type SettingsAnswer struct {
 	Fields          []SettingField   `json:"fields"`
 	CredentialSlots []CredentialSlot `json:"credentialSlots"`
+	// Types are the products that the plugin can add, and none for a plugin with one form.
+	Types []SourceType `json:"types"`
 }
 
 // SettingField is one setting that a datasource takes.
@@ -71,6 +73,11 @@ type SaveAnswer struct {
 type TestAnswer struct {
 	OK     bool    `json:"ok"`
 	Issues []Issue `json:"issues"`
+	// Checks are the steps of the test. A step that is not here is not checked.
+	Checks []Check `json:"checks"`
+	// Sample and Choices are null when the test read or offers none.
+	Sample  *Sample  `json:"sample"`
+	Choices *Choices `json:"choices"`
 }
 
 // Issue is one thing that a test found wrong.
@@ -166,7 +173,10 @@ func (s *Service) Settings(ctx context.Context, request string) (*SettingsAnswer
 		return nil, err
 	}
 	form := response.Settings
-	out := &SettingsAnswer{Fields: make([]SettingField, 0, len(form.Fields)), CredentialSlots: make([]CredentialSlot, 0, len(form.CredentialSlots))}
+	out := &SettingsAnswer{
+		Fields: make([]SettingField, 0, len(form.Fields)), CredentialSlots: make([]CredentialSlot, 0, len(form.CredentialSlots)),
+		Types: sourceTypes(form.Types),
+	}
 	for _, field := range form.Fields {
 		out.Fields = append(out.Fields, SettingField{
 			Name: field.Name, Display: field.Display, Help: field.Help, Type: string(field.Type), Required: field.Required,
@@ -241,11 +251,7 @@ func (s *Service) TestDatasource(ctx context.Context, request string) (*TestAnsw
 	if err != nil {
 		return nil, err
 	}
-	out := &TestAnswer{OK: response.Test.OK, Issues: make([]Issue, 0, len(response.Test.Issues))}
-	for _, issue := range response.Test.Issues {
-		out.Issues = append(out.Issues, Issue{Field: issue.Field, Code: string(issue.Code)})
-	}
-	return out, nil
+	return testAnswer(response.Test), nil
 }
 
 // DiscoverLabels reads the values of a label, after a person has allowed it.

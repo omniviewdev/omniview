@@ -240,8 +240,12 @@ func fieldBound(holder, member string) int {
 		return signals.MaxMetricNameBytes
 	case ".label", "matchers.key":
 		return signals.MaxLabelKeyBytes
-	case "datasource.name":
+	case "datasource.name", "signIn.name":
 		return signals.MaxDisplayBytes
+	case "datasource.type":
+		return signals.MaxSettingNameBytes
+	case "signIn.credential", "signIn.type":
+		return signals.MaxIDBytes
 	case "datasource.credentialSlot", "recipe.id", "params.name", "values.name":
 		return signals.MaxNameBytes
 	case "values.value":
@@ -336,7 +340,8 @@ func (s scanner) object(holder string, depth int, subject *subjectText) error {
 		}
 		token, err := s.decoder.Token()
 		name, named := token.(string)
-		if err != nil || !named || !isMember(name) {
+		// The members of a typed sign-in are the names of its type's fields.
+		if err != nil || !named || (holder != "material" && !isMember(name)) {
 			return classError(hub.ClassInvalid)
 		}
 		inside := subject
@@ -375,6 +380,8 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 		limit = signals.MaxDiscoveryMatchers
 	case "params":
 		limit = signals.MaxRecipeParams
+	case "share":
+		limit = hub.MaxBindingsPerConnection
 	}
 	for count := 0; s.decoder.More(); count++ {
 		if count == limit {
@@ -408,7 +415,8 @@ func isMember(name string) bool {
 		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order",
 		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
 		memberInclude, memberExclude, memberStates, memberTransport,
-		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params", "about", "source":
+		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params", "about", "source",
+		"signIn", "credential", "material", "share":
 		return true
 	}
 	return false

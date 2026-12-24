@@ -302,8 +302,60 @@ func questionTitle(q *hubsignals.ConfigQuestion) (string, string) {
 		return "Run a query preview?", "run a query preview"
 	case hubsignals.ConfigBind:
 		return "Share resource names with a plugin?", "send the names of one connection's resources to a plugin"
+	case hubsignals.ConfigSendSignIn:
+		return "Send " + shortened(q.SignIn.Name) + " to " + sentTo(q) + "?", "test a datasource with a saved sign-in"
+	case hubsignals.ConfigSetUp:
+		return "Add a datasource?", "add a datasource"
 	}
 	return "Change datasource settings?", "change datasource settings"
+}
+
+// sentTo is the host and port that the question's settings send to, which the message says with their scheme.
+func sentTo(q *hubsignals.ConfigQuestion) string {
+	for _, setting := range q.Settings {
+		if len(setting.URLOrigins) != 0 {
+			_, host, _ := strings.Cut(setting.URLOrigins[0], "://")
+			return visible(host)
+		}
+	}
+	return "an address"
+}
+
+// writeSignIn says which sign-in a source that is tried or set up uses, ahead of where it goes.
+func writeSignIn(out *questionLines, q *hubsignals.ConfigQuestion) {
+	switch signIn := q.SignIn; {
+	case signIn == nil:
+	case q.Operation == hubsignals.ConfigSendSignIn:
+		out.addf("Send the saved sign-in %s", quoted(signIn.Name))
+	case q.Operation == hubsignals.ConfigSetUp && signIn.Typed:
+		out.addf("It saves the typed sign-in as %s and uses it.", quoted(signIn.Name))
+	case q.Operation == hubsignals.ConfigSetUp:
+		out.addf("Saved sign-in: %s", quoted(signIn.Name))
+	default:
+		out.addf("It sends the sign-in that was typed.")
+	}
+}
+
+// writeShares says which connections a new source is told of, and what that lets leave them.
+func writeShares(out *questionLines, shares []hubsignals.BindingQuestion) {
+	if len(shares) == 0 {
+		return
+	}
+	out.addf("The names, kinds and scopes of the resources of these connections are then told to the plugin, which runs queries on them that their plugins wrote, until you remove the sharing:")
+	for _, share := range shares {
+		out.addf("%s of %s", quoted(share.About.ConnectionName), quoted(share.About.PluginName))
+		out.addf("  ids %s of %s", quoted(share.About.Connection), quoted(share.About.Plugin))
+		for _, value := range share.Values {
+			out.addf("  %s: %s", quoted(value.Name), quoted(value.Value))
+			writeWarning(out, hubsignals.QuestionSetting{Name: value.Name, Value: value.Value, URL: false, URLOrigins: nil, Changed: false})
+		}
+		if share.Wide != nil {
+			out.addf("  This ends the sharing of every datasource of the plugin's connection with it.")
+		}
+		for _, kept := range share.Kept {
+			out.addf("  Stays shared: datasource %s", quoted(kept.Datasource))
+		}
+	}
 }
 
 // writeBinding says who is told of whose resources: what leaves, before any name, and then each side by its names and ids.
@@ -414,7 +466,9 @@ func shortened(text string) string {
 
 func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 	// The connection's own source has no datasource and no settings that are not saved.
-	own := q.DatasourceID == "" && q.Operation != hubsignals.ConfigTest
+	drafted := q.Operation == hubsignals.ConfigTest || q.Operation == hubsignals.ConfigSendSignIn || q.Operation == hubsignals.ConfigSetUp
+	own := q.DatasourceID == "" && !drafted
+	writeSignIn(out, q)
 	switch {
 	case !own:
 		writeDestinations(out, q)
@@ -424,9 +478,13 @@ func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 	default:
 		out.addf("The connection's own access is used.")
 	}
-	if q.Receiver != nil && q.Subject != nil {
+	switch {
+	case q.Receiver != nil && q.Subject != nil:
 		writeCrossing(out, q.Receiver, q.Subject)
-	} else {
+	case q.PluginName != "":
+		out.addf("Plugin: %s, id %s", quoted(q.PluginName), quoted(q.Plugin))
+		out.addf("Connection: %s", quoted(q.Connection))
+	default:
 		out.addf("Plugin: %s", quoted(q.Plugin))
 		out.addf("Connection: %s", quoted(q.Connection))
 	}
@@ -447,6 +505,13 @@ func writeQuestion(out *questionLines, q *hubsignals.ConfigQuestion) {
 			continue
 		}
 		writeDetail(out, detail)
+	}
+	switch q.Operation {
+	case hubsignals.ConfigSetUp:
+		writeShares(out, q.Shares)
+	case hubsignals.ConfigSendSignIn:
+		out.addf("A yes holds for %d minutes, for this window and these settings alone.", hubsignals.SignInYes/time.Minute)
+	default:
 	}
 }
 
@@ -537,6 +602,8 @@ func writeDatasource(out *questionLines, q *hubsignals.ConfigQuestion, own bool)
 	switch {
 	case own:
 		out.addf("Datasource: the connection's own source")
+	case q.Operation == hubsignals.ConfigSetUp:
+		out.addf("New datasource: %s", quoted(q.Datasource))
 	case q.DatasourceID == "":
 		out.addf("Settings that are not saved: %s", quoted(q.Datasource))
 	case q.Operation == hubsignals.ConfigSave && q.Replaces == nil:

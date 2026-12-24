@@ -291,7 +291,9 @@ func typed() *hub.SignIn {
 	return &hub.SignIn{Type: credential.TypeBearer, Name: "typed one", Material: credential.Bearer([]byte("typed-token-value"))}
 }
 
-func pluginNames(key access.Key) (string, string, error) { return "Grafana " + key.Plugin, "conn " + key.Connection, nil }
+func pluginNames(key access.Key) (string, string, error) {
+	return "Grafana " + key.Plugin, "conn " + key.Connection, nil
+}
 
 func sourceCall(source signals.Datasource, signIn *hub.SignIn) hub.SourceCall {
 	return hub.SourceCall{Plugin: hubtest.Alpha, Connection: connection, Source: source, SignIn: signIn, Current: stillThere, Names: pluginNames}
@@ -782,7 +784,7 @@ func TestANoLeavesNothing(t *testing.T) {
 func TestAPartThatFailsUndoesTheOthers(t *testing.T) {
 	broken := errors.New("broken")
 	parts := map[string]func(*drafting){
-		"keeping the typed sign-in": func(d *drafting) { d.signIns.at = failAt("before keep", broken) },
+		"keeping the typed sign-in":  func(d *drafting) { d.signIns.at = failAt("before keep", broken) },
 		"keeping, after it was kept": func(d *drafting) { d.signIns.at = failAt("keep", broken) },
 		"saving": func(d *drafting) {
 			d.plugin.save = func(context.Context, signals.Datasource) error { return broken }
