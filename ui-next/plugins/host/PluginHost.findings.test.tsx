@@ -1,6 +1,7 @@
 import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { installDialog } from '../../shell/palette/testing';
@@ -51,15 +52,19 @@ afterEach(() => {
   window.location.hash = '';
 });
 
+function mount(findings: ReturnType<typeof fakeFindingService>) {
+  const props: PluginHostProps = {
+    plugins, inventory: 'ready', link: { plugin: 'acme', page: 'sprocket', connection: 'north', params: { name: 'alpha', bay: 'east' } }, onRetry: vi.fn(), onRetryInventory: vi.fn(),
+    terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }, problemsService: fakeProblemsService(findings).api,
+  };
+  render(<PluginHost {...props} />);
+}
+
 describe('the Findings section of a detail page', () => {
   it('is drawn in the Overview after the page\'s own sections, for the object the page shows', async () => {
     const findings = fakeFindingService();
     findings.ofResources([row]);
-    const props: PluginHostProps = {
-      plugins, inventory: 'ready', link: { plugin: 'acme', page: 'sprocket', connection: 'north', params: { name: 'alpha', bay: 'east' } }, onRetry: vi.fn(), onRetryInventory: vi.fn(),
-      terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }, problemsService: fakeProblemsService(findings).api,
-    };
-    render(<PluginHost {...props} />);
+    mount(findings);
 
     // The page, its lazily read section and the reads behind it each take turns, and a first render of the host is slow on a busy machine: what is waited for is an event, with room.
     const section = await waitFor(() => {
@@ -69,5 +74,16 @@ describe('the Findings section of a detail page', () => {
     }, { timeout: 8000 });
     expect(section.textContent).toContain('Sprocket without teeth');
     expect(document.querySelector('[data-detail-section="details"]')?.compareDocumentPosition(section)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('opens the Problems tool from the line that says a check could not judge', async () => {
+    const findings = fakeFindingService();
+    findings.covers({ rows: [{ type: 'sprockets', check: 'fixture/a', cleared: 0, unknown: { missing: 1 }, skipped: 0, evidenceErrors: 0, quarantined: false, refused: [] }] });
+    const user = userEvent.setup();
+    mount(findings);
+
+    await user.click(await screen.findByRole('button', { name: 'Open Problems' }, { timeout: 8000 }));
+
+    expect(await screen.findByRole('searchbox', { name: 'Search problems' }, { timeout: 8000 })).toBeInTheDocument();
   });
 });

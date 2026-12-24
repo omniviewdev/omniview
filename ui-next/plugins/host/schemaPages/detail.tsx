@@ -195,6 +195,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
         memory={memory}
         hostSections={(
           <>
+            {subject === undefined ? null : <FindingsSlot {...findings} subject={{ plugin, connection, address: subject }} />}
             {came === undefined ? null : (
               <Notice live="status" actions={release === undefined ? undefined : <Button size="compact" onClick={release}>Show current object</Button>}>{came}</Notice>
             )}
@@ -202,7 +203,6 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
             {body === undefined ? null : <ObjectSections body={body} presentation={type.presentation} />}
-            {subject === undefined ? null : <FindingsSlot {...findings} subject={{ plugin, connection, address: subject }} />}
           </>
         )}
         relationships={relationships}
