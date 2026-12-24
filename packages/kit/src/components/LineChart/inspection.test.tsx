@@ -42,7 +42,7 @@ it('accepts exactly 32 marks, rejecting overflow and malformed sets without losi
   expect(screen.getAllByRole('button')).toHaveLength(32);
   for (const bad of [[...good, point], [point, point], [{ ...point, id: ' ' }], [{ ...point, startMs: NaN }], [{ ...point, endMs: Infinity }], [{ ...point, endMs: 130 }], [{ ...point, endMs: 99 }]]) {
     view.rerender(draw(bad));
-    expect(screen.getByText(/annotations/i)).toBeTruthy();
+    expect(screen.getByText(/Events are not shown/)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByRole('img')).toBeTruthy();
   }
@@ -69,8 +69,39 @@ it('uses controlled, unsampled readings and no derived summary; navigation keeps
   expect(onChange).toHaveBeenLastCalledWith(200);
   fireEvent.keyDown(slider, { key: 'Home' });
   expect(onChange).toHaveBeenLastCalledWith(100);
-  view.rerender(draw(132));
-  expect(screen.queryByText('Missing')).toBeNull();
+});
+
+it('keeps input, focus and the plot gutter when the inspected time is withdrawn or not chosen yet', () => {
+  const onChange = vi.fn();
+  const draw = (timeMs: number | null, readings = stops) => chart({ inspection: { summary: 'Queue', stops: readings, timeMs, onChange } });
+  const view = render(draw(130));
+  const slider = screen.getByRole('slider');
+  slider.focus();
+  view.rerender(draw(130, [stops[0]!, stops[2]!]));
+  expect(document.activeElement).toBe(slider);
+  expect(slider.getAttribute('aria-valuetext')).toBe('No reading selected');
+  expect(document.querySelector('[data-ov-part="guide"]')).toBeNull();
+  // The first arrow restores the nearest reading and does not skip it.
+  fireEvent.keyDown(slider, { key: 'ArrowRight' });
+  expect(onChange).toHaveBeenLastCalledWith(100);
+  view.rerender(draw(null));
+  fireEvent.keyDown(slider, { key: 'ArrowLeft' });
+  expect(onChange).toHaveBeenLastCalledWith(200);
+  expect(slider.closest('[data-ov-inspection]')).not.toBeNull();
+});
+
+it('prints the reading outside the plot', () => {
+  render(chart({ inspection: { summary: 'Queue', stops, timeMs: 100, onChange: vi.fn() } }));
+  const reading = screen.getByText('Zero');
+  expect(reading.closest('[data-ov-part="plot"]')).toBeNull();
+});
+
+it('paints events over the guide and gives each of three simultaneous events its own dashes', () => {
+  const three = ['x', 'y', 'z'].map(id => ({ ...point, id, label: id }));
+  render(chart({ annotations: { items: three, selectedId: null, onSelect: vi.fn() }, inspection: { summary: 'Queue', stops, timeMs: 130, onChange: vi.fn() } }));
+  const layer = document.querySelector('[data-ov-part="annotations"]')!;
+  expect(screen.getByRole('slider').compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(new Set([...layer.querySelectorAll('line')].map(line => line.getAttribute('stroke-dashoffset'))).size).toBe(3);
 });
 
 it('keeps threshold context, preserves shortcuts and commits the last touch before pointer leave', () => {
@@ -85,6 +116,20 @@ it('keeps threshold context, preserves shortcuts and commits the last touch befo
   fireEvent.pointerMove(slider, { clientX: 30, pointerType: 'touch' });
   fireEvent.pointerUp(slider, { clientX: 98, pointerType: 'touch' });
   fireEvent.pointerLeave(slider);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(200);
+});
+
+it('selects on a tap but not on the press that may start a scroll, and keeps the last move before the pointer leaves', () => {
+  const onChange = vi.fn();
+  render(chart({ inspection: { summary: 'Queue', stops, timeMs: 100, onChange } }));
+  const slider = screen.getByRole('slider');
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
+  fireEvent.pointerDown(slider, { clientX: 98, pointerType: 'touch' });
+  fireEvent.pointerCancel(slider, { pointerType: 'touch' });
+  fireEvent.pointerLeave(slider, { pointerType: 'touch' });
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.pointerMove(slider, { clientX: 98, pointerType: 'mouse' });
+  fireEvent.pointerLeave(slider, { clientX: 120, pointerType: 'mouse' });
   expect(onChange).toHaveBeenCalledExactlyOnceWith(200);
 });
 
@@ -113,11 +158,22 @@ it('keeps stops beyond the tip sampling limit and ignores stale or unordered rea
   const all = Array.from({ length: 1440 }, (_, i) => ({ timeMs: i, text: `Stop ${String(i)}` }));
   const draw = (readings: typeof all) => chart({ range: { startMs: 0, endMs: 1439 }, inspection: { summary: 'History', stops: readings, timeMs: 720, onChange } });
   const view = render(draw(all));
-  fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowLeft' });
-  expect(onChange).toHaveBeenCalledWith(719);
-  for (const invalid of [[], all.slice(0, 1), all.toReversed(), [...all, { timeMs: Infinity, text: 'Outside' }], [...all, all[0]!]]) {
+  for (const [init, time] of [
+    [{ key: 'ArrowLeft' }, 719], [{ key: 'ArrowRight', shiftKey: true }, 730], [{ key: 'ArrowDown', shiftKey: true }, 710],
+    [{ key: 'PageUp' }, 864], [{ key: 'PageDown' }, 576],
+  ] as const) {
+    fireEvent.keyDown(screen.getByRole('slider'), init);
+    expect(onChange).toHaveBeenLastCalledWith(time);
+  }
+
+  view.rerender(draw([]));
+  expect(screen.queryByRole('slider')).toBeNull();
+  expect(screen.queryByText(/Readings are not shown/)).toBeNull();
+  for (const invalid of [all.toReversed(), [...all, { timeMs: Infinity, text: 'Outside' }], [...all, all[0]!], [{ timeMs: 0, text: ' ' }]]) {
     view.rerender(draw(invalid));
     expect(screen.queryByRole('slider')).toBeNull();
     expect(screen.queryByText('Stop 720')).toBeNull();
+    expect(screen.getByText(/Readings are not shown/)).toBeTruthy();
+    expect(screen.getByRole('img')).toBeTruthy();
   }
 });
