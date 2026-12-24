@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"gopkg.in/yaml.v3"
@@ -16,6 +18,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	plugins "github.com/omniviewdev/omniview/backend/pkg/plugin"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
 
 // kept are the settings and the pack reports of the rig.
@@ -183,5 +187,31 @@ func TestListChecksSaysWhatWasNotLoadedAndTheDocuments(t *testing.T) {
 		require.Equal(t, "# Why", listed.Checks[0].Docs)
 		require.Len(t, listed.NotLoaded, 1)
 		require.Equal(t, "demo/body", listed.NotLoaded[0].Check)
+	})
+}
+
+// The settings page says what each check reads and draws a form of its parameters.
+func TestListChecksSaysWhatACheckReadsAndHowItsParametersAreTyped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		aged := widgetCheck()
+		aged.Needs, aged.Clock = []check.Need{check.NeedBody}, "1m"
+		aged.Params = map[string]check.Param{"limit": {
+			Schema:  sdkaction.SchemaProperty{Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("1")},
+			Default: json.RawMessage("3"),
+		}}
+		aged.When = `self.facts.status == "failed" && self.body.count > params.limit && now > timestamp("2000-01-01T00:00:00Z")`
+		require.Empty(t, r.engine.LoadPacks(plugin, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{aged}}}))
+
+		listed, err := r.service.ListChecks(t.Context(), `{`+oneConnection+`}`)
+
+		require.NoError(t, err)
+		require.Len(t, listed.Checks, 1)
+		one := listed.Checks[0]
+		assert.Equal(t, widgetType, one.Type)
+		assert.Equal(t, []string{"body"}, one.Needs)
+		assert.Equal(t, "1m", one.Clock)
+		assert.JSONEq(t, `{"type":"object","properties":{"limit":{"type":"integer","minimum":1}},"additionalProperties":false}`, string(one.ParamsSchema))
+		assert.Equal(t, map[string]json.RawMessage{"limit": json.RawMessage("3")}, one.Defaults)
 	})
 }

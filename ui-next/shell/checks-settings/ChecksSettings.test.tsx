@@ -1,0 +1,374 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FieldState } from '../core/fields';
+import { hostError } from '../../plugins/host/checks/testing';
+import { ChecksSettings } from './ChecksSettings';
+import { checkOf, fakeChecksSettings } from './testing';
+
+const AXE = readFileSync(createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/kit/package.json')).resolve('axe-core/axe.min.js'), 'utf8');
+
+/** The ids of the rules of axe-core that `element` breaks. The colours are the probe's: jsdom paints nothing. */
+async function axe(element: Element): Promise<readonly string[]> {
+  if (!('axe' in window)) {
+    window.eval(AXE);
+  }
+
+  const run = (window as unknown as { axe: { run: (context: Element, options: Record<string, unknown>) => Promise<{ violations: ReadonlyArray<{ id: string }> }> } }).axe.run;
+  return (await run(element, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })).violations.map(({ id }) => id);
+}
+
+// jsdom has no `showModal` or `close`, which a sheet uses.
+const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+dialog.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+
+dialog.close ??= function close(this: HTMLDialogElement) {
+  this.removeAttribute('open');
+};
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** The page's form as far as the Checks page reads it: whether background checks are on. */
+const formOf = (background: boolean) => ({
+  subscribe: () => () => undefined,
+  field: () => ({ value: background, dirty: false, busy: false }) as unknown as FieldState,
+});
+
+async function open(host = fakeChecksSettings(), background = true) {
+  const user = userEvent.setup();
+  const view = render(<ChecksSettings level="h3" form={formOf(background)} api={host.api} />);
+  await screen.findByRole('region', { name: 'Checks of the connection' });
+  await waitFor(() => {
+    expect(host.read.length).toBeGreaterThan(0);
+  });
+  await act(async () => undefined);
+  return { host, user, view };
+}
+
+const rowOf = (title: string): HTMLElement => within(screen.getByRole('region', { name: 'Checks of the connection' })).getByText(title).closest('tr') as HTMLElement;
+const said = (name: string): string => screen.getByRole('list', { name }).textContent ?? '';
+
+describe('the checks of a connection', () => {
+  it('says what each check is and what it reads', async () => {
+    const host = fakeChecksSettings();
+    host.answers({ listed: { checks: [checkOf({ needs: ['body', 'metric'], clock: '1m' })] } });
+    await open(host);
+
+    const row = rowOf('Widget has failed').textContent;
+    expect(row).toContain('warning');
+    expect(row).toContain('stable');
+    expect(row).toContain('group::v1::Widget');
+    expect(row).toContain('body, metric');
+    expect(row).toContain('every 1m');
+    expect(host.read[0]).toBe(JSON.stringify({ plugin: 'fixture-plugin', connection: 'c-1' }));
+  });
+
+  it('draws every row state of a check', async () => {
+    const host = fakeChecksSettings();
+    const id = (name: string) => `fixture/${name}`;
+    host.answers({
+      listed: {
+        checks: [
+          checkOf({ id: id('on'), title: 'On check' }),
+          checkOf({ id: id('off'), title: 'Off check', enabled: false }),
+          checkOf({ id: id('stopped'), title: 'Stopped check' }),
+          checkOf({ id: id('provider'), title: 'Other provider check', refusals: ['provider'] }),
+          checkOf({ id: id('params'), title: 'Bad values check', refusals: ['params'] }),
+          checkOf({ id: id('refused'), title: 'Refused check' }),
+        ],
+        notLoaded: [{ check: id('broken'), field: 'when', message: 'does not compile' }, { check: '', field: 'schema', message: 'unknown schema' }],
+      },
+      coverage: {
+        quarantines: [{ check: id('stopped'), cause: 'breaches', at: '2026-12-01T10:00:00Z' }],
+        rows: [{ type: 'group::v1::Widget', check: id('refused'), cleared: 0, unknown: {}, skipped: 0, evidenceErrors: 0, quarantined: false, refused: ['facts.size'] }],
+      },
+    });
+    await open(host);
+
+    const state = (title: string) => rowOf(title).querySelector('[data-check-state]')?.textContent;
+    expect(state('On check')).toBe('On');
+    expect(state('Off check')).toBe('Off');
+    expect(state('Stopped check')).toBe('Stopped: it took too much');
+    expect(state('Other provider check')).toBe('Does not run: it is for another provider');
+    expect(state('Bad values check')).toBe('Does not run: it does not accept the values set for it');
+    expect(state('Refused check')).toBe('Judges nothing of some types');
+    expect(said('Not checked')).toContain('fixture/refused judges no object of group::v1::Widget: facts.size');
+    expect(said('Not loaded')).toContain('fixture/broken: when: does not compile');
+    expect(said('Not loaded')).toContain('A whole pack: schema: unknown schema');
+  });
+
+  it('draws 512 checks without drawing 512 rows', async () => {
+    // jsdom lays nothing out: the region is given the height a table of rows is drawn in.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(360);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(360);
+    const host = fakeChecksSettings();
+    host.answers({ listed: { checks: Array.from({ length: 512 }, (_, i) => checkOf({ id: `fixture/c${String(i)}`, title: `Check ${String(i)}` })) } });
+    await open(host);
+
+    const drawn = within(screen.getByRole('region', { name: 'Checks of the connection' })).getAllByRole('row').length;
+    expect(drawn).toBeGreaterThan(1);
+    expect(drawn).toBeLessThan(100);
+  });
+});
+
+describe('why nothing is checked', () => {
+  const notices = async (background: boolean, listed: { unreadable: boolean }, off: boolean) => {
+    const host = fakeChecksSettings();
+    host.answers({ listed, coverage: { off } });
+    await open(host, background);
+    const text = screen.getByTestId('checks-state').textContent ?? '';
+    cleanup();
+    return text;
+  };
+
+  it('reads differently for off, unreadable and background checks off', async () => {
+    const off = await notices(true, { unreadable: false }, true);
+    const unreadable = await notices(true, { unreadable: true }, true);
+    const background = await notices(false, { unreadable: false }, true);
+
+    expect(off).toContain('Checks are turned off for this connection.');
+    expect(unreadable).toContain('The check settings of this connection can’t be read, so no check runs on it.');
+    expect(background).toContain('Background checks are off, so nothing is checked.');
+    expect(new Set([off, unreadable, background]).size).toBe(3);
+  });
+
+  it('offers to reset settings that cannot be read, and no switch', async () => {
+    const host = fakeChecksSettings();
+    host.answers({ listed: { unreadable: true }, coverage: { off: true } });
+    const { user } = await open(host);
+
+    expect(screen.queryByRole('switch', { name: 'Check this connection' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reset settings' }));
+
+    expect(host.runs).toEqual([{ action: 'omniview/checks.reset_settings.v1', input: { plugin: 'fixture-plugin', connection: 'c-1' } }]);
+  });
+
+  it('says each of the eight reasons a type is not checked in its own words', async () => {
+    const reasons = ['waiting', 'unsupported', 'denied', 'unavailable', 'over-limit', 'incomplete', 'no-body', 'withheld-labels'];
+    const host = fakeChecksSettings();
+    host.answers({ coverage: { types: reasons.map((reason) => ({ type: `type-${reason}`, reason })) } });
+    await open(host);
+
+    const items = within(screen.getByRole('list', { name: 'Not checked' })).getAllByRole('listitem').map((item) => item.textContent ?? '');
+    expect(items).toHaveLength(reasons.length);
+    expect(new Set(items.map((item) => item.slice(item.indexOf(' ') + 1))).size).toBe(reasons.length);
+    for (const item of items) {
+      expect(item).toMatch(/^type-\S+: (Not checked|Only partly checked): /);
+      expect(item).not.toContain('(');
+    }
+  });
+
+  it('says what the engine could not judge, what is skipped or turned off and what a source keeps back', async () => {
+    const host = fakeChecksSettings();
+    host.answers({
+      coverage: {
+        stale: true,
+        turnedOff: ['off-type'],
+        skipped: [{ type: 'secret-type', checks: ['fixture/a', 'fixture/b'] }],
+        rows: [{ type: 'w', check: 'fixture/a', cleared: 1, unknown: { missing: 2, forbidden: 1 }, skipped: 4, evidenceErrors: 0, quarantined: false, refused: [] }],
+        sources: [{ check: 'fixture/a', binding: 'load', kind: 'metric', reason: 'no-provider', since: '2026-12-01T10:00:00Z' }, { kind: 'metric', reason: 'not-connected', since: '2026-12-01T10:00:00Z', plugin: 'other', connection: 'p-1' }],
+      },
+    });
+    await open(host);
+
+    const text = said('Not checked');
+    expect(text).toContain('off-type: Not checked: every check of this type is turned off.');
+    expect(text).toContain('secret-type is sensitive. These checks do not judge it: fixture/a, fixture/b');
+    expect(text).toContain('fixture/a could not judge 3 of w: a value it reads is missing (2), reading it is not allowed (1)');
+    expect(text).toContain('fixture/a did not reach 4 of w: it took too much');
+    expect(text).toContain('fixture/a cannot read load (metric): the plugin of the connection serves no signals');
+    expect(text).toContain('A saved source is not connected: other p-1');
+    expect(text).toContain('Some types were listed again and not checked since.');
+  });
+
+  it.each([
+    ['a stopped check', { coverage: { quarantines: [{ check: 'fixture/widget.failed', cause: 'breaches', at: '2026-12-01T10:00:00Z' }] } }],
+    ['a check that was not loaded', { listed: { notLoaded: [{ check: 'fixture/x', field: 'when', message: 'does not compile' }] } }],
+    ['a check that cannot run here', { listed: { checks: [checkOf({ refusals: ['provider'] })] } }],
+  ])('does not say that nothing was left out beside %s', async (_, answers) => {
+    const host = fakeChecksSettings();
+    host.answers(answers);
+    await open(host);
+
+    expect(screen.queryByText('The host reports nothing that was left out.')).toBeNull();
+    expect(screen.getByText('Some checks did not run. Their state says why.')).toBeTruthy();
+  });
+
+  it('does not read an unread connection as covered', async () => {
+    const host = fakeChecksSettings();
+    host.answers({ coverage: { unread: 'waiting', passes: 0 } });
+    await open(host);
+
+    expect(screen.getByTestId('checks-state').textContent).toContain('Not checked: what the connection holds is not read (waiting).');
+    expect(screen.queryByText('The host reports nothing that was left out.')).toBeNull();
+  });
+});
+
+describe('a change', () => {
+  it('asks the host and redraws only when the host has answered', async () => {
+    const host = fakeChecksSettings();
+    host.holdRuns();
+    const { user } = await open(host);
+
+    await user.click(screen.getByRole('switch', { name: 'Check this connection' }));
+    expect(host.runs).toEqual([{ action: 'omniview/checks.set_enabled.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', enabled: false } }]);
+    expect(screen.getByRole('switch', { name: 'Check this connection' }).getAttribute('aria-checked')).toBe('true');
+
+    host.answers({ coverage: { off: true } });
+    await act(async () => {
+      host.endRuns();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Check this connection' }).getAttribute('aria-checked')).toBe('false');
+    });
+  });
+
+  it('changes nothing and says nothing when the person says no', async () => {
+    const host = fakeChecksSettings();
+    host.refuses(hostError('DECLINED', 'The action was declined.'));
+    const { user } = await open(host);
+
+    await user.click(screen.getByRole('switch', { name: 'Run Widget has failed' }));
+
+    expect(host.runs).toEqual([{ action: 'omniview/checks.set_enabled.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed', enabled: false } }]);
+    expect(screen.getByRole('switch', { name: 'Run Widget has failed' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('sends only the values that are not the default, from the check’s own form', async () => {
+    const host = fakeChecksSettings();
+    host.answers({
+      listed: {
+        checks: [checkOf({
+          params: { limit: 3, reason: 'Stopped' }, defaults: { limit: 3, reason: 'Stopped' },
+          paramsSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1 }, reason: { type: 'string' } }, additionalProperties: false },
+        })],
+      },
+    });
+    const { user } = await open(host);
+
+    await user.click(screen.getByRole('button', { name: 'Change Widget has failed' }));
+    const sheet = screen.getByRole('dialog');
+    const limit = within(sheet).getByRole('textbox', { name: 'limit' });
+    await user.clear(limit);
+    await user.type(limit, '0');
+    await user.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+    expect(host.runs).toEqual([]);
+
+    await user.clear(limit);
+    await user.type(limit, '5');
+    await user.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+
+    expect(host.runs).toEqual([{ action: 'omniview/checks.set_params.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed', params: { limit: 5 }, severity: '' } }]);
+  });
+
+  it('runs a stopped check again', async () => {
+    const host = fakeChecksSettings();
+    host.answers({ coverage: { quarantines: [{ check: 'fixture/widget.failed', cause: 'findings', at: '2026-12-01T10:00:00Z' }] } });
+    const { user } = await open(host);
+
+    expect(said('Stopped checks')).toContain('fixture/widget.failed: it found too many things');
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+
+    expect(host.runs).toEqual([{ action: 'omniview/checks.reenable.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed' } }]);
+  });
+});
+
+describe('suppressions', () => {
+  const one = { id: 's-1', scope: 'check', check: 'fixture/widget.failed', reason: 'accepted-risk', note: 'known', author: 'person', created: '2026-12-01T10:00:00Z', expires: '2027-01-01T10:00:00Z' };
+
+  it('lists each with its end, removes one and exports them all', async () => {
+    const host = fakeChecksSettings();
+    host.answers({ suppressions: [one, { id: 's-2', scope: 'connection', created: '2026-12-01T10:00:00Z' }] });
+    const { user } = await open(host);
+
+    const list = said('Suppressions');
+    expect(list).toContain('One check: fixture/widget.failed');
+    expect(list).toContain('Accepted risk');
+    expect(list).toContain('known');
+    expect(list).toContain(`Until ${new Date(one.expires).toLocaleString()}`);
+    expect(list).toContain('Every finding on the connection');
+    expect(list).toContain('Until you remove it');
+
+    await user.click(screen.getByRole('button', { name: 'Remove suppression s-1' }));
+    expect(host.runs).toEqual([{ action: 'omniview/checks.unsuppress.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', suppression: 's-1' } }]);
+
+    await user.click(screen.getByRole('button', { name: 'Export YAML' }));
+    expect(host.saved).toEqual([{ name: 'suppressions-c-1.yaml', text: 'suppressions: []\n' }]);
+  });
+
+  it('says that a browser page is shown none, and offers no export', async () => {
+    const host = fakeChecksSettings();
+    host.answers({ suppressions: hostError('FORBIDDEN', 'The call is not allowed.') });
+    await open(host);
+
+    expect(screen.getByText('Suppressions are not shown to a browser page.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Export YAML' })).toBeNull();
+  });
+});
+
+describe('the page', () => {
+  it('shows another connection when it is chosen, with nothing of the one before', async () => {
+    const host = fakeChecksSettings();
+    const { user } = await open(host);
+    host.answers({ listed: { checks: [checkOf({ title: 'South check' })] } });
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Connection' }), 'South (fixture-plugin)');
+
+    await screen.findByText('South check');
+    expect(screen.queryByText('Widget has failed')).toBeNull();
+    expect(host.read.at(-1)).toBe(JSON.stringify({ plugin: 'fixture-plugin', connection: 'c-2' }));
+  });
+
+  it('reads again when the host says findings changed, and stops when it goes', async () => {
+    const host = fakeChecksSettings();
+    const { view } = await open(host);
+    host.answers({ listed: { checks: [checkOf({ title: 'Newer check' })] } });
+
+    await act(async () => {
+      host.change();
+    });
+    await screen.findByText('Newer check');
+
+    view.unmount();
+    expect(host.listeners.size).toBe(0);
+  });
+
+  it('says a read failed without the error’s own text, and reads again', async () => {
+    const host = fakeChecksSettings();
+    host.fails(new Error('secret-canary-91af'));
+    const user = userEvent.setup();
+    render(<ChecksSettings level="h3" form={formOf(true)} api={host.api} />);
+
+    await screen.findByText('Couldn’t read the checks of this connection.');
+    expect(document.body.innerHTML).not.toContain('secret-canary-91af');
+
+    host.fails(undefined);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('Widget has failed');
+  });
+
+  it('breaks no rule of axe', async () => {
+    const host = fakeChecksSettings();
+    host.answers({
+      coverage: { types: [{ type: 'w', reason: 'denied' }], quarantines: [{ check: 'fixture/widget.failed', cause: 'findings', at: '2026-12-01T10:00:00Z' }] },
+      suppressions: [{ id: 's-1', scope: 'connection', created: '2026-12-01T10:00:00Z' }],
+      listed: { notLoaded: [{ check: 'fixture/x', field: 'when', message: 'does not compile' }], checks: [checkOf({ paramsSchema: { type: 'object', properties: { limit: { type: 'integer' } } }, params: { limit: 1 }, defaults: { limit: 1 } })] },
+    });
+    const { user, view } = await open(host);
+
+    expect(await axe(view.container)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Change Widget has failed' }));
+    expect(await axe(screen.getByRole('dialog'))).toEqual([]);
+  });
+});

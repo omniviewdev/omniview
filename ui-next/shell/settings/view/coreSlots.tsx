@@ -38,6 +38,8 @@ const KeyboardSettings = lazy(async () => import('../../../plugins/host/actions/
 // Read when the Agent access page is first opened.
 const loadAgentServer = async () => import('./AgentServer');
 const AgentServer = lazy(loadAgentServer);
+// Read when the Checks page is first opened.
+const Checks = lazy(async () => import('../../checks-settings/page'));
 
 /** The connections with the agent server around them. Where the server's code cannot be read, the connections are drawn under a line that says so, and Retry reads it again. */
 function AgentAccessPage({ level, agents, server }: { readonly level: 'h3' | 'h4'; readonly agents: AgentAccessClient; readonly server: AgentServerClient | undefined }) {
@@ -133,6 +135,16 @@ export function createHostSlots(
   slots.registerPage({ id: 'host:layout', position: 'replace', render: () => <LayoutSettings /> });
   slots.registerPage({ id: 'host:resource-visuals', position: 'after-rows', render: ({ level }) => <ResourceVisualSettings level={level} /> });
   slots.registerPage({ id: 'host:extensions-disabled', position: 'after-rows', render: ({ level }) => <PluginRegistrySettings level={level} /> });
+  slots.registerPage({
+    id: 'host:checks',
+    on: ['checks.background'],
+    position: 'after-rows',
+    render: ({ level, form }) => (
+      <Suspense fallback={<p role="status">Loading</p>}>
+        <Checks level={level} form={form} />
+      </Suspense>
+    ),
+  });
   slots.registerPage({ id: 'host:privacy-summary', on: [LEVEL_FIELD], position: 'before-rows', render: ({ form }) => <PrivacySummary form={form} /> });
   // The Resource history page keeps the explanation of each setting in a tip, and the page's own in its guide.
   slots.registerPage({
