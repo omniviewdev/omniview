@@ -939,6 +939,16 @@ describe('the host\'s cards in the Overview of a resource', () => {
     expect(screen.getByText('Owner facts')).toBeVisible();
   });
 
+  it('tells a card that reads links that there is nothing to read them from, where the window reads no graph', async () => {
+    const offer: ExtensionOffer = { id: 'claim', label: 'Claim', kind: 'section', protocol: 'host/resource-section@1', requests: [], linked: { of: 'owner', kinds: ['widgets'] } };
+    cardCode.set('nuts', 'System.register([],function(ex){return {execute:function(){ex(\'claim\',function(p,linked){return {label:\'Links\',value:linked.state};});}};});');
+    await mount('detail', [contributor('nuts', [offer], [{ target: 'host/resource-section', offer: 'claim' }])], { overview: true });
+    await shownCards('Claim');
+    await waitFor(() => {
+      expect(cardOf('Claim')).toHaveTextContent('Linksunavailable');
+    });
+  });
+
   it('has no card on the page of a connection, which names no resource', async () => {
     await mount('summary', [carded('gears'), cogs], { overview: true });
     await act(async () => {

@@ -10,7 +10,7 @@ import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { DetailFocus } from './DetailFocus';
-import { useHeaderMenu, type Hosted } from './DetailOutlets';
+import { UnlinkedPage, useHeaderMenu, type Hosted } from './DetailOutlets';
 import { DetailFact } from './DetailScalar';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
 import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
@@ -204,9 +204,13 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
       publish({ scope, point, subject, pending, at, menu, cards });
     }
   }, [publish, scope, point, subject, pending, at, menu, cards, snapshot, displayed]);
-  return made && relationships && names
+  if (!made) {
+    return null;
+  }
+
+  return relationships && names
     ? <LinkedFollower authority={authority} visit={made.scope.visit} page={{ subject: made.subject, menu: made.object, relationships, names }} />
-    : null;
+    : <UnlinkedPage authority={authority} visit={made.scope.visit} />;
 }
 
 /** What a list's row menu takes in of the host's points: `menu` is the row's menu so far, which their items go after. */
