@@ -86,8 +86,8 @@ type Authority struct {
 	cfg                    Config
 	credential             string
 	epoch, policy, catalog uint64
-	// narrowed counts the views of the connections that took something from a bound read with no new revision of the policy.
-	narrowed uint64
+	// views counts the views of the connections that changed what a bound read answers with no new revision of the policy.
+	views    uint64
 	tools    []ToolInfo
 	calls    map[string]*authorityCall
 	audit    func(AuditEvent)
