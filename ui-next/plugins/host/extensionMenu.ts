@@ -4,7 +4,7 @@ import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 
 import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
-import { projectExtensionAction } from './actions/project/extension';
+import { projectExtensionAction, type LentConnection } from './actions/project/extension';
 import type { ActionItemV1 } from './actions/types';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
@@ -38,7 +38,8 @@ export type MenuOpening = {
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
 type BackendActions = {
-  readonly resolve: (binding: ExtensionBinding) => ActionItemV1 | undefined;
+  /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. */
+  readonly resolve: (binding: ExtensionBinding, lent?: LentConnection) => ActionItemV1 | undefined;
   readonly retained: (item: ActionItemV1) => boolean;
   readonly subscribe: (listener: () => void) => () => void;
   readonly run: (binding: ExtensionBinding, demand: ExtensionDemand, item: ActionItemV1) => Promise<void>;
@@ -106,8 +107,13 @@ type MenuTargets = {
   actions?: Map<ExtensionBinding, ActionItemV1>;
 };
 
+/** The connection of the page's plugin that a menu on one may lend: the plugin of the resource at a point of the host, else the owner of the point. */
+export function lentTo(resource: MenuOpening['resource'], owner: string, connection: string | undefined): LentConnection | undefined {
+  return connection ? { owner: resource?.plugin ?? owner, connection } : undefined;
+}
+
 /** Screen before applying placement caps. An opening pins its exact destination or catalog observation. */
-export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'command' | 'action' | 'linked'>, pinned?: MenuTargets): (binding: ExtensionBinding) => boolean {
+export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'command' | 'action' | 'linked'>, pinned?: MenuTargets, lent?: LentConnection): (binding: ExtensionBinding) => boolean {
   return binding => {
     const { declaration } = binding;
     if (!acts.current() || declaration.kind !== 'menu') {
@@ -139,7 +145,7 @@ export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'com
           return acts.action?.retained(before) === true;
         }
 
-        const item = acts.action?.resolve(binding);
+        const item = acts.action?.resolve(binding, lent);
         if (item === undefined) {
           return false;
         }
@@ -175,7 +181,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   }
 
   const pinned: MenuTargets = { views: new Map() };
-  const screen = menuScreen(acts, pinned);
+  const screen = menuScreen(acts, pinned, lentTo(resource, owner, connection));
 
   const offered = authority.eligible(placement, screen);
   if (offered.length === 0) {
@@ -227,7 +233,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   };
 
   // Local commands are busy per offer and subject. Backend actions are busy per contributor and exact action, even across offers.
-  const actionKey = (binding: ExtensionBinding, item: ActionItemV1) => JSON.stringify([item.ref.target.pluginID, binding.contributorGeneration, item.ref.action]);
+  const actionKey = (binding: ExtensionBinding, item: ActionItemV1) => JSON.stringify([item.ref.target.pluginID, binding.contributorGeneration, item.ref.action, item.ref.target.route.connection]);
   const runnerOf = (binding: ExtensionBinding) => commandActionOf(binding.declaration) === undefined ? undefined : acts.command;
   const actionItems = pinned.actions;
   const actionRuns = actionItems === undefined ? undefined : commandsOf(authority);
@@ -465,17 +471,18 @@ export function commandActs(authority: ExtensionAuthority, notices: NoticesStore
   } };
 }
 
-/** Only the retained plugin catalog is read. In particular, a page's or shell's connection is not passed to the contributor. */
+/** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
 export function backendActionActs(authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, current: () => boolean, origin?: ActionOrigin): BackendActions {
   return {
-    resolve(binding) {
+    resolve(binding, lent) {
       const action = authority.backendActionOf(binding);
       if (action === undefined) {
         return undefined;
       }
 
       const { pluginID, id } = action;
-      return projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id);
+      return projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id) ?? (lent === undefined ? undefined
+        : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
     },
     retained: store.current,
     subscribe: store.subscribe,

@@ -238,6 +238,22 @@ describe('callAction', () => {
     expect(transport.start).not.toHaveBeenCalled();
   });
 
+  it('waits for the connection of the plugin that lends it, for an action that borrows one', async () => {
+    transport.call.mockResolvedValueOnce(answerReply);
+    const borrowed: HostActionRequest = {
+      route: request.route, action: request.action, input: request.input,
+      expectedDescriptor: {
+        id: request.action, label: 'Mark', description: '', icon: '', scope: 'connection', effect: 'write', streaming: false,
+        connectionOwner: 'widgets/plugin',
+      },
+    };
+
+    await callHostAction({ pluginID, request: borrowed });
+
+    expect(transport.check.mock.calls).toEqual([['widgets/plugin', 'east/β']]);
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'unary', expect.any(String));
+  });
+
   it('rechecks a host action selection after readiness and refuses stale dispatch', async () => {
     const checking = Promise.withResolvers<void>();
     transport.check.mockImplementationOnce(async () => checking.promise.then(() => ({ status: 'CONNECTED' })));

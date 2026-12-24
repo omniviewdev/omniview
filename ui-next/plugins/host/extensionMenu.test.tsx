@@ -1,4 +1,4 @@
-import { MenuHost, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { MenuHost, menuTrigger, PageHeader, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { provideResourceOpener } from '@omniviewdev/runtime/api';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -10,12 +10,24 @@ import { createActionRunner } from './actions/run';
 import { createActionStore } from './actions/store';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
 import { commandsOf, type CommandChosen } from './extensionCommand';
+import { NoticesProvider } from '../../shell/notices/context';
+import type { NoticesBindings } from '../../shell/notices/host';
+import { ActionHostContext } from './actions/context';
+import type { ActionHost } from './actions/host';
+import { useHeaderMenu } from './DetailOutlets';
+import type { DetailScope } from './detailScope';
 import { contributedMenu, infoNotice, sidebarActs, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
-const { startResourceAction, callHostAction } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn() }));
+const { startResourceAction, callHostAction, readyIn } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn(), readyIn: vi.fn() }));
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: evaluate }));
-vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction }));
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction,
+  withHostActionConnectionReady: async (plugin: string, route: { connection: string }, run: () => Promise<unknown>) => {
+    readyIn(plugin, route.connection);
+    return run();
+  },
+  watchHostActionReadiness: () => () => undefined,
+}));
 
 // The composition every menu shares, over the real authority and the kit's real menu: the owner's items, a separator, then the contributors' in the authority's order; what is chosen goes back to the surface's own acts.
 
@@ -431,6 +443,56 @@ describe('a named backend action', () => {
     expect(evaluate).not.toHaveBeenCalled();
     actions.runner.dispose();
     actions.store.dispose();
+  });
+
+  it('runs a contributor\'s action on the connection that the page\'s plugin lends it, and no other plugin\'s', async () => {
+    const borrowed: ActionDescriptor = { id: 'mark', label: 'Mark', description: '', icon: '', scope: 'connection', effect: 'write', streaming: false, connectionOwner: 'owner' };
+    const load = vi.fn(async (_plugin: string, route: { connection: string; owner?: string }): Promise<readonly ActionDescriptor[]> =>
+      route.owner === 'owner' ? [borrowed, { ...borrowed, id: 'elsewhere', connectionOwner: 'stranger' }] : []);
+    const store = createActionStore(load);
+    const runner = createActionRunner(store);
+    store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
+    await Promise.resolve();
+    startResourceAction.mockResolvedValue({ id: 'recorded' });
+    const standing = surface();
+    const { user, show } = await trigger(
+      [contributor('alpha', [{ id: 'mine', label: 'Mark it', action: 'mark' }, { id: 'theirs', label: 'Elsewhere', action: 'elsewhere' }])],
+      authority => sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }),
+    );
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Mark it']);
+    await user.click(screen.getByRole('menuitem', { name: 'Mark it' }));
+    // The route is the owner's connection, and it is the owner's that must be ready.
+    expect(readyIn).toHaveBeenCalledWith('owner', 'west');
+    expect(startResourceAction.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      pluginID: 'alpha', request: { route: { connection: 'west' }, action: 'mark', input: { kind: 'null' }, expectedDescriptor: borrowed },
+    }));
+    runner.dispose();
+    store.dispose();
+  });
+
+  it('offers that action on the header of the page too, where the page has no item of its own', async () => {
+    const borrowed: ActionDescriptor = { id: 'mark', label: 'Mark', description: '', icon: '', scope: 'connection', effect: 'write', streaming: false, connectionOwner: 'owner' };
+    const store = createActionStore(async (_plugin, route: { connection: string; owner?: string }) => (route.owner === 'owner' ? [borrowed] : []));
+    const runner = createActionRunner(store);
+    store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
+    await Promise.resolve();
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, contributor('alpha', [{ id: 'mine', label: 'Mark it', action: 'mark' }])]);
+    const scope = { authority, owner: 'owner', generation: 'owner-life', subject: 'owner', connection: 'west', extensionScopeKey: 'first', visit: {},
+      current: () => true, watch: () => () => undefined } as unknown as DetailScope;
+    const outlet = { point: 'actions', context: { tag: 'on' } };
+    const bindings = { store: makeNotices().store, announcer: { announce: vi.fn() } } as unknown as NoticesBindings;
+    function Page() {
+      return <PageHeader title="West" extendMenu={useHeaderMenu(scope, outlet, [], 'West')} />;
+    }
+
+    render(<NoticesProvider notices={bindings}><ActionHostContext value={{ store, runner } as unknown as ActionHost}><MenuHost><Page /></MenuHost></ActionHostContext></NoticesProvider>);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'More actions for West' }));
+    expect(drawn()).toEqual(['Mark it']);
+    cleanup();
+    runner.dispose();
+    store.dispose();
   });
 
   it('dismisses an open menu when its catalog observation ends, and only a new opening can use its replacement', async () => {
