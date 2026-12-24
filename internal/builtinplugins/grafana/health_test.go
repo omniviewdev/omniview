@@ -154,15 +154,15 @@ func TestWhatAServerAnswersIsWhatItsSourceIsSaidToBe(t *testing.T) {
 		server     func(*heard)
 		read, test hub.Class
 	}{
-		"gone":                          {refusing(http.StatusNotFound), hub.ClassFailed, hub.ClassFailed},
-		"moved":                         {refusing(http.StatusFound), hub.ClassFailed, hub.ClassFailed},
-		"asked too often":               {refusing(http.StatusTooManyRequests), hub.ClassFailed, hub.ClassFailed},
-		"a server that failed":          {refusing(http.StatusServiceUnavailable), hub.ClassFailed, hub.ClassFailed},
-		"a login page":                  {saying("<html>Sign in</html>"), hub.ClassFailed, hub.ClassFailed},
-		"an error of its own":           {saying(`{"status":"error","errorType":"internal","error":"x"}`), hub.ClassFailed, hub.ClassFailed},
-		"the token written back":        {saying(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"` + secret + `"},"value":[1700000000,"1"]}]}}`), hub.ClassFailed, hub.ClassFailed},
-		"a refused token":               {refusing(http.StatusUnauthorized), hub.ClassDenied, hub.ClassDenied},
-		"not reached":                   {func(h *heard) { h.server.down = true }, hub.ClassUnavailable, hub.ClassUnavailable},
+		"gone":                   {refusing(http.StatusNotFound), hub.ClassFailed, hub.ClassFailed},
+		"moved":                  {refusing(http.StatusFound), hub.ClassFailed, hub.ClassFailed},
+		"asked too often":        {refusing(http.StatusTooManyRequests), hub.ClassFailed, hub.ClassFailed},
+		"a server that failed":   {refusing(http.StatusServiceUnavailable), hub.ClassFailed, hub.ClassFailed},
+		"a login page":           {saying("<html>Sign in</html>"), hub.ClassFailed, hub.ClassFailed},
+		"an error of its own":    {saying(`{"status":"error","errorType":"internal","error":"x"}`), hub.ClassFailed, hub.ClassFailed},
+		"the token written back": {saying(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"` + secret + `"},"value":[1700000000,"1"]}]}}`), hub.ClassFailed, hub.ClassFailed},
+		"a refused token":        {refusing(http.StatusUnauthorized), hub.ClassDenied, hub.ClassDenied},
+		"not reached":            {func(h *heard) { h.server.down = true }, hub.ClassUnavailable, hub.ClassUnavailable},
 		"plain HTTP to a port of HTTPS": {func(h *heard) {
 			h.server.refuses = func(string, string) int { return http.StatusBadRequest }
 			h.server.says = "Client sent an HTTP request to an HTTPS server."
