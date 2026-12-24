@@ -29,6 +29,17 @@ type ScopedRoot struct {
 	// relocator is set on the plugins root only: it is told before a directory
 	// moves or goes, so that the roots open beneath it can let go.
 	relocator relocator
+	// interrupt is asked before each change, and a change it answers with an error is not made. It is set only by a test
+	// (Service.InterruptChanges).
+	interrupt func() error
+}
+
+// changing is what every operation that changes the directory asks first.
+func (s *ScopedRoot) changing() error {
+	if s.interrupt == nil {
+		return nil
+	}
+	return s.interrupt()
 }
 
 // relocator is what the plugins root asks of the service around the moves and
@@ -59,7 +70,7 @@ func newScopedRoot(dir string) (*ScopedRoot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("appstate: open root %q: %w", dir, err)
 	}
-	return &ScopedRoot{mu: sync.RWMutex{}, root: r, path: dir, relocator: nil}, nil
+	return &ScopedRoot{mu: sync.RWMutex{}, root: r, path: dir, relocator: nil, interrupt: nil}, nil
 }
 
 // openExistingScopedRoot opens an os.Root at dir without creating it.
@@ -69,7 +80,7 @@ func openExistingScopedRoot(dir string) (*ScopedRoot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("appstate: open root %q: %w", dir, err)
 	}
-	return &ScopedRoot{mu: sync.RWMutex{}, root: r, path: dir, relocator: nil}, nil
+	return &ScopedRoot{mu: sync.RWMutex{}, root: r, path: dir, relocator: nil, interrupt: nil}, nil
 }
 
 // Close releases the underlying os.Root handle, after the operations in flight.
@@ -108,6 +119,9 @@ func (s *ScopedRoot) WriteFile(name string, data []byte, perm fs.FileMode) error
 	if err := validate(name); err != nil {
 		return err
 	}
+	if err := s.changing(); err != nil {
+		return err
+	}
 	root, done := s.acquire()
 	defer done()
 	return root.WriteFile(name, data, perm)
@@ -120,6 +134,11 @@ func (s *ScopedRoot) OpenFile(name string, flag int, perm fs.FileMode) (*os.File
 	if err := validate(name); err != nil {
 		return nil, err
 	}
+	if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC) != 0 {
+		if err := s.changing(); err != nil {
+			return nil, err
+		}
+	}
 	root, done := s.acquire()
 	defer done()
 	return root.OpenFile(name, flag, perm)
@@ -127,6 +146,9 @@ func (s *ScopedRoot) OpenFile(name string, flag int, perm fs.FileMode) (*os.File
 
 func (s *ScopedRoot) MkdirAll(path string, perm fs.FileMode) error {
 	if err := validate(path); err != nil {
+		return err
+	}
+	if err := s.changing(); err != nil {
 		return err
 	}
 	root, done := s.acquire()
@@ -151,6 +173,9 @@ func (s *ScopedRoot) Remove(name string) error {
 	if err := validate(name); err != nil {
 		return err
 	}
+	if err := s.changing(); err != nil {
+		return err
+	}
 	root, done := s.acquire()
 	defer done()
 	return root.Remove(name)
@@ -162,6 +187,9 @@ func (s *ScopedRoot) RemoveAll(name string) error {
 	}
 	if name == "." {
 		return fmt.Errorf("appstate: refusing to remove root directory via RemoveAll(%q)", name)
+	}
+	if err := s.changing(); err != nil {
+		return err
 	}
 	root, done := s.acquire()
 	defer done()
@@ -211,6 +239,9 @@ func (s *ScopedRoot) Rename(oldpath, newpath string) error {
 		return err
 	}
 	if err := validate(newpath); err != nil {
+		return err
+	}
+	if err := s.changing(); err != nil {
 		return err
 	}
 	root, done := s.acquire()

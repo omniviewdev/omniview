@@ -99,6 +99,20 @@ function refusedState(installed: Installed, rule: string): State {
   };
 }
 
+/** The state of a plugin the host holds back on an installation that was cut off and that it could not end: a person ends it (`HeldActions`). */
+function interruptedState(name: string): State {
+  return {
+    kind: 'failed',
+    word: 'Held back',
+    tone: 'error',
+    busy: false,
+    cause: 'interrupted',
+    title: `${name} is held back`,
+    sentence: 'Its installation was cut off and Omniview could not tell what to keep. Nothing was deleted.',
+    faulted: true,
+  };
+}
+
 /** The state of a plugin whose interface did not load: the window's own sentence for why (a kind and a sentence, never the text behind it). */
 function interfaceState(sentence: string, name: string): State {
   return { kind: 'failed', word: 'Did not load', tone: 'error', busy: false, cause: 'interface', title: `${name} didn't load`, sentence, faulted: true };
@@ -139,6 +153,11 @@ export function stateOf({ installed, entry, removing }: StateInput): State {
   const { name } = installed;
   if (removing) {
     return done(FACTS.removing, name);
+  }
+
+  // Before the person's choice: one that is turned off is still held, and still has to be ended.
+  if (installed.interrupted !== undefined) {
+    return interruptedState(name);
   }
 
   if (!installed.enabled && installed.phase !== 'Uninstalling') {

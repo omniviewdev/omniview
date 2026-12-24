@@ -119,6 +119,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
     declarationsKnown: entry.declarationsKnown,
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),
     ...(idRefusal === '' ? {} : { idRefusal }),
+    ...(entry.interrupted ? { interrupted: entry.interrupted } : {}),
     iconUrl: typeof entry.iconUrl === 'string' ? entry.iconUrl : '',
     ...(brand === undefined ? {} : { brand }),
     hasSettings: entry.capabilities?.includes('settings') === true,

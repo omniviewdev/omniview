@@ -203,6 +203,12 @@ export class PluginInfo {
     "idRefused"?: IDRefusal | null;
 
     /**
+     * Interrupted is set on a plugin whose installation was cut off and that the start could not end: it is held back until a person ends
+     * it (ResolveInterruptedInstall). InterruptedRestorable or InterruptedRemovable.
+     */
+    "interrupted"?: string;
+
+    /**
      * ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
      * extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
      */

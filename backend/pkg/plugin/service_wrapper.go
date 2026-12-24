@@ -131,6 +131,9 @@ func (s *ServiceWrapper) RetryFailedPlugin(ctx context.Context, id string) (plug
 func (s *ServiceWrapper) UninstallPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UninstallPlugin(id))
 }
+func (s *ServiceWrapper) ResolveInterruptedInstall(ctx context.Context, id string, restore bool) (plugintypes.PluginInfo, error) {
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.ResolveInterruptedInstall(id, restore))
+}
 func (s *ServiceWrapper) GetPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.GetPlugin(id))
 }

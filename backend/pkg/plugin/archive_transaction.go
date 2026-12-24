@@ -434,6 +434,7 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 	pm.endArchivePersistence(recovery.ID)
 	// A plugin that requires recovery is not served, although a rollback that resumed its process registered it again.
 	pm.retireFailedBackend(recovery.ID)
+	choice := pm.interruptedChoice(recovery)
 	pm.recordsMu.Lock()
 	record := pm.records[recovery.ID]
 	if record == nil || record.Backend == nil {
@@ -443,6 +444,7 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 		}
 	}
 	record.Phase = lifecycle.PhaseFailed
+	record.Interrupted = choice
 	record.LastError = fmt.Sprintf("archive replacement requires recovery at %s: %v", pm.pluginsRoot.ResolvePath(recovery.Stage), cause)
 	pm.records[recovery.ID] = record
 	themesChanged := pm.replaceThemeFamiliesLocked(recovery.ID, nil)
@@ -481,6 +483,9 @@ func (pm *pluginManager) archivePublicationFailure(recovery *archiveRecovery, ca
 		http.StatusInternalServerError, title).WithInstance(recovery.ID)
 }
 
+// pluginStateDirectories are the directories of a plugin's directory that are the plugin's state, not its package: they stay with whichever installation is in its place.
+func pluginStateDirectories() [2]string { return [2]string{"data", "store"} }
+
 // moveArchiveState transfers directory capabilities, not copies of their bytes.
 // Cached appstate roots and controller-held handles must keep naming the same
 // inodes after either publication or rollback.
@@ -488,7 +493,7 @@ func (pm *pluginManager) moveArchiveState(ctx context.Context, recovery *archive
 	if err := pm.validateArchiveRecovery(recovery); err != nil {
 		return err
 	}
-	for _, name := range []string{"data", "store"} {
+	for _, name := range pluginStateDirectories() {
 		source := filepath.Join(from, name)
 		if _, err := pm.pluginsRoot.DirectoryIdentity(source); os.IsNotExist(err) {
 			continue
@@ -721,7 +726,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	// Runtime state belongs to the installed plugin, never to package contents.
 	// Resolve reserved paths through the destination filesystem so case aliases
 	// are rejected on case-insensitive volumes without banning distinct names.
-	for _, name := range []string{"data", "store"} {
+	for _, name := range pluginStateDirectories() {
 		if _, statErr := pm.pluginsRoot.Stat(filepath.Join(candidate, name)); statErr == nil {
 			return false, fmt.Errorf("plugin package contains reserved runtime directory %q", name)
 		} else if !os.IsNotExist(statErr) {

@@ -608,11 +608,16 @@ func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
 			return
 		}
 	}
+	if err = pm.eraseInterruptedInstall(recovery); err != nil {
+		pm.installLogger().Warnw(pm.installBaseContext(), failedInstallNotSettled, "pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(err))
+	}
+}
+
+// eraseInterruptedInstall is eraseFailedInstall as a start makes it, within its budget for erasing.
+func (pm *pluginManager) eraseInterruptedInstall(recovery *archiveRecovery) error {
 	ctx, cancel := context.WithTimeout(pm.installBaseContext(), pm.startupUninstallBudget())
 	defer cancel()
-	if err = pm.eraseFailedInstall(ctx, recovery.ID); err != nil {
-		pm.installLogger().Warnw(ctx, failedInstallNotSettled, "pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(err))
-	}
+	return pm.eraseFailedInstall(ctx, recovery.ID)
 }
 
 // settleOwed erases what every owner on the list owes, and removes the records of bindings that are owed a removal, at the start of

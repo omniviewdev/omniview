@@ -32,6 +32,8 @@ export type PluginActions = {
   /** Persists the person's choice (`SetPluginEnabled`). Turning a plugin ON does not start it: the model follows it with a reload. */
   readonly setEnabled: (id: string, enabled: boolean) => Promise<unknown>;
   readonly uninstall: (id: string) => Promise<unknown>;
+  /** Ends an installation that was cut off (`ResolveInterruptedInstall`): puts back the version it replaced, or removes the plugin. Its files are kept either way. */
+  readonly resolve: (id: string, restore: boolean) => Promise<unknown>;
 };
 
 /** An action the host did not do: the page tells the person through the host's notices, with a Retry that runs it again. */
@@ -115,6 +117,8 @@ export type PluginsModel = {
   readonly enable: (id: string) => void;
   readonly disable: (id: string) => void;
   readonly uninstall: (id: string) => void;
+  /** Ends an installation that was cut off, as the person chose. */
+  readonly resolve: (id: string, restore: boolean) => void;
 };
 
 /** What events said of a plugin after the read that is on screen began. */
@@ -139,6 +143,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.archiveProvenance?.verifiedSHA256 === b.archiveProvenance?.verifiedSHA256 &&
     a.declarationsKnown === b.declarationsKnown &&
     a.idRefusal === b.idRefusal &&
+    a.interrupted === b.interrupted &&
     a.iconUrl === b.iconUrl &&
     a.brand === b.brand &&
     a.description === b.description &&
@@ -571,6 +576,11 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     run('uninstall', 'uninstall', id, async () => deps.actions.uninstall(id));
   };
 
+  const resolve = (id: string, restore: boolean): void => {
+    // Offered where the plugin can be uninstalled: it is one of the two ways out of being held back.
+    run(restore ? 'restore' : 'remove', 'uninstall', id, async () => deps.actions.resolve(id, restore));
+  };
+
   /**
    * The Retry of a notice for a failed action: what the row offers NOW, read from the row and not remembered from the press. Turning a plugin on is two host calls, and when the second failed the plugin IS on: what is left to do
    * is to start it, the way the row's own Retry does, and not to turn it on again (which the row no longer offers, so a Retry that ran the same call again would do nothing).
@@ -585,6 +595,8 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
       disable(id);
     } else if (operation === 'uninstall') {
       uninstall(id);
+    } else if (operation === 'restore' || operation === 'remove') {
+      resolve(id, operation === 'restore');
     } else if (operation === 'enable' && !row.plugin.enabled) {
       enable(id);
     } else if (row.actions.retry.available) {
@@ -648,6 +660,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
       retryWindow = next;
     },
     uninstall,
+    resolve,
   };
 }
 

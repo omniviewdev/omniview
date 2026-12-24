@@ -1,7 +1,7 @@
 import { ConfirmDialog, Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { TabsStore } from '../core/tabs';
 import { usePageLocation } from '../tabs/drawn';
 import { usePageMemory } from '../../plugins/host/pageMemory';
@@ -17,7 +17,7 @@ import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, rel
 import { uninstallWords } from './core/words';
 import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPreview } from './core/types';
-import { ConfirmUninstall } from './ConfirmUninstall';
+import type { ConfirmUninstallProps } from './ConfirmUninstall';
 import { Detail, type ReleaseFailure } from './Detail';
 import type { OfferedRelease } from './registry';
 import type { DevelopmentClient } from './Development';
@@ -27,6 +27,10 @@ import { List } from './List';
 import { useRegistryCatalog } from './registry';
 import styles from './PluginsPage.module.css';
 import { ThemeRegistryPreview } from './ThemeRegistryPreview';
+
+// Read when a person first asks to uninstall.
+const ConfirmUninstall = lazy(async () => import('./ConfirmUninstall').then((module) => ({ default: module.ConfirmUninstall }))
+  .catch(() => ({ default: (_: ConfirmUninstallProps) => <></> })));
 
 // The installed inventory and its lifecycle actions remain the host's. The catalog augments it without taking ownership of installed state.
 
@@ -466,21 +470,23 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         }}
       />
       {target === undefined ? null : (
-        <ConfirmUninstall
-          words={uninstallWords(
-            target.plugin.name,
-            target.plugin.devMode,
-            Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length,
-          )}
-          version={target.plugin.version}
-          onConfirm={() => {
-            setConfirming(null);
-            model.uninstall(target.id);
-          }}
-          onCancel={() => {
-            setConfirming(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ConfirmUninstall
+            words={uninstallWords(
+              target.plugin.name,
+              target.plugin.devMode,
+              Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length,
+            )}
+            version={target.plugin.version}
+            onConfirm={() => {
+              setConfirming(null);
+              model.uninstall(target.id);
+            }}
+            onCancel={() => {
+              setConfirming(null);
+            }}
+          />
+        </Suspense>
       )}
       {requested === null ? null : (
         <ConfirmDialog

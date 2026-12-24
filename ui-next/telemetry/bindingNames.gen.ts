@@ -422,6 +422,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3748367702: '_mcprelay_servicewrapper.SetToolOverride',
   3748431235: '_actions_service.ListPinned',
   3755720097: 'HostProfiling.GetStatus',
+  3758005897: 'PluginManager.ResolveInterruptedInstall',
   3773337192: '_resource_plugingraphservice.Diff',
   3774989425: '_resource_graphqueryservice.Statement',
   3778694836: '_omniview_appservice.WriteFileContent',

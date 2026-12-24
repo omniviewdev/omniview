@@ -20,6 +20,7 @@ const actions: PluginActions = {
   reload: async (id) => PluginManager.ReloadPlugin(id),
   setEnabled: async (id, enabled) => PluginManager.SetPluginEnabled(id, enabled),
   uninstall: async (id) => PluginManager.UninstallPlugin(id),
+  resolve: async (id, restore) => PluginManager.ResolveInterruptedInstall(id, restore),
 };
 
 async function readBound<T>(call: Promise<T> & { cancel: () => Promise<unknown> }, signal: AbortSignal): Promise<T> {

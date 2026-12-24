@@ -9,7 +9,7 @@ import type { Operation } from './core/types';
 // cleans it (`backend/pkg/plugin`, `docs/ui-next/status/PL1.md` PLB-04, PLB-20), and a plain Go error carries no class at all. So the words here are chosen by the CLASS of the error, the one thing of it that is the host's
 // (`parseAppError(error).type`, a closed set of constants), and nothing of its text is read.
 
-const VERBS: Readonly<Record<Operation, string>> = { reload: 'reload', retry: 'restart', enable: 'enable', disable: 'disable', uninstall: 'uninstall' };
+const VERBS: Readonly<Record<Operation, string>> = { reload: 'reload', retry: 'restart', enable: 'enable', disable: 'disable', uninstall: 'uninstall', restore: 'put back', remove: 'remove' };
 
 const GENERIC = 'The host couldn\'t finish it. Try again.';
 

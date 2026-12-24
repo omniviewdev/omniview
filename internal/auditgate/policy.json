@@ -132,6 +132,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.SearchPlugins", "decision": "allow", "reason": "registry read; the host makes an outbound HTTP GET and writes nothing (Q11)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.SetPluginEnabled", "decision": "deny", "reason": "persists the plugin enabled flag and stops running plugin processes when disabling"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.SetRailEntryHidden", "decision": "deny", "reason": "persists which plugins are off the window's rail, which is shared by every window"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.ResolveInterruptedInstall", "decision": "deny", "reason": "replaces or removes an installed plugin on the host"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.UninstallPlugin", "decision": "deny", "reason": "removes plugin state from the host"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper.UnlinkDevPlugin", "decision": "deny", "reason": "removes plugin state from the host"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/data.ServiceWrapper.CompareAndSwap", "decision": "deny", "reason": "writes or deletes plugin data"},

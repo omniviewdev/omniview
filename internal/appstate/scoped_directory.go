@@ -61,6 +61,11 @@ func (s *ScopedRoot) OpenPrivateFile(name string, flag int) (*os.File, Filesyste
 	if flag != os.O_RDONLY && flag != os.O_RDWR {
 		return nil, FilesystemIdentity{}, errors.New("appstate: private file open must not create or truncate")
 	}
+	if flag == os.O_RDWR {
+		if err := s.changing(); err != nil {
+			return nil, FilesystemIdentity{}, err
+		}
+	}
 	root, done := s.acquire()
 	defer done()
 	file, info, err := openIdentityFile(root, name, flag)
@@ -92,6 +97,9 @@ func (s *ScopedRoot) RenameDirectoryNoReplace(oldpath, newpath string) error {
 	if filepath.Clean(oldpath) == "." || filepath.Clean(newpath) == "." {
 		return errors.New("appstate: refusing to rename a scope root")
 	}
+	if err := s.changing(); err != nil {
+		return err
+	}
 	root, done := s.acquire()
 	defer done()
 	info, err := root.Lstat(oldpath)
@@ -113,6 +121,9 @@ func (s *ScopedRoot) MkdirTemp(prefix string) (string, error) {
 	}
 	if filepath.Base(prefix) != prefix || prefix == "." {
 		return "", errors.New("appstate: temporary directory prefix must be one component")
+	}
+	if err := s.changing(); err != nil {
+		return "", err
 	}
 	root, done := s.acquire()
 	defer done()

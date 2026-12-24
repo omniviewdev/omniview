@@ -202,6 +202,12 @@ export function ReloadPlugin(id: string): $CancellablePromise<types$0.PluginInfo
     });
 }
 
+export function ResolveInterruptedInstall(id: string, restore: boolean): $CancellablePromise<types$0.PluginInfo> {
+    return $Call.ByID(3758005897, id, restore).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 export function RetryFailedPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(2433379724, id).then(($result: any) => {
         return $$createType1($result);

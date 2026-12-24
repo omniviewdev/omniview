@@ -32,6 +32,8 @@ export type InventoryEntry = {
   readonly declarationsKnown: boolean;
   /** Set when the host refused the plugin because its id breaks the plugin id rule (`PluginInfo.idRefused`): the sentence of the rule it breaks, which holds no text of the id. */
   readonly idRefused?: { readonly rule?: unknown } | null | undefined;
+  /** Set when an installation of the plugin was cut off and the start could not end it (`PluginInfo.interrupted`): a person does. `restore` says that the version before is there to put back, `remove` that the plugin can only be removed. */
+  readonly interrupted?: string | undefined;
   /** Where the host serves the plugin's own icon: an address on the window's origin that the host made from the image the manifest names. Absent: the plugin declares none, or its file cannot serve as one. The member that holds the manifest's own text of it (`metadata.icon_url`) is not read. */
   readonly iconUrl?: string | undefined;
   readonly capabilities?: readonly string[] | null | undefined;
@@ -88,6 +90,8 @@ export type Installed = {
   readonly undeclaredCapabilities: readonly string[];
   /** The rule the host says the plugin's id breaks, when it refused the plugin for its id: the host's sentence of the rule, bounded. The page words the refusal from it and offers no Retry. */
   readonly idRefusal?: string | undefined;
+  /** The host holds the plugin back on an installation that was cut off (`InventoryEntry.interrupted`). */
+  readonly interrupted?: string | undefined;
   /** Where the host serves the plugin's own icon (`InventoryEntry.iconUrl`); empty for a plugin that has none. */
   readonly iconUrl: string;
   /** The brand the manifest's `icon` names, where the kit has a mark for it: the plugin's mark while it has no image. Absent for the rest. */
@@ -112,9 +116,9 @@ export type LocalPluginPreview = {
 };
 
 /** The work this page started on a plugin and has not seen the end of. */
-export type Operation = 'reload' | 'retry' | 'enable' | 'disable' | 'uninstall';
+export type Operation = 'reload' | 'retry' | 'enable' | 'disable' | 'uninstall' | 'restore' | 'remove';
 
-export const OPERATIONS: readonly Operation[] = ['reload', 'retry', 'enable', 'disable', 'uninstall'];
+export const OPERATIONS: readonly Operation[] = ['reload', 'retry', 'enable', 'disable', 'uninstall', 'restore', 'remove'];
 
 /** What a person is told of a plugin's state: one word, its tone, and the sentences of the status lane. `incompatible` is a plugin the host refused for the protocol it speaks (S4): it is a fault like `failed`, and asking again cannot help, so no Retry is drawn for it. */
 export type StateKind = 'running' | 'starting' | 'stopping' | 'degraded' | 'disabled' | 'stopped' | 'failed' | 'incompatible' | 'removing' | 'unknown';
@@ -125,7 +129,7 @@ export type Tone = 'neutral' | 'success' | 'info' | 'warning' | 'error';
  * Why a plugin is not serving: the host's causes (`UnloadCause`, `incompatible` included: a plugin the host refused for its protocol, S4, which docs/ui-next/status/PL1.md anticipated as one more member of this union and one more kind of
  * `StateKind`), the interface that did not load, and a development build that failed.
  */
-export type Cause = 'crashed' | 'reloaded' | 'failed' | 'timeout' | 'incompatible' | 'interface' | 'build' | 'id-refused';
+export type Cause = 'crashed' | 'reloaded' | 'failed' | 'timeout' | 'incompatible' | 'interface' | 'build' | 'id-refused' | 'interrupted';
 
 export type State = {
   readonly kind: StateKind;

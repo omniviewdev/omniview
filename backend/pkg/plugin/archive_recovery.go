@@ -30,6 +30,11 @@ const archiveRecoveryPrefix = ".archive-recovery-"
 const archiveRecoveryHeader = "{\"committed\":0,\"record\":"
 const archiveCommittedOffset = len("{\"committed\":")
 
+// unpublished ends the name of a marker that is being written. A marker is put in its place whole, or not at all.
+const unpublished = ".tmp"
+
+const recoveryMarkerPerm = 0o600
+
 // archiveRecovery captures ownership before any installation is moved. Reading
 // it never establishes ownership from a newly observed canonical or child path.
 // Directory moves and disposal belong exclusively to the transaction caller.
@@ -127,7 +132,7 @@ func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identit
 	if err != nil {
 		return nil, err
 	}
-	if info.Size() > recoveryMarkerSizeLimit || (runtime.GOOS != goosWindows && info.Mode().Perm() != 0600) {
+	if info.Size() > recoveryMarkerSizeLimit || (runtime.GOOS != goosWindows && info.Mode().Perm() != recoveryMarkerPerm) {
 		return nil, errors.New("archive recovery marker is not a bounded 0600 file")
 	}
 	committed, err := readArchiveRecoveryHeader(file)
@@ -234,11 +239,18 @@ func (pm *pluginManager) prepareArchiveRecovery(id, stage string, previous *plug
 	if err != nil {
 		return nil, err
 	}
-	file, err := pm.stateRoot.OpenFile(archiveRecoveryName(id), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	// The caller holds the plugin's lifecycle lock and found no marker (guardArchiveRecovery): the rename replaces none.
+	writing := archiveRecoveryName(id) + unpublished
+	file, err := pm.stateRoot.OpenFile(writing, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, recoveryMarkerPerm)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
+	closed := false
+	defer func() {
+		if !closed {
+			err = errors.Join(err, file.Close())
+		}
+	}()
 	createdInfo, statErr := file.Stat()
 	if statErr != nil {
 		return nil, statErr
@@ -253,8 +265,13 @@ func (pm *pluginManager) prepareArchiveRecovery(id, stage string, previous *plug
 	if encodeErr == nil {
 		encodeErr = file.Sync()
 	}
-	if err = encodeErr; err != nil {
-		return nil, fmt.Errorf("archive recovery retained at %s: %w", pm.stateRoot.ResolvePath(archiveRecoveryName(id)), err)
+	// Closed before it is renamed: Windows moves no file that is open.
+	closed = true
+	if err = errors.Join(encodeErr, file.Close()); err == nil {
+		err = pm.stateRoot.Rename(writing, archiveRecoveryName(id))
+	}
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("publish the archive recovery marker: %w", err), pm.stateRoot.Remove(writing))
 	}
 	// Reuse the existing platform-specific directory-fsync convention, not the
 	// uninstall transaction's intent, proof, or cleanup behavior.
@@ -516,6 +533,7 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 		if ownershipErr := pm.validateArchiveRecovery(recovery); ownershipErr != nil {
 			record.LastError += ": " + ownershipErr.Error()
 		}
+		record.Interrupted = pm.interruptedChoice(recovery)
 		pm.recordsMu.Lock()
 		pm.records[recovery.ID] = record
 		pm.recordsMu.Unlock()

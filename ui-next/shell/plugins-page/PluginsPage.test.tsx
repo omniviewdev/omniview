@@ -281,6 +281,8 @@ const flush = async (): Promise<void> => {
 async function choose(label: string): Promise<void> {
   fireEvent.click(within(detail()).getByRole('button', { name: /^More actions for/ }));
   fireEvent.click(await screen.findByRole('menuitem', { name: label, hidden: true }));
+  // The confirm is read when it is first asked for.
+  await act(async () => vi.dynamicImportSettled());
   await flush();
 }
 
@@ -1744,6 +1746,42 @@ describe('Uninstall', () => {
 
     const section = within(dialog()).getByRole('heading', { name: 'Open tabs', hidden: true }).parentElement;
     expect(section).toHaveTextContent(sentence);
+  });
+});
+
+describe('a plugin held back on an installation that was cut off', () => {
+  const held = [inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore' })];
+
+  it('offers to put the old version back, and asks the host for it', async () => {
+    const { h, user } = await mount(held);
+
+    const putBack = await within(detail()).findByRole('button', { name: 'Put back' });
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).toBeNull();
+    await user.click(putBack);
+    await flush();
+
+    expect(h.actions.resolve).toHaveBeenCalledExactlyOnceWith('alpha', true);
+  });
+
+  it('removes it after a confirm that says its files are kept', async () => {
+    const { h, user } = await mount(held);
+
+    await user.click(await within(detail()).findByRole('button', { name: 'Remove…' }));
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    expect(dialog).toHaveAccessibleName('Remove Alpha?');
+    expect(dialog).toHaveTextContent('Nothing is deleted');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove', hidden: true }));
+    await flush();
+
+    expect(h.actions.resolve).toHaveBeenCalledExactlyOnceWith('alpha', false);
+    expect(h.actions.uninstall).not.toHaveBeenCalled();
+  });
+
+  it('offers only removal where the old version is not there', async () => {
+    await mount([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'remove' })]);
+
+    expect(await within(detail()).findByRole('button', { name: 'Remove…' })).toBeVisible();
+    expect(within(detail()).queryByRole('button', { name: 'Put back' })).toBeNull();
   });
 });
 

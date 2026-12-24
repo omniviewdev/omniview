@@ -57,6 +57,9 @@ type PluginInfo struct {
 	RefusedRequirements []RefusedRequirement `json:"refusedRequirements,omitempty"`
 	// IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
 	IDRefused *IDRefusal `json:"idRefused,omitempty"`
+	// Interrupted is set on a plugin whose installation was cut off and that the start could not end: it is held back until a person ends
+	// it (ResolveInterruptedInstall). InterruptedRestorable or InterruptedRemovable.
+	Interrupted string `json:"interrupted,omitempty"`
 	// ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
 	// extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
 	ExtensionsOff bool `json:"extensionsOff,omitempty"`
@@ -73,6 +76,14 @@ type RefusedRequirement struct {
 type IDRefusal struct {
 	Rule string `json:"rule"`
 }
+
+// What a person can do about an installation that was cut off and that the start could not end.
+const (
+	// InterruptedRestorable says that the version the installation replaced is there to put back, or the plugin can be removed.
+	InterruptedRestorable = "restore"
+	// InterruptedRemovable says that the plugin can only be removed.
+	InterruptedRemovable = "remove"
+)
 
 // ExtensionSource is the extension manifest of one load of a running plugin. Generation is a random token the host
 // issues on every load: a reload, an update or a rebuild gives the plugin a new one, and everything bound to the old
@@ -116,6 +127,8 @@ type PluginRecord struct {
 	Incompatible *Incompatibility `json:"-"`
 	// IDRefused is why the host refused the plugin's ID, when it did: set when the failed record is stored, never persisted (the next load decides again).
 	IDRefused *IDRefusal `json:"-"`
+	// Interrupted is what a person can do about an installation of this plugin that was cut off. Never persisted: the recovery marker decides it again at the next start.
+	Interrupted string `json:"-"`
 	// Durable is what the state file held of a plugin that the host refused, kept as it was: a refusal is a runtime fact, so it is written back unchanged (with the person's enablement), never as the failed record it is in memory.
 	Durable *PluginStateRecord `json:"-"`
 }
@@ -133,7 +146,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
-		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, IDRefused: nil, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, PluginInfo: sdktypes.PluginInfo{
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, IDRefused: nil, Interrupted: r.Interrupted, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,
 			Phase:        phase,
