@@ -189,6 +189,12 @@ function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 
   return undefined;
 }
 
+/** What the tab of a page draws that has no definition with a tile: what the page's hook published, else its sidebar entry's, else the generic glyph. */
+export function tabGlyph(contribution: ContributionV1, page: string, published?: { readonly icon: string; readonly visual?: string | undefined }): { readonly icon: string; readonly visual: string | undefined } {
+  const opener = openerOf(skeletonOf(contribution.sidebar), page);
+  return { icon: published?.icon ?? opener?.icon ?? 'box', visual: published?.visual ?? opener?.visual };
+}
+
 /**
  * The route of a plugin's own first page, for every place that opens a plugin and names no connection (the rail, Home's row, `+`, the palette's row for the plugin): its `landing` when it declares one, else its `home`, when it has loaded; else the stand-in that `complete` resolves.
  * A connection chosen opens the plugin's `home` (`connections/actions.ts`), never this.
@@ -369,10 +375,8 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       // A schema page has no definition of the plugin's: until it has published its own words, it is called by what its route names (a type, or an object).
       const named = isSchemaPage(page) ? (route.params.id ?? route.params.type) : undefined;
       const title = frame?.tab.title ?? found?.definition.title ?? (typeof named === 'string' && named !== '' ? clipText(named, CELL_LIMITS.word) : entry.name);
-      const opener = openerOf(skeletonOf(contribution.sidebar), page);
-      const icon = frame?.tab.icon ?? opener?.icon ?? 'box';
-      const visual = frame?.tab.visual ?? opener?.visual;
-      const type = found?.kind === 'list' || found?.kind === 'filter-list' ? found.definition.tile?.type : undefined;
+      const { icon, visual } = tabGlyph(contribution, page, frame?.tab);
+      const type = found?.kind === 'list' || found?.kind === 'filter-list' ? (found.definition.tile?.type ?? found.resourceType) : undefined;
       const said = pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined);
       // Only a page of the host's says where a part of its path leads: what a plugin's page publishes is its own.
       const list = isSchemaPage(page) ? frame?.list : undefined;

@@ -9,7 +9,7 @@ import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { STALE_GRACE_MS } from '../StaleIndicator';
-import { PageHeader, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
+import { PageHeader, PageTileProvider, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
 const header = (props: Partial<PageHeaderProps> = {}) => (
@@ -158,6 +158,30 @@ describe('PageHeader, the kind tile (design 13 GL1)', () => {
     const { container } = render(header({ tile: { icon: 'box', tone: 'blue' }, operation: null, commands: { utility: command('refresh', 'Refresh items') } }));
     expect(container.querySelector('[data-ov-header-tile]')?.getAttribute('data-ov-size')).toBe('20');
     expect(container.querySelector('[data-ov-row]')?.getAttribute('data-ov-tile')).toBe('');
+  });
+});
+
+describe('PageHeader, the tile of the page it is on', () => {
+  const visuals: Readonly<Record<string, TileVisual>> = { 'type:monitors': { icon: 'layers', identity: 'Monitor kind' } };
+  const source: VisualSource = { get: (key) => visuals[key], subscribe: () => () => undefined };
+  const on = (props: Partial<PageHeaderProps> = {}) => render(
+    <VisualSourceProvider source={source}>
+      <PageTileProvider tile={{ icon: 'box', type: 'type:monitors' }}>{header(props)}</PageTileProvider>
+    </VisualSourceProvider>,
+  ).container;
+  const glyph = (container: HTMLElement) => container.querySelector('[data-ov-header-tile] svg')?.getAttribute('data-ov-glyph');
+
+  it('is drawn by a page\'s header that names none, and announces nothing beside the title', () => {
+    expect(glyph(on())).toBe('layers');
+    expect(screen.queryByText('Monitor kind')).toBeNull();
+  });
+
+  it('gives way to the header\'s own', () => {
+    expect(glyph(on({ tile: { icon: 'database' } }))).toBe('database');
+  });
+
+  it('is not drawn by a header that is not the page\'s', () => {
+    expect(on({ level: 2 }).querySelector('[data-ov-header-tile]')).toBeNull();
   });
 });
 

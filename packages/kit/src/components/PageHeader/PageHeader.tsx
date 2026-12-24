@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
@@ -90,6 +90,7 @@ export type PageHeaderProps = {
   /**
    * The tile of the page's kind, before the title: it differs by kind (design 13 GL1). It is 32 px and stands beside the title and the identity line both when the header has an identity line (a state, a fact, a reason or a note), and the
    * 20 px glyph beside the title when it has none. `visual` and `type` are the keys of the object's and its type's resolved visuals (`ResourceGlyph`); the glyph and tone are the fallback, and the tile's geometry never changes with them.
+   * A page's header (level 1) that names none takes the one of the `PageTileProvider` it is under, which says nothing to a screen reader beside the title.
    */
   readonly tile?: {
     readonly icon: IconName;
@@ -143,6 +144,13 @@ export type PageHeaderProps = {
 
 const MAX_SECONDARY = 2;
 const MAX_FACTS = 4;
+
+const PageTile = createContext<PageHeaderProps['tile']>(undefined);
+
+/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. */
+export function PageTileProvider({ tile, children }: { readonly tile: PageHeaderProps['tile']; readonly children?: ReactNode }) {
+  return <PageTile value={tile}>{children}</PageTile>;
+}
 
 type OverflowProps = {
   readonly title: string;
@@ -272,7 +280,9 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * @category Page structure
  * @icon heading
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, label, ...rest }: PageHeaderProps) {
+  const inherited = useContext(PageTile);
+  const tile = named ?? (level === 1 ? inherited : undefined);
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
@@ -353,7 +363,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
       )}
       <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''} data-ov-slot-row={inRow ? '' : undefined}>
         {tile === undefined ? null : (
-          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20}
+          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20} decorative={named === undefined}
             label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
         )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">
