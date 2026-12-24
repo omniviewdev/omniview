@@ -457,7 +457,9 @@ func TestTheTextOfAPageStaysInsideItsEnvelope(t *testing.T) {
 }
 
 func TestAPageAtTheLeastReplySizeIsCutAndNotRefused(t *testing.T) {
-	r := newPageRig(t, strings.Repeat("\"<>&", 60), strings.Repeat("\"<>&", 60))
+	// Names of 512 characters that are each several bytes of a reply.
+	long := strings.Repeat("\"<>&", 128)
+	r := newPageRig(t, long, long)
 	require.NoError(t, r.service.SetContextSharing(r.settingsCtx, SharingSelection))
 	require.NoError(t, r.service.SetResponseBytes(r.settingsCtx, agentout.MinPersonBytes))
 	record := detail("alpha")
@@ -479,5 +481,13 @@ func TestAPageAtTheLeastReplySizeIsCutAndNotRefused(t *testing.T) {
 	}
 	result := callContext(t, session, map[string]any{})
 	require.False(t, result.IsError, textOf(t, result))
-	require.Contains(t, structuredJSON(t, result), `"truncated":{"subjects":`)
+	var answered struct {
+		Truncated struct {
+			Subjects int `json:"subjects"`
+			Names    int `json:"names"`
+		} `json:"truncated"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(structuredJSON(t, result)), &answered))
+	require.Positive(t, answered.Truncated.Subjects)
+	require.Positive(t, answered.Truncated.Names)
 }
