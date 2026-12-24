@@ -99,7 +99,7 @@ type rig struct {
 }
 
 func failed(key, status string) memports.Object {
-	return memports.Object{Key: key, Durable: true, Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact(status)}}
+	return memports.Object{Key: key, Durable: true, Authority: "authority-1", Facts: map[string]resourcev2.FactValue{"status": resourcev2.StringFact(status)}}
 }
 
 // redactor keeps no value of a sensitive subject, as the host's does.
@@ -251,6 +251,25 @@ func TestAFindingsRecordSaysWhatTheFindingSays(t *testing.T) {
 
 		r.engine.Reenable(checkID, engineID)
 		r.host.engine.Findings(checks.Query{})
+	})
+}
+
+func TestAResourcesFindingsAreFoundByItsAddressKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		// The subject key of an object with a durable identity is not the key of its address.
+		object := failed("durable:one", "failed")
+		object.Scope = []resourcev2.ScopeEntry{{Dimension: "area", Value: "north"}}
+		r.put(object)
+		r.changed()
+		address := r.rows()["finding durable:one"].Subject.Reference.Address
+		key, err := resourcev2.AddressKey(address)
+		require.NoError(t, err)
+
+		of := r.registry.ForSubject(plugin, connection, key)
+
+		require.Len(t, of, 1)
+		require.Equal(t, "the widget has failed", of[0].Title)
 	})
 }
 

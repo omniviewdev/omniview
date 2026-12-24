@@ -730,3 +730,51 @@ describe('the Link stylesheet', () => {
     }
   });
 });
+
+describe('a link to a linked row', () => {
+  const onOpen = vi.fn<(activation: LinkActivation) => void>();
+  const handler: LinkHandler = { ...handlerOf().handler, linked: (handle) => (handle === 'h1' ? { href: '#/owner/item?name=second', open: onOpen } : handle === 'h2' ? 'No page shows it.' : undefined) };
+  const row = (handle: string) => render(<LinkProvider handler={handler}><Link to={{ linked: handle }}>second</Link></LinkProvider>);
+
+  it('is a native anchor at the address the host gives the row, and opens with what the person did', () => {
+    // No test makes a trusted event: the host of this one takes every press for a person's.
+    render(<LinkProvider handler={{ ...handler, trusts: () => true }}><Link to={{ linked: 'h1' }}>second</Link></LinkProvider>);
+    const link = screen.getByRole('link', { name: 'second' });
+    expect(link.getAttribute('href')).toBe('#/owner/item?name=second');
+    fireEvent.click(link, { metaKey: true });
+    expect(onOpen).toHaveBeenCalledWith({ ...FACTS, metaKey: true });
+  });
+
+  it('opens for a person\'s press alone: a script that presses it opens nothing and leaves the page where it is', () => {
+    onOpen.mockClear();
+    row('h1');
+    const link = screen.getByRole<HTMLAnchorElement>('link', { name: 'second' });
+    const scripted = [new MouseEvent('click', { bubbles: true, cancelable: true }), new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 })];
+    act(() => {
+      link.click();
+      for (const event of scripted) {
+        link.dispatchEvent(event);
+      }
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(scripted.map((event) => event.defaultPrevented)).toEqual([true, true]);
+  });
+  it('is its text, with why it opens nothing, where the host opens nothing', () => {
+    const { container } = row('h2');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toContain('second');
+    expect(screen.getByRole('img', { name: 'Link: No page shows it.' }).getAttribute('data-ov-tip')).toBe('No page shows it.');
+  });
+
+  it('is its text alone for a handle the host did not give', () => {
+    const { container } = row('invented');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toBe('second');
+  });
+
+  it('is its text alone under a host that hands out no rows', () => {
+    const { container } = render(<LinkProvider handler={handlerOf().handler}><Link to={{ linked: 'h1' }}>second</Link></LinkProvider>);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toBe('second');
+  });
+});

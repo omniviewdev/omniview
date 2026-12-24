@@ -1,3 +1,4 @@
+import type { Uncovered } from './coverage';
 import type { Absent } from './store';
 
 // The words of a finding's sheet. What the host says in words of its own (a cause, a reason, a step) is put in a sentence here; a word this window does not know is said as it is.
@@ -40,6 +41,26 @@ export function relistWords(reason: string | undefined): string {
   }
 
   return Object.hasOwn(COVERAGE, reason) ? said(COVERAGE, reason) : `its type is not fully read (${reason})`;
+}
+
+const NOT_CHECKED_TYPE = {
+  waiting: 'Not checked: its type has not been listed yet.',
+  unsupported: 'Not checked: the host does not follow its type.',
+  denied: 'Not checked: access to its type was refused.',
+  unavailable: 'Not checked: its type could not be read.',
+  'over-limit': 'Not checked: the host reads no more types in the background.',
+  incomplete: 'Only partly checked: only part of its type was listed.',
+  'no-body': 'Not checked: the content of its type is not read.',
+  'withheld-labels': 'Not checked: its type withholds label values, so its content is not read.',
+};
+
+/** What the page of an object says where an empty answer would not mean that nothing is wrong with it. */
+export function notCheckedWords({ of, reason }: Uncovered): string {
+  if (of === 'connection') {
+    return reason === 'off' ? 'Not checked: checks are turned off for this connection.' : `Not checked: what the connection holds is not read (${reason}).`;
+  }
+
+  return Object.hasOwn(NOT_CHECKED_TYPE, reason) ? said(NOT_CHECKED_TYPE, reason) : `Not checked (${reason}).`;
 }
 
 /** What a suppression hides, in the words of the choice that makes one. */

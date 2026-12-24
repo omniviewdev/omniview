@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { MissingValue } from '../MissingValue';
 import styles from './Link.module.css';
 
 /** A page of the plugin the link is in, in the host's words: one of its pages, and that page's parameters. */
@@ -34,6 +35,9 @@ export type LinkedResource = {
 /** A resource of any plugin, for the host to find the page that shows it. */
 export type ResourceLinkTarget = { readonly resource: LinkedResource };
 
+/** A resource that the host named to the code that draws the link by a handle alone, with no address: a row of `linked` in a view contributed to another plugin's page. */
+export type LinkedRowLinkTarget = { readonly linked: string };
+
 /**
  * Where a link goes: one of the pages of the plugin the link is in (`page`, `params`), or a resource of any plugin (`resource`). The kit reads neither: it hands the one to the provider's page handler and the other to its `resources` handler.
  * A plugin's own mapping of a record to a page is a page target; a reference to a resource that may be in another plugin is a resource target.
@@ -58,6 +62,9 @@ export type ResourceLinkHandler = {
   readonly onOpen: (resource: LinkedResource, activation: LinkActivation) => void;
 };
 
+/** Where a row that the host named by a handle goes: its address, the link's `href`, and the opening. */
+export type LinkedRowOpening = { readonly href: string; readonly open: (activation: LinkActivation) => void };
+
 export type LinkHandler = {
   /** The address a target stands for: the link's `href` (a real anchor: the platform shows it, "Copy Link" copies it). */
   readonly hrefOf: (target: PageLinkTarget) => string;
@@ -65,6 +72,16 @@ export type LinkHandler = {
   readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
   /** How a resource is opened. Absent: a link to a resource is drawn as plain text, because this host has no page to take it to. */
   readonly resources?: ResourceLinkHandler | undefined;
+  /**
+   * Where the row of a handle goes, why it opens nothing (in words a person is told), or `undefined` for a handle the host did not give: the link is then its text. Absent: a link to a row is drawn as its text, because this host
+   * handed out no rows.
+   */
+  readonly linked?: ((handle: string) => LinkedRowOpening | string | undefined) | undefined;
+  /**
+   * Whether a press of a link to a row is a person's: a row opens for no other, so that code which can reach the anchor cannot press it. Absent: the platform's own word (`Event.isTrusted`). A test, which can make no trusted
+   * event, gives its own.
+   */
+  readonly trusts?: ((event: Event) => boolean) | undefined;
   /**
    * Pointer intent starts when a mouse or pen moves over the link without a button held. Entry alone (such as a row scrolling under a stationary pointer) does not start it. Leaving, pressing, or opening the context menu ends pointer intent.
    * Focus starts a separate intent that ends on blur. Unmounting the link or hiding its tab ends both, with `off` sent for the same target and to the same handler as `on`. The host decides how long each intent must last before acting.
@@ -121,7 +138,8 @@ export function useLinkHandler(): LinkHandler | null {
 }
 
 export type LinkProps = {
-  readonly to: LinkTarget;
+  /** Where it goes. A row is named only by a link of its own, never by a part that takes a [LinkTarget] from data. */
+  readonly to: LinkTarget | LinkedRowLinkTarget;
   readonly children: ReactNode;
   /** The text is an identifier or a selector: the code face. */
   readonly mono?: boolean | undefined;
@@ -152,8 +170,15 @@ function endIntent(told: ToldBy, how: IntentHow): void {
 /** What choosing a link does, once the host has said where it goes: its address, and the opening. */
 type Opening = { readonly href: string; readonly open: (activation: LinkActivation) => void };
 
-/** Where the host takes a target, or `undefined` for a resource that it has no page for (or no way to open: a host without `resources`). A page target always goes somewhere. */
-function openingOf(handler: LinkHandler, to: LinkTarget): Opening | undefined {
+/**
+ * Where the host takes a target. A page target always goes somewhere. `undefined` for a resource that it has no page for (or no way to open: a host without `resources`), and for a row under a host that handed none out; a row that
+ * the host opens nothing for has the reason.
+ */
+function openingOf(handler: LinkHandler, to: LinkTarget | LinkedRowLinkTarget): Opening | string | undefined {
+  if ('linked' in to) {
+    return handler.linked?.(to.linked);
+  }
+
   if ('page' in to) {
     return {
       href: handler.hrefOf(to),
@@ -216,13 +241,25 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     return <>{children}</>;
   }
 
+  if (typeof opening === 'string') {
+    // A mark that names why, and never a sentence on the page.
+    return <>{children} <MissingValue name="Link" reason={opening} data-ov-tip={opening} {...dataAttributes(rest)} /></>;
+  }
+
+  // A link to a row opens for a person's press alone; a press that is none still leaves the page where it is.
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    if (!('linked' in to) || (handler.trusts?.(event.nativeEvent) ?? event.nativeEvent.isTrusted)) {
+      opening.open(activationOf(event));
+    }
+  };
+
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || event.button !== 0) {
       return;
     }
 
-    event.preventDefault();
-    opening.open(activationOf(event));
+    open(event);
   };
 
   // The middle button fires auxclick, not click: it opens in the background, and the platform's own new tab is not wanted.
@@ -231,8 +268,7 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
       return;
     }
 
-    event.preventDefault();
-    opening.open(activationOf(event));
+    open(event);
   };
 
   // No autoscroll cursor on a middle press.

@@ -583,12 +583,17 @@ func (c *controller) displayed(pluginID string, src []types.Connection) []types.
 	return out
 }
 
-// shown is connection as a window reads it: under the name a person gave it, and without how it signs in or what it was
-// called before.
+// shown is connection as a window reads it: under the name a person gave it, and without what no window reads (forWindow).
 func (c *controller) shown(pluginID string, connection types.Connection) types.Connection {
 	connection.Name = c.displayedName(pluginID, connection.ID, connection.Name)
-	connection.SignIn, connection.FormerIDs = nil, nil
+	forWindow(&connection)
 	return connection
+}
+
+// forWindow takes out of connection what no window reads: how it signs in, the keys of what it reaches, where a profile's
+// name and a role's ARN are, and what it was called before.
+func forWindow(connection *types.Connection) {
+	connection.SignIn, connection.Keys, connection.FormerIDs = nil, nil, nil
 }
 
 // displayedName is the name a window says for a connection: the person's if there is one, else sourceName.

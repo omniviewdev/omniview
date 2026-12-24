@@ -363,9 +363,11 @@ func (g *GraphIngest) recordedConnections(
 	for _, i := range chosen {
 		id := connections[i].ID
 		own, left, refused := configuredKeysOf(connections[i], policy, prepare)
+		refers, leftReferences, refusedReferences := configuredReferencesOf(connections[i], policy, prepare)
 		declared, withheld := g.identityOf(pluginID, id)
 		recorded = append(recorded, hostgraph.Connection{
-			ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: slices.Concat(own, declared), Withheld: left + withheld, Refused: refused,
+			ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: slices.Concat(own, declared), References: refers,
+			Withheld: left + leftReferences + withheld, Refused: refused + refusedReferences,
 		})
 	}
 	return total, recorded

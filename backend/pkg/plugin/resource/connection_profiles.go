@@ -451,7 +451,7 @@ func listConnectionProfiles(claims formerClaims, stored desiredConnectionState, 
 	for _, connection := range native {
 		copy := connection
 		copy.SetSensitiveData(nil)
-		copy.SignIn, copy.FormerIDs = nil, nil
+		forWindow(&copy)
 		_, exists := active[connection.ID]
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: "native", Connection: &copy, Active: exists}
 	}
@@ -461,8 +461,8 @@ func listConnectionProfiles(claims formerClaims, stored desiredConnectionState, 
 		if current, ok := active[connection.ID]; ok {
 			connection = current
 		}
+		forWindow(&connection)
 		connection.SetSensitiveData(nil)
-		connection.SignIn, connection.FormerIDs = nil, nil
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: desired.Source, Connection: &connection, Active: exists}
 	}
 	for _, unclear := range resolved.unclear {
