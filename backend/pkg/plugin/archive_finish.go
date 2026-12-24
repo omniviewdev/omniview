@@ -28,6 +28,9 @@ const archiveStagePrefix = ".archive-"
 // keptPrefix begins the directory of the plugins root that holds what a recovery set aside.
 const keptPrefix = ".kept-"
 
+// uninstallStagePrefix begins the directory of the plugins root that an uninstall stages in.
+const uninstallStagePrefix = ".uninstall-"
+
 // finishArchiveRecoveries ends what it can of the installations that were cut off, and answers whether it set about any: the files and the state file may have changed then, whether or not it got to the end.
 // skip names the plugins that another recovery holds.
 func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) bool {
@@ -41,7 +44,7 @@ func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) bool {
 		if !found {
 			continue
 		}
-		// A marker that was never put in its place: the installation had moved nothing yet.
+		// A marker that was never put in its place: what it was to say had not begun.
 		if strings.HasSuffix(name, ".json"+unpublished) {
 			if removeErr := pm.stateRoot.Remove(entry.Name()); removeErr != nil {
 				pm.installLogger().Warnw(pm.installBaseContext(), "unpublished archive recovery marker was not removed", "errorClass", telemetryutil.ErrorClass(removeErr))
@@ -69,11 +72,14 @@ func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) bool {
 
 // finishArchiveRecovery ends one installation that was cut off. Every step leaves a state that it, run again, ends the same way.
 func (pm *pluginManager) finishArchiveRecovery(recovery *archiveRecovery) error {
-	// A person's choice to remove is finished as they made it, whatever the marker proves of the directories: they are moved by name, and kept.
-	if !recovery.removing {
+	// A person's choice to remove is finished as they made it, in the home they made it in, whatever the marker proves of the directories: they are moved by name, and kept.
+	switch {
+	case !recovery.removing:
 		if err := pm.validateArchiveRecovery(recovery); err != nil {
 			return err
 		}
+	case recovery.foreign:
+		return errForeignRecovery
 	}
 	// Nothing moves and nothing is erased while a process of the plugin may still use it.
 	if err := pm.processMayRun(recovery.ID); err != nil {
@@ -160,13 +166,18 @@ func (pm *pluginManager) keepSavedState(id string, states []plugintypes.PluginSt
 }
 
 // removeUnnamedStages removes the staging of an installation that was cut off before it had a marker: a package that was never installed. A staging that
-// holds an installation that was replaced, or anything a plugin wrote, is left, and so is every staging of a plugin that has a marker.
+// holds an installation that was replaced, or anything a plugin wrote, is left, and so is every staging of a plugin that has a marker. It also removes what a
+// cut left empty: a folder of kept files that nothing was moved into, and the staging of an uninstall that no marker was put in place for.
 func (pm *pluginManager) removeUnnamedStages() {
 	entries, err := pm.pluginsRoot.ReadDir(".")
 	if err != nil {
 		return // The start reads the same directory and fails on this.
 	}
 	for _, entry := range entries {
+		if entry.IsDir() && (strings.HasPrefix(entry.Name(), keptPrefix) || pm.unmarkedUninstallStaging(entry.Name())) {
+			_ = pm.pluginsRoot.Remove(entry.Name()) // Only an empty folder goes: one that holds something is refused, and stays.
+			continue
+		}
 		name, staged := strings.CutPrefix(entry.Name(), archiveStagePrefix)
 		id, found := idOfTemporary(name)
 		if !staged || !found || !entry.IsDir() {
@@ -183,6 +194,17 @@ func (pm *pluginManager) removeUnnamedStages() {
 				"errorClass", telemetryutil.ErrorClass(err))
 		}
 	}
+}
+
+// unmarkedUninstallStaging says that the folder is the staging of an uninstall of a plugin that has no uninstall marker.
+func (pm *pluginManager) unmarkedUninstallStaging(name string) bool {
+	rest, staged := strings.CutPrefix(name, uninstallStagePrefix)
+	id, found := idOfTemporary(rest)
+	if !staged || !found {
+		return false
+	}
+	_, err := pm.stateRoot.Stat(uninstallRecoveryName(id))
+	return os.IsNotExist(err)
 }
 
 // onlyAPackage says that a staging holds nothing but a candidate that no plugin has written to.

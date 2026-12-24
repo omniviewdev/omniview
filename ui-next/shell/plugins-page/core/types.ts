@@ -126,6 +126,8 @@ export type KeptFiles = {
   /** The plugin's name as a package that was kept says it. */
   readonly name?: string | undefined;
   readonly folders: readonly string[] | null;
+  /** Those of `folders` that the uninstall under way leaves: an uninstall deletes the others. */
+  readonly stays?: readonly string[] | undefined;
 };
 
 export type Operation = 'reload' | 'retry' | 'enable' | 'disable' | 'uninstall' | 'restore' | 'remove';

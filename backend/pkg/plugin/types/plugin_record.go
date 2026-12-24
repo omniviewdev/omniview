@@ -91,6 +91,8 @@ type KeptPluginFiles struct {
 	// Name is the plugin's name as a package that was kept says it, for one that is no longer listed; empty where none was kept.
 	Name    string   `json:"name,omitempty"`
 	Folders []string `json:"folders"`
+	// Stays are those of Folders that the uninstall under way leaves: an uninstall deletes the others.
+	Stays []string `json:"stays,omitempty"`
 }
 
 // What a person can do about an installation that was cut off and that the start could not end.
