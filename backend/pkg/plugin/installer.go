@@ -684,6 +684,7 @@ func (pm *pluginManager) installPluginArchive(
 			pm.forgetPluginSyncFailure(metadata.ID)
 			return metadata, err
 		}
+		pm.loadWaiting() // The load that was undone may have started an owner on its way.
 		return nil, err
 	}
 	// The update is committed: the plugins that waited for it can start it.

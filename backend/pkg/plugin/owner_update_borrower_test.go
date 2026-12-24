@@ -1,9 +1,11 @@
 package plugin
 
 import (
+	"context"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
@@ -59,10 +62,10 @@ func borrowingManager(t *testing.T, mode string, refused map[string]bool) *plugi
 	}
 	pm.backendFactory = func(meta config.PluginMeta, _ string) (plugintypes.PluginBackend, error) {
 		backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": struct{}{}}})
-		if meta.ID != borrowerID {
+		if meta.Requires == nil {
 			return backend, nil
 		}
-		return sharingBackend{InProcessBackend: backend, child: startActivityBrokerChild(t, mode).backend}, nil
+		return sharingBackend{InProcessBackend: backend, child: startActivityBrokerChild(t, mode, activityBrokerChildIDEnv+"="+meta.ID).backend}, nil
 	}
 	pm.connfullControllers[capability.Resource] = &idRefusingController{refused: refused}
 	installBackendManifest(t, pm, "owner", exportingOwner)
@@ -297,6 +300,155 @@ func TestAHostThatQuitsStartsNoBorrower(t *testing.T) {
 	pm.borrowerStarts.Wait()
 
 	assert.NotContains(t, pm.pluginOpsLocks, borrowerID, "no load of it was begun")
+}
+
+// otherBorrowerID is a second plugin that borrows from the owner.
+const otherBorrowerID = "other-borrower"
+
+// twoWaitingBorrowers loads the owner and two borrowers of it while the owner needs an update, and counts the processes
+// started from then on, by plugin.
+func twoWaitingBorrowers(t *testing.T, pm *pluginManager, refused map[string]bool) func(id string) int {
+	t.Helper()
+	installBackendManifest(t, pm, otherBorrowerID, requiringManifest(otherBorrowerID, "owner"))
+	t.Cleanup(func() { pm.retireConnectionSharing(otherBorrowerID) })
+	waitingBorrower(t, pm, refused)
+	refused["owner"] = true
+	_, err := pm.LoadPlugin(otherBorrowerID, nil)
+	require.Error(t, err)
+	require.NoError(t, pm.writePluginStateJSON())
+	delete(refused, "owner")
+
+	var mu sync.Mutex
+	starts := map[string]int{}
+	start := pm.backendFactory
+	pm.backendFactory = func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error) {
+		mu.Lock()
+		starts[meta.ID]++
+		mu.Unlock()
+		return start(meta, location)
+	}
+	return func(id string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return starts[id]
+	}
+}
+
+func borrowerArchive(t *testing.T) string {
+	t.Helper()
+	return writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0o644, body: requiringManifest(borrowerID, "owner")},
+		{name: "bin/", mode: 0o755, dir: true},
+		{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
+	})
+}
+
+// A borrower's load starts its owner on the way: the other borrowers that waited for it start too, however that load ends.
+func TestAnOwnerStartedForABorrowerStartsTheOthersThatWaitedForIt(t *testing.T) {
+	load := func(pm *pluginManager) error {
+		_, err := pm.LoadPlugin(borrowerID, nil)
+		return err
+	}
+	install := func(t *testing.T) func(pm *pluginManager) error {
+		return func(pm *pluginManager) error {
+			_, err := pm.InstallPluginFromPath(borrowerArchive(t))
+			return err
+		}
+	}
+	rows := map[string]struct {
+		act   func(t *testing.T) func(pm *pluginManager) error
+		fails bool // The borrower that is loaded refuses its own start.
+	}{
+		"loaded": {act: func(*testing.T) func(*pluginManager) error { return load }},
+		"retried": {act: func(*testing.T) func(*pluginManager) error {
+			return func(pm *pluginManager) error {
+				_, err := pm.RetryFailedPlugin(borrowerID)
+				return err
+			}
+		}},
+		"loaded and failed":                     {act: func(*testing.T) func(*pluginManager) error { return load }, fails: true},
+		"updated from an archive":               {act: install},
+		"updated from an archive, and put back": {act: install, fails: true},
+	}
+	for name, row := range rows {
+		t.Run(name, func(t *testing.T) {
+			refused := map[string]bool{}
+			pm := borrowingManager(t, "supported", refused)
+			starts := twoWaitingBorrowers(t, pm, refused)
+			refused[borrowerID] = row.fails
+			act := row.act(t)
+
+			err := act(pm)
+
+			if row.fails {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			pm.borrowerStarts.Wait()
+			assert.Equal(t, lifecycle.PhaseRunning, pm.records["owner"].Phase)
+			assert.Equal(t, lifecycle.PhaseRunning, pm.records[otherBorrowerID].Phase, pm.records[otherBorrowerID].LastError)
+			assert.Equal(t, 1, starts("owner"))
+			assert.Equal(t, 1, starts(otherBorrowerID))
+		})
+	}
+}
+
+func TestALoadThatStartsNoOwnerStartsNoBorrowerOfIt(t *testing.T) {
+	rows := map[string]func(pm *pluginManager, refused map[string]bool){
+		"the owner fails": func(_ *pluginManager, refused map[string]bool) { refused["owner"] = true },
+		"the other borrower is switched off": func(pm *pluginManager, _ map[string]bool) {
+			pm.records[otherBorrowerID].Enabled = false
+		},
+	}
+	for name, arrange := range rows {
+		t.Run(name, func(t *testing.T) {
+			refused := map[string]bool{}
+			pm := borrowingManager(t, "supported", refused)
+			starts := twoWaitingBorrowers(t, pm, refused)
+			arrange(pm, refused)
+
+			_, _ = pm.LoadPlugin(borrowerID, nil)
+
+			pm.borrowerStarts.Wait()
+			assert.Zero(t, starts(otherBorrowerID))
+			assert.Equal(t, lifecycle.PhaseFailed, pm.records[otherBorrowerID].Phase)
+		})
+	}
+}
+
+// onLoadFailure runs then when the host logs that the load of id failed, which it does once that load's lock is released.
+type onLoadFailure struct {
+	logging.Logger
+	id   string
+	then func()
+}
+
+func (l onLoadFailure) Errorw(ctx context.Context, msg string, kv ...any) {
+	l.Logger.Errorw(ctx, msg, kv...)
+	if msg == "plugin load failed" && len(kv) > 1 && kv[1] == l.id {
+		l.then()
+	}
+}
+
+// The owner can come to run, and its borrowers be looked for, between its refusal of a borrower's start and the record
+// that says the borrower waits.
+func TestAnOwnerThatRunsBeforeItsBorrowerSaysItWaitsStartsIt(t *testing.T) {
+	refused := map[string]bool{"owner": true}
+	pm := borrowingManager(t, "supported", refused)
+	var once sync.Once
+	pm.logger = onLoadFailure{Logger: pm.logger, id: "owner", then: func() {
+		once.Do(func() {
+			delete(refused, "owner")
+			_, err := pm.LoadPlugin("owner", nil)
+			require.NoError(t, err)
+		})
+	}}
+
+	_, err := pm.LoadPlugin(borrowerID, nil)
+
+	require.Error(t, err, "the load that met the refusal still answers it")
+	requireBothRun(t, pm)
 }
 
 // An owner that itself waits passes on what it waits for: that update is the one that starts them all.

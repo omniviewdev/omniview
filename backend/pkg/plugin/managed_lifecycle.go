@@ -91,6 +91,8 @@ func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, ge
 	defer func() {
 		if resultErr == nil {
 			pm.loadWaiting(id)
+		} else {
+			pm.loadWaiting()
 		}
 	}()
 	lock := pm.pluginOpsLock(id)
