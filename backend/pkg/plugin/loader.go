@@ -342,12 +342,9 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		}
 		return plugintypes.PluginInfo{}, err
 	}
-	// Remove stale entry under write lock. A borrower that is started again for its owner keeps its entry until the load
-	// replaces it, so that it does not leave the inventory, and with it the list of updates, while it starts.
+	// An earlier entry stays until the load replaces it, so that the plugin does not leave the inventory, and with it the
+	// state file and the list of updates, while it starts.
 	pm.recordsMu.Lock()
-	if !startedAgain {
-		delete(pm.records, id)
-	}
 	pm.replaceExtensionLocked(id, nil)
 	pm.recordsMu.Unlock()
 
@@ -703,7 +700,7 @@ func (pm *pluginManager) recordBackendProcess(id, source string, pid int) error 
 	return pm.pidTracker.Save()
 }
 
-// forgetBackendProcess drops the record of a process that was ended with the load that started it.
+// forgetBackendProcess drops the record of a process that was ended with the load that started it. One that is not confirmed to have ended keeps it.
 func (pm *pluginManager) forgetBackendProcess(id string) {
 	if pm.pidTracker == nil {
 		return
@@ -893,11 +890,9 @@ func (pm *pluginManager) createBackend(
 	backend := plugintypes.NewExternalBackend(pluginClient, rpcClient)
 	// Recorded again now that it has answered: what it runs is settled. A process that cannot be recorded is not left to run, because nothing would know it after a crash of the host.
 	if process.pid != 0 {
-		if pm.pidTracker != nil {
-			pm.pidTracker.Remove(id)
-		}
 		if recordErr := pm.recordBackendProcess(id, location, process.pid); recordErr != nil {
 			backend.Kill()
+			pm.forgetBackendProcess(id)
 			return nil, recordErr
 		}
 	}
@@ -998,18 +993,34 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 		packageRevision: revision,
 	}
 
-	if err := pm.unloadPluginLocked(id); err != nil {
+	// Listed, stopped, until the load replaces it: what writes the state file meanwhile writes it too.
+	if err := pm.unloadLocked(id, true); err != nil {
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,
 			"Failed to unload plugin during reload").WithInstance(id)
 	}
+	pm.recordsMu.RLock()
+	stopped := pm.records[id]
+	pm.recordsMu.RUnlock()
 	// The plugin is stopped and about to start again: the window is told it is gone before it is told it runs again (EventStateChange to Running, from the load below), so what it reads last is true.
 	emitUnloaded(pm.emitter, id, UnloadReloaded)
 	info, err := pm.loadPluginLocked(id, opts)
-	if err != nil && !pm.holds(id) {
+	if err != nil && pm.dropUnreplaced(id, stopped) {
 		// The load was refused before it began (a recovery that is pending, a source the workspace does not select): it stored no failed record, and the window was just told the plugin starts again, so it is told that it will not.
 		emitLoadFailed(pm.emitter, id, err)
 	}
 	return info, err
+}
+
+// dropUnreplaced drops the entry that a reload left for its load to replace, where the load was refused and did not. A built-in's entry is its own.
+func (pm *pluginManager) dropUnreplaced(id string, stopped *plugintypes.PluginRecord) bool {
+	pm.recordsMu.Lock()
+	defer pm.recordsMu.Unlock()
+	record := pm.records[id]
+	if record != nil && (record != stopped || record.Origin == builtinPluginOrigin) {
+		return false
+	}
+	delete(pm.records, id)
+	return true
 }
 
 // RetryFailedPlugin reloads a plugin on a person's request (e.g. the UI "Retry Plugin" button): ReloadPlugin under the
@@ -1033,6 +1044,11 @@ func (pm *pluginManager) UnloadPlugin(id string) (resultErr error) {
 }
 
 func (pm *pluginManager) unloadPluginLocked(id string) error {
+	return pm.unloadLocked(id, false)
+}
+
+// unloadLocked stops the plugin. keepListed leaves its entry, stopped, for a load that follows; a built-in's entry always stays.
+func (pm *pluginManager) unloadLocked(id string, keepListed bool) error {
 	pm.recordsMu.RLock()
 	record, ok := pm.records[id]
 	if ok {
@@ -1060,7 +1076,12 @@ func (pm *pluginManager) unloadPluginLocked(id string) error {
 		record.Phase = lifecycle.PhaseStopped
 		pm.records[id] = record
 	} else {
-		delete(pm.records, id)
+		if keepListed {
+			record.Phase = lifecycle.PhaseStopped
+			pm.records[id] = record
+		} else {
+			delete(pm.records, id)
+		}
 		pm.replaceExtensionLocked(id, nil)
 	}
 	pm.recordsMu.Unlock()
