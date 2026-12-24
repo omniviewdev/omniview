@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/releasechannel"
+	"github.com/omniviewdev/omniview/internal/version"
 	wails "github.com/wailsapp/wails/v3/pkg/updater"
 	"golang.org/x/mod/semver"
 )
@@ -200,6 +201,7 @@ func (p *Provider) get(ctx context.Context, url string) (*http.Response, error) 
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", version.UserAgent())
 	resp, err := p.client.Do(req)
 	if err != nil {
 		return nil, err
@@ -402,6 +404,7 @@ func (p *Provider) Download(ctx context.Context, r *wails.Release, dst io.Writer
 		if err != nil {
 			return err
 		}
+		req.Header.Set("User-Agent", version.UserAgent())
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
 		req.Header.Set("Accept-Encoding", "identity")
 		resp, err := p.client.Do(req)
