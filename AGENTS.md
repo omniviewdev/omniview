@@ -29,6 +29,16 @@ For UI component development or performance work, use `.agents/skills/omniview-w
 - Component tests run in the VM pool. A file that cannot is listed in `forksOnly` in `vite.config.ts` with its reason.
 - No debug `console` logging in product code.
 
+## Attack it before calling it done
+- A change to behaviour is done when a fresh agent that did not write it has tried to break it and failed. A typo, comment or rename needs no attack. The author's "tests pass" is a claim, not proof.
+- Give the attacker the diff, the promise it makes and 4 to 8 named risks of THIS change. Ask "how does this fail?", never "is this good?".
+- Two attackers for security, credentials, deletes, concurrency, plugin contracts and agent access: one reads the code as an adversary, one runs the real thing (real app, real cluster, real server; own HOME and throwaway data). Faked parts hide faults: the live run has found faults that green tests and a good code review missed.
+- Always try: the object replaced, deleted or changed halfway; access removed halfway; slow, hanging, refused and nonsense answers; twice at once and out of order; empty, huge and hostile input; an old peer with a new one; restart in the middle; and what is left over afterwards.
+- A finding has a severity, `file:line`, the steps that lead to it, what a person would see, and the smallest fix. P1 (harm) and P2 (wrong or misleading) block; P3 is noted. No finding without a path to it, and no invented ones to fill a list.
+- The verdict is SHIP or FIX FIRST, followed by what was NOT checked.
+- The author fixes the cause with a test that was seen failing. The same attacker then looks at the new commit: a fix is new code, and it has broken things before. A small fix gets a small look.
+- When attackers find the same kind of fault twice, write the rule once in one place instead of a second patch.
+
 ## APIs and the SDK (alpha: no outside consumers yet)
 - Making an API or the SDK better is wanted, and a breaking change is allowed when the improvement is the point of the work: say what breaks and why the new shape is better, then move every caller (host, runtime, Kubernetes plugin) in the same effort. Leave no shim.
 - A break is never a side effect. Work with another goal leaves existing signatures as they are; a better shape you notice on the way is a proposal in your report, not a change.
