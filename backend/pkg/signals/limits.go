@@ -86,4 +86,11 @@ const (
 	// CloseDeadline bounds the close of a provider's session. It is longer than the ten seconds that a plugin waits for the
 	// goroutines of a session, as logs v2's is.
 	CloseDeadline = 15 * time.Second
+
+	// MaxSourceRecords bounds the sources whose health is kept. One more takes the place of the one that was written longest ago, which then reads as not read yet.
+	MaxSourceRecords = 1024
+	// MaxStoppedConnections bounds the connections that a record names as those whose reads failed.
+	MaxStoppedConnections = 16
+	// HealthEventInterval is the least time between two tellings that the health of sources changed.
+	HealthEventInterval = time.Second
 )

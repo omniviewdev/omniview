@@ -593,8 +593,8 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
   // Off, failed or still starting: the words hold of each.
   const one = idle.length === 1;
   const none = idle.length === 0
-    ? <EmptyState icon="database" title="No data sources to set up" hint="No connection of a plugin takes one." />
-    : <EmptyState icon="database" title={`${idle.join(' and ')} ${one ? 'is' : 'are'} not running`} hint={`${one ? 'Its' : 'Their'} data sources can be set up once ${one ? 'it runs' : 'they run'}. See the Plugins page.`} />;
+    ? <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." />
+    : <EmptyState icon="cable" title={`${idle.join(' and ')} ${one ? 'is' : 'are'} not running`} hint={`${one ? 'Its' : 'Their'} data sources can be set up once ${one ? 'it runs' : 'they run'}. See the Plugins page.`} />;
   let body;
   if (providers === undefined) {
     body = <LoadingBody label="Loading data sources" columns={1} />;
@@ -623,7 +623,7 @@ function DataSourcesView({ deps, connections, tabs }: { readonly deps: DataSourc
   }
 
   return (
-    <ViewFrame label="Data sources" header={<PageHeader title="Data sources" subtitle="Where signals are read from" tile={{ icon: 'database' }} commands={{ utility: { id: 'refresh', label: 'Refresh', onSelect: refresh } }} />}>
+    <ViewFrame label="Data sources" header={<PageHeader title="Data sources" tile={{ icon: 'cable' }} commands={{ utility: { id: 'refresh', label: 'Refresh', onSelect: refresh } }} />}>
       {body}
     </ViewFrame>
   );
@@ -634,7 +634,7 @@ export function createDataSourcesPage(deps: DataSourcesPageDeps): HostPageDefini
   return {
     id: DATA_SOURCES_PAGE,
     title: 'Data sources',
-    icon: 'database',
+    icon: 'cable',
     layout: 'frame',
     Page: ({ connections, tabs }) => <DataSourcesView deps={deps} connections={connections} tabs={tabs} />,
   };

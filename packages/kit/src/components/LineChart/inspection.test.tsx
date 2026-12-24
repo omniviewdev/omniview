@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LineChart, type LineChartProps } from './LineChart';
 
 const series = [{ id: 'a', label: 'Queue', tone: 'blue', points: [{ timeMs: 100, value: 1 }, { timeMs: 130, value: null }, { timeMs: 200, value: 2 }] }] as const;
@@ -130,11 +131,11 @@ it('keeps threshold context, preserves shortcuts and commits the last touch befo
   vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
   fireEvent.pointerMove(slider, { clientX: 30, pointerType: 'touch' });
   fireEvent.pointerUp(slider, { clientX: 98, pointerType: 'touch' });
-  fireEvent.pointerLeave(slider);
+  fireEvent.pointerLeave(slider, { pointerType: 'touch' });
   expect(onChange).toHaveBeenCalledExactlyOnceWith(200);
 });
 
-it('selects on a tap but not on the press that may start a scroll, and keeps the last move before the pointer leaves', () => {
+it('selects on a tap but not on the press that may start a scroll, and lets a hovered time go with the pointer', () => {
   const onChange = vi.fn();
   render(chart({ inspection: { summary: 'Queue', stops, timeMs: 100, onChange } }));
   const slider = screen.getByRole('slider');
@@ -149,7 +150,7 @@ it('selects on a tap but not on the press that may start a scroll, and keeps the
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.pointerMove(slider, { clientX: 98, pointerType: 'mouse' });
   fireEvent.pointerLeave(slider, { clientX: 120, pointerType: 'mouse' });
-  expect(onChange).toHaveBeenCalledExactlyOnceWith(200);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
 });
 
 it('cancels queued work on a linked endpoint key and on withdrawal', () => {
@@ -195,4 +196,128 @@ it('keeps stops beyond the tip sampling limit and ignores stale or unordered rea
     expect(screen.getByText(/Readings are not shown/)).toBeTruthy();
     expect(screen.getByRole('img')).toBeTruthy();
   }
+});
+
+it('reads every instant from the series when only the time is shared, in the words of the table, and keeps the summary of the values', () => {
+  const at = (minute: number) => Date.UTC(2026, 11, 14, 11, minute);
+  const two = [
+    { id: 'in', label: 'In', tone: 'blue', points: [{ timeMs: at(0), value: 0 }, { timeMs: at(1), value: null }, { timeMs: at(2), value: 4 }] },
+    { id: 'out', label: 'Out', tone: 'cyan', points: [{ timeMs: at(0), value: 7 }, { timeMs: at(1), value: 8 }] },
+  ] as const;
+  const onChange = vi.fn();
+  const draw = (timeMs: number | null) => chart({ series: two, range: undefined, zone: 'utc', format: (value) => `${String(value)} MB`, inspection: { timeMs, onChange } });
+  const view = render(draw(null));
+  expect(screen.getByRole('img', { name: 'Work: In latest 4 MB, lowest 0 MB, highest 4 MB; Out latest 8 MB, lowest 7 MB, highest 8 MB' })).toBeTruthy();
+  expect(document.querySelector('[data-ov-part="column"]')).toBeNull();
+  const texts = [0, 1, 2].map((minute) => {
+    view.rerender(draw(at(minute)));
+    return screen.getByRole('slider').getAttribute('aria-valuetext');
+  });
+  // A zero, a gap that is reported and an instant one series has no sample at are three things.
+  expect(texts).toEqual(['Dec 14, 11:00 · In 0 MB · Out 7 MB', 'Dec 14, 11:01 · In no data · Out 8 MB', 'Dec 14, 11:02 · In 4 MB']);
+  fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
+  expect(onChange).toHaveBeenLastCalledWith(at(0));
+});
+
+/** Two linked charts whose time the test holds, as a page does. */
+function Pair() {
+  const [timeMs, onChange] = useState<number | null>(null);
+  return <>{chart({ inspection: { stops, timeMs, onChange } })}{chart({ inspection: { stops, timeMs, onChange } })}<button type="button">Elsewhere</button></>;
+}
+
+describe('a time that is held', () => {
+  const sliders = () => screen.getAllByRole('slider');
+  const said = () => sliders().map((slider) => slider.getAttribute('aria-valuetext'));
+  const none = 'No reading selected';
+  const move = (slider: HTMLElement, clientX: number, init = {}) => {
+    fireEvent.pointerMove(slider, { clientX, pointerType: 'mouse', ...init });
+    act(() => {
+      vi.runAllTimers(); 
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('stays where it was clicked while the pointer crosses the charts, and follows it again once the focus is elsewhere', () => {
+    render(<Pair />);
+    const [first, second] = sliders();
+    fireEvent.pointerDown(first!, { button: 0, buttons: 1, clientX: 30, pointerType: 'mouse' });
+    expect(said()).toEqual(['Missing', 'Missing']);
+    move(first!, 100);
+    move(second!, 0);
+    fireEvent.pointerLeave(second!, { pointerType: 'mouse' });
+    expect(said()).toEqual(['Missing', 'Missing']);
+    // A drag moves it all the same.
+    move(first!, 100, { buttons: 1 });
+    expect(said()).toEqual(['Reported', 'Reported']);
+    screen.getByRole('button', { name: 'Elsewhere' }).focus();
+    move(second!, 0);
+    expect(said()).toEqual(['Zero', 'Zero']);
+    fireEvent.pointerLeave(second!, { pointerType: 'mouse' });
+    expect(said()).toEqual([none, none]);
+  });
+
+  it('is let go with Escape, which is left alone when there is nothing to let go', () => {
+    render(<Pair />);
+    const [first] = sliders();
+    first!.focus();
+    expect(fireEvent.keyDown(first!, { key: 'Escape' })).toBe(true);
+    fireEvent.keyDown(first!, { key: 'Home' });
+    move(first!, 100);
+    expect(said()).toEqual(['Zero', 'Zero']);
+    expect(fireEvent.keyDown(first!, { key: 'Escape' })).toBe(false);
+    expect(said()).toEqual([none, none]);
+    move(first!, 100);
+    expect(said()).toEqual(['Reported', 'Reported']);
+  });
+
+  it('does not start a text selection, and follows a move that came before the last one was drawn', () => {
+    const onChange = vi.fn();
+    const draw = (timeMs: number) => chart({ inspection: { stops, timeMs, onChange } });
+    const view = render(draw(100));
+    const [slider] = sliders();
+    expect(fireEvent.pointerDown(slider!, { button: 0, clientX: 0, pointerType: 'mouse' })).toBe(false);
+    slider!.blur();
+    fireEvent.pointerMove(slider!, { clientX: 98, pointerType: 'mouse' });
+    view.rerender(draw(130));
+    act(() => {
+      vi.runAllTimers(); 
+    });
+    expect(onChange).toHaveBeenLastCalledWith(200);
+  });
+});
+
+it('words only the readings it shows, and keeps the row of the reading when the data goes', () => {
+  const format = vi.fn(String);
+  const many = [{ ...series[0], points: Array.from({ length: 20_000 }, (_, i) => ({ timeMs: i, value: i })) }];
+  const inspection = { timeMs: null, onChange: vi.fn() };
+  const view = render(chart({ series: many, range: undefined, format, inspection }));
+  expect(format.mock.calls.length).toBeLessThan(1000);
+  view.rerender(chart({ series: [{ ...series[0], points: [] }], inspection }));
+  expect(document.querySelector('[data-ov-part="reading"]')).not.toBeNull();
+});
+
+it('prints a threshold at the top of the axis under its line, clear of the reading', () => {
+  render(chart({ max: 100, thresholds: [{ value: 100, label: 'Limit 100' }, { value: 50, label: 'Half' }] }));
+  const under = (name: string) => screen.getAllByText(name).find((node) => node.dataset.ovPart === 'threshold-label')?.hasAttribute('data-ov-under');
+  expect([under('Limit 100'), under('Half')]).toEqual([true, false]);
+});
+
+it('leaves no line of a series that has gone when two had one id, and prints whole milliseconds', () => {
+  const one = { ...series[0], points: [{ timeMs: 100.45654, value: 1 }, { timeMs: 200, value: 2 }] };
+  const inspection = { timeMs: 100.45654, onChange: vi.fn() };
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const view = render(chart({ zone: 'utc', series: [one, one, { ...one, id: 'b' }], inspection }));
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Jan 1, 00:00:00\.100 · /);
+  view.rerender(chart({ series: [{ ...one, id: 'b' }], inspection }));
+  expect(document.querySelectorAll('[data-ov-part="line"]')).toHaveLength(1);
+  expect(error).not.toHaveBeenCalled();
+  error.mockRestore();
 });

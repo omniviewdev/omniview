@@ -65,10 +65,11 @@ func desktopAllowed() []string {
 }
 
 // contextSourceAllowed is what the reader of signals for page context imports: the hub and its frames, the port that it
-// implements, and the identity of a caller and of a connection.
+// implements, and the identity of a caller, of a connection and of the resource whose reads it keeps.
 func contextSourceAllowed() []string {
 	return []string{
 		sdkPkg + "signals",
+		sdkPkg + "resource/v2",
 		sdkPkg + "severity",
 		backend + "access",
 		backend + "agentcontext",

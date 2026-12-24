@@ -167,6 +167,25 @@
     stroke: none;
   }
 
+  .bar {
+    fill: var(--_tone);
+  }
+
+  /* A bucket of zero: a mark on the baseline, so that quiet is told from no sample. */
+  .zero {
+    fill: none;
+    stroke: var(--ov-fg-muted);
+    stroke-width: 3;
+  }
+
+  /* A bucket that was not recorded, over the whole height. */
+  .gap {
+    fill: var(--ov-fg);
+    fill-opacity: 0.05;
+    stroke: var(--ov-chart-axis);
+    stroke-dasharray: 3 3;
+  }
+
   .threshold {
     stroke: var(--_tone);
     stroke-dasharray: 4 4;
@@ -182,6 +201,10 @@
     color: var(--ov-fg-muted);
     transform: translateY(-100%);
     white-space: nowrap;
+  }
+
+  .thresholdLabel[data-ov-under] {
+    transform: none;
   }
 
   /* The tip of an instant covers the plot from halfway to the instant before it to halfway to the next; on hover, a guide stands at the instant. */
@@ -288,7 +311,9 @@
     background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
+  /* A layer of its own: WebKit otherwise paints every line of the chart again for each move of the guide. */
   .cursor {
+    will-change: transform;
     cursor: crosshair;
     touch-action: pan-y pinch-zoom;
   }
@@ -306,6 +331,15 @@
     width: 1px;
     background-color: var(--ov-fg);
     pointer-events: none;
+  }
+
+  /* On bars the guide is the whole bucket: its two edges, and a wash that leaves the colours of the bar. */
+  .guide[data-ov-bucket] {
+    left: calc(var(--_at, 0) * 100%);
+    box-sizing: border-box;
+    width: max(1px, calc(var(--_width, 0) * 100%));
+    border-inline: 1px solid var(--ov-fg);
+    background-color: var(--ov-hover-row);
   }
 
   @media (forced-colors: active) {

@@ -505,27 +505,25 @@ async function busy(browser, url, viewport, where) {
   const wrong = judgeLoader({ timeline, timers });
   if (wrong !== undefined) fail(where, `${wrong}; timers ${JSON.stringify(timers)}`);
   if (timeline[0]?.busy !== 'true') fail(where, 'aria-busy was not set with the initial icon');
-  // Sample the actual animation at two angles. Rotating the viewport instead of its artwork changes the
-  // client rectangle even if the layout width is unchanged. A static keyframe must not pass by name alone.
+  // Sample the actual animation at two angles. The svg box turns (an engine composites that; a shape inside the svg
+  // it cannot), so its client rectangle grows with the angle. What must hold still is the 16 px slot: the centre the
+  // box turns about. A static keyframe must not pass by name alone.
   const { spinning, turns, fixed } = await page.locator(busyIcon).evaluate((svg) => {
-    const artwork = svg.firstElementChild;
-    const spinning = getComputedStyle(artwork).animationName;
-    const animation = artwork.getAnimations().find((item) => item.effect.getTiming().iterations === Infinity);
+    const spinning = getComputedStyle(svg).animationName;
+    const animation = svg.getAnimations().find((item) => item.effect.getTiming().iterations === Infinity);
     if (!animation || animation.playState !== 'running') return { spinning, turns: false };
     animation.pause();
     animation.currentTime = 0;
     const before = svg.getBoundingClientRect();
-    const first = getComputedStyle(artwork).transform;
+    const first = getComputedStyle(svg).transform;
     animation.currentTime = animation.effect.getTiming().duration / 8;
     const after = svg.getBoundingClientRect();
-    return {
-      spinning, turns: first !== getComputedStyle(artwork).transform,
-      fixed: before.width === 16 && before.height === 16 && before.x === after.x && before.y === after.y && before.width === after.width && before.height === after.height,
-    };
+    const moved = Math.max(Math.abs(before.x + before.width / 2 - after.x - after.width / 2), Math.abs(before.y + before.height / 2 - after.y - after.height / 2));
+    return { spinning, turns: first !== getComputedStyle(svg).transform, fixed: before.width === 16 && before.height === 16 && moved < 0.05 };
   });
   if (timeline.at(-1)?.glyph === 'loader') {
     if (!turns || spinning === 'none') fail(where, 'the loader does not turn');
-    if (fixed === false) fail(where, 'the loader moves or resizes its 16 px viewport');
+    if (fixed === false) fail(where, 'the loader moves or resizes its 16 px slot');
   }
   const ariaBusy = await page.evaluate(() => document.querySelector('[data-example="Button/Busy"] button').getAttribute('aria-busy'));
   if (ariaBusy !== 'true') fail(where, 'aria-busy is not true');
@@ -534,10 +532,10 @@ async function busy(browser, url, viewport, where) {
   const still = await browser.newContext({ viewport, reducedMotion: 'reduce' });
   const quiet = await still.newPage();
   await waitForLoader(quiet, url);
-  const reduced = await quiet.locator(busyIcon).evaluate((svg) => ({ glyph: svg.getAttribute('data-ov-glyph'), animation: getComputedStyle(svg.firstElementChild).animationName }));
+  const reduced = await quiet.locator(busyIcon).evaluate((svg) => ({ glyph: svg.getAttribute('data-ov-glyph'), animation: getComputedStyle(svg).animationName }));
   if (reduced.glyph !== 'loader' || reduced.animation !== 'none') fail(where, `reduced motion: ${JSON.stringify(reduced)}, expected a still loader`);
   // This parts page has no settings service. Exercise the kit's document contract on its real loader; the settings seam drives the same attribute from the control in a running host.
-  const motionName = (preference) => quiet.locator(`${busyIcon} > :first-child`).evaluate((glyph, value) => {
+  const motionName = (preference) => quiet.locator(busyIcon).evaluate((glyph, value) => {
     if (value !== undefined) document.documentElement.setAttribute('data-ov-motion', value);
     return getComputedStyle(glyph).animationName;
   }, preference);

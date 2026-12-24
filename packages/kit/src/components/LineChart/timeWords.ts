@@ -40,7 +40,7 @@ export function timeWords(instants: readonly number[], timeZone: string): { read
         return day;
       }
 
-      const part = millis ? `.${String(timeMs - Math.floor(timeMs / 1000) * 1000).padStart(3, '0')}` : '';
+      const part = millis ? `.${String(Math.floor(timeMs) - Math.floor(timeMs / 1000) * 1000).padStart(3, '0')}` : '';
       return `${day}, ${two(civil.hour)}:${two(civil.minute)}${seconds ? `:${two(civil.second)}${part}` : ''}${zones ? ` ${zoneAbbreviation(timeMs, timeZone)}` : ''}`;
     },
   };

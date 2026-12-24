@@ -10,7 +10,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	grpcplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -20,8 +19,8 @@ type allowedLoan struct{}
 
 func (allowedLoan) MayBorrow(string, sdkaction.Descriptor) error { return nil }
 
-func (allowedLoan) Borrow(ctx context.Context, _ string, _ sdkaction.Descriptor, _ string) (actions.Loan, error) {
-	return actions.Loan{Context: ctx, PluginName: "Guest", OwnerName: "Widgets", Check: func() error { return nil }}, nil
+func (allowedLoan) Borrow(ctx context.Context, _ string, _ sdkaction.Descriptor, _ string, _ *sdkresource.ResourceReference) (actions.Loan, error) {
+	return actions.Loan{Context: ctx, PluginName: "Guest", OwnerName: "Widgets", ChosenKind: "Nodes", Check: func() error { return nil }}, nil
 }
 
 // answeringPlugin is the plugin over its real transport, but for the prepared run: the SDK's server binds a token to its own
@@ -81,15 +80,27 @@ func TestAWindowRunsABorrowedActionThroughTheController(t *testing.T) {
 	}
 	_, err = f.actions.Run(f.owner, actionBaselinePlugin, "unary", encodeActionBaselineWails(t, request))
 	require.NoError(t, err)
-	accepted, err := f.actions.Run(f.owner, actionBaselinePlugin, "tracked", encodeActionBaselineWails(t, sdkactivity.StartResourceActionRequest{
-		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkresource.ActivityPresentation{Title: "Mark"},
+	// The tracked run is chosen on an object: the host fills the node from it.
+	filled := request
+	filled.Input = sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{}}
+	accepted, err := f.actions.Run(f.owner, actionBaselinePlugin, "tracked", encodeActionBaselineWails(t, map[string]any{
+		"pluginID": actionBaselinePlugin, "request": filled, "presentation": sdkresource.ActivityPresentation{Title: "Mark"},
+		"chosen": actions.Chosen{
+			Reference: sdkresource.ResourceReference{Address: sdkresource.ResourceAddress{Provider: "p", Authority: "a", Type: "nodes", ID: "ip-10-0-1-7"}},
+			Fill:      map[string]string{"node": "id"},
+		},
 	}))
 	require.NoError(t, err)
+	var nodes []string
 	for range 2 {
 		ran := <-plugin.ran
 		require.Equal(t, request.Route, ran.Route)
 		require.NotEmpty(t, ran.DelegationToken)
+		nodes = append(nodes, ran.Input.Map["node"].String)
 	}
+	require.Equal(t, []string{"ip-10-0-1-7", "ip-10-0-1-7"}, nodes)
+	require.Contains(t, asked[1].Borrowed.Given, access.Given{Name: "node", Value: "ip-10-0-1-7", Filled: true})
+	require.Equal(t, &access.BorrowedObject{Kind: "Nodes", ID: "ip-10-0-1-7", Scope: []string{}}, asked[1].Borrowed.Object)
 	require.Len(t, asked, 2, "each run is asked about")
 	require.Equal(t, "Widgets", asked[0].Borrowed.Owner)
 	require.Equal(t, "widgets", asked[0].Borrowed.OwnerID)

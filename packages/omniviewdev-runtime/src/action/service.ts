@@ -16,6 +16,7 @@ export function invokeAction<T>(
 // Run returns only the member for the requested lane on success.
 type RunResults = {
   unary: { value: Value };
+  chosen: { value: Value };
   read: { value: Value };
   run: { value: Value };
   stream: { handle: string };

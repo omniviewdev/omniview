@@ -10,7 +10,7 @@
 //                             a press on a column header sorts a list (K3a): the Pods list by Restarts and the Deployments list by Age, twice each, against `kubectl get <kind> -A -o json` (sort.mjs)
 //                             a Pod that declares a port offers Forward port in its page's menu (PF3-k8s, plugin #288), and the forward started from it is listed in the Ports tool as `localhost:<port> → :8080/TCP`, the host the plugin states (parity.mjs, `checkForward`)
 //                             control-fixture-absent: both checks, the Pods list's and the Overview's, must report FIXTURE_MISSING (cluster without the fixture)
-//                             control-plugin-absent:  the Pods check must report PAGE_MISMATCH with no rows and the Overview check OVERVIEW_MISMATCH with no tab (host without the plugin: the kit's empty state of the plugin list)
+//                             control-plugin-absent:  the Pods check must report PAGE_MISMATCH with no rows and the Overview check OVERVIEW_MISMATCH with no tab (host without the plugin: the first-start screen, "No plugins yet")
 //                             control-bundle-absent:  the Pods check must report PAGE_MISMATCH with no rows and the Overview check OVERVIEW_MISMATCH with no section (plugin installed without assets/: "Couldn't load Kubernetes"), and the failure must be found from the empty
 //                                                     window's rail: an entry "Kubernetes, did not load" whose tip says why and whose choice opens the page that names it
 //                             unavailable-group:      INV4 (plugin #281): the host started AFTER an API group that cannot answer was registered (an APIService whose Service has no endpoints: unavailable-group.yaml, applied by the workflow before the host starts): the plugin's page opens from the list of plugins and lists the Pods with no press on Retry, no request the host refused, and the connection's facts name the group (unavailable.mjs)
@@ -55,6 +55,17 @@ async function failure(options, check = checkParity) {
   return assert.fail('the check passed where it must fail: the negative control is blind');
 }
 
+// A window with no plugin says so on its first-start screen (#1874), which is no list page: the reader of the checks finds no page there.
+async function saysNoPlugins() {
+  const page = await openWindow(browser, baseURL);
+  try {
+    await page.getByRole('heading', { level: 1, name: 'Plugins', exact: true }).waitFor({ timeout: 15_000 });
+    await page.getByText('No plugins yet', { exact: true }).waitFor({ timeout: 15_000 });
+  } finally {
+    await page.close();
+  }
+}
+
 if (mode === 'control-fixture-absent') {
   test('negative control: a cluster without the fixture fails the check', async () => {
     const error = await failure();
@@ -70,9 +81,7 @@ if (mode === 'control-fixture-absent') {
     const error = await failure({ timeoutMs: 15_000 });
     assert.equal(error.code, 'PAGE_MISMATCH', error.message);
     assert.deepEqual(error.detail.pageNames, [], 'with the plugin absent the page lists no Pods');
-    // The window has no plugin to open: the host's own screen says so, in the kit's empty state, under the name of the list of plugins.
-    assert.equal(error.detail.read.state, 'empty', error.message);
-    assert.match(error.detail.status ?? '', /No Plugins/, 'the page must be stopped at the list of plugins');
+    await saysNoPlugins();
   });
   test('negative control: a host without the Kubernetes plugin has no Overview to read: the Overview check fails at the list of plugins', async () => {
     const error = await failure({ timeoutMs: 15_000 }, checkOverview);
@@ -80,8 +89,7 @@ if (mode === 'control-fixture-absent') {
     assert.equal(error.detail.pressed, false, 'the window has no row for the plugin to press');
     assert.deepEqual(error.detail.overview.tabs, [], 'no page opened');
     assert.deepEqual(error.detail.overview.sections, [], 'with the plugin absent the page draws no section');
-    assert.equal(error.detail.page.state, 'empty', error.message);
-    assert.match(error.detail.page.status ?? '', /No Plugins/, 'the page must be stopped at the list of plugins');
+    await saysNoPlugins();
   });
 } else if (mode === 'control-bundle-absent') {
   test('negative control: the Kubernetes plugin installed without its bundle fails the check at the plugin', async () => {

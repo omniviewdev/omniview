@@ -42,6 +42,8 @@ func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *
 		selection = base + " Context sharing is set to selection: they may be shown the page you have open and what you have selected on it"
 		noText    = ", without the text you type into search fields."
 		withText  = ", with the text you type into search fields."
+		// A page says what is found and reported of the resource on it, which the question says too.
+		facts = " This includes check results, current values and recent events of the resource on that page."
 	)
 	cases := []struct {
 		name       string
@@ -51,11 +53,11 @@ func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *
 		sharing    string
 		searchText string
 	}{
-		{"the default of a document", "", nil, page + noText, "page", "off"},
-		{"the default of a document that was saved before the keys", olderDocument, nil, page + noText, "page", "off"},
-		{"page with search text", "", []step{searchTextSwitch(true)}, page + withText, "page", "on"},
-		{"selection", "", []step{sharingLevel(SharingSelection)}, selection + noText, "selection", "off"},
-		{"selection with search text", "", []step{sharingLevel(SharingSelection), searchTextSwitch(true)}, selection + withText, "selection", "on"},
+		{"the default of a document", "", nil, page + noText + facts, "page", "off"},
+		{"the default of a document that was saved before the keys", olderDocument, nil, page + noText + facts, "page", "off"},
+		{"page with search text", "", []step{searchTextSwitch(true)}, page + withText + facts, "page", "on"},
+		{"selection", "", []step{sharingLevel(SharingSelection)}, selection + noText + facts, "selection", "off"},
+		{"selection with search text", "", []step{sharingLevel(SharingSelection), searchTextSwitch(true)}, selection + withText + facts, "selection", "on"},
 		{"sharing off", "", []step{sharingLevel(SharingOff)}, off, "off", "off"},
 		{"sharing off with search text on", "", []step{searchTextSwitch(true), sharingLevel(SharingOff)}, off, "off", "on"},
 	}

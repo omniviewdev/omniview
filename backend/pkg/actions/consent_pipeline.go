@@ -589,6 +589,12 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
 			return err
 		}
+		if chosen := chosenOf(ctx); chosen != nil {
+			confirmation.Borrowed.Object = chosen.object(lent.kind)
+			for i, given := range confirmation.Borrowed.Given {
+				_, confirmation.Borrowed.Given[i].Filled = chosen.Fill[given.Name]
+			}
+		}
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))

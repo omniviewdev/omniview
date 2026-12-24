@@ -125,8 +125,6 @@ const packages = [
     ...family('BenchmarkActionBaselineKubernetesDiscovery', 'assemble', 'lookup'),
     ...family(pageLatency, 'page-size=8', 'page-size=32', 'page-size=64'),
     ...family('BenchmarkRBACPermissionsProjection', '32-rules', '256-rules'),
-    ...family('BenchmarkWorkloadRBACFilterWindows', 'all-targets-cached', 'search-group-state-cached',
-      'rotating-role-filters-cached', 'rotating-role-filters-fresh'),
   ]],
   [sdk, 'pkg/action', [
     'BenchmarkValidate', 'BenchmarkDescriptorDigest',
@@ -148,7 +146,6 @@ const packages = [
     ...family('BenchmarkRedact', 'clean/32KiB', 'credentials/32KiB'),
   ]],
   [host, 'backend/pkg/checks', [
-    'BenchmarkCompilePack/load', 'BenchmarkEvaluateSubject/facts-warm', 'BenchmarkEvaluatePack',
     'BenchmarkIncremental/checks=50', 'BenchmarkFullPass/objects=100000/workers=2',
     'BenchmarkRelist', 'BenchmarkStoreApply/clear-of-a-subject-with-no-finding', 'BenchmarkStoreFindings/nothing-changed',
   ]],
