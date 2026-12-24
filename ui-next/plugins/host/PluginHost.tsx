@@ -91,7 +91,7 @@ import { dataSourcesPage } from '../../shell/data-sources-page';
 import { openable } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import type { GraphHostV1 } from '@omniviewdev/runtime/ui/v2';
-import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { providePageApplyGate } from '../loader/pageApplyGate';
 import { ActionDialogs } from './actions/ActionDialogs';
@@ -1678,23 +1678,35 @@ type ConnectionFaceProps = {
   readonly frames: PageFrames;
   readonly names: ConnectionNames;
   readonly connections: ConnectionsHostV1;
+  /** The dimensions the plugin declared (SC1): the page names the one it follows. */
+  readonly dimensions: readonly ScopeDimensionV1[] | undefined;
 };
 
 /**
  * The face and the scope lane of a custom page that is read in a connection (KL2), published as a list page's frame is: the connection's NAME, from the window's own list of connections (else the one this window has learned for it), as the face that says the connection, which the host makes
- * the control of the picker every lane has. It draws nothing, and it is mounted for a page of a connection alone: a page that is read in no connection publishes none, so no lane claims a connection for it.
+ * the control of the picker every lane has, and after it the control of the dimension the page follows. It draws nothing, and it is mounted for a page of a connection alone: a page that is read in no connection publishes none, so no lane claims a connection for it.
  */
-function ConnectionFace({ pluginId, pluginName, route, page, frames, names, connections }: ConnectionFaceProps) {
+function ConnectionFace({ pluginId, pluginName, route, page, frames, names, connections, dimensions }: ConnectionFaceProps) {
   const connection = connectionOf(route);
   const listed = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
   const name = connection === undefined ? undefined : (listed.connections.find((candidate) => candidate.key === connection)?.name ?? names.get(pluginId, connection));
   const face = useMemo(() => describeCustom(pluginName, route, page, name), [pluginName, route, page, name]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
+  const followed = dimensions?.find(({ dimension }) => page.dimensions?.includes(dimension));
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
-    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, path, scope: name === undefined ? undefined : [{ label: 'Connection', icon: 'server', text: name, role: 'connection' }] });
-  }, [frames, route, face.title, page.icon, path, name, generation]);
+    const scope: ShellScopeFace[] = [];
+    if (name !== undefined) {
+      scope.push({ label: 'Connection', icon: 'server', text: name, role: 'connection' });
+    }
+
+    if (followed !== undefined) {
+      scope.push({ label: followed.label, icon: followed.icon, text: followed.words.all, dimension: followed.dimension });
+    }
+
+    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, path, scope: scope.length === 0 ? undefined : scope });
+  }, [frames, route, face.title, page.icon, path, name, followed, generation]);
 
   return null;
 }
@@ -1877,7 +1889,7 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
   const { Body } = page;
   return (
     <>
-      {page.scope === 'connection' ? <ConnectionFace pluginId={entry.id} pluginName={entry.contribution.plugin.name} route={route} page={page} frames={frames} names={names} connections={connections} /> : null}
+      {page.scope === 'connection' ? <ConnectionFace pluginId={entry.id} pluginName={entry.contribution.plugin.name} route={route} page={page} frames={frames} names={names} connections={connections} dimensions={entry.contribution.scopes} /> : null}
       <Body context={context} />
     </>
   );

@@ -159,8 +159,8 @@ const (
 const codeInternal = "INTERNAL"
 
 // StateOfSession maps what a source session says of itself onto a [DataState], for the reader of the binding whose upstream key is key. What a session says is a
-// [HostSourceStatus], the one status type: the status that a view tells its window is the session's status with the mark that the window is over its budget of bytes
-// (Degraded), and that is the status to map for a reader. The table reads the state word, the coverage that the snapshot's end reported, the error of a failed session
+// [HostSourceStatus], the one status type: the status that a view tells its window is the session's status with the mark that its rows are not kept current now
+// (Degraded: the window is over its budget of bytes, or the server does not answer), and that is the status to map for a reader. The table reads the state word, the coverage that the snapshot's end reported, the error of a failed session
 // and that mark. It does not read the count, which says how many and not how things stand, nor the mode, nor the continuity, which says how a source follows its
 // snapshot: the table already says that a session is followed or is not. A state word is read as the session writes it, and a word that is not a [SessionState] is not
 // trusted. asOf is when the session last confirmed the data, and the zero time when it has not.
@@ -169,7 +169,7 @@ const codeInternal = "INTERNAL"
 //
 //	opening        loading      stale  coverage unknown
 //	snapshotting   loading      stale  coverage unknown
-//	following      ready        live   coverage of the snapshot; stale while the window is over its budget
+//	following      ready        live   coverage that the source last reported; stale while Degraded
 //	finished       ready        stale  coverage of the snapshot
 //	resetRequired  loading      stale  coverage unknown
 //	failed         denied, unavailable or failed, by the error's code; stale; coverage unknown; the error
@@ -181,7 +181,7 @@ const codeInternal = "INTERNAL"
 // the byte budget holds events back and cuts none. A session that is followed is live; every other state holds the last that the session confirmed, or nothing.
 //
 // The rows say what the four flags that the runtime derives from the same words say today: syncing is loading, synced is ready, live is ready and live, and a source
-// error is a failure, a denial or an unavailable source. The one addition is the byte budget: a window over it is told stale, and nothing in the runtime reads that yet.
+// error is a failure, a denial or an unavailable source. The one addition is Degraded, which is told as stale.
 func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState {
 	var s DataState
 	s.Coverage, s.Truncated, s.AsOf = CoverageUnknown, TruncationNone, asOf
