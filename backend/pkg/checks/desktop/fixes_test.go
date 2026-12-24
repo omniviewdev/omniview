@@ -139,7 +139,7 @@ func TestTheFixesAreAskedAsTheWindowAndAnsweredWithoutParams(t *testing.T) {
 			Changes: []sdkaction.Change{{Path: "/size", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}},
 		}}
 		r.fixes.applied = fix.Applied{Record: "record-1"}
-		r.fixes.runs = []fix.Run{{FixID: "restart", Record: "record-1", State: fix.State("verifying"), CanRollBack: true}}
+		r.fixes.runs = []fix.Run{{FixID: "restart", Title: "Restart it", Record: "record-1", State: fix.State("verifying"), CanRollBack: true}}
 
 		answers := map[string]string{}
 		for request, call := range fixCalls(r) {
@@ -163,7 +163,7 @@ func TestTheFixesAreAskedAsTheWindowAndAnsweredWithoutParams(t *testing.T) {
 			"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":[],"blockers":[]}`,
 			answers[`{`+findingText+`,"fix":"restart"}`])
 		assert.JSONEq(t, `{"record":"record-1"}`, answers[`{`+findingText+`,"fix":"restart","offer":"abc"}`])
-		assert.JSONEq(t, `{"runs":[{"fix":"restart","record":"record-1","state":"verifying","canRollBack":true}]}`,
+		assert.JSONEq(t, `{"runs":[{"fix":"restart","title":"Restart it","record":"record-1","state":"verifying","canRollBack":true}]}`,
 			answers[`{`+findingText+` }`])
 	})
 }

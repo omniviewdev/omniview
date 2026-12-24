@@ -15,15 +15,18 @@ import (
 
 // Run is one run of a fix of a finding, and where it stands.
 type Run struct {
-	FixID  string
+	FixID string
+	// Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+	Title  string
 	Record string
 	State  State
 	// OfRun is the record of the fix that this run undoes, empty for a fix.
 	OfRun string
 	// Started is when the run was asked for, and Ended when it ended, zero while it has not.
 	Started, Ended time.Time
-	// CanRollBack says Rollback takes the record of this run. It does not say the rollback will be asked: the ledger
-	// does not know whether the finding is still held, and Rollback refuses one that is not.
+	// CanRollBack says Rollback takes the record of this run, and that the object was not found gone or replaced when
+	// the runs were read. It does not say the rollback will be asked: the finding may be held no longer, which Rollback
+	// refuses.
 	CanRollBack bool
 }
 
@@ -32,18 +35,37 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	if err := admit(ctx, f, ""); err != nil {
 		return nil, err
 	}
+	runs, wrote := c.remembered(f)
+	if !slices.ContainsFunc(runs, func(run Run) bool { return run.CanRollBack }) {
+		return runs, nil
+	}
+	// The object can go after its run was decided, which nothing tells the ledger.
+	judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range runs {
+		runs[i].CanRollBack = runs[i].CanRollBack && !gone(judged, wrote[i])
+	}
+	return runs, nil
+}
+
+// remembered is the runs of a finding as the ledger has them, and the incarnation of the object that each was bound to.
+func (c *Coordinator) remembered(f Finding) ([]Run, []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var runs []Run
+	var wrote []string
 	for _, e := range c.ledger {
 		if e.finding == f {
 			runs = append(runs, Run{
-				FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, CanRollBack: e.undoable(),
+				FixID: e.fixID, Title: e.title, Record: e.record, State: e.state, OfRun: e.of, CanRollBack: e.undoable(),
 				Started: e.started, Ended: e.ended,
 			})
+			wrote = append(wrote, e.bound.incarnation)
 		}
 	}
-	return runs, nil
+	return runs, wrote
 }
 
 // Changed says that a finding changed. It only marks the runs that wait for it and returns.
@@ -281,9 +303,8 @@ func old(judged checks.Judgement, e *entry) bool {
 // the params that the run was bound to, shows that the run cleared it.
 func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 	now := boundTo(judged)
-	replaced := now.incarnation != "" && e.bound.incarnation != "" && now.incarnation != e.bound.incarnation
 	switch {
-	case judged.State == checks.JudgeGone || replaced:
+	case gone(judged, e.bound.incarnation):
 		return StateGone
 	case judged.State == checks.JudgeClear && proves(judged, now, e):
 		return StateCleared
@@ -293,6 +314,12 @@ func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 		return StateNotCleared
 	}
 	return StateUnproven
+}
+
+// gone says a judgement is of no object, or of another one than incarnation names.
+func gone(judged checks.Judgement, incarnation string) bool {
+	now := judged.Reference.Incarnation
+	return judged.State == checks.JudgeGone || now != nil && *now != "" && incarnation != "" && *now != incarnation
 }
 
 func proves(judged checks.Judgement, now bound, e *entry) bool {

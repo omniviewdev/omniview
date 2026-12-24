@@ -20,15 +20,19 @@ export type FixesRead = {
   /** The offers, and the runs that are remembered. */
   readonly offers: OffersAnswer | undefined;
   readonly runs: readonly FixRun[];
-  /** The titles of the fixes as the offers of this sheet said them, which a run is named by when its fix is offered no more. */
-  readonly titles: Readonly<Record<string, string>>;
   /** Why they were not read, in the host's words, and whether reading them again may help. */
   readonly unread: string | undefined;
   readonly retry: boolean;
 };
 
 /** What came of a press that changed nothing, or of a link that did not open: `at` is what was pressed. */
-export type Said = { readonly at: string; readonly tone: 'error' | 'warning'; readonly words: string };
+export type Said = {
+  readonly at: string;
+  readonly tone: 'error' | 'warning';
+  readonly words: string;
+  /** Of an apply that certainly ran nothing: it is still said once the finding is resolved, which may be why. */
+  readonly notRun?: boolean;
+};
 
 /** What a person asked to see of one fix before it is run: the offer as the preview answered it, which is what an apply names. */
 export type FixPreview = { readonly fix: string; readonly offer: FixOffer | undefined; readonly step: PreviewStep };
@@ -135,21 +139,17 @@ async function listed(api: FindingApi, { plugin, connection, id }: FindingRef, c
 }
 
 /**
- * The fixes of a finding: what is offered, where it can be read, and the runs that are remembered, which the host tells also of a finding that it serves no more. `titles` gathers what each offer was called.
+ * The fixes of a finding: what is offered, where it can be read, and the runs that are remembered, which the host tells also of a finding that it serves no more.
  */
-async function fixesOf(api: FindingApi, { plugin, connection, id }: FindingRef, offered: boolean, titles: Map<string, string>): Promise<FixesRead> {
+async function fixesOf(api: FindingApi, { plugin, connection, id }: FindingRef, offered: boolean): Promise<FixesRead> {
   const of = JSON.stringify({ plugin, connection, id });
   try {
     const [offers, runs] = await Promise.all([offered ? api.offers(of) : undefined, api.fixRuns(of)]);
-    for (const offer of offers?.fixes ?? []) {
-      titles.set(offer.id, offer.title);
-    }
-
-    return { offers: offers ?? undefined, runs: runs?.runs ?? [], titles: Object.fromEntries(titles), unread: undefined, retry: false };
+    return { offers: offers ?? undefined, runs: runs?.runs ?? [], unread: undefined, retry: false };
   } catch (error) {
     const { code, detail } = parseAppError(error);
     const forbidden = code === 'FORBIDDEN';
-    return { offers: undefined, runs: [], titles: Object.fromEntries(titles), unread: forbidden ? FIXES_FORBIDDEN : detail, retry: !forbidden };
+    return { offers: undefined, runs: [], unread: forbidden ? FIXES_FORBIDDEN : detail, retry: !forbidden };
   }
 }
 
@@ -160,7 +160,6 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
   let row = opened;
   /** The latest preview that was asked for: an answer to an older one is not shown. */
   let previews = 0;
-  const titles = new Map<string, string>();
   let snapshot: FindingSnapshot = { ...NOTHING, ...names() };
   let api: FindingApi | undefined;
   let stop: (() => void) | undefined;
@@ -203,14 +202,14 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
       const typeUnread = relisted === undefined ? undefined : (await coverageOf(from))?.types.find((one) => one.type === relisted)?.reason;
       // A finding that cannot be read may have been run for: its runs are asked of all the same.
       const declares = (explanation?.detail.finding.fixes?.length ?? 0) > 0;
-      const fixes = explanation !== undefined && !declares ? undefined : await fixesOf(from, finding, declares, titles);
+      const fixes = explanation !== undefined && !declares ? undefined : await fixesOf(from, finding, declares);
       const absent = explanation === undefined ? await whyAbsent(from) : undefined;
       const by = explanation?.detail.finding.suppressedBy ?? '';
       const suppression = by === '' ? undefined : await suppressionOf(from, finding, by);
       if (current()) {
-        // What was said of a press is of the finding as it then stood.
+        // What was said of a press is of the finding as it then stood, but that an apply ran nothing stays true.
         const turned = absent !== snapshot.absent || explanation?.detail.finding.state !== snapshot.explanation?.detail.finding.state;
-        publish({ explanation: explanation ?? snapshot.explanation, absent, problem, suppression, typeUnread, fixes, failed: false, ...(turned && absent === undefined && explanation?.detail.finding.state === 'resolved' ? { said: undefined } : {}) });
+        publish({ explanation: explanation ?? snapshot.explanation, absent, problem, suppression, typeUnread, fixes, failed: false, ...(turned && absent === undefined && explanation?.detail.finding.state === 'resolved' && snapshot.said?.notRun !== true ? { said: undefined } : {}) });
       }
     },
     () => {
@@ -223,7 +222,7 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
     const fresh = answer?.fresh ?? undefined;
     publish({
       preview: undefined,
-      said: fresh === undefined ? undefined : { at, tone: 'warning', words: OFFER_CHANGED },
+      said: fresh === undefined ? undefined : { at, tone: 'warning', words: OFFER_CHANGED, notRun: at.startsWith('apply:') },
       ...(fresh === undefined || snapshot.fixes === undefined ? {} : { fixes: { ...snapshot.fixes, offers: fresh } }),
     });
   }
@@ -239,7 +238,8 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
       await call(api);
     } catch (error) {
       const { code, detail } = parseAppError(error);
-      publish({ running: undefined, said: code === silent ? undefined : { at: key, tone: 'error', words: detail } });
+      // The host refuses with a conflict only before it writes; any other failure of an apply may have written.
+      publish({ running: undefined, said: code === silent ? undefined : { at: key, tone: 'error', words: detail, notRun: code === 'CONFLICT' && key.startsWith('apply:') } });
       return false;
     }
 

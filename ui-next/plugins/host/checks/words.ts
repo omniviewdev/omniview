@@ -64,19 +64,19 @@ const OFFER_REASONS = {
 /** Why a fix cannot be run; `detail` is the host's own sentence about it. */
 export const offerReasonWords = (reason: string, detail: string | undefined): string => `${said(OFFER_REASONS, reason)}${detail === undefined || detail === '' ? '' : ` ${detail}`}`;
 
-/** What a fix does to the object, and whether it can be undone, which the check says. */
-export function effectWords({ effect, rollback, rollbackReason }: { readonly effect?: string; readonly rollback?: string; readonly rollbackReason?: string }): string {
+/** What a fix does to the object, and whether it can be undone, which the check says. `quoted` follows the words: what the check says of why, to be drawn as its quotation. */
+export function effectWords({ effect, rollback, rollbackReason = '' }: { readonly effect?: string; readonly rollback?: string; readonly rollbackReason?: string }): { readonly words: string; readonly quoted?: string } {
   const does = effect === undefined || effect === '' ? '' : `${said({ write: 'Writes to the object', destructive: 'Destroys something' }, effect)}. `;
-  // What the check says of why is quoted as the check's; why the named action cannot run is the host's own sentence.
   if (rollback === 'none') {
-    return `${does}Cannot be rolled back.${rollbackReason === undefined || rollbackReason === '' ? '' : ` The check says: \u201c${rollbackReason}\u201d.`}`;
+    return rollbackReason === '' ? { words: `${does}Cannot be rolled back.` } : { words: `${does}Cannot be rolled back. The check says: `, quoted: rollbackReason };
   }
 
+  // Why the named action cannot run is the host's own sentence.
   if (rollback === 'unavailable') {
-    return `${does}${rollbackReason ?? ''}`.trim();
+    return { words: `${does}${rollbackReason}`.trim() };
   }
 
-  return rollback === 'bound' ? `${does}Can be rolled back.` : does.trim();
+  return { words: rollback === 'bound' ? `${does}Can be rolled back.` : does.trim() };
 }
 
 /** Where a run of a fix stands. A finding that cleared says only that: another's change gives the same answer. */

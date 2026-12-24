@@ -64,6 +64,7 @@ func boundTo(judged checks.Judgement) bound {
 type entry struct {
 	finding Finding
 	fixID   string
+	title   string
 	record  string
 	state   State
 	bound   bound

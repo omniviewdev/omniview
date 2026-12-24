@@ -56,7 +56,7 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		return Applied{Fresh: &fresh}, resourcev2.NewError("CONFLICT", "The offer is not what it was. Read it again.")
 	}
 	c.mu.Lock()
-	run.bound, run.verify, run.undo = boundTo(judged), offer.Verify, made.undo
+	run.title, run.bound, run.verify, run.undo = offer.Title, boundTo(judged), offer.Verify, made.undo
 	c.mu.Unlock()
 	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, actions.FixRun{
 		Origin: access.Origin{

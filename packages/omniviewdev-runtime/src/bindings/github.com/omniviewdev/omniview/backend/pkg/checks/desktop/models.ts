@@ -639,6 +639,11 @@ export class FixOffer {
  */
 export class FixRun {
     "fix": string;
+
+    /**
+     * Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+     */
+    "title"?: string;
     "record": string;
     "state": string;
 

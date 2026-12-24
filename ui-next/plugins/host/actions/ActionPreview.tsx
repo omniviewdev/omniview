@@ -40,11 +40,14 @@ function Change({ change }: { readonly change: ActionPreviewChange }) {
 /** What the host says as the last warning of a preview that it took values out of (`backend/pkg/actions`, preview.go). */
 const WITHHELD_NOTICES = ['Values that may be secrets are withheld.', 'Values are withheld for this sensitive resource type.'];
 
+/** What the host adds to that notice when it left something out to make room for it. */
+const CUT_NOTES = ['', ' Some warnings were omitted.', ' Some changes were omitted.', ' Some warnings and changes were omitted.'];
+
 /** The host's own warning among those of a preview, or nothing. It is the last one, and it is the host's only where the preview has a value to withhold. */
 function hostNotice({ changes, warnings }: ActionPreview): string | undefined {
   const last = warnings.at(-1);
   const withheld = changes.length === 0 || changes.some((change) => (change.op !== 'add' && change.before === undefined) || (change.op !== 'remove' && change.after === undefined));
-  return withheld && WITHHELD_NOTICES.some((notice) => last === notice || last === `${notice} Some warnings were omitted.`) ? last : undefined;
+  return withheld && WITHHELD_NOTICES.some((notice) => CUT_NOTES.some((cut) => last === `${notice}${cut}`)) ? last : undefined;
 }
 
 const saidByPlugin = (preview: ActionPreview): readonly string[] => (hostNotice(preview) === undefined ? preview.warnings : preview.warnings.slice(0, -1));

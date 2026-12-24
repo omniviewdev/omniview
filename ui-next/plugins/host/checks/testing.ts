@@ -121,12 +121,18 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       return answer;
     },
     applyFix: async (encoded) => {
-      const answer = answered('applyFix', encoded, applied);
+      // What it answers is settled as it is asked, and said when the question is.
+      calls.push(['applyFix', JSON.parse(encoded)]);
+      const answer = applied;
       if (waits > 0) {
         waits -= 1;
         const { promise, resolve } = Promise.withResolvers<void>();
         waiting.push(resolve);
         await promise;
+      }
+
+      if (answer instanceof Error) {
+        throw answer;
       }
 
       return answer;

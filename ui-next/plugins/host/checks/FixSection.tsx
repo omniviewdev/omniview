@@ -10,7 +10,7 @@ import { effectWords, offerReasonWords, PREVIEW_STALE, runWords, timeWords, unpr
 // the person in its consent window before anything runs, and an apply names the offer that was previewed and nothing else. Every value is drawn as text.
 
 /** The answer to a press, where the press was: it takes the focus, which brings it into view however long what stands above it is. */
-function Answer({ said }: { readonly said: Said }) {
+function Answer({ said, words = said.words }: { readonly said: Said; readonly words?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     box.current?.focus();
@@ -18,21 +18,22 @@ function Answer({ said }: { readonly said: Said }) {
 
   return (
     <div ref={box} tabIndex={-1}>
-      <Notice tone={said.tone} live="alert">{said.words}</Notice>
+      <Notice tone={said.tone} live="alert">{words}</Notice>
     </div>
   );
 }
 
 /** What a run is called: its fix, and whether it undoes it. */
-const runName = (run: FixRun, titles: FixesRead['titles']): string => {
-  const title = Object.hasOwn(titles, run.fix) ? titles[run.fix] : run.fix;
+const runName = (run: FixRun): string => {
+  // A check need not title a fix, and a run that is being asked for has not read it yet.
+  const title = run.title === undefined || run.title === '' ? 'Fix' : run.title;
   return run.ofRun === undefined || run.ofRun === '' ? title : `Rollback of ${title}`;
 };
 
 /** The latest run in words, or nothing: what a screen reader is told of as it changes. */
 export function latestRun(fixes: FixesRead | undefined): string {
   const run = fixes?.runs.at(-1);
-  return fixes === undefined || run === undefined ? '' : `${runName(run, fixes.titles)}: ${runWords(run.state)}`;
+  return run === undefined ? '' : `${runName(run)}: ${runWords(run.state)}`;
 }
 
 /** What a button of a change shows while this one, or another, is out. */
@@ -50,10 +51,11 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
   const unrunnable = running === undefined && (offer.reason ?? '') !== '';
   const block = shown === undefined ? undefined : previewBlock(shown.step);
   const key = `apply:${offer.id}`;
+  const effect = effectWords(offer);
   return (
     <li className={styles.fix}>
       <strong>{offer.title}</strong>
-      {manual ? <p>To be done by hand.</p> : <p>{effectWords(offer)}</p>}
+      {manual ? <p>To be done by hand.</p> : <p>{effect.words}{effect.quoted === undefined ? null : <q>{effect.quoted}</q>}</p>}
       {manual ? null : (offer.reason ?? '') !== '' ? <p>{offerReasonWords(offer.reason ?? '', offer.detail)}</p> : (
         <div>
           <Button size="compact" onClick={() => {
@@ -89,14 +91,14 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
     return null;
   }
 
-  const { offers, runs, titles, unread, retry } = fixes;
+  const { offers, runs, unread, retry } = fixes;
   // With nothing to offer, what the host judges of the finding says why.
   const judged = !live || offers === undefined || offers.fixes.length > 0 ? undefined
     : offers.state === 'unproven' ? `Whether the finding still holds can't be told: ${unprovenWords(offers.unproven ?? '')}.`
       : offers.state === 'clear' ? 'The check does not fire on the object now.' : offers.state === 'gone' ? 'The object is gone.' : 'No fix is offered.';
   const offered = live ? offers?.fixes ?? [] : [];
   // An answer to an apply whose offer is listed no more has no button to stand beside.
-  const unplaced = said !== undefined && said.at.startsWith('apply:') && !offered.some((offer) => said.at === `apply:${offer.id}`) && live ? said : undefined;
+  const unplaced = said !== undefined && said.at.startsWith('apply:') && !offered.some((offer) => said.at === `apply:${offer.id}`) ? said : undefined;
   if (unread === undefined && judged === undefined && unplaced === undefined && offered.length === 0 && runs.length === 0) {
     return null;
   }
@@ -105,7 +107,7 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
     <section>
       <h3>Fixes</h3>
       {unread === undefined ? null : <Notice tone="error" live="status" actions={retry ? <Button size="compact" onClick={view.retry}>Retry</Button> : undefined}>{unread}</Notice>}
-      {unplaced === undefined ? null : <Answer said={unplaced} />}
+      {unplaced === undefined ? null : <Answer said={unplaced} {...(!live && unplaced.notRun ? { words: 'The fix did not run.' } : {})} />}
       {judged === undefined ? null : <p>{judged}</p>}
       {offered.length === 0 ? null : (
         <ul className={styles.list}>
@@ -117,12 +119,12 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
         <ul className={styles.list} aria-label="Runs">
           {runs.map((run) => (
             <li key={run.record} className={styles.run}>
-              <span>{`${runName(run, titles)}: ${runWords(run.state)}${run.startedAt === undefined || run.startedAt === null ? '' : `, ${timeWords(run.startedAt) ?? ''}`}`}</span>
+              <span>{`${runName(run)}: ${runWords(run.state)}${run.startedAt === undefined || run.startedAt === null ? '' : `, ${timeWords(run.startedAt) ?? ''}`}`}</span>
               {!undoable || !run.canRollBack ? null : (
                 <Button size="compact" {...out(running, `rollback:${run.record}`)} onClick={() => {
                   void view.rollback(run.record);
                 }}>
-                  {`Roll back ${runName(run, titles)}`}
+                  {`Roll back ${runName(run)}`}
                 </Button>
               )}
               {said?.at === `rollback:${run.record}` ? <Answer said={said} /> : null}
