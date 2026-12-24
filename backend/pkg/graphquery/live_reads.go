@@ -235,7 +235,7 @@ func (c *call) liveChain(ctx context.Context, query *PathRequest, request LiveRe
 
 func (c *call) liveExplain(ctx context.Context, request *ExplainRequest) (Explanation, error) {
 	path, err := c.livePath(ctx, PathRequest{From: request.From, To: request.To, Direction: PathAny, At: "", Hops: cmp.Or(request.Hops, DefaultExplainHops), Relationships: nil})
-	if resourcev2.ErrorCode(err) == "NOT_FOUND" {
+	if resourcev2.ErrorCode(err) == codeNotFound {
 		return c.unexplained(ExplainOutOfReach, nil)
 	}
 	if err != nil {
@@ -281,7 +281,7 @@ func (c *call) liveLinked(ctx context.Context, query *LinkedRequest) (Linked, er
 		request.Up, request.Down, request.Attributes, request.MaxNodes = 1, 1, query.Attributes, limit
 		// What a key joins a root to is listed after what the walk lists, and is told apart from all that the walk counted, which it names without listing more.
 		request.Keys = c.link != nil
-		request.Exact = query.exact != nil
+		request.Exact, request.Declarations = query.exact != nil, query.declarations
 		walked, err := c.hub.live.Linked(ctx, request, admitted, query.Types)
 		if err != nil {
 			return Linked{}, c.liveWords(ctx, err)

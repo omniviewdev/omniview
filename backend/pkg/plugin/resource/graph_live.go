@@ -307,7 +307,12 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 			}
 			return err
 		}
-		declarations, err := relations.GetRelationships(resourcev2.WithCatalogRevision(admitted, w.catalog.Revision), w.route, descriptor.Type)
+		// Another walk of the same call may have been told: the type is admitted for this one as for that.
+		key := w.catalog.Revision + "\x00" + descriptor.Type
+		declarations, told := w.request.Declarations[key]
+		if !told {
+			declarations, err = relations.GetRelationships(resourcev2.WithCatalogRevision(admitted, w.catalog.Revision), w.route, descriptor.Type)
+		}
 		if stopped := ctx.Err(); stopped != nil {
 			return stopped
 		}
@@ -334,6 +339,9 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 			return err
 		}
 		w.declarations[descriptor.Type] = declarations
+		if w.request.Declarations != nil {
+			w.request.Declarations[key] = declarations
+		}
 	}
 	return nil
 }

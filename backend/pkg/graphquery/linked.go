@@ -56,6 +56,9 @@ func (h *Hub) Linked(ctx context.Context, principal invocation.Principal, reques
 			return Linked{}, err
 		}
 	}
+	if request.exact != nil {
+		request.exact.listed(&out)
+	}
 	answer, err := c.linkedOf(ctx, &batch, &asked, &out)
 	if err != nil || c.link == nil {
 		return answer, err

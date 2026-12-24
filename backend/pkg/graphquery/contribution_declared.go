@@ -7,13 +7,16 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // What a contributor is linked to by the relationships that the page's plugin declares is a linked read of the subject, as the Relationships section of the page reads it: from the history, and
 // from the connection as it is now where the history holds nothing of it. It is asked for an ask of types of the page's plugin alone, one hop both ways, and a selector match is no part of it: only
-// what a declaration names is. Each ask is read apart, held to its own types and relationships before anything is bounded, so that what it says does not change with what else is linked.
+// what a declaration names is. Each ask is read apart, held to its own types and relationships before anything is bounded, so that what it says does not change with what else is linked, but for
+// one thing: the history charges its scan, of [MaxCountScan] steps, before it looks at a far end's type, so a subject with more edges than that can make a "no" "not known".
 
 // relationWords are what the edges of a declaration are said with.
 type relationWords struct{ relationship, label string }
@@ -27,11 +30,27 @@ type exactRead struct {
 	declared ConnectionDeclarations
 	// recorded says that the history answers the read. The walk of a live connection keeps to such declarations itself (see [LiveRequest.Exact]).
 	recorded bool
-	// unplanned says that what the types declare is not known, and pending names the asked types that the connection does not observe now.
-	unplanned bool
-	pending   []string
+	// unplanned says that what the types declare is not known. pending names the asked types that the connection is still to list, and refused those that it is not let to.
+	unplanned        bool
+	pending, refused []string
+	// cut says that the history holds more than it listed, before anything was refused to the caller.
+	cut bool
 	// named holds, for each type of a recorded read, what the declarations that join it to the subject say their edges with.
 	named map[string][]relationWords
+}
+
+// listed keeps what the history said of its list before the hub refuses any of it, and says so no more.
+func (e *exactRead) listed(out *graphhistory.LinkedResult) {
+	e.cut = slices.Contains(out.Truncation.Causes, graphhistory.CauseNodes) || slices.Contains(out.Truncation.Causes, graphhistory.CauseScan)
+}
+
+// refuses says whether the connection that lends is not let to list a type.
+func (e *exactRead) refuses(reach access.Reach, typ string) bool {
+	return slices.ContainsFunc(reach.Connections(), func(one access.Connection) bool {
+		return one.Key == e.page && slices.ContainsFunc(one.Unobserved, func(unobserved access.Unobserved) bool {
+			return unobserved.Type == typ && unobserved.Reason == access.Refused
+		})
+	})
 }
 
 // narrow holds the request of a recorded read to the types that a declaration joins to the subject, and to the relationships of those. It says whether anything is left to read.
@@ -51,7 +70,11 @@ func (e *exactRead) narrow(reach access.Reach, request *LinkedRequest) bool {
 		switch {
 		case len(named) == 0:
 		case !reach.Observes(e.page, kind):
-			e.pending = append(e.pending, kind)
+			if e.refuses(reach, kind) {
+				e.refused = append(e.refused, kind)
+			} else {
+				e.pending = append(e.pending, kind)
+			}
 		default:
 			e.named[kind] = named
 			types = append(types, kind)
@@ -98,9 +121,9 @@ func namedRelations(types []TypeDeclaration, from, to string) []relationWords {
 // declaredEnds are what the declared relationships of the subject give one ask.
 type declaredEnds struct {
 	ends map[links.Resource]declaredEnd
-	// more says that the list of the read was cut, and unread that a type it needs could not be read. The other two are those of [exactRead].
+	// more says that the list of the read was cut, and unread that it, or a type it needs, could not be read. The others are those of [exactRead].
 	more, unread, unplanned bool
-	pending                 []string
+	pending, refused        []string
 }
 
 // declaredEnd is a resource as the read named it, and the edge that joins it to the subject, whose ends are the positions 0 for the subject and 1 for the resource.
@@ -124,7 +147,7 @@ func (s *answerSet) declaredKinds(contributor invocation.Principal, ask *LinkedA
 }
 
 // declaredOf reads what the declared relationships of the subject give each ask of a set, by the identifier of the ask. Asks of the same types and relationships share one read.
-func (h *Hub) declaredOf(ctx context.Context, principal, contributor invocation.Principal, subject Target, set *answerSet) (map[string]*declaredEnds, error) {
+func (h *Hub) declaredOf(ctx context.Context, principal, contributor invocation.Principal, subject Target, set *answerSet, declarations LiveDeclarations) (map[string]*declaredEnds, error) {
 	var out map[string]*declaredEnds
 	var read map[string]*declaredEnds
 	var declared []ConnectionDeclarations
@@ -144,14 +167,21 @@ func (h *Hub) declaredOf(ctx context.Context, principal, contributor invocation.
 		if ends == nil {
 			exact := &exactRead{
 				page: set.page(), from: set.of.self.Type, declared: ConnectionDeclarations{Plugin: "", Connection: "", Planned: false, Types: nil},
-				recorded: false, unplanned: false, pending: nil, named: nil,
+				recorded: false, unplanned: false, pending: nil, refused: nil, cut: false, named: nil,
 			}
 			if len(declared) == 1 {
 				exact.declared = declared[0]
 			}
 			var err error
-			if ends, err = h.readDeclared(ctx, principal, subject, set.of.self, exact, kinds, relationships); err != nil {
+			ends, err = h.readDeclared(ctx, principal, subject, set.of.self, exact, kinds, relationships, declarations)
+			switch {
+			case err == nil:
+			// The end of the call, and a subject that is gone, are of every ask.
+			case ctx.Err() != nil || resourcev2.ErrorCode(err) == codeNotFound:
 				return nil, err
+			default:
+				// One type that cannot be listed is not known, and takes no other ask with it.
+				ends = &declaredEnds{ends: nil, more: false, unread: true, unplanned: false, pending: nil, refused: nil}
 			}
 			read[signature] = ends
 		}
@@ -161,19 +191,23 @@ func (h *Hub) declaredOf(ctx context.Context, principal, contributor invocation.
 }
 
 // readDeclared is one linked read of the subject held to what names its other end, and what of it is a row.
-func (h *Hub) readDeclared(ctx context.Context, principal invocation.Principal, subject Target, self links.Resource, exact *exactRead, kinds, relationships []string) (*declaredEnds, error) {
+func (h *Hub) readDeclared(
+	ctx context.Context, principal invocation.Principal, subject Target, self links.Resource, exact *exactRead, kinds, relationships []string, declarations LiveDeclarations,
+) (*declaredEnds, error) {
 	answer, err := h.Linked(ctx, principal, LinkedRequest{
-		Target: subject, Roots: nil, omitted: 0, exact: exact, At: "", Types: slices.Clone(kinds), Relationships: relationships, Attributes: nil, PerRoot: MaxLinkedPerRoot, Links: LinksOff,
+		Target: subject, Roots: nil, omitted: 0, exact: exact, declarations: declarations, At: "", Types: slices.Clone(kinds), Relationships: relationships, Attributes: nil,
+		PerRoot: MaxLinkedPerRoot, Links: LinksOff,
 	})
 	if err != nil {
 		return nil, err
 	}
-	out := &declaredEnds{ends: nil, more: false, unread: len(answer.Coverage.Unread) > 0, unplanned: exact.unplanned, pending: exact.pending}
+	out := &declaredEnds{ends: nil, more: exact.cut, unread: len(answer.Coverage.Unread) > 0, unplanned: exact.unplanned, pending: exact.pending, refused: exact.refused}
 	if len(answer.Roots) != 1 {
 		return out, nil
 	}
 	root := &answer.Roots[0]
-	out.more = len(root.Nodes) >= MaxLinkedPerRoot || root.Count.N > len(root.Nodes) || slices.Contains(answer.Truncation.Causes, CauseScan)
+	// A live walk refuses before it counts, so that its count is of what the caller may be shown.
+	out.more = out.more || root.Count.N > len(root.Nodes) || slices.Contains(answer.Truncation.Causes, CauseScan)
 	out.ends = make(map[links.Resource]declaredEnd, len(root.Nodes))
 	for i := range root.Nodes {
 		node, edge := &root.Nodes[i], &root.Edges[i]
@@ -228,6 +262,10 @@ func (d *declaredEnds) cover(plugin, connection string, out *AskAnswer) {
 	if d == nil {
 		return
 	}
+	// A type that the person can no longer list keeps no row that was shown of it: it is named as nothing that is on its way.
+	if len(d.refused) > 0 {
+		out.Coverage.Indexing = slices.DeleteFunc(out.Coverage.Indexing, func(one Indexing) bool { return slices.Contains(d.refused, one.Type) })
+	}
 	for _, typ := range d.pending {
 		if !slices.ContainsFunc(out.Coverage.Indexing, func(one Indexing) bool { return one.Type == typ }) {
 			out.Coverage.Indexing = append(out.Coverage.Indexing, Indexing{Plugin: plugin, Connection: connection, Type: typ, State: IndexCold, Polled: false, Stale: false, ListedAt: "", Dropped: 0})
@@ -243,5 +281,5 @@ func (d *declaredEnds) cover(plugin, connection string, out *AskAnswer) {
 		out.Truncated = true
 	}
 	// A list that was cut and holds none of the ask says nothing of what is past it.
-	out.Coverage.Partial = out.Coverage.Partial || d.unplanned || len(d.pending) > 0 || d.unread || d.more && len(out.Nodes) == 0
+	out.Coverage.Partial = out.Coverage.Partial || d.unplanned || len(d.pending) > 0 || len(d.refused) > 0 || d.unread || d.more && len(out.Nodes) == 0
 }

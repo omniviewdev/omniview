@@ -1977,6 +1977,34 @@ export class LabelTest {
 }
 
 /**
+ * LinkedChangedPayload names the connection of an [EventLinkedChanged].
+ */
+export class LinkedChangedPayload {
+    "pluginID": string;
+    "connectionID": string;
+
+    /** Creates a new LinkedChangedPayload instance. */
+    constructor($$source: Partial<LinkedChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LinkedChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LinkedChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LinkedChangedPayload($$parsedSource as Partial<LinkedChangedPayload>);
+    }
+}
+
+/**
  * ObservedResourceHit contains presentation and identity, not a resource body.
  * A handle is an opaque selection receipt, never a resource grant.
  */

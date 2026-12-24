@@ -64,6 +64,7 @@ func (g *GraphIngest) stateChanged() {
 func (g *GraphIngest) stateChangedOf(key ingestConnectionKey) {
 	if g.ctrl != nil {
 		g.ctrl.countViews.graphChanged(key.pluginID, key.connection)
+		g.linked.changed(key, g.ctrl.emitter)
 	}
 	if feed := g.watchFeed(); feed != nil {
 		feed.state.pokeConn(key)

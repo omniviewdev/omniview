@@ -358,3 +358,68 @@ func (r *countedReader) Linked(ctx context.Context, query graphhistory.LinkedQue
 	}
 	return out, err
 }
+
+// A type that the person can no longer list is not one that is on its way: the answer names it in nothing that keeps a row of it.
+func TestARefusedTypeIsNotKnownAndNotSaidToBeListing(t *testing.T) {
+	w := newDeclaredWorld(t, 1, true)
+	w.hide(t, ofCluster, "claims")
+	w.sourcesWith(t, ofCluster, func(one *accesstest.Connection) {
+		one.Unobserved = append(one.Unobserved, access.Unobserved{Type: "claims", Reason: access.Refused})
+	})
+	w.hub.policy = linkPolicy(accesstest.NewSources(w.sources...), access.WithLending(w.lends))
+
+	answer := w.of(t, "nodes/n1", "claims")[0]
+
+	assert.Equal(t, LinkedUnknown, answer.Linked)
+	assert.True(t, answer.Coverage.Partial)
+	assert.Empty(t, answer.Coverage.Indexing)
+}
+
+// A list that was cut and whose every row is refused to the window says nothing of what is past it.
+func TestACutListWhoseRowsAreAllRefusedIsNotAnsweredNo(t *testing.T) {
+	w := newDeclaredWorld(t, MaxLinkedPerRoot+50, true)
+	for i := range MaxLinkedPerRoot {
+		w.denied[fmt.Sprintf("pods/p%04d", i)] = true
+	}
+
+	answer := w.of(t, "nodes/n1", "pods")[0]
+
+	assert.Equal(t, LinkedUnknown, answer.Linked)
+	assert.Empty(t, answer.Nodes)
+}
+
+// failingLive is a walk that cannot list one type.
+type failingLive struct {
+	typedLive
+	broken string
+}
+
+func (l failingLive) Linked(ctx context.Context, request LiveRequest, roots []resourcev2.ResourceReference, types []string) (LiveLinked, error) {
+	if slices.Contains(types, l.broken) {
+		return LiveLinked{}, resourcev2.NewError("INTERNAL", "the list failed")
+	}
+	return l.typedLive.Linked(ctx, request, roots, types)
+}
+
+// One lent type that cannot be listed is not known, and takes nothing from another ask of the same read.
+func TestAListThatFailsIsNotKnownAndTakesNoOtherAskWithIt(t *testing.T) {
+	key := func(relationship string) linktest.Key {
+		return linktest.Key{Key: link.Key{Kind: "arn", Value: "one", Relationship: relationship}, From: 0, Until: 0}
+	}
+	rules := []linktest.Rule{{Name: "uses-arn", Join: linktest.RuleReference, Kind: "arn", With: "", Agree: nil, Relationship: "uses", Sense: linktest.SenseForward, Strength: link.Strong}}
+	lends := &lender{never: map[string]bool{}, unread: map[string]bool{}, gone: false}
+	certificate := clusterResource("certificates", "z1", true, key(""))
+	certificate.ID, certificate.Plugin, certificate.Environment = "certificates/z1", "aws", "a"
+	w := newHubWorld(t, rules, nil, []linktest.Resource{clusterResource("nodes", "n1", true, key("uses")), clusterResource("claims", "c1", true), certificate}, 0, access.WithLending(lends))
+	w.wholly()
+	w.src.declared = clusterTypes()
+	w.hub.live = failingLive{typedLive: typedLive{worldLive{w: w, declared: nil, asked: nil}}, broken: "claims"}
+
+	got := w.asked(t, "aws", "nodes/n1",
+		LinkedAsk{ID: "own", Of: "", Kinds: []string{"certificates"}, Relationships: nil, Weak: false},
+		LinkedAsk{ID: "lent", Of: ofCluster, Kinds: []string{"claims"}, Relationships: nil, Weak: false})
+
+	assert.Equal(t, []string{"z1"}, namesIn(got.Asks[0]))
+	assert.Equal(t, LinkedUnknown, got.Asks[1].Linked)
+	assert.True(t, got.Asks[1].Coverage.Partial)
+}

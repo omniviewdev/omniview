@@ -113,7 +113,8 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	}
 	rests.lent = h.lendings(ctx, contributor, rests)
 	rests.states = h.statesOf(contributor, rests)
-	err := h.present(ctx, principal, subject)
+	declarations := make(LiveDeclarations)
+	err := h.present(ctx, principal, subject, declarations)
 	if ReadReasonOf(err) == ReadNotRecorded {
 		answer.Unrecorded = true
 		return answer, nil
@@ -127,7 +128,7 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 	if !h.asksForLinks(ctx, principal, LinksStrong) {
 		return answer, nil
 	}
-	if rests.declared, err = h.declaredOf(ctx, principal, contributor, subject, rests); err != nil {
+	if rests.declared, err = h.declaredOf(ctx, principal, contributor, subject, rests, declarations); err != nil {
 		return answer, err
 	}
 	answer, err = h.joinContribution(ctx, contributor, rests)
@@ -337,9 +338,10 @@ func validateAsks(request *ContributionRequest) error {
 }
 
 // present reads the subject as the window reads it: it fails when the subject is not there, or is not the incarnation that is named, recorded or live.
-func (h *Hub) present(ctx context.Context, principal invocation.Principal, subject Target) error {
+func (h *Hub) present(ctx context.Context, principal invocation.Principal, subject Target, declarations LiveDeclarations) error {
 	answer, err := h.Linked(ctx, principal, LinkedRequest{
-		Target: subject, Roots: nil, omitted: 0, exact: nil, At: "", Types: []string{subject.Reference.Address.Type}, Relationships: nil, Attributes: nil, PerRoot: 1, Links: LinksOff,
+		Target: subject, Roots: nil, omitted: 0, exact: nil, declarations: declarations, At: "", Types: []string{subject.Reference.Address.Type}, Relationships: nil, Attributes: nil, PerRoot: 1,
+		Links: LinksOff,
 	})
 	if err == nil && (len(answer.Roots) != 1 || !answer.Roots[0].Found) {
 		return notFound()

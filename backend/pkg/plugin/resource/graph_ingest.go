@@ -94,6 +94,8 @@ type GraphIngest struct {
 	keys ingestKeyState
 	// linkIndex is the host's live key index and what bounds how often a list is asked for to keep it current (see graph_ingest_linkindex.go).
 	linkIndex ingestLinks
+	// linked tells the windows which connections' linked reads rest on something that changed (see graph_ingest_linked.go).
+	linked linkedNotices
 	// ruleSet is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, what the connections it records hold of keys from their plugins' own configuration,
 	// and the rules that join them that the history holds (see graph_key_rules.go).
 	ruleSet *graphKeyCatalog

@@ -289,6 +289,11 @@ export const ResourceEstateInventoryChanged = "resource/estate-inventory/changed
 export const ResourceGraphWatchChanged = "resource/graph-watch/changed";
 
 /**
+ * Name of the custom event "resource/linked/changed".
+ */
+export const ResourceLinkedChanged = "resource/linked/changed";
+
+/**
  * Name of the custom event "resource/scope-values/changed".
  */
 export const ResourceScopeValuesChanged = "resource/scope-values/changed";

@@ -22,9 +22,18 @@ export default function LinkedFollower({ authority, visit, page: { subject, rela
     // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
     read: (contributor, target, request) => PluginGraphClient.Contribution(contributor, target, request),
     labelOf: (plugin, connection) => names.listed(plugin, connection) ?? connection,
-    connections: changed => Events.On('connection/status', () => {
-      changed();
-    }),
+    changes: (changed) => {
+      const told = ({ data }: { data: { readonly pluginID: string; readonly connectionID: string } }) => {
+        changed(data.pluginID, data.connectionID);
+      };
+
+      const stops = [Events.On('connection/status', told), Events.On('resource/linked/changed', told)];
+      return () => {
+        for (const stop of stops) {
+          stop();
+        }
+      };
+    },
   });
   return null;
 }

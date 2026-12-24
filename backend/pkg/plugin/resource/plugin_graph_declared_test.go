@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -253,5 +255,118 @@ func TestALentReadTakesNoMatchOfASelector(t *testing.T) {
 			assert.NotContains(t, rowNames(nodes), "node-2", mode)
 			assert.Equal(t, graphquery.LinkedNo, cluster.on(t, "nodes", "node-2", "pods")[0].Linked, mode)
 		}
+	})
+}
+
+// What a card was not told is asked again when the host says that what a linked read rests on changed: a plan of what the types declare, and the end of a listing. Neither changes anything of the
+// neighbourhood of the page's resource, so the watch of it says nothing.
+func TestTheWindowIsToldWhenWhatAnUnknownAnswerRestsOnSettles(t *testing.T) {
+	// told counts the notices of the connection of the page.
+	told := func(t *testing.T, c declaredCluster) int {
+		t.Helper()
+		emitter, recorded := c.rig.ingest.ctrl.emitter.(*recordingEmitter)
+		require.True(t, recorded)
+		count := 0
+		for _, event := range emitter.EventsWithKey("resource/linked/changed") {
+			if strings.Contains(fmt.Sprintf("%+v", event.Data), "busy") {
+				count++
+			}
+		}
+		return count
+	}
+	neighbours := func(t *testing.T, c declaredCluster) []string {
+		t.Helper()
+		subject := c.reads.busy
+		subject.Reference.Incarnation = nil
+		got, err := c.rig.a.service.Neighbourhood(c.rig.a.ctx, graphquery.NeighbourhoodRequest{Target: subject, Up: 1, Down: 1})
+		require.NoError(t, err)
+		var names []string
+		for _, node := range got.Nodes {
+			names = append(names, node.Resource.Reference.Address.Type+"/"+node.Resource.Reference.Address.ID)
+		}
+		slices.Sort(names)
+		return names
+	}
+	declarations := map[string][]resourcev2.RelationshipDescriptor{"pods": {ingestRunsOn(), ingestDeclared(resourcev2.RelUses, "claims", resourcev2.EdgeOutgoing, ingestFieldPath("spec.claim"))}}
+	arrange := func(t *testing.T) declaredCluster {
+		t.Helper()
+		cluster := declaredCluster{lentPage: newLentPage(t), members: map[string][]declaredMember{}}
+		cluster.manifests.exports("claims")
+		cluster.manifests.asks([]string{"get"}, "claims")
+		return cluster
+	}
+
+	t.Run("a plan", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			cluster := arrange(t)
+			planning := make(chan struct{})
+			declared := cluster.rig.provider.GetRelationshipsFunc
+			cluster.rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+				<-planning
+				return declared(ctx, route, typ)
+			}
+			// A type that nothing declares a relationship to: the new plan follows what the old one did.
+			cluster.recatalog(t, "r2", addType("claims"))
+			synctest.Wait()
+			require.Equal(t, graphquery.LinkedUnknown, cluster.on(t, "pods", "pod-busy", "claims")[0].Linked)
+			before, shown := told(t, cluster), neighbours(t, cluster)
+
+			close(planning)
+			cluster.serve(nil)
+			synctest.Wait()
+
+			assert.Greater(t, told(t, cluster), before)
+			assert.Equal(t, shown, neighbours(t, cluster))
+			assert.Equal(t, graphquery.LinkedNo, cluster.on(t, "pods", "pod-busy", "claims")[0].Linked)
+		})
+	})
+
+	t.Run("a listing", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			cluster := arrange(t)
+			cluster.rig.provider.set("r1", declarations)
+			cluster.recatalog(t, "r2", addType("claims"))
+			cluster.replan()
+			var claims scriptedSourceOpen
+			for claims.stream == nil {
+				synctest.Wait()
+				open := <-cluster.rig.provider.opens
+				cluster.rig.sessions[open.request.Target.Route.Connection+"/"+open.request.Target.Type] = open
+				if open.request.Target.Route.Connection == "busy" && open.request.Target.Type == "claims" {
+					claims = open
+				}
+			}
+			cluster.serve(nil)
+			require.Equal(t, graphquery.LinkedUnknown, cluster.on(t, "pods", "pod-busy", "claims")[0].Linked, "being listed")
+			before, shown := told(t, cluster), neighbours(t, cluster)
+
+			ingestSnapshot(claims, resourcev2.EnumerationExhausted)
+			synctest.Wait()
+			require.True(t, cluster.rig.history.Drain(0))
+
+			assert.Greater(t, told(t, cluster), before)
+			assert.Equal(t, shown, neighbours(t, cluster))
+			assert.Equal(t, graphquery.LinkedNo, cluster.on(t, "pods", "pod-busy", "claims")[0].Linked)
+		})
+	})
+}
+
+// Where nothing is recorded each ask is a walk, and the walks of one contribution ask the plugin what each type declares once.
+func TestTheWalksOfOneContributionReadTheDeclarationsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := karpenterShape(t)
+		cluster.declare(t, karpenterDeclarations(), "claims", "pools", "classes")
+		cluster.recordingOff()
+		var asked atomic.Int32
+		declared := cluster.rig.provider.GetRelationshipsFunc
+		cluster.rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+			asked.Add(1)
+			return declared(ctx, route, typ)
+		}
+
+		onNode(t, cluster.on(t, "nodes", "node-1", "pods", "claims", "pools", "classes"))
+
+		// The catalog holds pods, nodes, claims, pools and classes.
+		assert.EqualValues(t, 5, asked.Load())
 	})
 }

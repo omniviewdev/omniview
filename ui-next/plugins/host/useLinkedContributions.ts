@@ -12,8 +12,8 @@ import type { NeighbourhoodBinding, RelationshipsPort } from './relationships/po
 import type { RelationshipsRequest } from './relationships/read';
 
 // Who reads what a page's subject is linked to, for the contributors to the page. It follows the subject as the Relationships section does, by the one watch of its neighbourhood that the host keeps for every reader, and asks the host once for each contributor
-// however many offers it has. It reads again besides when the catalog of the page's connection has another revision, over the query the window shares, and when a connection starts, stops or changes: what is lent, what was not known and whose rows there are
-// follow from them. It holds no timer and no follower of its own.
+// however many offers it has. It reads again besides when the catalog of the page's connection has another revision, over the query the window shares, and when the host says that the page's connection or one of the contributor's plugin changed, or what a linked read
+// of it rests on did: what is lent, what was not known and whose rows there are follow from them. It holds no timer and no follower of its own.
 
 export type LinkedSource = {
   /** The port whose binding of the subject's neighbourhood is the Relationships section's. It comes with the section's code, which the entry of the window holds none of. */
@@ -23,11 +23,18 @@ export type LinkedSource = {
   /** The host's read for one contributor (`PluginGraphService.Contribution`). */
   readonly read: (contributor: string, subject: GraphTarget, request: PluginGraphClient.ContributionRequest) => Cancellable<PluginGraphClient.ContributionAnswer>;
   readonly labelOf: (plugin: string, connection: string) => string;
-  /** Calls `changed` each time a connection of any plugin starts, stops or changes, until what it answers is called. */
-  readonly connections: (changed: () => void) => () => void;
+  /** Calls `changed` with a connection each time it starts, stops or changes, or what a linked read of it rests on does, until what it answers is called. */
+  readonly changes: (changed: (plugin: string, connection: string) => void) => () => void;
 };
 
-type Read = { readonly of: unknown; readonly revision: string | undefined; readonly changes: number; readonly ask: string; readonly links: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer>; readonly handles: Map<string, string>; shown?: LinkedAnswer | undefined };
+type Read = {
+  readonly contributor: string; readonly of: unknown; readonly revision: string | undefined; readonly ask: string; readonly links: string; readonly call: Cancellable<PluginGraphClient.ContributionAnswer>; readonly handles: Map<string, string>;
+  shown?: LinkedAnswer | undefined;
+  /** It has not answered yet. */
+  running: boolean;
+  /** A connection it reads changed since it was made: another read is owed, after this one. */
+  stale: boolean;
+};
 
 const revisionOf = (catalog: Catalog) => catalog.revision;
 
@@ -64,10 +71,24 @@ export function useLinkedContributions(
   const { data: revision, isFetching } = useResourceCatalog({ pluginID: held?.plugin ?? '', route: { connection: held?.connection ?? '' }, enabled: needed && held !== undefined, refresh: 'whenStale', select: revisionOf });
   // The first read of the catalog is waited for, so that a page that opens asks once. A catalog that cannot be read keeps nothing waiting.
   const reading = revision === undefined && isFetching;
-  const [changes, setChanges] = useState(0);
-  useEffect(() => (needed ? latest.current!.connections(() => {
-    setChanges(count => count + 1);
-  }) : undefined), [needed]);
+  const reads = useRef(new Map<string, Read>());
+  // Counts the times that a read came to be owed, so that the reads are looked at again.
+  const [owed, setOwed] = useState(0);
+  useEffect(() => (needed && held ? latest.current!.changes((plugin, connection) => {
+    // The page's connection concerns every contributor, and another one the contributor of its plugin alone.
+    const page = plugin === held.plugin && connection === held.connection;
+    let concerned = false;
+    for (const read of reads.current.values()) {
+      if (page || read.contributor === plugin) {
+        read.stale = true;
+        concerned = true;
+      }
+    }
+
+    if (concerned) {
+      setOwed(count => count + 1);
+    }
+  }) : undefined), [needed, held]);
 
   useEffect(() => {
     if (!needed || !held || !authority || !visit) {
@@ -106,7 +127,6 @@ export function useLinkedContributions(
   const gone = binding !== undefined && GONE[state.phase] === true;
   // The first answer of the watch is what the reads are made after, so that a page that opens asks once. A watch that gives none does not keep the contributors waiting.
   const answered = !gone && (data !== undefined || (binding !== undefined && state.phase !== 'idle' && state.phase !== 'loading'));
-  const reads = useRef(new Map<string, Read>());
 
   useEffect(() => {
     const kept = reads.current;
@@ -167,7 +187,8 @@ export function useLinkedContributions(
       const request = { asks, links: weak && asks.some(one => one.weak) ? 'all' as const : 'strong' as const };
       const ask = JSON.stringify(request);
       const before = reads.current.get(key);
-      if (before && before.of === data && before.revision === revision && before.changes === changes && before.ask === ask) {
+      // A read that only a changed connection outdates is let answer first: connections that change one after another would cancel every read before it answered.
+      if (before && before.of === data && before.revision === revision && before.ask === ask && (!before.stale || before.running)) {
         continue;
       }
 
@@ -175,19 +196,29 @@ export function useLinkedContributions(
       const { read, labelOf } = latest.current!;
       const call = read(contributor, binding.request.target, request);
       // What a read of other links showed says nothing of these.
-      const current: Read = { of: data, revision, changes, ask, links: request.links, call, handles: before?.handles ?? new Map<string, string>(), shown: before?.links === request.links ? before.shown : undefined };
+      const current: Read = { contributor, of: data, revision, ask, links: request.links, call, handles: before?.handles ?? new Map<string, string>(), shown: before?.links === request.links ? before.shown : undefined, running: true, stale: false };
       reads.current.set(key, current);
+
+      const ended = () => {
+        current.running = false;
+        if (current.stale) {
+          setOwed(count => count + 1);
+        }
+      };
+
       Promise.resolve(call).then((result) => {
         if (reads.current.get(key) === current) {
           // A contributor is told the name of a connection of its own plugin alone: that of the page's plugin, which lends it rows, it has not been told.
           current.shown = linkedAnswerOf(result, (plugin, connection) => (plugin === contributor ? labelOf(plugin, connection) : ''), current.handles, current.shown);
           authority.setLinked(visit, contributor, load, current.shown);
+          ended();
         }
       }, (error: unknown) => {
         if (reads.current.get(key) !== current) {
           return;
         }
 
+        ended();
         // A read that failed shows no rows: none of them comes back with a later answer that cannot say.
         current.shown = undefined;
         if (parseAppError(error).code === 'NOT_FOUND') {
@@ -197,5 +228,5 @@ export function useLinkedContributions(
         }
       });
     }
-  }, [authority, visit, binding, answered, data, reading, revision, changes, wanted, weak, withdraw]);
+  }, [authority, visit, binding, answered, data, reading, revision, owed, wanted, weak, withdraw]);
 }

@@ -67,11 +67,11 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
 
   const asked: Array<readonly [string, unknown, unknown]> = [];
   const port = createPortDouble();
-  const listeners = new Set<() => void>();
-  /** The host says that a connection started, stopped or changed. */
-  const connectionChanged = () => {
+  const listeners = new Set<(plugin: string, connection: string) => void>();
+  /** The host says that a connection started, stopped or changed, or that what a linked read of it rests on did. */
+  const connectionChanged = (plugin = 'acme', connection = 'north') => {
     for (const listener of listeners) {
-      listener();
+      listener(plugin, connection);
     }
   };
 
@@ -83,7 +83,7 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
       return read(contributor, subject, request);
     },
     labelOf: (_plugin, connection) => connection,
-    connections: (listener) => {
+    changes: (listener) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -375,6 +375,68 @@ describe('the reads of what a subject is linked to', () => {
 
     expect(asked.map(([contributor]) => contributor)).toEqual(['other', 'peer']);
     expect(groupsOf(authority, visit)).toEqual(['no', []]);
+  });
+
+  it('reads for the contributors that a changed connection concerns, and for no other', async () => {
+    const { asked, connectionChanged } = await page();
+    const askedAfter = async (plugin: string, connection: string) => {
+      asked.length = 0;
+      await act(async () => {
+        connectionChanged(plugin, connection);
+      });
+      await act(async () => undefined);
+      return asked.map(([contributor]) => contributor);
+    };
+
+    // Neither the page's connection nor one of a contributor's plugin.
+    expect(await askedAfter('elsewhere', 'north')).toEqual([]);
+    expect(await askedAfter('acme', 'south')).toEqual([]);
+    expect(await askedAfter('peer', 'south')).toEqual(['peer']);
+    expect(await askedAfter('acme', 'north')).toEqual(['other', 'peer']);
+  });
+
+  it('keeps one read running and one owed while connections change', async () => {
+    const running: Array<() => void> = [];
+    let cancelled = 0;
+    // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+    const read: LinkedSource['read'] = () => {
+      const { promise, resolve } = Promise.withResolvers<PluginGraphClient.ContributionAnswer>();
+      let done = false;
+      running.push(() => {
+        done = true;
+        resolve(answer);
+      });
+
+      // A cancel of a read that has answered does nothing.
+      return Object.assign(promise, { cancel: () => {
+        cancelled += done ? 0 : 1;
+      } });
+    };
+
+    const { asked, connectionChanged } = await page(read);
+    asked.length = 0;
+
+    for (let times = 0; times < 3; times++) {
+      await act(async () => {
+        connectionChanged();
+      });
+    }
+
+    expect([asked.length, cancelled]).toEqual([0, 0]);
+    await act(async () => {
+      running.splice(0).forEach(end => {
+        end();
+      });
+    });
+    await act(async () => undefined);
+    expect([asked.map(([contributor]) => contributor), cancelled]).toEqual([['other', 'peer'], 0]);
+    await act(async () => {
+      running.splice(0).forEach(end => {
+        end();
+      });
+    });
+    await act(async () => undefined);
+    expect(asked).toHaveLength(2);
   });
 
   it('follows no connection and reads no catalog for a page that nothing reads links of', async () => {
