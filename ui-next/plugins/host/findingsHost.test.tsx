@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { addressKey, useFindings, type FindingsHostV1, type FindingsV1, type GraphResourceTarget } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Check, CoverageRow } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { Check, CoverageAnswer, CoverageRow } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 // The reader is a chunk of its own. Loaded here, its first load is not part of the first test's time.
 import './checks/objectFindings';
@@ -28,6 +31,19 @@ const row = (over: Partial<Row> = {}): Row => ({
 });
 
 const judged = (over: Partial<CoverageRow> = {}): CoverageRow => ({ type: TYPE, check: 'fixture/check', evaluated: 1, cleared: 1, unknown: {}, skipped: 0, evidenceErrors: 0, quarantined: false, refused: [], ...over });
+
+type Case = {
+  readonly name: string;
+  readonly type: string;
+  readonly coverage: Partial<Omit<CoverageAnswer, 'rows'>> & { readonly reads?: readonly string[]; readonly rows?: ReadonlyArray<Partial<CoverageRow>> };
+  readonly found?: readonly string[];
+  readonly gap?: string;
+  readonly unjudged?: number;
+};
+
+const CASES = JSON.parse(
+  readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../backend/pkg/plugin/resource/testdata/check_coverage_corpus.json'), 'utf8'),
+) as readonly Case[];
 
 type Prepare = (findings: ReturnType<typeof fakeFindingService>) => void;
 
@@ -152,6 +168,9 @@ describe('what a page reads of the findings of its own objects', () => {
     ['no check has judged the type yet', 'not-yet', (held) => {
       held.covers({});
     }],
+    ['the first pass of a check over the type has not ended', 'not-yet', (held) => {
+      held.covers({ rows: [judged({ cleared: 0, first: true })] });
+    }],
     ['no check could judge the object', 'could-not-judge', (held) => {
       held.covers({ rows: [judged({ cleared: 0, unknown: { missing: 1 } })] });
     }],
@@ -166,6 +185,26 @@ describe('what a page reads of the findings of its own objects', () => {
 
     expect(why(answer())).toBe(reason);
     expect(found(answer())).toEqual([]);
+  });
+
+  // The host answers agents by the same rules (check_coverage.go), and its test and the section's read the same cases.
+  it.each(CASES)('decides as the host does: $name', async ({ type, coverage: { reads = [], rows = [], ...coverage }, found: judgedByFinding = [], gap, unjudged: missed = 0 }) => {
+    const at = { ...address, type };
+    // The checks of the plugin: those of the rows of the type, else one for each type that the checks read, which has had its turn.
+    const ofType = rows.filter((each) => each.type === type);
+    const checks = reads.flatMap((pattern) => (ofType.length > 0 ? ofType.map((each) => ({ id: each.check, type: pattern })) : [{ id: 'p/reads', type: pattern }]));
+    const { handle } = host((held) => {
+      held.runsChecks(checks);
+      held.covers({ ...coverage, rows: (ofType.length > 0 ? rows : [{ type, check: 'p/reads', cleared: 1 }]).map((each) => judged({ cleared: 0, ...each })) });
+    }, judgedByFinding.map((check) => row({ key: `f:${check}`, labels: { check, type }, subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', reference: { address: at } } })));
+
+    const { answer } = await reading(handle, { pluginID: 'alpha', route: { connection: 'c-1' }, reference: { address: at } });
+
+    const unable = gap === undefined && checks.length > 0 && missed >= checks.length;
+    expect(why(answer())).toBe(gap ?? (unable ? 'could-not-judge' : undefined));
+    if (gap === undefined && !unable) {
+      expect(answer()).toMatchObject({ checked: true, couldNotJudge: missed });
+    }
   });
 
   it('counts a check of every type that is stopped, or that skips the type, as one that could not judge', async () => {

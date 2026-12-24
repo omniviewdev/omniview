@@ -459,3 +459,17 @@ func TestCoverageSaysWhatKeepsTheSourcesOfSignals(t *testing.T) {
 		require.Len(t, covered.Sources, 2)
 	})
 }
+
+// A row whose first pass has not ended says so: with no finding it does not yet say that nothing is wrong.
+func TestCoverageSaysARowIsInItsFirstPass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.connect(t, "one", 1)
+		r.host.coverage.Engine.Rows = []checks.CoverageRow{{Type: "widgets", Check: "demo/high", First: true}} //nolint:exhaustruct // What the test says.
+
+		covered, err := r.service.Coverage(t.Context(), `{"plugin":"demo","connection":"one"}`)
+
+		require.NoError(t, err)
+		assert.Contains(t, request(t, covered.Rows), `"first":true`)
+	})
+}

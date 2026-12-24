@@ -357,7 +357,7 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 		answer.Rows[i] = CoverageRow{
 			Type: row.Type, Check: row.Check, Evaluated: row.Evaluated, Fired: row.Fired, Cleared: row.Cleared,
 			Unknown: unknown, Skipped: row.Skipped, EvidenceErrors: row.EvidenceErrors, Quarantined: row.Quarantined,
-			Refused: slices.Clone(row.Refused),
+			Refused: slices.Clone(row.Refused), First: row.First,
 		}
 	}
 	for i, held := range engine.Quarantines {

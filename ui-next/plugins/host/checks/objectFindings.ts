@@ -35,13 +35,16 @@ function judgement(coverage: CoverageAnswer, checks: readonly Check[], type: str
   let missed = unjudged({ ...coverage, rows }, type, found);
   let pending = false;
   for (const { id, refusals } of checks) {
-    // A check with no row has not had its turn, unless something keeps it from one.
-    if (!found.has(id) && !rows.some((row) => row.check === id)) {
-      if (stopped.has(id) || skipped.has(id) || refusals?.includes('params')) {
-        missed += 1;
-      } else {
-        pending = true;
-      }
+    if (found.has(id)) {
+      continue;
+    }
+
+    const row = rows.find((each) => each.check === id);
+    // A check with no row has not had its turn, unless something keeps it from one; a row of a first pass says so itself.
+    if (row === undefined && (stopped.has(id) || skipped.has(id) || refusals?.includes('params'))) {
+      missed += 1;
+    } else if (row === undefined || (row.first === true && !row.quarantined && row.refused.length === 0)) {
+      pending = true;
     }
   }
 
