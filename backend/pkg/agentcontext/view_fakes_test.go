@@ -1,6 +1,7 @@
 package agentcontext
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -25,6 +26,7 @@ type fakeGate struct {
 	content    map[string]bool // plugins whose content is switched off
 	unseen     map[string]bool // plugin/connection: blocked
 	unread     map[string]bool // plugin/connection: seen, and its resources not read
+	untold     map[string]bool // plugin/connection: its telemetry not read
 	asked      *[]string
 	withholdIn *[]resourcev2.ResourceType
 }
@@ -32,7 +34,7 @@ type fakeGate struct {
 func newGate() *fakeGate {
 	return &fakeGate{
 		sharing: SharingSelection, off: map[string]bool{}, content: map[string]bool{}, unseen: map[string]bool{},
-		unread: map[string]bool{}, asked: new([]string), withholdIn: new([]resourcev2.ResourceType),
+		unread: map[string]bool{}, untold: map[string]bool{}, asked: new([]string), withholdIn: new([]resourcev2.ResourceType),
 	}
 }
 
@@ -58,7 +60,10 @@ func (g *fakeGate) ReadsResources(plugin, connection string) bool {
 	g.ask("reads", plugin, connection)
 	return !g.off[plugin] && !g.unseen[plugin+"/"+connection] && !g.unread[plugin+"/"+connection]
 }
-func (g *fakeGate) ReadsTelemetry(string, string) bool { return false }
+func (g *fakeGate) ReadsTelemetry(plugin, connection string) bool {
+	g.ask("telemetry", plugin, connection)
+	return !g.off[plugin] && !g.unseen[plugin+"/"+connection] && !g.untold[plugin+"/"+connection]
+}
 func (g *fakeGate) Withholds(kind resourcev2.ResourceType) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -84,6 +89,20 @@ type fakeHost struct {
 	asked     []string
 	followers []func()
 	followed  int
+	// facts answers for the signals of a resource, and nil has nothing to say of any. requests are what was asked.
+	facts    func(context.Context, SignalRequest) SignalFacts
+	requests []SignalRequest
+}
+
+func (h *fakeHost) Facts(ctx context.Context, request SignalRequest) SignalFacts {
+	h.mu.Lock()
+	h.requests = append(h.requests, request)
+	facts := h.facts
+	h.mu.Unlock()
+	if facts == nil {
+		return SignalFacts{}
+	}
+	return facts(ctx, request)
 }
 
 // Findings answers what was put for the object, with the checks that may be named.
@@ -218,7 +237,7 @@ type rig struct {
 func newRig(t testing.TB) *rig {
 	t.Helper()
 	store, host := sharing(SharingSelection), newHost()
-	view := NewView(store, host, host, host, host, stamp)
+	view := NewView(store, host, host, host, host, host, stamp)
 	t.Cleanup(view.Close)
 	return &rig{store: store, host: host, view: view, windows: map[string]Window{}}
 }
@@ -250,7 +269,7 @@ func (r *rig) read(t testing.TB, gate Gate) (string, members) {
 
 func (r *rig) readOf(t testing.TB, gate Gate, window string, fits func([]byte) bool) (string, members) {
 	t.Helper()
-	body, err := r.view.Read(gate, window, fits)
+	body, err := r.view.Read(t.Context(), gate, window, fits)
 	require.NoError(t, err)
 	var tree members
 	require.NoError(t, json.Unmarshal(body, &tree))

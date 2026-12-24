@@ -79,6 +79,9 @@ func (r *pageReading) health(out *answerSubject, subject *Subject) {
 		return
 	}
 	plugin, incarnation := out.plugin, ""
+	if r.gate.PluginOn(plugin) && r.gate.ReadsTelemetry(plugin, subject.Route.Connection) {
+		out.read = subject
+	}
 	if said := subject.Reference.Incarnation; said != nil {
 		incarnation = *said
 	}

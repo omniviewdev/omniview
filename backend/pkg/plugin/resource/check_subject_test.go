@@ -103,6 +103,65 @@ func TestTheCheckHostSaysWhetherItHoldsAnObjectAndHasJudgedIt(t *testing.T) {
 	})
 }
 
+// An object is held by the checks only once they have judged it: one that was deleted and made again is in the table of
+// its follower before the engine has seen it.
+func TestAnObjectIsNotHeldBeforeTheChecksHaveJudgedIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "nodes")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.list(t, "nodes", resourcev2.EnumerationExhausted)
+		reference := sourceTestRecord(open.request.Target, "one", "uid-1").Reference
+		address, err := resourcev2.AddressKey(reference.Address)
+		require.NoError(t, err)
+		subject := func(incarnation string) CheckPresence {
+			_, presence := rig.host.Subject("p1", checkRigConnection, "nodes", address, incarnation)
+			return presence
+		}
+		send := func(change resourcev2.SourceChange) {
+			sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{change}}})
+		}
+		send(resourcev2.SourceChange{Kind: resourcev2.SourceChangeRemove, Reference: &reference})
+		rig.judge()
+		require.Equal(t, CheckObjectGone, subject("uid-1"))
+
+		var connection checks.Connection
+		for _, watched := range rig.host.Watched() {
+			connection = checks.Connection{ID: watched.ID, Provider: watched.Provider}
+		}
+		var judged atomic.Int64
+		t.Cleanup(rig.host.OnChange(func(string, string) {
+			if subject("uid-2") == CheckObjectHeld {
+				judged.Add(1)
+			}
+		}))
+		population := rig.host.feed.population(connection, "nodes")
+		require.NotNil(t, population)
+		// The engine cannot take the object while its population is held.
+		population.pass.Lock()
+		again := ingestObservation(open, "one", "uid-2", map[string]resourcev2.Value{}, nil)
+		send(resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &again})
+		synctest.Wait()
+		assert.Equal(t, CheckObjectUnseen, subject("uid-2"), "the checks have not judged it")
+		assert.Equal(t, CheckObjectUnseen, subject(""))
+		require.Zero(t, judged.Load())
+
+		population.pass.Unlock()
+		rig.judge()
+		assert.Equal(t, CheckObjectHeld, subject("uid-2"))
+		assert.Positive(t, judged.Load(), "who follows is told, also when the checks found nothing")
+
+		// A change of an object that was judged is judged again, and it stays held meanwhile.
+		population.pass.Lock()
+		changed := ingestObservation(open, "one", "uid-2", map[string]resourcev2.Value{}, map[string]string{"app": "db"})
+		send(resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &changed})
+		synctest.Wait()
+		assert.Equal(t, CheckObjectHeld, subject("uid-2"))
+		population.pass.Unlock()
+		rig.judge()
+	})
+}
+
 // A pass that finds nothing tells no finding, and its end is still a change: what was not checked before it now is.
 func TestTheEndOfAFirstPassTellsWhoFollows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
