@@ -990,6 +990,51 @@ describe('the charts of an Overview (kit wave B)', () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
+  describe('the inspected time of its charts', () => {
+    const other = { ...trend, id: 'other', title: 'Errors', format: (value: number) => `${String(value)}/s` } satisfies DetailSection;
+    const slider = (id: string) => within(section(id)).getByRole('slider');
+    const reading = (id: string) => slider(id).getAttribute('aria-valuetext');
+    const none = 'No reading selected';
+
+    it('is one for every chart of the Overview, and draws no other section again', () => {
+      const cell = vi.fn((row: Bay): Cell => ({ kind: 'text', text: row.name }));
+      const table: DetailSection = { id: 'bays', kind: 'table', title: 'Bays', columns: [{ id: 'name', header: 'Name', cell }], rows: BAYS, getRowKey: (row: Bay) => row.key };
+      render(page([trend, other, table]));
+      expect([reading('trend'), reading('other')]).toEqual([none, none]);
+      cell.mockClear();
+
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      expect(reading('trend')).toMatch(/ · Out 2 MB\/s$/);
+      expect(reading('other')).toMatch(/ · Out 2\/s$/);
+      fireEvent.keyDown(slider('other'), { key: 'ArrowRight' });
+      expect(reading('trend')).toMatch(/ · Out no data$/);
+      expect(cell).not.toHaveBeenCalled();
+    });
+
+    it('goes when the pointer leaves a chart it only passed over, and stays once a chart is in use', () => {
+      render(page([trend, other]));
+      const leave = (id: string) => fireEvent.pointerLeave(slider(id).closest('[data-detail-chart]')!, { pointerType: 'mouse' });
+      fireEvent.keyDown(slider('trend'), { key: 'End' });
+      leave('trend');
+      expect([reading('trend'), reading('other')]).toEqual([none, none]);
+
+      slider('trend').focus();
+      fireEvent.keyDown(slider('trend'), { key: 'End' });
+      leave('other');
+      expect(reading('other')).toMatch(/ · Out 4\/s$/);
+    });
+
+    it('is still there when a table is a chart again, and shows nothing where a chart has no reading at that time', () => {
+      const late = { ...other, series: [{ ...other.series[0], points: [{ timeMs: start + 60_000, value: 1 }] }] } satisfies DetailSection;
+      render(page([trend, late]));
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      expect(reading('other')).toBe(none);
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Chart' }));
+      expect(reading('trend')).toMatch(/ · Out 2 MB\/s$/);
+    });
+  });
+
   it('draws a donut section as the kit\'s donut with its key beside it, in the aside it asks for', () => {
     render(page([details, health]));
 
