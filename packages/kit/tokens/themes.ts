@@ -476,7 +476,7 @@ export const THEME_DEFINITIONS: readonly ThemeDefinition[] = [
       'bg-dialog': '#0F0F10',
       'bg-inline': '#17171A',
       'bg-popup': '#1D1D20',
-      'bg-feedback': '#333338',
+      'bg-feedback': '#2C2C30',
       'fg': '#D7D7DB',
       'fg-muted': '#929399',
       'fg-secondary': '#838A8E',

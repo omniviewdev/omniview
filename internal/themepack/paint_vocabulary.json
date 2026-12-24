@@ -437,7 +437,7 @@
       "bg-dialog": "#0F0F10",
       "bg-inline": "#17171A",
       "bg-popup": "#1D1D20",
-      "bg-feedback": "#333338",
+      "bg-feedback": "#2C2C30",
       "fg": "#D7D7DB",
       "fg-muted": "#929399",
       "fg-secondary": "#838A8E",
@@ -2083,6 +2083,24 @@
       "id": "secondary-text:fg-muted/bg-inline@bg-island>bg-window",
       "foreground": "fg-muted",
       "background": "bg-inline",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "error",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "secondary-text:fg-muted/bg-feedback@bg-island>bg-window",
+      "foreground": "fg-muted",
+      "background": "bg-feedback",
       "normal": {
         "level": "warning",
         "min": 4.5
