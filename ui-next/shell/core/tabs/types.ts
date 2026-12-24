@@ -13,6 +13,7 @@ export type Params = Readonly<Record<string, Json>>;
  * object, in canonical form, is what identifies a tab; nothing else of the host knows what a parameter means.
  */
 export type Route = {
+  readonly kind?: undefined;
   readonly plugin: string;
   readonly contribution: string;
   readonly params: Params;
@@ -20,16 +21,31 @@ export type Route = {
 
 /** A route as a caller writes it: `params` may be left out, and a member that is `undefined` is left out. */
 export type RouteInput = {
+  readonly kind?: undefined;
   readonly plugin: string;
   readonly contribution: string;
   readonly params?: Readonly<Record<string, Json | undefined>> | undefined;
 };
+
+/** Host-only address of a Body in an owner's sidebar. All IDs are locators, not proof of admission or authority. */
+export type ExtensionViewRoute = {
+  readonly kind: 'extension-view';
+  readonly plugin: string;
+  readonly point: string;
+  readonly offer: string;
+  readonly connection?: string | undefined;
+};
+
+export type TabRoute = Route | ExtensionViewRoute;
 
 /** Somewhere to go (ch16 S63): a route, and what the page is asked to show once it draws it (never part of the route, the key or the history). */
 export type Destination = {
   readonly route: RouteInput;
   readonly reveal?: Json | undefined;
 };
+
+/** Plugin-facing destinations remain ordinary pages. A mounted Body cannot receive a reveal payload. */
+export type TabDestination = Destination | { readonly route: RouteInput | ExtensionViewRoute; readonly reveal?: never };
 
 export type TabId = string;
 
@@ -42,11 +58,62 @@ export type Crumb = { readonly label: string; readonly route?: Route | undefined
 /** A crumb as a plugin describes it: its label alone, or the label with the route it opens. */
 export type CrumbInput = string | { readonly label: string; readonly route?: RouteInput | undefined };
 
+/**
+ * What a tab or a session is about, for its glyph (the visual engine's surfaces): the key of the resource itself, whose own visual (a rule, a pack, a user's choice) the glyph draws when there is one; the key of its type, whose
+ * default stands in when the resource has none; and a glyph of the kit's registry for when the window's visual store has nothing for either. The keys are the host's text and the model never reads them (`subject.ts`).
+ */
+export type VisualSubject = {
+  readonly visual?: string | undefined;
+  readonly type?: string | undefined;
+  readonly fallback?: string | undefined;
+};
+
+/** The hues a plugin's icon is drawn in: the design's brand hues (the token scale has seven). */
+export type ContextTone = 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+
+/** A reference to a glyph the window draws: a name of the kit's registry and the hue it is drawn in. The model keeps the text and never reads it (`context.ts`). */
+export type ContextIcon = { readonly glyph: string; readonly tone?: ContextTone | undefined; /** The id of the brand mark the window draws in place of the glyph; the model keeps the text and never reads it. */ readonly brand?: string | undefined };
+
+/** The plugin a tab belongs to: its id as it is installed (what the tabs of one plugin are grouped by), its name and its icon. */
+export type ContextPlugin = { readonly id: string; readonly name: string; readonly icon?: ContextIcon | undefined };
+
+/**
+ * The connection a tab is read in: the plugin's own key for it, which tells connections apart and is never drawn, and the NAME a person knows it by (empty while the window knows none: nothing says the key). `visual` is its key in the
+ * window's visual store (`conn:<plugin>/<key>`), from which it is drawn and, one day, coloured; the host makes it, the model never reads it.
+ */
+export type ContextConnection = { readonly id: string; readonly name: string; readonly visual?: string | undefined };
+
+/** The resource a tab is about: what kind of thing it is, and its own name. */
+export type ContextResource = { readonly kind: string; readonly name: string };
+
+/**
+ * Where a tab belongs: ONE descriptor for every tab of the window, a page of the top strip or a session of the bottom panel alike, supplied by the host's registration (the plugin host makes it from what the plugin says and what the host's
+ * own lists hold: `plugins/host/tabContext.ts`) and never worked out by what draws it. Plain JSON that holds nothing of one window (no tab id, no handle, no node), so it is saved with the tab, travels with it to another window and is
+ * read by whatever groups, colours, lists or describes tabs (`connectionGroup`). Every member is optional: a page of the host's own belongs to no plugin, a page of a plugin read in no connection has no connection, and a tab about
+ * no one resource has none.
+ *
+ * `resourceType` and `resourceKey` say which resource the page is about to whatever reads the tab's context, as the window's visual store keys them (`type:<provider>/<type>` and the resource's address key), where `resource` says it in words: the host
+ * sets them from what the page's own view gives it, the `typeTarget` of a list and the `record` of a detail page. A tab whose page has not given one yet has neither; a page about no one resource has none.
+ */
+export type TabContext = {
+  readonly plugin?: ContextPlugin | undefined;
+  readonly connection?: ContextConnection | undefined;
+  readonly resource?: ContextResource | undefined;
+  /** The key of the type of resource the page lists or shows (`typeVisualKey`: `type:<provider>/<type>`). */
+  readonly resourceType?: string | undefined;
+  /** The address key of the one resource a detail page shows. */
+  readonly resourceKey?: string | undefined;
+};
+
 /** What a plugin says about a route (ch16 DM1: the closed set `describe(route)` returns). The host reads nothing else. */
 export type Description = {
   /** The page's own name: `{name} · {Kind}` for an object (TI1), at most three words for a page (S17). */
   readonly title: string;
   readonly icon?: string | undefined;
+  /** What the page is about, for the glyph of its tab (`VisualSubject`). Absent: the tab draws its `icon`. */
+  readonly subject?: VisualSubject | undefined;
+  /** Where the page belongs, for the tab's tooltip and its short label (`TabContext`). Absent: the host says none. */
+  readonly context?: TabContext | undefined;
   readonly scope?: Scope | undefined;
   /** The status bar's crumbs, root first; the last is the page itself (S61). Empty for a host page. */
   readonly path?: readonly CrumbInput[] | undefined;
@@ -61,8 +128,8 @@ export type Description = {
   /** The part of the key that says which page this is. Absent: the contribution and its parameters. A plugin leaves out what is not identity (a sub-tab). */
   readonly key?: string | undefined;
   /**
-   * A stand-in the host made from what it knows (the plugin's name) because the plugin has not said anything yet: it is still loading. It names a tab that has no face of its own (one opened
-   * at the plugin before it loaded), and is never taken for what the plugin says: a tab that already has a face (restored with one, or described by the plugin before) keeps it, as it does when
+   * A stand-in the host made from what it knows (the plugin's name) because the plugin has not said anything yet: it is still loading, or the name a tab is about is one the host does not hold yet (LH8, a page about a connection). It names a tab that has no face of its
+   * own (one opened at the plugin before it loaded), and is never taken for what the plugin says: a tab that already has a face (restored with one, or described by the plugin before) keeps it, as it does when
    * the plugin says nothing.
    */
   readonly provisional?: true | undefined;
@@ -81,18 +148,20 @@ export type Availability =
 export type Contributions = {
   /** What a plugin says about a route. `undefined`: it says nothing, and the title comes from the route. */
   readonly describe: (route: Route) => Description | undefined;
+  /** Static host metadata only. Never call a page hook, load a Body, or grant access to describe a place. */
+  readonly describeView?: ((route: ExtensionViewRoute) => Description | undefined) | undefined;
   /** Default: available. A route no plugin can serve (not installed, disabled, built for another version) is unavailable. */
   readonly availability?: ((route: Route) => Availability) | undefined;
   /**
    * Fills in what a route leaves out, from the route the user is working in (the connection a sidebar entry did not name). Returns the
    * route to open; `undefined` refuses it. It runs before the route is described, so a plugin's defaults are part of its identity.
    */
-  readonly complete?: ((route: Route, context: { readonly from: Route | undefined; readonly source: string }) => Route | undefined) | undefined;
+  readonly complete?: ((route: Route, context: { readonly from: TabRoute | undefined; readonly source: string }) => Route | undefined) | undefined;
   /** Runs on a saved or recently closed tab before it comes back: the plugin may rewrite its route or drop the tab (`false`) (ch16 DM1). */
   readonly restore?: ((route: Route) => Route | false) | undefined;
   /**
-   * Runs on the face a saved tab comes back with, whether or not its plugin has said anything yet: the host takes out of it what it must not draw (a build before the names saved a connection's key in it) and may learn from it
-   * (the name it holds). Returns the face to keep. A plugin that has said something is described again and its face replaces this one.
+   * Runs on the face a saved tab comes back with, whether or not its plugin has said anything yet: the host takes out of it what it must not draw (a build before the names saved a connection's key in it) and may learn from it (the name it holds). Returns the face to keep. A plugin that has said
+   * something is described again and its face replaces this one. While the plugin says nothing it is asked again each time the plugins change, so the host may correct the face the tab keeps (the name of its connection, once the host's list has it).
    */
   readonly restoreFace?: ((face: Face, route: Route) => Face) | undefined;
   /** The route a window opens with, or a plugin's own first page when given its id. */
@@ -111,11 +180,15 @@ export type Face = {
   readonly pluginName: string;
   readonly singleton: boolean;
   readonly identity: 'key' | 'none';
+  /** What the page is about: the tab draws the resource's own visual, or its type's, over `icon` (`VisualSubject`). */
+  readonly subject?: VisualSubject | undefined;
+  /** Where the tab belongs (`TabContext`). */
+  readonly context?: TabContext | undefined;
 };
 
 /** Where the page on screen is: all a page host needs to draw a tab's page. It changes when the route does, not when a title does. */
 export type Location = {
-  readonly route: Route;
+  readonly route: TabRoute;
   /** `{plugin}:{scope}:{page}`: two tabs with one key show one place (ch16 S26). Derived; recomputed with the face. */
   readonly key: string;
   /** Raised by a reload: a page host that keys its page by `id` and `generation` draws it again. */
@@ -123,7 +196,7 @@ export type Location = {
 };
 
 /** The routes of a tab's back and forward stack (ch16 S60): at most 50, the current one at `index`. This is all of a history that is saved to disk. */
-export type PersistedHistory = { readonly entries: readonly Route[]; readonly index: number };
+export type PersistedHistory = { readonly entries: readonly TabRoute[]; readonly index: number };
 
 /**
  * A tab's own back and forward stack (ch16 S60) with what each page kept when the tab LEFT it (H7): a history entry carries the page state of the page it left, and Back and Forward give it back.
@@ -199,15 +272,17 @@ export type KeepAlive = {
   readonly keepUnsaved: boolean;
 };
 
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 
 export type TabsState = {
   readonly version: typeof STATE_VERSION;
   readonly tabs: Readonly<Record<TabId, Tab>>;
   /** The strip, left to right. Pinned tabs lead: the pinned zone is never interleaved (ch16 S38). This is also the order of the All tabs list (ch16 S49). */
   readonly order: readonly TabId[];
-  /** The tab on screen; null while the strip is empty: before the window's home page opens, or after the user closed the last tab (decision A17). */
+  /** The tab on screen; null in an empty strip or when only background views have opened and none was selected. */
   readonly active: TabId | null;
+  /** Changes when another tab is shown, even if the user returns to the same tab and location. Never saved. */
+  readonly activeVisit: number;
   /**
    * The tabs whose page is mounted, most recently shown first; the tab on screen leads (ch16 S29, S32). A tab enters when it is shown, never before (a tab restored or opened in the
    * background has no page); it leaves when it is closed or when `keepAlive` evicts it, the least recently shown first. A tab that left is mounted again only when it is shown again:
@@ -220,8 +295,8 @@ export type TabsState = {
   /** Counts reveal requests. */
   readonly serial: number;
   /**
-   * A tab has been on screen in this window. Until then an empty strip opens the window's home page by itself (the start of a window: ch16 S30, `ensureHome`); from then on an empty strip
-   * stays empty, because the user emptied it, and nothing opens a page for them (decision A17: closing the last tab leaves an empty window with a way out, and no page comes back by itself).
+   * A tab has been opened in this window, including a background view that has not been shown. Until then an empty strip opens the window's home page by itself (ch16 S30,
+   * `ensureHome`); from then on an empty strip stays empty because the user emptied it (decision A17).
    * Not saved: a window restored from tabs has started, and one restored from none has not.
    */
   readonly started: boolean;
@@ -261,6 +336,8 @@ export type RefusedReason =
   | 'nothing-closed'
   /** The plugin dropped the closed tab when it was asked to restore it. */
   | 'dropped'
+  /** The initiating tab is no longer on screen at the captured location. */
+  | 'stale'
   /** No such tab. */
   | 'missing';
 
@@ -284,7 +361,7 @@ export type OpenResult =
   | Confirm
   | Refused
   /** The destination wants a window of its own (ch16 S64) and the model has none: nothing changed. `existing` is the singleton that is already open. */
-  | { readonly status: 'window'; readonly route: Route; readonly existing?: TabId | undefined };
+  | { readonly status: 'window'; readonly route: TabRoute; readonly existing?: TabId | undefined };
 
 export type CloseScope = 'others' | 'right' | 'left' | 'unpinned';
 
@@ -298,22 +375,59 @@ export type Preferences = {
   readonly reusePreview: boolean;
 };
 
-export type OpenOptions = {
+/** Captured at a user gesture; the same token must also guard any later confirmation of that gesture. */
+export type NavigationOrigin = { readonly id: TabId | null; readonly location: Location | undefined; readonly visit: number };
+
+export type Guard = { readonly confirmed?: boolean | undefined };
+export type NavigationGuard = Guard & { readonly origin?: NavigationOrigin | undefined };
+
+export type OpenOptions = NavigationGuard & {
   readonly how?: OpenHow | undefined;
   /** Where the destination came from; `search` opens a preview tab (ch16 S24) and follows the setting. */
   readonly source?: string | undefined;
   /** A new tab goes directly after this one (ch16 S28). Default: after the tab on screen. */
   readonly after?: TabId | undefined;
-  /** The user was asked about unsaved changes and chose to discard them. */
-  readonly confirmed?: boolean | undefined;
 };
 
-export type Guard = { readonly confirmed?: boolean | undefined };
+/** A point in a window's own pixels (the client space of its page). */
+export type WindowPoint = { readonly x: number; readonly y: number };
 
-export type NavigateOptions = Guard & {
+/** A tab dragged out of its strip (S58): told where the pointer is in this window's pixels while it is out of the strip, and how the drag ends: released there, or ended any other way (Escape, the window's blur, the pointer back in the strip). */
+export type DragOut = {
+  readonly move: (x: number, y: number) => void;
+  readonly drop: (x: number, y: number) => void;
+  readonly cancel: () => void;
+};
+
+/** Where a tab dropped on a strip goes: the index it takes and, beside the separator of the pinned tabs, which side of it it is dropped on (the index says anywhere else). */
+export type TabPlace = { readonly to: number; readonly pinned: boolean | undefined };
+
+/** The strip of this window as the place a tab dragged in from another window lands. Given the point of the window the tab is over, it marks the place a drop there would give the tab and says it; a point that is not over the strip, or none, takes the mark away and says nothing. */
+export type TabReceiver = (at: WindowPoint | undefined) => TabPlace | undefined;
+
+/** What a tab can do about the other windows of the app. A move answers at once and runs on: the tab leaves this window only after the other one has it, so a move that fails loses nothing. */
+export type TabWindows = {
+  /** The other workspace windows, in creation order, named by that order. */
+  readonly others: () => ReadonlyArray<{ readonly name: string; readonly label: string }>;
+  /** Why a tab cannot leave this window. Returns `undefined` when it can move. */
+  readonly moveUnavailable: (id: TabId) => string | undefined;
+  readonly moveToNew: (id: TabId, guard?: Guard) => Done | Noop | Refused;
+  readonly moveTo: (window: string, id: TabId, guard?: Guard) => Done | Noop | Refused;
+  /** The pointer takes a tab out of its strip: it goes over the other windows, and released over a strip of one it moves there; released over none it opens a window of its own under the pointer (the only tab of a window other than the main one moves that window instead). Returns `undefined` if an outgoing drag cannot start. */
+  readonly dragOut: (id: TabId) => DragOut | undefined;
+  /** Makes `strip` the place a tab dragged in from another window lands. Answers the way to stop. */
+  readonly receive: (strip: TabReceiver) => () => void;
+};
+
+export type NavigateOptions = NavigationGuard & {
   /** `push` (the default) adds an entry to the tab's history; `replace` swaps the current one, as a change of scope does (ch16 S60). */
   readonly history?: 'push' | 'replace' | undefined;
   readonly source?: string | undefined;
+  /**
+   * A place is one tab (ch16 S26: `{plugin}:{scope}:{page}`): `open` shows the tab that already shows a key instead of opening a second one, but a navigation moves THIS tab, so two tabs may come to show one place, as `new` and Duplicate let them. With `reuse`, a destination that another tab already
+   * shows is that tab's: it is shown, and this tab stays where it is with its route and its history, as it does for a singleton page. A change of scope asks it (the connection of a tab chosen while an overview or a list of that connection is open in another tab: N4 of the review of HM3b).
+   */
+  readonly reuse?: boolean | undefined;
 };
 
 export type ReopenOptions = {
@@ -337,13 +451,15 @@ export type ModifierEvent = {
 };
 
 /** One entry of Back and Forward's list (ch16 S50), nearest first. */
-export type HistoryItem = { readonly index: number; readonly route: Route; readonly title: string };
+export type HistoryItem = { readonly index: number; readonly route: TabRoute; readonly title: string };
 
-/** The answer for every surface that names a tab: its label, accessible name, tooltip and path (ch16 TI1). No surface builds its own. */
+/** The answer for every surface that names a tab: its label, accessible name, tooltip's breadcrumb and path (ch16 TI1). No surface builds its own. */
 export type Identity = {
   readonly id: TabId;
   /** The plugin's own title. */
   readonly title: string;
+  /** The title in the short label format: the name of the resource the tab is about, without its kind, when the host says one (`TabContext.resource`); else the title. Drawn in place of `title` when the window is set to short labels. */
+  readonly shortTitle: string;
   /** The shortest text that tells this tab from another that reads the same; empty when none is needed. */
   readonly qualifier: string;
   readonly parts: readonly string[];
@@ -351,8 +467,8 @@ export type Identity = {
   readonly label: string;
   /** The accessible name, without state words. */
   readonly name: string;
-  /** The tooltip's first line: `Plugin › Scope › Path`, with the qualifier when the path does not say it. */
-  readonly tip: string;
+  /** Where the tab sits under its plugin and its connection, for the tooltip's breadcrumb: the crumbs of `path` without the plugin's name and the connection's, which the card says on lines of their own. */
+  readonly place: readonly string[];
   /** The status bar's crumbs, with the qualifier on the leaf when the path does not hold it. */
   readonly path: readonly Crumb[];
 };
@@ -362,6 +478,9 @@ export type StripItem = {
   readonly id: TabId;
   readonly identity: Identity;
   readonly icon: string;
+  readonly subject?: VisualSubject | undefined;
+  /** Where the tab belongs: always an object, empty for a tab the host says nothing of. */
+  readonly context: TabContext;
   /** The scope's label, for the face's muted text. */
   readonly scope: string;
   readonly pinned: boolean;
@@ -396,9 +515,10 @@ export type Selectors = {
 /** What a saved tab holds: no page state (not the page on screen's, and none of its history's), no flags that mean "now" (unsaved, attention), no reveal request. */
 export type PersistedTab = {
   readonly id: TabId;
-  readonly route: Route;
-  readonly key: string;
-  readonly face: Face;
+  readonly route: TabRoute;
+  /** Only ordinary pages save a presentation. A mount is always described anew. */
+  readonly key?: string;
+  readonly face?: Face;
   readonly pinned: boolean;
   readonly preview: boolean;
   readonly history: PersistedHistory;

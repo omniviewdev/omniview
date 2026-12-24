@@ -4,13 +4,18 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
+)
+
+const (
+	runtimeUnverified = "unverified"
 )
 
 // RuntimeHealth keeps independent observations independent. Unknown never means ready.
@@ -24,75 +29,54 @@ type RuntimeHealth struct {
 	Readiness          string `json:"readiness"`
 	HMR                string `json:"hmr"`
 	SourceReload       string `json:"sourceReload"`
+	UI                 string `json:"ui"`
+	Publication        uint64 `json:"publication,omitempty"`
+	PublicationHeld    bool   `json:"publicationHeld,omitempty"`
+	PublicationMillis  int64  `json:"publicationMillis,omitempty"`
+	// Populated only on an explicit, live document inspection.
+	Documents []DocumentObservation `json:"documents,omitempty"`
 }
 
 // CheckoutStatus is a filesystem observation, not a served-source attestation.
 type CheckoutStatus struct {
-	Commit       string `json:"commit"`
-	Branch       string `json:"branch,omitempty"`
-	Dirty        bool   `json:"dirty"`
-	SourceDigest string `json:"sourceDigest"`
-	Error        string `json:"error,omitempty"`
+	Commit string `json:"commit"`
+	Branch string `json:"branch,omitempty"`
+	Dirty  bool   `json:"dirty"`
+	// Dirty is raw Git status. These counts never change checkout identity.
+	AttestedChanges   int    `json:"attestedChanges,omitempty"`
+	AuthoredOrUnknown int    `json:"authoredOrUnknown,omitempty"`
+	SourceDigest      string `json:"sourceDigest"`
+	Error             string `json:"error,omitempty"`
 }
 
 func checkoutStatuses(ctx context.Context, w Workspace) map[string]CheckoutStatus {
 	result := make(map[string]CheckoutStatus, len(w.Manifest.Repositories))
+	var pending checkoutChanges
 	for _, repository := range w.Manifest.Repositories {
 		directory := filepath.Join(w.Root, repository.Directory)
-		state, err := observeCheckout(ctx, directory)
+		state, err := observeCheckoutChanges(ctx, directory, &pending, repository.ID)
 		if err != nil {
 			state.Error = "cannot inspect selected checkout"
 		}
 		result[repository.ID] = state
 	}
+	pending.classify(ctx, w, result)
 	return result
 }
 
 func observeCheckout(ctx context.Context, directory string) (CheckoutStatus, error) {
+	return observeCheckoutChanges(ctx, directory, nil, "")
+}
+
+func observeCheckoutChanges(ctx context.Context, directory string, pending *checkoutChanges, id string) (CheckoutStatus, error) {
 	var state CheckoutStatus
 	porcelain, err := git(ctx, directory, "", "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "--untracked-files=all", "-z")
 	if err != nil {
 		return state, err
 	}
-	var changes, untracked []string
-	records := strings.Split(porcelain, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		switch {
-		case strings.HasPrefix(record, "# branch.oid "):
-			state.Commit = strings.TrimPrefix(record, "# branch.oid ")
-		case strings.HasPrefix(record, "# branch.head "):
-			state.Branch = strings.TrimPrefix(record, "# branch.head ")
-			if state.Branch == "(detached)" {
-				// This is also a legal branch name; resolve the rare ambiguity.
-				state.Branch, err = git(ctx, directory, "", "branch", "--show-current")
-				if err != nil {
-					return state, err
-				}
-				state.Branch = strings.TrimSpace(state.Branch)
-			}
-		case record == "" || strings.HasPrefix(record, "# "):
-			continue
-		default:
-			path, _, parseErr := parseGitStatusRecord(record)
-			if parseErr != nil {
-				return state, parseErr
-			}
-			state.Dirty = true
-			changes = append(changes, record)
-			if record[0] == '?' {
-				untracked = append(untracked, path)
-			}
-			if record[0] == '2' {
-				// A rename/copy has a second NUL-delimited original pathname,
-				// which must never be parsed as a header or untracked entry.
-				i++
-				if i >= len(records) || records[i] == "" {
-					return state, fmt.Errorf("incomplete checkout rename record")
-				}
-				changes = append(changes, records[i])
-			}
-		}
+	changes, untracked, err := state.parseChanges(ctx, directory, porcelain, pending, id)
+	if err != nil {
+		return state, err
 	}
 	if state.Commit == "" || state.Commit == "(initial)" {
 		return CheckoutStatus{}, fmt.Errorf("selected checkout has no HEAD commit")
@@ -116,6 +100,67 @@ func observeCheckout(ctx context.Context, directory string) (CheckoutStatus, err
 	}
 	state.SourceDigest = hex.EncodeToString(hash.Sum(nil))
 	return state, nil
+}
+
+func (state *CheckoutStatus) parseChanges(ctx context.Context, directory, porcelain string, pending *checkoutChanges, id string) ([]string, []string, error) {
+	var changes, untracked []string
+	records := strings.Split(porcelain, "\x00")
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		switch {
+		case strings.HasPrefix(record, "# branch.oid "):
+			state.Commit = strings.TrimPrefix(record, "# branch.oid ")
+			continue
+		case strings.HasPrefix(record, "# branch.head "):
+			if err := state.readBranch(ctx, directory, record); err != nil {
+				return nil, nil, err
+			}
+			continue
+		case record == "" || strings.HasPrefix(record, "# "):
+			continue
+		}
+		path, xy, parseErr := parseGitStatusRecord(record)
+		if parseErr != nil {
+			return nil, nil, parseErr
+		}
+		state.Dirty = true
+		state.AuthoredOrUnknown++
+		pending.trackChange(directory, path, id, xy, record[0] == '?')
+		changes = append(changes, record)
+		if record[0] == '?' {
+			untracked = append(untracked, path)
+		}
+		if record[0] == '2' {
+			// A rename/copy has a second NUL-delimited original pathname,
+			// which must never be parsed as a header or untracked entry.
+			i++
+			if i >= len(records) || records[i] == "" {
+				return nil, nil, errors.New("incomplete checkout rename record")
+			}
+			changes = append(changes, records[i])
+		}
+	}
+	return changes, untracked, nil
+}
+
+func (pending *checkoutChanges) trackChange(directory, path, id, xy string, untracked bool) {
+	if pending != nil && (xy == ".M" || xy == ".D" || untracked) {
+		pending.add(filepath.Join(directory, path), id, xy == ".D")
+	}
+}
+
+func (state *CheckoutStatus) readBranch(ctx context.Context, directory, record string) error {
+	state.Branch = strings.TrimPrefix(record, "# branch.head ")
+	if state.Branch == "(detached)" {
+		// This is also a legal branch name; resolve the rare ambiguity.
+		branch, err := git(ctx, directory, "", "branch", "--show-current")
+		if err != nil {
+			state.Branch = branch
+			return err
+		}
+		state.Branch = strings.TrimSpace(branch)
+	}
+	return nil
 }
 
 // Hash links themselves and describe special files without opening their targets.
@@ -162,25 +207,45 @@ func (r checkoutContextReader) Read(buffer []byte) (int, error) {
 	return r.reader.Read(buffer)
 }
 
+// Observation starts without a publication or inspected documents.
+func initialRuntimeHealth(liveness, servedSource, readiness string) RuntimeHealth {
+	var health RuntimeHealth
+	health.Liveness, health.ServedSource, health.Readiness = liveness, servedSource, readiness
+	health.Build, health.Dependencies = observationUnknown, observationUnknown
+	health.HMR, health.SourceReload = runtimeUnverified, runtimeUnverified
+	return health
+}
+
 func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) Status {
-	status.Health = RuntimeHealth{Liveness: "alive", Build: "unknown", Dependencies: "unknown", ServedSource: "unknown", CheckoutSinceReady: "unknown", Readiness: "unknown", HMR: "unverified", SourceReload: "unverified"}
+	status.Health = initialRuntimeHealth("alive", observationUnknown, observationUnknown)
+	status.Health.CheckoutSinceReady = observationUnknown
+	status.Health.UI = documentUnobserved
+	s.feedbackMu.Lock()
+	if f := s.feedback; f != nil {
+		status.Health.Publication = f.sequence
+		status.Health.PublicationHeld = !f.started.IsZero() || f.pending || f.hostPending
+		status.Health.PublicationMillis = f.elapsed.Milliseconds()
+	}
+	s.feedbackMu.Unlock()
 	status.Checkouts = checkoutStatuses(ctx, status.Workspace)
+	if status.LastError != nil {
+		status.RecoveryCommand = failureRecoveryCommand(status.Workspace, status.LastError)
+	}
 	if len(status.Builds) > 0 {
-		status.Health.Build = "ready"
+		status.Health.Build = buildReadyPhase
 	}
 	for node, build := range status.Builds {
-		if build.Phase == "error" || build.Phase == "invalidated" {
+		if build.Phase == launchErrorPhase || build.Phase == "invalidated" {
 			status.Health.Build = "failed"
 			status.FailedStage = node
-			status.RecoveryCommand = workspaceRecoveryCommand(status.Workspace, "refresh")
 			break
 		}
 		if build.Phase == "building" {
 			status.Health.Build = "building"
 		}
 	}
-	if report, err := s.manager.InspectLinks(ctx, status.Manifest.WorkspaceID); err == nil && report.Phase == "linked" {
-		status.Health.Dependencies = "current"
+	if report, err := s.manager.InspectLinks(ctx, status.Manifest.WorkspaceID); err == nil && report.Phase == linkPhaseLinked {
+		status.Health.Dependencies = currentUIFlavor
 		for _, resolution := range report.Resolutions {
 			if resolution.Problem != "" {
 				status.Health.Dependencies = "stale"
@@ -191,13 +256,13 @@ func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) 
 	}
 	if len(status.ReadyCheckouts) > 0 {
 		status.Health.CheckoutSinceReady = "changed"
-		if reflect.DeepEqual(status.Checkouts, status.ReadyCheckouts) {
+		if maps.EqualFunc(status.Checkouts, status.ReadyCheckouts, sameCheckout) {
 			status.Health.CheckoutSinceReady = "unchanged"
 		}
 	}
 	for _, checkout := range status.Checkouts {
 		if checkout.Error != "" {
-			status.Health.CheckoutSinceReady = "unknown"
+			status.Health.CheckoutSinceReady = observationUnknown
 		}
 	}
 	if status.Instance != nil {

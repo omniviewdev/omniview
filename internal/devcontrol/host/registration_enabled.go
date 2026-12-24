@@ -33,6 +33,8 @@ type developmentControlLifecycle struct {
 	dev              *devserver.DevServerManager
 	settings         *settingsservice.Service
 	extensions       devcontrol.Extensions
+	credentials      *plugin.CredentialService
+	connections      ConnectionController
 	server           *devcontrol.Server
 	benchmarkMetrics *resourceBenchmarkMetrics
 }
@@ -48,6 +50,8 @@ func Register(
 	dev *devserver.DevServerManager,
 	settings *settingsservice.Service,
 	extensions devcontrol.Extensions,
+	credentials *plugin.CredentialService,
+	connections ConnectionController,
 ) (func(), error) {
 	if profile.Descriptor.Kind != "development" {
 		return nil, nil
@@ -62,6 +66,8 @@ func Register(
 		dev:              dev,
 		settings:         settings,
 		extensions:       extensions,
+		credentials:      credentials,
+		connections:      connections,
 		server:           nil,
 		benchmarkMetrics: nil,
 	}
@@ -103,6 +109,8 @@ func (s *developmentControlLifecycle) ServiceStartup(ctx context.Context, _ appl
 	}
 	adapters := New(s.manager, s.dev, s.settings, s.inspect)
 	adapters.Extensions = s.extensions
+	adapters.Credentials = NewCredentials(s.credentials)
+	adapters.Connections = connectionAdapter{s.connections}
 	server, err := devcontrol.Start(ctx, devcontrol.Config{
 		Descriptor: descriptor,
 		Discovery:  discovery,

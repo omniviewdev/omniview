@@ -16,7 +16,7 @@ import (
 func stateController(t *testing.T) (Controller, *appstate.Service) {
 	t.Helper()
 	state := appstate.NewTestService(t)
-	return NewController(logging.NewNop(), state), state
+	return NewController(logging.NewNop(), state, nil), state
 }
 
 func listNames(t *testing.T, dir string) []string {

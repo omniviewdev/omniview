@@ -6,6 +6,19 @@
     display: contents;
   }
 
+  /* The seat of the Columns command: the lane lays out the command it holds, not the seat. */
+  .seat {
+    display: contents;
+  }
+
+  /* The page header and, under it, the list's summary: one block of the view's header lane, as wide as the pane. The stat strip keeps its own 8 px above and below. */
+  .lead {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
   /* The page's polite announcements: in the page and read, never drawn. It takes no room and holds no focus. */
   .live {
     position: absolute;

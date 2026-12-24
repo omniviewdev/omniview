@@ -6,8 +6,12 @@
 //
 //   FIXTURE_DIST=<dir>         probe an existing fixture build instead of building       FONT_DELAY_MS=40   hold every font file back, as a runner does (packages/kit/probes/serve.mjs)
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1030x720   (defaults: both of each)
+//   MATERIALS_ONLY=1          probe just the real host's surface paints and accessibility override
 //   AXE=<path to axe.min.js>   also run axe-core over every case (default: the kit's own axe-core)
 //   SHOTS=<dir>                write a screenshot per engine and viewport
+//   ONLY=inspector             run just the section of the right region      NEGATIVE_CONTROL=<inspector-overlay|inspector-unfocused>   run that section alone at 1440 x 900, clean and with one fault planted, in EACH engine of ENGINES (both by
+//                              default: AGENTS rule 25), which the assertion the control is named for must see and no other (exit 0 detected in every engine; else the first engine's 1 NOT DETECTED, 2 another assertion trips, 3 the clean run trips it);
+//                              ASSERTION_OFF=says takes that assertion out: NOT DETECTED in every engine
 //   REPORT=<file>              write the full report as JSON
 //
 // What it checks, per engine and viewport (the mock's reference is mock-shell.json, made by mock-measure.mjs):
@@ -19,24 +23,33 @@
 //   variants    the fixture's cases: a frame with no optional region, text longer than its room, a tree that scrolls, a page that scrolls,
 //               the smallest window (960 x 640)
 //   a11y        axe-core, when AXE is given, on every case
+//   inspector   the right region (LH4b; inspector-checks.mjs names each assertion) with the kit's InspectorPanel in it, at 1440 x 900 and 1280 x 800 whatever VIEWPORTS says (decision A15): the landmark, beside the page and fixed, the focus
+//               and the keys with real key presses, the least window, axe
 // Exit code 1 when anything outside KNOWN differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, VIEWPORTS, launch, normalizeFont, setContext } from '../../../packages/kit/probes/probe-lib.mjs';
-import { AXE, buildFixtures, open, SAMPLER, serveFixtures, sleep } from './harness.mjs';
+import { AXE, buildFixtures, open as openPage, SAMPLER, serveFixtures, sleep } from './harness.mjs';
 import { compare, compareStates, readSide, readStates } from './lib.mjs';
+import { CONTROLS, inspectorSection, runControl } from './inspector-checks.mjs';
 import { CONTEXTS, THEME_MAP } from './targets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-shell.json'), 'utf8'));
+/** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls, as the mock's references do. */
+const open = (browser, url, viewport, options = {}) => openPage(browser, url, viewport, { native: true, ...options });
+
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
+const materialsOnly = process.env.MATERIALS_ONLY === '1';
 const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
+if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
 const failures = [];
-const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, a11y: {}, notes: [] };
+const report = { parity: {}, themes: {}, states: {}, load: {}, keyboard: {}, variants: {}, inspector: {}, a11y: {}, notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 /** The frame with every region, in the words of the mock's reference screen (`?case=injected`: `open` injects them): the shell's one subject, compared with the mock. */
@@ -48,6 +61,32 @@ const normalized = async (page, context = 'default') => {
   await sleep(200);
 };
 
+/**
+ * The faces against the scope track. While the mock's faces fit it (their widths less the chevrons the shell's read-only faces do not have, and the 8 px between them) every comparison stands and no value is cut.
+ * Past the track, the faces end inside it and give their values up with an ellipsis: only then are the faces' and the labels' own widths and places not the mock's to judge.
+ */
+async function scopeProblems(page, mock, problems, where) {
+  const scope = await page.evaluate(() => {
+    const lane = document.querySelector('[data-shell-part="lane"]');
+    if (lane === null) return null;
+    const values = [...lane.querySelectorAll('[data-shell-part="scopeFace"] [data-ov-variant]')].map((text) => text.parentElement);
+    return {
+      track: document.querySelector('[data-shell-part="scopeTrack"]').getBoundingClientRect().width,
+      overflow: lane.scrollWidth - lane.clientWidth,
+      cut: values.filter((value) => value.scrollWidth > value.clientWidth).map((value) => getComputedStyle(value).textOverflow),
+    };
+  });
+  if (scope === null) return problems;
+  const faces = mock.face1.rect[2] - 16 + 8 + mock.face2.rect[2] - 16;
+  if (faces <= scope.track + 1) {
+    if (scope.cut.length > 0) fail(where, `a scope value is cut though the faces (${faces} px) fit their ${scope.track} px track`);
+    return problems;
+  }
+  if (scope.overflow > 1) fail(where, `the faces do not fit their ${scope.track} px track: ${scope.overflow} px over`);
+  if (scope.cut.length === 0 || scope.cut.some((overflow) => overflow !== 'ellipsis')) fail(where, `faces of ${faces} px in a ${scope.track} px track are not cut with an ellipsis: ${JSON.stringify(scope.cut)}`);
+  return problems.filter((problem) => !/^face[12](Label)?\.[xw]:/.test(problem));
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 async function parity(browser, engine, viewportName, viewport, origins) {
   for (const contextName of Object.keys(CONTEXTS)) {
@@ -55,7 +94,15 @@ async function parity(browser, engine, viewportName, viewport, origins) {
     const { page, context, errors } = await open(browser, full(origins), viewport);
     await normalized(page, contextName);
     const got = await readSide(page, 'shell');
-    const result = compare(reference.data[engine][viewportName][contextName], got);
+    const mock = reference.data[engine][viewportName][contextName];
+    const result = compare(mock, got);
+    // Scope takes the width of its faces, up to its track, immediately before the window actions' 144 px. Its first face and the gap are checked relative to the group by TARGETS.
+    if (got.lane && got.face2) {
+      const [x, , w] = got.lane.rect;
+      const [lastX, , lastW] = got.face2.rect;
+      if (Math.abs(x + w - (viewport.width - 144)) > 1 || Math.abs(x + w - (lastX + lastW)) > 1) fail(`parity ${where}`, `scope does not fit its faces before the window actions: ${got.lane.rect}, last face ${got.face2.rect}`);
+    }
+    result.problems = await scopeProblems(page, mock, result.problems, `parity ${where}`);
     report.parity[where] = { worst: result.worst, problems: result.problems.length, errors };
     for (const problem of result.problems) fail(`parity ${where}`, problem);
     for (const error of errors) fail(`errors ${where}`, error);
@@ -75,6 +122,70 @@ async function themes(browser, engine, origins) {
     for (const problem of result.problems) fail(`theme ${engine} ${themeId}`, problem);
   }
   await context.close();
+}
+
+/** Exercise the document's committed paint contract on real surfaces, including a portaled menu and a top-layer dialog.
+ * The root's paint is the WebView canvas, not proof of what the OS composited behind it. */
+async function materialPaints(browser, engine, origins) {
+  const url = `${origins.fixture}/shell/probes/host-fixture.html?rows=3&inventoryMs=0&loadMs=0&nodesMs=0&dataMs=0`;
+  const { page, context } = await open(browser, url, VIEWPORTS['1440x900']);
+  try {
+    const root = page.locator('html');
+    const chrome = page.locator('[data-shell-part="window"]');
+    const island = page.locator('[data-shell-region="island"]');
+    const header = page.getByRole('columnheader').first();
+    await header.waitFor();
+    const bg = (element) => element.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const check = async (name, element, opacity) => {
+      const fill = await bg(element);
+      const percent = fill.startsWith('rgb(') ? 100 : Math.round(100 * Number(/^rgba\([^()]+,\s*([\d.]+)\)$/.exec(fill)?.[1]));
+      if (percent !== opacity) fail(`material ${engine}`, `${name}: ${fill}, expected ${opacity}%`);
+    };
+    const setMode = (mode) => root.evaluate((el, value) => { el.dataset.ovMaterial = value; }, mode);
+    const original = await bg(chrome);
+    const text = await island.evaluate((el) => getComputedStyle(el).color);
+    await root.evaluate((el) => {
+      el.dataset.ovChromeOpacity = '62';
+      el.dataset.ovContentOpacity = '0';
+      el.dataset.ovMenuOpacity = '73';
+      el.dataset.ovSheetOpacity = '96';
+    });
+    await check('unset mode', island, 100);
+    await setMode('in-page');
+    await check('browser backing', root, 100);
+    if (await bg(root) === original) fail(`material ${engine}`, 'the browser backing matches the chrome; changing its alpha would have no effect');
+    await check('chrome', chrome, 62);
+    await check('top row', page.locator('[data-shell-region="topRow"]'), 0);
+    await check('status bar', page.locator('[data-shell-region="statusBar"]'), 0);
+    await check('content', island, 0);
+    await check('sidebar', page.locator('[data-shell-region="sidebar"]'), 0);
+    await check('sticky header', header, 100);
+    if (await island.evaluate((el) => getComputedStyle(el).color) !== text) fail(`material ${engine}`, 'tint changed the foreground');
+
+    await page.locator('[data-shell-part="tab"] [role="tab"]').first().click({ button: 'right' });
+    await check('menu', page.getByRole('menu').first(), 73);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-shell-part="search"]').click();
+    const sheet = page.locator('[data-palette-part="frame"]');
+    await check('dialog', sheet, 96);
+    for (const mode of ['glass', 'translucent']) {
+      await setMode(mode);
+      await check(`${mode} canvas`, root, 0);
+      await check(`${mode} dialog`, sheet, 96);
+    }
+    await root.evaluate((el) => { el.dataset.ovTheme = 'high-contrast-dark'; });
+    await check('high contrast backing', root, 100);
+    await check('high contrast content', island, 100);
+    await check('high contrast dialog', sheet, 100);
+    await root.evaluate((el) => { el.dataset.ovTheme = 'light'; });
+    await check('restored request', sheet, 96);
+    await setMode('opaque');
+    await check('opaque backing', root, 100);
+    await check('opaque content', island, 100);
+    await check('opaque dialog', sheet, 100);
+  } finally {
+    await context.close();
+  }
 }
 
 async function states(browser, engine, origins) {
@@ -173,7 +284,7 @@ async function variants(browser, engine, origins) {
   // Text longer than its room: nothing moves, nothing overflows, the ellipsis is there and the chevrons keep their 12 px.
   const long = await page('long');
   const longRects = await rects(long.page);
-  for (const name of ['window', 'topRow', 'sidebar', 'island', 'lane', 'page', 'statusBar']) {
+  for (const name of ['window', 'topRow', 'sidebar', 'island', 'page', 'statusBar']) {
     if (longRects[name].join() !== fullRects[name].join()) fail(`variants ${engine} long`, `${name} moved: ${fullRects[name]} -> ${longRects[name]}`);
   }
   const clip = await long.page.evaluate(() => {
@@ -183,8 +294,8 @@ async function variants(browser, engine, origins) {
     return {
       tabWidth: tab.getBoundingClientRect().width,
       tabTitleClipped: clipped(tab.querySelector('[data-ov-variant]').parentElement),
-      treeLabelsClipped: [...document.querySelectorAll('[role=treeitem] > :nth-child(2)')].map(clipped),
-      faceClipped: [...document.querySelectorAll('[data-shell-part="scopeFace"] span:last-child')].map(clipped),
+      treeLabelsClipped: [...document.querySelectorAll('[role=treeitem] [data-ov-part="label"]')].map(clipped),
+      faceClipped: [...document.querySelectorAll('[data-shell-part="scopeFace"]')].map((face) => clipped(face.querySelector('[data-ov-variant]').parentElement)),
       chevrons,
       windowOverflows: document.querySelector('[data-shell-part="window"]').scrollWidth > innerWidth,
     };
@@ -194,10 +305,11 @@ async function variants(browser, engine, origins) {
   if (!clip.tabTitleClipped) fail(`variants ${engine} long`, 'the long tab title is not clipped');
   if (clip.windowOverflows) fail(`variants ${engine} long`, 'the window overflows sideways');
   if (!clip.treeLabelsClipped.every(Boolean)) fail(`variants ${engine} long`, 'a long tree label is not clipped');
+  if (clip.faceClipped.length !== 2 || !clip.faceClipped.every(Boolean)) fail(`variants ${engine} long`, 'long scope values are missing or not clipped within their header budget');
   if (!clip.chevrons.every((w) => w === 12)) fail(`variants ${engine} long`, `a chevron of the path was squeezed: ${clip.chevrons}`);
   await long.context.close();
 
-  // A tree of 3 levels that scrolls, and a deeper row's indent: 7 px and 26 per level.
+  // A tree of 3 levels that scrolls, and a deeper row's indent: the kit Tree's row inset, chevron slot and step.
   const deep = await page('deep');
   const tree = await deep.page.evaluate(() => {
     const el = document.querySelector('[role=tree]');
@@ -205,17 +317,17 @@ async function variants(browser, engine, origins) {
     el.scrollTop = 400;
     const leaf = [...document.querySelectorAll('[role=treeitem][aria-level="3"]')][0];
     const row = leaf.getBoundingClientRect();
-    const glyph = leaf.firstElementChild.getBoundingClientRect();
+    const glyph = leaf.querySelector('[data-ov-part="glyph"]').getBoundingClientRect();
     const after = document.querySelector('[data-shell-region="sidebar"]').getBoundingClientRect().toJSON();
     return { scrolls: el.scrollHeight > el.clientHeight, scrolled: el.scrollTop, glyphIndent: Math.round((glyph.x - row.x) * 100) / 100, sidebarMoved: before.y !== after.y || before.height !== after.height };
   });
   report.variants[`${engine} deep`] = tree;
   if (!tree.scrolls || tree.scrolled === 0) fail(`variants ${engine} deep`, 'the tree is not its own scroll owner');
-  if (tree.glyphIndent !== 7 + 2 * 26) fail(`variants ${engine} deep`, `a level-3 row's glyph sits ${tree.glyphIndent} px in, wanted ${7 + 2 * 26}`);
+  if (tree.glyphIndent !== 68) fail(`variants ${engine} deep`, `a level-3 row's glyph sits ${tree.glyphIndent} px in, wanted 68`);
   if (tree.sidebarMoved) fail(`variants ${engine} deep`, 'scrolling the tree moved the sidebar');
   await deep.context.close();
 
-  // A page taller than the island scrolls inside it, under the lane.
+  // A tall document scrolls inside the island without moving the scope controls in the window header.
   const scroll = await page('scroll');
   const before = await rects(scroll.page);
   const scrolled = await scroll.page.evaluate(() => {
@@ -260,10 +372,46 @@ async function a11y(browser, engine, origins, axe) {
 // ---------------------------------------------------------------------------------------------------------------------------
 const fixture = await serveFixtures(buildFixtures());
 const origins = { fixture: fixture.origin };
-const axe = readFileSync(AXE, 'utf8');
+const axe = materialsOnly ? null : readFileSync(AXE, 'utf8');
+/** What the section of the right region is given: it reads with real keys and says what it read, which is also in the report. */
+const inspecting = (browser, engine) => ({
+  browser,
+  engine,
+  origin: origins.fixture,
+  axe: axe ?? undefined,
+  shots: SHOTS,
+  fail,
+  record: (key, value) => {
+    report.inspector[key] = value;
+    console.log(`inspector ${key}: ${JSON.stringify(value)}`);
+  },
+});
+
+// A negative control runs the section of the right region alone, clean and planted, in each engine asked for, and ends the run (inspector-checks.mjs). Every engine says its verdict; the exit code is the first that is not 0.
+if (CONTROL !== '') {
+  let code = 0;
+  for (const engineName of engineNames) {
+    const verdict = await runControl({ name: CONTROL, engine: engineName, launch, origin: origins.fixture });
+    code = code === 0 ? verdict : code;
+  }
+
+  fixture.server.close();
+  process.exit(code);
+}
 
 for (const engineName of engineNames) {
   const browser = await launch(engineName);
+  if (process.env.ONLY === 'inspector') {
+    await inspectorSection(inspecting(browser, engineName));
+    await browser.close();
+    continue;
+  }
+
+  await materialPaints(browser, engineName, origins);
+  if (materialsOnly) {
+    await browser.close();
+    continue;
+  }
   for (const viewportName of viewportNames) {
     await parity(browser, engineName, viewportName, VIEWPORTS[viewportName], origins);
     await load(browser, engineName, viewportName, VIEWPORTS[viewportName], origins);
@@ -273,6 +421,7 @@ for (const engineName of engineNames) {
   await states(browser, engineName, origins);
   await keyboard(browser, engineName, origins);
   await variants(browser, engineName, origins);
+  await inspectorSection(inspecting(browser, engineName));
   if (axe) await a11y(browser, engineName, origins, axe);
   await browser.close();
   console.log(engineName, 'done');

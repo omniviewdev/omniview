@@ -1,11 +1,11 @@
+import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
-import { arrange, composeAsync, composeStatic, participates, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
-import { wordsOf } from './match';
-import { record, recentOf, routeKey, serialiseRecents } from './recents';
+import { arrange, canPreselect, composeAsync, composePicker, composeStatic, participates, rankAllRows, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
+import { record, recentOf, serialiseRecents } from './recents';
 import { AVAILABLE, chipOf, clip, ownRow, sentenceCase } from './results';
-import { createRunner, type AsyncSource, type Runner } from './runner';
-import { failedCount, hintsOf, plural, runsOf, sentenceOf, sourcesOf, type Named, type SyncReport } from './status';
+import { createRunner, type Answer, type AsyncSource, type Runner } from './runner';
+import { failedCount, hintsOf, plural, runsOf, sentenceOf, sourcesOf, type SyncReport } from './status';
 import {
   kindOfPrefix,
   LIMITS,
@@ -26,8 +26,10 @@ import {
   type ModifierEvent,
   type Note,
   type OpenHow,
+  type OpenResult,
   type OpenPalette,
   type PaletteKind,
+  type PalettePicker,
   type PaletteSeam,
   type PaletteState,
   type PersistedPalette,
@@ -73,12 +75,17 @@ export type PaletteStore = {
   readonly registerProvider: (provider: Provider) => Registration;
   /** A plugin left (PO1): its providers, its pending requests and its rows go in one change, and so do the chips that narrowed the search to it. */
   readonly removePlugin: (plugin: string) => boolean;
+  /** An authorization boundary changed what sources may show. Drop the frame and ask again if open. */
+  readonly invalidate: () => void;
   /**
    * What the static providers say changed (a tab opened, a command became unavailable): the list is made again. `moved`: the shell went somewhere else while the palette was open, and Recent leaves out the place the
    * user is on, so it is the new one; the query and the chips stay.
    */
   readonly refresh: (moved?: { readonly route: Route | undefined }) => void;
+  /** Refreshes one local provider against the current query. An invalidation also discards the visible frame. */
+  readonly refreshSource: (id: string, invalidate?: boolean) => boolean;
 
+  /** Opening a picker replaces the current search; it keeps the same modal surface. */
   readonly open: (options?: OpenPalette) => boolean;
   readonly close: () => boolean;
   readonly toggle: (options?: OpenPalette) => boolean;
@@ -89,25 +96,27 @@ export type PaletteStore = {
   /** The IME finished with `text`: only now is it searched. */
   readonly compositionEnd: (text: string) => void;
   readonly setKind: (kind: PaletteKind) => boolean;
-  readonly showSources: () => boolean;
+  readonly showSources: (frameRevision?: number) => boolean;
   readonly showResults: () => boolean;
 
   /** `→`, or a row's `›`: search inside the row (the active one by default). */
-  readonly enter: (id?: string) => boolean;
+  readonly enter: (id?: string, frameRevision?: number) => boolean;
+  /** Accept: runs the accept command of the suggestion a row shows (the active row by default). */
+  readonly accept: (id?: string, frameRevision?: number) => ActivateResult;
   readonly removeChip: (index: number) => boolean;
   readonly selectChip: (index: number) => boolean;
   /** Search everywhere: the chips go, the query stays. */
   readonly clearChips: () => boolean;
 
-  readonly move: (delta: number, options?: { readonly wrap?: boolean | undefined }) => boolean;
+  readonly move: (delta: number, options?: { readonly wrap?: boolean | undefined; readonly frameRevision?: number | undefined }) => boolean;
   /** The pointer moved to a row: it is the active row, and the user's. */
-  readonly focus: (id: string) => boolean;
-  /** Enter, or a click, on a row (the active one by default). A disposition is a modifier event, or one of the five. */
-  readonly activate: (id?: string, how?: ModifierEvent | OpenHow) => ActivateResult;
+  readonly focus: (id: string, frameRevision?: number) => boolean;
+  /** Enter, or a click, on a row (the active one by default). Supply the rendered revision for a UI gesture. */
+  readonly activate: (id?: string, how?: ModifierEvent | OpenHow, frameRevision?: number) => ActivateResult;
   /** A key pressed in the input or on a chip: what it did, and where the focus goes. */
   readonly key: (input: KeyInput) => KeyOutcome;
 
-  readonly retry: (source: string) => boolean;
+  readonly retry: (source: string, frameRevision?: number) => boolean;
   readonly retryAll: () => number;
 
   /** Remembers a place the user went to (a tab they switched to, a page they opened another way). */
@@ -130,15 +139,33 @@ type Core = {
   memo: readonly Memo[];
   chip: number;
   composing: boolean;
-  /** The row the user moved to; empty until they do. */
+  /** The chosen row ID; empty while Enter follows the first available result. */
   active: string;
+  /** Keep a targeted choice by ID, even after the source drops that row. */
+  guardedFocus: boolean;
+  /** An implicit targeted choice stays pinned until the next search or explicit selection. */
+  guardedDefault: string;
   current: Route | undefined;
   running: string;
   notice: string;
   recents: readonly Recent[];
 };
 
-const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: [], memo: [], chip: -1, composing: false, active: '', current: undefined, running: '', notice: '', recents });
+type Selection = Pick<Core, 'active' | 'guardedFocus'>;
+type Frame = Pick<PaletteState, 'frameQuery' | 'sections' | 'rows' | 'active' | 'activeIndex' | 'focused' | 'note' | 'total' | 'folded' | 'sources' | 'runs' | 'hints' | 'sentence' | 'notice'>;
+type Wanted = { readonly list: readonly AsyncSource[]; readonly overflow: number };
+
+const EMPTY = Object.freeze([]);
+
+const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', current: undefined, running: '', notice: '', recents });
+
+function guardsCommand(row: Row | undefined): boolean {
+  return row?.action.type === 'run' && row.action.command.requireReselection === true;
+}
+
+function selectionOf(row: Row | undefined): Selection {
+  return { active: row?.id ?? '', guardedFocus: row?.action.type === 'resolve' || guardsCommand(row) };
+}
 
 const ASYNC_KINDS: readonly PaletteKind[] = ['all', 'goto', 'commands'];
 const BUILTIN_SECTIONS: readonly string[] = ['tabs', 'goto', 'commands', 'settings'];
@@ -156,40 +183,21 @@ const logError: ErrorHook = (error, where) => {
   console.error(`[palette] ${where}`, error);
 };
 
-const closedState = (recents: readonly Recent[]): PaletteState =>
-  Object.freeze({
-    version: PALETTE_VERSION,
-    open: false,
-    query: '',
-    kind: 'all',
-    view: 'results',
-    chips: Object.freeze([]),
-    memo: Object.freeze([]),
-    chip: -1,
-    composing: false,
-    sections: Object.freeze([]),
-    rows: Object.freeze([]),
-    active: '',
-    activeIndex: -1,
-    focused: false,
-    note: undefined,
-    total: 0,
-    searching: false,
-    slow: false,
-    folded: 0,
-    sources: Object.freeze([]),
-    runs: Object.freeze([]),
-    hints: Object.freeze([]),
-    sentence: '',
-    notice: '',
-    running: '',
-    recents,
-  });
+const BLANK_FRAME: Frame = Object.freeze({
+  frameQuery: '', sections: EMPTY, rows: EMPTY, active: '', activeIndex: -1, focused: false,
+  note: undefined, total: 0, folded: 0, sources: EMPTY, runs: EMPTY, hints: EMPTY, sentence: '', notice: '',
+});
+
+const closedState = (recents: readonly Recent[]): PaletteState => Object.freeze({
+  ...BLANK_FRAME, version: PALETTE_VERSION, open: false, query: '', kind: 'all', view: 'results',
+  chips: EMPTY, memo: EMPTY, chip: -1, composing: false, frameRevision: 0, frameCurrent: false, searching: false, running: '', recents,
+});
 
 export type SeedInput = {
   readonly plugin: string;
   readonly pluginName: string;
   readonly pluginIcon?: string | undefined;
+  readonly pluginBrand?: string | undefined;
   readonly scope?: { readonly id: string; readonly label: string } | undefined;
   readonly scopeNoun?: string | undefined;
   readonly scopeIcon?: string | undefined;
@@ -204,7 +212,7 @@ export function seedChips(input: SeedInput): readonly Chip[] {
   }
 
   return Object.freeze([
-    Object.freeze<Chip>({ kind: 'plugin', id: input.plugin, label: input.pluginName, plugin: input.plugin, noun: 'plugin', icon: input.pluginIcon ?? '' }),
+    Object.freeze<Chip>({ kind: 'plugin', id: input.plugin, label: input.pluginName, plugin: input.plugin, noun: 'plugin', icon: input.pluginIcon ?? '', ...(input.pluginBrand === undefined ? {} : { brand: input.pluginBrand }) }),
     Object.freeze<Chip>({ kind: 'scope', id: input.scope.id, label: clip(input.scope.label, LIMITS.chipLabel), plugin: input.plugin, noun: input.scopeNoun ?? 'scope', icon: input.scopeIcon ?? '' }),
   ]);
 }
@@ -242,15 +250,16 @@ function readProvider(provider: unknown): { readonly ok: true; readonly entry: O
     ref = { id: section, title: TITLES[section] ?? section, kind: section };
   } else if (isObject(section) && typeof section.id === 'string' && section.id.trim() !== '' && typeof section.title === 'string' && section.title.trim() !== '') {
     const kind = section.kind === 'commands' ? 'commands' : 'goto';
-    ref = { id: `${plugin}:${section.id}`, title: `${pluginName} · ${section.title.trim()}`, kind };
+    ref = { id: `${plugin}:${section.id}`, title: plugin === 'host' ? section.title.trim() : `${pluginName} · ${section.title.trim()}`, kind };
   } else {
     return { ok: false, reason: 'A section is one of the host\'s (tabs, goto, commands, settings) or `{ id, title }`.' };
   }
 
   const limit = typeof provider.limit === 'number' && Number.isFinite(provider.limit) && provider.limit >= 1 ? Math.min(LIMITS.rowsPerProvider, Math.floor(provider.limit)) : LIMITS.rowsPerProvider;
   const pluginIcon = typeof provider.pluginIcon === 'string' && provider.pluginIcon !== '' ? provider.pluginIcon : undefined;
+  const pluginBrand = typeof provider.pluginBrand === 'string' && provider.pluginBrand !== '' ? provider.pluginBrand : undefined;
   const title = typeof provider.title === 'string' && provider.title.trim() !== '' ? provider.title.trim() : id;
-  return { ok: true, entry: { provider: provider as Provider, mode: hasMatch ? 'match' : 'search', ref, owner: { provider: id, plugin, pluginName, pluginIcon, section: ref.id }, pluginName, title, limit } };
+  return { ok: true, entry: { provider: provider as Provider, mode: hasMatch ? 'match' : 'search', ref, owner: { provider: id, plugin, pluginName, pluginIcon, pluginBrand, section: ref.id }, pluginName, title, limit } };
 }
 
 export function createPaletteStore(options: PaletteOptions): PaletteStore {
@@ -259,20 +268,27 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const platform = options.platform ?? 'other';
   let core: Core = fresh(Object.freeze([...(options.initial ?? [])]));
   let state: PaletteState = closedState(core.recents);
-  let signature = JSON.stringify(state);
+  let displayed = BLANK_FRAME;
+  let results = BLANK_FRAME;
+  let details = BLANK_FRAME;
+  let resultRunning = '';
+  let detailChoice: Selection = selectionOf(undefined);
+  let resultsCurrent = false;
+  let resultsDirty = false;
+  let detailsDirty = false;
   const listeners = new Set<() => void>();
   const entries = new Map<string, Entry>();
   let sequence = 0;
-  /** Raised when what the static providers say, or what the host says of a route, may have changed. */
-  let revision = 0;
-  let recentsRevision = 0;
-  let memo: { readonly key: string; readonly value: StaticResult } | undefined;
+  let memo: { readonly input: ComposeInput; readonly fixed: StaticResult } | undefined;
   let overflow = 0;
-  let shape = '';
   let announced = '';
   let settle: unknown;
   let session = 0;
+  let boundary = 0;
   let batching = 0;
+  let opening: AbortController | undefined;
+  let picker: PalettePicker | undefined;
+  let pickerLabels: PaletteState['picker'];
   let disposed = false;
 
   const guarded = <T>(run: () => T, fallback: T, where: string): T => {
@@ -305,14 +321,19 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     return { plugin: core.chips[0]?.plugin ?? null, chips: below, scope: below[0] ?? null, kind: core.kind };
   };
 
-  const inputOf = (): ComposeInput => ({ query: core.query, words: wordsOf(core.query), kind: core.kind, chips: core.chips, scope: scopeOf(), entries: [...entries.values()], recents: core.recents, current: core.current, seam });
+  const fixedOf = (): NonNullable<typeof memo> => {
+    if (memo === undefined) {
+      const query = core.applied;
+      const input: ComposeInput = { query, words: wordsOf(query), kind: core.kind, chips: core.chips, scope: scopeOf(), entries: [...entries.values()], recents: core.recents, current: core.current, seam };
+      memo = { input, fixed: composeStatic(input) };
+    }
 
-  const named = (): Map<string, Named> => new Map([...entries.values()].map((entry) => [entry.provider.id, { provider: entry.provider, pluginName: entry.pluginName, title: entry.title }]));
+    return memo;
+  };
 
-  const sourceRows = (reports: ReadonlyMap<string, SyncReport>): Row[] => {
+  const sourceRows = (answers: readonly Answer[], reports: ReadonlyMap<string, SyncReport>): Row[] => {
     const rows: Row[] = [];
-    const names = named();
-    for (const answer of runner.answers()) {
+    for (const answer of answers) {
       const who = `${answer.source.pluginName} · ${answer.source.title}`;
       let word = '';
       let availability: Availability = AVAILABLE;
@@ -322,7 +343,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       } else if (answer.state === 'error' || answer.state === 'timeout') {
         [word, availability, context] = [answer.word === '' ? 'Unavailable' : answer.word, { state: 'degraded', reason: answer.message }, answer.message];
       } else if (answer.state === 'partial') {
-        [word, availability] = ['Partial results', { state: 'degraded', reason: answer.message }];
+        [word, availability] = [answer.coverage || 'Partial results', { state: 'degraded', reason: answer.message }];
       } else if (answer.state === 'limited') {
         [word, availability] = [`Showing ${String(answer.rows.length)} of ${String(answer.limited)}`, { state: 'degraded', reason: '' }];
       }
@@ -332,7 +353,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     for (const [id, report] of reports) {
-      const who = names.get(id);
+      const who = entries.get(id);
       if (who !== undefined && report.error !== '') {
         rows.push(ownRow({ id: `${SOURCES}|${id}`, section: SOURCES, kind: 'source', title: `${who.pluginName} · ${who.title}`, context: report.error, icon: 'puzzle', action: { type: 'retry', source: id }, availability: { state: 'degraded', reason: report.error }, word: 'Unavailable' }));
       }
@@ -341,89 +362,162 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     return rows;
   };
 
-  const build = (): PaletteState => {
-    if (!core.open) {
-      return closedState(core.recents);
-    }
-
-    const input = inputOf();
-    const key = `${String(revision)}|${String(recentsRevision)}|${core.kind}|${core.query.trim()}|${stable(core.chips)}|${core.current === undefined ? '' : routeKey(core.current)}`;
-    if (memo?.key !== key) {
-      memo = { key, value: composeStatic(input) };
-    }
-
-    const fixed = memo.value;
-    const answers = runner.answers();
-    const pending = runner.pending();
-    let sections: readonly Section[];
-    let summary: Note | undefined;
-    let total: number;
-    if (core.view === 'sources') {
-      const rows = sourceRows(fixed.reports);
-      sections = rows.length === 0 ? [] : [{ id: SOURCES, title: 'Sources', rows, more: 0, to: undefined, source: undefined }];
-      summary = undefined;
-      total = 0;
-    } else {
-      const arranged = arrange(input, fixed.sections, composeAsync(input, answers), { pending, pinned: core.active === '' ? undefined : state.sections.map((section) => section.id) });
-      ({ sections, note: summary, total } = arranged);
-    }
-
-    // A command that is running is inert: one at a time (the row of the one that runs, and no other, is refused as busy).
-    if (core.running !== '') {
-      sections = sections.map((section) => (section.rows.some((row) => row.id === core.running) ? { ...section, rows: section.rows.map((row) => (row.id === core.running ? Object.freeze({ ...row, inert: true }) : row)) } : section));
-    }
-
-    const rows = sections.flatMap((section) => section.rows);
-    // The active row. A row the user moved to is kept by id, and when it is gone the one at the same place; before they move it is the first row that can be opened (S71, SE1).
-    let index = -1;
-    let focused = false;
-    if (rows.length > 0) {
-      if (core.active !== '') {
-        focused = true;
-        index = rows.findIndex((row) => row.id === core.active);
-        if (index < 0) {
-          index = Math.min(Math.max(state.activeIndex, 0), rows.length - 1);
-          core = { ...core, active: rows[index]?.id ?? '' };
+  /** Selection and the running action can change explicitly without computing search candidates again. */
+  const present = (frame: Frame, view: Core['view'], fallback: number, wasRunning: string): Frame => {
+    let { rows, sections } = frame;
+    const running = view === 'results' ? core.running : '';
+    if (running !== wasRunning) {
+      const replacements = new Map<string, Row>();
+      for (const row of rows) {
+        const inert = row.id === running;
+        if (row.inert !== inert) {
+          replacements.set(row.id, Object.freeze({ ...row, inert }));
         }
-      } else {
-        index = rows.findIndex((row) => !row.inert && row.availability.state !== 'unavailable');
-        index = index < 0 ? 0 : index;
       }
-    } else if (core.active !== '') {
-      core = { ...core, active: '' };
+
+      if (replacements.size > 0) {
+        const replace = (row: Row): Row => replacements.get(row.id) ?? row;
+        rows = Object.freeze(rows.map(replace));
+        sections = Object.freeze(sections.map((section) => section.rows.some((row) => replacements.has(row.id))
+          ? Object.freeze({ ...section, rows: Object.freeze(section.rows.map(replace)) })
+          : section));
+      }
+    }
+
+    let selected: Selection = view === 'results' ? core : detailChoice;
+    const target = selected.active || (view === 'results' ? core.guardedDefault : '');
+    let index = target === '' ? rows.findIndex(canPreselect) : rows.findIndex((row) => row.id === target);
+    if (target === '') {
+      index = index < 0 && rows.length > 0 ? 0 : index;
+      const row = rows[index];
+      if (view === 'results' && row !== undefined && guardsCommand(row)) {
+        core = { ...core, guardedDefault: row.id };
+      }
+    } else if (index < 0 && selected.active !== '' && !selected.guardedFocus) {
+      index = rows.length === 0 ? -1 : Math.min(Math.max(fallback, 0), rows.length - 1);
+      selected = selectionOf(rows[index]);
+      if (view === 'results') {
+        core = { ...core, ...selected };
+      } else {
+        detailChoice = selected;
+      }
     }
 
     const active = rows[index];
-    const failed = failedCount(answers, fixed.reports);
-    const names = named();
-    const runs = runsOf(names, answers, fixed.reports, overflow);
-    return Object.freeze({
-      version: PALETTE_VERSION,
-      open: true,
-      query: core.query,
-      kind: core.kind,
-      view: core.view,
-      chips: core.chips,
-      memo: core.memo,
-      chip: core.chip,
-      composing: core.composing,
-      sections: Object.freeze(sections.map((section) => Object.freeze({ ...section, rows: Object.freeze([...section.rows]) }))),
+    const hints = picker === undefined ? hintsOf(active, view, options.windows === true) : [
+      ...(active !== undefined && canPreselect(active) ? [{ keys: 'Enter', label: 'Select' }] : []),
+      { keys: 'Escape', label: 'Cancel' },
+    ];
+    return {
+      ...frame, sections, rows, active: active?.id ?? '', activeIndex: index, focused: selected.active !== '' && rows.length > 0,
+      hints: Object.freeze(hints), notice: core.notice,
+    };
+  };
+
+  const composeFrame = (view: Core['view'], previous: Frame): Frame => {
+    if (picker !== undefined) {
+      const query = core.applied;
+      const words = wordsOf(query);
+      const { rows, initial } = composePicker(picker, words, seam);
+      if (core.active === '' && words.length === 0 && initial !== undefined) {
+        core = { ...core, ...selectionOf(initial) };
+      }
+
+      const total = rows.length;
+      const note: Note | undefined = total > 0 ? undefined : query.trim() === '' ? { type: 'nothing' } : { type: 'no-results', query: query.trim() };
+      return present({ ...BLANK_FRAME, frameQuery: query, rows, note, total, sentence: sentenceOf(total, 0) }, view, previous.activeIndex, '');
+    }
+
+    const { input, fixed } = fixedOf();
+    const answers = runner.answers();
+    let sections: readonly Section[];
+    let note: Note | undefined;
+    let total = 0;
+    const pin = core.active !== '' && previous.frameQuery === input.query;
+    if (view === 'sources') {
+      const rows = sourceRows(answers, fixed.reports);
+      sections = rows.length === 0 ? EMPTY : [{ id: SOURCES, title: 'Sources', rows, more: 0, to: undefined, source: undefined }];
+    } else {
+      const dynamic = answers.length === 0 ? EMPTY : composeAsync(input, answers);
+      const arranged = arrange(input, fixed.sections, dynamic, pin ? previous.sections.map((section) => section.id) : undefined);
+      ({ sections, note, total } = arranged);
+    }
+
+    const rows = total > 0 && input.kind === 'all' && input.words.length > 0
+      ? rankAllRows(input, sections, pin ? previous.rows : undefined)
+      : sections.flatMap((section) => section.rows);
+    const runs = runsOf(entries, answers, fixed.reports, overflow);
+    let sentence = view === 'results' ? sentenceOf(total, failedCount(answers, fixed.reports)) : '';
+    for (const answer of answers) {
+      if (view === 'results' && answer.state === 'partial' && answer.coverage !== '') {
+        sentence += `. ${answer.coverage}`;
+      }
+    }
+
+    return present({
+      ...BLANK_FRAME,
+      frameQuery: input.query,
+      sections: Object.freeze(sections.map((section) => Object.freeze({ ...section, rows: Object.freeze(section.rows) }))),
       rows: Object.freeze(rows),
-      active: active?.id ?? '',
-      activeIndex: index,
-      focused,
-      note: summary,
+      note,
       total,
-      searching: pending > 0,
-      slow: runner.slow(),
       folded: Math.max(0, runs.length - LIMITS.runs),
-      sources: Object.freeze(sourcesOf(names, answers, fixed.reports)),
+      sources: Object.freeze(sourcesOf(entries, answers, fixed.reports)),
       runs: Object.freeze(runs),
-      hints: Object.freeze(hintsOf(active, core.view, options.windows === true)),
-      sentence: sentenceOf(total, failed),
-      notice: core.notice,
-      running: core.running,
-      recents: core.recents,
+      sentence,
+    }, view, previous.activeIndex, '');
+  };
+
+  const staticChanged = (): void => {
+    memo = undefined;
+    resultsDirty = true;
+    detailsDirty = true;
+  };
+
+  const build = (): PaletteState => {
+    const searching = core.open && runner.pending() > 0;
+    if (core.open && !core.composing) {
+      if (resultsDirty && !searching) {
+        const next = composeFrame('results', results);
+        // Host subscriptions also request refreshes that change nothing. Only compare complete frames, never type-ahead snapshots.
+        if (!resultsCurrent || JSON.stringify(next) !== JSON.stringify(results)) {
+          results = next;
+        }
+
+        resultRunning = core.running;
+        resultsDirty = false;
+        resultsCurrent = true;
+      }
+
+      if (core.view === 'sources' && detailsDirty) {
+        details = composeFrame('sources', details);
+        detailsDirty = false;
+      }
+
+      if (core.view === 'results' && resultsCurrent && (resultRunning !== core.running || results.notice !== core.notice)) {
+        results = present(results, 'results', results.activeIndex, resultRunning);
+        resultRunning = core.running;
+      } else if (core.view === 'sources' && details.notice !== core.notice) {
+        details = { ...details, notice: core.notice };
+      }
+    }
+
+    const frame = !core.open ? BLANK_FRAME : core.view === 'results' ? results : details;
+    const frameCurrent = core.open && !core.composing && opening === undefined && (core.view === 'sources' || resultsCurrent);
+    if (frame === displayed && core.open === state.open && pickerLabels === state.picker && core.query === state.query && core.kind === state.kind
+      && core.view === state.view && core.chips === state.chips && core.memo === state.memo && core.chip === state.chip
+      && core.composing === state.composing && core.running === state.running && core.recents === state.recents
+      && frameCurrent === state.frameCurrent && searching === state.searching) {
+      return state;
+    }
+
+    const changed = frame.rows !== displayed.rows || frame.frameQuery !== displayed.frameQuery || core.view !== state.view || core.open !== state.open || pickerLabels !== state.picker;
+    displayed = frame;
+    return Object.freeze({
+      ...frame, version: PALETTE_VERSION,
+      open: core.open, ...(pickerLabels === undefined ? {} : { picker: pickerLabels }),
+      query: core.query, kind: core.kind, view: core.view, chips: core.chips, memo: core.memo, chip: core.chip,
+      composing: core.composing, frameRevision: state.frameRevision + Number(changed), frameCurrent, searching, running: core.running, recents: core.recents,
     });
   };
 
@@ -435,10 +529,10 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const armSettle = (): void => {
     scheduler.clearTimeout(settle);
     settle = undefined;
-    if (core.open && !disposed) {
+    if (state.frameCurrent && !state.searching && state.view === 'results' && state.frameQuery.trim() !== '' && state.sentence !== announced) {
       settle = scheduler.setTimeout(() => {
         settle = undefined;
-        if (core.open && runner.pending() === 0 && core.query.trim() !== '' && state.sentence !== announced) {
+        if (state.frameCurrent && !state.searching && state.view === 'results' && state.frameQuery.trim() !== '' && state.sentence !== announced) {
           announced = state.sentence;
           announce(state.sentence);
         }
@@ -447,14 +541,17 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   };
 
   const publish = (): void => {
-    const next = build();
-    const text = JSON.stringify(next);
-    if (text === signature) {
+    const before = state;
+    state = build();
+    if (state === before) {
       return;
     }
 
-    signature = text;
-    state = next;
+    if (state.frameCurrent !== before.frameCurrent || state.searching !== before.searching || state.view !== before.view
+      || state.frameQuery !== before.frameQuery || state.sentence !== before.sentence) {
+      armSettle();
+    }
+
     for (const listener of [...listeners]) {
       if (listeners.has(listener)) {
         listener();
@@ -468,13 +565,14 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     publish();
-    armSettle();
   };
 
   const runner: Runner = createRunner({
     scheduler,
     onError,
-    onChange: () => {
+    onSettled: () => {
+      resultsDirty = true;
+      detailsDirty = true;
       if (batching === 0) {
         rebuild();
       }
@@ -499,8 +597,9 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   };
 
   /** The providers that would be asked now, at most eight (S71): none for an empty unscoped query, the Tabs kind or the Settings kind. */
-  const wanted = (): { readonly list: readonly AsyncSource[]; readonly overflow: number } => {
-    if (!core.open || !ASYNC_KINDS.includes(core.kind) || (core.query.trim() === '' && core.chips.length === 0)) {
+  const wanted = (): Wanted => {
+    const query = core.applied.trim();
+    if (!core.open || picker !== undefined || core.composing || !ASYNC_KINDS.includes(core.kind) || (query === '' && core.chips.length === 0)) {
       return { list: [], overflow: 0 };
     }
 
@@ -508,7 +607,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     const list: AsyncSource[] = [];
     let left = 0;
     for (const entry of entries.values()) {
-      if (entry.mode === 'search' && participates(entry, scope, onError)) {
+      if (entry.mode === 'search' && (core.kind === 'all' || entry.ref.kind === core.kind) && participates(entry, scope, onError, query)) {
         if (list.length >= LIMITS.providers) {
           left += 1;
         } else {
@@ -520,33 +619,67 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     return { list, overflow: left };
   };
 
-  /** The query, the chips or the kind changed: supersede everything in flight, keep the rows of the sources that still apply (inert while pending), ask again after the debounce. */
-  const touch = (immediate: boolean): void => {
-    const asked = wanted();
-    const next = `${core.kind}|${stable(core.chips)}`;
-    runner.begin({ query: core.query, scope: scopeOf() }, asked.list, { immediate, keep: next === shape });
-    shape = next;
-    overflow = asked.overflow;
+  const cancelOpening = (): void => {
+    const cancelled = opening;
+    if (cancelled !== undefined) {
+      opening = undefined;
+      core = { ...core, running: '' };
+      cancelled.abort();
+    }
+  };
+
+  /** A boundary cannot retain any of the prior frame, even while the next one is pending. */
+  const invalidateFrame = (): void => {
+    boundary += 1;
+    results = BLANK_FRAME;
+    details = BLANK_FRAME;
+    resultRunning = '';
+    resultsCurrent = false;
+    resultsDirty = true;
+    detailsDirty = true;
+
+    if (core.notice !== '') {
+      core = { ...core, notice: '' };
+    }
+
+    cancelOpening();
+  };
+
+  /** Start a new search without exposing any draft results. */
+  const touch = (immediate: boolean, asked?: Wanted): void => {
+    staticChanged();
+    resultsCurrent = false;
     announced = '';
+    cancelOpening();
+
+    if (!core.composing) {
+      const next = asked ?? wanted();
+      overflow = next.overflow;
+      runner.begin({ query: core.applied, scope: scopeOf() }, next.list, { immediate });
+    }
   };
 
   /** A provider arrived or left while the palette is open: a source that is new is asked at once. */
   const sync = (): void => {
-    if (!core.open) {
+    if (!core.open || core.composing) {
       return;
     }
 
     const asked = wanted();
-    const have = new Set(runner.answers().map((answer) => answer.id));
-    if (asked.list.some((source) => !have.has(source.id))) {
-      touch(true);
+    const have = runner.answers();
+    if (asked.list.length !== have.length || asked.list.some((source, index) => source.provider !== have[index]?.source.provider)) {
+      touch(true, asked);
     } else {
       overflow = asked.overflow;
     }
   };
 
   const reset = (next: Partial<Core>): void => {
-    core = { ...core, ...next, notice: '' };
+    if (next.active !== undefined) {
+      cancelOpening();
+    }
+
+    core = { ...core, ...(next.active === undefined ? {} : { guardedFocus: false, guardedDefault: '' }), ...next, notice: '' };
   };
 
   // ---- the registry
@@ -560,8 +693,14 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     const entry: Entry = { ...read.entry, index: entries.get(read.entry.provider.id)?.index ?? sequence };
     sequence += 1;
     act(() => {
+      const old = entries.get(entry.provider.id);
       entries.set(entry.provider.id, entry);
-      revision += 1;
+      staticChanged();
+      if (old !== undefined) {
+        invalidateFrame();
+        runner.forget((source) => source.id === entry.provider.id);
+      }
+
       sync();
     });
     return {
@@ -571,7 +710,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         if (entries.get(entry.provider.id) === entry) {
           act(() => {
             entries.delete(entry.provider.id);
-            revision += 1;
+            staticChanged();
+            invalidateFrame();
             runner.forget((source) => source.id === entry.provider.id);
             sync();
           });
@@ -583,7 +723,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const removePlugin = (plugin: string): boolean =>
     act(() => {
       const leaving = [...entries.values()].filter((entry) => entry.provider.plugin === plugin);
-      if (leaving.length === 0) {
+      if (leaving.length === 0 && core.chips[0]?.plugin !== plugin) {
         return false;
       }
 
@@ -591,14 +731,13 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         entries.delete(entry.provider.id);
       }
 
-      revision += 1;
-      runner.forget((source) => source.provider.plugin === plugin);
+      invalidateFrame();
       if (core.chips[0]?.plugin === plugin) {
         reset({ chips: [], memo: [], chip: -1, active: '', view: 'results' });
-        touch(true);
-      } else {
-        sync();
       }
+
+      // Host-owned sources may also search across plugins; an old answer can still name the one that left.
+      touch(true);
 
       return true;
     });
@@ -607,16 +746,18 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const open = (opening: OpenPalette = {}): boolean =>
     act(() => {
-      if (disposed || core.open) {
+      if (disposed || (core.open && opening.picker === undefined)) {
         return false;
       }
 
+      picker = opening.picker;
+      pickerLabels = picker === undefined ? undefined : Object.freeze({ title: picker.title, placeholder: picker.placeholder });
       const query = (opening.query ?? '').slice(0, LIMITS.query);
-      const kind = opening.kind ?? 'all';
-      const chips = Object.freeze([...(opening.scope ?? [])].slice(0, LIMITS.chips));
+      const kind = picker === undefined ? opening.kind ?? 'all' : 'commands';
+      const chips = picker === undefined ? Object.freeze([...(opening.scope ?? [])].slice(0, LIMITS.chips)) : EMPTY;
       session += 1;
       core = { ...fresh(core.recents), open: true, query, applied: query, kind, chips, memo: chips.map(() => ({ query: '', kind, active: '' })), current: opening.current };
-      shape = '';
+      invalidateFrame();
       touch(true);
       return true;
     });
@@ -628,12 +769,15 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       }
 
       session += 1;
+      invalidateFrame();
       runner.stop();
       scheduler.clearTimeout(settle);
       settle = undefined;
       memo = undefined;
       core = fresh(core.recents);
-      shape = '';
+      picker = undefined;
+      pickerLabels = undefined;
+      detailChoice = selectionOf(undefined);
       overflow = 0;
       return true;
     });
@@ -644,7 +788,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const apply = (raw: string, force: boolean): void => {
     let value = raw.slice(0, LIMITS.query);
     let kind = core.kind;
-    const prefix = value === '' ? undefined : kindOfPrefix(value.charAt(0));
+    const prefix = picker !== undefined || value === '' ? undefined : kindOfPrefix(value.charAt(0));
     if (core.applied === '' && prefix !== undefined && !core.composing) {
       kind = prefix;
       value = value.slice(1);
@@ -654,6 +798,11 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return;
     }
 
+    if (kind !== core.kind) {
+      invalidateFrame();
+    }
+
+    resultsCurrent = false;
     reset({ query: value, applied: value, kind, active: '', chip: -1, view: 'results' });
     touch(false);
   };
@@ -665,7 +814,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       }
 
       if (core.composing) {
-        // The text is shown and the list follows it, but nothing is asked while an IME composes (ch05: preserve composition).
+        // The input follows the IME. The last complete frame stays until the composed text settles.
         const value = text.slice(0, LIMITS.query);
         if (value !== core.query) {
           reset({ query: value });
@@ -680,15 +829,17 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const setKind = (kind: PaletteKind): boolean =>
     act(() => {
-      if (!core.open || (kind === core.kind && core.view === 'results')) {
+      if (!core.open || picker !== undefined || (kind === core.kind && core.view === 'results')) {
         return false;
       }
 
-      const before = ASYNC_KINDS.includes(core.kind);
-      reset({ kind, active: '', chip: -1, view: 'results' });
-      if (before !== ASYNC_KINDS.includes(kind)) {
-        touch(true);
+      if (kind === core.kind) {
+        return showResults();
       }
+
+      invalidateFrame();
+      reset({ kind, active: '', chip: -1, view: 'results' });
+      touch(true);
 
       return true;
     });
@@ -699,17 +850,20 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         return false;
       }
 
-      reset({ view: 'results', active: '' });
+      reset({ view: 'results' });
       return true;
     });
 
-  const showSources = (): boolean =>
+  const showSources = (frameRevision?: number): boolean =>
     act(() => {
-      if (!core.open || core.view === 'sources') {
+      if (disposed || !core.open || picker !== undefined || core.composing || core.view === 'sources' || !matchesFrame(frameRevision)) {
         return false;
       }
 
-      reset({ view: 'sources', active: '' });
+      detailChoice = selectionOf(undefined);
+      detailsDirty = true;
+      reset({ view: 'sources' });
+      cancelOpening();
       return true;
     });
 
@@ -717,15 +871,36 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const rowOf = (id: string | undefined): Row | undefined => (id === undefined ? state.rows[state.activeIndex] : state.rows.find((row) => row.id === id));
 
-  const pluginChip = (plugin: string): Chip => {
-    const entry = [...entries.values()].find((candidate) => candidate.provider.plugin === plugin);
-    return { kind: 'plugin', id: plugin, label: clip(entry?.pluginName ?? sentenceCase(plugin), LIMITS.chipLabel), plugin, noun: 'plugin', icon: entry?.owner.pluginIcon ?? '' };
+  const matchesFrame = (revision: number | undefined): boolean => revision === undefined || revision === state.frameRevision;
+  const canUseRows = (revision: number | undefined): boolean => !disposed && core.open && !core.composing && opening === undefined && core.view === state.view
+    && state.frameCurrent && (core.view === 'sources' ? details === displayed : resultsCurrent && results === displayed) && matchesFrame(revision);
+
+  const choose = (row: Row | undefined): void => {
+    const selection = selectionOf(row);
+    if (core.view === 'results') {
+      reset(selection);
+      results = present(results, 'results', results.activeIndex, resultRunning);
+      resultRunning = core.running;
+    } else {
+      detailChoice = selection;
+      reset({});
+      details = present(details, 'sources', details.activeIndex, '');
+    }
   };
 
-  const enter = (id?: string): boolean =>
+  const pluginChip = (plugin: string): Chip => {
+    const entry = [...entries.values()].find((candidate) => candidate.provider.plugin === plugin);
+    return { kind: 'plugin', id: plugin, label: clip(entry?.pluginName ?? sentenceCase(plugin), LIMITS.chipLabel), plugin, noun: 'plugin', icon: entry?.owner.pluginIcon ?? '', ...(entry?.owner.pluginBrand === undefined ? {} : { brand: entry.owner.pluginBrand }) };
+  };
+
+  const enter = (id?: string, frameRevision?: number): boolean =>
     act(() => {
+      if (!canUseRows(frameRevision)) {
+        return false;
+      }
+
       const row = rowOf(id);
-      if (!core.open || row?.into === undefined) {
+      if (row?.into === undefined || row.inert) {
         return false;
       }
 
@@ -746,6 +921,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         return false;
       }
 
+      invalidateFrame();
       reset({ chips, memo: memos, query: '', applied: '', active: '', chip: -1, view: 'results' });
       touch(true);
       return true;
@@ -758,6 +934,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       }
 
       const back = core.memo[index] ?? { query: '', kind: core.kind, active: '' };
+      invalidateFrame();
       reset({ chips: core.chips.slice(0, index), memo: core.memo.slice(0, index), query: back.query, applied: back.query, active: back.active, chip: -1, view: 'results' });
       touch(true);
       return true;
@@ -779,6 +956,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         return false;
       }
 
+      invalidateFrame();
       reset({ chips: [], memo: [], chip: -1, active: '', view: 'results' });
       touch(true);
       return true;
@@ -786,32 +964,37 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   // ---- the active row
 
-  const move = (delta: number, moving: { readonly wrap?: boolean | undefined } = {}): boolean =>
+  const move: PaletteStore['move'] = (delta, moving = {}) =>
     act(() => {
       const rows = state.rows;
-      if (!core.open || rows.length === 0 || delta === 0) {
+      if (!canUseRows(moving.frameRevision) || rows.length === 0 || delta === 0) {
         return false;
       }
 
       const from = state.activeIndex < 0 ? (delta > 0 ? -1 : 0) : state.activeIndex;
       const raw = from + delta;
       const index = moving.wrap === false ? Math.max(0, Math.min(rows.length - 1, raw)) : ((raw % rows.length) + rows.length) % rows.length;
-      const id = rows[index]?.id ?? '';
-      if (id === core.active && state.focused) {
+      const row = rows[index];
+      if (row?.id === state.active && state.focused) {
         return false;
       }
 
-      reset({ active: id });
+      choose(row);
       return true;
     });
 
-  const focus = (id: string): boolean =>
+  const focus = (id: string, frameRevision?: number): boolean =>
     act(() => {
-      if (!core.open || !state.rows.some((row) => row.id === id) || (core.active === id && state.focused)) {
+      if (!canUseRows(frameRevision)) {
         return false;
       }
 
-      reset({ active: id });
+      const row = rowOf(id);
+      if (row === undefined || (state.active === id && state.focused)) {
+        return false;
+      }
+
+      choose(row);
       return true;
     });
 
@@ -829,7 +1012,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     core = { ...core, recents: next };
-    recentsRevision += 1;
+    staticChanged();
     return true;
   };
 
@@ -839,7 +1022,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     const kind = RECENT_KINDS.includes(row.kind) ? (row.kind as Recent['kind']) : 'page';
-    remember({ route: row.route, kind, ...(row.kind === 'tab' ? {} : { noun: row.noun }), title: row.title.text, context: row.context.text, icon: row.tile?.icon ?? '', tone: row.tile?.tone ?? 'neutral' });
+    remember({ route: row.route, kind, ...(row.kind === 'tab' ? {} : { noun: row.noun }), title: row.title.text, context: row.context.text, icon: row.tile?.icon ?? '', tone: row.tile?.tone ?? 'neutral', subject: row.tile?.subject });
   };
 
   // ---- what a row does
@@ -853,18 +1036,17 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     return { status: 'refused', reason, message };
   };
 
-  const finishCommand = (row: Row, ref: CommandRef, outcome: CommandOutcome, mine: number): CommandOutcome => {
+  const finishCommand = (row: Row, ref: CommandRef, outcome: CommandOutcome, mine: number, from: number): CommandOutcome => {
     if (mine !== session || !core.open) {
       return outcome;
     }
 
     core = { ...core, running: '' };
     const refused = outcome === false || (isObject(outcome) && outcome.ok === false);
-    if (refused) {
+    if (refused && from === boundary) {
       core = { ...core, notice: `${row.title.text}: ${isObject(outcome) && typeof outcome.reason === 'string' && outcome.reason !== '' ? outcome.reason : 'It could not run.'}` };
       announce(core.notice);
-    } else if (isObject(outcome) && outcome.refresh === true) {
-      revision += 1;
+    } else if (!refused && isObject(outcome) && outcome.refresh === true) {
       touch(true);
     }
 
@@ -885,41 +1067,125 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     const mine = session;
+    const from = boundary;
+    const failed = (error: unknown): false => {
+      onError(error, `run() of ${ref.id}`);
+      if (mine === session && core.open) {
+        core = { ...core, running: '' };
+        if (from === boundary) {
+          const notice = `${row.title.text}: ${messageOf(error, 'It could not run.')}`;
+          core = { ...core, notice };
+          announce(notice);
+        }
+      }
+
+      return false;
+    };
+
     core = { ...core, running: row.id, notice: '' };
     let outcome: CommandOutcome | Promise<CommandOutcome>;
     try {
       outcome = options.run(ref, { source: 'palette' });
     } catch (error) {
-      onError(error, `run() of ${ref.id}`);
-      core = { ...core, running: '', notice: `${row.title.text}: ${messageOf(error, 'It could not run.')}` };
-      announce(core.notice);
+      failed(error);
       return { status: 'ran', outcome: 'refused', done: undefined };
     }
 
     if (isThenable(outcome)) {
       const done = Promise.resolve(outcome).then(
-        (value) => act(() => finishCommand(row, ref, value, mine)),
-        (error: unknown) =>
-          act(() => {
-            onError(error, `run() of ${ref.id}`);
-            if (mine === session && core.open) {
-              core = { ...core, running: '', notice: `${row.title.text}: ${messageOf(error, 'It could not run.')}` };
-              announce(core.notice);
-            }
-
-            return false;
-          }),
+        (value) => act(() => finishCommand(row, ref, value, mine, from)),
+        (error: unknown) => act(() => failed(error)),
       );
       return { status: 'ran', outcome: 'pending', done };
     }
 
-    const settled = finishCommand(row, ref, outcome, mine);
+    const settled = finishCommand(row, ref, outcome, mine, from);
     return { status: 'ran', outcome: settled === false || (isObject(settled) && settled.ok === false) ? 'refused' : 'done', done: undefined };
   };
 
-  const activate = (id?: string, how?: ModifierEvent | OpenHow): ActivateResult =>
+  const openDeferred = (row: Row, ref: string, how: OpenHow): ActivateResult => {
+    const resolve = options.openDeferred;
+    if (resolve === undefined) {
+      return refuse('invalid', `${row.title.text} cannot be opened.`, true);
+    }
+
+    if (core.running !== '') {
+      return refuse('busy', `${row.title.text}: another action is still running.`, false);
+    }
+
+    const pending = new AbortController();
+    const mine = session;
+    opening = pending;
+    // The initiating row remains selected even though it is inert while resolving.
+    core = { ...core, ...selectionOf(row), running: row.id, notice: '' };
+    const settled = (dispatch: (() => OpenResult | undefined) | undefined): OpenResult | undefined => act(() => {
+      if (opening !== pending) {
+        return undefined;
+      }
+
+      const target = resultsCurrent ? results.rows.find((candidate) => candidate.id === row.id) : undefined;
+      const current = target?.action.type === 'resolve' && target.action.ref === ref && target.availability.state !== 'unavailable';
+      // Native navigation may synchronously refresh or invalidate the results. Publish only after dispatch and dismissal.
+      const result = current && dispatch !== undefined ? guarded(dispatch, undefined, 'open() of the tab model') : undefined;
+      const stillOpening = opening === pending;
+      if (stillOpening) {
+        opening = undefined;
+        core = { ...core, running: '' };
+      }
+
+      if (result !== undefined && result.status !== 'refused') {
+        if (session === mine) {
+          close();
+        }
+
+        return result;
+      }
+
+      if (current && stillOpening) {
+        refuse('unavailable', result?.message ?? 'This observed resource is no longer available.', true);
+        return result;
+      }
+
+      return undefined;
+    });
+
+    const done = (async () => {
+      let dispatch: (() => OpenResult | undefined) | undefined;
+      try {
+        dispatch = await resolve(ref, { how, source: 'search' }, pending.signal);
+      } catch (error) {
+        if (opening === pending) {
+          onError(error, 'openDeferred() of the tab model');
+        }
+      }
+
+      return settled(dispatch);
+    })();
+    return { status: 'resolving', done };
+  };
+
+  const accept: PaletteStore['accept'] = (id, frameRevision) =>
     act((): ActivateResult => {
-      const row = disposed || !core.open ? undefined : rowOf(id);
+      if (!canUseRows(frameRevision)) {
+        return { status: 'refused', reason: core.open && !core.composing ? 'inert' : 'none', message: 'There is nothing to accept.' };
+      }
+
+      const row = rowOf(id);
+      const suggestion = row?.suggestion;
+      if (row === undefined || suggestion === undefined || row.inert || row.availability.state === 'unavailable') {
+        return { status: 'refused', reason: 'invalid', message: 'There is nothing to accept.' };
+      }
+
+      return run(row, suggestion.accept);
+    });
+
+  const activate: PaletteStore['activate'] = (id, how, frameRevision) =>
+    act((): ActivateResult => {
+      if (!canUseRows(frameRevision)) {
+        return { status: 'refused', reason: core.open && !core.composing ? 'inert' : 'none', message: 'There is nothing to open.' };
+      }
+
+      const row = rowOf(id);
       if (row === undefined) {
         return { status: 'refused', reason: 'none', message: 'There is nothing to open.' };
       }
@@ -947,7 +1213,12 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
             return refuse('unavailable', `${row.title.text}: ${row.availability.reason === '' ? 'Unavailable' : row.availability.reason}`, true);
           }
 
+          if (picker !== undefined && core.running === '') {
+            choose(row);
+          }
+
           return run(row, action.command);
+        case 'resolve':
         case 'open':
         case 'activate':
           break;
@@ -960,6 +1231,10 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       const disposition: OpenHow = typeof how === 'string' ? how : dispositionOf(how, { platform });
       if (disposition === 'window' && options.windows !== true) {
         return refuse('invalid', 'This window cannot open another one yet.', true);
+      }
+
+      if (action.type === 'resolve') {
+        return openDeferred(row, action.ref, disposition);
       }
 
       const result = guarded(
@@ -995,19 +1270,25 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return { status: 'opened', result };
     });
 
-  const retry = (source: string): boolean =>
+  const retry = (source: string, frameRevision?: number): boolean =>
     act(() => {
-      if (!core.open) {
+      if (!canUseRows(frameRevision)) {
         return false;
       }
 
       if (runner.answers().some((answer) => answer.id === source) || source === '@live') {
-        return runner.retry(source);
+        const started = runner.retry(source);
+        if (started) {
+          resultsDirty = true;
+          detailsDirty = true;
+        }
+
+        return started;
       }
 
       // A synchronous provider that failed answers again on the next composition.
       if (entries.has(source)) {
-        revision += 1;
+        staticChanged();
         return true;
       }
 
@@ -1016,14 +1297,19 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const retryAll = (): number =>
     act(() => {
-      if (!core.open) {
+      if (!canUseRows(undefined)) {
         return 0;
       }
 
       const count = runner.retryAll();
-      const failed = [...(memo?.value.reports.values() ?? [])].filter((report) => report.error !== '').length;
+      if (count > 0) {
+        resultsDirty = true;
+        detailsDirty = true;
+      }
+
+      const failed = [...(memo?.fixed.reports.values() ?? [])].filter((report) => report.error !== '').length;
       if (failed > 0) {
-        revision += 1;
+        staticChanged();
       }
 
       return count + failed;
@@ -1034,7 +1320,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const hands = (target: 'input' | 'chip', index = 0): Focus => (target === 'chip' ? { target: 'chip', index } : { target: 'input', caret: 'end' });
 
   const key = (input: KeyInput): KeyOutcome => {
-    if (disposed || !core.open || input.isComposing === true) {
+    if (disposed || !core.open || core.composing || input.isComposing === true) {
       return { handled: false };
     }
 
@@ -1093,16 +1379,22 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
           return { handled: false };
         }
 
-        move(input.key === 'ArrowDown' ? 1 : -1);
+        move(input.key === 'ArrowDown' ? 1 : -1, { frameRevision: input.frameRevision });
         return { handled: true };
       case 'PageDown':
       case 'PageUp':
-        move(input.key === 'PageDown' ? LIMITS.page : -LIMITS.page, { wrap: false });
+        move(input.key === 'PageDown' ? LIMITS.page : -LIMITS.page, { wrap: false, frameRevision: input.frameRevision });
         return { handled: true };
       case 'Enter':
-        return { handled: true, result: activate(undefined, input) };
+        if (input.repeat === true) {
+          return { handled: true };
+        }
+
+        return { handled: true, result: input.altKey === true && (input.metaKey === true || input.ctrlKey === true) && rowOf(undefined)?.suggestion !== undefined
+          ? accept(undefined, input.frameRevision)
+          : activate(undefined, input, input.frameRevision) };
       case 'ArrowRight':
-        if (plain && input.caret?.atEnd === true && enter()) {
+        if (plain && input.repeat !== true && input.caret?.atEnd === true && enter(undefined, input.frameRevision)) {
           return { handled: true, focus: hands('input') };
         }
 
@@ -1163,12 +1455,46 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
     registerProvider,
     removePlugin,
+    invalidate: () => {
+      act(() => {
+        if (core.open) {
+          invalidateFrame();
+          touch(true);
+        }
+      });
+    },
     refresh: (moved) => {
       act(() => {
-        revision += 1;
+        staticChanged();
         if (moved !== undefined && core.open) {
+          invalidateFrame();
           core = { ...core, current: moved.route };
         }
+      });
+    },
+    refreshSource: (id, invalidate) => {
+      if (!core.open || (!invalidate && (core.composing || core.view !== 'results'))) {
+        return false;
+      }
+
+      return act(() => {
+        if (core.composing ? !entries.has(id) : !runner.refresh(id, invalidate)) {
+          return false;
+        }
+
+        const active = results.rows[results.activeIndex];
+        if (resultsCurrent && core.active === '' && active?.action.type === 'resolve') {
+          // Guard a default choice for this query, not one from a display-only frame.
+          core = { ...core, ...selectionOf(active) };
+        }
+
+        if (invalidate) {
+          invalidateFrame();
+        }
+
+        resultsDirty = true;
+        detailsDirty = true;
+        return true;
       });
     },
 
@@ -1187,7 +1513,10 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     compositionStart: () => {
       act(() => {
         if (core.open && !core.composing) {
+          resultsCurrent = false;
           core = { ...core, composing: true };
+          cancelOpening();
+          runner.stop();
         }
       });
     },
@@ -1204,6 +1533,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     showResults,
 
     enter,
+    accept,
     removeChip,
     selectChip,
     clearChips,
@@ -1224,12 +1554,14 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         }
 
         core = { ...core, recents: Object.freeze([]) };
-        recentsRevision += 1;
+        invalidateFrame();
+        staticChanged();
         return true;
       }),
     serialise: () => serialiseRecents(core.recents),
     dispose: () => {
       disposed = true;
+      cancelOpening();
       runner.stop();
       scheduler.clearTimeout(settle);
       settle = undefined;

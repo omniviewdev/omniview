@@ -1,0 +1,192 @@
+{
+  "id": "host/react@19",
+  "native": "react",
+  "revision": 0,
+  "kind": [
+    "shared-module"
+  ],
+  "direction": "provided",
+  "digest": "sha256:5d3dbf478e3c159f724678fc2f79d8ec4ced6ee07fa1e1ba29d807325e1b5a0f",
+  "items": [
+    {
+      "key": "export:Activity",
+      "since": 0
+    },
+    {
+      "key": "export:Children",
+      "since": 0
+    },
+    {
+      "key": "export:Component",
+      "since": 0
+    },
+    {
+      "key": "export:Fragment",
+      "since": 0
+    },
+    {
+      "key": "export:Profiler",
+      "since": 0
+    },
+    {
+      "key": "export:PureComponent",
+      "since": 0
+    },
+    {
+      "key": "export:StrictMode",
+      "since": 0
+    },
+    {
+      "key": "export:Suspense",
+      "since": 0
+    },
+    {
+      "key": "export:ViewTransition",
+      "since": 0
+    },
+    {
+      "key": "export:__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE",
+      "since": 0
+    },
+    {
+      "key": "export:__COMPILER_RUNTIME",
+      "since": 0
+    },
+    {
+      "key": "export:addTransitionType",
+      "since": 0
+    },
+    {
+      "key": "export:cache",
+      "since": 0
+    },
+    {
+      "key": "export:cacheSignal",
+      "since": 0
+    },
+    {
+      "key": "export:cloneElement",
+      "since": 0
+    },
+    {
+      "key": "export:createContext",
+      "since": 0
+    },
+    {
+      "key": "export:createElement",
+      "since": 0
+    },
+    {
+      "key": "export:createRef",
+      "since": 0
+    },
+    {
+      "key": "export:default",
+      "since": 0
+    },
+    {
+      "key": "export:forwardRef",
+      "since": 0
+    },
+    {
+      "key": "export:isValidElement",
+      "since": 0
+    },
+    {
+      "key": "export:lazy",
+      "since": 0
+    },
+    {
+      "key": "export:memo",
+      "since": 0
+    },
+    {
+      "key": "export:startTransition",
+      "since": 0
+    },
+    {
+      "key": "export:unstable_useCacheRefresh",
+      "since": 0
+    },
+    {
+      "key": "export:use",
+      "since": 0
+    },
+    {
+      "key": "export:useActionState",
+      "since": 0
+    },
+    {
+      "key": "export:useCallback",
+      "since": 0
+    },
+    {
+      "key": "export:useContext",
+      "since": 0
+    },
+    {
+      "key": "export:useDebugValue",
+      "since": 0
+    },
+    {
+      "key": "export:useDeferredValue",
+      "since": 0
+    },
+    {
+      "key": "export:useEffect",
+      "since": 0
+    },
+    {
+      "key": "export:useEffectEvent",
+      "since": 0
+    },
+    {
+      "key": "export:useId",
+      "since": 0
+    },
+    {
+      "key": "export:useImperativeHandle",
+      "since": 0
+    },
+    {
+      "key": "export:useInsertionEffect",
+      "since": 0
+    },
+    {
+      "key": "export:useLayoutEffect",
+      "since": 0
+    },
+    {
+      "key": "export:useMemo",
+      "since": 0
+    },
+    {
+      "key": "export:useOptimistic",
+      "since": 0
+    },
+    {
+      "key": "export:useReducer",
+      "since": 0
+    },
+    {
+      "key": "export:useRef",
+      "since": 0
+    },
+    {
+      "key": "export:useState",
+      "since": 0
+    },
+    {
+      "key": "export:useSyncExternalStore",
+      "since": 0
+    },
+    {
+      "key": "export:useTransition",
+      "since": 0
+    },
+    {
+      "key": "export:version",
+      "since": 0
+    }
+  ]
+}

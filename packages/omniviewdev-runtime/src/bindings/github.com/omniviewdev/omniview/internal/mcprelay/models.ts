@@ -7,7 +7,7 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as invocation$0 from "../../backend/pkg/invocation/models.js";
+import * as agentcontext$0 from "../../backend/pkg/agentcontext/models.js";
 
 /**
  * ConfigView is the server part of the settings page. It carries no
@@ -16,16 +16,70 @@ import * as invocation$0 from "../../backend/pkg/invocation/models.js";
  */
 export class ConfigView {
     "enabled": boolean;
+    "graphReads": boolean;
     "port": number;
     "endpoint": string;
     "blockConnectionsByDefault": boolean;
     "globalPreset": string;
     "userPresets": string[];
 
+    /**
+     * ContextSharing and ContextSearchText are the two global keys of what an agent may be shown of what the person has open.
+     */
+    "contextSharing": ContextSharing;
+    "contextSearchText": boolean;
+
+    /**
+     * ContextSharingUnanswered says that the server was on before the person was shown what sharing shows, and that nothing is
+     * shared until they choose a level.
+     */
+    "contextSharingUnanswered": boolean;
+
+    /**
+     * ResponseBytes is the size of one reply to an agent, in bytes of text: the person's setting.
+     */
+    "responseBytes": number;
+
+    /**
+     * SavedToolChoices is how many choices for single tools are saved, on the global policy and on connections.
+     */
+    "savedToolChoices": number;
+
+    /**
+     * WiderConnections are the connections with a preset of their own that gives more than read-only, and LooserToolChoices the
+     * saved choices for single tools that give more. Both are what a reset removes.
+     */
+    "widerConnections": number;
+    "looserToolChoices": number;
+
+    /**
+     * ResetChangesPreset says that a reset would give the global policy another preset.
+     */
+    "resetChangesPreset": boolean;
+
+    /**
+     * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
+     * switch is off shows no content to agents whatever it says.
+     */
+    "agentContentOff": string[];
+
+    /**
+     * Quarantined are the saved grants that are kept and applied to nothing, because they could have belonged to a plugin that can no longer be loaded. They wait for the person to review them.
+     */
+    "quarantined": QuarantinedGrantView[];
+
+    /**
+     * RefusedIDsUnknown says that the application cannot read its list of refused plugin ids, so that no saved grant without an owner is applied until it can.
+     */
+    "refusedIdsUnknown": boolean;
+
     /** Creates a new ConfigView instance. */
     constructor($$source: Partial<ConfigView> = {}) {
         if (!("enabled" in $$source)) {
             this["enabled"] = false;
+        }
+        if (!("graphReads" in $$source)) {
+            this["graphReads"] = false;
         }
         if (!("port" in $$source)) {
             this["port"] = 0;
@@ -42,6 +96,39 @@ export class ConfigView {
         if (!("userPresets" in $$source)) {
             this["userPresets"] = [];
         }
+        if (!("contextSharing" in $$source)) {
+            this["contextSharing"] = agentcontext$0.Sharing.$zero;
+        }
+        if (!("contextSearchText" in $$source)) {
+            this["contextSearchText"] = false;
+        }
+        if (!("contextSharingUnanswered" in $$source)) {
+            this["contextSharingUnanswered"] = false;
+        }
+        if (!("responseBytes" in $$source)) {
+            this["responseBytes"] = 0;
+        }
+        if (!("savedToolChoices" in $$source)) {
+            this["savedToolChoices"] = 0;
+        }
+        if (!("widerConnections" in $$source)) {
+            this["widerConnections"] = 0;
+        }
+        if (!("looserToolChoices" in $$source)) {
+            this["looserToolChoices"] = 0;
+        }
+        if (!("resetChangesPreset" in $$source)) {
+            this["resetChangesPreset"] = false;
+        }
+        if (!("agentContentOff" in $$source)) {
+            this["agentContentOff"] = [];
+        }
+        if (!("quarantined" in $$source)) {
+            this["quarantined"] = [];
+        }
+        if (!("refusedIdsUnknown" in $$source)) {
+            this["refusedIdsUnknown"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -50,63 +137,108 @@ export class ConfigView {
      * Creates a new ConfigView instance from a string or object.
      */
     static createFrom($$source: any = {}): ConfigView {
-        const $$createField5_0 = $$createType0;
+        const $$createField6_0 = $$createType0;
+        const $$createField15_0 = $$createType0;
+        const $$createField16_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
-            $$parsedSource["userPresets"] = $$createField5_0($$parsedSource["userPresets"]);
+            $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
+        }
+        if ("agentContentOff" in $$parsedSource) {
+            $$parsedSource["agentContentOff"] = $$createField15_0($$parsedSource["agentContentOff"]);
+        }
+        if ("quarantined" in $$parsedSource) {
+            $$parsedSource["quarantined"] = $$createField16_0($$parsedSource["quarantined"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }
 }
 
 /**
- * ConfirmationResolved reports how a pending confirmation ended.
- */
-export class ConfirmationResolved {
-    "id": string;
-    "approved": boolean;
-
-    /**
-     * approved | denied | timeout | cancelled
-     */
-    "reason": string;
-
-    /** Creates a new ConfirmationResolved instance. */
-    constructor($$source: Partial<ConfirmationResolved> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("approved" in $$source)) {
-            this["approved"] = false;
-        }
-        if (!("reason" in $$source)) {
-            this["reason"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ConfirmationResolved instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ConfirmationResolved {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ConfirmationResolved($$parsedSource as Partial<ConfirmationResolved>);
-    }
-}
-
-/**
- * ConnectionPolicyView is one connection row with its policy.
+ * ConnectionPolicyView is one connection row with its policy. A connection that the plugin borrows names its owner: the policy of
+ * that row is kept for the plugin and that owner, apart from the plugin's own connection of the same id.
  */
 export class ConnectionPolicyView {
     "pluginID": string;
     "pluginName": string;
+    "ownerID": string;
+    "ownerName": string;
     "connectionID": string;
     "connectionName": string;
     "access": string;
     "effectiveAccess": boolean;
     "preset": string;
     "effectivePreset": string;
+
+    /**
+     * InheritedFrom are the ids whose saved rules restrict the connection beside its own row, each cut for display, and
+     * InheritedReason says why they do: inheritedFormer or inheritedUnmatched, or "" with none. They are for the person's
+     * window alone: no agent is told a former id.
+     */
+    "inheritedFrom": string[];
+    "inheritedReason": string;
+
+    /**
+     * BlockAlsoBlocks are the former ids that a block of this connection is saved under too, each cut for display.
+     */
+    "blockAlsoBlocks": string[];
+
+    /**
+     * BlockedFrom and NoneFrom are the ids, cut for display, whose rules made the app block this row and set it to the preset
+     * none; each is empty once the person has chosen it.
+     */
+    "blockedFrom": string;
+    "noneFrom": string;
+
+    /**
+     * BlockedFromClaimed and NoneFromClaimed say that the connection claims that id itself: it had it before. Otherwise the
+     * two only share an earlier id, or nothing claims either any more.
+     */
+    "blockedFromClaimed": boolean;
+    "noneFromClaimed": boolean;
+
+    /**
+     * ReasonsTold says that this caller is told the reasons at all; without it an empty one means nothing.
+     */
+    "reasonsTold": boolean;
+
+    /**
+     * InheritedNone says that a saved rule of another id keeps the connection at the preset None, and AnyTool that agents
+     * get some tool on it all the same.
+     */
+    "inheritedNone": boolean;
+    "anyTool": boolean;
+
+    /**
+     * ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
+     */
+    "serverOff": boolean;
+    "pluginOff": boolean;
+
+    /**
+     * TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
+     * restricted something.
+     */
+    "takenFromEarlier": boolean;
+
+    /**
+     * InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
+     * listed connection.
+     */
+    "inheritedBlockedBy": string[];
+    "inheritedUnmatched": string[];
+
+    /**
+     * BlockSavedFor and NoneSavedFor are the ids under which the person's own block, and preset none, of this connection are
+     * saved too.
+     */
+    "blockSavedFor": string[];
+    "noneSavedFor": string[];
+
+    /**
+     * Gone says that no listed connection has the id or claims it: the row is a saved rule alone, which the person can remove.
+     */
+    "gone": boolean;
 
     /** Creates a new ConnectionPolicyView instance. */
     constructor($$source: Partial<ConnectionPolicyView> = {}) {
@@ -115,6 +247,12 @@ export class ConnectionPolicyView {
         }
         if (!("pluginName" in $$source)) {
             this["pluginName"] = "";
+        }
+        if (!("ownerID" in $$source)) {
+            this["ownerID"] = "";
+        }
+        if (!("ownerName" in $$source)) {
+            this["ownerName"] = "";
         }
         if (!("connectionID" in $$source)) {
             this["connectionID"] = "";
@@ -134,6 +272,60 @@ export class ConnectionPolicyView {
         if (!("effectivePreset" in $$source)) {
             this["effectivePreset"] = "";
         }
+        if (!("inheritedFrom" in $$source)) {
+            this["inheritedFrom"] = [];
+        }
+        if (!("inheritedReason" in $$source)) {
+            this["inheritedReason"] = "";
+        }
+        if (!("blockAlsoBlocks" in $$source)) {
+            this["blockAlsoBlocks"] = [];
+        }
+        if (!("blockedFrom" in $$source)) {
+            this["blockedFrom"] = "";
+        }
+        if (!("noneFrom" in $$source)) {
+            this["noneFrom"] = "";
+        }
+        if (!("blockedFromClaimed" in $$source)) {
+            this["blockedFromClaimed"] = false;
+        }
+        if (!("noneFromClaimed" in $$source)) {
+            this["noneFromClaimed"] = false;
+        }
+        if (!("reasonsTold" in $$source)) {
+            this["reasonsTold"] = false;
+        }
+        if (!("inheritedNone" in $$source)) {
+            this["inheritedNone"] = false;
+        }
+        if (!("anyTool" in $$source)) {
+            this["anyTool"] = false;
+        }
+        if (!("serverOff" in $$source)) {
+            this["serverOff"] = false;
+        }
+        if (!("pluginOff" in $$source)) {
+            this["pluginOff"] = false;
+        }
+        if (!("takenFromEarlier" in $$source)) {
+            this["takenFromEarlier"] = false;
+        }
+        if (!("inheritedBlockedBy" in $$source)) {
+            this["inheritedBlockedBy"] = [];
+        }
+        if (!("inheritedUnmatched" in $$source)) {
+            this["inheritedUnmatched"] = [];
+        }
+        if (!("blockSavedFor" in $$source)) {
+            this["blockSavedFor"] = [];
+        }
+        if (!("noneSavedFor" in $$source)) {
+            this["noneSavedFor"] = [];
+        }
+        if (!("gone" in $$source)) {
+            this["gone"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -142,99 +334,40 @@ export class ConnectionPolicyView {
      * Creates a new ConnectionPolicyView instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionPolicyView {
+        const $$createField10_0 = $$createType0;
+        const $$createField12_0 = $$createType0;
+        const $$createField23_0 = $$createType0;
+        const $$createField24_0 = $$createType0;
+        const $$createField25_0 = $$createType0;
+        const $$createField26_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("inheritedFrom" in $$parsedSource) {
+            $$parsedSource["inheritedFrom"] = $$createField10_0($$parsedSource["inheritedFrom"]);
+        }
+        if ("blockAlsoBlocks" in $$parsedSource) {
+            $$parsedSource["blockAlsoBlocks"] = $$createField12_0($$parsedSource["blockAlsoBlocks"]);
+        }
+        if ("inheritedBlockedBy" in $$parsedSource) {
+            $$parsedSource["inheritedBlockedBy"] = $$createField23_0($$parsedSource["inheritedBlockedBy"]);
+        }
+        if ("inheritedUnmatched" in $$parsedSource) {
+            $$parsedSource["inheritedUnmatched"] = $$createField24_0($$parsedSource["inheritedUnmatched"]);
+        }
+        if ("blockSavedFor" in $$parsedSource) {
+            $$parsedSource["blockSavedFor"] = $$createField25_0($$parsedSource["blockSavedFor"]);
+        }
+        if ("noneSavedFor" in $$parsedSource) {
+            $$parsedSource["noneSavedFor"] = $$createField26_0($$parsedSource["noneSavedFor"]);
+        }
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }
 }
 
 /**
- * PendingConfirmation is one tool call that waits for the user.
+ * ContextSharing is how much of what a person has open in Omniview an agent may be shown. The relay holds the level and
+ * the provider of that content answers by it ([BoundRead.Sharing]).
  */
-export class PendingConfirmation {
-    "id": string;
-    "mcpName": string;
-    "pluginID": string;
-    "pluginName": string;
-    "connectionID": string;
-    "connectionName": string;
-
-    /**
-     * ArgumentsJSON is text, not embedded JSON: JavaScript must not round
-     * integer literals or erase negative zero before showing consent.
-     */
-    "argumentsJSON": string;
-    "requestedAt": string;
-    "origin": string;
-    "credentialID": string;
-    "sessionID": string;
-    "invocationID": string;
-    "target": invocation$0.Target;
-    "policyRevision": number;
-    "catalogRevision": number;
-
-    /** Creates a new PendingConfirmation instance. */
-    constructor($$source: Partial<PendingConfirmation> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("mcpName" in $$source)) {
-            this["mcpName"] = "";
-        }
-        if (!("pluginID" in $$source)) {
-            this["pluginID"] = "";
-        }
-        if (!("pluginName" in $$source)) {
-            this["pluginName"] = "";
-        }
-        if (!("connectionID" in $$source)) {
-            this["connectionID"] = "";
-        }
-        if (!("connectionName" in $$source)) {
-            this["connectionName"] = "";
-        }
-        if (!("argumentsJSON" in $$source)) {
-            this["argumentsJSON"] = "";
-        }
-        if (!("requestedAt" in $$source)) {
-            this["requestedAt"] = "0001-01-01T00:00:00.000Z";
-        }
-        if (!("origin" in $$source)) {
-            this["origin"] = "";
-        }
-        if (!("credentialID" in $$source)) {
-            this["credentialID"] = "";
-        }
-        if (!("sessionID" in $$source)) {
-            this["sessionID"] = "";
-        }
-        if (!("invocationID" in $$source)) {
-            this["invocationID"] = "";
-        }
-        if (!("target" in $$source)) {
-            this["target"] = (new invocation$0.Target());
-        }
-        if (!("policyRevision" in $$source)) {
-            this["policyRevision"] = 0;
-        }
-        if (!("catalogRevision" in $$source)) {
-            this["catalogRevision"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PendingConfirmation instance from a string or object.
-     */
-    static createFrom($$source: any = {}): PendingConfirmation {
-        const $$createField12_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField12_0($$parsedSource["target"]);
-        }
-        return new PendingConfirmation($$parsedSource as Partial<PendingConfirmation>);
-    }
-}
+export type ContextSharing = agentcontext$0.Sharing;
 
 /**
  * PresetView is one selectable preset.
@@ -269,16 +402,57 @@ export class PresetView {
 }
 
 /**
- * Scope selects the global policy (zero value) or one connection policy.
+ * QuarantinedGrantView is one quarantined grant as the settings page lists it.
+ */
+export class QuarantinedGrantView {
+    "kind": string;
+    "tool": string;
+    "preset": string;
+    "sentence": string;
+
+    /** Creates a new QuarantinedGrantView instance. */
+    constructor($$source: Partial<QuarantinedGrantView> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("tool" in $$source)) {
+            this["tool"] = "";
+        }
+        if (!("preset" in $$source)) {
+            this["preset"] = "";
+        }
+        if (!("sentence" in $$source)) {
+            this["sentence"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new QuarantinedGrantView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): QuarantinedGrantView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new QuarantinedGrantView($$parsedSource as Partial<QuarantinedGrantView>);
+    }
+}
+
+/**
+ * Scope selects the global policy (zero value) or one connection policy. OwnerID names the plugin that owns a connection that
+ * PluginID borrows; it is empty for a connection of PluginID's own.
  */
 export class Scope {
     "pluginID": string;
+    "ownerID": string;
     "connectionID": string;
 
     /** Creates a new Scope instance. */
     constructor($$source: Partial<Scope> = {}) {
         if (!("pluginID" in $$source)) {
             this["pluginID"] = "";
+        }
+        if (!("ownerID" in $$source)) {
+            this["ownerID"] = "";
         }
         if (!("connectionID" in $$source)) {
             this["connectionID"] = "";
@@ -340,6 +514,12 @@ export class ToolOverride {
     "enabled"?: boolean | null;
     "confirm"?: boolean | null;
 
+    /**
+     * Owner is the plugin that owned the tool when the override was saved. A global override is keyed by a tool name, <plugin>_<tool>, and an override saved before plugin ids were held to
+     * ident.CheckPluginID has no owner: if its name could have been a plugin's that the rule now refuses, it is quarantined (see Config.quarantine).
+     */
+    "owner"?: string;
+
     /** Creates a new ToolOverride instance. */
     constructor($$source: Partial<ToolOverride> = {}) {
 
@@ -376,13 +556,14 @@ export class ToolView {
     "enabled": boolean;
 
     /**
-     * override | preset | inherited | plugin-disabled | connection-blocked
+     * EnabledSource is override | preset | inherited | plugin-disabled | graph-reads-off | connection-blocked | connection-not-allowed:
+     * the last is a lent connection that the person has not allowed for agents under its owner, which no default opens.
      */
     "enabledSource": string;
     "confirm": boolean;
 
     /**
-     * override | global-override | default
+     * required | override | global-override | saved-rule | default
      */
     "confirmSource": string;
     "overrideEnabled": boolean | null;
@@ -465,4 +646,5 @@ export class ToolView {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = invocation$0.Target.createFrom;
+const $$createType1 = QuarantinedGrantView.createFrom;
+const $$createType2 = $Create.Array($$createType1);

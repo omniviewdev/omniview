@@ -1,20 +1,26 @@
 import { memo } from 'react';
-import { formatStamp } from '../../log/time';
+import { LEVEL_SEVERITY } from '../../log/level';
+import { formatStamp, lineInstant, timeText } from '../../log/time';
 import { matchRanges, rowRuns, type RowRun } from '../../log/runs';
 import type { SourceTag } from '../../log/sources';
 import type { LogEntry, LogLevel, LogTimestamps, PaintedRun } from '../../log/types';
+import { SEVERITY_PRESENTATION } from '../../signals/severity';
 import { Icon, type IconName } from '../Icon';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { MissingValue } from '../MissingValue';
 import styles from './LogView.module.css';
 
-/** The glyph and the word of each level (the mock's `H.status` of a log level: an outcome with a tone, DEBUG a plain circle). */
-const LEVELS: Readonly<Record<LogLevel, { readonly glyph: IconName; readonly word: string }>> = {
-  trace: { glyph: 'circle', word: 'TRACE' },
-  debug: { glyph: 'circle', word: 'DEBUG' },
-  info: { glyph: 'status-info', word: 'INFO' },
-  warn: { glyph: 'status-warning', word: 'WARN' },
-  error: { glyph: 'status-error', word: 'ERROR' },
+/** The glyph is the severity scale's own for the level's step (`SEVERITY_PRESENTATION`: six glyphs, none shared), the word the level in the capitals a log's level column and a copied line say it in (`TRACE` to `FATAL`, five letters at most). */
+const levelOf = (level: LogLevel): { readonly glyph: IconName; readonly word: string } => ({ glyph: SEVERITY_PRESENTATION[LEVEL_SEVERITY[level]].glyph, word: level.toUpperCase() });
+
+/** The glyph and the word of each level. The tone is the stylesheet's: a row says its level in `data-ov-level`, and `LogView.module.css` paints the glyph, the word and the edge of the row from it. */
+export const LEVELS: Readonly<Record<LogLevel, { readonly glyph: IconName; readonly word: string }>> = {
+  trace: levelOf('trace'),
+  debug: levelOf('debug'),
+  info: levelOf('info'),
+  warn: levelOf('warn'),
+  error: levelOf('error'),
+  fatal: levelOf('fatal'),
 };
 
 const NUMBER = new Intl.NumberFormat('en-US');
@@ -52,7 +58,8 @@ function Run({ run }: { readonly run: RowRun | PaintedRun }) {
   );
 }
 
-function Text({ text, runs, current, pattern }: { readonly text: string; readonly runs: readonly PaintedRun[] | undefined; readonly current: boolean; readonly pattern: RegExp | undefined }) {
+/** The text of a line: a string and nothing else for the common line, its painted runs, and the runs a search match cuts. The wrapped row draws it in a block of its own (LogWrappedRow). */
+export function Text({ text, runs, current, pattern }: { readonly text: string; readonly runs: readonly PaintedRun[] | undefined; readonly current: boolean; readonly pattern: RegExp | undefined }) {
   if (pattern === undefined) {
     // The common line: a string and nothing else (HLT-3).
     return runs === undefined ? text : runs.map((run, index) => <Run key={index} run={run} />);
@@ -65,23 +72,24 @@ function Text({ text, runs, current, pattern }: { readonly text: string; readonl
  * One line of the log, or the marker where the feed dropped lines. Memoised on what it draws: the entry (immutable, made once at ingest), whether it is
  * selected or current, the pattern when it has a match, its source when the log has a source column, and the zone of the clock. A flush that appends lines renders none of the rows that
  * were already there (HLT-2, MNR-L3). A plain row is the row, three cells, the level's glyph and its text: no per-row style, no per-row handler (HLT-3, T-07); with a
- * source column it has a cell more, the source's name in a chip whose swatch takes the hue of its place in the series (the mock's `chipOf`). The clock is `HH:MM:SS.mmm` in the viewer's time, or `HH:MM:SS.mmmZ`
+ * source column it has a cell more, the source's words in a chip whose swatch takes the hue of its value in the series (the mock's `chipOf`); the whole label is the tip of the name when the words are not it, and is
+ * otherwise the tip only while the name is cut. The clock is `HH:MM:SS.mmm` in the viewer's time, or `HH:MM:SS.mmmZ`
  * in UTC; its tip is the line's own timestamp (the source's text: the date, the zone and every digit of the fraction), an attribute the one tooltip of the window reads, so a row adds no element and no handler for it.
  */
 export const LogRow = memo(function LogRow({ entry, id, position, selected, current, pattern, sourceColumn, source, timestamps }: LogRowProps) {
-  if (entry.kind === 'gap') {
+  if (entry.kind !== 'line') {
     return (
-      <div role="row" id={id} aria-rowindex={position} aria-selected={selected ? 'true' : undefined} className={styles.marker} data-n={entry.n} data-ov-kind="gap">
+      <div role="row" id={id} aria-rowindex={position} aria-selected={selected ? 'true' : undefined} className={styles.marker} data-n={entry.n} data-ov-kind={entry.kind}>
         <span role="gridcell" aria-colspan={sourceColumn ? 4 : 3} className={styles.markerCell}>
           <Icon name="status-info" />
-          {`${NUMBER.format(entry.dropped)} ${entry.dropped === 1 ? 'line' : 'lines'} dropped`}
+          {entry.kind === 'gap' ? `${NUMBER.format(entry.dropped)} ${entry.dropped === 1 ? 'line' : 'lines'} dropped` : entry.text}
         </span>
       </div>
     );
   }
 
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
-  const clock = formatStamp(entry.timestamp, timestamps);
+  const clock = formatStamp(lineInstant(entry), timestamps);
   return (
     <div
       role="row"
@@ -93,7 +101,7 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
       data-ov-level={entry.level}
       data-ov-current={current ? 'true' : undefined}
     >
-      <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : entry.timestamp}>
+      <span role="gridcell" className={styles.time} data-ov-tip={clock === '' ? undefined : timeText(entry)}>
         {clock}
       </span>
       <span role="gridcell" className={styles.level}>
@@ -110,12 +118,12 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
         <span role="gridcell" className={styles.source}>
           {source === undefined ? null : (
             <span className={styles.chip} data-ov-hue={source.hue}>
-              <MiddleEllipsis>{source.label}</MiddleEllipsis>
+              <MiddleEllipsis data-ov-tip={source.text === source.label ? undefined : source.label}>{source.text}</MiddleEllipsis>
             </span>
           )}
         </span>
       ) : null}
-      <span role="gridcell" className={styles.text}>
+      <span role="gridcell" className={styles.text} data-ov-selectable>
         <Text text={entry.text} runs={entry.runs} current={current} pattern={pattern} />
       </span>
     </div>

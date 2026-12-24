@@ -3,6 +3,7 @@ package window
 import (
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -61,8 +62,6 @@ func TestSettingsConcurrentOpenCreatesOneNativeWindow(t *testing.T) {
 	}
 	require.Len(t, h.host.specs, 1)
 	assert.Equal(t, KindSettings, h.host.specs[0].Kind)
-	assert.Equal(t, 1060, h.host.specs[0].Width)
-	assert.Equal(t, 640, h.host.specs[0].Height)
 	assert.Equal(t, uint64(1), h.service.GetSettingsState().RequestID)
 	assert.Equal(t, requests, h.native(SettingsWindowName).activations)
 }
@@ -77,7 +76,7 @@ func TestSettingsRequestsPreserveAcceptedLocationAndDraftWindow(t *testing.T) {
 	require.NoError(t, h.service.Close(name))
 	assert.False(t, h.service.GetSettingsState().Visible)
 	assert.Same(t, native, h.native(name))
-	assert.Len(t, h.service.List(), 2)
+	assert.Len(t, h.service.List(t.Context()), 2)
 	assert.Empty(t, h.emitter.eventsNamed(EventWindowClosed))
 	_, err = h.service.OpenSettings("")
 	require.NoError(t, err)
@@ -164,7 +163,7 @@ func TestSettingsExcludedFromSessionAndTransfer(t *testing.T) {
 	h := newTestHarness(t, "", time.Second)
 	_, err := h.service.OpenSettings("")
 	require.NoError(t, err)
-	require.ErrorIs(t, h.service.SaveState(SettingsWindowName, "draft", `{}`), ErrInvalidState)
+	require.ErrorIs(t, h.service.SaveState(t.Context(), SettingsWindowName, "draft", `{}`), ErrInvalidState)
 	assert.NotContains(t, h.service.ListStates(), SettingsWindowName)
 	snapshot := h.service.snapshotSession()
 	assert.NotContains(t, snapshot.States, SettingsWindowName)
@@ -194,7 +193,7 @@ func TestSettingsNeverRestoredIncludingOrphanSlots(t *testing.T) {
 		Windows: []persistedWindow{{Name: SettingsWindowName, Kind: KindSettings}, {Name: "old-settings", Kind: KindSettings}},
 		States:  map[string]map[string]string{SettingsWindowName: {"draft": `{}`}, "old-settings": {"draft": `{}`}},
 	})
-	assert.Len(t, h.service.List(), 1)
+	assert.Len(t, h.service.List(t.Context()), 1)
 	assert.Empty(t, h.service.pendingRestores)
 	assert.NotContains(t, h.service.snapshotSession().States, SettingsWindowName)
 	assert.NotContains(t, h.service.snapshotSession().States, "old-settings")
@@ -209,6 +208,216 @@ func TestSettingsGeometryClampsToWorkArea(t *testing.T) {
 	assert.Equal(t, 900, h.host.specs[0].Width)
 	assert.Equal(t, 550, h.host.specs[0].Height)
 	assert.Equal(t, &screenPosition{X: 100, Y: 50}, h.host.specs[0].Position)
+}
+
+func assertSettingsPreferredSize(t *testing.T, width, height int) {
+	t.Helper()
+	h := newTestHarness(t, "", time.Second)
+	area := Bounds{X: 100, Y: 50, Width: 1600, Height: 1000}
+	h.host.workArea = &area
+	_, err := h.service.OpenSettings("")
+	require.NoError(t, err)
+	require.Len(t, h.host.specs, 1)
+	spec := h.host.specs[0]
+	assert.Equal(t, width, spec.Width)
+	assert.Equal(t, height, spec.Height)
+	assert.Equal(t, &screenPosition{X: area.X + (area.Width-width)/2, Y: area.Y + (area.Height-height)/2}, spec.Position)
+}
+
+func TestSettingsPrewarmIsHiddenEverywhere(t *testing.T) {
+	h := newTestHarness(t, "", time.Second)
+	h.service.prewarmSettings()
+
+	require.Len(t, h.host.specs, 1)
+	assert.Equal(t, KindSettings, h.host.specs[0].Kind)
+	native := h.native(SettingsWindowName)
+	assert.Zero(t, native.activated(), "created, never shown")
+	assert.False(t, native.IsVisible())
+	assert.Equal(t, SettingsState{RequestID: 0, Target: "", Visible: false}, h.service.GetSettingsState(), "no request has been made")
+	assert.Empty(t, h.emitter.eventsNamed(EventSettingsState), "the page is told nothing")
+	assert.Equal(t, []Info{
+		{Name: MainWindowName, Kind: KindWorkspace, Focused: true},
+		{Name: SettingsWindowName, Kind: KindSettings, Focused: false},
+	}, h.service.List(t.Context()), "the person is still in main")
+	changed := h.emitter.eventsNamed(EventWindowsChanged)
+	require.Len(t, changed, 1)
+	event, ok := changed[0].data.(WindowsChangedEvent)
+	require.True(t, ok)
+	assert.Equal(t, h.service.List(t.Context()), event.Windows)
+
+	snapshot := h.service.snapshotSession()
+	assert.NotContains(t, snapshot.States, SettingsWindowName)
+	assert.Empty(t, snapshot.Windows)
+	assert.NotContains(t, h.service.ListStates(), SettingsWindowName)
+
+	h.setGeometry(MainWindowName, Bounds{X: 0, Y: 0, Width: 500, Height: 500}, 500, 500)
+	h.setGeometry(SettingsWindowName, Bounds{X: 600, Y: 0, Width: 500, Height: 500}, 500, 500)
+	h.service.mu.Lock()
+	assert.Empty(t, h.service.registry.topmostAt(650, 100), "a hidden window takes no drop")
+	h.service.mu.Unlock()
+
+	h.service.prewarmSettings()
+	assert.Len(t, h.host.specs, 1, "a second prewarm creates nothing")
+
+	_, err := h.service.OpenSettings("")
+	require.NoError(t, err)
+	assert.Len(t, h.host.specs, 1, "the open takes the window that is there")
+	assert.Equal(t, 1, native.activated())
+	assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=general", Visible: true}, h.service.GetSettingsState())
+	for _, info := range h.service.List(t.Context()) {
+		assert.Equal(t, info.Name == SettingsWindowName, info.Focused, "the opened window is the focused one")
+	}
+	h.service.mu.Lock()
+	assert.Equal(t, SettingsWindowName, h.service.registry.topmostAt(650, 100), "and a window to drop on")
+	h.service.mu.Unlock()
+}
+
+func TestSettingsPrewarmDoesNotOutliveShutdownOrOpen(t *testing.T) {
+	h := newTestHarness(t, "", time.Second)
+	_, err := h.service.OpenSettings("")
+	require.NoError(t, err)
+	h.service.prewarmSettings()
+	assert.Len(t, h.host.specs, 1, "an open window is not created again")
+
+	late := newTestHarness(t, "", time.Second)
+	require.NoError(t, late.service.ServiceShutdown())
+	late.service.prewarmSettings()
+	assert.Empty(t, late.host.specs, "nothing is created once the application is shutting down")
+	assert.Len(t, late.service.List(t.Context()), 1)
+}
+
+func openSettingsAsync(h *testHarness, target string) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.service.OpenSettings(target)
+		done <- err
+	}()
+	return done
+}
+
+// A host whose Settings page says it has drawn a request, with Settings created ahead of its first open.
+func newRenderingSettingsHarness(t *testing.T) *testHarness {
+	t.Helper()
+	h := newTestHarness(t, "", time.Second)
+	h.service.settingsGrace = settingsRenderGrace
+	h.service.prewarmSettings()
+	return h
+}
+
+func TestSettingsOpenWaitsForThePageToDrawTheRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newRenderingSettingsHarness(t)
+		native := h.native(SettingsWindowName)
+		page := callFrom(SettingsWindowName)
+
+		first := openSettingsAsync(h, "/settings?category=terminal")
+		synctest.Wait()
+		assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=terminal", Visible: true}, h.service.GetSettingsState(), "the page is told")
+		assert.Zero(t, native.activated(), "the window is held back while the page draws")
+		h.service.SettingsRendered(callFrom(MainWindowName), 1)
+		synctest.Wait()
+		assert.Zero(t, native.activated(), "another window's page cannot release it")
+		h.service.SettingsRendered(page, 1)
+		synctest.Wait()
+		require.NoError(t, <-first)
+		assert.Equal(t, 1, native.activated(), "the page drew request 1")
+
+		second := openSettingsAsync(h, "/settings?category=developer")
+		synctest.Wait()
+		assert.Equal(t, 1, native.activated(), "request 2 is held back too")
+		h.service.SettingsRendered(page, 1)
+		synctest.Wait()
+		assert.Equal(t, 1, native.activated(), "an answer for the old request releases nothing")
+		h.service.SettingsRendered(page, 3)
+		synctest.Wait()
+		assert.Equal(t, 1, native.activated(), "nor does one for a request that was never made")
+		h.service.SettingsRendered(page, 2)
+		synctest.Wait()
+		require.NoError(t, <-second)
+		assert.Equal(t, 2, native.activated())
+
+		h.service.SettingsRendered(page, 2)
+		synctest.Wait()
+		assert.Equal(t, 2, native.activated(), "a request is answered once")
+	})
+}
+
+func TestSettingsOpenFallsBackAfterTheGrace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newRenderingSettingsHarness(t)
+		native := h.native(SettingsWindowName)
+
+		done := openSettingsAsync(h, "/settings?category=terminal")
+		synctest.Wait()
+		time.Sleep(settingsRenderGrace - time.Nanosecond)
+		synctest.Wait()
+		assert.Zero(t, native.activated(), "held back until the grace has passed")
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		require.NoError(t, <-done)
+		assert.Equal(t, 1, native.activated(), "shown when the page has said nothing")
+
+		h.service.SettingsRendered(callFrom(SettingsWindowName), 1)
+		synctest.Wait()
+		assert.Equal(t, 1, native.activated(), "a late answer changes nothing")
+	})
+}
+
+func TestSettingsOpenOfAWindowThatIsNotPrewarmedWaitsToo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newTestHarness(t, "", time.Second)
+		h.service.settingsGrace = settingsRenderGrace
+
+		done := openSettingsAsync(h, "")
+		synctest.Wait()
+		require.Len(t, h.host.specs, 1, "created by the open")
+		native := h.native(SettingsWindowName)
+		assert.Zero(t, native.activated(), "and held back like any other")
+		h.service.SettingsRendered(callFrom(SettingsWindowName), 1)
+		synctest.Wait()
+		require.NoError(t, <-done)
+		assert.Equal(t, 1, native.activated())
+	})
+}
+
+func TestSettingsOpenIsNotHeldBackWhenThePageHasNothingNewToDraw(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newRenderingSettingsHarness(t)
+		native := h.native(SettingsWindowName)
+		first := openSettingsAsync(h, "/settings?category=terminal")
+		synctest.Wait()
+		h.service.SettingsRendered(callFrom(SettingsWindowName), 1)
+		synctest.Wait()
+		require.NoError(t, <-first)
+		require.NoError(t, h.service.HideSettings())
+
+		before := time.Now()
+		_, err := h.service.OpenSettings("")
+		require.NoError(t, err)
+		assert.Equal(t, before, time.Now(), "no request, no wait: the page keeps what it drew")
+		assert.Equal(t, 2, native.activated())
+		assert.Equal(t, uint64(1), h.service.GetSettingsState().RequestID)
+	})
+}
+
+func TestSettingsAnswerThatComesBeforeTheWaitIsKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newRenderingSettingsHarness(t)
+		native := h.native(SettingsWindowName)
+		// The page answers as soon as the request reaches it, which can be before
+		// the open has started to wait. Emitting holds the service lock, so the
+		// answer is made from another goroutine and takes the lock after it.
+		h.emitter.onEmit = func(name string, data any) {
+			if state, ok := data.(SettingsState); ok && name == EventSettingsState {
+				go h.service.SettingsRendered(callFrom(SettingsWindowName), state.RequestID)
+			}
+		}
+		before := time.Now()
+		_, err := h.service.OpenSettings("/settings?category=terminal")
+		require.NoError(t, err)
+		assert.Equal(t, before, time.Now(), "the answer is not lost to the grace")
+		assert.Equal(t, 1, native.activated())
+	})
 }
 
 func TestSettingsIgnoresDelayedVisibilityEventsAfterReopen(t *testing.T) {

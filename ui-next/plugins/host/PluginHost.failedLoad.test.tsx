@@ -1,10 +1,10 @@
-import { act, cleanup, render, screen, waitFor, within, type RenderResult } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../shell';
 import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
-import type { ContextV1, ContributionV1, LogSessionV1, PanelBodyPropsV1 } from '../contract/v1';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
+import type { ContextV1, ContributionV1, LogSessionV1, PanelBodyPropsV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, fakeEvents, startedOn, widgetPage, WIDGETS, type FakeEvents } from '../testing';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
@@ -248,6 +248,48 @@ describe('a reload whose load fails', () => {
     expect(faces()).toEqual(['Acme plugin']);
     expect(within(screen.getByRole('alert')).getByText(COULD_NOT_START)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+});
+
+// A plugin is found in the rail by its own icon, in whatever state it is in: when it did not start or is starting again, its icon stays and the state is a badge on it (the rail used to draw the fault glyph in the plugin's place).
+describe('the rail entry of a plugin that has an icon of its own', () => {
+  const ICON = '/_/plugins/acme/icon?v=0123456789abcdef';
+  const entryOf = (name: string) => within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', { name });
+  /** What the entry's mark shows: the image it draws, the glyphs it draws besides the badge's own, and the state its badge says. */
+  const markOf = (entry: HTMLElement) => ({
+    image: entry.querySelector('img')?.getAttribute('src') ?? null,
+    glyphs: [...entry.querySelectorAll('svg')].filter((glyph) => glyph.closest('[data-ov-role]') === null).map((glyph) => glyph.getAttribute('data-ov-glyph')),
+    badge: entry.querySelector('[data-ov-role]')?.getAttribute('data-ov-role') ?? null,
+  });
+
+  it('draws the icon with no badge while the plugin runs, and the same icon with the loader on it while it starts again, and with the error on it when it did not start', async () => {
+    const { unloaded } = await mount(true, { iconUrl: ICON });
+    expect(markOf(entryOf('Acme'))).toEqual({ image: ICON, glyphs: [], badge: null });
+
+    unloaded('acme', 'reloaded');
+    expect(markOf(entryOf('Acme plugin, starting again'))).toEqual({ image: ICON, glyphs: [], badge: 'progress' });
+
+    unloaded('acme', 'failed');
+    expect(markOf(entryOf('Acme plugin, did not start'))).toEqual({ image: ICON, glyphs: [], badge: 'error' });
+    // The other plugin declares no icon: its glyph, and nothing on it.
+    expect(markOf(entryOf('Beta'))).toEqual({ image: null, glyphs: ['package'], badge: null });
+  });
+
+  it('draws the glyph of the host and the badge of a plugin that declares no icon and did not start: the fault is a badge on a glyph, and not a glyph', async () => {
+    const { unloaded } = await mount();
+    unloaded('acme', 'reloaded');
+    unloaded('acme', 'failed');
+
+    expect(markOf(entryOf('Acme plugin, did not start'))).toEqual({ image: null, glyphs: ['package'], badge: 'error' });
+  });
+
+  it('draws the glyph of a plugin that is ready when its image cannot be loaded, in the same entry', async () => {
+    await mount(true, { iconUrl: ICON });
+    const image = entryOf('Acme').querySelector('img')!;
+
+    fireEvent.error(image);
+
+    expect(markOf(entryOf('Acme'))).toEqual({ image: null, glyphs: ['package'], badge: null });
   });
 });
 

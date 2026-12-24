@@ -11,7 +11,32 @@ export type SelectOption = {
   readonly label: string;
   /** The option stays in the list, announced as unavailable, and cannot be chosen. */
   readonly disabled?: boolean | undefined;
+  /** The heading the option stands under. A run of options that share a group is drawn in one native group; options with no group stand at the top level. */
+  readonly group?: string | undefined;
 };
+
+type Run = { readonly group: string | undefined; readonly options: SelectOption[] };
+
+/** The options in order, as runs of options that share a group. */
+function runsOf(options: readonly SelectOption[]): readonly Run[] {
+  const runs: Run[] = [];
+  for (const option of options) {
+    const last = runs.at(-1);
+    if (last !== undefined && last.group === option.group) {
+      last.options.push(option);
+    } else {
+      runs.push({ group: option.group, options: [option] });
+    }
+  }
+
+  return runs;
+}
+
+const renderOption = (option: SelectOption) => (
+  <option key={option.value} value={option.value} disabled={option.disabled}>
+    {option.label}
+  </option>
+);
 
 /** `normal` is a select in a settings row: at least the mock's 200 px, as wide as its longest option needs. `fill` takes the width of its place. */
 export type SelectWidth = 'normal' | 'fill';
@@ -41,6 +66,8 @@ export type SelectProps = {
  * value or a set of cards does not fit", design 04 section 2): the face of an input with the arrow drawn by the part, and the platform's
  * own popup and keyboard (design 04: a dropdown keeps the native select's keyboard model). Controlled. Props are closed: no `className`, no
  * `style`; `data-*` passes through to the select.
+ * @category Pickers
+ * @icon chevron-down
  */
 export function Select({ value, onValueChange, options, placeholder, label, width = 'fill', mono, invalid, readOnly, disabledReason, ...rest }: SelectProps) {
   // The mock paints and exposes a read-only select as an unavailable one (`lockControls`, core.js:188: any control but a text field is `aria-disabled`).
@@ -85,11 +112,15 @@ export function Select({ value, onValueChange, options, placeholder, label, widt
             {placeholder}
           </option>
         )}
-        {options.map((option) => (
-          <option key={option.value} value={option.value} disabled={option.disabled}>
-            {option.label}
-          </option>
-        ))}
+        {runsOf(options).map(({ group, options: run }) =>
+          group === undefined ? (
+            run.map(renderOption)
+          ) : (
+            <optgroup key={`group:${group}:${run[0]?.value ?? ''}`} label={group}>
+              {run.map(renderOption)}
+            </optgroup>
+          ),
+        )}
       </select>
       <span className={styles.chevron} aria-hidden="true">
         <Icon name="chevron-down" size={12} />

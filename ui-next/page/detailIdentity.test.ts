@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { facetsOf, nameOf, titleOf } from './detailIdentity';
+import { facetsOf, headingOf, nameOf, titleOf } from './detailIdentity';
 
 // The host knows no plugin: the object is invented (a widget in a bay), and so is its kind.
 const definition = { kind: 'Widget', identity: { name: 'name', facets: ['bay', 'site'] } } as const;
@@ -23,6 +23,13 @@ describe('titleOf', () => {
 
   it('is the kind alone for a route with no name', () => {
     expect(titleOf(definition, { bay: 'north' })).toBe('Widget');
+  });
+});
+
+describe('headingOf', () => {
+  it('is the object\'s name, or the kind where the route names none: the page\'s one heading, and what the host says its menus are about', () => {
+    expect(headingOf(definition, { name: ' lathe-4 ', bay: 'north' })).toBe('lathe-4');
+    expect(headingOf(definition, { bay: 'north' })).toBe('Widget');
   });
 });
 

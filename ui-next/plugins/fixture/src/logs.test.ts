@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { logTargetsOf, type FixtureLogCounters, type FixtureLogHooks } from './logs';
+import { logCommandsOf, logTargetsOf, type FixtureLogCounters, type FixtureLogHooks } from './logs';
 
-// The fixture plugin's Logs sessions (logs.ts): four targets of one item, over the kit's synthetic feed, so that a check can see every state the host's Logs tool draws and count what a session opens, closes
-// and listens to. The fixture is a plugin as far as the host can tell: what it hands over is a `LogTargetV1`.
+// The fixture plugin's Logs sessions (logs.ts): eleven targets of one item, the first eight over the kit's synthetic feed and the last three over a fake feed of a set of sources (sourcesFeed.test.ts), so that a check can see every state the host's
+// Logs tool draws and count what a session opens, closes and listens to. The fixture is a plugin as far as the host can tell: what it hands over is a `LogTargetV1`.
 
 const ITEM = { name: 'orders-api', group: 'north-yard' } as const;
 const counters = (): FixtureLogCounters => {
@@ -34,14 +34,76 @@ afterEach(() => {
 });
 
 describe('the fixture\'s Logs sessions', () => {
-  it('are eight targets of one item: an id of their own, the item\'s group as the scope but for the twin, and the item as the resource a card links to', () => {
+  it('are eleven targets of one item: an id of their own, the item\'s group as the scope but for the twin, and the item as the resource a card links to', () => {
     const targets = logTargetsOf(ITEM);
-    expect(targets.map((target) => target.title)).toEqual(['orders-api/app', 'orders-api/migrate', 'orders-api/sync', 'orders-api/audit', 'orders-api/pair', 'orders-api/late', 'orders-api/app', 'orders-api/quiet']);
-    expect(new Set(targets.map((target) => target.id)).size).toBe(8);
-    expect(targets.map((target) => target.scope)).toEqual([...Array<string>(6).fill('north-yard'), 'south-yard', 'north-yard']);
+    expect(targets.map((target) => target.title)).toEqual(['orders-api/app', 'orders-api/migrate', 'orders-api/sync', 'orders-api/audit', 'orders-api/pair', 'orders-api/late', 'orders-api/app', 'orders-api/quiet', 'orders-api/many', 'orders-api/few', 'orders-api/reads']);
+    expect(new Set(targets.map((target) => target.id)).size).toBe(11);
+    expect(targets.map((target) => target.scope)).toEqual([...Array<string>(6).fill('north-yard'), 'south-yard', ...Array<string>(4).fill('north-yard')]);
     for (const target of targets) {
       expect(target.resource).toMatchObject({ label: 'Item orders-api', kind: 'Item', route: { page: 'item', params: { name: 'orders-api', group: 'north-yard' } } });
     }
+  });
+
+  it('has a third set of sources that is read again: a command whose label is not the first session\'s (the seam presses that one by name), and hooks that do not show in the counters', () => {
+    const commands = logCommandsOf(ITEM, undefined);
+    expect(commands).toHaveLength(11);
+    expect(commands.at(-1)).toMatchObject({ id: 'logs-reads' });
+    expect(commands.filter((command) => command.label.includes('Logs: app'))).toHaveLength(1);
+    expect(logTargetsOf(ITEM)[10]?.id).toBe('item/orders-api/reads');
+    const feed = logTargetsOf(ITEM)[10]?.open({ previous: true });
+    expect({ ...counters() }).toEqual({ opened: 1, closed: 0, listeners: 0 });
+    const found = hooks();
+    expect(found.opens).toEqual([{ previous: true }]);
+    expect(typeof found.failNextOpen).toBe('function');
+    expect(typeof found.noPrevious).toBe('function');
+    void feed?.close();
+  });
+
+  it('has a hook that makes the next open of the set that is read again fail while it is starting: the feed is made, says Since and Previous, lists no source and writes no line, and then fails with the reason as its cause, once', () => {
+    const target = logTargetsOf(ITEM)[10];
+    // The hooks are the page's, made by its first open of a session: the set is opened once before a check says how the next open goes.
+    void target?.open()?.close();
+    hooks().failNextStart('The pod is not ready');
+    const failing = target?.open({ previous: true });
+    expect(failing?.getSnapshot()).toMatchObject({ state: 'starting', sources: [], options: { since: { label: expect.any(String) as string }, previous: { label: expect.any(String) as string } } });
+    expect(failing?.getSnapshot().cause).toBeUndefined();
+    vi.advanceTimersByTime(1_000);
+    expect(failing?.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The pod is not ready' } });
+    expect(failing?.read(100).lines).toEqual([]);
+    expect(hooks().opens).toEqual([{}, { previous: true }]);
+    // Once: the open after it is a feed that streams.
+    const next = target?.open({ previous: true });
+    vi.advanceTimersByTime(1_000);
+    expect(next?.getSnapshot().state).toBe('streaming');
+    expect(next?.getSnapshot().sources?.length).toBeGreaterThan(0);
+    expect({ ...counters() }).toEqual({ opened: 3, closed: 1, listeners: 0 });
+    void failing?.close();
+    void next?.close();
+    expect({ ...counters() }).toEqual({ opened: 3, closed: 3, listeners: 0 });
+  });
+
+  it('keeps the feed that fails while it is starting in its state until a held feed is let go, as a check holds the others (`hold`, `endHeld`): the host sees it starting for as long as the check wants', () => {
+    const target = logTargetsOf(ITEM)[10];
+    void target?.open()?.close();
+    hooks().hold(true);
+    hooks().failNextStart('The pod is not ready');
+    const failing = target?.open();
+    vi.advanceTimersByTime(10_000);
+    expect(failing?.getSnapshot().state).toBe('starting');
+    hooks().endHeld();
+    expect(failing?.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The pod is not ready' } });
+    void failing?.close();
+  });
+
+  it('does not fail a feed that was closed while it was starting: the close takes the failure away, and the feed says it ended', () => {
+    const target = logTargetsOf(ITEM)[10];
+    void target?.open()?.close();
+    hooks().failNextStart('The pod is not ready');
+    const failing = target?.open();
+    void failing?.close();
+    vi.advanceTimersByTime(10_000);
+    expect(failing?.getSnapshot().state).toBe('ended');
+    expect(failing?.getSnapshot().cause).toBeUndefined();
   });
 
   it('has a twin of the first: its title and another id and another yard as its scope, so the strip has two tabs of one title and each says which yard it is (TI1)', () => {
@@ -178,8 +240,8 @@ describe('the fixture\'s Logs sessions', () => {
     }
 
     expect(vi.getTimerCount()).toBe(0);
-    expect(feeds.map((feed) => feed.getSnapshot().state)).toEqual(Array<string>(8).fill('ended'));
-    expect(counters()).toMatchObject({ opened: 8, closed: 8 });
+    expect(feeds.map((feed) => feed.getSnapshot().state)).toEqual(Array<string>(11).fill('ended'));
+    expect(counters()).toMatchObject({ opened: 11, closed: 11 });
   });
 
   it('drop what they held when they are closed, as the runtime\'s stream does: a stream the host keeps after closing it (A21) holds no line', () => {

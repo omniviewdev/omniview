@@ -5,6 +5,41 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as updater$0 from "./internal/updater/models.js";
+
+/**
+ * ActiveWork is work that a restart would end.
+ */
+export class ActiveWork {
+    /**
+     * "terminal", "log-stream", "port-forward", "task", "unknown"
+     */
+    "kind": string;
+    "description": string;
+
+    /** Creates a new ActiveWork instance. */
+    constructor($$source: Partial<ActiveWork> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ActiveWork instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ActiveWork {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ActiveWork($$parsedSource as Partial<ActiveWork>);
+    }
+}
+
 export class ChannelList {
     "current": string;
     "options": ChannelOption[];
@@ -194,6 +229,70 @@ export class FileFilter {
     }
 }
 
+/**
+ * Sharing is what this build can send to the Omniview team: usage data (errors and performance) and crash reports. A page asks for nothing else.
+ */
+export class Sharing {
+    "telemetry": boolean;
+    "reports": boolean;
+
+    /** Creates a new Sharing instance. */
+    constructor($$source: Partial<Sharing> = {}) {
+        if (!("telemetry" in $$source)) {
+            this["telemetry"] = false;
+        }
+        if (!("reports" in $$source)) {
+            this["reports"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Sharing instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Sharing {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Sharing($$parsedSource as Partial<Sharing>);
+    }
+}
+
+/**
+ * UpdateOpenRequest asks the main window to show updates.
+ */
+export class UpdateOpenRequest {
+    /**
+     * the page runs a check itself
+     */
+    "check": boolean;
+
+    /** Creates a new UpdateOpenRequest instance. */
+    constructor($$source: Partial<UpdateOpenRequest> = {}) {
+        if (!("check" in $$source)) {
+            this["check"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UpdateOpenRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UpdateOpenRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UpdateOpenRequest($$parsedSource as Partial<UpdateOpenRequest>);
+    }
+}
+
+/**
+ * UpdateStatus is what the page knows about updates.
+ * 
+ * AvailableVersion and the fields that describe it (Size, PublishedAt, Changes, ChangesPartial, CompareURL, ReleaseURL,
+ * InstallerURL) always belong to one release, and are empty after a check that found nothing. A failed check keeps them:
+ * State "error" with an AvailableVersion means the last operation failed (Error says why) and that release is still the
+ * newest one found; Download accepts it. State "ready" can carry an Error too: a check or restart failed, and the
+ * downloaded update can still be applied.
+ */
 export class UpdateStatus {
     "state": string;
     "version": string;
@@ -201,6 +300,44 @@ export class UpdateStatus {
     "error": string;
     "channel": string;
     "switchTarget": string;
+    "canceled": boolean;
+    "releaseUrl": string;
+    "lastCheckedAt": string;
+    "unsupportedReason": string;
+
+    /**
+     * the channel has no release yet, so nothing is offered
+     */
+    "unpublished": boolean;
+
+    /**
+     * bytes, 0 unknown
+     */
+    "size": number;
+
+    /**
+     * RFC3339 UTC or ""
+     */
+    "publishedAt": string;
+
+    /**
+     * what is new since the running build; never null
+     */
+    "changes": updater$0.Change[];
+    "changesPartial": boolean;
+    "compareUrl": string;
+    "installerUrl": string;
+    "installation": updater$0.Installation;
+
+    /**
+     * why this app cannot replace itself; checks still work
+     */
+    "installProblem": string;
+
+    /**
+     * general.update_mode
+     */
+    "mode": string;
 
     /** Creates a new UpdateStatus instance. */
     constructor($$source: Partial<UpdateStatus> = {}) {
@@ -222,6 +359,48 @@ export class UpdateStatus {
         if (!("switchTarget" in $$source)) {
             this["switchTarget"] = "";
         }
+        if (!("canceled" in $$source)) {
+            this["canceled"] = false;
+        }
+        if (!("releaseUrl" in $$source)) {
+            this["releaseUrl"] = "";
+        }
+        if (!("lastCheckedAt" in $$source)) {
+            this["lastCheckedAt"] = "";
+        }
+        if (!("unsupportedReason" in $$source)) {
+            this["unsupportedReason"] = "";
+        }
+        if (!("unpublished" in $$source)) {
+            this["unpublished"] = false;
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
+        }
+        if (!("publishedAt" in $$source)) {
+            this["publishedAt"] = "";
+        }
+        if (!("changes" in $$source)) {
+            this["changes"] = [];
+        }
+        if (!("changesPartial" in $$source)) {
+            this["changesPartial"] = false;
+        }
+        if (!("compareUrl" in $$source)) {
+            this["compareUrl"] = "";
+        }
+        if (!("installerUrl" in $$source)) {
+            this["installerUrl"] = "";
+        }
+        if (!("installation" in $$source)) {
+            this["installation"] = (new updater$0.Installation());
+        }
+        if (!("installProblem" in $$source)) {
+            this["installProblem"] = "";
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
 
         Object.assign(this, $$source);
     }
@@ -230,7 +409,15 @@ export class UpdateStatus {
      * Creates a new UpdateStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): UpdateStatus {
+        const $$createField13_0 = $$createType6;
+        const $$createField17_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("changes" in $$parsedSource) {
+            $$parsedSource["changes"] = $$createField13_0($$parsedSource["changes"]);
+        }
+        if ("installation" in $$parsedSource) {
+            $$parsedSource["installation"] = $$createField17_0($$parsedSource["installation"]);
+        }
         return new UpdateStatus($$parsedSource as Partial<UpdateStatus>);
     }
 }
@@ -241,3 +428,6 @@ const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $Create.Map($Create.Any, $Create.Any);
 const $$createType3 = FileFilter.createFrom;
 const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = updater$0.Change.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = updater$0.Installation.createFrom;

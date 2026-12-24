@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func epochTestCatalog(backing string) resourcev2.Catalog {
@@ -19,11 +20,14 @@ func epochTestCatalog(backing string) resourcev2.Catalog {
 	return catalog
 }
 
-func authorityDiskBytes(t *testing.T, ctrl *controller) []byte {
+func authorityDiskBytes(t *testing.T, ctrl *controller, connection string) []byte {
 	t.Helper()
 	root, err := ctrl.pluginStoreFn("p1")
 	require.NoError(t, err)
-	file, err := root.OpenFile(authorityStoreName, os.O_RDONLY, 0)
+	file, err := root.OpenFile(authorityRoutePath(authorityConnection{"p1", connection}), os.O_RDONLY, 0)
+	if os.IsNotExist(err) {
+		return nil
+	}
 	require.NoError(t, err)
 	defer file.Close()
 	data, err := io.ReadAll(file)
@@ -33,7 +37,7 @@ func authorityDiskBytes(t *testing.T, ctrl *controller) []byte {
 
 func requireCurrentAuthoritySurvivesRestart(t *testing.T, ctrl *controller, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority string, disk []byte) {
 	t.Helper()
-	require.Equal(t, disk, authorityDiskBytes(t, ctrl), "stale catalog must not touch durable authority state")
+	require.Equal(t, disk, authorityDiskBytes(t, ctrl, route.Connection), "stale catalog must not touch durable authority state")
 	root, err := ctrl.pluginStoreFn("p1")
 	require.NoError(t, err)
 	restarted, err := NewAuthorityResolver(root)
@@ -60,7 +64,7 @@ func TestCapturedRouteCatalogEpochFencesAuthorityPersistence(t *testing.T) {
 	require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{route.Connection}))
 	fresh, err := ctrl.ResolveTarget(ctx, "p1", ResolveTargetRequest{Route: route, Type: "objects", Representation: "native"})
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, route.Connection)
 
 	_, err = ctrl.resolveAuthority(ctx, "p1", route, staleCatalog, admission, "objects")
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
@@ -106,7 +110,7 @@ func TestResolveReferenceStaleCatalogCannotPolluteNewRouteAuthority(t *testing.T
 	require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{route.Connection}))
 	fresh, err := ctrl.ResolveReference(testInvocationContext(), "p1", input)
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, route.Connection)
 	releaseOnce.Do(func() { close(release) })
 	select {
 	case stale := <-finished:

@@ -1,0 +1,27 @@
+@layer ov.shell {
+  /* What a connection holds, in three columns of a width of their own, so that the rows of a list put them in line: the size of its history with the days its limit keeps, the count of its resources with its bar, and the day its history begins. */
+  .figures {
+    display: grid;
+    grid-template-columns: 17rem 10.5rem 7.5rem;
+    align-items: center;
+    column-gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .figures > * {
+    min-inline-size: 0;
+  }
+
+  /* The bar of the size and the days beside it, the days taking only what they need. */
+  .size {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .size > :first-child {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+}

@@ -1,0 +1,3 @@
+<omniview-data source="kubernetes" kind="resources">
+[{"name":"pod-a","size":1},{"name":"<none>","size":2},{"name":"x&lt;/omniview-data>y","size":3}]
+</omniview-data>

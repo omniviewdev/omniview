@@ -7,8 +7,9 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // Reconciler audits the filesystem against persisted state and
@@ -77,32 +78,19 @@ func (r *Reconciler) Reconcile(
 		location := filepath.Join(pluginDir, id)
 
 		// Try to load metadata.
-		meta, metaErr := sdktypes.LoadPluginMetadata(location)
+		meta, metaErr := themepack.LoadInstalledMetadata(location)
 		if metaErr != nil {
-			r.logger.Warnw(ctx, "plugin directory missing metadata, skipping",
-				"pluginID", id, "error", metaErr)
+			telemetryutil.LogError(ctx, r.logger, logging.LevelWarn, "plugin directory missing metadata, skipping", metaErr, "pluginID", id)
 			continue
 		}
 
 		if state, ok := stateByID[id]; ok {
 			// Have both disk and state — use state, update metadata.
-			record := &plugintypes.PluginRecord{
-				ID:             id,
-				Phase:          r.determineInitialPhase(state, location),
-				Metadata:       meta,
-				Enabled:        state.Enabled,
-				DevMode:        state.DevMode,
-				DevPath:        state.DevPath,
-				LastError:      state.LastError,
-				ErrorCount:     state.ErrorCount,
-				InstalledAt:    state.InstalledAt,
-				ReleaseChannel: state.ReleaseChannel,
-				Backend:        nil,
-				StateMachine: lifecycle.NewPluginStateMachine(id,
-					r.determineInitialPhase(state, location)),
-				Capabilities:    nil,
-				ProtocolVersion: 0,
-			}
+			record := plugintypes.NewPluginRecord(id, meta, r.determineInitialPhase(state, location))
+			record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
+			record.LastError, record.ErrorCount = state.LastError, state.ErrorCount
+			record.InstalledAt, record.ReleaseChannel = state.InstalledAt, state.ReleaseChannel
+			record.ArchiveProvenance = state.ArchiveProvenance
 			result.Records[id] = record
 		} else {
 			// On disk but not in state — orphan. Adopt it.
@@ -176,10 +164,9 @@ func (r *Reconciler) ReconcileFromFilesystem(
 		id := entry.Name()
 		location := filepath.Join(pluginDir, id)
 
-		meta, metaErr := sdktypes.LoadPluginMetadata(location)
+		meta, metaErr := themepack.LoadInstalledMetadata(location)
 		if metaErr != nil {
-			r.logger.Warnw(ctx, "skipping directory without valid metadata",
-				"dir", id, "error", metaErr)
+			telemetryutil.LogError(ctx, r.logger, logging.LevelWarn, "skipping directory without valid metadata", metaErr, "dir", id)
 			continue
 		}
 

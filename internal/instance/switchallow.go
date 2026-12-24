@@ -49,7 +49,10 @@ func seedFiles() []string {
 	return []string{
 		// The plugin inventory: which plugins are installed, at which version, enabled or not.
 		"plugin_state.json",
-		// The activity history.
+		// What v0.36.0 drops of the inventory when it rewrites it.
+		"plugin_origins.json",
+		// The activity history, and v0.36.0's own, which the new profile takes over or keeps for going back.
+		"activity-history.json",
 		"activities.json",
 	}
 }
@@ -58,8 +61,8 @@ func seedFiles() []string {
 // else of that directory is carried.
 func seedNestedFiles() []string {
 	return []string{
-		// The built-in Grafana provider's connections, secrets included.
-		"builtin/grafana/connections.json",
+		// The built-in Grafana provider's datasources, which hold no secret: their tokens are credentials.
+		"builtin/grafana/datasources.json",
 		// The metric definitions, bindings and source defaults the user made. A metric
 		// provider keeps its own connections and their secrets elsewhere.
 		"metrics/configuration.json",
@@ -67,11 +70,11 @@ func seedNestedFiles() []string {
 }
 
 // seedPluginEntries are the parts of one plugin's directory a new profile is given:
-// what the install laid down (plugin.yaml, bin, assets) and what the plugin and the
-// host keep for it (data, store: the plugin's files, its connection profiles and
-// their credential files). Anything else in the directory is not carried.
+// what the install laid down (plugin.yaml, contract.json, bin, assets, visuals, themes, checks)
+// and what the plugin and the host keep for it (data, store: the plugin's files, its connection
+// profiles and their credential files). Anything else in the directory is not carried.
 func seedPluginEntries() []string {
-	return []string{"plugin.yaml", "bin", "assets", "data", "store"}
+	return []string{"plugin.yaml", "contract.json", "bin", "assets", "visuals", "themes", "checks", "data", "store"}
 }
 
 // firstComponent returns the first element of a slash-separated path.

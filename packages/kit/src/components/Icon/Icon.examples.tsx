@@ -3,6 +3,14 @@ import { Icon, Stack, type IconName } from '@omniviewdev/kit';
 /** The default: 16 px, in the text colour of its context. */
 export const Default = () => <Icon name="refresh" />;
 
+/** A live operation beside an observation that draws attention just once. The control supplies the words. */
+export const Activity = () => (
+  <Stack direction="row" gap={8}>
+    <Icon name="loader-circle" motion="spin" />
+    <Icon name="bell" motion="pulse" />
+  </Stack>
+);
+
 /** The 12 px size, for a sort arrow, a chevron beside text or a path separator. */
 export const Small = () => <Icon name="chevron-down" size={12} />;
 
@@ -12,7 +20,7 @@ export const Large = () => <Icon name="plus" size={20} />;
 /** A glyph that keeps a paint of its own: the chevron grey is pinned to a theme role, whatever colour the text around it has. */
 export const PinnedChevron = () => <Icon name="chevron-right" />;
 
-/** The four status glyphs: two paints each, in the status colours of the theme. */
+/** The four status glyphs: a solid disc or triangle in the status colour of the theme, with a contrasting mark. */
 export const Status = () => (
   <Stack direction="row" gap={8}>
     <Icon name="status-success" />
@@ -24,12 +32,19 @@ export const Status = () => (
 
 // Every glyph of the registry, for review: the test of this file fails when the registry and this list differ.
 const ALL: readonly IconName[] = [
-  'activity', 'arrow-down', 'arrow-down-to-line', 'arrow-left', 'arrow-right', 'arrow-up', 'arrow-up-wide-narrow', 'bell', 'bell-off', 'blocks', 'box', 'brick-wall', 'calendar-clock',
-  'case-sensitive', 'check', 'check-check', 'chevron-down', 'chevron-right', 'chevron-up', 'circle', 'circle-minus', 'clipboard-check', 'clock', 'close', 'columns', 'copy', 'cpu',
-  'database', 'ellipsis', 'eraser', 'eye', 'eye-off', 'file-cog', 'folder-tree', 'gauge', 'globe', 'hard-drive', 'hard-drive-download', 'hourglass', 'house', 'key-round', 'layers', 'layout-template',
-  'list-filter', 'list-ordered', 'loader', 'loader-circle', 'minus', 'network', 'panel-bottom', 'pause', 'play', 'plus', 'refresh', 'regex', 'repeat', 'rocket', 'ruler', 'scaling', 'scroll-text',
-  'search', 'search-x', 'server', 'server-cog', 'settings-2', 'shield', 'shield-check', 'split', 'status-error', 'status-info', 'status-success', 'status-warning',
-  'target', 'trash', 'umbrella', 'undo', 'waypoints',
+  'activity', 'archive', 'arrow-down', 'arrow-down-to-line', 'arrow-left', 'arrow-right', 'arrow-up', 'arrow-up-from-line', 'arrow-up-wide-narrow', 'badge-check', 'ban', 'beaker', 'bell', 'bell-off',
+  'blocks', 'bookmark', 'box', 'boxes', 'braces', 'brick-wall', 'bug', 'building-2', 'cable', 'calendar-clock', 'camera', 'case-sensitive', 'chart-column', 'check', 'check-check', 'chevron-down',
+  'chevron-right', 'chevron-up', 'circle', 'circle-check', 'circle-dashed', 'circle-dashed-check', 'circle-dot', 'circle-half', 'circle-help', 'circle-minus', 'clipboard-check', 'clock', 'close',
+  'cloud', 'cloud-download', 'cloud-lightning', 'cloud-off', 'code', 'columns', 'compass', 'container', 'copy', 'corner-up-right', 'cpu', 'database', 'dot', 'download', 'ellipsis', 'eraser',
+  'ethernet-port', 'external-link', 'eye', 'eye-off', 'file-code', 'file-cog', 'file-diff', 'file-json', 'file-text', 'filter-x', 'fingerprint', 'flask-conical', 'folder', 'folder-plus',
+  'folder-tree', 'gauge', 'git-branch', 'git-compare', 'globe', 'grid-2x2', 'grip-vertical', 'hard-drive', 'hard-drive-download', 'heading', 'heart-pulse', 'history', 'hourglass', 'house', 'inbox',
+  'info', 'key-round', 'layers', 'layout-dashboard', 'layout-grid', 'layout-list', 'layout-template', 'lightbulb', 'link', 'list', 'list-checks', 'list-filter', 'list-ordered', 'loader',
+  'loader-circle', 'lock', 'log-in', 'map-pin', 'map-pinned', 'memory-stick', 'message-square', 'minus', 'mouse-pointer-click', 'network', 'octagon-x', 'package', 'paintbrush', 'panel-bottom',
+  'panel-left', 'panel-right-open', 'paste', 'pause', 'pencil', 'pin', 'play', 'plug', 'plus', 'power', 'power-off', 'puzzle', 'radar', 'refresh', 'regex', 'repeat', 'replace', 'rocket', 'rotate-ccw', 'rotate-cw',
+  'route', 'ruler', 'scale', 'scaling', 'scroll-text', 'search', 'search-x', 'select-all', 'server', 'server-cog', 'settings', 'settings-2', 'share-2', 'shield', 'shield-alert', 'shield-check',
+  'shield-half', 'shield-off', 'ship', 'sliders-horizontal', 'split', 'square', 'square-stack', 'square-terminal', 'star', 'star-filled', 'status-error', 'status-info', 'status-success',
+  'status-warning', 'table', 'tag', 'tags', 'target', 'trash', 'triangle-alert', 'umbrella', 'undo', 'unplug', 'user', 'users', 'waypoints', 'webhook', 'whole-word', 'workflow', 'wrap-text',
+  'wrench', 'zap',
 ];
 
 // Six to a row: eight 20 px glyphs and their gaps (216 px) are wider than the stage of one example (200 px) and would stand outside its border.

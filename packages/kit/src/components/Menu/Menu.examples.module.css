@@ -25,7 +25,7 @@
     background-color: transparent;
     color: var(--ov-icon);
     vertical-align: top;
-    cursor: pointer;
+    cursor: default;
   }
 
   .rowTrigger:hover {
@@ -38,7 +38,7 @@
   }
 
   .rowTrigger:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 }

@@ -112,6 +112,18 @@ export function tabNameOf(podName, state) {
   return state === 'ended' ? `${podName}, ended` : podName;
 }
 
+// LOGS-MS (log contract v2, docs/ui-next/status/LOGS-MS.md sections 3.3 and 3.4): a session is the unit of the Logs tool and it outlives its sources. A Completed Pod's session reads the log to its end and every SOURCE ends, but the
+// session stays open (the window reopens it for Since and Previous, and a follow leaves it open), so its tab keeps the name of a running session and the strip says "Every source has ended". Before v2 the whole session ended and
+// its tab was named `<pod>, ended`. `status` is the text of the strip's status group.
+export const SOURCES_ENDED = 'Every source has ended';
+export function compareEnded(status) {
+  if (status === undefined || status === '') {
+    return ['the strip says nothing, wanted that every source has ended'];
+  }
+
+  return status.includes(SOURCES_ENDED) ? [] : [`the strip says ${JSON.stringify(status)}, wanted ${JSON.stringify(SOURCES_ENDED)}`];
+}
+
 // A reading of the tab's name (`undefined` when the tool shows no tab) against the name it must have: both parts, the Pod and, for a session that has ended, its state, as one exact name. The name of the rule
 // before A22 (`<pod> · <connection>`) and an ended session named without its state are each a problem.
 export function compareTabName(name, podName, state) {
@@ -131,9 +143,10 @@ function lonePodTabProblems(when, tabs, podName) {
   return compareTabName(tabs[0], podName, 'running').map((problem) => `${when}: ${problem}`);
 }
 
-// The Logs command of a RUNNING Pod pressed twice shows its one session (A22: a session is its plugin and its target). `reading` is `{ before, first, second, closed }`: how many sessions the SDK held before the
-// first press, then, after each step, the names of the Logs tool's tabs and how many sessions the SDK held (`closed` has the count only). After the first press: one tab, named for the Pod, and one SDK session
-// more. After the second: the same one tab and the same number of SDK sessions (a second stream would be one more). Once the tab is closed: the number the SDK held before.
+// The Logs command of a RUNNING Pod pressed twice shows its one session (A22: a session is its plugin and its target). `reading` is `{ before, first, second, closed }`: how many log sessions the host held for the page's window
+// (the log service v2's `ListSessions`, asked from the page itself: the host lists the sessions of the window that asks) before the first press, then, after each step, the names of the Logs tool's tabs and how many sessions the host
+// held (`closed` has the count only). After the first press: one tab, named for the Pod, and one session more. After the second: the same one tab and the same number of sessions (a second stream would be one more). Once the tab is
+// closed: the number held before.
 export function compareRepress(reading, podName) {
   const { before, first, second, closed } = reading;
   const problems = [...lonePodTabProblems('after the first press', first.tabs, podName), ...lonePodTabProblems('after the second press', second.tabs, podName)];
@@ -152,7 +165,7 @@ export function compareRepress(reading, podName) {
   return problems;
 }
 
-// S1-host: the RATE on the Logs strip of a busy Pod. The plugin's stream replays a Pod's latest lines (its default tail is 1,000 for each container) before its live ones, and the strip used to count the replay as the rate (7,878
+// S1-host: the RATE on the Logs strip of a busy Pod. The plugin's stream replays a Pod's latest lines before its live ones, and the strip used to count the replay as the rate (7,878
 // lines/s on a Pod that writes 5: the demo's D2), and, with two containers, the tail of the second that arrived after the first one's first live line (53 lines/s on a Pod that writes 10), until the host learned to ask the plugin to
 // say where each source's replay ends (replay markers: the plugin counts the lines at the head of each stream, flags them and says when the last is delivered). The Pod is made for the check (`LOGS_BUSY`: two containers, each a
 // busybox that writes a backlog at once and then a known number of lines a second, never ending) and its session's strip is read every 250 ms after the Logs command is pressed.
@@ -161,8 +174,13 @@ export const LOGS_BUSY = { namespace: 'checkout', name: 'logs-busy', backlog: 30
 // What the Pod makes, all its containers together: the rate the strip is held to.
 export const busyRate = ({ perSecond, containers }) => perSecond * containers.length;
 
-// The lines the session replays at least: the tail of each container, which the plugin's request caps at 1,000 (below the backlog, so the replay is a tail and a rate made of it would be a burst).
-export const busyReplayed = ({ containers }) => REPLAYED_AT_LEAST * containers.length;
+// LOGS-MS (section 3.3, `TailBudget`): the session's tail budget is 1,000 lines for the whole session, shared among its sources: each source replays max(50, budget / the sources it streams) lines at its first open. Before v2 the request
+// asked each container for 1,000 (a Pod of two containers replayed 2,000). The Pod's backlog (3,000 in each container) is more than the tail either way, so the replay is a tail and a rate made of it would be a burst.
+export const TAIL_BUDGET = 1000;
+export const TAIL_FLOOR = 50;
+
+// The lines the session replays at least: the tail of each container, which the session's budget gives max(50, 1,000 / containers) lines of.
+export const busyReplayed = ({ containers }) => Math.max(TAIL_FLOOR, Math.floor(TAIL_BUDGET / containers.length)) * containers.length;
 
 // A container's script: its backlog at once, then `perSecond` lines a second for ever (a line, then a sleep of the share of a second one line takes).
 export function busyScript({ backlog, perSecond }) {
@@ -193,12 +211,12 @@ export function readStrip(text) {
 }
 
 // The strip is bounded by what the Pod makes: no sample may read above this many times the Pod's rate, and the last SETTLED_SAMPLES must read between these shares of it. The bound is a figure, not a time, so a slow runner
-// cannot break it; the counts are of samples, not seconds. The strip must also have counted the replay (REPLAYED_AT_LEAST lines: the plugin's default tail), or a rate made of it would not have shown and the check would be blind.
+// cannot break it; the counts are of samples, not seconds. The strip must also have counted the replay (REPLAYED_AT_LEAST lines: the session's tail budget, shared by its sources), or a rate made of it would not have shown and the check would be blind.
 export const RATE_BOUND_FACTOR = 2;
 export const RATE_SETTLED = { low: 0.5, high: 2 };
 export const SETTLED_SAMPLES = 8;
 export const TELLING_SAMPLES = 24;
-export const REPLAYED_AT_LEAST = 1000;
+export const REPLAYED_AT_LEAST = TAIL_BUDGET;
 
 // What the samples of the strip (its text every 250 ms, in order) say is wrong with the rate of a Pod that makes `perSecond` lines a second (all its containers together) and whose session replays `replayed` lines or more: it read
 // above the bound at a sample (the replay counted as live), it told a rate in too few samples (no source said its backlog was delivered, or the strip never said so), it did not settle near the Pod's rate, or it never counted the

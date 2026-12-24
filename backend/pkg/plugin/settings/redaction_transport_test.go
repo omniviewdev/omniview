@@ -88,7 +88,7 @@ func TestSnapshot_ActualV1RPCPreservesClassificationAndFailsClosedForLegacy(t *t
 	ctrl.clients["fixture"] = client
 	ctrl.hydratePlugin(context.Background(), "fixture", client, ctrl.logger)
 	require.True(t, ctrl.hydrated["fixture"])
-	snapshot, err := ctrl.Snapshot("fixture")
+	snapshot, err := rootSnapshot(ctrl, "fixture")
 	require.NoError(t, err)
 	safe := snapshot.Settings
 	assert.Equal(t, "visible", safe["public"].Value)

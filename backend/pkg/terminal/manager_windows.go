@@ -46,8 +46,14 @@ func (m *Manager) Resize(_ string, _ uint64, _, _ int) error { return unsupporte
 // Ack is not supported.
 func (m *Manager) Ack(_ string, _ int) error { return unsupportedError() }
 
-// Delivered credits nothing: no session can exist.
-func (m *Manager) Delivered(_ string, _ int) {}
+// Credit credits nothing: no session can exist.
+type Credit struct{}
+
+// Delivered credits nothing.
+func (Credit) Delivered(_ int) {}
+
+// DeliveryCredit is a Credit that credits nothing: no session can exist.
+func (m *Manager) DeliveryCredit(_ string) Credit { return Credit{} }
 
 // Busy answers unknown, the third state: a ConPTY has no foreground process group, so whether
 // something other than the shell holds a Windows terminal cannot be read from the system. (The shell's
@@ -100,3 +106,56 @@ func (m *Manager) Shutdown() {}
 
 // SetFlowStall does nothing: no session can exist.
 func (m *Manager) SetFlowStall(_ time.Duration) {}
+
+// ServeChannel ends the stream at once: no channel terminal can exist.
+func (m *Manager) ServeChannel(ch Channel) { _ = ch.Close() }
+
+// CloseChannel is not supported.
+func (m *Manager) CloseChannel(_ string) error { return unsupportedError() }
+
+// ChannelBusy is not supported.
+func (m *Manager) ChannelBusy(_ string) (Foreground, error) {
+	var none Foreground
+	return none, unsupportedError()
+}
+
+// ChannelCommands is not supported.
+func (m *Manager) ChannelCommands(_ string) (Commands, error) {
+	var none Commands
+	return none, unsupportedError()
+}
+
+// ChannelResolveLink is not supported.
+func (m *Manager) ChannelResolveLink(_, _, _ string) (LinkResolution, error) {
+	var none LinkResolution
+	return none, unsupportedError()
+}
+
+// ChannelCwd is not supported.
+func (m *Manager) ChannelCwd(_ string) (Directory, error) {
+	var none Directory
+	return none, unsupportedError()
+}
+
+// ListChannels lists nothing: no channel terminal can exist. It is an empty list, as on any platform, and not none, for a request that
+// is valid; one that is longer than a page holds is refused as it is everywhere.
+func (m *Manager) ListChannels(presented []string) ([]ChannelListed, error) {
+	if err := checkListedCaps(len(presented)); err != nil {
+		return nil, err
+	}
+	return []ChannelListed{}, nil
+}
+
+// HoldsID says no terminal is held: none can exist.
+func (m *Manager) HoldsID(_ string) bool { return false }
+
+// DismissChannel is not supported.
+func (m *Manager) DismissChannel(_ string) error { return unsupportedError() }
+
+// SetIntegration is accepted and ignored: no shell starts here.
+func (m *Manager) SetIntegration(_ func() (bool, error)) {}
+
+// ChannelRevealPath is not supported.
+func (m *Manager) ChannelRevealPath(_, _, _ string) (string, RevealReason, error) {
+	return "", "", unsupportedError()
+}

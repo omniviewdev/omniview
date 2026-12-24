@@ -68,6 +68,9 @@ func appendToFile(t *testing.T, directory, name, text string) {
 // replacing the SDK by a tampered copy, is what Go itself would build against.
 // Verification must ignore it and identify the published release.
 func TestPublishedVerificationIgnoresAParentWorkspaceFile(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: SDK verification with the real Go toolchain")
+	}
 	f := newFixture(t)
 	tampered := filepath.Join(f.world.Root, "tampered")
 	copyDirectory(t, sdktest.PinnedSDK(t), tampered)
@@ -100,6 +103,9 @@ func TestPublishedVerificationIgnoresAParentWorkspaceFile(t *testing.T) {
 // graph itself, or its checksums are absent. Either way no identity is produced,
 // and never the declared one.
 func TestPublishedVerificationNeverReportsTheDeclaredVersionWhenTheGraphSelectsAnother(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: SDK verification with the real Go toolchain")
+	}
 	t.Run("an excluded declared version", func(t *testing.T) {
 		f := newFixture(t)
 		appendToFile(t, f.consumer, "go.mod", "\nexclude "+devsdk.Module+" "+f.sdk.Version+"\n")
@@ -162,8 +168,8 @@ func TestPublishedVerificationNeverReportsTheDeclaredVersionWhenTheGraphSelectsA
 func TestPublishedVerificationMapsGoSumDiagnosticsFromRealGo(t *testing.T) {
 	t.Run("another module's go.mod checksum is missing while the SDK is only the requirer", func(t *testing.T) {
 		f := newFixture(t)
-		// go 1.16 asks Go for the full module graph: the SDK's own requirements
-		// (github.com/creack/pty and others) need go.mod checksums this go.sum lacks.
+		// Go 1.16 requests the full graph, but the fixture only records SDK sums.
+		// Which transitive dependency Go reports first is not part of the contract.
 		data, err := os.ReadFile(filepath.Join(f.consumer, "go.mod"))
 		require.NoError(t, err)
 		f.world.Write(f.consumer, "go.mod", strings.Replace(string(data), "go 1.27.0", "go 1.16", 1))
@@ -172,7 +178,7 @@ func TestPublishedVerificationMapsGoSumDiagnosticsFromRealGo(t *testing.T) {
 		require.Equal(t, devsdk.CodeDependencyUnavailable, typed.Code, "a missing entry of another module is not the SDK's missing checksum: %s", typed.Message)
 		require.Equal(t, 5, typed.Exit)
 		require.Contains(t, typed.Message, "missing go.sum entry for go.mod file")
-		require.Contains(t, typed.Message, "github.com/creack/pty@")
+		require.Regexp(t, `github\.com/omniviewdev/plugin-sdk@\S+ requires\s+\S+@\S+: missing go\.sum entry`, typed.Message)
 		require.Equal(t, devsdk.Identity{}, identity)
 	})
 }
@@ -181,6 +187,9 @@ func TestPublishedVerificationMapsGoSumDiagnosticsFromRealGo(t *testing.T) {
 // directive change which Go runs unless the environment allows switching, and a
 // toolchain that cannot run fails closed with a typed refusal and no identity.
 func TestPublishedVerificationAndGoToolchainDirectives(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: SDK verification with the real Go toolchain")
+	}
 	version, err := exec.Command("go", "env", "GOVERSION").Output()
 	require.NoError(t, err)
 	local := strings.TrimSpace(string(version))
@@ -245,6 +254,9 @@ func TestPublishedVerificationAndGoToolchainDirectives(t *testing.T) {
 // refuses it before anything is resolved. The same flag as an ambient variable is
 // neutralized by ModuleEnvironment.
 func TestPublishedVerificationRefusesGoFlagsFromTheGoEnvironmentFile(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: SDK verification with the real Go toolchain")
+	}
 	scratch := sdktest.TempDir(t)
 	overlay := filepath.Join(scratch, "overlay.json")
 	require.NoError(t, os.WriteFile(overlay, []byte(`{"Replace":{}}`), 0o600))

@@ -10,27 +10,39 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 //nolint:gochecknoglobals // Package tracer follows the host telemetry convention.
 var tracer = otel.Tracer("omniview.mcprelay")
 
-// relayMethods is the closed set of MCP methods that get their own span name.
-// Client-chosen method strings outside the set collapse to "other" so span
-// names stay bounded.
+// relaySpanNames maps each MCP method the relay knows to its span, as declared in
+// telemetry/registry.yaml (mcp.relay.*). Client-chosen method strings outside the
+// set get relayOtherSpan, so span names stay bounded and are never built from
+// request data.
 //
 //nolint:gochecknoglobals // This immutable allowlist bounds telemetry cardinality.
-var relayMethods = map[string]struct{}{
-	"initialize": {}, "ping": {},
-	"tools/list": {}, "tools/call": {},
-	"resources/list": {}, "resources/read": {}, "resources/templates/list": {},
-	"resources/subscribe": {}, "resources/unsubscribe": {},
-	"prompts/list": {}, "prompts/get": {},
-	"completion/complete": {}, "logging/setLevel": {},
+var relaySpanNames = map[string]string{
+	"initialize":               "mcp.relay.initialize",
+	"ping":                     "mcp.relay.ping",
+	"tools/list":               "mcp.relay.tools.list",
+	"tools/call":               "mcp.relay.tools.call",
+	"resources/list":           "mcp.relay.resources.list",
+	"resources/read":           "mcp.relay.resources.read",
+	"resources/templates/list": "mcp.relay.resources.templates.list",
+	"resources/subscribe":      "mcp.relay.resources.subscribe",
+	"resources/unsubscribe":    "mcp.relay.resources.unsubscribe",
+	"prompts/list":             "mcp.relay.prompts.list",
+	"prompts/get":              "mcp.relay.prompts.get",
+	"completion/complete":      "mcp.relay.completion.complete",
+	"logging/setLevel":         "mcp.relay.logging.set_level",
 }
 
-// observeMiddleware spans every relayed MCP request as mcp.relay.<method>.
+// relayOtherSpan is the span of a method outside relaySpanNames.
+const relayOtherSpan = "mcp.relay.other"
+
+// observeMiddleware spans every relayed MCP request as mcp.relay.<method>, the
+// registry's form of the method name (tools/call is mcp.relay.tools.call).
 // Arguments, results and error text are never exported; tool calls carry only
 // the registered tool name.
 //
@@ -38,11 +50,11 @@ var relayMethods = map[string]struct{}{
 func (r *Relay) observeMiddleware() mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			name := method
-			if _, ok := relayMethods[method]; !ok {
-				name = "other"
+			name, spanName := method, relaySpanNames[method]
+			if spanName == "" {
+				name, spanName = "other", relayOtherSpan
 			}
-			ctx, span := tracer.Start(ctx, "mcp.relay."+name)
+			ctx, span := tracer.Start(ctx, spanName)
 			start := time.Now()
 			tool := ""
 			if method == "tools/call" {

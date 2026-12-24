@@ -331,6 +331,19 @@ describe('plugin startup navigation', () => {
     expect(testDeps.log.byLevel('error')).toEqual([]);
   });
 
+  it('imports no bundle of a plugin the host refused for its id, and still loads the others', async () => {
+    backend.listPlugins.mockResolvedValue([
+      { id: 'acme_widgets', devMode: false, phase: 'Failed', idRefused: { rule: 'plugin id must not contain an underscore' } },
+      { id: 'kubernetes', devMode: false },
+    ]);
+    testDeps.importer.register('acme_widgets', pluginModule('Refused plugin'));
+    testDeps.importer.register('kubernetes', pluginModule());
+    renderWorkspace();
+
+    expect(await screen.findByRole('heading', { name: 'Kubernetes clusters' })).toBeVisible();
+    expect(testDeps.importer.importCount).toBe(1);
+  });
+
   it('loads cached startup descriptors after Strict Mode replays provider effects', async () => {
     backend.listPlugins.mockResolvedValue([{ id: 'kubernetes', devMode: false }]);
     const module = pluginModule('Strict Mode plugin');

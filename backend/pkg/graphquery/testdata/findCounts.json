@@ -1,0 +1,43 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "matches": [],
+  "counts": [
+    {
+      "plugin": "kubernetes",
+      "connection": "c1",
+      "type": "pods",
+      "count": {
+        "n": 2,
+        "atLeast": false
+      }
+    },
+    {
+      "plugin": "kubernetes",
+      "connection": "c1",
+      "type": "nodes",
+      "count": {
+        "n": 1,
+        "atLeast": false
+      }
+    },
+    {
+      "plugin": "kubernetes",
+      "connection": "c1",
+      "type": "secrets",
+      "reason": "neverRecorded"
+    }
+  ]
+}

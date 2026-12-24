@@ -1,29 +1,87 @@
-import { SettingsService, WindowClient } from '@omniviewdev/runtime/api';
+import { PluginManager, SettingsService, WindowClient } from '@omniviewdev/runtime/api';
+import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
+import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
+import { isNativeWindow } from '../core/native';
+import { MAIN_WINDOW } from '../session/window';
+import { changeOf, SETTINGS_CHANGED } from './changes';
 import { pageClock } from './clock';
+import { createLiveStatusStore, type LiveStatusClient, type LiveStatusStore } from './model/liveStatus';
+import { createRecordedStore, type RecordedClient, type RecordedStore } from './model/recordedConnections';
 import { createSettingsSession, type SettingsSession } from './model/session';
 import type { SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
+import { FIND_MORE_THEMES_EVENT } from './useFindMoreThemes';
 
-// The host's settings service as Settings reads it: the runtime's own bindings (`backend/pkg/settings/binding.go`: `GetSnapshot`, `Validate`, `Commit`) and the event the host emits after every commit
-// (`settings/changed`, `internal/bootstrap/bootstrap.go`). Settings asks for the HOST scope only: a plugin's settings are a later slice. This file is part of the lazy chunks of the sheet and of the window.
-
-const HOST = { kind: 'host' } as const;
+// PluginInfo.capabilities comes from the backend handshake; metadata.capabilities is only the manifest.
+const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/enablement_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_reload_complete', 'plugin/recovered', 'plugin/unloaded'] as const;
 
 export function runtimeClient(): SettingsClient {
   return {
-    snapshot: async () => SettingsService.GetSnapshot(HOST),
-    validate: async (id, value) => SettingsService.Validate(HOST, id, value),
-    commit: async (values) => SettingsService.Commit(HOST, { ...values }),
+    snapshot: async (scope) => SettingsService.GetSnapshot(scope),
+    validate: async (scope, id, value) => SettingsService.Validate(scope, id, value),
+    commit: async (scope, values) => SettingsService.Commit(scope, values),
+    inventory: async () => ((await PluginManager.ListPlugins()) ?? [])
+      .filter(({ capabilities }) => capabilities?.includes(PluginCapability.Settings))
+      .map(({ id, metadata, iconUrl, revision, phase, extension }) => ({
+        id, name: metadata.name, description: metadata.description, icon: metadata.icon, iconUrl,
+        // The host issues `extension.generation` on every load of the plugin; the revision and version cover a plugin that declares no extension manifest, and the phase a stop.
+        generation: [extension?.generation ?? '', revision, metadata.version, phase].join('|'),
+      })),
+    onInventoryChanged: (listener) => {
+      const stops = INVENTORY_EVENTS.map((name) => Events.On(name, listener));
+      // A normal reload completes with this transition, not a dev-install or inventory event.
+      stops.push(Events.On(STATE_CHANGE_EVENT, ({ data }) => {
+        if (readRunning(data) !== undefined) {
+          listener();
+        }
+      }));
+      return () => {
+        for (const stop of stops) {
+          stop();
+        }
+      };
+    },
     onReconnect: (listener) => onEventsReconnect(listener),
     onChanged: (listener) =>
-      Events.On('settings/changed', (event) => {
-        // The event is the scope that changed; a plugin's settings are not Settings'.
-        const scope: unknown = event.data;
-        if (typeof scope === 'object' && scope !== null && 'kind' in scope && scope.kind === 'host') {
-          listener();
+      Events.On(SETTINGS_CHANGED, ({ data }) => {
+        const change = changeOf(data);
+        if (change !== undefined) {
+          listener(change);
         }
       }),
   };
+}
+
+/** The client the window's own stores read the host's settings through: made on first use. */
+let windowClient: SettingsClient | undefined;
+const recorded = new WeakMap<RecordedClient, RecordedStore>();
+const liveStatusStores = new WeakMap<LiveStatusClient, LiveStatusStore>();
+
+/** All visible graphs in a window share one subscription to the host's live status setting. */
+export function liveStatus(client?: LiveStatusClient): LiveStatusStore {
+  const over = client ?? (windowClient ??= runtimeClient());
+  let store = liveStatusStores.get(over);
+  if (store === undefined) {
+    store = createLiveStatusStore(over);
+    liveStatusStores.set(over, store);
+  }
+
+  return store;
+}
+
+/**
+ * The store of the connections whose history is recorded: ONE for the window, made on first use over the host's settings, which the Graph page, the history handles of a plugin's pages and the Settings list of connections read, so that what a person turns on or off in one is what the others show.
+ * Given a client (a test's, a fixture's) it is the one store of that client.
+ */
+export function recordedConnections(client?: RecordedClient): RecordedStore {
+  const over = client ?? (windowClient ??= runtimeClient());
+  let store = recorded.get(over);
+  if (store === undefined) {
+    store = createRecordedStore(over);
+    recorded.set(over, store);
+  }
+
+  return store;
 }
 
 /** The session of one opening or of the Settings window's life: over the client the host passed (a fixture's, in a probe) or the runtime's. */
@@ -35,7 +93,7 @@ function isRequest(value: unknown): value is SettingsRequest {
   return typeof value === 'object' && value !== null && 'requestId' in value && typeof value.requestId === 'number' && 'target' in value && typeof value.target === 'string' && 'visible' in value && typeof value.visible === 'boolean';
 }
 
-/** The window service as the Settings window reads it: `GetSettingsState`, the `settings/state` event and `HideSettings` (`backend/window/settings.go`). */
+/** The window service as the Settings window reads it: `GetSettingsState`, the `settings/state` event, `SettingsRendered` and `HideSettings` (`backend/window/settings.go`). */
 export function runtimeWindowClient(): SettingsWindowClient {
   return {
     state: async () => WindowClient.GetSettingsState(),
@@ -47,5 +105,14 @@ export function runtimeWindowClient(): SettingsWindowClient {
         }
       }),
     hide: async () => WindowClient.HideSettings(),
+    // Only a native window is held back for it; a browser's page is no window the host shows.
+    rendered: !isNativeWindow() ? undefined : async (requestId) => WindowClient.SettingsRendered(requestId),
+    findMoreThemes: !isNativeWindow() ? undefined : () => {
+      void Events.Emit(FIND_MORE_THEMES_EVENT, null)
+        .then(async () => WindowClient.Focus(MAIN_WINDOW))
+        .catch((error: unknown) => {
+          console.error('[settings] could not open the theme registry', error);
+        });
+    },
   };
 }

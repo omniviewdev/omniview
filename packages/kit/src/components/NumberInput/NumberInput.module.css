@@ -5,10 +5,10 @@
    a design. The face is painted on the group: the ring is the group's while the field has the focus. */
 @layer ov.components {
   .group {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-rest);
     --_bg: var(--ov-bg-island);
     --_fg: var(--ov-fg);
-    --_ring: var(--ov-accent);
+    --_ring: var(--ov-focus-ring);
 
     display: flex;
     box-sizing: border-box;
@@ -33,7 +33,7 @@
   }
 
   .group:focus-within {
-    --_border: var(--ov-bg-island);
+    --_border: var(--ov-focus-ring-inner);
 
     outline: 2px solid var(--_ring);
     outline-offset: 0;

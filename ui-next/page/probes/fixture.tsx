@@ -16,6 +16,9 @@
 //   ?case=sort         89 items whose columns declare sort keys (Name, Ready as its fraction, Status, Restarts, Age as the time it was made) and a default sort on Name, ascending, for the sort probe (sort-probe.mjs).
 //                      `&rows=5000` makes 5,000. window.__fixture.patch(key, changes) replaces one row with a changed copy, as a live update does; `rows()` reads the rows in the source's order; `keyReads()` counts
 //                      the sort keys the table has read
+//   ?case=summary          the 89 items with the figures of the list (pages-summary) under the header: the counts of the states and the items by state in a bar with its key
+//   ?case=summary-partial  the same over 40 items that are not the whole set: the figures say they are of the items loaded so far
+//   ?case=figures          the detail page (detailCase.tsx) whose Overview holds a stats section and, in the aside, a bar section (pages-summary)
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import {
@@ -36,10 +39,11 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { ListPage, type ListPageDefinition, type ListSource } from '..';
+import type { ListPageDefinition, ListSource, ListSummaryV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { ListPage } from '..';
 import type { ShellRegistration } from '../../shell';
 import { StaticShell, STATIC_RAIL, staticTabs } from '../../shell/testing';
-import { DetailCase, type DetailStart } from './detailCase';
+import { DetailCase, DetailFiguresCase, type DetailStart } from './detailCase';
 import styles from './fixture.module.css';
 const noop = () => undefined;
 
@@ -237,7 +241,7 @@ type FixtureApi = {
 };
 
 declare global {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augmenting the global Window takes an interface
+  // oxlint-disable-next-line typescript/consistent-type-definitions -- augmenting the global Window takes an interface
   interface Window {
     __fixture?: FixtureApi;
   }
@@ -293,7 +297,32 @@ type ListConfig = {
   readonly retry?: boolean;
   /** The columns declare their sort keys and the list says it opens on Name, ascending. */
   readonly sortable?: boolean;
+  /** The hook answers the figures of its rows (pages-summary). */
+  readonly summary?: boolean;
+  /** The rows are not the whole set. */
+  readonly partial?: boolean;
 };
+
+/** The figures of the items, as a plugin's hook computes them from the rows it lists: the counts of the states, and the items by state in one bar. */
+function summaryOf(rows: readonly Item[]): ListSummaryV1 {
+  const count = (status: ItemStatus) => rows.filter((row) => row.status === status).length;
+  return {
+    stats: [
+      { label: 'Items', value: rows.length },
+      { label: 'Running', value: count('Running'), tone: 'success' },
+      { label: 'Failed', value: count('Failed'), tone: 'error' },
+      { label: 'Restarts', value: rows.reduce((sum, row) => sum + row.restarts, 0), note: 'since each item started' },
+    ],
+    bar: {
+      label: 'Items by state',
+      parts: [
+        { label: 'Running', value: count('Running'), tone: 'success' },
+        { label: 'Completed', value: count('Completed'), tone: 'muted' },
+        { label: 'Failed', value: count('Failed'), tone: 'error' },
+      ],
+    },
+  };
+}
 
 const LIST_CASES: Readonly<Record<string, ListConfig>> = {
   list: { words: 'Items', count: 89, start: 'ready' },
@@ -306,6 +335,8 @@ const LIST_CASES: Readonly<Record<string, ListConfig>> = {
   error: { words: 'items', count: 0, start: 'error', retry: true },
   'error-bare': { words: 'items', count: 0, start: 'error', retry: false },
   sort: { words: 'Items', count: 89, start: 'ready', sortable: true },
+  summary: { words: 'Items', count: 89, start: 'ready', summary: true },
+  'summary-partial': { words: 'Items', count: 40, start: 'ready', summary: true, partial: true },
 };
 
 type ListCaseProps = {
@@ -374,14 +405,14 @@ function ListCase({ config, definition, rows }: ListCaseProps) {
         ? { kind: 'ready' }
         : { kind: 'loading' },
     rows: loaded ? current : [],
-    complete: loaded && !failed,
+    complete: loaded && !failed && config.partial !== true,
     refreshing: false,
     refresh,
   };
 
   return (
     <StaticShell registration={registration('pane')} tabs={tabs}>
-      <ListPage definition={definition} source={source} />
+      <ListPage definition={definition} source={source} summary={config.summary === true ? summaryOf(source.rows) : undefined} />
     </StaticShell>
   );
 }
@@ -508,7 +539,7 @@ function HeaderCase() {
 const name = new URLSearchParams(window.location.search).get('case') ?? 'list';
 const config = LIST_CASES[name];
 const rowCount = Number(new URLSearchParams(window.location.search).get('rows') ?? config?.count ?? 0);
-if (name !== 'header' && name !== 'detail' && config === undefined) {
+if (name !== 'header' && name !== 'detail' && name !== 'figures' && config === undefined) {
   throw new Error(`Unknown case "${name}"`);
 }
 
@@ -524,6 +555,8 @@ createRoot(document.getElementById('root')!).render(
     <MenuHost>
       {name === 'detail' ? (
         <DetailCase start={detailStart(new URLSearchParams(window.location.search).get('state'))} expose={expose} />
+      ) : name === 'figures' ? (
+        <DetailFiguresCase />
       ) : config === undefined ? (
         <HeaderCase />
       ) : (

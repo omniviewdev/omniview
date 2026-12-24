@@ -1,0 +1,48 @@
+@layer ov.components {
+  /* A one-pixel line. Horizontal: an `hr` whose margins cancel the container's `--ov-page-pad` at the edges it bleeds to and add the indentation
+     scale at the start (`inset`). Vertical: a rule between items of a line, as tall as the line. */
+  .root {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--ov-border-subtle);
+    color: inherit;
+  }
+
+  .root[data-ov-orientation='horizontal'] {
+    align-self: stretch;
+    height: 1px;
+  }
+
+  .root[data-ov-orientation='vertical'] {
+    align-self: stretch;
+    width: 1px;
+  }
+
+  .root[data-ov-bleed='end'],
+  .root[data-ov-bleed='both'] {
+    margin-inline-end: calc(-1 * var(--ov-page-pad));
+  }
+
+  .root[data-ov-bleed='both'] {
+    margin-inline-start: calc(-1 * var(--ov-page-pad));
+  }
+
+  .root[data-ov-inset='1'] {
+    margin-inline-start: var(--ov-indent-step);
+  }
+
+  .root[data-ov-inset='2'] {
+    margin-inline-start: calc(2 * var(--ov-indent-step));
+  }
+
+  .root[data-ov-bleed='both'][data-ov-inset='1'] {
+    margin-inline-start: calc(var(--ov-indent-step) - var(--ov-page-pad));
+  }
+
+  .root[data-ov-bleed='both'][data-ov-inset='2'] {
+    margin-inline-start: calc(2 * var(--ov-indent-step) - var(--ov-page-pad));
+  }
+}

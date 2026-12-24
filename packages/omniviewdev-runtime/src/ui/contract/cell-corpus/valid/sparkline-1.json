@@ -1,0 +1,6 @@
+{
+  "kind": "sparkline",
+  "label": "Requests",
+  "values": [3, 5, null, 14],
+  "unit": "count_per_second"
+}

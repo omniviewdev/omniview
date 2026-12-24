@@ -139,25 +139,32 @@ func (r *goWatcherBuildRecorder) waitForBuild(timeout time.Duration) (buildResul
 	}
 }
 
-// goWatcherErrorRecorder records emitErrors callback invocations.
+// goWatcherErrorRecorder records the problems each build reports when it ends.
 type goWatcherErrorRecorder struct {
-	ch chan []BuildError
+	ch chan []Problem
 }
 
 func newGoWatcherErrorRecorder() *goWatcherErrorRecorder {
-	return &goWatcherErrorRecorder{ch: make(chan []BuildError, 100)}
+	return &goWatcherErrorRecorder{ch: make(chan []Problem, 100)}
 }
 
-func (r *goWatcherErrorRecorder) record(_ string, errors []BuildError) {
-	r.ch <- errors
+func (r *goWatcherErrorRecorder) record(_ string, problems []Problem) {
+	r.ch <- problems
 }
 
-func (r *goWatcherErrorRecorder) waitForErrors(timeout time.Duration) ([]BuildError, bool) {
-	select {
-	case errs := <-r.ch:
-		return errs, true
-	case <-time.After(timeout):
-		return nil, false
+// waitForErrors waits for a build that reported problems: a build that
+// succeeds reports none, and is skipped.
+func (r *goWatcherErrorRecorder) waitForErrors(timeout time.Duration) ([]Problem, bool) {
+	deadline := time.After(timeout)
+	for {
+		select {
+		case problems := <-r.ch:
+			if len(problems) > 0 {
+				return problems, true
+			}
+		case <-deadline:
+			return nil, false
+		}
 	}
 }
 
@@ -346,7 +353,7 @@ func TestIntegration_GoWatcher_Start_MissingPkgDir(t *testing.T) {
 		func(LogEntry) {},
 		func(DevProcessStatus) {},
 		func(time.Duration, string) {},
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	err := startFixtureWatcher(t, gw)
@@ -391,7 +398,7 @@ func TestIntegration_GoWatcher_InitialBuild_TriggersReload(t *testing.T) {
 		func(e LogEntry) { logEntries = append(logEntries, e) },
 		statusRec.record,
 		func(time.Duration, string) {},
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	err = startFixtureWatcher(t, gw)
@@ -446,7 +453,7 @@ func TestIntegration_GoWatcher_InitialBuild_ReloadFails(t *testing.T) {
 		func(e LogEntry) { logEntries = append(logEntries, e) },
 		func(DevProcessStatus) {},
 		func(time.Duration, string) {},
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	err = startFixtureWatcher(t, gw)
@@ -504,7 +511,7 @@ func TestIntegration_GoWatcher_NoBuildAfterStop(t *testing.T) {
 		func(LogEntry) {},
 		statusRec.record,
 		buildRec.record,
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	require.NoError(t, startFixtureWatcher(t, gw))
@@ -562,7 +569,7 @@ func TestIntegration_GoWatcher_DebounceRapidChanges(t *testing.T) {
 		func(LogEntry) {},
 		statusRec.record,
 		buildRec.record,
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	require.NoError(t, startFixtureWatcher(t, gw))
@@ -615,7 +622,7 @@ func TestIntegration_GoWatcher_IgnoresNonGoFiles(t *testing.T) {
 		func(LogEntry) {},
 		statusRec.record,
 		func(time.Duration, string) {},
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	require.NoError(t, startFixtureWatcher(t, gw))
@@ -674,7 +681,7 @@ func TestIntegration_GoWatcher_NestedSubdirChange(t *testing.T) {
 		func(LogEntry) {},
 		statusRec.record,
 		func(time.Duration, string) {},
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	require.NoError(t, startFixtureWatcher(t, gw))
@@ -704,7 +711,7 @@ func TestIntegration_GoWatcher_ReloaderError(t *testing.T) {
 	inst.hasBackend = true
 	inst.initializeStages()
 	reloader := &mockPluginReloader{err: fmt.Errorf("RPC unavailable")}
-	gw := newGoWatcherProcess(context.Background(), logging.NewNop(), "reload-error", devPath, BuildOpts{GoPath: goPath}, reloader, root, inst.appendLog, inst.setGoStatus, inst.setBuildResult, func(string, []BuildError) {})
+	gw := newGoWatcherProcess(context.Background(), logging.NewNop(), "reload-error", devPath, BuildOpts{GoPath: goPath}, reloader, root, inst.appendLog, inst.setGoStatus, inst.setBuildResult, func(string, []Problem) {})
 	gw.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	require.NoError(t, startFixtureWatcher(t, gw))
 	defer gw.Stop()

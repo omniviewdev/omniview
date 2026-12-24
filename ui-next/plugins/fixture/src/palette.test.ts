@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { admitRows, type RowRules } from '../../contract/paletteRows';
-import type { PaletteRowV1, PaletteScopeV1, PaletteSearchProviderV1 } from '../../contract/v1';
+import type { PaletteRowV1, PaletteScopeV1, PaletteSearchProviderV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { createFixturePalette } from './palette';
 
 // The fixture's providers are what the probes and the seam check measure the host against, so they are held to what they say: quiet until a check asks, each costing what it is told, counting what the host did to it,

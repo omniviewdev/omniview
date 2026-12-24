@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Negative controls of the busy fact that counts the shell's children (#698 item 5, AGENTS rule 28, HOW-WE-WORK section 5). Each fault is put into a SCRATCH copy of
+# one source file (a literal text replacement) and built with `go test -overlay`; the worktree is never edited. Run from the worktree root:
+#   bash docs/ui-next/status/T8-busy/mutations.sh.txt
+# Every control runs in two halves, on the WHOLE package (`go test -short`, as CI runs it), as in T2-go/mutations.sh.txt:
+#   (a) the fault is in: a test the control names (the 5th member, a regexp on the test names) must fail by an assertion (no build
+#       failure, panic, data race or timeout), and every other test that fails must be one the control DECLARES as a co-guard (the 6th
+#       member); a control whose named tests do not fail is vacuous;
+#   (b) the fault is in and the named tests AND the declared co-guards are skipped (`go test -skip`: the assertion removed): the package
+#       must pass, so the fault goes undetected.
+# Exit 0 only when every control passes both halves and the untouched package is green first.
+# ONLY=<regexp> runs the controls whose name matches; JOBS=<n> runs n controls at once (default 3; each is its own go test process);
+# MDIR is the scratch directory; DISCOVER=1 prints the tests a fault makes fail beyond the named ones and does not run half (b).
+export GOWORK=off GOTOOLCHAIN=local
+WT=${ROOT:-$PWD}
+# MDIR is yours to name; by default each invocation has a directory of its own (two at once never share overlays or results).
+M=${MDIR:-$(mktemp -d "${TMPDIR:-/tmp}/t8busy-mut.XXXXXX")}
+ONLY=${ONLY:-.}
+JOBS=${JOBS:-3}
+TIMEOUT=${TIMEOUT:-900s}
+PKG=./backend/pkg/terminal/
+# Six tests of this package (the sixth, TestAPageThatStopsAcknowledging..., failed once under load in a race run of #834's review: its count of rings depends on what the shell wrote before the page stopped acknowledging)
+# Five tests of this package fail by themselves on main with no fault in, and are skipped in every run: the first two are in T8-controls.md;
+# the two of channel_marks_test.go failed on a clean worktree of origin/main 875f4da2a with `-short -count=400`: TestAReplayGivesTheSameMarksAtTheSameOffsets
+# 6 runs (0.03 s, :197, a mismatch of the marks it compares) and TestTheRecordIsReadByItsCapabilityWithOffsetsExitStatusDirectoryAndTimes 3 runs (:452); TestAnEmptyLineAndACtrlCAtThePromptMakeNoCommand failed 1 run in 30 on origin/main and 1 in 30 here (20 s, "no prompt after Ctrl-C", integration_bash_test.go:303).
+FLAKY='^(TestAStormOfStreamsKeepsTheProtocolCountsEveryByteOnceAndLeavesNothing|TestTwoHundredStartsAndKillsLeaveNoDirectoryNoProcessAndNoDescriptor|TestAReplayGivesTheSameMarksAtTheSameOffsets|TestTheRecordIsReadByItsCapabilityWithOffsetsExitStatusDirectoryAndTimes|TestAnEmptyLineAndACtrlCAtThePromptMakeNoCommand|TestAPageThatStopsAcknowledgingIsNeverSentPastTheWindowAcrossStallReleases)$'
+rm -rf "$M" && mkdir -p "$M"
+if [ -z "${MDIR:-}" ]; then trap 'rm -rf "$M"' EXIT; fi
+cd "$WT" || exit 2
+
+# A `go test` run that something outside it killed (exit 128+signal) says nothing about the fault, so it is run again, up to 4 times.
+gotest() {
+  local o c n=0
+  while :; do
+    o=$(go test -short "$@" 2>&1); c=$?
+    if [ $c -lt 128 ] || [ $n -ge 4 ]; then break; fi
+    n=$((n+1))
+  done
+  printf '%s\n' "$o"; return $c
+}
+failed_tests() { grep -E '^--- FAIL' | sed -E 's/^--- FAIL: ([^ ]+).*/\1/'; }
+not_an_assertion() { grep -Eq '^(panic:|fatal error:|FAIL[[:space:]].*\[(build|setup) failed\])|test timed out|^WARNING: DATA RACE' <<<"$1"; }
+
+# control NAME FILE OLD NEW NAMED-TESTS-REGEXP [CO-GUARDS-REGEXP]
+control() {
+  local name="$1" file="$2" old="$3" new="$4" test="$5" also="${6:-}"
+  local mf="$M/$name.go" out code t named="" co="" extra="" skip
+  if ! python3 - "$WT/backend/pkg/terminal/$file" "$mf" "$old" "$new" <<'PY'
+import sys
+src, dst, old, new = sys.argv[1:5]
+text = open(src).read()
+if old not in text:
+    sys.exit(3)
+open(dst, "w").write(text.replace(old, new, 1))
+PY
+  then echo "CONTROL $name: FAULT NOT APPLIED (the text to change is not in $file)"; return 1; fi
+  printf '{"Replace":{"%s":"%s"}}' "$WT/backend/pkg/terminal/$file" "$mf" >"$M/$name.json"
+  out=$(gotest -overlay="$M/$name.json" "$PKG" -skip "$FLAKY" -count=1 -timeout "$TIMEOUT" 2>&1); code=$?
+  printf '%s\n' "$out" >"$M/$name.a.out"
+  if [ $code -ge 128 ]; then echo "CONTROL $name: (a) INCONCLUSIVE (the run was killed: status $code, after any failure it had printed)"; return 1; fi
+  if [ $code -eq 0 ]; then echo "CONTROL $name: (a) UNDETECTED, the package passed with the fault in <- $test"; return 1; fi
+  if not_an_assertion "$out"; then echo "CONTROL $name: (a) NOT AN ASSERTION (a build failure, a panic, a race or a timeout)"; return 1; fi
+  for t in $(failed_tests <<<"$out"); do
+    if grep -Eq "$test" <<<"$t"; then named="$named $t"
+    elif [ -n "$also" ] && grep -Eq "$also" <<<"$t"; then co="$co $t"
+    else extra="$extra $t"; fi
+  done
+  if [ -z "$named" ]; then echo "CONTROL $name: (a) NOT RED as named, failed:${extra:- nothing} <- $test"; return 1; fi
+  if [ -n "${DISCOVER:-}" ]; then echo "CONTROL $name: DISCOVERED named:$named | undeclared:${extra:- none}"; return 0; fi
+  if [ -n "$extra" ]; then echo "CONTROL $name: (a) RED, but caught by tests it does not declare:$extra (named:$named)"; return 1; fi
+  skip="($test)|$FLAKY"; [ -n "$also" ] && skip="($test)|($also)|$FLAKY"
+  out=$(gotest -overlay="$M/$name.json" "$PKG" -skip "$skip" -count=1 -timeout "$TIMEOUT" 2>&1); code=$?
+  printf '%s\n' "$out" >"$M/$name.b.out"
+  if [ $code -ge 128 ]; then echo "CONTROL $name: (b) INCONCLUSIVE (the run was killed: status $code)"; return 1; fi
+  if [ $code -ne 0 ]; then
+    echo "CONTROL $name: (b) STILL CAUGHT with the named tests skipped:$(failed_tests <<<"$out" | tr '\n' ' ')$(not_an_assertion "$out" && echo '(not an assertion)')"; return 1
+  fi
+  echo "CONTROL $name: OK (a) RED:$named${co:+ | co-guards:$co} (b) PASS with them skipped"
+}
+
+ORDER="$M/order"; : >"$ORDER"
+run() {
+  echo "$1" | grep -Eq "$ONLY" || return 0
+  echo "$1" >>"$ORDER"
+  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
+  # A control that does not pass is run once more: a test that waits on a shell may fail once in a full run on a loaded box.
+  ( control "$@" >"$M/$1.res" 2>&1 || control "$@" >"$M/$1.res" 2>&1 ) &
+}
+
+# The package must be green without a fault, or a red below proves nothing.
+if ! gotest "$PKG" -skip "$FLAKY" -count=1 -timeout "$TIMEOUT" >"$M/baseline.out" 2>&1; then echo "BASELINE RED: go test $PKG"; tail -20 "$M/baseline.out"; exit 1; fi
+
+
+# The two the task names: an overlay that ignores the stopped children, and one that counts zombies.
+run stopped-children-ignored busy.go '|| p.pgid == shell.pgid || exited(p.state) {' '|| p.pgid == shell.pgid || exited(p.state) || stoppedState(p.state) {' 'TestAStoppedProgramIsALiveChild|TestAVimThatWasStopped' '^(TestTheFactAboutChildrenSaysUnknownWhereItCouldNotLookAndNeverIdle|TestJobsAreCountedByGroupAndStoppedOnesAreTold|TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn|TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine)$'
+run zombies-counted proctable_linux.go "func exited(state byte) bool { return state == 'Z' || state == 'X' || state == 'x' }" 'func exited(state byte) bool { return false }' 'TestAZombieInAGroupOfItsOwnIsNotAJob' '^(TestABackgroundJobIsALiveChildThatMakesTheTerminalBusyUntilItEnds|TestAStoppedProgramIsALiveChildCountedAsStopped|TestAVimThatWasStoppedIsAStoppedChildNamedVim|TestJobsAreCountedByGroupAndStoppedOnesAreTold|TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn|TestTheProcessTableLeavesOutAProcessThatHasExitedAndIsNotReaped|TestAStatRowKeepsItsStateAndAZombieIsExited)$'
+run processes-counted-not-groups busy.go '		all, seen := live[p.pgid]
+		live[p.pgid] = (all || !seen) && stoppedState(p.state)' '		all, seen := live[p.pid]
+		live[p.pid] = (all || !seen) && stoppedState(p.state)' 'TestJobsAreCountedByGroup' '^(TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn)$'
+run own-group-counted busy.go 'p.pid == shell.pid || p.pgid == shell.pgid || exited(p.state)' 'p.pid == shell.pid || exited(p.state)' 'TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn' '^(TestABuiltinLoopIsTheShellItselfAndHasNoChildren|TestACommandRunsFromItsStartMarkToItsEndMark|TestATerminalWithoutIntegrationIsSentNoMarks)$'
+run shell-replaced-is-idle busy.go '	if got == "" || sameProgram(got, want) || knownShell(got) {' '	if got == "" || sameProgram(got, want) || knownShell(got) || true {' 'TestAShellReplacedByExecIsAProgramThatHoldsTheForeground' '^(TestARealExecOfAProgramNamedForTheShellIsAProgramThatHoldsTheTerminal)$'
+run unreadable-table-is-idle busy.go '	if fg.State == StateIdle {
+		return UnknownForeground(ReasonQueryFailed)
+	}
+	return fg' '	return fg' 'TestTheFactAboutChildrenSaysUnknownWhereItCouldNotLookAndNeverIdle'
+run children-ignored busy.go '	if !ok {
+		return unlessIdle(fg)
+	}
+	shell, found' '	if true {
+		return fg
+	}
+	shell, found' 'TestABackgroundJobIsALiveChild|TestAStoppedProgramIsALiveChild|TestAVimThatWasStopped|TestJobsAreCountedByGroup|TestAZombieInAGroupOfItsOwnIsNotAJob|TestTheFactAboutChildren' '^(TestARealSessionLeaderWorkerAndASetsidChildAreNotJobsButARealJobIs|TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine|TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildrenForABackgroundJob)$'
+run job-name-lost busy.go '		out.Name = nameOf(groups[0].pgid)' '		_ = nameOf' 'TestABackgroundJobIsALiveChild|TestAStoppedProgramIsALiveChild|TestAVimThatWasStopped|TestTheFactAboutChildren'
+run command-not-busy channel_marks.go 'return Foreground{State: StateBusy, Cause: CauseCommand, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}' 'return fg' 'TestACommandRunsFromItsStartMarkToItsEndMark|TestMarksNeverRemoveWhatTheForegroundFactKnows' '^(TestOnlyOurNextPromptEndsACommandWhoseEndNeverCame)$'
+
+run other-session-counted busy.go '		if shell.session != 0 && p.session != shell.session {' '		if false {' 'TestAProcessInAnotherSessionIsNoJobOfTheShell|TestARealSessionLeaderWorkerAndASetsidChild'
+run exec-shell-is-foreground busy.go ' || knownShell(got) {' ' {' 'TestAShellThatExecsAnotherShellInItsProfile'
+
+run name-prefix-is-the-shell busy.go '	return got == want || ((len(got) == linuxCut || len(got) == darwinCut) && strings.HasPrefix(want, got))' '	return strings.HasPrefix(got, want) || strings.HasPrefix(want, got)' 'TestAProgramWhoseNameBeginsWithTheShellsIsNotTheShell|TestARealExecOfAProgramNamedForTheShell'
+
+wait
+if [ ! -s "$ORDER" ]; then echo "NO CONTROL MATCHES ONLY=$ONLY"; exit 2; fi
+fail=0
+while read -r n; do cat "$M/$n.res"; grep -Eq ': (OK|DISCOVERED) ' "$M/$n.res" || fail=1; done <"$ORDER"
+echo "$(grep -c . "$ORDER") controls, $([ $fail -eq 0 ] && echo 'every one caught by its own tests and undetected without them' || echo 'SOME NOT OK')"
+exit $fail

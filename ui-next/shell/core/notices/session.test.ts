@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { restoreNotices } from './persist';
 import { createNoticesSaver, type Saver } from './saver';
 import { createNoticesStore } from './store';
-import { makeNotices, manualClock, START, type Fixture } from './testing';
-import { LIMITS, NOTICES_VERSION } from './types';
+import { makeNotices, manualClock, savedOperation, START, type Fixture } from './testing';
+import { LIMITS, NOTICES_VERSION, TIMING } from './types';
 
 // The history survives a restart, and the saving is one write for a burst (docs/ui-next/optimisations.md HSH-25: the old shell lost the last state when the window closed). The mock persists the
 // records (at most 200, 7 days), the mutes, and brings work that was running back as unknown (ch16 S74, S82). What cannot survive is not saved: the code of an action, a toast, the progress.
@@ -25,18 +25,9 @@ describe('serialise', () => {
 
   it('is plain JSON', () => {
     const { store } = makeNotices();
-    store.begin({ title: 'Working', initiator: 'user', onCancel: () => undefined, actions: [{ id: 'x', label: 'X', run: () => undefined }] });
+    store.notify({ title: 'A notice', initiator: 'user', actions: [{ id: 'x', label: 'X', run: () => undefined }] });
     store.notify({ title: 'A', details: 'diagnostics', actions: [{ id: 'go', route }] });
     expect(JSON.parse(JSON.stringify(store.serialise()))).toEqual(store.serialise());
-  });
-
-  it('writes the work that is running, once, as what it is: not what it says now, so a tick or a new phase is not a change to save', () => {
-    const { store } = makeNotices();
-    const op = store.begin({ title: 'Uploading', initiator: 'user', progress: { current: 0, total: 10 }, message: 'Starting' });
-    const first = JSON.stringify(store.serialise());
-    op.progress({ current: 5 });
-    op.update({ message: 'Halfway', fields: [{ label: 'Sent', value: '5' }] });
-    expect(JSON.stringify(store.serialise())).toBe(first);
   });
 
   it('keeps diagnostics to what is saved of them', () => {
@@ -45,10 +36,9 @@ describe('serialise', () => {
     expect(store.serialise().records[0]?.details).toHaveLength(LIMITS.storedDetails);
   });
 
-  it('writes the severity a producer raised, so a record is never quieter after a restart', () => {
-    const { store } = makeNotices();
-    const op = store.begin({ title: 'Importing', initiator: 'user', severity: 'warning' });
-    op.succeed();
+  it('keeps the raised severity of a restored operation when saving it again', () => {
+    const entry = savedOperation({ title: 'Importing', severity: 'warning', raised: 'warning' });
+    const { store } = makeNotices({ initial: { records: [entry], muted: {} } });
     const restored = restoreNotices(JSON.parse(JSON.stringify(store.serialise())), { now: START });
     expect(restored.ok && restored.records[0]).toMatchObject({ state: 'succeeded', severity: 'warning', raised: 'warning' });
   });
@@ -79,15 +69,27 @@ describe('the way back', () => {
   });
 
   it('brings work that was running back as unknown, unread, and says where to check (S74)', () => {
-    const before = makeNotices();
-    before.store.begin({ title: 'Installing plugin cloud', initiator: 'user', target: 'cloud', progress: { current: 3, total: 9 }, onCancel: () => undefined, message: 'Download' });
-    const after = restart(before, 5000);
+    const clock = manualClock(START + 5000);
+    const entry = savedOperation({
+      title: 'Installing plugin cloud',
+      doneTitle: '',
+      state: 'running',
+      severity: 'info',
+      target: { label: 'cloud', kind: '' },
+      actions: [{ id: 'retry', kind: 'retry', label: 'Retry' }],
+      finishedAt: undefined,
+      read: true,
+    });
+    const result = restoreNotices({ version: NOTICES_VERSION, records: [entry], muted: {} }, { now: clock.now() });
+    expect(result.ok).toBe(true);
+    const after = makeNotices({ initial: result.ok ? { records: result.records, muted: result.muted } : undefined }, clock);
     const state = after.store.getSnapshot();
     expect(state.active).toEqual([]);
     expect(state.recent[0]).toMatchObject({ state: 'unknown', severity: 'warning', unread: true, word: 'Outcome unknown.', cancellation: 'unsupported', progress: undefined });
     expect(state.recent[0]?.text).toContain('Check cloud.');
     expect(state.toasts.items).toEqual([]);
-    expect(state.recent[0]?.actions).toEqual([]);
+    expect(after.said).toEqual([]);
+    expect(state.recent[0]?.actions).toMatchObject([{ id: 'retry', disabled: 'Not available after restart' }]);
   });
 
   it('continues the numbering: a new notice never takes the id of one that came back', () => {
@@ -102,8 +104,16 @@ describe('the way back', () => {
 
   it('shows what needs code as disabled with its reason, and what is data as it was: a restored Retry is never a dead button (S84)', () => {
     const before = makeNotices();
-    const op = before.store.begin({ title: 'Reconnecting', initiator: 'user', onRetry: () => undefined, actions: [{ id: 'logs', label: 'Open logs', run: () => undefined }, { id: 'go', label: 'Open instance', route }] });
-    op.fail('Nothing answered.');
+    before.store.notify({
+      title: 'Reconnecting failed',
+      severity: 'error',
+      initiator: 'user',
+      actions: [
+        { kind: 'retry', run: () => undefined },
+        { id: 'logs', label: 'Open logs', run: () => undefined },
+        { id: 'go', label: 'Open instance', route },
+      ],
+    });
     const after = restart(before);
     const actions = after.store.getSnapshot().recent[0]?.actions ?? [];
     expect(Object.fromEntries(actions.map((action) => [action.id, action.disabled]))).toEqual({ retry: 'Not available after restart', logs: 'Not available after restart', go: '' });
@@ -190,19 +200,16 @@ describe('the saver: one write for a burst', () => {
     expect(writes).toHaveLength(1);
   });
 
-  it('writes nothing for what is not saved: a tick of progress, a new phase, a toast that closes', async () => {
+  it('does not write again when a timed toast closes without changing the saved notice', async () => {
     const { store, writes } = saver();
-    const op = store.begin({ title: 'Uploading', initiator: 'user', progress: { current: 0, total: 100 }, message: 'Starting' });
+    store.notify({ title: 'Upload finished' });
     await vi.advanceTimersByTimeAsync(1000);
-    const before = writes.length;
-    for (let tick = 1; tick <= 50; tick += 1) {
-      op.progress({ current: tick });
-      op.update({ message: `Chunk ${String(tick)}` });
-      await vi.advanceTimersByTimeAsync(100);
-    }
+    expect(writes).toHaveLength(1);
+    expect(store.getSnapshot().toasts.items).toHaveLength(1);
 
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(writes.length).toBe(before);
+    await vi.advanceTimersByTimeAsync(TIMING.toast);
+    expect(store.getSnapshot().toasts.items).toHaveLength(0);
+    expect(writes).toHaveLength(1);
   });
 
   it('writes the document in the shape the model restores', async () => {

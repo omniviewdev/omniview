@@ -29,7 +29,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
-import { NATIVE_VIEWPORTS, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
+import { NATIVE_VIEWPORTS, buildFixtures, open as openPage, serveFixtures, sleep } from './harness.mjs';
+
+/** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls. */
+const open = (browser, url, viewport, options = {}) => openPage(browser, url, viewport, { native: true, ...options });
 import { NAMES_COUNTS, NAMES_LABELS } from './names.mjs';
 import { TEXT_CASES } from './strip-text-cases.mjs';
 
@@ -77,11 +80,14 @@ const READ_NAMES = () => {
   };
   const rows = Object.fromEntries(
     [...document.querySelectorAll('[role=treeitem]')].map((row) => {
-      const label = row.children[1];
-      const slot = row.querySelector('[data-shell-part="count"]');
+      const label = row.querySelector('[data-ov-part="label"]');
+      const slot = row.querySelector('[data-ov-part="count"]');
       const range = document.createRange();
       range.selectNodeContents(label);
-      return [row.getAttribute('data-id'), { row: rect(row), glyph: rect(row.children[0]), label: rect(label), text: r2(range.getBoundingClientRect().width), cut: label.scrollWidth > label.clientWidth, slot: rect(slot), digits: rect(slot?.firstElementChild), countText: slot === null ? null : (slot.querySelector('[aria-hidden="true"]') ?? slot).textContent }];
+      const digits = document.createRange();
+      if (slot !== null) digits.selectNodeContents(slot);
+      const digitsBox = digits.getBoundingClientRect();
+      return [row.getAttribute('data-ov-id'), { row: rect(row), glyph: rect(row.querySelector('[data-ov-part="glyph"]')), label: rect(label), text: r2(range.getBoundingClientRect().width), cut: label.scrollWidth > label.clientWidth, slot: rect(slot), digits: slot === null ? null : [r2(digitsBox.x), r2(digitsBox.y), r2(digitsBox.width), r2(digitsBox.height)], countText: slot === null ? null : slot.textContent.trim() }];
     }),
   );
   return { sidebar: rect(document.querySelector('[data-shell-region="sidebar"]')), rows };
@@ -100,7 +106,7 @@ async function names(browser, engine, viewportName, viewport, origin) {
   const { page, context, errors } = await open(browser, fixtureUrl(origin, `case=names&names=${encodeURIComponent(JSON.stringify(cases))}`), viewport);
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
   // The perturbations of the controls, laid over the page once it is drawn: the slot held at four characters of the row's type (as before S3), and a label that carries no clip marker.
-  if (CONTROL === 'slot-wide') await page.addStyleTag({ content: '[data-shell-part="count"] { min-inline-size: 4ch !important; font-size: var(--ov-fs-13) !important; }' });
+  if (CONTROL === 'slot-wide') await page.addStyleTag({ content: '[data-ov-part="count"] { min-inline-size: 4ch !important; font-size: var(--ov-fs-13) !important; }' });
   if (CONTROL === 'names-no-tip') await page.evaluate(() => document.querySelectorAll('[data-shell-region="sidebar"] [data-ov-clip]').forEach((element) => element.removeAttribute('data-ov-clip')));
   await sleep(250);
   const got = await page.evaluate(READ_NAMES);
@@ -150,7 +156,7 @@ async function names(browser, engine, viewportName, viewport, origin) {
   const tipped = async (id, wait) => {
     await page.mouse.move(1, 1);
     await sleep(120);
-    const target = page.locator(`[role=treeitem][data-id="${id}"] > :nth-child(2)`);
+    const target = page.locator(`[role=treeitem][data-ov-id="${id}"] > :nth-child(3)`);
     await target.hover();
     try {
       // The tooltip opens after 500 ms: a label that says nothing is waited for a little longer than that, one that says its name for as long as a slow runner needs.
@@ -332,11 +338,11 @@ async function twins(browser, engine, viewportName, viewport, origin) {
 async function memory(browser, engine, viewportName, viewport, origin) {
   const where = `memory ${engine} ${viewportName}`;
   const { page, context, errors } = await open(browser, hostUrl(origin, 'groups=2&dataMs=50&nodesMs=50&loadMs=50&inventoryMs=20'), viewport);
-  await page.waitForSelector('[role=treeitem][data-id="gadgets"], [role=treeitem][data-id="widgets"]');
-  const state = () => page.evaluate(() => Object.fromEntries(['group', 'second'].map((id) => [id, document.querySelector(`[role=treeitem][data-id="${id}"]`)?.getAttribute('aria-expanded') ?? null])));
+  await page.waitForSelector('[role=treeitem][data-ov-id="gadgets"], [role=treeitem][data-ov-id="widgets"]');
+  const state = () => page.evaluate(() => Object.fromEntries(['group', 'second'].map((id) => [id, document.querySelector(`[role=treeitem][data-ov-id="${id}"]`)?.getAttribute('aria-expanded') ?? null])));
   const told = () => page.evaluate(() => (window.__sidebarOpen ?? []).at(-1) ?? null);
-  const group = page.locator('[role=treeitem][data-id="group"]');
-  const second = page.locator('[role=treeitem][data-id="second"]');
+  const group = page.locator('[role=treeitem][data-ov-id="group"]');
+  const second = page.locator('[role=treeitem][data-ov-id="second"]');
   const before = await state();
   if (before.group !== 'true' || before.second !== 'false') fail(where, `the sidebar does not start with the page's group open and the other closed: ${JSON.stringify(before)}`);
   await second.click();
@@ -352,7 +358,7 @@ async function memory(browser, engine, viewportName, viewport, origin) {
   // And comes back: the same sidebar, with no reload of the window.
   await page.evaluate(() => window.__plugin.reload('alpha'));
   await page.waitForSelector('[role=tree]', { timeout: 10_000 });
-  await page.waitForSelector('[role=treeitem][data-id="second"]');
+  await page.waitForSelector('[role=treeitem][data-ov-id="second"]');
   // The perturbation of the control: what a sidebar that remembered nothing would draw, the page's group open and the other closed.
   if (CONTROL === 'memory-lost') {
     await second.click();

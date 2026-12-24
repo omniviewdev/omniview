@@ -63,7 +63,9 @@ describe('the parts page', () => {
   });
 
   it('shows the Button examples as buttons, each with a name from its own markup', () => {
-    const buttons = screen.getAllByRole('button');
+    // The elements the page gives the role of a button, by their markup. A role query works out the accessibility of all of the page's 5,500 nodes, which takes seconds under load and decided this test against the
+    // 5 s bound; a button that is hidden from it is as much a button without a name.
+    const buttons = [...page.querySelectorAll('button:not([role]), [role="button"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]')];
     expect(buttons.length).toBeGreaterThan(30);
     for (const button of buttons) {
       expect(button.getAttribute('aria-label') ?? button.textContent, button.outerHTML).not.toBe('');

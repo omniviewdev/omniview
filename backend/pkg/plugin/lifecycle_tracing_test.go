@@ -61,6 +61,15 @@ func TestPluginTelemetryEnvLogLevel(t *testing.T) {
 	require.Contains(t, without, "OMNIVIEW_TELEMETRY_ENABLED=false")
 }
 
+func TestPluginTelemetryEnvLevel(t *testing.T) {
+	with := pluginTelemetryEnv(TelemetryEnvConfig{Level: "local"})
+	require.Contains(t, with, "OMNIVIEW_TELEMETRY_LEVEL=local")
+
+	for _, entry := range pluginTelemetryEnv(TelemetryEnvConfig{}) {
+		require.NotContains(t, entry, "OMNIVIEW_TELEMETRY_LEVEL")
+	}
+}
+
 func TestLoadPluginMissingEmitsFailedSpanWithClassOnly(t *testing.T) {
 	recorder := recordLifecycleSpans(t)
 	pm := newTestManager(t)
@@ -72,9 +81,9 @@ func TestLoadPluginMissingEmitsFailedSpanWithClassOnly(t *testing.T) {
 	id, ok := lifecycleSpanAttr(span, "plugin_id")
 	require.True(t, ok)
 	require.Equal(t, "nonexistent", id.AsString())
-	outcome, _ := lifecycleSpanAttr(span, "outcome")
-	require.Equal(t, "failure", outcome.AsString())
-	class, ok := lifecycleSpanAttr(span, "error_class")
+	outcome, _ := lifecycleSpanAttr(span, "omniview.outcome")
+	require.Equal(t, "error", outcome.AsString())
+	class, ok := lifecycleSpanAttr(span, "error.type")
 	require.True(t, ok)
 	require.NotEmpty(t, class.AsString())
 	require.Equal(t, class.AsString(), span.Status().Description)
@@ -175,7 +184,7 @@ func TestHandlePluginCrashSpanClassifiesExit(t *testing.T) {
 	record.Backend = &exitedBackend{}
 	pm.records["crashy"] = record
 
-	pm.HandlePluginCrash("crashy")
+	pm.reportCrash("crashy")
 
 	span := lifecycleSpanByName(t, recorder, "plugin.Crash")
 	exit, ok := lifecycleSpanAttr(span, "exit_class")

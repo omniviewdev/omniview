@@ -7,6 +7,9 @@ import type { SessionStorage } from './types';
 /** The slot of a window that holds its session. */
 export const SESSION_SLOT = 'session';
 
+/** The slot that a window opened by an explicit action carries beside its session, until the window has read it once: its tabs were handed to it, not restored from an earlier run. */
+export const SUPPLIED_SLOT = 'supplied';
+
 /** What the session needs of the host's window service: the two calls, as the generated binding has them. */
 export type WindowState = {
   readonly GetState: (name: string) => Promise<Readonly<Record<string, string | undefined>>>;
@@ -41,8 +44,27 @@ export function windowStorage({ client, name }: WindowStorageOptions): SessionSt
   };
 }
 
+/**
+ * Whether the session of this window was handed to it by the action that opened it (a tab moved or torn off into a new window), and not restored from an earlier run. The mark is taken: it is
+ * cleared as it is read, so that the next start of the window restores its tabs as any other. Never rejects: a mark that cannot be read is no mark, so the person's choice about restoring decides.
+ */
+export async function takeSuppliedSession({ client, name }: WindowStorageOptions): Promise<boolean> {
+  try {
+    const own = await name();
+    if ((await client.GetState(own))[SUPPLIED_SLOT] !== 'true') {
+      return false;
+    }
+
+    await client.SaveState(own, SUPPLIED_SLOT, 'false');
+    return true;
+  } catch (error) {
+    console.warn('[session] whether this window was opened with its tabs could not be read', error);
+    return false;
+  }
+}
+
 /** The window the host's service keeps for a page served to a browser (and the only one a development instance has): `window.MainWindowName` in `backend/window`. */
-const MAIN_WINDOW = 'main';
+export const MAIN_WINDOW = 'main';
 
 export type WindowNameOptions = {
   /** The name the runtime gives the window this page is in. */

@@ -1,0 +1,1453 @@
+{
+  "all": {
+    "groups": [],
+    "boundaries": [],
+    "lanes": [],
+    "direction": "right",
+    "spine": [],
+    "nodes": [
+      {
+        "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "kind": "widgets",
+        "label": "w1",
+        "sublabel": "checkout",
+        "step": 0,
+        "state": "present",
+        "live": true,
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+          "type": "type:acme/widgets",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        "kind": "assemblies",
+        "label": "line-1",
+        "step": 1,
+        "state": "present",
+        "live": true,
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+          "type": "type:acme/assemblies",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "kind": "sprockets",
+        "label": "s-live",
+        "sublabel": "checkout",
+        "step": 1,
+        "state": "present",
+        "live": true,
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+          "type": "type:acme/sprockets",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
+        "kind": "sprockets",
+        "label": "s-gone",
+        "sublabel": "checkout",
+        "step": 1,
+        "state": "removed",
+        "stateLabel": "Removed",
+        "live": false,
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
+          "type": "type:acme/sprockets",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+        "kind": "sprockets",
+        "label": "s-replaced",
+        "step": 1,
+        "state": "removed",
+        "stateLabel": "Replaced since",
+        "live": false,
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+          "type": "type:acme/sprockets",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+        "kind": "gadgets",
+        "label": "g1",
+        "step": 1,
+        "state": "last-seen",
+        "stateLabel": "Last known",
+        "live": true,
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+          "type": "type:acme/gadgets",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+        "kind": "sprockets",
+        "label": "s-far",
+        "step": 2,
+        "state": "present",
+        "live": true,
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+          "type": "type:acme/sprockets",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+        "kind": "widgets",
+        "label": "w-referred",
+        "sublabel": "checkout",
+        "step": 1,
+        "state": "unknown",
+        "stateLabel": "Only referenced",
+        "live": false,
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+          "type": "type:acme/widgets",
+          "fallback": "box"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"assemblies\\\",[],\\\"line-1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"1000\"]",
+        "from": "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        "to": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "label": "owns",
+        "state": "present"
+      },
+      {
+        "id": "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"s-live\\\"]\",\"1000\"]",
+        "from": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "to": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "label": "owns",
+        "state": "present"
+      },
+      {
+        "id": "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"s-gone\\\"]\",\"1000\"]",
+        "from": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "to": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
+        "label": "owns",
+        "state": "removed"
+      },
+      {
+        "id": "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[],\\\"s-replaced\\\"]\",\"1000\"]",
+        "from": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "to": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+        "label": "owns",
+        "state": "present"
+      },
+      {
+        "id": "[\"uses\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"gadgets\\\",[],\\\"g1\\\"]\",\"1000\"]",
+        "from": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "to": "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+        "label": "uses",
+        "state": "last-seen"
+      },
+      {
+        "id": "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"s-live\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[],\\\"s-far\\\"]\",\"1000\"]",
+        "from": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "to": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+        "label": "owns",
+        "state": "present"
+      },
+      {
+        "id": "[\"runs_on\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w-referred\\\"]\",\"1000\"]",
+        "from": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "to": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+        "label": "runs on",
+        "state": "present"
+      }
+    ],
+    "kinds": {
+      "widgets": {
+        "label": "WIDGETS",
+        "hue": "amber",
+        "glyph": "box"
+      },
+      "assemblies": {
+        "label": "ASSEMBLIES",
+        "hue": "blue",
+        "glyph": "box"
+      },
+      "sprockets": {
+        "label": "SPROCKETS",
+        "hue": "amber",
+        "glyph": "box"
+      },
+      "gadgets": {
+        "label": "GADGETS",
+        "hue": "blue",
+        "glyph": "box"
+      }
+    },
+    "centreId": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+    "steps": 2,
+    "kindFacets": [
+      {
+        "id": "assemblies",
+        "label": "ASSEMBLIES",
+        "count": 1,
+        "checked": true,
+        "hue": "blue",
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+          "type": "type:acme/assemblies",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "gadgets",
+        "label": "GADGETS",
+        "count": 1,
+        "checked": true,
+        "hue": "blue",
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+          "type": "type:acme/gadgets",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "sprockets",
+        "label": "SPROCKETS",
+        "count": 4,
+        "checked": true,
+        "hue": "amber",
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+          "type": "type:acme/sprockets",
+          "fallback": "box"
+        }
+      },
+      {
+        "id": "widgets",
+        "label": "WIDGETS",
+        "count": 2,
+        "checked": true,
+        "hue": "amber",
+        "visual": {
+          "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+          "type": "type:acme/widgets",
+          "fallback": "box"
+        }
+      }
+    ],
+    "relationshipFacets": [
+      {
+        "id": "owns",
+        "label": "owns",
+        "count": 5,
+        "checked": true
+      },
+      {
+        "id": "runs_on",
+        "label": "runs on",
+        "count": 1,
+        "checked": true
+      },
+      {
+        "id": "uses",
+        "label": "uses",
+        "count": 1,
+        "checked": true
+      }
+    ],
+    "read": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "shown": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "byId": [
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        {
+          "depth": 0,
+          "state": "live",
+          "unobserved": false,
+          "unresolved": false,
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]"
+        }
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        {
+          "depth": -1,
+          "state": "live",
+          "unobserved": false,
+          "unresolved": false,
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]"
+        }
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        {
+          "depth": 1,
+          "state": "live",
+          "unobserved": false,
+          "unresolved": false,
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]"
+        }
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
+        {
+          "depth": 1,
+          "state": "removed",
+          "unobserved": false,
+          "unresolved": false,
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]"
+        }
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+        {
+          "depth": 1,
+          "state": "historical",
+          "unobserved": false,
+          "unresolved": false,
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]"
+        }
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+        {
+          "depth": 1,
+          "state": "live",
+          "unobserved": true,
+          "unresolved": false,
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]"
+        }
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+        {
+          "depth": 2,
+          "state": "live",
+          "unobserved": false,
+          "unresolved": false,
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]"
+        }
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+        {
+          "depth": 1,
+          "state": "removed",
+          "unobserved": false,
+          "unresolved": true,
+          "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]"
+        }
+      ]
+    ],
+    "edgeById": [
+      [
+        "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"assemblies\\\",[],\\\"line-1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"1000\"]",
+        {
+          "source": "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+          "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+          "type": "owns",
+          "from": "1000",
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
+        }
+      ],
+      [
+        "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"s-live\\\"]\",\"1000\"]",
+        {
+          "source": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+          "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+          "type": "owns",
+          "from": "1000",
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
+        }
+      ],
+      [
+        "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"s-gone\\\"]\",\"1000\"]",
+        {
+          "source": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+          "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
+          "type": "owns",
+          "from": "1000",
+          "to": "5000",
+          "sense": "forward",
+          "origin": "stored"
+        }
+      ],
+      [
+        "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[],\\\"s-replaced\\\"]\",\"1000\"]",
+        {
+          "source": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+          "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+          "type": "owns",
+          "from": "1000",
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
+        }
+      ],
+      [
+        "[\"uses\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"gadgets\\\",[],\\\"g1\\\"]\",\"1000\"]",
+        {
+          "source": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+          "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+          "type": "uses",
+          "from": "1000",
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
+        }
+      ],
+      [
+        "[\"owns\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"s-live\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"sprockets\\\",[],\\\"s-far\\\"]\",\"1000\"]",
+        {
+          "source": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+          "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+          "type": "owns",
+          "from": "1000",
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
+        }
+      ],
+      [
+        "[\"runs_on\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w1\\\"]\",\"[\\\"omniview.address.v1\\\",\\\"acme\\\",\\\"north\\\",\\\"widgets\\\",[[\\\"region\\\",\\\"checkout\\\"]],\\\"w-referred\\\"]\",\"1000\"]",
+        {
+          "source": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+          "target": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+          "type": "runs_on",
+          "from": "1000",
+          "to": "",
+          "sense": "forward",
+          "origin": "stored"
+        }
+      ]
+    ],
+    "centreUnobserved": false
+  },
+  "liveOnly": {
+    "nodes": [
+      [
+        "w1",
+        0,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "line-1",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "s-live",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "g1",
+        1,
+        "last-seen",
+        "Last known",
+        true,
+        null
+      ],
+      [
+        "s-far",
+        2,
+        "present",
+        null,
+        true,
+        null
+      ]
+    ],
+    "edges": [
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+        "uses",
+        "last-seen",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+        "owns",
+        "present",
+        null
+      ]
+    ],
+    "kinds": [
+      "widgets",
+      "assemblies",
+      "sprockets",
+      "gadgets"
+    ],
+    "centreId": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+    "steps": 2,
+    "read": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "shown": {
+      "resources": 5,
+      "relationships": 4
+    },
+    "kindFacets": [
+      [
+        "assemblies",
+        "ASSEMBLIES",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "gadgets",
+        "GADGETS",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "sprockets",
+        "SPROCKETS",
+        4,
+        true,
+        "amber"
+      ],
+      [
+        "widgets",
+        "WIDGETS",
+        2,
+        true,
+        "amber"
+      ]
+    ],
+    "relationshipFacets": [
+      [
+        "owns",
+        "owns",
+        5,
+        true
+      ],
+      [
+        "runs_on",
+        "runs on",
+        1,
+        true
+      ],
+      [
+        "uses",
+        "uses",
+        1,
+        true
+      ]
+    ],
+    "held": 8,
+    "centreUnobserved": false
+  },
+  "noSprockets": {
+    "nodes": [
+      [
+        "w1",
+        0,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "line-1",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "g1",
+        1,
+        "last-seen",
+        "Last known",
+        true,
+        null
+      ],
+      [
+        "w-referred",
+        1,
+        "unknown",
+        "Only referenced",
+        false,
+        null
+      ]
+    ],
+    "edges": [
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+        "uses",
+        "last-seen",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+        "runs on",
+        "present",
+        null
+      ]
+    ],
+    "kinds": [
+      "widgets",
+      "assemblies",
+      "gadgets"
+    ],
+    "centreId": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+    "steps": 1,
+    "read": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "shown": {
+      "resources": 4,
+      "relationships": 3
+    },
+    "kindFacets": [
+      [
+        "assemblies",
+        "ASSEMBLIES",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "gadgets",
+        "GADGETS",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "sprockets",
+        "SPROCKETS",
+        4,
+        false,
+        "amber"
+      ],
+      [
+        "widgets",
+        "WIDGETS",
+        2,
+        true,
+        "amber"
+      ]
+    ],
+    "relationshipFacets": [
+      [
+        "owns",
+        "owns",
+        5,
+        true
+      ],
+      [
+        "runs_on",
+        "runs on",
+        1,
+        true
+      ],
+      [
+        "uses",
+        "uses",
+        1,
+        true
+      ]
+    ],
+    "held": 8,
+    "centreUnobserved": false
+  },
+  "noUses": {
+    "nodes": [
+      [
+        "w1",
+        0,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "line-1",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "s-live",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "s-gone",
+        1,
+        "removed",
+        "Removed",
+        false,
+        null
+      ],
+      [
+        "s-replaced",
+        1,
+        "removed",
+        "Replaced since",
+        false,
+        null
+      ],
+      [
+        "s-far",
+        2,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "w-referred",
+        1,
+        "unknown",
+        "Only referenced",
+        false,
+        null
+      ]
+    ],
+    "edges": [
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
+        "owns",
+        "removed",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+        "runs on",
+        "present",
+        null
+      ]
+    ],
+    "kinds": [
+      "widgets",
+      "assemblies",
+      "sprockets"
+    ],
+    "centreId": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+    "steps": 2,
+    "read": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "shown": {
+      "resources": 7,
+      "relationships": 6
+    },
+    "kindFacets": [
+      [
+        "assemblies",
+        "ASSEMBLIES",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "gadgets",
+        "GADGETS",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "sprockets",
+        "SPROCKETS",
+        4,
+        true,
+        "amber"
+      ],
+      [
+        "widgets",
+        "WIDGETS",
+        2,
+        true,
+        "amber"
+      ]
+    ],
+    "relationshipFacets": [
+      [
+        "owns",
+        "owns",
+        5,
+        true
+      ],
+      [
+        "runs_on",
+        "runs on",
+        1,
+        true
+      ],
+      [
+        "uses",
+        "uses",
+        1,
+        false
+      ]
+    ],
+    "held": 8,
+    "centreUnobserved": false
+  },
+  "marked": {
+    "nodes": [
+      [
+        "w1",
+        0,
+        "present",
+        null,
+        true,
+        "changed"
+      ],
+      [
+        "line-1",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "s-live",
+        1,
+        "present",
+        null,
+        true,
+        "added"
+      ],
+      [
+        "s-gone",
+        1,
+        "removed",
+        "Removed",
+        false,
+        null
+      ],
+      [
+        "s-replaced",
+        1,
+        "removed",
+        "Replaced since",
+        false,
+        null
+      ],
+      [
+        "g1",
+        1,
+        "last-seen",
+        "Last known",
+        true,
+        null
+      ],
+      [
+        "s-far",
+        2,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "w-referred",
+        1,
+        "unknown",
+        "Only referenced",
+        false,
+        null
+      ]
+    ],
+    "edges": [
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "owns",
+        "present",
+        "removed"
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
+        "owns",
+        "removed",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+        "uses",
+        "last-seen",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+        "runs on",
+        "present",
+        null
+      ]
+    ],
+    "kinds": [
+      "widgets",
+      "assemblies",
+      "sprockets",
+      "gadgets"
+    ],
+    "centreId": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+    "steps": 2,
+    "read": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "shown": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "kindFacets": [
+      [
+        "assemblies",
+        "ASSEMBLIES",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "gadgets",
+        "GADGETS",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "sprockets",
+        "SPROCKETS",
+        4,
+        true,
+        "amber"
+      ],
+      [
+        "widgets",
+        "WIDGETS",
+        2,
+        true,
+        "amber"
+      ]
+    ],
+    "relationshipFacets": [
+      [
+        "owns",
+        "owns",
+        5,
+        true
+      ],
+      [
+        "runs_on",
+        "runs on",
+        1,
+        true
+      ],
+      [
+        "uses",
+        "uses",
+        1,
+        true
+      ]
+    ],
+    "held": 8,
+    "centreUnobserved": false
+  },
+  "ghosted": {
+    "nodes": [
+      [
+        "w1",
+        0,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "line-1",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "s-live",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "s-replaced",
+        1,
+        "removed",
+        "Replaced since",
+        false,
+        null
+      ],
+      [
+        "g1",
+        1,
+        "last-seen",
+        "Last known",
+        true,
+        null
+      ],
+      [
+        "s-far",
+        2,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "w-referred",
+        1,
+        "unknown",
+        "Only referenced",
+        false,
+        null
+      ],
+      [
+        "s-gone",
+        1,
+        "removed",
+        "Removed",
+        false,
+        null
+      ]
+    ],
+    "edges": [
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+        "uses",
+        "last-seen",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+        "runs on",
+        "present",
+        null
+      ]
+    ],
+    "kinds": [
+      "widgets",
+      "assemblies",
+      "sprockets",
+      "gadgets"
+    ],
+    "centreId": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+    "steps": 2,
+    "read": {
+      "resources": 7,
+      "relationships": 6
+    },
+    "shown": {
+      "resources": 7,
+      "relationships": 6
+    },
+    "kindFacets": [
+      [
+        "assemblies",
+        "ASSEMBLIES",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "gadgets",
+        "GADGETS",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "sprockets",
+        "SPROCKETS",
+        3,
+        true,
+        "amber"
+      ],
+      [
+        "widgets",
+        "WIDGETS",
+        2,
+        true,
+        "amber"
+      ]
+    ],
+    "relationshipFacets": [
+      [
+        "owns",
+        "owns",
+        4,
+        true
+      ],
+      [
+        "runs_on",
+        "runs on",
+        1,
+        true
+      ],
+      [
+        "uses",
+        "uses",
+        1,
+        true
+      ]
+    ],
+    "held": 8,
+    "centreUnobserved": false
+  },
+  "ghostedAlready": {
+    "nodes": [
+      [
+        "w1",
+        0,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "line-1",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "s-live",
+        1,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "s-gone",
+        1,
+        "removed",
+        "Removed",
+        false,
+        null
+      ],
+      [
+        "s-replaced",
+        1,
+        "removed",
+        "Replaced since",
+        false,
+        null
+      ],
+      [
+        "g1",
+        1,
+        "last-seen",
+        "Last known",
+        true,
+        null
+      ],
+      [
+        "s-far",
+        2,
+        "present",
+        null,
+        true,
+        null
+      ],
+      [
+        "w-referred",
+        1,
+        "unknown",
+        "Only referenced",
+        false,
+        null
+      ]
+    ],
+    "edges": [
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]",
+        "owns",
+        "removed",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]",
+        "uses",
+        "last-seen",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]",
+        "owns",
+        "present",
+        null
+      ],
+      [
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+        "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]",
+        "runs on",
+        "present",
+        null
+      ]
+    ],
+    "kinds": [
+      "widgets",
+      "assemblies",
+      "sprockets",
+      "gadgets"
+    ],
+    "centreId": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+    "steps": 2,
+    "read": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "shown": {
+      "resources": 8,
+      "relationships": 7
+    },
+    "kindFacets": [
+      [
+        "assemblies",
+        "ASSEMBLIES",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "gadgets",
+        "GADGETS",
+        1,
+        true,
+        "blue"
+      ],
+      [
+        "sprockets",
+        "SPROCKETS",
+        4,
+        true,
+        "amber"
+      ],
+      [
+        "widgets",
+        "WIDGETS",
+        2,
+        true,
+        "amber"
+      ]
+    ],
+    "relationshipFacets": [
+      [
+        "owns",
+        "owns",
+        5,
+        true
+      ],
+      [
+        "runs_on",
+        "runs on",
+        1,
+        true
+      ],
+      [
+        "uses",
+        "uses",
+        1,
+        true
+      ]
+    ],
+    "held": 8,
+    "centreUnobserved": false
+  },
+  "nothingToGhost": null,
+  "hues": {
+    "widgets": "amber",
+    "sprockets": "amber",
+    "gadgets": "blue",
+    "assemblies": "blue",
+    "zzz": "green",
+    "": "blue"
+  },
+  "visual": {
+    "visual": "res:[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]",
+    "type": "type:acme/widgets",
+    "fallback": "box"
+  },
+  "edgeId": "[\"owns\",\"a\",\"b\",\"1000\"]"
+}

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -104,7 +105,7 @@ func newTestManager(t *testing.T) (*Manager, *recorder) {
 	t.Setenv("HOME", t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	rec := newRecorder()
-	m := NewManager(ctx, logging.NewNop(), rec)
+	m := liveEnvironment(NewManager(ctx, logging.NewNop(), rec))
 	t.Cleanup(func() {
 		for _, s := range m.running() {
 			_ = m.CloseSession(s)
@@ -212,29 +213,59 @@ func TestStartRefusesAnAbsurdSizeBeforeAnythingStarts(t *testing.T) {
 	require.NoError(t, err, "the largest size is a size")
 }
 
+// The size the shell sees is what `stty size` prints: "rows cols" and a line end. It is told from what the terminal
+// echoes of what is typed, and from the shell's prompt, by that shape and by a marker that the shell computes after it.
+// The echo of a line that was typed ahead of the shell comes before its prompt on a busy machine and after it on an
+// idle one, so a test that looks for the answer at the start of a line finds the second answer only on the idle one
+// (seen in CI: the transcript was "stty size\r\n# 33 117\r\n").
+var sizeAnswer = regexp.MustCompile(`(\d+) (\d+)\r\n`)
+
 func TestResizeAppliesInOrderAndRefusesWhatIsNotASize(t *testing.T) {
 	m, rec := newTestManager(t)
 	info, err := m.Start(Options{Command: []string{sh(t)}, Cols: 80, Rows: 24}, nil)
 	require.NoError(t, err)
-	require.NoError(t, m.Write(info.ID, 0, []byte("echo ready-$((1000+12))\n")))
-	rec.waitFor(t, info.ID, "ready-1012")
+	say := func(line, marker string) string {
+		t.Helper()
+		require.NoError(t, m.Write(info.ID, 0, []byte(line+"\n")))
+		return rec.waitFor(t, info.ID, marker)
+	}
+	answers := func(text string) []string {
+		var out []string
+		for _, found := range sizeAnswer.FindAllStringSubmatch(text, -1) {
+			out = append(out, found[1]+" "+found[2])
+		}
+		return out
+	}
+	say("echo ready-$((1000+12))", "ready-1012")
 	require.NoError(t, m.Resize(info.ID, 0, 33, 117))
-	require.NoError(t, m.Write(info.ID, 0, []byte("stty size\n")))
-	rec.waitFor(t, info.ID, "\n33 117")
+	assert.Equal(t, []string{"33 117"}, answers(say("stty size; echo end-$((40+1))", "end-41")), "the shell sees the size that was asked for")
 	for _, bad := range [][2]int{{0, 80}, {24, 0}, {-1, 80}, {MaxDimension + 1, 80}, {24, MaxDimension + 1}} {
 		resizeErr := m.Resize(info.ID, 0, bad[0], bad[1])
 		require.ErrorIs(t, resizeErr, ErrInvalid, "rows %d cols %d", bad[0], bad[1])
 	}
-	require.NoError(t, m.Write(info.ID, 0, []byte("stty size\n")))
-	require.Eventually(t, func() bool { return strings.Count(rec.text(info.ID), "\n33 117") >= 2 }, 20*time.Second, 5*time.Millisecond,
-		"a refused resize leaves the size as it was")
+	assert.Equal(t, []string{"33 117", "33 117"}, answers(say("stty size; echo end-$((40+2))", "end-42")), "a refused resize leaves the size as it was")
 }
 
 func openDescriptors(t *testing.T) int {
 	t.Helper()
-	entries, err := os.ReadDir("/dev/fd")
-	require.NoError(t, err)
-	return len(entries)
+	waitForNoScan()
+	count := func() int {
+		entries, err := os.ReadDir("/dev/fd")
+		require.NoError(t, err)
+		return len(entries)
+	}
+	// The terminal of an earlier test is closed by its cleanup, and the host closes its master a moment after the shell has been reaped: a reading
+	// taken in that moment counts descriptors that are on their way out. The reading is the one that stood still for several readings in a row.
+	last, steady := count(), 0
+	for deadline := time.Now().Add(5 * time.Second); steady < 5 && time.Now().Before(deadline); {
+		time.Sleep(2 * time.Millisecond)
+		if now := count(); now == last {
+			steady++
+		} else {
+			last, steady = now, 0
+		}
+	}
+	return last
 }
 
 // 2. HOW A SESSION ENDED.
@@ -282,7 +313,11 @@ func TestKilledBySignalsIsTypedWithNameAndNumber(t *testing.T) {
 			info := m.run(t, tc.script, Options{})
 			if strings.Contains(tc.script, "exec sleep") {
 				rec.waitFor(t, info.ID, "up-1004")
-				time.Sleep(100 * time.Millisecond) // the exec has happened once the echo before it is out and the shell is in sleep
+				if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+					require.Eventually(t, func() bool { return processName(info.PID) == "sleep" }, 10*time.Second, time.Millisecond)
+				} else {
+					time.Sleep(100 * time.Millisecond) // No process names on this platform.
+				}
 			}
 			require.NoError(t, tc.from(info.PID))
 			end := rec.waitEnd(t, info.ID)
@@ -296,11 +331,22 @@ func TestKilledBySignalsIsTypedWithNameAndNumber(t *testing.T) {
 	}
 }
 
+// The session closes done after its output pump has finished and released its resources.
+func waitSessionDone(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("session did not finish after CLOSE")
+	}
+}
+
 // What a close of the session by its caller did, and nothing else, is what it says.
 func TestClosedByCloseSessionIsTypedAndNothingFollowsTheCall(t *testing.T) {
 	m, rec := newTestManager(t)
 	info := m.run(t, "yes flood-$((1000+5))", Options{})
 	rec.waitFor(t, info.ID, "flood-1005")
+	done := m.session(t, info.ID).done
 	require.NoError(t, m.CloseSession(info.ID))
 	ends := rec.closes(info.ID)
 	require.Len(t, ends, 1, "the CLOSE has been delivered when the call returns")
@@ -309,7 +355,7 @@ func TestClosedByCloseSessionIsTypedAndNothingFollowsTheCall(t *testing.T) {
 	assert.Nil(t, ends[0].ExitCode)
 	requireGone(t, info.PID, "the shell")
 	delivered := len(rec.text(info.ID))
-	time.Sleep(300 * time.Millisecond)
+	waitSessionDone(t, done)
 	assert.Len(t, rec.text(info.ID), delivered, "no output follows the call, even from a flood")
 	assert.Zero(t, rec.afterClose(info.ID))
 	assert.Len(t, rec.closes(info.ID), 1, "one CLOSE only")
@@ -371,6 +417,60 @@ func TestAFailedPtyIsTypedAndTheShellIsEnded(t *testing.T) {
 	requireGone(t, info.PID, "the shell of a failed pty")
 }
 
+// The shell dies of the closed pty (the kernel hangs it up) and is reaped before the reader has told the session what its read said.
+// Whatever order the two come in, the pty failed under a shell that was running: that is the end, not the shell's exit.
+// (The reader is held where it is until the shell has gone, so that the order is the one that went wrong about one run in a hundred.)
+func TestAFailedPtyIsTypedWhenTheShellIsReapedBeforeTheReadSaysSo(t *testing.T) {
+	m, rec := newTestManager(t)
+	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	require.NoError(t, err)
+	require.NoError(t, m.Write(info.ID, 0, []byte("echo ready-$((1000+13))\n")))
+	rec.waitFor(t, info.ID, "ready-1013")
+	s := m.session(t, info.ID)
+	s.flow.hold()
+	require.NoError(t, m.Write(info.ID, 0, []byte("echo held-$((2000+7))\n")))
+	require.Eventually(t, func() bool {
+		s.flow.mu.Lock()
+		defer s.flow.mu.Unlock()
+		return s.flow.paused
+	}, 5*time.Second, time.Millisecond, "the reader never stopped at the hold")
+	require.NoError(t, s.master.Close(), "something closes the pty under the session")
+	end := rec.waitEnd(t, info.ID)
+	assert.Equal(t, EndFailed, end.Reason)
+	require.NotNil(t, end.Failure)
+	assert.Equal(t, StageRead, end.Failure.Stage)
+	assert.Nil(t, end.ExitCode)
+	requireGone(t, info.PID, "the shell of a failed pty")
+}
+
+// The host had already decided to close the session when the pty failed under it: the close stands, whoever asked for it.
+func TestARequestedCloseStandsOverAFailedPty(t *testing.T) {
+	for _, by := range []ClosedBy{ClosedByRequest, ClosedByWindow, ClosedByShutdown, ClosedByDetachTimeout} {
+		t.Run(string(by), func(t *testing.T) {
+			m, rec := newTestManager(t)
+			info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+			require.NoError(t, err)
+			require.NoError(t, m.Write(info.ID, 0, []byte("echo ready-$((1000+13))\n")))
+			rec.waitFor(t, info.ID, "ready-1013")
+			s := m.session(t, info.ID)
+			s.flow.hold()
+			require.NoError(t, m.Write(info.ID, 0, []byte("echo held\n")))
+			require.Eventually(t, func() bool {
+				s.flow.mu.Lock()
+				defer s.flow.mu.Unlock()
+				return s.flow.paused
+			}, 5*time.Second, time.Millisecond, "the reader never stopped at the hold")
+			require.True(t, s.decide(fate{set: true, closedBy: by, failure: nil}))
+			require.NoError(t, s.master.Close(), "something closes the pty under the session")
+			end := rec.waitEnd(t, info.ID)
+			assert.Equal(t, EndClosed, end.Reason)
+			assert.Equal(t, by, end.ClosedBy)
+			assert.Nil(t, end.Failure)
+			requireGone(t, info.PID, "the shell of a closed session")
+		})
+	}
+}
+
 // The shell binary is missing: nothing starts, the caller is told in typed words, and nothing is left behind.
 func TestAMissingShellIsRefusedTypedAndLeavesNothing(t *testing.T) {
 	m, _ := newTestManager(t)
@@ -418,12 +518,12 @@ func TestTheLastOutputIsDeliveredBeforeTheCloseWhateverTheShellDoes(t *testing.T
 func busyState(m *Manager, id string) Foreground {
 	got, err := m.Busy(id)
 	if err != nil {
-		return Foreground{State: "error", Name: err.Error(), PGID: 0, Reason: ""}
+		return Foreground{State: "error", Cause: "", Name: err.Error(), PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
 	}
 	return got
 }
 
-func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndNotBusyForABackgroundJob(t *testing.T) {
+func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildrenForABackgroundJob(t *testing.T) {
 	m, rec := newTestManager(t)
 	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
 	require.NoError(t, err)
@@ -431,14 +531,21 @@ func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndNotBusyForABackgr
 	rec.waitFor(t, info.ID, "ready-1006")
 	assert.Equal(t, StateIdle, busyState(m, info.ID).State, "a shell at its prompt")
 
-	require.NoError(t, m.Write(info.ID, 0, []byte("sleep 59\n")))
-	require.Eventually(t, func() bool { return busyState(m, info.ID).State == StateBusy }, 10*time.Second, 10*time.Millisecond,
-		"the program in the foreground")
+	// Hold the foreground before exec until we have observed the child shell, whatever its executable is named.
+	require.NoError(t, m.Write(info.ID, 0, []byte("sh -c 'echo child-$((1000+7)); read gate; exec sleep 59'\n")))
+	rec.waitFor(t, info.ID, "child-1007")
+	before := busyState(m, info.ID)
+	require.Equal(t, CauseForeground, before.Cause)
+	require.NotEqual(t, "sleep", before.Name)
+	require.NoError(t, m.Write(info.ID, 0, []byte("go\n")))
+	// Busy comes first and the name follows the exec: wait for the program by its name.
+	require.True(t, busyAs(m, info.ID, "sleep", 10*time.Second), "the platform names the foreground program")
 	got := busyState(m, info.ID)
-	assert.Equal(t, "sleep", got.Name, "the platform names the foreground program")
+	assert.Equal(t, StateBusy, got.State, "the program in the foreground")
 	assert.Positive(t, got.PGID)
 	assert.NotEqual(t, info.PID, got.PGID, "the foreground group is not the shell's")
 	assert.Empty(t, got.Reason)
+	assert.Equal(t, CauseForeground, got.Cause)
 
 	require.NoError(t, m.Write(info.ID, 0, []byte{3})) // ^C ends it
 	require.Eventually(t, func() bool { return busyState(m, info.ID).State == StateIdle }, 10*time.Second, 10*time.Millisecond,
@@ -451,8 +558,12 @@ func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndNotBusyForABackgr
 	background, err := strconv.Atoi(bgPid.FindStringSubmatch(rec.text(info.ID))[1])
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = syscall.Kill(background, syscall.SIGKILL) }) // it outlives its shell: stop it by its pid
+	// A background job does not hold the foreground, and it is a live child of the shell: a close would end it.
 	for range 10 {
-		assert.Equal(t, StateIdle, busyState(m, info.ID).State, "a background job does not hold the terminal")
+		held := busyState(m, info.ID)
+		assert.Equal(t, StateBusy, held.State, "a background job is something a close ends")
+		assert.Equal(t, CauseChildren, held.Cause)
+		assert.Zero(t, held.PGID, "and it does not hold the foreground")
 		time.Sleep(20 * time.Millisecond)
 	}
 }
@@ -467,7 +578,7 @@ func TestForegroundOfASessionThatIsGoneIsNotFound(t *testing.T) {
 }
 
 func TestForegroundStatesAreDistinctAndAPlatformThatCannotTellSaysUnknown(t *testing.T) {
-	assert.Equal(t, Foreground{State: StateIdle, Name: "", PGID: 0, Reason: ""}, foregroundOf(100, 100))
+	assert.Equal(t, Foreground{State: StateIdle, Cause: CauseIdle, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}, foregroundOf(100, 100))
 	assert.Equal(t, StateBusy, foregroundOf(100, 200).State)
 	assert.Equal(t, 200, foregroundOf(100, 200).PGID)
 	unknown := UnknownForeground(ReasonQueryFailed)
@@ -690,6 +801,7 @@ func TestFloodingASessionIsRefusedTypedWhileTheShellDoesNotRead(t *testing.T) {
 // with the others, so that when it returns no shell of the host is left.
 func TestShutdownWaitsForAShellThatIsStartingAndEndsIt(t *testing.T) {
 	m, _ := newTestManager(t)
+	clock := withFakeClock(m)
 	shellPath := sh(t)
 	entered := make(chan struct{})
 	gate := make(chan struct{})
@@ -721,11 +833,15 @@ func TestShutdownWaitsForAShellThatIsStartingAndEndsIt(t *testing.T) {
 	}
 
 	close(gate)
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		require.FailNow(t, "Shutdown never returned")
-	}
+	require.Eventually(t, func() bool {
+		clock.Advance(HangupGrace)
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}, 15*time.Second, time.Millisecond, "Shutdown never returned")
 	got := <-result
 	if got.err == nil {
 		assert.True(t, gone(got.info.PID), "the shell that was starting is gone when Shutdown returns")

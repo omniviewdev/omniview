@@ -1,0 +1,101 @@
+@layer ov.components {
+  /* One row of a settings page: a body (the field and the reset slot) at the depth of the row's group and, under it, a divider that runs from the row's start to the pane's
+     edge. The start bar of a modified row hangs in the page padding, at the row's start. */
+  .root {
+    --_depth: 0;
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  .root[data-ov-depth='1'] {
+    --_depth: 1;
+  }
+
+  .root[data-ov-depth='2'] {
+    --_depth: 2;
+  }
+
+  .body {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-width: 0;
+    padding-block: var(--ov-spacing-2);
+    padding-inline-start: calc(var(--_depth) * var(--ov-indent-step));
+  }
+
+  .root[data-ov-modified='true']::before {
+    content: '';
+    position: absolute;
+    inset-block: var(--ov-spacing-2);
+    inset-inline-start: calc(var(--_depth) * var(--ov-indent-step) - var(--ov-spacing-8));
+    width: 2px;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-accent);
+  }
+
+  .body > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* The label column and the capped control column: the field's grid with the settings measures. The field is that wide whatever its control, so that the reset slot after it
+     stands in one column down the page. */
+  .root .body > [data-ov-layout='aligned'] {
+    flex: 0 1 calc(var(--ov-settings-label-col) + var(--ov-spacing-8) + var(--ov-settings-control-max));
+    grid-template-columns: minmax(96px, var(--ov-settings-label-col)) minmax(0, var(--ov-settings-control-max));
+    column-gap: var(--ov-spacing-8);
+    /* The help and the message stand 2 px under the control's box. */
+    row-gap: var(--ov-spacing-2);
+  }
+
+  /* The label is centred on the control's first line (the grid's first row is the control's), and regular: only a group header is bold. */
+  .root .body > [data-ov-layout] .label {
+    font-weight: 400;
+  }
+
+  /* The slot is 24 by 24 px in every state, so that the button that fills it moves nothing; 2 px above and below make the 28 px of the control. */
+  .slot {
+    display: flex;
+    flex: 0 0 24px;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-block: var(--ov-spacing-2);
+  }
+
+  .slot > :focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* A link opened this row: the fill is the info fill and fades out. Under reduced motion it holds still for the same time and goes at once. */
+  .root[data-ov-flash='true'] {
+    animation: flash 2s var(--ov-easing-standard) forwards;
+  }
+
+  @keyframes flash {
+    from {
+      background-color: var(--ov-info-bg);
+    }
+
+    to {
+      background-color: transparent;
+    }
+  }
+
+  :where(:root[data-ov-motion='reduced']) .root[data-ov-flash='true'] {
+    animation-timing-function: step-end;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-flash='true'] {
+      animation-timing-function: step-end;
+    }
+  }
+}

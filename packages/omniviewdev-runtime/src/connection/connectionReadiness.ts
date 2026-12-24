@@ -1,4 +1,4 @@
-import { Events } from '@wailsio/runtime';
+import { Events, System } from '@wailsio/runtime';
 import {
   CheckConnection,
   StartConnection,
@@ -6,7 +6,19 @@ import {
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import type { Connection, ConnectionStatus } from '../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { parseAppError } from '../errors/parseAppError';
+import { ErrorTypes, type AppError } from '../errors/types';
+import { observeEventsLink, onEventsReconnect, type EventsLink } from '../eventsReconnect';
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
+import { VIEW_LINGER_MS } from '../viewdata/limits';
+
+/**
+ * How long a connection's readiness outlives its last observer: its snapshot and generation, with the lifecycle events still followed,
+ * so that a page that returns within it finds the catalog, target and views of the same generation. One linger with the source views.
+ */
+export const READINESS_LINGER_MS = VIEW_LINGER_MS;
+
+/** How long a check, start or lifecycle event can stand in for a new check while lifecycle events remain observed. */
+export const READINESS_FRESH_MS = 30_000;
 
 type ReadinessTransition = 'check' | 'start' | 'retry' | 'invalidate';
 
@@ -41,14 +53,26 @@ type Entry = {
   operation?: Operation;
   starts: Set<number>;
   stop?: Promise<Connection>;
+  /** Set while nobody observes the entry: it lingers until this timer forgets it. */
+  idle?: ReturnType<typeof setTimeout>;
+  /** When a check or a start last answered, or a lifecycle event last said, what the connection is. */
+  heardAt?: number;
+  /** Event transport continuity in which the snapshot was confirmed. Only callAction uses it. */
+  actionEventsEpoch?: number;
 };
 
 // JSON tuples keep plugin IDs and opaque connection IDs separate, including slashes.
 const entries = new Map<string, Entry>();
 const unavailablePlugins = new Map<string, string>();
 let activeUsers = 0;
+let idleEntries = 0;
+// Bumped by the test reset: a release of what was retained before it has nothing left to release.
+let resets = 0;
 let cancelEvents: (() => void)[] = [];
 let generation = 0;
+let eventsLink: EventsLink = 'unknown';
+let actionEventsEpoch = 0;
+const actionEventsListeners = new Set<() => void>();
 const checking: Snapshot = { phase: 'checking' };
 
 function getEntry(pluginID: string, connectionID: string): Entry {
@@ -113,6 +137,24 @@ function failureSnapshot(error: unknown, connection?: Connection): Snapshot {
   return { phase, connection, message: safeMessage(parsed.detail || parsed.title) };
 }
 
+function readinessProblem(phase: ConnectionReadinessPhase, message: string, failure: unknown): AppError {
+  if (failure !== undefined) {
+    const reported = parseAppError(failure);
+    if (reported.code || reported.requestId || reported.type !== ErrorTypes.INTERNAL) return reported;
+  }
+  const code = phase === 'unauthorized' ? 'UNAUTHORIZED'
+    : phase === 'forbidden' ? 'FORBIDDEN'
+      : phase === 'not-found' ? 'NOT_FOUND'
+        : phase === 'disconnected' ? 'CONNECTION_ERROR' : 'UNAVAILABLE';
+  const problem = parseAppError({ code, title: 'Connection not ready', message });
+  if (phase === 'not-found') {
+    problem.type = ErrorTypes.CONNECTION_NOT_FOUND;
+    problem.title = 'Connection not found';
+  }
+  if (phase !== 'disconnected' && problem.recovery === 'reconnect') problem.recovery = 'none';
+  return problem;
+}
+
 function invalidatePlugin(pluginID: string, message: string) {
   message = safeMessage(message) || 'The plugin is unavailable.';
   unavailablePlugins.set(pluginID, message);
@@ -143,22 +185,53 @@ function recheckActive() {
   }
 }
 
+function fromHost(sender: string | undefined): boolean {
+  return sender === undefined || sender === '';
+}
+
+function advanceActionEventsEpoch() {
+  actionEventsEpoch++;
+  for (const listener of actionEventsListeners) listener();
+}
+
 function listen() {
   if (cancelEvents.length) return;
   cancelEvents = [
-    Events.On('connection/status', ({ data }) => {
+    observeEventsLink((link) => {
+      if (link !== eventsLink) {
+        eventsLink = link;
+        advanceActionEventsEpoch();
+      }
+    }),
+    onEventsReconnect(advanceActionEventsEpoch),
+    Events.On('connection/status', ({ data, sender }) => {
+      if (!fromHost(sender)) return;
       const entry = entries.get(JSON.stringify([data.pluginID, data.connectionID]));
       if (!entry || unavailablePlugins.has(data.pluginID)) return;
       if (entry.stop && data.status !== 'DISCONNECTED') return;
       // An invalidated start can still emit its final event before its RPC settles.
       if (data.status !== 'DISCONNECTED' && entry.starts.size && entry.operation?.kind !== 'start') return;
+      // A start that failed with an error says why, in the host's public error: the one its own rejection carries. Both make the same snapshot, so the class of the
+      // failure (sign in, access denied, not found) and its sentence stay whichever is heard first, and an event heard after the rejection does not replace them.
+      const snapshot = data.status === 'FAILED' && data.error != null
+        ? failureSnapshot(data.error, entry.snapshot.connection)
+        : statusSnapshot({ status: data.status as ConnectionStatus['status'], error: '', details: '' }, entry.snapshot.connection);
       // Events outrank responses from checks/starts that began before this event.
-      invalidate(entry, statusSnapshot({ status: data.status as ConnectionStatus['status'], error: '', details: '' }, entry.snapshot.connection), data.status === 'CONNECTED');
+      entry.heardAt = Date.now();
+      entry.actionEventsEpoch = actionEventsEpoch;
+      invalidate(entry, snapshot, data.status === 'CONNECTED');
     }),
-    Events.On('plugin/crash', ({ data }) => invalidatePlugin(data.pluginID, data.error || 'The plugin stopped unexpectedly.')),
-    Events.On('plugin/crash_recovery_failed', ({ data }) => invalidatePlugin(data.pluginID, data.error || 'Plugin recovery failed.')),
-    Events.On('plugin/recovered', ({ data }) => recoverPlugin(data.pluginID)),
-    Events.On('plugin/state_change', ({ data }) => {
+    Events.On('plugin/crash', ({ data, sender }) => {
+      if (fromHost(sender)) invalidatePlugin(data.pluginID, data.error || 'The plugin stopped unexpectedly.');
+    }),
+    Events.On('plugin/crash_recovery_failed', ({ data, sender }) => {
+      if (fromHost(sender)) invalidatePlugin(data.pluginID, data.error || 'Plugin recovery failed.');
+    }),
+    Events.On('plugin/recovered', ({ data, sender }) => {
+      if (fromHost(sender)) recoverPlugin(data.pluginID);
+    }),
+    Events.On('plugin/state_change', ({ data, sender }) => {
+      if (!fromHost(sender)) return;
       if (data.to === 'Running') recoverPlugin(data.pluginID);
       else invalidatePlugin(data.pluginID, data.reason || `The plugin is ${data.to}.`);
     }),
@@ -177,27 +250,48 @@ function listen() {
   }
 }
 
+function stopIfUnused() {
+  if (activeUsers || idleEntries) return;
+  for (const cancel of cancelEvents) cancel();
+  cancelEvents = [];
+  eventsLink = 'unknown';
+  unavailablePlugins.clear();
+}
+
 function retain(entry: Entry) {
+  if (entry.idle !== undefined) {
+    clearTimeout(entry.idle);
+    entry.idle = undefined;
+    idleEntries--;
+  }
   entries.set(entry.key, entry);
   entry.users++;
   activeUsers++;
   listen();
+  const retainedAt = resets;
   return () => {
+    if (retainedAt !== resets) return;
     entry.users--;
     activeUsers--;
-    if (!entry.users) {
+    if (entry.users) return;
+    // Nobody observes it now. It keeps its snapshot and its generation, and the events keep it current, until the linger ends:
+    // within it only a lifecycle event or an answer that says the connection changed moves the generation.
+    idleEntries++;
+    entry.idle = setTimeout(() => {
+      entry.idle = undefined;
+      idleEntries--;
       invalidate(entry, checking);
       if (entries.get(entry.key) === entry) entries.delete(entry.key);
-    }
-    if (!activeUsers) {
-      for (const cancel of cancelEvents) cancel();
-      cancelEvents = [];
-      unavailablePlugins.clear();
-    }
+      stopIfUnused();
+    }, READINESS_LINGER_MS);
   };
 }
 
-function run(entry: Entry, kind: Operation['kind'], background = false, transition: ReadinessTransition = kind): Promise<ConnectionStatus> {
+/**
+ * A `background` check keeps a connected entry's snapshot until its answer. A `resume` check keeps any entry's snapshot: an entry that
+ * is observed again within its linger shows what it showed, which the events kept current, and the check catches what nobody announced.
+ */
+function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind): Promise<ConnectionStatus> {
   if (entry.stop) return Promise.reject(new Error('Connection is disconnecting. Wait for it to stop before connecting.'));
   const unavailable = unavailablePlugins.get(entry.pluginID);
   if (unavailable) {
@@ -207,7 +301,8 @@ function run(entry: Entry, kind: Operation['kind'], background = false, transiti
   // Checks also join an explicit start. Explicit starts supersede existing checks.
   if (entry.operation && (kind === 'check' || entry.operation.kind === 'start')) return entry.operation.promise;
   const version = ++entry.version;
-  if (!background || entry.snapshot.phase !== 'connected') {
+  const startedEventsEpoch = actionEventsEpoch;
+  if (background !== 'resume' && (!background || entry.snapshot.phase !== 'connected')) {
     publish(entry, { phase: kind === 'start' ? 'connecting' : 'checking', connection: entry.snapshot.connection });
   }
   if (kind === 'start') entry.starts.add(version);
@@ -218,10 +313,17 @@ function run(entry: Entry, kind: Operation['kind'], background = false, transiti
       : CheckConnection(entry.pluginID, entry.connectionID);
   })
     .then((status) => {
-      if (entry.version === version) publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection));
+      if (entry.version === version) {
+        entry.heardAt = Date.now();
+        entry.actionEventsEpoch = startedEventsEpoch;
+        publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection));
+      }
       return status;
     }, (error: unknown) => {
-      if (entry.version === version) publish(entry, failureSnapshot(error, entry.snapshot.connection));
+      if (entry.version === version) {
+        entry.heardAt = Date.now();
+        publish(entry, failureSnapshot(error, entry.snapshot.connection));
+      }
       throw error;
     })
     .finally(() => {
@@ -232,16 +334,24 @@ function run(entry: Entry, kind: Operation['kind'], background = false, transiti
   return observeFrontendOperation('frontend.connection.readiness', { plugin_id: entry.pluginID, transition }, promise);
 }
 
-/** Internal hook adapter. Inactive snapshots never reuse an earlier mount's readiness. */
+/**
+ * Internal hook adapter. A connection nobody observes keeps its readiness for READINESS_LINGER_MS, and a mount within it shows that
+ * readiness at once. Unless a check or a lifecycle event confirmed it within READINESS_FRESH_MS, the mount checks it in the background.
+ * After the linger a mount checks afresh, never trusting an earlier mount's readiness.
+ */
 export function connectionReadinessStore(pluginID: string, connectionID: string) {
   return {
     getSnapshot: () => getEntry(pluginID, connectionID).snapshot,
     subscribe: (listener: () => void) => {
       const entry = getEntry(pluginID, connectionID);
       const first = entry.users === 0;
+      const lingering = entry.idle !== undefined;
+      // An entry that waits for a check (`checking`) is never fresh.
+      const fresh = lingering && entry.snapshot.phase !== 'checking'
+        && entry.heardAt !== undefined && Date.now() - entry.heardAt < READINESS_FRESH_MS;
       const release = retain(entry);
       entry.listeners.add(listener);
-      if (first) void run(entry, 'check').catch(() => {});
+      if (first && !fresh) void run(entry, 'check', lingering && 'resume').catch(() => {});
       return () => {
         entry.listeners.delete(listener);
         release();
@@ -274,22 +384,141 @@ export async function requireConnectionReady(pluginID: string, connectionID: str
   } finally { release(); }
 }
 
-/** Keep lifecycle events observed until I/O completes, then reject invalidated results. */
-export async function withConnectionReady<T>(
+type ReadinessWaitOptions = {
+  readonly pinGeneration?: boolean;
+  /** Withdraw this waiter before dispatch without cancelling the shared connection check. */
+  readonly signal?: AbortSignal;
+};
+
+/** Keep lifecycle events observed until I/O completes. Pinned operations also fence the readiness check and carry structured refusals. */
+export function withConnectionReady<T>(
   pluginID: string,
   connectionID: string,
   operation: () => Promise<T>,
+  options?: ReadinessWaitOptions,
 ): Promise<T> {
+  return withReadyConnection(pluginID, connectionID, operation, options);
+}
+
+/** Internal to callAction: a fresh, event-tracked connected snapshot can replace its readiness check. */
+export function withActionConnectionReady<T>(
+  pluginID: string,
+  connectionID: string,
+  operation: () => Promise<T>,
+  beforeDispatch?: () => Promise<void>,
+): Promise<T> {
+  return withReadyConnection(pluginID, connectionID, operation, { pinGeneration: true, reuseFreshSnapshot: true, beforeDispatch });
+}
+
+function freshConnected(entry: Entry): boolean {
+  if (entry.snapshot.phase !== 'connected' || entry.stop || entry.operation || entry.starts.size
+    || unavailablePlugins.has(entry.pluginID) || entry.heardAt === undefined
+    || entry.actionEventsEpoch !== actionEventsEpoch) return false;
+  // Browsers can miss the closure of an initial socket that predated observation. Only desktop Wails has a native event bridge.
+  if (eventsLink !== 'up' && (eventsLink !== 'unknown' || typeof window === 'undefined' || !System.IsDesktop())) return false;
+  const age = Date.now() - entry.heardAt;
+  return age >= 0 && age < READINESS_FRESH_MS;
+}
+
+function resetBeforeStart(connectionID: string): Error {
+  const message = `Connection ${connectionID} changed before the operation began.`;
+  return Object.assign(new Error(message), parseAppError({ code: 'RESET_REQUIRED', title: 'Connection changed', message }));
+}
+
+function readyGeneration(entry: Entry, generation: number, eventsEpoch: number | undefined): boolean {
+  return entry.generation === generation && entry.snapshot.phase === 'connected'
+    && (eventsEpoch === undefined || eventsEpoch === actionEventsEpoch);
+}
+
+/** Observe the already ready route across an action's result lifetime. */
+export function watchActionConnectionReadiness(pluginID: string, connectionID: string, invalidated: () => void): () => void {
+  const entry = entries.get(JSON.stringify([pluginID, connectionID]));
+  if (!entry || entry.snapshot.phase !== 'connected') {
+    invalidated();
+    return () => {};
+  }
+
+  const { generation } = entry;
+  const epoch = actionEventsEpoch;
+  const release = retain(entry);
+  const stop = () => {
+    if (!actionEventsListeners.delete(check)) return;
+    entry.listeners.delete(check);
+    release();
+  };
+  const check = () => {
+    if (readyGeneration(entry, generation, epoch)) return;
+    stop();
+    invalidated();
+  };
+  entry.listeners.add(check);
+  actionEventsListeners.add(check);
+  return stop;
+}
+
+function waitForProbe(probe: Promise<ConnectionStatus>, signal: AbortSignal): Promise<ConnectionStatus> {
+  return new Promise((resolve, reject) => {
+    const abort = () => { reject(signal.reason); };
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    void probe.then(value => {
+      signal.removeEventListener('abort', abort);
+      resolve(value);
+    }, error => {
+      signal.removeEventListener('abort', abort);
+      reject(error);
+    });
+  });
+}
+
+async function withReadyConnection<T>(
+  pluginID: string,
+  connectionID: string,
+  operation: () => Promise<T>,
+  { pinGeneration = false, reuseFreshSnapshot = false, beforeDispatch, signal }: ReadinessWaitOptions & {
+    readonly reuseFreshSnapshot?: boolean;
+    readonly beforeDispatch?: (() => Promise<void>) | undefined;
+  } = {},
+): Promise<T> {
+  signal?.throwIfAborted();
   const entry = getEntry(pluginID, connectionID);
+  const initialGeneration = entry.generation;
+  // Linger also keeps lifecycle events observed. Retaining a cold entry is not itself an observation.
+  const reuse = reuseFreshSnapshot && (entry.users > 0 || entry.idle !== undefined) && freshConnected(entry);
   const release = retain(entry);
   try {
-    try { await run(entry, 'check', true); } catch { /* Classify only connection-level check errors. */ }
-    if (entry.snapshot.phase !== 'connected') {
-      throw new Error(entry.snapshot.message || `Connection ${connectionID} is ${entry.snapshot.phase}. Connect before continuing.`);
+    // Let callAction arm cancellation, then confirm readiness again before dispatch.
+    if (reuse) await undefined;
+    const check = reuse && (entry.generation !== initialGeneration || freshConnected(entry))
+      ? undefined : run(entry, 'check', true);
+    const checkVersion = entry.version;
+    let checkFailure: unknown;
+    if (check) {
+      try { await (signal === undefined ? check : waitForProbe(check, signal)); }
+      catch (cause) { checkFailure = cause; }
+    }
+    signal?.throwIfAborted();
+    const { phase, message } = entry.snapshot;
+    if (phase !== 'connected') {
+      const detail = message || `Connection ${connectionID} is ${phase}. Connect before continuing.`;
+      const refusal = new Error(detail);
+      throw pinGeneration
+        ? Object.assign(refusal, readinessProblem(phase, detail, checkVersion === entry.version ? checkFailure : undefined))
+        : refusal;
     }
     const startedGeneration = entry.generation;
+    if (pinGeneration && startedGeneration !== initialGeneration) {
+      throw resetBeforeStart(connectionID);
+    }
+    const startedEventsEpoch = reuseFreshSnapshot ? actionEventsEpoch : undefined;
+    if (beforeDispatch) {
+      await beforeDispatch();
+      if (!readyGeneration(entry, startedGeneration, startedEventsEpoch)) {
+        throw resetBeforeStart(connectionID);
+      }
+    }
     const result = await operation();
-    if (entry.generation !== startedGeneration || entry.snapshot.phase !== 'connected') {
+    if (!readyGeneration(entry, startedGeneration, startedEventsEpoch)) {
       throw new Error(`Connection ${connectionID} changed while the operation was in progress. Retry after connecting.`);
     }
     return result;
@@ -304,6 +533,16 @@ export function getConnectionReadinessGeneration(pluginID: string, connectionID:
 export function isConnectionReadinessCurrent(pluginID: string, connectionID: string, expectedGeneration: number | undefined): boolean {
   const entry = entries.get(JSON.stringify([pluginID, connectionID]));
   return expectedGeneration !== undefined && entry?.generation === expectedGeneration && entry.snapshot.phase === 'connected';
+}
+
+/** Pin a live generation for repeated reads without rebuilding the route key on each check. */
+export function captureConnectionReadiness(pluginID: string, connectionID: string): { readonly generation: number; current(): boolean } | undefined {
+  const key = JSON.stringify([pluginID, connectionID]);
+  const entry = entries.get(key);
+  if (entry) {
+    const generation = entry.generation;
+    return { generation, current: () => entries.get(key) === entry && entry.generation === generation && entry.snapshot.phase === 'connected' };
+  }
 }
 
 /** Preserve useConnection's status return value while sharing explicit starts. */
@@ -343,4 +582,22 @@ export function invalidateConnectionReadiness(pluginID: string, connectionID: st
   recordReadinessInvalidation(pluginID);
   invalidate(entry, { phase: removed ? 'not-found' : 'checking', connection: removed ? undefined : entry.snapshot.connection });
   if (!removed && entry.users) void run(entry, 'check').catch(() => {});
+}
+
+/**
+ * Tests only: forget every connection and its linger, and stop listening, as a new window starts. Suites that share this module call
+ * it after each test. A release of what was retained before the reset does nothing, so a page that unmounts after it changes no count.
+ */
+export function resetConnectionReadinessForTests() {
+  resets++;
+  for (const entry of entries.values()) {
+    clearTimeout(entry.idle);
+    // An answer to an operation started before the reset is not published.
+    entry.version++;
+  }
+  entries.clear();
+  actionEventsListeners.clear();
+  activeUsers = 0;
+  idleEntries = 0;
+  stopIfUnused();
 }

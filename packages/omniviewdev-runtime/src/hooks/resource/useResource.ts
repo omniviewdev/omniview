@@ -32,6 +32,7 @@ export const useResource = ({
   const queryKey = resourceQueryKeys.resource(pluginID, request);
   const queryEnabled = enabled && !!request && readiness.phase === 'connected';
   const { mutateAsync: mutate } = useMutation({
+    retry: false,
     mutationFn: async (input: Omit<MutationRequest, 'route' | 'reference'>) => {
       if (!request) throw new Error('Resource target is not resolved');
       await requireConnectionReady(pluginID, request.request.route.connection);

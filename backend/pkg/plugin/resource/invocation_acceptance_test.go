@@ -5,10 +5,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -19,8 +21,8 @@ func TestUnissuedResourceInvocationCannotObserveOrOpenSource(t *testing.T) {
 	if err == nil {
 		t.Fatal("unissued request admitted")
 	}
-	if opened, err := ctrl.OpenSourceView(context.Background(), "supplied-actor", HostSourceViewRequest{TargetID: "unissued", Target: resource.ReadTarget{Route: resource.AccessRoute{Connection: "root"}, Provider: "supplied-actor", Authority: "unissued", Type: "opaque", Scope: resource.QueryScope{}, Representation: "native"}, Updates: "ifSupported"}); err == nil || opened.ViewID != "" {
-		t.Fatalf("unissued source view admitted: view=%q err=%v", opened.ViewID, err)
+	if opened, openErr := ctrl.openView(context.Background(), "supplied-actor", HostSourceViewRequest{TargetID: "unissued", Target: resource.ReadTarget{Route: resource.AccessRoute{Connection: "root"}, Provider: "supplied-actor", Authority: "unissued", Type: "opaque", Scope: resource.QueryScope{}, Representation: "native"}, Updates: "ifSupported"}); openErr == nil || opened.ViewID != "" {
+		t.Fatalf("unissued source view admitted: view=%q err=%v", opened.ViewID, openErr)
 	}
 }
 
@@ -48,22 +50,28 @@ func TestProviderDenialThroughRealGRPCDoesNotObserveResult(t *testing.T) {
 
 func TestDeniedNativeReadyOpenCreatesNoHandle(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
-	provider.StreamActionFunc = func(context.Context, resource.ActionRequest, chan<- resource.ActionEvent) error {
+	provider := startOperationProvider(t, ctrl)
+	provider.StreamActionFunc = func(context.Context, resource.ActionRequest, chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		return &resource.ResourceOperationError{Code: "FORBIDDEN", Title: "private", Message: "private"}
 	}
 	registerMockPlugin(ctrl, "container", setupGRPCProvider(t, provider))
 	id, err := ctrl.StreamAction(testInvocationContext(), "container", admittedActionRequest(t, ctrl, "container", "conn", "opaque", "start"))
-	if err == nil || id != "" || actionCount(ctrl.actions) != 0 {
-		t.Fatalf("denied open left handle: id=%q err=%v count=%d", id, err, actionCount(ctrl.actions))
+	if err == nil || id != "" || ctrl.Hub.Runs().Count() != 0 {
+		t.Fatalf("denied open left handle: id=%q err=%v count=%d", id, err, ctrl.Hub.Runs().Count())
+	}
+	if requireAppError(t, err).Code != "FORBIDDEN" {
+		t.Fatalf("native denial lost through transport: %v", err)
 	}
 }
 
 func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) {
 	ctrl, emitter := newTestControllerWithEmitter(t)
-	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
-	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, ch chan<- resource.ActionEvent) error {
-		for _, ev := range []resource.ActionEvent{{Type: "ready"}, {Type: "complete", Data: &resource.Value{Kind: "map", Map: map[string]resource.Value{"message": {Kind: "string", String: "complete"}}}}} {
+	provider := startOperationProvider(t, ctrl)
+	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+		for _, ev := range []sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{
+			{Type: sdkaction.EventReady},
+			{Type: sdkaction.EventComplete, Data: &resource.Value{Kind: "map", Map: map[string]resource.Value{"message": {Kind: "string", String: "complete"}}}},
+		} {
 			select {
 			case ch <- ev:
 			case <-ctx.Done():
@@ -73,13 +81,13 @@ func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) 
 		return nil
 	}
 	registerMockPlugin(ctrl, "hypervisor", setupGRPCProvider(t, provider))
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(context.Background())
 	id, err := ctrl.StreamAction(ctx, "hypervisor", admittedActionRequest(t, ctrl, "hypervisor", "conn", "opaque", "start"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ctrl.AttachStreamAction(invocation.NewScope(invocation.TrustedUI).Context(context.Background()), id); err == nil {
+	if _, err = ctrl.AttachStreamAction(invocation.NewScope(invocation.KindWindow).Context(context.Background()), id); err == nil {
 		t.Fatal("foreign owner attached")
 	}
 	if len(emitter.EventsWithKey("action/stream/"+id)) != 0 {
@@ -92,7 +100,7 @@ func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) 
 			t.Fatal(err)
 		}
 		if snapshot.Terminal {
-			if snapshot.Event.Type != "complete" {
+			if snapshot.Event.Type != sdkaction.EventComplete {
 				t.Fatalf("wrong terminal: %+v", snapshot)
 			}
 			break
@@ -107,7 +115,7 @@ func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) 
 	if err := ctrl.CancelStreamAction(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if actionCount(ctrl.actions) != 0 {
+	if ctrl.Hub.Runs().Count() != 0 {
 		t.Fatal("owning close leaked handle")
 	}
 }
@@ -156,9 +164,9 @@ func TestRegisteredSDKResourcerPreservesHostCorrelationThroughGRPC(t *testing.T)
 func TestResourceDiscoveryTransportFailureIsNotEmptySuccess(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{}
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		return canonicalTestCatalog("proof", "secret"), &resource.ResourceOperationError{Code: "FORBIDDEN", Title: "secret-title", Message: "secret-body"}
-	}
+	})
 	registerMockPlugin(ctrl, "container", setupGRPCProvider(t, provider))
 	result, err := ctrl.Catalog(testInvocationContext(), "container", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "route"}})
 	if result.Provider != "" || requireAppError(t, err).Code != "FORBIDDEN" {
@@ -169,8 +177,8 @@ func TestResourceDiscoveryTransportFailureIsNotEmptySuccess(t *testing.T) {
 func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	started := make(chan struct{})
-	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
-	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, _ chan<- resource.ActionEvent) error {
+	provider := startOperationProvider(t, ctrl)
+	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, _ chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()
@@ -178,11 +186,20 @@ func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 	registerMockPlugin(ctrl, "flat", setupGRPCProvider(t, provider))
 	ctx, cancel := context.WithCancel(testInvocationContext())
 	result := make(chan error, 1)
+	request := admittedActionRequest(t, ctrl, "flat", "route", "opaque", "start")
 	go func() {
-		_, err := ctrl.StreamAction(ctx, "flat", admittedActionRequest(t, ctrl, "flat", "route", "opaque", "start"))
+		_, err := ctrl.StreamAction(ctx, "flat", request)
 		result <- err
 	}()
-	<-started
+	select {
+	case <-started:
+	case err := <-result:
+		cancel()
+		t.Fatalf("open returned before reaching native stream: %v", err)
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("open did not reach native stream")
+	}
 	cancel()
 	select {
 	case err := <-result:
@@ -192,7 +209,7 @@ func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("pending open did not cancel")
 	}
-	if actionCount(ctrl.actions) != 0 {
+	if ctrl.Hub.Runs().Count() != 0 {
 		t.Fatal("canceled open left pending or public state")
 	}
 }
@@ -200,15 +217,15 @@ func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 func TestAcceptedProducerSurvivesCompletedOpenRequestCancellation(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	stopped := make(chan struct{})
-	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
-	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- resource.ActionEvent) error {
-		events <- resource.ActionEvent{Type: "ready"}
+	provider := startOperationProvider(t, ctrl)
+	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+		events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
 		<-ctx.Done()
 		close(stopped)
 		return ctx.Err()
 	}
 	registerMockPlugin(ctrl, "flat", setupGRPCProvider(t, provider))
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx, cancel := context.WithCancel(owner.Context(context.Background()))
 	id, err := ctrl.StreamAction(ctx, "flat", admittedActionRequest(t, ctrl, "flat", "route", "opaque", "start"))
 	if err != nil {
@@ -231,6 +248,17 @@ func TestAcceptedProducerSurvivesCompletedOpenRequestCancellation(t *testing.T) 
 	case <-stopped:
 	case <-time.After(time.Second):
 		t.Fatal("owning cancellation did not reach native stream")
+	}
+}
+
+func startOperationProvider(t *testing.T, ctrl *controller) *mockProvider {
+	t.Helper()
+	newTestActionRecorder(t, ctrl)
+	return &mockProvider{
+		CatalogFunc: lifecycleTestCatalog("opaque"),
+		GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+			ID: "start", Label: "Start", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+		}),
 	}
 }
 
@@ -346,6 +374,96 @@ func TestConnectionStateAggregateKeepsUnsupportedReadinessUnknown(t *testing.T) 
 	live := states["connected"][0]
 	if live.Readiness != types.ConnectionStatusConnected || live.ReadinessError != nil || len(live.Resources) != 0 {
 		t.Fatalf("unsupported peer prevented connected readiness: %+v", live)
+	}
+}
+
+func TestConnectionStateAggregateDeadlineAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		var deadline time.Time
+		ready := types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}
+		provider := &readinessTestProvider{mockProvider: &mockProvider{}, status: ready}
+		provider.statusFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+			end, ok := ctx.Deadline()
+			if !ok {
+				t.Fatal("unbounded provider read")
+			}
+			if id == "first" {
+				deadline = end
+				time.Sleep(time.Until(end) / 2)
+				return ready, nil
+			}
+			if !end.Equal(deadline) {
+				t.Fatal("second connection received a fresh budget")
+			}
+			<-ctx.Done()
+			return types.ConnectionStatus{}, ctx.Err()
+		}
+		registerMockPlugin(ctrl, "cloud", provider)
+		ctrl.connections["cloud"] = []types.Connection{{ID: "first"}, {ID: "second"}}
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		if states != nil || err == nil || !time.Now().Equal(deadline) {
+			t.Fatalf("expected whole read to fail at deadline, got %v, %v", states, err)
+		}
+		provider.statusFunc = nil
+		states, err = ctrl.GetAllConnectionStates(testInvocationContext())
+		if err != nil || len(states["cloud"]) != 2 {
+			t.Fatalf("retry did not return complete inventory: %v, %v", states, err)
+		}
+	})
+}
+
+func TestConnectionStateAggregateCallerCancellation(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctx, cancel := context.WithTimeout(testInvocationContext(), time.Second)
+	defer cancel()
+	want, _ := ctx.Deadline()
+	called := false
+	registerMockPlugin(ctrl, "cloud", &readinessTestProvider{
+		mockProvider: &mockProvider{},
+		statusFunc: func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+			called = true
+			if got, _ := ctx.Deadline(); !got.Equal(want) {
+				t.Fatal("caller deadline not preserved")
+			}
+			cancel()
+			return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
+		},
+	})
+	ctrl.connections["cloud"] = []types.Connection{{ID: "late"}}
+	if states, err := ctrl.GetAllConnectionStates(ctx); !called || states != nil || err == nil {
+		t.Fatalf("expected cancellation to discard late success: %v, %v", states, err)
+	}
+}
+
+func TestInventoryDiscoveryIsolatesUnavailablePlugins(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &readinessTestProvider{
+		mockProvider: &mockProvider{CatalogFunc: lifecycleTestCatalog("cloud::v1::Machine")},
+		status:       types.ConnectionStatus{Status: types.ConnectionStatusConnected},
+	}
+	registerMockPlugin(ctrl, "healthy", provider)
+	ctrl.connections["healthy"] = []types.Connection{{ID: "live"}}
+	// A fatal transport retirement leaves the profiles behind without a provider.
+	ctrl.connections["retired"] = []types.Connection{{ID: "stale"}}
+	registerMockPlugin(ctrl, "refused", &readinessTestProvider{
+		mockProvider: &mockProvider{},
+		statusFunc: func(_ context.Context, id string) (types.ConnectionStatus, error) {
+			if id == "private" {
+				return types.ConnectionStatus{}, resource.NewError("FORBIDDEN", "")
+			}
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+		},
+	})
+	ctrl.connections["refused"] = []types.Connection{{ID: "first"}, {ID: "private"}}
+
+	for _, want := range []types.ConnectionStatusCode{types.ConnectionStatusConnected, types.ConnectionStatusDisconnected} {
+		provider.status.Status = want
+		states, err := ctrl.DiscoverConnectionStates(testInvocationContext(), "")
+		if err != nil || len(states) != 1 || len(states["healthy"]) != 1 || states["healthy"][0].Readiness != want {
+			t.Fatalf("discovery must follow the healthy plugin alone: got %v, %v; want %s", states, err, want)
+		}
 	}
 }
 

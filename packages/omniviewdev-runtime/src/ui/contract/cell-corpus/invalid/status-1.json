@@ -1,0 +1,8 @@
+{
+  "refusal": "role",
+  "value": {
+    "kind": "status",
+    "label": "Running",
+    "role": "green"
+  }
+}

@@ -1,18 +1,16 @@
 name: Main macOS universal
 
-# The per-PR macOS build is a thin arm64 build on macos-15 (pr.yml). This
-# builds the universal (arm64 + amd64) host on every push to main, so a break
-# that only shows on x86_64 is seen minutes after the merge, not at the next
-# nightly. Compile gate only: nothing is uploaded, signed or published; the
-# signed universal build is desktop-build.yml (nightly, release, feature channel).
+# The universal (arm64 + amd64) host build: a compile gate, nothing is uploaded, signed or published (the signed build is desktop-build.yml). There is no macOS build on a pull request (N30): a break that
+# only shows on x86_64 or on darwin is seen here, in the nightly run, and `ci-main-red` opens its issue. NOT ON PULL REQUESTS AND NOT ON PUSHES TO MAIN (N34, the owner's order of 2026-11-25).
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "27 3 * * *"
+  workflow_dispatch:
 
-# A newer push supersedes a running build: it contains the older commit.
+# A run is never cancelled by a newer one.
 concurrency:
   group: main-macos-universal
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -27,7 +25,7 @@ env:
 jobs:
   build-universal:
     name: build-universal (darwin/universal)
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       GOWORK: "off"
@@ -67,17 +65,13 @@ jobs:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install Wails v3
-        shell: bash
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
-
       - name: Build workspace packages
         shell: bash
         run: task packages
 
       - name: Build frontend
         shell: bash
-        run: task common:build:frontend
+        run: task common:build:frontend GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
 
       - name: Build Omniview (universal)
         shell: bash
@@ -87,7 +81,7 @@ jobs:
           CGO_LDFLAGS: -mmacosx-version-min=13.0
           MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
-          HOST_MODFILE="$(task --silent host:prepare)"
+          HOST_MODFILE="$(task --silent host:prepare GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)")"
           bash build/darwin/build-universal.sh bin/Omniview -modfile="$HOST_MODFILE" -tags production -trimpath -buildvcs=false \
             -ldflags "-w -s \
               -X github.com/omniviewdev/omniview/internal/version.Version=0.0.0-main.${GITHUB_RUN_NUMBER} \

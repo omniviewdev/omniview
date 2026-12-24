@@ -1,5 +1,6 @@
-import { DataTable, Icon, type DataTableColumn, type DataTableSort } from '@omniviewdev/kit';
+import { Button, DataTable, Icon, IconButton, Stack, menuTrigger, useMenu, type DataTableColumn, type DataTableLayout, type DataTableSort } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
+import styles from './DataTable.examples.module.css';
 
 type Job = { readonly key: string; readonly name: string; readonly group: string; readonly state: string; readonly attempts: number; readonly created: number };
 
@@ -40,6 +41,17 @@ const columns: ReadonlyArray<DataTableColumn<Job>> = [
   attemptsColumn,
 ];
 
+const day = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+// `created` is not drawn until the person asks for it (`defaultHidden`); the identity is first and never hidden, whatever the layout says.
+const layoutColumns: ReadonlyArray<DataTableColumn<Job>> = [
+  { id: 'name', header: 'Name', fit: 'id', sortKey: (row) => row.name, text: (row) => row.name, cell: (row) => row.name },
+  { id: 'group', header: 'Group', fit: 'flex', sortKey: (row) => row.group, text: (row) => row.group, cell: (row) => row.group },
+  { id: 'created', header: 'Created', fit: 'flex', defaultHidden: true, sortKey: (row) => row.created, sortKind: 'number', text: (row) => day(row.created), cell: (row) => day(row.created) },
+  stateColumn,
+  attemptsColumn,
+];
+
 const twoLine: ReadonlyArray<DataTableColumn<Job>> = [
   {
     id: 'name',
@@ -63,6 +75,40 @@ const twoLine: ReadonlyArray<DataTableColumn<Job>> = [
 export const Default = () => {
   const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
   return <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={columns} sort={sort} onSortChange={setSort} maxHeight={320} />;
+};
+
+/**
+ * The columns the person chose are the page's: it keeps the `layout`, and the table draws it. The buttons stand in for what edits it. A column that is hidden is not
+ * a column of the table (its cells are never made); showing one renders each row in view once, and a width renders none. The sort is the page's too: the table keeps
+ * sorting by a column it does not draw.
+ */
+export const ColumnLayout = () => {
+  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  // The person has seen every column of the list: `order` names them all, and what they hid is in `hidden`.
+  const [layout, setLayout] = useState<DataTableLayout>({ order: ['name', 'group', 'created', 'state', 'attempts'], hidden: ['created'], widths: {} });
+  const hidden = layout.hidden ?? [];
+  const toggle = (id: string) => {
+    setLayout({ ...layout, hidden: hidden.includes(id) ? hidden.filter((entry) => entry !== id) : [...hidden, id] });
+  };
+
+  const widths = layout.widths ?? {};
+  const wide = widths.group !== undefined;
+  return (
+    <Stack gap={8}>
+      <Stack direction="row" gap={8} align="center">
+        <Button variant="secondary" pressed={!hidden.includes('created')} onClick={() => {
+          toggle('created');
+        }}>Created column</Button>
+        <Button variant="secondary" pressed={!hidden.includes('state')} onClick={() => {
+          toggle('state');
+        }}>State column</Button>
+        <Button variant="secondary" pressed={wide} onClick={() => {
+          setLayout({ ...layout, widths: wide ? {} : { group: 260 } });
+        }}>Wide group column</Button>
+      </Stack>
+      <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={layoutColumns} layout={layout} onLayoutChange={setLayout} sort={sort} onSortChange={setSort} maxHeight={320} />
+    </Stack>
+  );
 };
 
 /** Two-line rows (40 px): an identity with a second line under it. */
@@ -103,6 +149,26 @@ export const Selection = () => {
   );
 };
 
+/**
+ * The same column while the rows may be out of date: it stays, with every checkbox where it was and what was selected still marked, unavailable for the reason (its tip and its description), so that nothing moves when selecting goes and comes back. Pressing one changes nothing.
+ */
+export const SelectionUnavailable = () => (
+  <DataTable
+    label="Jobs"
+    rows={SMALL}
+    getRowKey={getRowKey}
+    columns={columns}
+    maxHeight={320}
+    selection={{
+      selected: new Set(['job-1', 'job-2']),
+      label: (row) => `Select ${row.name}`,
+      onToggle: () => undefined,
+      all: { state: 'mixed', label: `Select all ${SMALL.length} rows`, onToggle: () => undefined },
+      disabledReason: 'Jobs may be out of date. Refresh before acting on rows.',
+    }}
+  />
+);
+
 /** A click on a row is the pointer's convenience: the row paints under the pointer only because a click does something. */
 export const Activatable = () => {
   const [opened, setOpened] = useState('nothing');
@@ -125,3 +191,95 @@ export const Large = () => {
 
 /** No rows: the header stays; what to say about an empty list is the collection state's job. */
 export const Empty = () => <DataTable label="Jobs" rows={[]} getRowKey={getRowKey} columns={columns} maxHeight={200} />;
+
+/**
+ * `rowMenu` makes every row a context trigger for the view's one menu: right click, Shift+F10 or the Menu key from the focused link or the
+ * "..." button, one registration however many rows. The resolver runs when a menu opens and returns nothing for a key that names no row.
+ */
+export const RowMenu = () => {
+  const [rows, setRows] = useState<readonly Job[]>(SMALL);
+  const [last, setLast] = useState('nothing');
+  const menu = useMenu((key) => {
+    const row = key === undefined ? undefined : rows.find((candidate) => candidate.key === key);
+    if (row === undefined) {
+      return null;
+    }
+
+    return [
+      { kind: 'action', id: 'open', label: 'Open', icon: 'external-link', onSelect: () => {
+        setLast(`Opened ${row.name}`); 
+      } },
+      { kind: 'action', id: 'copy', label: 'Copy name', icon: 'copy', onSelect: () => {
+        setLast(`Copied ${row.name}`); 
+      } },
+      { kind: 'separator', id: 'before-remove' },
+      { kind: 'action', id: 'remove', label: 'Remove\u2026', icon: 'trash', destructive: true, disabled: row.state === 'Running' ? 'A running job cannot be removed' : false, onSelect: () => {
+        setRows((current) => current.filter((candidate) => candidate.key !== row.key));
+        setLast(`Removed ${row.name}`);
+      } },
+    ];
+  });
+  const menuColumns = useMemo<ReadonlyArray<DataTableColumn<Job>>>(() => [
+    {
+      id: 'name',
+      header: 'Name',
+      fit: 'id',
+      text: (row) => row.name,
+      cell: (row) => (
+        <Button variant="ghost" size="row" onClick={() => {
+          setLast(`Opened ${row.name}`);
+        }}>{row.name}</Button>
+      ),
+    },
+    stateColumn,
+    {
+      id: 'actions',
+      header: 'Actions',
+      hideHeader: true,
+      fit: 'fixed',
+      width: 40,
+      cell: (row) => <IconButton icon="ellipsis" label={`Actions for ${row.name}`} {...menuTrigger(menu, row.key)} />,
+    },
+  ], [menu]);
+  return (
+    <>
+      <DataTable label="Jobs" rows={rows} getRowKey={getRowKey} columns={menuColumns} rowMenu={menu} maxHeight={320} />
+      <p>{`Last: ${last}`}</p>
+    </>
+  );
+};
+
+const inReach: ReadonlyArray<DataTableColumn<Job>> = [
+  { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name },
+  { id: 'state', header: 'State', fit: 'fixed', width: 160, cell: (row) => row.state },
+  { id: 'group', header: 'Group', fit: 'fixed', width: 160, cell: (row) => <Button variant="ghost" size="row">{row.group}</Button> },
+  { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 96, align: 'end', cell: (row) => <span className={styles.commands}><Button size="row" variant="secondary">Open</Button><IconButton icon="ellipsis" label={`Actions for ${row.name}`} variant="ghost" size="row" /></span> },
+];
+
+/** A table wider than its room, as a page with the quick view beside it is: the identity pinned at the start, and the last column, fixed and with no header word (the row's commands), at the end, with the others passing under them. */
+export const CommandsInReach = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={inReach} maxHeight={320} />;
+
+/** The rows are on their way: the header stays as it will be, and eight placeholder rows as tall as rows stand where they will be (after 250 ms). Nothing around the table moves when the rows arrive. */
+export const Pending = () => (
+  <DataTable
+    label="Jobs"
+    rows={[]}
+    getRowKey={getRowKey}
+    columns={columns}
+    maxHeight={320}
+    pending
+    selection={{ selected: new Set(), label: (row) => `Select ${row.name}`, onToggle: () => undefined, disabledReason: 'Wait for the list to finish loading.' }}
+  />
+);
+
+/** The rows are read again and stay on screen: the selection column is held. It shows what is selected, says it is unavailable, and keeps its width. */
+export const SelectionHeld = () => (
+  <DataTable
+    label="Jobs"
+    rows={SMALL}
+    getRowKey={getRowKey}
+    columns={columns}
+    maxHeight={320}
+    selection={{ selected: new Set(['job-1', 'job-2']), label: (row) => `Select ${row.name}`, onToggle: () => undefined, disabledReason: 'Wait for the list to finish loading.', all: { state: 'mixed', label: 'Select all rows', onToggle: () => undefined } }}
+  />
+);

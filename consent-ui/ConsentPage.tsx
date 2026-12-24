@@ -1,0 +1,455 @@
+import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { createRoot } from 'react-dom/client';
+import { readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage } from './NativeArguments';
+
+const REQUEST_PATH = '/__omniview_consent/request';
+const ANSWER_PATH = '/__omniview_consent/answer';
+const RENDERED_PATH = '/__omniview_consent/rendered';
+const RESIZE_PATH = '/__omniview_consent/resize';
+const privateFetch = { cache: 'no-store', credentials: 'omit', redirect: 'error' } as const;
+
+const requestFields = [
+  'id', 'title', 'message', 'effect', 'sessionID', 'credentialID', 'mcpName',
+  'pluginName', 'connectionName', 'argumentsJSON', 'incarnation',
+] as const;
+// The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
+const subjectFields = ['name', 'kind', 'meta'] as const;
+const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
+const noteFields = ['text', 'source'] as const;
+// The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
+const MAX_NOTES = 4;
+const MAX_WARNINGS = 8;
+const MAX_NOTE_LENGTH = 256;
+const evidenceFields = ['label', 'value'] as const;
+const changeFields = ['path', 'op', 'before', 'after'] as const;
+const changeOps = ['add', 'replace', 'remove'] as const;
+// invocation.Target is encoded with these Go field names. The values are strings, not JS numbers.
+const targetFields = ['Provider', 'Connection', 'ResourceType', 'Object', 'Action'] as const;
+type Target = Readonly<Record<typeof targetFields[number], string>> & {
+  readonly Scope: Readonly<Record<string, string>> | null;
+};
+type JsonObject = Readonly<Record<string, unknown>>;
+
+/** What the host says the question is about, for display. Only `target` carries authority. */
+export type Subject = Readonly<Record<typeof subjectFields[number], string>>;
+
+/** The finding behind a fix or a rollback, by the ids of the check that found it. A rollback names the run it undoes. */
+export type Origin = {
+  readonly kind: 'fix' | 'rollback';
+  readonly checkID: string;
+  readonly checkVersion: string;
+  readonly findingID: string;
+  readonly fixID: string;
+  readonly evidenceHash?: string;
+  readonly ofRun?: string;
+};
+
+export type EvidenceRow = Readonly<Record<typeof evidenceFields[number], string>>;
+
+/** One change of a preview. A value is the JSON text of what it was or will be, and is absent where the op has none or the host withheld it. */
+export type Change = {
+  readonly path: string;
+  readonly op: typeof changeOps[number];
+  readonly before?: string;
+  readonly after?: string;
+};
+
+/** Why a fix or a rollback runs. The text is from the check and the changes are from the host's own preview. */
+export type RunContext = {
+  readonly checkID: string;
+  readonly checkTitle?: string;
+  readonly message?: string;
+  readonly verification?: string;
+  readonly evidence?: readonly EvidenceRow[];
+  readonly changes?: readonly Change[];
+  /** How many changes the preview found beyond the ones listed. */
+  readonly omittedChanges?: number;
+  /** When the preview was taken, in milliseconds since the epoch. Absent: no preview was taken. */
+  readonly previewedAt?: number;
+  /** Where what the server's dry run would store differs from the edit: `before` is what was asked for, `after` what the server would store. Only with a checked preview. */
+  readonly serverChanges?: readonly Change[];
+  /** How many such differences are not listed. */
+  readonly omittedServerChanges?: number;
+  /** The host computed the changes itself, from the stored object and the edited copy: the server has not checked them. Only with a preview. */
+  readonly unchecked?: true;
+  /** What else the person is told of the run. */
+  readonly notes?: readonly Note[];
+  /** What the preview of a fix said beside its changes: the plugin's text and the host's notices of what it left out. */
+  readonly warnings?: readonly string[];
+};
+
+/** A note in the host's words, or in a check's, which are quoted. */
+export type Note = { readonly text: string; readonly source: 'host' | 'check' };
+
+type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> & {
+  readonly kind: 'window' | 'agent';
+  readonly providerDeclared: boolean;
+  /** The confirm command's own wording, from the action's declared confirmation. Absent from older hosts. */
+  readonly label?: string;
+  readonly target: Target;
+  /** Only the host's own questions have one: the relay's and the settings' do not. */
+  readonly subject?: Subject;
+  readonly origin?: Origin;
+  /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
+  readonly pageOf?: string;
+  readonly context?: RunContext;
+  /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
+  readonly dependentCounts?: DependentCounts;
+  /** The resources that keys link to that one target, under the same rule. */
+  readonly linkedEvidence?: LinkedEvidence;
+};
+
+type Confirmation = BaseConfirmation & (
+  | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
+  | { readonly stage: NativeStage; readonly details: NativeDetails }
+);
+
+type Prompt = { readonly request: Confirmation; readonly challenge: string };
+
+export type ActionConfirmProps = {
+  readonly request: Confirmation;
+  readonly onDecision: (isApproved: boolean) => void;
+  /**
+   * Say, in CSS pixels, the height at which the page shows all of its content, whatever height the window has now.
+   * Say it after each commit that can change it. The host sizes the window to it. A page that never says it keeps
+   * the window's default height.
+   */
+  readonly onContentHeight?: (height: number) => void;
+};
+
+function isTarget(target: unknown): target is Target {
+  if (typeof target !== 'object' || target === null || !('Scope' in target)) {
+    return false;
+  }
+
+  const { Scope: scope } = target;
+  return targetFields.every(field => typeof (target as Partial<Target>)[field] === 'string')
+    && (scope === null || (typeof scope === 'object' && !Array.isArray(scope) && Object.values(scope).every(item => typeof item === 'string')));
+}
+
+const isJsonObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isOptionalText = (value: unknown): value is string | undefined => value === undefined || typeof value === 'string';
+// The members of an object and no others: a member the page does not know is one it would not show.
+const hasOnly = (value: JsonObject, fields: readonly string[]) => Object.keys(value).every(key => fields.includes(key));
+
+// The host writes an instant as RFC 3339 with up to nine digits of fraction. Dates take three, and every engine reads those the same way.
+const instant = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;
+function readInstant(text: string): number | undefined {
+  const parts = instant.exec(text);
+  const at = parts === null ? Number.NaN : Date.parse(`${parts[1]}.${(parts[2] ?? '').padEnd(3, '0').slice(0, 3)}${parts[3]}`);
+  return Number.isNaN(at) ? undefined : at;
+}
+
+function decodeSubject(value: unknown): Subject | undefined {
+  if (!isJsonObject(value) || !hasOnly(value, subjectFields)) {
+    return undefined;
+  }
+
+  const { name, kind, meta } = value;
+  return isText(name) && name !== '' && isText(kind) && isText(meta) ? { name, kind, meta } : undefined;
+}
+
+function decodeOrigin(value: unknown): Origin | undefined {
+  if (!isJsonObject(value) || !hasOnly(value, originFields)) {
+    return undefined;
+  }
+
+  const { kind, checkID, checkVersion, findingID, fixID, evidenceHash, ofRun } = value;
+  return (kind === 'fix' || kind === 'rollback') && isText(checkID) && isText(checkVersion) && isText(findingID) && isText(fixID)
+    && isOptionalText(evidenceHash) && isOptionalText(ofRun)
+    ? { kind, checkID, checkVersion, findingID, fixID, evidenceHash, ofRun } : undefined;
+}
+
+function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const rows: EvidenceRow[] = [];
+  for (const row of value as unknown[]) {
+    if (!isJsonObject(row) || !hasOnly(row, evidenceFields) || !isText(row.label) || !isText(row.value)) {
+      return undefined;
+    }
+
+    rows.push({ label: row.label, value: row.value });
+  }
+
+  return rows;
+}
+
+function decodeChanges(value: unknown): readonly Change[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const changes: Change[] = [];
+  for (const change of value as unknown[]) {
+    if (!isJsonObject(change) || !hasOnly(change, changeFields) || !isText(change.path) || !isOptionalText(change.before) || !isOptionalText(change.after)) {
+      return undefined;
+    }
+
+    const { path, op, before, after } = change;
+    if (op !== 'add' && op !== 'replace' && op !== 'remove') {
+      return undefined;
+    }
+
+    changes.push({ path, op, before, after });
+  }
+
+  return changes;
+}
+
+// A byte bound of the host holds in code units too: a text is never longer here than it was there.
+const isShortText = (value: unknown): value is string => isText(value) && value.length <= MAX_NOTE_LENGTH;
+
+function isNotes(value: unknown): value is readonly Note[] {
+  return Array.isArray(value) && value.length <= MAX_NOTES && value.every((note) =>
+    isJsonObject(note) && hasOnly(note, noteFields) && isShortText(note.text) && (note.source === 'host' || note.source === 'check'));
+}
+
+function isWarnings(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.length <= MAX_WARNINGS && value.every(isShortText);
+}
+
+function isOptionalCount(value: unknown): value is number | undefined {
+  return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+}
+
+function decodeContext(value: unknown): RunContext | undefined {
+  if (!isJsonObject(value) || !hasOnly(value, contextFields)) {
+    return undefined;
+  }
+
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings } = value;
+  const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
+  const listed = changes === undefined ? undefined : decodeChanges(changes);
+  const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
+  const previewedAt = isText(value.previewedAt) ? readInstant(value.previewedAt) : undefined;
+  if (!isText(checkID) || !isOptionalText(checkTitle) || !isOptionalText(message) || !isOptionalText(verification)
+    || !isOptionalCount(omittedChanges) || !isOptionalCount(omittedServerChanges)
+    || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined)
+    || (value.previewedAt !== undefined && previewedAt === undefined)
+    || (notes !== undefined && !isNotes(notes))
+    || (warnings !== undefined && !isWarnings(warnings))
+    // The host sends the mark only when it is true, and only with the time it computed the changes.
+    || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))
+    // What the server would store is known only from its dry run.
+    || (serverChanges !== undefined && stored === undefined)
+    || ((serverChanges !== undefined || omittedServerChanges !== undefined) && (previewedAt === undefined || unchecked === true))) {
+    return undefined;
+  }
+
+  // The host takes the changes from its own preview. Without a preview there are none, and a question that lists some is not one the mark "No preview" could stand beside.
+  if (previewedAt === undefined && ((listed?.length ?? 0) > 0 || (omittedChanges ?? 0) > 0)) {
+    return undefined;
+  }
+
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings };
+}
+
+function decodePrompt(value: unknown): Prompt | undefined {
+  if (typeof value !== 'object' || value === null || !('challenge' in value)
+    || typeof value.challenge !== 'string' || !value.challenge || !('request' in value)
+    || typeof value.request !== 'object' || value.request === null) {
+    return undefined;
+  }
+
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown };
+  const { stage } = data;
+  if ((data.kind !== 'window' && data.kind !== 'agent')
+    || typeof data.providerDeclared !== 'boolean'
+    || (data.label !== undefined && typeof data.label !== 'string')
+    || !requestFields.every(field => typeof data[field] === 'string')
+    || !data.id || !data.sessionID || !data.effect
+    || !isTarget(data.target) || (stage !== 'group' && data.target.Action === '')) {
+    return undefined;
+  }
+
+  // A member that is there and wrong is not a question the page can show; one that is there and right is drawn from a copy of what was read, never from the object the host sent.
+  const subject = data.subject === undefined ? undefined : decodeSubject(data.subject);
+  const origin = data.origin === undefined ? undefined : decodeOrigin(data.origin);
+  const context = data.context === undefined ? undefined : decodeContext(data.context);
+  const dependentCounts = data.dependentCounts === undefined ? undefined : readDependentCounts(data.dependentCounts);
+  const linkedEvidence = data.linkedEvidence === undefined ? undefined : readLinkedEvidence(data.linkedEvidence);
+  // The host says what depends on a target, and what keys link to it, for the one question of a destructive action that a window started, and for no other.
+  const destroys = stage === 'exact' && data.kind === 'window' && data.effect === 'destructive';
+  if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
+    || (data.context !== undefined && context === undefined)
+    // A page asks only through a window, and its plugin is named.
+    || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
+    || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
+    || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {
+    return undefined;
+  }
+
+  const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context, dependentCounts, linkedEvidence };
+  const { challenge } = value;
+  if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential' || stage === 'plugin-install') {
+    return { challenge, request: { ...request, stage } };
+  }
+
+  if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')
+    || request.kind !== 'window' || !request.target.Provider || data.pluginID !== request.target.Provider
+    || (request.effect !== 'write' && request.effect !== 'destructive')
+    || request.providerDeclared !== (stage !== 'resource-delete')
+    || (stage === 'resource-delete' && request.effect !== 'destructive')) {
+    return undefined;
+  }
+
+  const details = readNativeDetails(stage, request);
+  return details === undefined ? undefined : { challenge, request: { ...request, stage, details } };
+}
+
+async function getPrompt(signal: AbortSignal): Promise<Prompt> {
+  const response = await fetch(REQUEST_PATH, { ...privateFetch, signal });
+  if (response.status !== 200) {
+    throw new Error('Consent request unavailable');
+  }
+
+  const prompt = decodePrompt(await response.json());
+  if (!prompt) {
+    throw new Error('Invalid consent request');
+  }
+
+  return prompt;
+}
+
+async function sendDecision(challenge: string, approved: boolean): Promise<void> {
+  const response = await fetch(ANSWER_PATH, {
+    ...privateFetch,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challenge, approved }),
+  });
+  if (response.status !== 204) {
+    throw new Error('Consent decision not acknowledged');
+  }
+}
+
+// What the page tells the host about its window. The window is hidden until the page says the prompt is drawn, and
+// the height it reports then is the window's first. After that each new height resizes it. The window is hidden, so
+// animation frames do not fire: force layout and wait for fonts, never for a frame. One request at a time and in order,
+// so the last height the host hears is the page's latest. A failure only costs the host's own fallbacks (its timer, its
+// default height), so results are ignored.
+function windowSignals() {
+  let height: number | undefined;
+  let drawn = false;
+  let sent: Promise<void> = Promise.resolve();
+  const send = (path: string, value: number | undefined) => {
+    sent = sent.then(async () => {
+      try {
+        await fetch(path, {
+          ...privateFetch, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ height: value }),
+        });
+      } catch {
+        // Ignored: the host sizes and shows the window without it.
+      }
+    });
+  };
+
+  return {
+    height(next: number) {
+      if (next === height) {
+        return;
+      }
+
+      height = next;
+      if (drawn) {
+        send(RESIZE_PATH, next);
+      }
+    },
+    async rendered() {
+      document.documentElement.getBoundingClientRect();
+      await document.fonts?.ready;
+      drawn = true;
+      send(RENDERED_PATH, height);
+    },
+  };
+}
+
+type PageState =
+  | { readonly phase: 'confirm'; readonly prompt: Prompt }
+  | { readonly phase: 'loading' | 'unavailable' | 'sending' | 'sent' | 'unacknowledged' };
+
+const statusText = {
+  loading: 'Loading action request…',
+  unavailable: 'No action request is available. Close this window.',
+  sending: 'Sending decision…',
+  sent: 'Decision sent.',
+  unacknowledged: 'Could not verify delivery of the decision. Close this window.',
+} as const;
+
+export function ConsentPage({ Confirm }: { readonly Confirm: ComponentType<ActionConfirmProps> }) {
+  const [state, setState] = useState<PageState>({ phase: 'loading' });
+  const [signals] = useState(windowSignals);
+  const answered = useRef(false);
+
+  useEffect(() => {
+    const lifetime = new AbortController();
+    void getPrompt(lifetime.signal).then(
+      prompt => {
+        if (!lifetime.signal.aborted) {
+          setState({ phase: 'confirm', prompt });
+        }
+      },
+      () => {
+        if (!lifetime.signal.aborted) {
+          setState({ phase: 'unavailable' });
+        }
+      },
+    );
+    return () => {
+      lifetime.abort();
+    };
+  }, []);
+
+  const isConfirming = state.phase === 'confirm';
+  useEffect(() => {
+    // Once per prompt, after its first commit: styles are final and the question is in the document.
+    if (isConfirming) {
+      void signals.rendered();
+    }
+  }, [isConfirming, signals]);
+
+  if (state.phase !== 'confirm') {
+    const hasError = state.phase === 'unavailable' || state.phase === 'unacknowledged';
+    return <p role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
+  }
+
+  return <Confirm request={state.prompt.request} onContentHeight={signals.height} onDecision={isApproved => {
+    // Unmount the question immediately, and never retry a decision the host may have received.
+    if (answered.current) {
+      return;
+    }
+
+    answered.current = true;
+    setState({ phase: 'sending' });
+    void sendDecision(state.prompt.challenge, isApproved).then(
+      () => {
+        setState({ phase: 'sent' }); 
+      },
+      () => {
+        setState({ phase: 'unacknowledged' }); 
+      },
+    );
+  }} />;
+}
+
+export function mountConsent(Confirm: ComponentType<ActionConfirmProps>) {
+  const root = document.getElementById('root');
+  if (root === null) {
+    throw new Error('Missing consent page root');
+  }
+
+  // The native window may be shown as soon as the GET arrives. Block
+  // navigation via file drop and the browser context menu before requesting it.
+  for (const event of ['dragenter', 'dragover', 'drop', 'contextmenu']) {
+    window.addEventListener(event, interaction => {
+      interaction.preventDefault(); 
+    }, true);
+  }
+
+  createRoot(root).render(<ConsentPage Confirm={Confirm} />);
+}

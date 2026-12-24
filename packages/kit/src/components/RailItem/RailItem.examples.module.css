@@ -1,0 +1,6 @@
+@layer ov.components {
+  /* The width of the rail the items stand in: an item is as wide as its rail. */
+  .rail {
+    inline-size: 40px;
+  }
+}

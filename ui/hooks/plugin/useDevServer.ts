@@ -188,14 +188,15 @@ export function useDevBuildStream(
     });
 
     const offError = Events.On(
-      'plugin/devserver/error',
+      'plugin/devserver/problems',
       (ev) => {
         const payload = ev.data;
         if (payload.pluginID !== pluginID) {
           return;
         }
 
-        setErrors((prev) => [...prev, ...payload.errors]);
+        // The event carries the plugin's whole current list.
+        setErrors(payload.problems.map((problem) => ({ ...problem, severity: problem.severity === 'warning' ? 'warning' : 'error' })));
       },
     );
 

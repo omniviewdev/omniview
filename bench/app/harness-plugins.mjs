@@ -45,23 +45,28 @@ export function benchBootstrap() {
 }
 
 /**
- * Imports the in-page fake backend before anything else in ui/main.tsx and, for the profiling
- * build only, wraps the root in <Profiler>. The normal build adds the fake backend and its
- * bounded sampler and nothing else: its React is the app's own production React.
+ * Imports the in-page fake backend before the selected shell starts and, for the profiling
+ * build only, wraps the root in <Profiler>. Archive smoke uses the app's production React.
  *
- * @param {{ root: string, here: string, react: 'normal' | 'profiling' }} options
+ * @param {{ root: string, here: string, react: 'normal' | 'profiling', nextArchive: boolean }} options
  */
-export function instrumentEntry({ root, here, react }) {
-  const entry = path.join(root, 'ui/main.tsx');
+export function instrumentEntry({ root, here, react, nextArchive }) {
+  const entry = path.join(root, nextArchive ? 'ui-next/main.tsx' : 'ui/main.tsx');
+  const loader = nextArchive && path.join(root, 'ui-next/plugins/loader/importBundle.ts');
   const render = 'root.render(<App />)';
   return {
     name: 'bench-app-instrument-entry',
     enforce: 'pre',
     transform(code, id) {
+      // Next scopes SystemJS and the owner-bound runtime to a page load. Check exports against
+      // that live registry, never the empty global System or a second copy of the shared modules.
+      if (id === loader) {
+        return `${code}\nwindow.__ovBench.importShared = (plugin, name) => pageLoads.get(plugin).registry.import(sharedId(name));`;
+      }
       if (id !== entry) return undefined;
-      if (!code.includes(render)) throw new Error(`bench/app: ${render} not found in ui/main.tsx; update instrumentEntry()`);
       const backend = `import ${JSON.stringify(path.join(here, 'page/fake-backend.ts'))};`;
       if (react === 'normal') return `${backend}\n${code}`;
+      if (!code.includes(render)) throw new Error(`bench/app: ${render} not found in ui/main.tsx; update instrumentEntry()`);
       return [
         backend,
         `import { ProfiledRoot as __ProfiledRoot } from ${JSON.stringify(path.join(here, 'page/profiler.tsx'))};`,

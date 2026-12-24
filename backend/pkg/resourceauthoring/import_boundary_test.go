@@ -13,12 +13,14 @@ import (
 
 // The authoring service is the only authoring authority and holds no second
 // catalog or evaluator. It may read the catalog (resourcecatalog), parse with the
-// predicate profile's parser (query) and use CEL's parser and AST. It must not
+// predicate profile's parser (celprofile), read the query package's declarations
+// (query) and use CEL's parser and AST. It must not
 // reach into the resource controller, the Wails runtime, the CEL type checker or
 // evaluator, or any provider transport: those belong to the host controller and
 // to P13, and importing them here would invite a second implementation.
 func TestAuthoringImportBoundary(t *testing.T) {
 	allowed := map[string]bool{
+		"github.com/omniviewdev/plugin-sdk/pkg/celprofile":                  true,
 		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/query": true,
 		"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog":       true,
 		"github.com/omniviewdev/plugin-sdk/pkg/resource/v2":                 true,
@@ -27,12 +29,10 @@ func TestAuthoringImportBoundary(t *testing.T) {
 		"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes":  true, // tests only
 		"github.com/stretchr/testify/assert":                                    true, // tests only
 		"github.com/stretchr/testify/require":                                   true, // tests only
-		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph":     false,
 		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource":           false,
 		"github.com/wailsapp/wails/v3/pkg/application":                          false,
 		"github.com/omniviewdev/omniview/backend/pkg/apperror":                  false,
 		"github.com/omniviewdev/omniview/backend/pkg/invocation":                false,
-		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry":  false,
 		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/leasewire": false,
 		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/indexer":   false,
 		"cel.dev/cel-go/interpreter":                                            false,

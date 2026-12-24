@@ -1,0 +1,2201 @@
+import { tellBody } from '@omniviewdev/runtime/ui/testing';
+import type { DetailPageV1, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ResourceType, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MenuHost } from '@omniviewdev/kit';
+import type * as Kit from '@omniviewdev/kit';
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
+import { neighbourhood, node } from '../../graph/testing';
+import { installPopover } from '../../shell/notices/testing';
+import { recordedState } from '../../shell/settings/model/testing';
+import { openSession, SESSION_VERSION } from '../../shell/session';
+import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
+import type { TabsStore } from '../../shell/core/tabs';
+import { PluginManager } from '@omniviewdev/runtime/api';
+import type { ExtensionEdge, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
+import { runDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
+import { CancellablePromise } from '@wailsio/runtime';
+import { hostCatalogWithDelete } from './actions/hostCatalogTesting';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ServesGate } from './ServesGate';
+import { fakeFindingService } from './checks/testing';
+import type { ConnectionsApi } from './connections/api';
+import type { GraphSource } from './graphHost';
+import { unusedVerbs } from './homeTesting';
+import { PluginHost, type PluginHostProps } from './PluginHost';
+import type { PluginEntry } from './pluginStore';
+import { fakeProblemsService } from './problems/testing';
+import { createSourceDouble, link } from './relationships/testing';
+import { NO_ROUTE, type HostRoute, type PageLink } from './route';
+
+// The host's schema pages, through the window: a type of the plugin's catalog that no page of the plugin claims is listed, and one of its objects shown and edited, by the host from the catalog alone. Only the lowest transport is replaced (`@wailsio/runtime`'s
+// `Call` and `Events.On`), so the catalog, the binding views and what they are asked for are the runtime's own, and what the host opens and runs is read from the wire. The graph the Relationships section reads is a double, and the code editor is a stand-in
+// that shows what the page gave it and takes what a test types: both are tested where they are made.
+
+const hub = vi.hoisted((): { use: undefined | ((binding: unknown) => unknown) } => ({ use: undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
+  const original = await importOriginal<typeof RuntimeApi>();
+  return {
+    ...original,
+    useGraphBinding: (binding: unknown) => (hub.use !== undefined ? hub.use(binding) : original.useGraphBinding(binding as Parameters<typeof original.useGraphBinding>[0])),
+  };
+});
+
+vi.mock('@omniviewdev/kit', async (importOriginal) => ({
+  ...(await importOriginal<typeof Kit>()),
+  CodeEditor: (props: Kit.CodeEditorProps) => (
+    <textarea aria-label={props.accessibleLabel} value={props.value} readOnly={props.readOnly} data-writes={String(props.onChange !== undefined)} data-language={props.language as string} data-schema={JSON.stringify(props.schema ?? null)} onChange={(event) => props.onChange?.(event.target.value)} />
+  ),
+}));
+
+vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async (original) => ({
+  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn().mockResolvedValue(''),
+}));
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...await original<Record<string, unknown>>(), GetHostActions: async () => hostCatalogWithDelete(), GetActions: async () => wire.actions,
+}));
+
+const contribution = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Contribution: contribution,
+}));
+
+type WireCall = { readonly method: string; readonly args: readonly unknown[] };
+const wire = await vi.hoisted(async () => {
+  // A hoisted block runs before the file's static imports exist.
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  const ids = new Map<number, string>();
+  const text = readFileSync(path.resolve(process.cwd(), 'packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper.ts'), 'utf8');
+  for (const [, name, id] of text.matchAll(/export function (\w+)\([^)]*\)[^{]*\{\s*return \$Call\.ByID\((\d+)/g)) {
+    ids.set(Number(id), String(name));
+  }
+
+  const writeOnly: Record<string, unknown> = {};
+  // What the host says of the connection, and what it answers when it is asked to start it.
+  // `after` is run when the catalog has answered.
+  const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
+  // What the host holds of a resource, by address key (`ShownResource`).
+  const shown = new Map<string, unknown>();
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+});
+
+const afterwards = <T,>(given: T): T => {
+  wire.after?.();
+  return given;
+};
+
+const answer = (method: string, args: readonly unknown[]): unknown => {
+  switch (method) {
+    case 'CheckConnection': return { status: wire.checked, connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
+    case 'StartConnection': return { ...wire.start(), connection: { id: args[1], name: String(args[1]) }, details: '' };
+    case 'Catalog': return afterwards({
+      catalog: { provider: 'acme', revision: '1', types: wire.types, coverage: { kind: 'complete', paths: [] } },
+      // The host knows of every type that it has no write-only value, unless a test says otherwise; `null` is a type it cannot yet say it of.
+      writeOnly: Object.fromEntries((wire.types as ReadonlyArray<{ readonly type: string }>).flatMap(({ type }) => (wire.writeOnly[type] === null ? [] : [[type, wire.writeOnly[type] ?? {}]]))),
+    });
+    case 'ResolveTarget': {
+      if (wire.unresolved) {
+        throw new Error('The backend said no.');
+      }
+
+      const request = args[1] as { readonly type: string };
+      return {
+        targetId: `target-${request.type}`, catalogRevision: '1', authority: { continuity: 'connectionLocal', limitations: [] },
+        target: { route: { connection: 'north' }, provider: 'acme', authority: 'a1', type: request.type, scope: [{ dimension: 'bay', match: 'any' }], representation: 'raw' },
+      };
+    }
+
+    case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', targetId: 't', target: { route: { connection: 'north' } } };
+    case 'Preview': return wire.preview();
+    case 'Run': return wire.run();
+    case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
+    default: return {};
+  }
+};
+
+/* eslint-disable @typescript-eslint/naming-convention */
+/* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away; and `ByID` and `ByName` are Wails' names */
+vi.mock('@wailsio/runtime', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const asked = (method: string, args: unknown[]) => {
+    wire.calls.push({ method, args });
+    // A refusal the answer throws is a rejection of the call, as the host's is.
+    return Object.assign(Promise.resolve().then(() => answer(method, args)), { cancel: async () => {
+      wire.cancelled.push(method);
+    } });
+  };
+
+  return {
+    ...actual,
+    Call: {
+      ...(actual.Call as Record<string, unknown>),
+      ByID: (id: number, ...args: unknown[]) => asked(wire.ids.get(id) ?? `id:${String(id)}`, args),
+      ByName: (name: string, ...args: unknown[]) => asked(name.slice(name.lastIndexOf('.') + 1), args),
+    },
+    Events: { ...(actual.Events as Record<string, unknown>), On: (name: string, handler: (event: { data: unknown }) => void) => {
+      const held = wire.handlers.get(name) ?? new Set();
+      wire.handlers.set(name, held.add(handler));
+      return () => held.delete(handler);
+    } },
+    // Asked before an apply is sent: a window that is no desktop one checks its connection again.
+    System: { IsDesktop: () => false },
+  };
+});
+/* eslint-enable @typescript-eslint/naming-convention */
+/* oxlint-enable typescript/promise-function-async */
+
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 600 : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1117 });
+
+// jsdom has no modal dialog: a stand-in that opens the element, as the attribute does (the editor is one).
+const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void };
+dialog.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+
+const hints: TypePresentation = {
+  columns: [
+    { id: 'size', title: 'Size', path: ['config', 'size'], cell: 'number', priority: 0 },
+    { id: 'phase', title: 'Phase', path: ['phase'], cell: 'status', priority: 0 },
+    { id: 'owner', title: '<b>Owner</b>', path: ['config', 'owner'], cell: 'text', priority: 1 },
+    { id: 'ctor', title: 'Ctor', path: ['constructor'], cell: 'text', priority: 0 },
+  ],
+  createdField: ['made'],
+  statusRoles: { Spinning: 'running' },
+};
+
+const typed = (type: string, displayName: string, presentation?: TypePresentation): ResourceType => ({
+  type, displayName, identityDimensions: [{ name: 'bay', allowEmpty: false }], queryDimensions: [], representations: [{ id: 'raw', revision: '1' }], defaultRepresentation: 'raw',
+  capabilities: [{ operation: 'enumerate', scope: [] }], ...(presentation === undefined ? {} : { presentation }),
+});
+
+/** A type whose plugin reads one object of it by its ID. */
+const addressed = (type: string, displayName: string, patch: Partial<ResourceType> = {}): ResourceType => ({
+  ...typed(type, displayName), queryDimensions: [{ name: 'item', allowEmpty: false, selectsId: true }], ...patch,
+});
+
+const EDITABLE: ResourceType['capabilities'] = [{ operation: 'enumerate', scope: [] }, { operation: 'mutationUpdate', scope: [] }];
+
+const TYPES: readonly ResourceType[] = [
+  addressed('valves', 'Valve', { capabilities: EDITABLE, presentation: { readOnlyPaths: [['uid']] } }),
+  addressed('tanks', 'Tank', { capabilities: EDITABLE, history: { sensitive: true } }),
+  addressed('racks', 'Rack', { capabilities: EDITABLE }),
+  addressed('pumps', 'Pump', { presentation: { createdField: ['made'], statusField: ['phase'], statusRoles: { Spinning: 'running' }, conditionsField: { path: ['checks'], type: 'name', status: 'ok', reason: 'why', message: 'note', time: 'at' } } }),
+  addressed('vaults', 'Vault', { history: { sensitive: true } }),
+  typed('sprockets', 'Sprocket', hints),
+  typed('cogs', 'Cog'),
+  typed('stamps', 'Stamp', { createdField: ['made'] }),
+  typed('widgets', 'Widget'),
+  typed('grouped', 'Grouped'),
+  typed('quiet', 'Quiet', { list: 'none' }),
+];
+
+const listed: ListPageV1<(typeof WIDGETS)[number]> = { ...widgetPage('Widgets', answering(WIDGETS)), resourceType: 'type:acme/widgets' };
+const grouping: DetailPageV1 = {
+  kind: 'detail',
+  resourceType: 'type:acme/grouped',
+  definition: { kind: 'Grouped', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'gadgets', label: 'Gadgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
+};
+
+/** A list page that names a type of another provider claims nothing of this catalog's. */
+const elsewhere: ListPageV1<(typeof WIDGETS)[number]> = { ...widgetPage('Cogs', answering(WIDGETS)), resourceType: 'type:elsewhere/cogs' };
+const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme', phase: 'ready', contribution: acme({ pages: { ...acme().pages, widgets: listed, gadgets: elsewhere, grouped: grouping } }) }];
+
+// The plugin store of the window: a test can take the plugin through a recovery.
+const listeners = new Set<() => void>();
+let held = entries;
+const plugins = {
+  getSnapshot: () => held,
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+};
+
+const pluginIs = async (phase: 'loading' | 'ready') => act(async () => {
+  held = phase === 'ready' ? entries : [{ id: 'acme', name: 'Acme', phase }];
+  for (const listener of listeners) {
+    listener();
+  }
+
+  await Promise.resolve();
+});
+const noShells: readonly never[] = [];
+
+const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acme', page, connection: 'north', params: { type } });
+/** The route of the host's page of the object `id` of `type`, in the bay `east`. */
+const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
+
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session']) {
+  // The window mounts one host of menus, which the menu of a tree's row is drawn in.
+  const connections: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North lab' }, readiness: 'CONNECTED' }] }),
+    start: async () => ({ status: 'CONNECTED' }),
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
+  const host = (
+    <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(graph === undefined ? {} : { graph })} {...(problemsService === undefined ? {} : { problemsService })}
+      {...(authority === undefined ? {} : { connections })} {...(session === undefined ? {} : { session })}
+      terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+  );
+  const view = render(
+    <MenuHost>
+      <QueryClientProvider client={client}>
+        {authority === undefined ? host : <><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}>{host}</ExtensionAuthorityContext.Provider></>}
+      </QueryClientProvider>
+    </MenuHost>,
+  );
+  return { view, client, user: userEvent.setup() };
+}
+
+const LONG = { timeout: 8000 };
+const opens = () => wire.calls.filter((call) => call.method === 'Open').map((call) => {
+  const request = call.args[0] as { readonly binding: string; readonly projection?: string };
+  return { binding: JSON.parse(request.binding) as Record<string, unknown>, projection: request.projection === undefined ? undefined : JSON.parse(request.projection) as unknown };
+});
+
+const tell = async (name: string, data: unknown) => act(async () => {
+  for (const handler of wire.handlers.get(name) ?? []) {
+    handler({ data });
+  }
+
+  await Promise.resolve();
+});
+
+const text = (value: string): Value => ({ kind: 'string', value });
+const map = (value: Record<string, Value>): Value => ({ kind: 'map', value });
+/** A record as the host tells it to a reader that takes part of a body: partial, with what the source read (`read`) beside it. */
+const record = (type: string, id: string, body: Value, read = 'complete') => ({
+  key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' }, displayName: id, projectedFrom: read,
+  record: {
+    reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` },
+    ...tellBody(body), representation: { id: 'raw', revision: '1' }, coverage: { kind: 'partial', paths: [], reason: 'Reader projection.' },
+  },
+});
+
+/** Tells the view its records, and waits until the first of them is drawn: the runtime publishes a batch on the next frame. */
+async function rows(records: ReadonlyArray<{ readonly displayName: string }>) {
+  await waitFor(() => {
+    expect(wire.calls.some((call) => call.method === 'Sync')).toBe(true);
+  }, LONG);
+  const viewId = `view-${String(wire.views)}`;
+  const state = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+  await tell('viewdata/batch', { events: [
+    { viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshot', records },
+    { viewId, viewGeneration: 'one', sequence: '2', kind: 'snapshotEnd', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } }, state },
+  ] });
+  await screen.findByText(records[0].displayName, undefined, LONG);
+}
+
+/** The list's table, by its scroll region, which the page names with its title. */
+const table = async (title: string) => screen.findByRole('region', { name: title }, LONG);
+const headers = (within_: HTMLElement) => within(within_).getAllByRole('columnheader').map((header) => header.textContent?.trim()).filter(Boolean);
+const cellsOf = (region: HTMLElement, name: string) => within(within(region).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').map((cell) => cell.textContent);
+
+const width = window.innerWidth;
+beforeAll(() => {
+  installPopover();
+});
+beforeEach(() => {
+  // The handlers stay: the runtime subscribes to the views' events once for as long as a view it holds lingers.
+  wire.calls.length = 0;
+  wire.types = [...TYPES];
+  wire.writeOnly = {};
+  wire.unresolved = false;
+  wire.after = undefined;
+  wire.checked = 'CONNECTED';
+  wire.start = () => ({ status: 'CONNECTED', error: '' });
+  held = entries;
+  wire.shown.clear();
+  wire.actions = [];
+  hub.use = undefined;
+  window.innerWidth = 1440;
+});
+afterEach(() => {
+  cleanup();
+  resetConnectionReadinessForTests();
+  window.innerWidth = width;
+  window.location.hash = '';
+});
+
+describe('the schema list of a type no page claims', () => {
+  it('draws the name, the scope and the hinted columns, reads no schema, and asks for exactly the hinted paths', async () => {
+    show(at('sprockets'));
+    await rows([record('sprockets', 'alpha', map({
+      config: map({ size: { kind: 'int64', value: '12' }, owner: map({ team: text('not a scalar') }) }),
+      phase: text('Spinning'),
+      made: { kind: 'timestamp', value: '2026-12-20T00:00:00Z' },
+    }))]);
+
+    const region = await table('Sprocket');
+    expect(headers(region)).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', '<b>Owner</b>', 'Ctor']);
+    // The owner is a map and no member is called `constructor`: each is a dash, and nothing of a prototype is drawn.
+    const drawn = cellsOf(region, 'alpha').join('|');
+    expect(drawn).toContain('alpha|east|');
+    expect(drawn).toContain('|12|Spinning|');
+    expect(drawn).not.toContain('function');
+    expect(drawn).not.toContain('not a scalar');
+
+    expect(opens()).toEqual([{
+      binding: expect.objectContaining({ source: 'resources', plugin: 'acme', connection: 'north', type: 'sprockets' }),
+      projection: { noBody: true, fields: ['/made', '/config/size', '/phase', '/config/owner', '/constructor'], displayName: true },
+    }]);
+    expect(wire.calls.map((call) => call.method).filter((method) => /schema/i.test(method))).toEqual([]);
+  });
+
+  it('has the name and the scope with no hints, and asks for no part of a body', async () => {
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({}))]);
+    expect(headers(await table('Cog'))).toEqual(['Name', 'bay']);
+    expect(opens()[0]?.projection).toEqual({ noBody: true, displayName: true });
+  });
+
+  it('draws no hinted value of a record that its source read only partly', async () => {
+    show(at('sprockets'));
+    const body = map({ phase: text('Spinning'), made: text('2026-12-20T00:00:00Z') });
+    await rows([record('sprockets', 'whole', body), record('sprockets', 'part', body, 'partial')]);
+    const region = await table('Sprocket');
+    expect(cellsOf(region, 'whole').join('|')).toContain('Spinning');
+    expect(cellsOf(region, 'part').join('|')).not.toContain('Spinning');
+    expect(cellsOf(region, 'part').join('|')).toContain('part|east|');
+  });
+
+  it('binds nothing under the target of a connection that was replaced', async () => {
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({}))]);
+    await table('Cog');
+    const before = opens().length;
+
+    wire.unresolved = true;
+    await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'CONNECTED' });
+    expect(await screen.findByText('The type could not be read.', undefined, LONG)).toBeVisible();
+    expect(opens()).toHaveLength(before);
+  });
+
+  it('draws the columns of the catalog that a revisit reads again, not those of the one it held', async () => {
+    const first = show(at('cogs'));
+    await rows([record('cogs', 'beta', map({}))]);
+    await table('Cog');
+
+    // The host has more to show: the page on screen keeps its columns.
+    wire.types = [TYPES[0], typed('cogs', 'Cog', { columns: [{ id: 'teeth', title: 'Teeth', path: ['teeth'], cell: 'number', priority: 0 }] }), ...TYPES.slice(2)];
+    await tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'cogs', withdrawn: false });
+    expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'bay']);
+    first.view.unmount();
+
+    show(at('cogs'), first.client);
+    await waitFor(() => {
+      expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'bay', 'Teeth']);
+    }, LONG);
+  });
+
+  it('takes back the rows it was told of a list that is still read, when the host does', async () => {
+    show(at('cogs'));
+    await waitFor(() => {
+      expect(wire.calls.some((call) => call.method === 'Sync')).toBe(true);
+    }, LONG);
+    const viewId = `view-${String(wire.views)}`;
+    const state = { phase: 'loading', freshness: 'stale', coverage: 'partial', source: { owner: 'sessions', key: 'k' } };
+    const status = { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } };
+    await tell('viewdata/batch', { events: [{ viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [record('cogs', 'early', map({}))], status, state }] });
+    await screen.findByText('early', undefined, LONG);
+
+    await tell('viewdata/batch', { events: [{ viewId, viewGeneration: 'one', sequence: '2', kind: 'reset', reset: { reason: 'sourceReset', message: 'Source snapshot was read again.' } }] });
+    await waitFor(() => {
+      expect(screen.queryByText('early')).toBeNull();
+    }, LONG);
+  });
+
+  it('adds the age only where the type says where its creation time is', async () => {
+    show(at('stamps'));
+    await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
+    expect(headers(await table('Stamp'))).toEqual(['Name', 'bay', 'Age']);
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/made'], displayName: true });
+  });
+
+  it('draws one age where a hint is the age of the creation time', async () => {
+    wire.types = [typed('stamps', 'Stamp', { createdField: ['made'], columns: [{ id: 'since', title: 'Since', path: ['made'], cell: 'age', priority: 0 }] })];
+    show(at('stamps'));
+    await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
+    expect(headers(await table('Stamp'))).toEqual(['Name', 'bay', 'Since']);
+  });
+
+  it('keeps a wide-screen column off a narrow window', async () => {
+    window.innerWidth = 1280;
+    show(at('sprockets'));
+    await rows([record('sprockets', 'alpha', map({}))]);
+    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', 'Ctor']);
+  });
+
+  it('takes a withdrawn hint away, and draws what the catalog has of the type now', async () => {
+    show(at('sprockets'));
+    await rows([record('sprockets', 'alpha', map({ phase: text('Spinning') }))]);
+    const region = await table('Sprocket');
+    expect(headers(region)).toContain('Phase');
+
+    wire.types = [typed('sprockets', 'Sprocket', { columns: [...hints.columns!.slice(0, 1), { id: 'late', title: 'Late', path: ['late'], cell: 'text', priority: 0 }], statusRoles: hints.statusRoles }), ...TYPES.slice(1)];
+    await tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'sprockets', withdrawn: true });
+    await waitFor(() => {
+      expect(wire.calls.filter((call) => call.method === 'Catalog')).toHaveLength(2);
+    }, LONG);
+    await waitFor(() => {
+      expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).not.toContain('Phase');
+    }, LONG);
+    // The new type says no creation time either, so the age goes with it.
+    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(['Name', 'bay', 'Size', 'Late']);
+  });
+
+  it.each([
+    ['a list page of the plugin names', 'widgets'],
+    ['a detail page whose list is a page of the plugin names', 'grouped'],
+    ['the plugin says is listed only where it lists it', 'quiet'],
+    ['the plugin does not serve', 'nothing'],
+  ])('is not available for a type that %s', async (_case, type) => {
+    show(at(type));
+    expect(await screen.findByText('This list is not available.', undefined, LONG)).toBeVisible();
+    expect(opens()).toEqual([]);
+  });
+
+  it('links a name to the host\'s page of the object', async () => {
+    const { user } = show(at('cogs'));
+    await rows([record('cogs', 'beta', map({}))]);
+    await user.click(await screen.findByRole('link', { name: 'beta' }, LONG));
+    expect(await screen.findByRole('heading', { level: 1, name: 'beta' }, LONG)).toBeVisible();
+  });
+});
+
+/** Tells the view of a point read its one record, and waits until the object's identity is drawn. */
+async function object(told: unknown) {
+  await tellObject(told);
+  await waitFor(() => {
+    expect(document.querySelector('[data-detail-section="identity"]')).not.toBeNull();
+  }, LONG);
+}
+
+/** Tells the view of a point read its one record. */
+async function tellObject(told: unknown) {
+  await waitFor(() => {
+    expect(wire.calls.some((call) => call.method === 'Sync')).toBe(true);
+  }, LONG);
+  const viewId = `view-${String(wire.views)}`;
+  const state = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+  await tell('viewdata/batch', { events: [
+    { viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [told] },
+    { viewId, viewGeneration: 'one', sequence: '2', kind: 'snapshotEnd', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } }, state },
+  ] });
+}
+
+/** A record as a point read tells it: the whole object, unless `coverage` says the source read part of it. */
+const whole = (type: string, id: string, body: Value, coverage = 'complete') => ({
+  key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' },
+  record: {
+    reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` },
+    ...tellBody(body), representation: { id: 'raw', revision: '1' }, coverage: { kind: coverage, paths: [] },
+  },
+});
+
+const list = (value: readonly Value[]): Value => ({ kind: 'list', value });
+const sections = () => [...document.querySelectorAll('[data-detail-section]')].map((section) => section.getAttribute('data-detail-section'));
+const section = (id: string) => {
+  const found = document.querySelector<HTMLElement>(`[data-detail-section="${id}"]`);
+  expect(found, id).not.toBeNull();
+
+  return found!;
+};
+
+/** The value of the pair of the identity section under `label`. */
+const pair = (label: string) => within(section('identity')).getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement;
+const schemaCalls = () => opens().filter(({ binding }) => binding.source === 'schema');
+const reads = () => wire.calls.map((call) => call.method).filter((method) => ['Get', 'Enumerate', 'List', 'Schema', 'SchemaFields', 'EditorSchema', 'Run', 'Mutate'].includes(method));
+
+const PUMP = map({
+  made: { kind: 'timestamp', value: '2026-12-20T00:00:00Z' },
+  phase: text('Spinning'),
+  checks: list([map({ name: text('Ready'), ok: text('True'), why: text('Primed'), note: text('<a href="https://elsewhere.example">all good</a>'), at: text('2026-12-20T00:00:00Z') }), map({ name: list([]) })]),
+  config: map({ size: { kind: 'int64', value: '9007199254740993' }, peer: text('https://elsewhere.example/cogs/1') }),
+  note: text('hand-written'),
+});
+
+/** The window's graph sources over a graph double that says one neighbour of the object, and keeps what it was asked. */
+function related() {
+  const { source, asked, double } = createSourceDouble(neighbourhood([node('pumps', 'alpha', 0, 'live', [['bay', 'east']]), node('cogs', 'c', 1)], [link(0, 1, 'uses', { origin: 'live', from: '' })]));
+  hub.use = double.use as (binding: unknown) => unknown;
+  const recorded = recordedState([]);
+  const sources: GraphSource = { ...source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
+  return { sources, asked };
+}
+
+/** Tells the open schema view an event: its state, and the answer when the event carries one. */
+async function schemaEvent(sequence: string, state: Readonly<Record<string, string>>, answered?: string) {
+  const schema = answered === undefined ? {} : {
+    schema: {
+      type: 'pumps', target: { representation: { id: 'raw', revision: '1' } }, observation: answered, status: 'available',
+      root: '#/definitions/n1', document: { documentId: answered, schema: { definitions: { n1: { description: answered } } } },
+    },
+  };
+  await tell('viewdata/batch', { events: [{ viewId: `view-${String(wire.views)}`, viewGeneration: 'one', sequence, kind: 'schema', ...schema, state: { asOf: '2026-12-21T01:00:00Z', source: { owner: 'catalog', key: 'k' }, ...state } }] });
+}
+
+/** Opens the menu of the row of a tree that is named, and copies its path. */
+async function copyPath(user: ReturnType<typeof userEvent.setup>, field: string, row: RegExp) {
+  fireEvent.contextMenu(within(section(`field:${field}`)).getByRole('treeitem', { name: row }), { button: 2 });
+  await user.click(await screen.findByRole('menuitem', { name: 'Copy path' }, LONG));
+}
+
+describe('the schema page of one object', () => {
+  it('reads that one object, and draws identity, status, conditions, a tree of each other field and the relationships, with no schema read', async () => {
+    show(objectAt('pumps'), undefined, related().sources);
+    await object(whole('pumps', 'alpha', PUMP));
+
+    await waitFor(() => {
+      expect(sections()).toEqual(['identity', 'conditions', 'field:config', 'field:note', 'host/relationships']);
+    }, LONG);
+    expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
+    expect(pair('Name')).toHaveTextContent('alpha');
+    expect(pair('bay')).toHaveTextContent('east');
+    expect(pair('Status')).toHaveTextContent('Spinning');
+    expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'running');
+    const conditions = within(section('conditions'));
+    expect(conditions.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Type', 'Status', 'Reason', 'Message', 'Time']);
+    expect(conditions.getByText('Primed')).toBeInTheDocument();
+    // A value of the record is text: no link is made of what it holds.
+    expect(conditions.getByText('<a href="https://elsewhere.example">all good</a>')).toBeInTheDocument();
+    expect(within(section('field:config')).getByText('9007199254740993n')).toBeInTheDocument();
+    expect(document.querySelector('a[href*="elsewhere.example"]')).toBeNull();
+
+    // The host checks what the page checked, against its own catalog, at every open.
+    expect(opens().map(({ binding }) => binding)).toEqual([expect.objectContaining({
+      source: 'object', plugin: 'acme', require: 'pointNotSensitive',
+      subject: { route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } } },
+    })]);
+    expect(reads()).toEqual([]);
+  });
+
+  it('lists the findings of the object it read, after its values', async () => {
+    const reference = { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } };
+    const findings = fakeFindingService();
+    findings.ofResources([{
+      id: 'r-1', source: 'checks', key: 'f:f-1', severity: 'error', label: 'Pump runs dry', title: 'pump alpha runs dry.', sourceName: 'acme', targetName: 'alpha',
+      subject: { kind: 'resource', plugin: 'acme', connection: 'north', reference }, firstSeen: '', lastSeen: '', count: 1, state: 'open',
+    }]);
+    show(objectAt('pumps'), undefined, undefined, fakeProblemsService(findings).api);
+    await object(whole('pumps', 'alpha', PUMP));
+
+    await waitFor(() => {
+      expect(section('host/findings').textContent).toContain('Pump runs dry');
+    }, LONG);
+    // After what identifies the object and its conditions, before the field by field trees.
+    expect(sections()).toEqual(['identity', 'conditions', 'host/findings', 'field:config', 'field:note']);
+  });
+
+  it('shows a status word the type gives no role with the info role, cuts a long one, and draws a dash for a wrong shape', async () => {
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text(`Wobbling ${'x'.repeat(400)}`), made: { kind: 'int64', value: '7' } })));
+    const status = pair('Status');
+    expect(status.querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'info');
+    expect(status.textContent).toHaveLength(128);
+    expect(status.textContent).toMatch(/^Wobbling x+…$/);
+    expect(within(pair('Age')).getByRole('img', { name: 'Not applicable' })).toHaveTextContent('—');
+  });
+
+  it('draws a dash for a status that is no scalar and for conditions that are no list', async () => {
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: map({}), checks: text('broken') })));
+    expect(within(pair('Status')).getByRole('img', { name: 'Not applicable' })).toHaveTextContent('—');
+    expect(within(section('conditions')).getByRole('img', { name: 'Not applicable' })).toHaveTextContent('—');
+  });
+
+  it('shows the whole object read-only in Raw, and reads the schema only then, once', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', PUMP));
+    expect(schemaCalls()).toEqual([]);
+
+    await user.click(screen.getByRole('tab', { name: 'Raw' }));
+    const raw = await screen.findByRole('textbox', { name: 'Raw object' }, LONG);
+    expect(raw).toHaveAttribute('readonly');
+    expect(raw).toHaveAttribute('data-writes', 'false');
+    expect(raw).toHaveAttribute('data-language', 'yaml');
+    expect((raw as HTMLTextAreaElement).value).toContain('size: 9007199254740993\n');
+    expect(screen.queryByRole('button', { name: /save|edit|apply/i })).toBeNull();
+    await waitFor(() => {
+      expect(schemaCalls()).toHaveLength(1);
+    }, LONG);
+    expect(schemaCalls()[0]?.binding).toEqual(expect.objectContaining({ plugin: 'acme', connection: 'north', type: 'pumps' }));
+    await answerSchema(SCHEMA);
+
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
+    await user.click(screen.getByRole('tab', { name: 'Raw' }));
+    expect(await screen.findByRole('textbox', { name: 'Raw object' }, LONG)).toBeVisible();
+    expect(schemaCalls()).toHaveLength(1);
+    expect(reads()).toEqual([]);
+  });
+
+  it.each([
+    ['the plugin cannot read by its ID', 'cogs', 'This plugin cannot read one object of this type by its ID, so its values are not shown.'],
+    ['is marked sensitive', 'vaults', 'This type is marked sensitive, so its values are not shown.'],
+  ])('names an object of a type that %s, says why it shows no more, and reads nothing', async (_case, type, notice) => {
+    const graph = related();
+    show(objectAt(type), undefined, graph.sources);
+    expect(await screen.findByText(notice, undefined, LONG)).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
+    expect(pair('bay')).toHaveTextContent('east');
+    expect(sections()).toEqual(['identity']);
+    expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
+    expect(opens()).toEqual([]);
+    expect(reads()).toEqual([]);
+    // A live neighbourhood is read from the plugin's collections.
+    await act(async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        resolve();
+      }));
+      await promise;
+    });
+    expect(graph.asked).toEqual([]);
+  });
+
+  it('lists the findings of an object whose values it shows none of, by the address the route names', async () => {
+    const reference = { address: { provider: 'acme', authority: 'a1', type: 'vaults', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } };
+    const findings = fakeFindingService();
+    findings.ofResources([{
+      id: 'r-1', source: 'checks', key: 'f:f-1', severity: 'error', label: 'Vault is open', title: 'vault alpha is open.', sourceName: 'acme', targetName: 'alpha',
+      subject: { kind: 'resource', plugin: 'acme', connection: 'north', reference }, firstSeen: '', lastSeen: '', count: 1, state: 'open',
+    }]);
+    show(objectAt('vaults'), undefined, undefined, fakeProblemsService(findings).api);
+
+    await waitFor(() => {
+      expect(section('host/findings').textContent).toContain('Vault is open');
+    }, LONG);
+    expect(opens()).toEqual([]);
+  });
+
+  it('draws no value of an object that its source read only partly', async () => {
+    const graph = related();
+    const { user } = show(objectAt('pumps'), undefined, graph.sources);
+    await object(whole('pumps', 'alpha', PUMP, 'partial'));
+    expect(screen.getByText('Only part of this object was read, so its values are not shown.')).toBeVisible();
+    expect(sections()).toEqual(['identity']);
+    await user.click(screen.getByRole('tab', { name: 'Raw' }));
+    expect(await screen.findByText('Only part of this object was read, so its values are not shown.', undefined, LONG)).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(document.body.textContent).not.toContain('hand-written');
+    expect(document.body.textContent).not.toContain('Spinning');
+    expect(schemaCalls()).toEqual([]);
+    expect(graph.asked).toEqual([]);
+  });
+
+  it('copies the path of a row from the root of the object, not from its field', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ 'a/b~c': map({ replicas: text('two') }), note: text('hand-written') })));
+
+    await copyPath(user, 'a/b~c', /^replicas/);
+    expect(await navigator.clipboard.readText()).toBe('/a~1b~0c/replicas');
+    await copyPath(user, 'note', /^note/);
+    expect(await navigator.clipboard.readText()).toBe('/note');
+  });
+
+  it('gives the editor hover help only from a schema the binding vouches for now', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', PUMP));
+    const synced = wire.calls.filter((call) => call.method === 'Sync').length;
+    await user.click(screen.getByRole('tab', { name: 'Raw' }));
+    const raw = await screen.findByRole('textbox', { name: 'Raw object' }, LONG);
+    await waitFor(() => {
+      expect(wire.calls.filter((call) => call.method === 'Sync')).toHaveLength(synced + 1);
+    }, LONG);
+    const help = () => raw.getAttribute('data-schema');
+    const ready = { phase: 'ready', freshness: 'live', coverage: 'complete' };
+
+    await schemaEvent('1', ready, 'first');
+    await waitFor(() => {
+      expect(help()).toContain('first');
+    }, LONG);
+    await schemaEvent('2', { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await waitFor(() => {
+      expect(help()).toBe('null');
+    }, LONG);
+    // Ready again with no answer: what is held is still the answer from before the failure.
+    await schemaEvent('3', ready);
+    expect(help()).toBe('null');
+    await schemaEvent('4', ready, 'second');
+    await waitFor(() => {
+      expect(help()).toContain('second');
+    }, LONG);
+  });
+
+  it.each<[string, HostRoute]>([
+    ['of a type that a detail page of the plugin claims', objectAt('grouped')],
+    ['of a type the plugin does not serve', objectAt('nothing')],
+    ['that lacks a dimension of the object', objectAt('pumps', 'alpha', {})],
+    ['with a dimension the type has not', objectAt('pumps', 'alpha', { 'scope.bay': '=east', 'scope.deck': '=one' })],
+    ['with a dimension that is not written as a value', objectAt('pumps', 'alpha', { 'scope.bay': 'east' })],
+    ['with no value for a dimension that needs one', objectAt('pumps', 'alpha', { 'scope.bay': '=' })],
+    ['with no id', objectAt('pumps', '')],
+  ])('is not available, and reads nothing, for a route %s', async (_case, route) => {
+    show(route);
+    expect(await screen.findByText('A detail page for this type is not available.', undefined, LONG)).toBeVisible();
+    expect(opens()).toEqual([]);
+  });
+});
+
+const int = (value: string): Value => ({ kind: 'int64', value });
+const VALVE = map({ size: int('9007199254740993'), label: text('old'), phase: text('Open'), uid: text('u-1') });
+/** A rack: a list of slots, each with a value the server owns, a token nobody reads back and a member the server owns in one branch of a union. */
+const RACK_SCHEMA = {
+  $ref: '#/definitions/n1',
+  definitions: {
+    n1: { type: 'object', required: ['token'], properties: { label: { $ref: '#/definitions/n2' }, token: { $ref: '#/definitions/n3' }, slots: { $ref: '#/definitions/n4' }, mark: { $ref: '#/definitions/n6' } } },
+    n2: { type: 'string' }, n3: { type: 'string', writeOnly: true },
+    n4: { type: 'array', items: { $ref: '#/definitions/n5' } },
+    n5: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string' }, serial: { type: 'string', readOnly: true } } },
+    n6: { type: 'string', anyOf: [{ readOnly: true }, {}] },
+  },
+};
+
+const uint = (value: string): Value => ({ kind: 'uint64', value });
+const slot = (n: string, name: string): Value => map({ id: uint(n), name: text(name), serial: text(`s-${n}`) });
+const RACK = map({ label: text('old'), slots: list([slot('1', 'a'), slot('2', 'b')]), mark: text('m') });
+const rack = (body: Value, revision = '41') => {
+  const told = valve(body, revision);
+  return { ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, type: 'racks' } } } };
+};
+
+const SCHEMA = {
+  $ref: '#/definitions/n1',
+  definitions: {
+    n1: { type: 'object', properties: { bore: { $ref: '#/definitions/n2' }, label: { $ref: '#/definitions/n3' }, seal: { $ref: '#/definitions/n4' } } },
+    n2: { type: 'integer' }, n3: { type: 'string' }, n4: { type: 'string', readOnly: true },
+  },
+};
+
+/** The record of a valve as a point read tells it, at a revision of the source. */
+const valve = (body: Value, revision = '41', incarnation = 'alpha-1') => {
+  const told = whole('valves', 'alpha', body);
+  return { ...told, record: { ...told.record, reference: { ...told.record.reference, incarnation }, sourceRevision: revision } };
+};
+
+/** The page of the valve with its record told, and a way to tell the open view a later one. */
+async function openValve(body: Value = VALVE, name = 'valves', told = valve(body)) {
+  const shown = show(objectAt(name));
+  await object(told);
+  const viewId = `view-${String(wire.views)}`;
+  let sequence = 2;
+  const later = async (upsert: ReturnType<typeof valve>) => {
+    sequence += 1;
+    await tell('viewdata/batch', { events: [{ viewId, viewGeneration: 'one', sequence: String(sequence), kind: 'changes', upserts: [upsert] }] });
+    // The runtime publishes a batch on the next frame.
+    await act(async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        resolve();
+      }));
+      await promise;
+    });
+  };
+
+  return { ...shown, later };
+}
+
+/** Tells the schema view the edit opened its answer. */
+async function answerSchema(document: unknown) {
+  await waitFor(() => {
+    expect(schemaCalls()).toHaveLength(1);
+    expect(wire.calls.filter((call) => call.method === 'Sync').length).toBeGreaterThan(1);
+  }, LONG);
+  await tell('viewdata/batch', { events: [{
+    viewId: `view-${String(wire.views)}`, viewGeneration: 'one', sequence: '1', kind: 'schema',
+    schema: {
+      type: 'valves', target: { representation: { id: 'raw', revision: '1' } }, observation: 'o1',
+      ...(document === undefined ? { status: 'absent' } : { status: 'available', root: '#/definitions/n1', document: { documentId: 'd1', schema: { definitions: (document as typeof SCHEMA).definitions } } }),
+    },
+    state: { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'catalog', key: 'k' } },
+  }] });
+}
+
+const openRack = async (body: Value = RACK) => openValve(body, 'racks', rack(body));
+
+/** Opens the editor of the valve as YAML. */
+async function editYaml(user: ReturnType<typeof userEvent.setup>, document: unknown = undefined) {
+  await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+  await answerSchema(document);
+  await user.click(await screen.findByRole('radio', { name: 'YAML' }, LONG));
+  return screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }, LONG);
+}
+
+const type = (editor: HTMLTextAreaElement, from: string, to: string) => {
+  fireEvent.change(editor, { target: { value: editor.value.replace(from, to) } });
+};
+
+const sent = (method: 'Preview' | 'Run') => wire.calls.filter((call) => call.method === method).map((call) => ({
+  args: call.args.slice(0, -1),
+  request: JSON.parse(call.args.at(-1) as string) as { reference: { incarnation: string }; action?: string; input: { value: { object: Value; expectedRevision: Value; representation: Value } } },
+}));
+
+const preview = (patch: Record<string, unknown> = {}) => () => JSON.stringify({ changes: [{ path: '/label', op: 'replace', before: '"old"', after: '"new"' }], warnings: ['The server has not checked this change.'], blockers: [], ...patch });
+const failure = (code: string, patch: Record<string, unknown> = {}) => (): never => {
+  throw Object.assign(new Error('refused'), { type: 'urn:omniview:test', title: 'No', status: 409, code, detail: 'The host\'s sentence.', ...patch });
+};
+
+const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await screen.findByRole('button', { name }, LONG));
+const says = async (words: RegExp | string) => expect(await screen.findByText(words, undefined, LONG)).toBeInTheDocument();
+const typedLabel = async (user: ReturnType<typeof userEvent.setup>, document: unknown = undefined) => {
+  const editor = await editYaml(user, document);
+  type(editor, 'label: old', 'label: new');
+  return editor;
+};
+
+describe('an edit on the schema page of one object', () => {
+  beforeEach(() => {
+    wire.preview = preview();
+    wire.run = () => ({ record: { id: 'run-1' } });
+    wire.cancelled.length = 0;
+  });
+
+  it.each([
+    ['declares no update', 'pumps', 'This plugin does not declare that it can update objects of this type, so it cannot be edited here.'],
+    ['is marked sensitive', 'tanks', 'It cannot be edited here.'],
+    ['cannot be read by its ID', 'cogs', 'It cannot be edited here.'],
+  ])('is not offered for a type that %s, and the page says why', async (_case, name, reason) => {
+    show(objectAt(name));
+    if (name === 'pumps') {
+      await object(whole('pumps', 'alpha', PUMP));
+    }
+
+    await says(reason);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('is not offered for an object that its source read only partly', async () => {
+    show(objectAt('valves'));
+    await object(whole('valves', 'alpha', VALVE, 'partial'));
+    await says('It cannot be edited here.');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it.each([
+    ['a path the type names', 'uid: u-1', 'uid: u-2', /changes \/uid, which the server owns/],
+    ['a field the schema marks', 'label: old', 'label: old\nseal: mine', /changes \/seal, which the server owns/],
+  ])('refuses a change of %s before the host is asked, and names the path', async (_case, from, to, refusal) => {
+    const { user } = await openValve();
+    type(await editYaml(user, SCHEMA), from, to);
+    await press(user, 'Review');
+    await says(refusal);
+    expect(sent('Preview')).toEqual([]);
+    expect(sent('Run')).toEqual([]);
+  });
+
+  it('asks the host once per review, for the object read, at its revision, and draws the changes and warnings', async () => {
+    const { user } = await openValve();
+    const editor = await typedLabel(user);
+    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Review');
+    await says('The server has not checked this change.');
+    expect(screen.getByLabelText('Changes of this edit')).toHaveTextContent('/label');
+    const asked = sent('Preview');
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.args).toEqual(['acme']);
+    expect(asked[0]?.request).toMatchObject({ action: 'omniview/resource.apply.v1', reference: { incarnation: 'alpha-1' } });
+    expect(asked[0]?.request.input.value.expectedRevision).toEqual(text('41'));
+    // The form the draft was read in goes with it: the host refuses the object read in another one.
+    expect(asked[0]?.request.input.value.representation).toEqual(map({ id: text('raw'), revision: text('1') }));
+    // The whole object, with the one place changed and the whole number as it was.
+    expect(asked[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
+    expect(editor.value).toContain('label: new');
+    expect(sent('Run')).toEqual([]);
+  });
+
+  it('cannot be continued past a blocker', async () => {
+    wire.preview = preview({ blockers: ['This edit changes more than can be shown for approval. Make a smaller edit.'] });
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await says(/more than can be shown/);
+    await press(user, 'Continue');
+    expect(sent('Run')).toEqual([]);
+  });
+
+  it('runs the apply lane once, says nothing is saved until the host does, then shows the stored object', async () => {
+    const answered = Promise.withResolvers<unknown>();
+    wire.run = async () => answered.promise;
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await says('Waiting for approval in the confirmation window.');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(sent('Run')).toHaveLength(1);
+    expect(sent('Run')[0]?.args).toEqual(['acme', 'apply']);
+    expect(screen.queryByText(/^Saved/)).toBeNull();
+
+    await act(async () => {
+      answered.resolve({ record: { id: 'run-1' } });
+      await answered.promise;
+    });
+    await says('Saved.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The page still holds the object from before the write: it claims nothing of it, and offers no edit of it.
+    expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    await later(valve(map({ label: text('stored') }), '42'));
+    await says('Saved. The object is shown as the plugin stores it.');
+    expect(section('field:label')).toHaveTextContent('stored');
+    expect(await screen.findByRole('button', { name: 'Edit' }, LONG)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show current object' })).toBeNull();
+  });
+
+  it('gives back Edit on the person\'s word where the object does not change after a write', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await says('Saved.');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    await press(user, 'Show current object');
+    expect(await screen.findByRole('button', { name: 'Edit' }, LONG)).toBeVisible();
+    expect(screen.getByText('Saved.')).toBeVisible();
+    expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
+  });
+
+  it.each([
+    ['declined', failure('DECLINED', { notDispatched: true }), 'Not approved. Nothing was changed. Your draft is kept.'],
+    ['refused before it was sent', failure('UNSUPPORTED', { notDispatched: true }), 'Nothing was changed. The host\'s sentence.'],
+    ['cancelled before it was sent', failure('CANCELLED', { notDispatched: true }), 'Cancelled before anything was sent. Your draft is kept.'],
+    ['of unknown outcome', failure('TIMEOUT'), /the change may have been saved/],
+  ])('keeps the draft of a write that was %s, and says so', async (_case, run, words) => {
+    wire.run = run;
+    const { user } = await openValve();
+    const editor = await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await says(words);
+    expect(screen.queryByText(/^Saved/)).toBeNull();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(editor.value).toContain('label: new');
+  });
+
+  it('keeps the draft of a write that conflicts, and names what changed since it was read', async () => {
+    const { user, later } = await openValve();
+    wire.run = failure('CONFLICT', { notDispatched: true });
+    const editor = await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await says(/The object changed since you read it, so the edit was not made/);
+    await later(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '42'));
+    await says('Changed since you read it: /phase');
+    expect(editor.value).toContain('label: new');
+    expect(editor.value).toContain('phase: Open');
+  });
+
+  it('puts only the changed places onto a record that moved elsewhere', async () => {
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    await later(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '42'));
+    await press(user, 'Continue');
+    await waitFor(() => {
+      expect(sent('Run')).toHaveLength(1);
+    }, LONG);
+    expect(sent('Run')[0]?.request.input.value).toEqual({
+      object: map({ size: int('9007199254740993'), label: text('new'), phase: text('Shut'), uid: text('u-1') }), expectedRevision: text('42'),
+      representation: map({ id: text('raw'), revision: text('1') }),
+    });
+  });
+
+  it('holds back an edited place that changed underneath until the person keeps their value', async () => {
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(user, 'Review');
+    await says('/label changed underneath.');
+    // The place is named, never what either side holds there.
+    expect(screen.getByRole('list', { name: 'Changed underneath' }).textContent).not.toMatch(/theirs|new/);
+    expect(sent('Preview')).toEqual([]);
+    await press(user, 'Keep my value');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.expectedRevision).toEqual(text('42'));
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
+  });
+
+  it('refuses a draft made in a form that the object is no longer read in, before the host is asked', async () => {
+    const { user, later, client } = await openValve();
+    await typedLabel(user);
+    wire.types = TYPES.map((candidate) => (candidate.type === 'valves' ? { ...candidate, representations: [{ id: 'raw', revision: '2' }] } : candidate));
+    await act(async () => client.invalidateQueries());
+    const told = valve(VALVE);
+    await later({ ...told, record: { ...told.record, representation: { id: 'raw', revision: '2' } } });
+    await says('The object is now read in another form than this draft was made from, so this draft cannot be saved.');
+    await press(user, 'Review');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it.each([
+    ['before the review', false],
+    ['after the review', true],
+  ])('sends nothing when the object comes to hold every change %s, and offers the object', async (_case, reviewed) => {
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    if (reviewed) {
+      await press(user, 'Review');
+      await screen.findByRole('button', { name: 'Continue' }, LONG);
+    }
+
+    await later(valve(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }), '42'));
+    if (!reviewed) {
+      await press(user, 'Review');
+    }
+
+    await says('The object already has your changes. There is nothing to save.');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(sent('Preview')).toHaveLength(reviewed ? 1 : 0);
+    await press(user, 'Show current object');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent('Run')).toEqual([]);
+  });
+
+  it.each([
+    ['one element renamed', 'name: a', 'name: z', [slot('1', 'z'), slot('2', 'b')]],
+    ['the first element taken away', '  - id: 1\n    name: a\n    serial: s-1\n', '', [slot('2', 'b')]],
+    // A new element takes the kinds of the one that stood there.
+    ['an element put first', 'slots:\n', 'slots:\n  - id: 3\n    name: c\n', [map({ id: uint('3'), name: text('c') }), slot('1', 'a'), slot('2', 'b')]],
+    ['two elements swapped', '  - id: 1\n    name: a\n    serial: s-1\n  - id: 2\n    name: b\n    serial: s-2\n', '  - id: 2\n    name: b\n    serial: s-2\n  - id: 1\n    name: a\n    serial: s-1\n', [slot('2', 'b'), slot('1', 'a')]],
+  ])('sends a list with %s, each element not changed as it was typed in the record', async (_case, from, to, slots) => {
+    const { user } = await openRack();
+    type(await editYaml(user, RACK_SCHEMA), from, to);
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), slots: list(slots), mark: text('m') }));
+  });
+
+  it('refuses a change of what one branch of a union says is the server\'s', async () => {
+    const { user } = await openRack();
+    type(await editYaml(user, RACK_SCHEMA), 'mark: m', 'mark: mine');
+    await press(user, 'Review');
+    await says(/changes \/mark, which the server owns/);
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('offers no form of a schema it cannot read whole, says so, and still holds the paths of the type', async () => {
+    const chain = Object.fromEntries(Array.from({ length: 400 }, (_, at) => [`n${String(at + 2)}`, at === 399 ? { type: 'string' } : { allOf: [{ $ref: `#/definitions/n${String(at + 3)}` }] }]));
+    const { user } = await openValve();
+    const editor = await editYaml(user, { definitions: { n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, size: { type: 'integer', writeOnly: true } } }, ...chain } });
+    expect(screen.getByRole('radio', { name: 'Form' })).toHaveAttribute('aria-disabled', 'true');
+    // The marks are not all known: the text is the record's as it is.
+    expect(editor.value).toContain('size: 9007199254740993');
+    // Said under the switch, and as why Form cannot be chosen.
+    expect(screen.getAllByText('The schema of this type is too complex to read whole, so there is no form and the page may miss a read-only field. Edit the object as YAML.')).not.toHaveLength(0);
+    type(editor, 'uid: u-1', 'uid: u-2');
+    await press(user, 'Review');
+    await says(/changes \/uid, which the server owns/);
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('saves a form edit of another field where a required write-only value is not read, and sends no secret', async () => {
+    const { user } = await openRack();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+    await answerSchema(RACK_SCHEMA);
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    await user.clear(label);
+    await user.type(label, 'new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('new'), slots: list([slot('1', 'a'), slot('2', 'b')]), mark: text('m') }));
+  });
+
+  it('edits an object with a large double as YAML only', async () => {
+    const { user } = await openValve(map({ bore: { kind: 'double', value: 1e18 }, label: text('old'), uid: text('u-1') }));
+    const editor = await editYaml(user, SCHEMA);
+    expect(screen.getByRole('radio', { name: 'Form' })).toHaveAttribute('aria-disabled', 'true');
+    type(editor, 'label: old', 'label: new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ bore: { kind: 'double', value: 1e18 }, label: text('new'), uid: text('u-1') }));
+  });
+
+  it.each<[string, (client: QueryClient) => Promise<void>, (client: QueryClient) => Promise<void>]>([
+    ['the plugin recovers', async () => pluginIs('loading'), async () => pluginIs('ready')],
+    ['the catalog does not answer the type', async (client) => {
+      wire.types = [];
+      await act(async () => client.invalidateQueries());
+    }, async (client) => {
+      wire.types = [...TYPES];
+      await act(async () => client.invalidateQueries());
+    }],
+  ])('keeps the draft while %s, with Review off until the object is read again', async (_case, lose, back) => {
+    const { user, client } = await openValve();
+    await typedLabel(user);
+    await lose(client);
+    await says('The object is not being read, as while a connection is lost. Your draft is kept until you close it.');
+    await press(user, 'Review');
+    expect(sent('Preview')).toEqual([]);
+
+    await back(client);
+    await object(valve(VALVE));
+    await waitFor(() => {
+      expect(screen.queryByText(/is not being read/)).toBeNull();
+    }, LONG);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+  });
+
+  /** Drops the connection of the page and brings it back, then tells the object view that opens then the record as it is by then. */
+  const blip = async (told: ReturnType<typeof valve>) => {
+    const status = async (value: string) => tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: value });
+    const before = wire.views;
+    const reopened = () => opens().map(({ binding }) => binding.source);
+    const opened = reopened().length;
+    await status('DISCONNECTED');
+    await says('The object is not being read, as while a connection is lost. Your draft is kept until you close it.');
+    await status('CONNECTED');
+    await waitFor(() => {
+      expect(reopened().slice(opened)).toContain('object');
+      expect(wire.views - before).toBe(reopened().length - opened);
+    }, LONG);
+    const viewId = `view-${String(before + reopened().slice(opened).indexOf('object') + 1)}`;
+    await waitFor(() => {
+      expect(wire.calls.some((call) => call.method === 'Sync' && JSON.stringify(call.args).includes(viewId))).toBe(true);
+    }, LONG);
+    const state = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+    await tell('viewdata/batch', { events: [
+      { viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [told] },
+      { viewId, viewGeneration: 'one', sequence: '2', kind: 'snapshotEnd', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } }, state },
+    ] });
+    await waitFor(() => {
+      expect(screen.queryByText(/is not being read/)).toBeNull();
+    }, LONG);
+  };
+
+  it('puts the kept draft onto a newer record after the connection comes back', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    await blip(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '43'));
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(screen.queryByRole('list', { name: 'Changed underneath' })).toBeNull();
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Shut'), uid: text('u-1') }));
+    expect(sent('Preview')[0]?.request.input.value.expectedRevision).toEqual(text('43'));
+  });
+
+  it('is a conflict only where an edited place changed while the connection was away', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    await blip(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Shut'), uid: text('u-1') }), '43'));
+    await press(user, 'Review');
+    await says('/label changed underneath.');
+    expect(within(screen.getByRole('list', { name: 'Changed underneath' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('takes an element away from a list and one from a list inside another of it', async () => {
+    const nested = {
+      definitions: {
+        n1: { type: 'object', properties: { label: { type: 'string' }, slots: { type: 'array', items: { $ref: '#/definitions/n2' } } } },
+        n2: { type: 'object', properties: { name: { type: 'string' }, ports: { type: 'array', items: { $ref: '#/definitions/n3' } } } },
+        n3: { type: 'object', properties: { serial: { type: 'string', readOnly: true } } },
+      },
+    };
+    const holding = (name: string, ...serials: string[]) => map({ name: text(name), ports: list(serials.map((serial) => map({ serial: text(serial) }))) });
+    const { user } = await openRack(map({ slots: list([holding('a', 's1'), holding('b', 's2', 's3')]) }));
+    type(await editYaml(user, nested), '  - name: a\n    ports:\n      - serial: s1\n  - name: b\n    ports:\n      - serial: s2\n', '  - name: b\n    ports:\n');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ slots: list([holding('b', 's3')]) }));
+  });
+
+  it('still says a write may have been saved after the plugin recovers', async () => {
+    wire.run = async () => Promise.withResolvers<unknown>().promise;
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await press(user, 'Cancel');
+    await says('The change may have been saved. Check the object before you try again.');
+    await pluginIs('loading');
+    await pluginIs('ready');
+    await object(valve(VALVE));
+    await says('The change may have been saved. Check the object before you try again.');
+  });
+
+  it('keeps the person\'s answer off while a write is on its way', async () => {
+    wire.run = async () => Promise.withResolvers<unknown>().promise;
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await says('Waiting for approval in the confirmation window.');
+    expect(screen.getByText('Waiting for approval in the confirmation window.').closest('[role="status"]')).not.toBeNull();
+    await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
+    const keep = await screen.findByRole('button', { name: 'Keep my value' }, LONG);
+    expect(keep).toHaveAttribute('aria-disabled', 'true');
+    await user.click(keep);
+    await says('Waiting for approval in the confirmation window.');
+    await press(user, 'Cancel');
+    expect(wire.cancelled).toEqual(['Run']);
+    await says('The change may have been saved. Check the object before you try again.');
+  });
+
+  it('drops the review in flight when the person keeps their value, and reviews again', async () => {
+    wire.preview = async () => Promise.withResolvers<unknown>().promise;
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(user, 'Keep my value');
+    expect(wire.cancelled).toEqual(['Preview']);
+    wire.preview = preview();
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')).toHaveLength(2);
+  });
+
+  it('discards the changes on command, and only then lets the person switch', async () => {
+    const { user } = await openValve(map({ bore: int('3'), label: text('old'), uid: text('u-1') }));
+    const editor = await typedLabel(user, SCHEMA);
+    const formChoice = () => screen.getByRole('radio', { name: 'Form' });
+    expect(formChoice()).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('Comments in the YAML are not saved.')).toBeVisible();
+    await press(user, 'Discard changes');
+    expect(editor.value).toContain('label: old');
+    expect(formChoice()).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+  });
+
+  it('asks before Escape throws a changed draft away, and not for one with no change', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    // Escape reaches a modal dialog as its cancel event.
+    const escape = () => fireEvent(screen.getByRole('dialog', { name: 'Edit alpha' }), new Event('cancel', { cancelable: true }));
+    escape();
+    const asked = await screen.findByRole('dialog', { name: 'Discard your changes?' }, LONG);
+    await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: new');
+    escape();
+    await user.click(within(await screen.findByRole('dialog', { name: 'Discard your changes?' }, LONG)).getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await press(user, 'Edit');
+    await screen.findByRole('dialog', { name: 'Edit alpha' }, LONG);
+    escape();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('cannot save a draft onto a replacement of the object', async () => {
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    await later(valve(VALVE, '50', 'alpha-2'));
+    await says('The object was replaced since you started editing, so this draft cannot be saved.');
+    await press(user, 'Review');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('throws the draft away on Cancel', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Cancel');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await press(user, 'Edit');
+    await user.click(await screen.findByRole('radio', { name: 'YAML' }, LONG));
+    expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }, LONG)).value).toContain('label: old');
+  });
+
+  it('cancels a write that is waiting when the person cancels, and says it may have been saved', async () => {
+    wire.run = async () => Promise.withResolvers<unknown>().promise;
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await says('Waiting for approval in the confirmation window.');
+    await press(user, 'Cancel');
+    expect(wire.cancelled).toEqual(['Run']);
+    await says('The change may have been saved. Check the object before you try again.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('cancels the review in flight when the page goes', async () => {
+    wire.preview = async () => Promise.withResolvers<unknown>().promise;
+    const { user, view } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await waitFor(() => {
+      expect(sent('Preview')).toHaveLength(1);
+    }, LONG);
+    view.unmount();
+    expect(wire.cancelled).toContain('Preview');
+  });
+
+  it('edits writable fields in a form, and sends only what was typed there', async () => {
+    const { user } = await openValve(map({ bore: int('3'), label: text('old'), seal: text('s'), uid: text('u-1') }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+    await answerSchema(SCHEMA);
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    expect(screen.queryByRole('textbox', { name: /^seal/ })).toBeNull();
+    await user.clear(label);
+    await user.type(label, 'new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ bore: int('3'), label: text('new'), seal: text('s'), uid: text('u-1') }));
+  });
+});
+
+const CONDITIONED: TypePresentation = {
+  statusField: ['phase'], statusRoles: { Ready: 'healthy', Waiting: 'attention' },
+  conditionsField: { path: ['checks'], type: 'name', status: 'ok' },
+  statusConditions: [{ type: 'Silent', true: '' }, { type: 'Settled', true: 'Ready', false: 'Waiting' }, { type: 'Second', true: 'Later' }],
+};
+const check = (name: string, ok: Value): Value => map({ name: text(name), ok });
+const changed = async (type: string) => tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type, withdrawn: false });
+
+describe('the status of a type that reads it from conditions', () => {
+  it('draws the word of the first listed condition the record has, else the status field', async () => {
+    wire.types = [typed('cogs', 'Cog', CONDITIONED)];
+    show(at('cogs'));
+    await rows([
+      record('cogs', 'one', map({ phase: text('Plain'), checks: list([check('Second', text('True')), check('Settled', text('TRUE'))]) })),
+      record('cogs', 'two', map({ phase: text('Plain'), checks: list([check('Settled', { kind: 'bool', value: false })]) })),
+      record('cogs', 'three', map({ phase: text('Odd'), checks: list([check('Settled', text('Unsure')), check('Second', text('True'))]) })),
+      record('cogs', 'four', map({ phase: text('Held'), checks: list([check('Second', text('False'))]) })),
+      record('cogs', 'five', map({ phase: text('Bare') })),
+      // The first listed condition it has gives no word for its status: no later one is tried.
+      record('cogs', 'six', map({ phase: text('Quiet'), checks: list([check('Settled', text('True')), check('Silent', text('True'))]) })),
+    ]);
+
+    const region = await table('Cog');
+    expect(headers(region)).toEqual(['Name', 'bay', 'Status']);
+    expect(['one', 'two', 'three', 'four', 'five', 'six'].map((name) => cellsOf(region, name).at(-1))).toEqual(['Ready', 'Waiting', 'Odd', 'Held', 'Bare', 'Quiet']);
+    expect(within(region).getByText('Waiting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/phase', '/checks'], displayName: true });
+  });
+
+  it('draws one status where a hint is the status field', async () => {
+    wire.types = [typed('cogs', 'Cog', { statusField: ['phase'], columns: [{ id: 'phase', title: 'Phase', path: ['phase'], cell: 'status', priority: 0 }] })];
+    show(at('cogs'));
+    await rows([record('cogs', 'one', map({ phase: text('Open') }))]);
+    expect(headers(await table('Cog'))).toEqual(['Name', 'bay', 'Phase']);
+  });
+
+  it('says the same word on the page of one object', async () => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...CONDITIONED, statusConditions: [{ type: 'Settled', true: 'Ready' }] } })];
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('Plain'), checks: list([check('Settled', text('True'))]) })));
+    expect(pair('Status')).toHaveTextContent('Ready');
+    expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'healthy');
+  });
+});
+
+/** The window as an earlier run left it: these schema pages in tabs, the tab `active` on screen. */
+const restored = (tabs: Readonly<Record<string, PageLink>>, active: string) => {
+  const saved = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: { version: 1, active, tabs: Object.entries(tabs).map(([id, { plugin, page, params, connection }]) => ({ id, route: { plugin, contribution: page, params: { ...params, connection } }, key: `${plugin}:${String(page)}:${id}`, pinned: false, preview: false })) },
+    rail: null,
+    panel: { version: 1 },
+  });
+  return openSession({ read: async () => saved, write: async () => undefined, keep: async () => undefined }, saved);
+};
+
+const reopen = (tabs: Readonly<Record<string, PageLink>>, active: string) => render(
+  <MenuHost>
+    <QueryClientProvider client={new QueryClient()}>
+      <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} session={restored(tabs, active)} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+        terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+    </QueryClientProvider>
+  </MenuHost>,
+);
+
+const starts = () => wire.calls.filter((call) => call.method === 'StartConnection').length;
+/** Whatever a page would ask on its own has been asked. */
+const settled = async () => act(async () => {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+});
+
+describe('a schema page of a connection that is not started', () => {
+  beforeEach(() => {
+    wire.checked = 'DISCONNECTED';
+  });
+
+  it.each([
+    ['the list', at('pumps')],
+    ['the page of an object', objectAt('pumps')],
+  ])('starts it once when %s is restored on screen', async (_, route) => {
+    reopen({ one: route }, 'one');
+
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    expect(starts()).toBe(1);
+  });
+
+  it('says why it was refused, asks no more by itself, and Retry starts it', async () => {
+    wire.start = () => ({ status: 'UNAUTHORIZED', error: 'The sign in of north has expired.' });
+    const user = userEvent.setup();
+    reopen({ one: at('pumps') }, 'one');
+
+    expect(await screen.findByText(/The sign in of north has expired\./, undefined, LONG)).toBeVisible();
+    await settled();
+    expect(starts()).toBe(1);
+
+    wire.start = () => ({ status: 'CONNECTED', error: '' });
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    expect(starts()).toBe(2);
+  });
+
+  it('is not started for a tab until it is shown', async () => {
+    const user = userEvent.setup();
+    reopen({ shown: at('pumps'), unshown: { ...at('cogs'), connection: 'south' } }, 'shown');
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    await settled();
+    const started = () => wire.calls.filter((call) => call.method === 'StartConnection').map((call) => call.args[1]);
+    expect(started()).toEqual(['north']);
+
+    await user.click(screen.getAllByRole('tab', { name: /Cog|cogs/ })[0]);
+    await waitFor(() => {
+      expect(started()).toEqual(['north', 'south']);
+    }, LONG);
+  });
+
+  const shows = async (user: ReturnType<typeof userEvent.setup>, title: RegExp) => user.click(screen.getAllByRole('tab', { name: title })[0]);
+
+  it('is started again when a tab is shown again and finds it stopped', async () => {
+    wire.checked = 'CONNECTED';
+    const user = userEvent.setup();
+    reopen({ one: at('pumps'), two: at('nothing') }, 'one');
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    await shows(user, /nothing/);
+    await screen.findByText('This list is not available.', undefined, LONG);
+
+    wire.checked = 'DISCONNECTED';
+    await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
+    await settled();
+    expect(starts()).toBe(0);
+    await shows(user, /Pump/);
+
+    await waitFor(() => {
+      expect(starts()).toBe(1);
+    }, LONG);
+  });
+
+  it('is started once for two tabs that are gone between', async () => {
+    const user = userEvent.setup();
+    reopen({ one: at('pumps'), two: at('cogs') }, 'one');
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+
+    for (const title of [/cogs|Cog/, /pumps|Pump/, /cogs|Cog/, /pumps|Pump/]) {
+      await shows(user, title);
+      await settled();
+    }
+
+    expect(starts()).toBe(1);
+  });
+
+  it('is started when the plugin, starting as the page opened, has started', async () => {
+    wire.checked = 'FAILED';
+    reopen({ one: at('pumps') }, 'one');
+    await screen.findByText('The connection is not ready.', undefined, LONG);
+    expect(starts()).toBe(0);
+
+    wire.checked = 'DISCONNECTED';
+    await tell('plugin/state_change', { pluginID: 'acme', from: 'Starting', to: 'Running', reason: '' });
+
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+    expect(starts()).toBe(1);
+  });
+
+  it.each(['UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND'])('is not started behind the person\'s disconnect on a page that opened %s', async (status) => {
+    wire.checked = status;
+    reopen({ one: at('pumps') }, 'one');
+    await screen.findByRole('button', { name: 'Retry' }, LONG);
+
+    await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
+    await settled();
+
+    expect(starts()).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(starts()).toBe(1);
+    }, LONG);
+  });
+
+  it('is not started again when it stops while the page is up', async () => {
+    wire.checked = 'CONNECTED';
+    reopen({ one: at('pumps') }, 'one');
+    await waitFor(() => {
+      expect(opens()).toHaveLength(1);
+    }, LONG);
+
+    wire.checked = 'DISCONNECTED';
+    await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'DISCONNECTED' });
+    await settled();
+
+    expect(starts()).toBe(0);
+  });
+});
+
+describe('Home after a schema page', () => {
+  it('lists the connection the page was read in among the recent ones', async () => {
+    const connections: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => Promise.resolve({ acme: ['north', 'south'].map((id) => ({ connection: { id, name: id }, readiness: 'CONNECTED' as const })) }),
+      start: async () => Promise.resolve({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: () => () => undefined,
+    };
+    const client = new QueryClient();
+    const shown = (link: PageLink) => (
+      <MenuHost>
+        <QueryClientProvider client={client}>
+          <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} connections={connections}
+            terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+        </QueryClientProvider>
+      </MenuHost>
+    );
+    const view = render(shown({ ...at('cogs'), connection: 'south' }));
+    await rows([record('cogs', 'beta', map({}))]);
+
+    view.rerender(shown({ plugin: 'host', page: 'home', connection: undefined, params: {} }));
+
+    const recent = await screen.findByRole('region', { name: 'Recent' }, LONG);
+    expect(recent).toHaveTextContent('south');
+    expect(recent).not.toHaveTextContent('north');
+  });
+});
+
+const header = () => document.querySelector<HTMLElement>('[data-detail-part="header"]')!;
+
+describe('a long scope value in the header of one object', () => {
+  it('is cut to a word, so that the age stays on the line', async () => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { createdField: ['made'] } })];
+    const bay = 'e'.repeat(400);
+    show(objectAt('pumps', 'alpha', { 'scope.bay': `=${bay}` }));
+    const told = whole('pumps', 'alpha', map({ made: { kind: 'timestamp', value: new Date(Date.now() - 3 * 86_400_000).toISOString() } }));
+    await object({ ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, scope: [{ dimension: 'bay', value: bay }] } } } });
+
+    await waitFor(() => {
+      expect(header()).toHaveTextContent('3d');
+    }, LONG);
+    expect(header().textContent).toContain(`${'e'.repeat(127)}…`);
+    expect(header().textContent).not.toContain('e'.repeat(129));
+  });
+});
+
+describe('the header of the schema page of one object', () => {
+  const WITH_AGE: TypePresentation = { createdField: ['made'], statusField: ['phase'], statusRoles: { Spinning: 'running' } };
+  const made: Value = { kind: 'timestamp', value: new Date(Date.now() - 3 * 86_400_000).toISOString() };
+
+  beforeEach(() => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: WITH_AGE })];
+  });
+
+  it('says the status with the tone the type declares, and a line of its type, scope and age', async () => {
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('Spinning'), made })));
+
+    await waitFor(() => {
+      expect(header()).toHaveTextContent('Spinning');
+    }, LONG);
+    expect(header().querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'running');
+    expect(header()).toHaveTextContent('Pump');
+    expect(header()).toHaveTextContent('east');
+    expect(header()).toHaveTextContent('3d');
+  });
+
+  it('keeps an unknown status unknown', async () => {
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('Unknown'), made })));
+
+    await waitFor(() => {
+      expect(header()).toHaveTextContent('Unknown');
+    }, LONG);
+    expect(header().querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'info');
+  });
+
+  it('holds no write-only value, and no stand-in for one', async () => {
+    wire.writeOnly = { pumps: { paths: [[{ Kind: 'field', Name: 'phase' }], [{ Kind: 'field', Name: 'made' }]] } };
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('hush-phase'), made })));
+
+    await waitFor(() => {
+      expect(header()).toHaveTextContent('east');
+    }, LONG);
+    expect(header()).not.toHaveTextContent(/hush|3d|Withheld/i);
+    expect(header().querySelector('[data-ov-role]')).toBeNull();
+  });
+
+  it('leads back to the list of the type from the path, as the page of a plugin does', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('Spinning'), made })));
+
+    const path = screen.getByRole('navigation', { name: 'Current resource' });
+    await user.click(await within(path).findByRole('button', { name: 'Pump' }, LONG));
+
+    expect(await table('Pump')).toBeInTheDocument();
+  });
+});
+
+describe('the first visit of a list whose schema is not read yet', () => {
+  it('takes the columns of the first verdict, with its rows still drawn, and the columns that come later', async () => {
+    wire.writeOnly = { sprockets: null };
+    wire.types = [typed('sprockets', 'Sprocket')];
+    show(at('sprockets'));
+    await rows([record('sprockets', 'alpha', map({ state: text('Up'), made: { kind: 'timestamp', value: '2026-12-20T00:00:00Z' } }))]);
+    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay']);
+
+    wire.writeOnly = {};
+    wire.types = [typed('sprockets', 'Sprocket', { ...hints, statusField: ['state'] })];
+    await changed('sprockets');
+    await waitFor(() => {
+      expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toContain('Size');
+    }, LONG);
+    // The view with the new fields has told nothing yet: the rows of the last one stand, and draw what they hold.
+    const drawn = () => screen.getByRole('region', { name: 'Sprocket' });
+    expect(headers(drawn()).slice(0, 4)).toEqual(['Name', 'bay', 'Status', 'Age']);
+    expect(cellsOf(drawn(), 'alpha')[2]).toBe('Up');
+    expect(cellsOf(drawn(), 'alpha')[3]).toMatch(/\d/);
+
+    wire.types = [typed('sprockets', 'Sprocket', { ...hints, columns: [...hints.columns!, { id: 'late', title: 'Late', path: ['late'], cell: 'text', priority: 0 }] })];
+    await changed('sprockets');
+    await waitFor(() => {
+      expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toContain('Late');
+    }, LONG);
+  });
+
+  it('adds the columns that a plugin publishes a moment after the first visit, to the list that is up, in its sort', async () => {
+    wire.types = [typed('sprockets', 'Sprocket', { columns: [hints.columns![0]] })];
+    const { user } = show(at('sprockets'));
+    const sized = (id: string, size: string) => record('sprockets', id, map({ config: map({ size: { kind: 'int64', value: size } }), phase: text('Spinning') }));
+    await rows([sized('alpha', '2'), sized('beta', '10')]);
+    const region = await table('Sprocket');
+    await user.click(within(region).getByRole('button', { name: 'Size' }));
+    const order = () => within(screen.getByRole('region', { name: 'Sprocket' })).getAllByRole('row').slice(1).map((row) => (/alpha|beta/.exec(row.textContent ?? '') ?? [''])[0]);
+    const before = order();
+
+    // The plugin's catalog has the type's hints now, under its next revision.
+    wire.types = [typed('sprockets', 'Sprocket', { ...hints, statusField: ['made'] })];
+    await changed('sprockets');
+
+    await waitFor(() => {
+      expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(expect.arrayContaining(['Status', 'Size', '<b>Owner</b>']));
+    }, LONG);
+    const drawn = screen.getByRole('region', { name: 'Sprocket' });
+    // It is the same list, so what the person did with it (its widths, its selection, where it is scrolled to) stays with it.
+    expect(drawn).toBe(region);
+    expect(order()).toEqual(before);
+    expect(within(drawn).getByRole('columnheader', { name: /Size/ })).toHaveAttribute('aria-sort', 'ascending');
+  });
+});
+
+describe('a type the catalog did not hold', () => {
+  const catalogs = () => wire.calls.filter((call) => call.method === 'Catalog').length;
+
+  it('is read from the catalog again, and opens', async () => {
+    wire.types = TYPES.filter(({ type }) => type !== 'cogs');
+    const before = catalogs();
+    wire.after = () => {
+      wire.types = [...TYPES];
+    };
+
+    show(at('cogs'));
+
+    await rows([record('cogs', 'beta', map({}))]);
+    expect(await table('Cog')).toBeInTheDocument();
+    expect(catalogs() - before).toBe(2);
+  });
+
+  it('is read again when its tab is shown again, once for each time', async () => {
+    const user = userEvent.setup();
+    wire.types = TYPES.filter(({ type }) => type !== 'cogs');
+    reopen({ one: at('cogs'), two: at('sprockets') }, 'one');
+    await screen.findByText('This list is not available.', undefined, LONG);
+    await settled();
+    expect(catalogs()).toBe(2);
+    await user.click(screen.getAllByRole('tab', { name: /Sprocket|sprockets/ })[0]);
+    await table('Sprocket');
+
+    // The type is installed while the tab is hidden.
+    wire.types = [...TYPES];
+    await user.click(screen.getAllByRole('tab', { name: /cogs|Cog/ })[0]);
+
+    expect(await table('Cog')).toBeInTheDocument();
+    await settled();
+    expect(catalogs()).toBe(3);
+  });
+
+  it('is read again once, and then is not available', async () => {
+    show(at('nothing'));
+
+    await screen.findByText('This list is not available.', undefined, LONG);
+    await settled();
+    expect(catalogs()).toBe(2);
+  });
+});
+
+describe('write-only values on the host pages of one object', () => {
+  const field = (name: string) => ({ Kind: 'field', Name: name });
+  const VERDICT = { paths: [[field('token')], [field('accounts'), { Kind: 'item' }, field('code')], [field('byName'), { Kind: 'mapValue' }, field('phrase')]] };
+  const HELD = /hush-token|hush-code|hush-phrase/;
+  const account = (name: string, code: string): Value => map({ name: text(name), code: text(code) });
+  const SAFE = map({ label: text('old'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) });
+  const SAFE_SCHEMA = {
+    definitions: {
+      n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, token: { $ref: '#/definitions/n3' }, accounts: { $ref: '#/definitions/n4' } } },
+      n2: { type: 'string' }, n3: { type: 'string', writeOnly: true },
+      n4: { type: 'array', items: { $ref: '#/definitions/n5' } },
+      n5: { type: 'object', properties: { name: { $ref: '#/definitions/n2' }, code: { $ref: '#/definitions/n3' } } },
+    },
+  };
+  const PATCHED: ResourceType['capabilities'] = [{ operation: 'enumerate', scope: [] }, { operation: 'mutationUpdate', scope: [], patch: true }];
+  const safe = (body: Value) => {
+    const told = valve(body);
+
+    return { ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, type: 'safes' } } } };
+  };
+
+  const openSafe = async (capabilities: ResourceType['capabilities'] = PATCHED, body: Value = SAFE) => {
+    wire.types = [addressed('safes', 'Safe', { capabilities })];
+
+    return openValve(body, 'safes', safe(body));
+  };
+
+  const inputs = () => [...document.querySelectorAll('input, textarea')].map((input) => (input as HTMLInputElement).value).join('\n');
+  const editing = async () => {
+    wire.preview = preview();
+    const shown = await openSafe();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+    await answerSchema(SAFE_SCHEMA);
+
+    return shown;
+  };
+
+  let user: ReturnType<typeof userEvent.setup>;
+  beforeEach(() => {
+    wire.writeOnly = { safes: VERDICT };
+    user = userEvent.setup();
+  });
+
+  it('draws none of them in the overview or in Raw, inside list items and map values too', async () => {
+    const shown = await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:accounts');
+    }, LONG);
+    expect(document.body.textContent).not.toMatch(HELD);
+    expect(document.body.textContent).toContain('(write-only, not shown)');
+    await shown.user.click(screen.getByRole('tab', { name: 'Raw' }));
+    const raw = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Raw object' }, LONG);
+    expect(raw.value).not.toMatch(HELD);
+    expect(raw.value).toContain('token: (write-only, not shown)');
+    expect(raw.value).toContain('name: ops');
+  });
+
+  it('draws no value at all where the places cannot be listed', async () => {
+    wire.writeOnly = { safes: { everything: true } };
+    await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:label');
+    }, LONG);
+    expect(document.body.textContent).not.toMatch(HELD);
+    expect(document.body.textContent).not.toContain('old');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('draws no value before the host can say which are write-only, and reads the schema so that it can', async () => {
+    wire.writeOnly = { safes: null };
+    await openSafe();
+    await says('Reading the schema of this type before its values are shown.');
+    expect(document.body.textContent).not.toMatch(HELD);
+    expect(document.body.textContent).not.toContain('old');
+    await waitFor(() => {
+      expect(schemaCalls()).toHaveLength(1);
+    }, LONG);
+
+    wire.writeOnly = { safes: VERDICT };
+    await changed('safes');
+    await waitFor(() => {
+      expect(sections()).toContain('field:label');
+    }, LONG);
+    expect(document.body.textContent).toContain('old');
+    expect(document.body.textContent).not.toMatch(HELD);
+  });
+
+  it('keeps the values back, and says so, where the schema cannot be read', async () => {
+    wire.writeOnly = { safes: null };
+    await openSafe();
+    await waitFor(() => {
+      expect(schemaCalls()).toHaveLength(1);
+      expect(wire.calls.filter((call) => call.method === 'Sync').length).toBeGreaterThan(1);
+    }, LONG);
+    await schemaEvent('1', { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await says('The host cannot say which values of this type are write-only, so they are not shown.');
+    expect(document.body.textContent).not.toMatch(HELD);
+    expect(document.body.textContent).not.toContain('old');
+  });
+
+  it('puts none of them into the form, offers no YAML, and saves another field with each as it was', async () => {
+    await editing();
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    expect(inputs()).not.toMatch(HELD);
+    expect(screen.getByRole('dialog').textContent).not.toMatch(HELD);
+    expect(screen.getByRole('radio', { name: 'YAML' })).toHaveAttribute('aria-disabled', 'true');
+    await user.clear(label);
+    await user.type(label, 'new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('new'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+  });
+
+  it('sends a new value typed into a write-only field', async () => {
+    await editing();
+    await user.type(await screen.findByLabelText('token', { selector: 'input' }, LONG), 'typed');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+  });
+
+  it('keeps the stored value when a typed one is cleared again', async () => {
+    await editing();
+    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    await user.type(token, 'x');
+    await user.clear(token);
+    await press(user, 'Review');
+    await says('There are no changes to review.');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('sends no change that would write over a list which holds one', async () => {
+    await editing();
+    const name = await screen.findByRole('textbox', { name: /^name/ }, LONG);
+    await user.clear(name);
+    await user.type(name, 'dev');
+    await press(user, 'Review');
+    await says('Not sent: this edit would write over /accounts, which holds a write-only value that is not shown here.');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('changes one member of a write-only object and keeps the others', async () => {
+    wire.writeOnly = { safes: { paths: [[field('creds')]] } };
+    wire.preview = preview();
+    await openSafe(PATCHED, map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('hush-pass') }) }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+    await answerSchema({ definitions: {
+      n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, creds: { $ref: '#/definitions/n3' } } },
+      n2: { type: 'string' },
+      n3: { type: 'object', writeOnly: true, properties: { username: { $ref: '#/definitions/n2' }, password: { $ref: '#/definitions/n2' } } },
+    } });
+    await user.type(await screen.findByLabelText('password', { selector: 'input' }, LONG), 'typed');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('typed') }) }));
+  });
+
+  const withdrawn = async () => tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'safes', withdrawn: true });
+
+  it.each([
+    ['is taken back', null],
+    ['changes', { paths: [...VERDICT.paths, [field('label')]] }],
+  ])('stops drawing an open draft, and sends nothing of it, when what is write-only %s', async (_case, next) => {
+    await editing();
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    await user.clear(label);
+    await user.type(label, 'typed-here');
+
+    wire.writeOnly = { safes: next };
+    await withdrawn();
+
+    await within(screen.getByRole('dialog')).findByText('What is write-only of this type changed or is not known, so this draft is not shown and cannot be saved. It is kept until you close it.', undefined, LONG);
+    expect(within(screen.getByRole('dialog')).queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('reads the schema for a Raw tab that has no answer of what is write-only, and says there that it failed', async () => {
+    const shown = await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:label');
+    }, LONG);
+    await shown.user.click(screen.getByRole('tab', { name: 'Raw' }));
+    await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Raw object' }, LONG);
+
+    wire.writeOnly = { safes: null };
+    await withdrawn();
+    await says('Reading the schema of this type before its values are shown.');
+    expect(screen.queryByRole('textbox', { name: 'Raw object' })).toBeNull();
+    await waitFor(() => {
+      expect(opens().filter(({ binding }) => binding.source === 'schema').length).toBeGreaterThan(0);
+    }, LONG);
+    await schemaEvent('1', { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await says('The host cannot say which values of this type are write-only, so they are not shown.');
+  });
+
+  it('offers no edit of an object that holds one to a plugin that takes the whole object', async () => {
+    await openSafe(EDITABLE);
+    await says('This object holds a write-only value and its plugin takes only the whole object, so it cannot be edited here.');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+});
+
+// The host's points on its own page of an object, and the actions its list has there: plugins that own no type are offered a tab and menu items on it.
+
+const extensionViews = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
+  ex('face',function Face(p){return jsx('p',{children:'Face '+JSON.stringify(p.input)});});
+}};});`;
+const extensionFeatures = `System.register([],function(ex){return {execute:function(){
+  ex('tell',function(p){return {text:'About '+p.id};});
+  ex('card',function(p){return {label:'Held',value:p.id};});
+}};});`;
+
+const OFFERS: readonly ExtensionOffer[] = [
+  { id: 'face', label: 'Cog face', kind: 'view', protocol: 'host/resource-tab@1', requests: ['connection', 'id', 'name', 'plugin', 'scope', 'type', 'version'] },
+  { id: 'tell', label: 'Describe cog', kind: 'menu', protocol: 'host/resource-item@1', requests: ['id'], action: { kind: 'info' } },
+  { id: 'open', label: 'Show cog face', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'openView', point: 'host/resource-tab', offer: 'face' } },
+  { id: 'card', label: 'Cog card', kind: 'section', protocol: 'host/resource-section@1', requests: ['id'] },
+];
+const ACME = [{ provider: 'acme', type: '*' }];
+const BINDINGS: readonly ExtensionEdge[] = [
+  { target: 'host/resource-tab', offer: 'face', when: [{ type: ACME }] },
+  { target: 'host/resource-item', offer: 'tell', when: [{ type: ACME }] },
+  { target: 'host/resource-item', offer: 'open' },
+  { target: 'host/resource-section', offer: 'card', when: [{ type: ACME }] },
+];
+
+async function offered(...others: readonly ExtensionSource[]): Promise<ExtensionAuthority> {
+  const authority = new ExtensionAuthority();
+  const cogs: ExtensionSource = { id: 'cogs', generation: 'cogs-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'cogs', points: [], offers: OFFERS, bindings: BINDINGS }) };
+  const owner: ExtensionSource = { id: 'acme', generation: 'acme-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'acme', points: [], offers: [], bindings: [] }) };
+  await authority.replaceSources([cogs, owner, ...others]);
+  return authority;
+}
+
+const deletable = (): void => {
+  wire.types = TYPES.map((type) => ({ ...type, capabilities: [...type.capabilities, { operation: 'delete', scope: [] }] }));
+};
+
+/** What the host holds of the object `id`, as `ShownResource` answers it. */
+const holds = (type: string, id = 'alpha'): void => {
+  wire.shown.set(`address-${id}`, { reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` }, name: id, scope: ['bay=east'], version: 'raw' });
+};
+
+const revisioned = (told: ReturnType<typeof whole>) => ({ ...told, record: { ...told.record, sourceRevision: '7' } });
+const pageTabs = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
+const headerMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+  await waitFor(() => {
+    expect(document.querySelector('[data-extension-slot~="host/resource-item"]')).not.toBeNull();
+  }, LONG);
+  await user.click(await screen.findByRole('button', { name: /^More actions for/ }, LONG));
+  return within(await screen.findByRole('menu', undefined, LONG));
+};
+
+const items = (menu: Awaited<ReturnType<typeof headerMenu>>) => menu.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label') ?? item.textContent);
+
+describe('the host\'s points and actions on its page of an object', { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    await Promise.all([import('./resourcePlaces'), import('./LinkedFollower'), import('./openLinked'), import('./ServesFollowers')]);
+  });
+  beforeEach(() => {
+    held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    vi.mocked(runDeleteBatch).mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve({
+      record: undefined as never, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
+    }));
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((_id: string, _generation: string, role: string) =>
+      CancellablePromise.resolve(role === 'features' ? extensionFeatures : extensionViews));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('has the tab, the header item and the row item of a plugin that owns no type, on a type no page claims', async () => {
+    holds('valves');
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(pageTabs()).toEqual(['Overview', 'Raw', 'Cog face']);
+    }, LONG);
+    await waitFor(() => {
+      expect(document.querySelector('[data-detail-part="overview"]')!.textContent).toContain('Cog card');
+      expect(screen.getByRole('group', { name: 'Cog card, cogs' })).toHaveTextContent('Heldalpha');
+    }, LONG);
+    const menu = await headerMenu(user);
+    expect(items(menu)).toEqual(expect.arrayContaining(['Describe cog', 'Show cog face']));
+    await user.click(menu.getByRole('menuitem', { name: 'Show cog face' }));
+    expect(await screen.findByText(/^Face /, undefined, LONG)).toHaveTextContent('"id":"alpha"');
+  });
+
+  it('gives a row of its list the items, and opens the row\'s own page with the tab chosen', async () => {
+    holds('valves');
+    const { user } = show(at('valves'), undefined, undefined, undefined, await offered());
+    await rows([record('valves', 'alpha', PUMP)]);
+    const region = await table('Valve');
+    const row = within(region).getByRole('row', { name: /alpha/ });
+    await waitFor(() => {
+      expect(document.querySelector('[data-extension-slot~="host/resource-item"]')).not.toBeNull();
+    }, LONG);
+    fireEvent.focusIn(within(row).getByRole('link', { name: 'alpha' }));
+    await waitFor(() => {
+      expect(wire.calls.some((call) => call.method === 'ShownResource')).toBe(true);
+    }, LONG);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.contextMenu(row, { button: 2, clientX: 40, clientY: 60 });
+    await user.click(await screen.findByRole('menuitem', { name: 'Show cog face' }, LONG));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
+    }, LONG);
+    await waitFor(() => {
+      expect(opens().some(({ binding }) => binding.source === 'object')).toBe(true);
+    }, LONG);
+    // The chosen tab is selected once the page has its record and the host has said what it holds of it.
+    await waitFor(() => {
+      expect(wire.calls.filter((call) => call.method === 'Sync')).toHaveLength(2);
+    }, LONG);
+    await tellObject(revisioned(whole('valves', 'alpha', PUMP)));
+    expect(await screen.findByText(/^Face /, undefined, LONG)).toHaveTextContent('"id":"alpha"');
+    expect(screen.getByRole('tab', { name: 'Cog face', selected: true })).toBeVisible();
+  });
+
+  it('deletes the object that is shown as the list deletes its row', async () => {
+    deletable();
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }, LONG));
+    await waitFor(() => {
+      expect(runDeleteBatch).toHaveBeenCalledTimes(1);
+    }, LONG);
+    const [plugin, request] = vi.mocked(runDeleteBatch).mock.calls[0];
+    expect(plugin).toBe('acme');
+    expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ expectedRevision: '7', reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
+  });
+
+  it('draws no card before the values of the object are drawn, so that they push none', async () => {
+    // The host cannot yet say which values are write-only: it reads the schema first.
+    wire.writeOnly = { valves: null };
+    holds('valves');
+    show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(pageTabs()).toContain('Cog face');
+    }, LONG);
+    expect(screen.queryByRole('heading', { name: 'Cog card' })).toBeNull();
+
+    wire.writeOnly = {};
+    await changed('valves');
+    expect(await screen.findByRole('heading', { name: 'Cog card' }, LONG)).toBeVisible();
+    expect(sections().length).toBeGreaterThan(1);
+  });
+
+  it('gives a card that reads links what the host read of the types that the page\'s plugin lends it', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    contribution.mockReset().mockImplementation((_contributor, _subject, { asks }: { readonly asks: ReadonlyArray<{ readonly id: string; readonly kinds: readonly string[] }> }) =>
+      CancellablePromise.resolve({ asks: asks.map(({ id, kinds }) => ({ id, linked: 'no', nodes: [], truncated: false, notLent: kinds })) }));
+    holds('valves');
+    const nuts: ExtensionSource = { id: 'nuts', generation: 'nuts-life', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'nuts', points: [],
+      offers: [{ id: 'claim', label: 'Claim', kind: 'section', protocol: 'host/resource-section@1', requests: [], linked: { of: 'acme', kinds: ['widgets'] } }],
+      bindings: [{ target: 'host/resource-section', offer: 'claim' }] }) };
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((id: string) => CancellablePromise.resolve(id === 'nuts'
+      ? 'System.register([],function(ex){return {execute:function(){ex(\'claim\',function(p,linked){return {label:\'Not shared\',value:String(linked.notLent)};});}};});' : extensionFeatures));
+    show(objectAt('valves'), undefined, related().sources, undefined, await offered(nuts));
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Claim, nuts' })).toHaveTextContent('Not sharedwidgets');
+    }, LONG);
+    expect(contribution).toHaveBeenCalledWith('nuts', { pluginID: 'acme', route: { connection: 'north' }, reference: expect.objectContaining({ incarnation: 'alpha-1' }) as unknown }, expect.objectContaining({ asks: [expect.objectContaining({ kinds: ['widgets'], of: 'acme' }) as unknown] }) as unknown);
+  });
+
+  it('offers the actions of the plugin for one object, as the list does for its row', async () => {
+    wire.actions = [{ id: 'spin', label: 'Spin up', description: 'Spins it up.', icon: 'play', scope: 'instance', streaming: false, effect: 'write' }];
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await user.click(await screen.findByRole('button', { name: /^More actions for/ }, LONG));
+    expect(await screen.findByRole('menuitem', { name: 'Spin up' }, LONG)).toBeVisible();
+  });
+
+  it('offers no Delete and no menu of an object that is gone, and its tab is about no object', async () => {
+    deletable();
+    holds('valves');
+    let tabs: TabsStore | undefined;
+    const session = startedOn(entries)!;
+    show(objectAt('valves'), undefined, undefined, undefined, await offered(), { ...session, attach: (parts) => {
+      tabs = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } });
+    const about = () => tabs!.getSnapshot().tabs[tabs!.getSnapshot().active!]?.face.context?.resourceKey;
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(about()).toBe('address-alpha');
+    }, LONG);
+    expect(await screen.findByRole('button', { name: 'Delete' }, LONG)).toBeVisible();
+    await screen.findByRole('button', { name: /^More actions for/ }, LONG);
+    const state = { phase: 'not-found', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+    await tell('viewdata/batch', { events: [{ viewId: `view-${String(wire.views)}`, viewGeneration: 'one', sequence: '3', kind: 'status', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '0' } }, state }] });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+      expect(about()).toBeUndefined();
+    }, LONG);
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+  });
+
+  it.each([
+    ['cannot be read by its ID', 'cogs'],
+    ['is marked sensitive', 'vaults'],
+  ])('reads the identity of an object of a type that %s where the type has Delete, and no part of its body', async (_case, type) => {
+    deletable();
+    show(objectAt(type), undefined, undefined, undefined, await offered());
+    // A source that sent a body to a reader that takes none would still have none of it drawn.
+    await object(revisioned(whole(type, 'alpha', map({ note: text('hand-written') }))));
+    expect(await screen.findByRole('button', { name: 'Delete' }, LONG)).toBeVisible();
+    expect(opens()).toEqual([expect.objectContaining({ projection: { noBody: true } })]);
+    expect(document.body.textContent).not.toContain('hand-written');
+    expect(sections()).toEqual(['identity']);
+  });
+
+  it('reads the identity alone of a sensitive object, and gives it the points and Delete with no value', async () => {
+    deletable();
+    holds('tanks');
+    const { user } = show(objectAt('tanks'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('tanks', 'alpha', map({}), 'partial')));
+    await waitFor(() => {
+      expect(pageTabs()).toEqual(['Overview', 'Cog face']);
+    }, LONG);
+    expect(opens()).toEqual([expect.objectContaining({ projection: { noBody: true } })]);
+    expect(opens()[0].binding).not.toHaveProperty('require');
+    expect(screen.getByText('This type is marked sensitive, so its values are not shown.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Cog card, cogs' })).toHaveTextContent('Heldalpha');
+    }, LONG);
+    await user.click(screen.getByRole('tab', { name: 'Cog face' }));
+    expect(await screen.findByText(/^Face /, undefined, LONG)).toHaveTextContent('"id":"alpha"');
+  });
+});

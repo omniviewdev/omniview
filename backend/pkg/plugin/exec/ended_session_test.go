@@ -257,7 +257,7 @@ func (f *anEndedSessionFixture) startOn(pluginID, id string) {
 // the host's dispatch.
 func (f *anEndedSessionFixture) endByItself(id string) {
 	f.t.Helper()
-	f.ctrl.dispatchOutput(f.plugin.end(id))
+	f.ctrl.dispatchOutput(f.plugin.end(id), endedFixturePlugin)
 	require.True(f.t, f.window.told("core/exec/signal/CLOSE/"+id), "the windows are told the session closed")
 }
 
@@ -409,7 +409,7 @@ func TestUnloadingAPluginClearsItsEndedSessions(t *testing.T) {
 	other.mu.Lock()
 	other.live["ended-there"].output = []byte("there")
 	other.mu.Unlock()
-	fx.ctrl.dispatchOutput(other.end("ended-there"))
+	fx.ctrl.dispatchOutput(other.end("ended-there"), "other-plugin")
 	require.ElementsMatch(t, []string{"ended-here", "live-here", "ended-there"}, fx.indexed())
 
 	require.NoError(t, fx.ctrl.OnPluginStop(endedFixturePlugin, config.PluginMeta{}))
@@ -449,6 +449,78 @@ func TestAnAttachRacingTheCloseOfASessionGetsItsOutputAndLeavesNoRecord(t *testi
 		}
 		require.Empty(t, fx.indexed(), "a record was left behind (%s)", id)
 	}
+}
+
+// aPluginThatEndsBeforeItAnswers is a short command (echo hi) on a busy machine: the session prints, ends and its CLOSE
+// reaches the host's dispatch before the host has read the plugin's answer to the create, as the plugin's stream and the
+// answer to the call travel apart (TestTheOutputOfAShortCommandReachesALateAttach: 13 of 500 runs under -race in a 2-CPU container under load).
+type aPluginThatEndsBeforeItAnswers struct {
+	*aKeepingPlugin
+
+	ctrl     *controller
+	pluginID string
+	// afterEnd is what happens after the session's CLOSE and before the answer (nil: nothing).
+	afterEnd func()
+}
+
+func (p aPluginThatEndsBeforeItAnswers) CreateSession(pctx *sdktypes.PluginContext, opts sdkexec.SessionOptions) (*sdkexec.Session, error) {
+	session, err := p.aKeepingPlugin.CreateSession(pctx, opts)
+	p.write(opts.ID, "hi\n")
+	p.ctrl.dispatchOutput(p.end(opts.ID), p.pluginID)
+	if p.afterEnd != nil {
+		p.afterEnd()
+	}
+
+	return session, err
+}
+
+// (f) A session whose CLOSE comes before the answer to its create is recorded ended: the first attach gets its output and
+// uses the record up, as when the CLOSE comes after, and the second finds nothing.
+func TestASessionThatEndedBeforeItsCreateWasAnsweredIsRecordedEnded(t *testing.T) {
+	fx := newEndedSessionFixture(t)
+	const early = "early-plugin"
+	fx.install(early, aPluginThatEndsBeforeItAnswers{aKeepingPlugin: fx.plugin, ctrl: fx.ctrl, pluginID: early, afterEnd: nil})
+	fx.startOn(early, "short")
+	require.True(t, fx.window.told("core/exec/signal/CLOSE/short"), "the windows were told the session closed before the create was answered")
+	require.Equal(t, []string{"short"}, fx.indexed(), "the controller keeps what the plugin keeps: the session's record")
+
+	session, output, err := fx.ctrl.AttachSession("short")
+	require.NoError(t, err)
+	require.Equal(t, "short", session.ID)
+	require.Equal(t, "hi\n", string(output))
+	require.Empty(t, fx.indexed(), "the first attach used the record up")
+
+	_, _, err = fx.ctrl.AttachSession("short")
+	requireSessionNotFound(t, err, "short")
+}
+
+// (g) Another plugin's CLOSE of the same id, between a session's own early CLOSE and the answer to its create, neither replaces
+// nor uses up what the session's own CLOSE left: the session is recorded ended.
+func TestAnotherPluginsCloseOfTheSameIDLeavesAnEarlyCloseAlone(t *testing.T) {
+	fx := newEndedSessionFixture(t)
+	const early, other = "early-plugin", "other-plugin"
+	fx.install(early, aPluginThatEndsBeforeItAnswers{aKeepingPlugin: fx.plugin, ctrl: fx.ctrl, pluginID: early, afterEnd: func() {
+		fx.ctrl.dispatchOutput(aCloseSignal("short"), other)
+	}})
+	fx.startOn(early, "short")
+
+	_, output, err := fx.ctrl.AttachSession("short")
+	require.NoError(t, err)
+	require.Equal(t, "hi\n", string(output))
+	require.Empty(t, fx.indexed(), "the session was recorded ended: the first attach used the record up")
+}
+
+// (h) Another plugin's CLOSE of an id, and then a create of a session with that id: the session is live.
+func TestAnotherPluginsCloseOfAnIDDoesNotEndASessionCreatedWithIt(t *testing.T) {
+	fx := newEndedSessionFixture(t)
+	fx.ctrl.dispatchOutput(aCloseSignal("short"), "other-plugin")
+	fx.start("short")
+
+	fx.ctrl.mu.RLock()
+	record := fx.ctrl.sessionIndex["short"]
+	fx.ctrl.mu.RUnlock()
+	require.False(t, record.ended, "the session is live: another plugin's CLOSE did not end it")
+	require.Equal(t, []string{"short"}, fx.indexed())
 }
 
 // An ended session is over: a window cannot write to it, resize it or read it, as it could not after its CLOSE
@@ -515,7 +587,7 @@ func TestClosingASessionThatJustEndedIsNotAnError(t *testing.T) {
 
 			require.NoError(t, fx.ctrl.CloseSession("just-ended"))
 			require.Empty(t, fx.indexed())
-			fx.ctrl.dispatchOutput(aCloseSignal("just-ended")) // and then it arrives
+			fx.ctrl.dispatchOutput(aCloseSignal("just-ended"), endedFixturePlugin) // and then it arrives
 			require.Empty(t, fx.indexed(), "the late CLOSE of a session that was closed made no record")
 		})
 	}
@@ -539,7 +611,7 @@ func TestASessionTheHostClosedLeavesNoRecordWhenItsCloseComes(t *testing.T) {
 	fx.plugin.closeAnswer = errors.New("CloseSession timed out waiting for session closed goroutines")
 	require.Error(t, fx.ctrl.CloseSession("closed"))
 
-	fx.ctrl.dispatchOutput(aCloseSignal("closed"))
+	fx.ctrl.dispatchOutput(aCloseSignal("closed"), endedFixturePlugin)
 	require.Empty(t, fx.indexed())
 }
 
@@ -580,7 +652,7 @@ func TestACallAboutASessionThePluginNoLongerHasForgetsItsRecord(t *testing.T) {
 			err = call.do(fx.ctrl, "gone")
 			require.ErrorIs(t, err, sdkexec.ErrSessionNotFound, "the plugin's own answer")
 			require.Empty(t, fx.indexed())
-			fx.ctrl.dispatchOutput(aCloseSignal("gone")) // and then it arrives
+			fx.ctrl.dispatchOutput(aCloseSignal("gone"), endedFixturePlugin) // and then it arrives
 			require.Empty(t, fx.indexed())
 		})
 	}

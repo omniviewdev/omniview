@@ -1,0 +1,7 @@
+---
+"@omniviewdev/runtime": minor
+---
+
+Breaking: the types that `@omniviewdev/runtime/models` declares of the hub's answers and requests have the hub's own names with `Graph` before them: `GraphNode`, `GraphEdge`, `GraphResource`, `GraphNeighbourhood`, `GraphCoverage`, `GraphChanges`, `GraphVersion`, `GraphFindRequest`, `GraphCatalogResult` and the rest. They were `GraphHistory…`: `GraphHistoryNode`, `GraphHistoryEdge` and so on, the names that the types of the `ctx.history` contract have. The types stay written by hand, as plain data, and a type test (`src/graph/model.test.ts`) fails to compile when what the hub's generated classes hold is not what they say. `GraphHistory…` stays the history's own (`GraphHistoryInfo`, `GraphHistoryRecording`, the older-details, clearing and compaction types), and `GraphWatch…`, `GraphActionRun` and `GraphActionRunsResult` keep their names. `GraphHistoryNodeState` and `GraphHistoryInstant` keep their names.
+
+`@omniviewdev/runtime/ui/v2` exports the same names with the same shapes, and the contract of `ctx.history` keeps its own names for its answers (`GraphHistoryNeighbourhood` and the others): they are defined in `src/ui/history.ts` and checked against the model's, and they go with `ctx.history`. The one change in a plugin's declarations is that `GraphActionRunsResult.truncation` and `GraphActionRunsResult.skipped` are typed by `GraphTruncation` and `GraphSkipped`, which have the shapes of `GraphHistoryTruncation` and `GraphHistorySkipped`.

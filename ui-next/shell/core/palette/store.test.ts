@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LIMITS, type Candidate, type PaletteState, type Provider, type SearchScope } from './types';
 import { createPaletteStore, seedChips } from './store';
-import { command, commands, makePalette, page, resource, type Fixture } from './testing';
+import { command, commands, makePalette, page, resource, tabsProvider, type Fixture } from './testing';
 
 // The palette's store over the providers of a small world (ch16 section D, SE1): what a query shows and in which order, the kinds and their prefixes, the chips, the empty and the
 // no-result states. A row is read as data; the DOM is nowhere. The async half has its own file (`async.test.ts`), what a row does when it is chosen is `activate.test.ts`.
@@ -12,17 +12,6 @@ const sections = (f: Fixture): string[] => f.palette.getSnapshot().sections.map(
 const state = (f: Fixture): PaletteState => f.palette.getSnapshot();
 
 const pagesOf = (names: readonly string[], extra: Partial<Candidate> = {}): Candidate[] => names.map((name) => page(name.toLowerCase().replaceAll(' ', '-'), name, extra));
-
-function tabsProvider(f: Fixture): Provider {
-  return {
-    id: 'host:tabs',
-    plugin: 'host',
-    pluginName: 'Omniview',
-    title: 'Tabs',
-    section: 'tabs',
-    match: () => f.tabs.state().order.map((id) => ({ id, kind: 'tab', title: f.tabs.state().tabs[id]?.face.title ?? '?', tab: id, context: 'Window 1', matchContext: '', route: f.tabs.state().tabs[id]?.location.route })),
-  };
-}
 
 const cloudPages: Candidate[] = [
   { id: 'home', kind: 'home', title: 'Cloud', context: 'Compute', keywords: 'cloud', icon: 'server', route: { plugin: 'cloud', contribution: 'instances' } },
@@ -133,6 +122,14 @@ describe('an empty query (S73)', () => {
     f.palette.open();
     expect(titles(f)).toEqual([]);
     expect(state(f).note).toEqual({ type: 'nothing' });
+  });
+
+  it('keeps the resource\'s own visual a recent saved when its plugin describes the place by the type alone, and takes the rest of what the plugin says now', () => {
+    const f = makePalette();
+    f.tabs.world.install({ id: 'acme', name: 'Acme', describe: () => ({ title: 'orders-api', icon: 'box', pluginName: 'Acme', path: ['Acme', 'orders-api'], subject: { type: 'type:acme/items' } }) });
+    f.palette.record({ route: { plugin: 'acme', contribution: 'item' }, title: 'orders-api', subject: { visual: 'res:a', type: 'type:acme/old', fallback: 'server' } });
+    f.palette.open();
+    expect(rows(f)[0]?.tile?.subject).toEqual({ visual: 'res:a', type: 'type:acme/items', fallback: 'server' });
   });
 
   it('shows what a kind holds when a kind is chosen, as the provider gave it, without ranking it', () => {
@@ -264,16 +261,15 @@ describe('a query (S68, SE1)', () => {
     expect(state(f).total).toBe(0);
   });
 
-  it('ranks the unavailable like the rest once a query matches them, and says what they are (S73)', () => {
+  it('shows unavailable matches but puts actionable results first in a typed All search', () => {
     const f = makePalette();
     f.palette.registerProvider(cloud(() => [page('off', 'Instances', { unavailable: 'Cloud is disabled in Plugins' }), page('on', 'Instance types')]));
     f.palette.open();
     expect(titles(f)).toEqual([]);
     f.palette.setQuery('instance');
-    expect(titles(f)).toEqual(['Instances', 'Instance types']);
-    expect(rows(f)[0]).toMatchObject({ word: 'Unavailable', availability: { state: 'unavailable', reason: 'Cloud is disabled in Plugins' } });
-    // Enter would refuse it, so it is not the pre-selected row.
-    expect(state(f).active).toBe(rows(f)[1]?.id);
+    expect(titles(f)).toEqual(['Instance types', 'Instances']);
+    expect(rows(f)[1]).toMatchObject({ word: 'Unavailable', availability: { state: 'unavailable', reason: 'Cloud is disabled in Plugins' } });
+    expect(state(f).active).toBe(rows(f)[0]?.id);
   });
 
   it('keeps each section to its cap in All and says how many more it holds, as a row that opens its kind (S68)', () => {
@@ -391,6 +387,19 @@ describe('kinds and their prefixes (S67)', () => {
   });
 });
 
+it('falls back to another ordinary command when the focused command disappears', () => {
+  const f = makePalette();
+  let current = command('first', 'Switch view');
+  f.palette.registerProvider(host(() => [current]));
+  f.palette.open({ kind: 'commands' });
+  f.palette.setQuery('Switch view');
+  expect(f.palette.focus(rows(f)[0]?.id ?? '')).toBe(true);
+  current = command('second', 'Switch view');
+  f.palette.refresh();
+  expect(f.palette.key({ target: 'input', key: 'Enter' }).result).toMatchObject({ status: 'ran', outcome: 'done' });
+  expect(f.ran).toEqual([expect.objectContaining({ id: 'second' })]);
+});
+
 describe('no result (S73)', () => {
   it('says so, offers the plugin homes, and keeps the query editable', () => {
     const f = makePalette();
@@ -443,6 +452,7 @@ describe('scope chips (S69)', () => {
       { kind: 'plugin', id: 'stack', label: 'Stack', plugin: 'stack', noun: 'plugin', icon: 'boxes' },
       { kind: 'scope', id: 'prod-eu', label: 'a-very-long-connection-…', plugin: 'stack', noun: 'connection', icon: 'map-pin' },
     ]);
+    expect(seedChips({ plugin: 'stack', pluginName: 'Stack', pluginIcon: 'boxes', pluginBrand: 'postgresql', scope: { id: 'prod-eu', label: 'prod-eu' } })[0]).toEqual({ kind: 'plugin', id: 'stack', label: 'Stack', plugin: 'stack', noun: 'plugin', icon: 'boxes', brand: 'postgresql' });
     expect(seedChips({ plugin: 'stack', pluginName: 'Stack' })).toEqual([]);
     expect(seedChips({ plugin: 'stack', pluginName: 'Stack', scope: { id: 'x', label: 'x' }, seed: false })).toEqual([]);
   });

@@ -1,0 +1,82 @@
+import type { ToolBadge } from '../badge';
+import type { Subject } from '../subject';
+
+// What the Problems tool lists (ch16 S74, S121): what is wrong now. The host keeps the list (its registry, which the window reads page by page through its problems service) and the tool only draws what it answered:
+// the window merges, orders and counts nothing. The tool knows no plugin and no product.
+
+/** How bad it is, in the host's scale. An open error or fatal is counted on the tab as a number; a warning is a dot (S114), and an info is never on the tab. */
+export type Severity = 'fatal' | 'error' | 'warning' | 'info';
+
+/** A finding of a check, by what the host names it with: what a row of one opens. */
+export type FindingRef = { readonly plugin: string; readonly connection: string; readonly id: string };
+
+export type Condition = {
+  /** The host's id of the row: its identity for as long as the problem lasts. */
+  readonly key: string;
+  readonly severity: Severity;
+  /** The Condition column's word. The cell clips it with an ellipsis. */
+  readonly label: string;
+  /** The full sentence: the tooltip of the Condition cell, and what a screen reader reads of the row. */
+  readonly title: string;
+  /** The plugin it comes from, as a person reads it. */
+  readonly source: { readonly id: string; readonly name: string };
+  /** What it is about: a connection's name, or the plugin's own name. `undefined` when it is about nothing in particular (the Target column says so). */
+  readonly target: string | undefined;
+  /** Where the row goes (`../subject`), or `undefined` when the problem has no page of its own. */
+  readonly subject: Subject | undefined;
+  /** Where the problem stands when it is not simply open: clearing, silenced by a rule, snoozed, or what was seen before and cannot be confirmed now. */
+  readonly state?: 'resolving' | 'suppressed' | 'snoozed' | 'not confirmed' | undefined;
+  /** Catalog commands offered for this problem. They never replace Open. */
+  readonly fixes?: Fixes | undefined;
+  /** The finding the row is of, where it is one: it has a sheet. */
+  readonly finding?: FindingRef | undefined;
+};
+
+export type Fixes = ReadonlyArray<{
+  readonly label: string;
+  readonly disabledReason?: string | undefined;
+  readonly destructive?: boolean | undefined;
+  readonly run: () => void;
+}>;
+
+/** How many of the matching problems have one value of a facet. */
+export type FacetCount = { readonly value: string; readonly count: number };
+
+/** What the tool reads. Every member keeps its identity while it says the same: a row that did not change is the very object it was, so a view that reads one member renders only when that member changed. */
+export type ProblemsSnapshot = {
+  /** The problems that are confirmed, in the host's order. */
+  readonly rows: readonly Condition[];
+  /** What the host could not evaluate or cannot confirm any more: never on the tab. */
+  readonly unsure: readonly Condition[];
+  /** How many match, of which `rows` and `unsure` are the first page. */
+  readonly total: number;
+  /** The ones of `total` that the host could not evaluate or cannot confirm. */
+  readonly unsureTotal: number;
+  /** How many problems the host left out, its list being full. */
+  readonly leftOut: number;
+  readonly severities: readonly FacetCount[];
+  readonly categories: readonly FacetCount[];
+  /** The search as it was last asked for. */
+  readonly query: string;
+  /** The search that `rows` and `unsure` answer: another than `query` while its answer is out. */
+  readonly answered: string;
+  /** Why the host would not run the search, in its words. */
+  readonly refusal: string | undefined;
+  /** The last read failed: what is listed may be old, and an empty list says nothing. */
+  readonly failed: boolean;
+  /** A read has answered. */
+  readonly loaded: boolean;
+  /** What the tool's tab carries (S114): the errors as a count; with no error, the warnings as a dot; else nothing. */
+  readonly badge: ToolBadge | undefined;
+};
+
+export type Problems = {
+  /** The same object until something in it changes. */
+  readonly getSnapshot: () => ProblemsSnapshot;
+  /** Called once after each change of what the tool says. Answers the function that stops it. */
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Lists what matches this search, in the host's query language: the text is sent as it is. */
+  readonly search: (query: string) => void;
+  /** Reads the list again. */
+  readonly retry: () => void;
+};

@@ -1,7 +1,7 @@
 import type { IconName } from '@omniviewdev/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPaletteStore, type PaletteScope, type PaletteSeam, type PaletteStore } from '../../shell';
-import type { DetailPageV1, PaletteCommandV1, PaletteMatchProviderV1, PaletteProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1 } from '../contract/v1';
+import type { DetailPageV1, PaletteCommandV1, PaletteMatchProviderV1, PaletteProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering } from '../testing';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
@@ -11,6 +11,7 @@ import type { PluginEntry } from './pluginStore';
 
 const sprocket: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
 };
@@ -108,8 +109,8 @@ describe('providersOf: what a plugin\'s palette becomes in the model', () => {
     const [plain, tested] = providersOf(ready({ providers: { pages: match([]), things: match([], { supports }) } }), options());
 
     expect(plain?.supports).toBeUndefined();
-    expect(tested?.supports?.({ ...NOWHERE, plugin: 'acme' })).toBe(true);
-    expect(tested?.supports?.(NOWHERE)).toBe(false);
+    expect(tested?.supports?.({ ...NOWHERE, plugin: 'acme' }, 'widget')).toBe(true);
+    expect(tested?.supports?.(NOWHERE, 'widget')).toBe(false);
   });
 });
 

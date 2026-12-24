@@ -1,6 +1,6 @@
 export const GAP = 4;
 export const MARGIN = 4;
-const OVERLAP = 2;
+const OVERLAP = 4;
 
 type Side = 'top' | 'bottom' | 'left' | 'right';
 type Box = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
@@ -9,7 +9,9 @@ type Size = Pick<DOMRectReadOnly, 'width' | 'height'>;
 export type MenuPosition =
   | { readonly kind: 'point'; readonly x: number; readonly y: number }
   | { readonly kind: 'trigger'; readonly rect: Box; readonly align: 'start' | 'end' }
-  | { readonly kind: 'branch'; readonly panel: Box; readonly rowTop: number; readonly lead: number; readonly side: Side | undefined };
+  | { readonly kind: 'branch'; readonly panel: Box; readonly rowTop: number; readonly lead: number; readonly side: Side | undefined }
+  /** A flyout: beside its trigger (`panel` is the trigger's box), a gap away, its first item level with the trigger's top. */
+  | { readonly kind: 'beside'; readonly panel: Box; readonly rowTop: number; readonly lead: number; readonly side: Side | undefined };
 
 export type MenuPlacement = {
   readonly side: Side;
@@ -33,9 +35,11 @@ export function placeMenu(position: MenuPosition, size: Size, viewport: Size, rt
   let left: number;
   let top: number;
 
-  if (position.kind === 'branch') {
-    const rightStart = position.panel.right - OVERLAP;
-    const leftEnd = position.panel.left + OVERLAP;
+  if (position.kind === 'branch' || position.kind === 'beside') {
+    // A submenu overlaps its parent panel; a flyout keeps a gap from its trigger.
+    const inset = position.kind === 'branch' ? OVERLAP : -GAP;
+    const rightStart = position.panel.right - inset;
+    const leftEnd = position.panel.left + inset;
     const right = rightEdge - rightStart;
     const leftRoom = leftEnd - MARGIN;
     const preferRight = position.side === 'right' || (position.side !== 'left' && !rtl);

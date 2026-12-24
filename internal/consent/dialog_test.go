@@ -1,0 +1,644 @@
+//go:build !server && !mcp && ((darwin && !ios && cgo && !purego && !private_mac_apis) || (linux && !android && cgo && !purego) || windows)
+
+package consent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+)
+
+const (
+	allowedWindowID    = 7
+	allowedWindowStamp = "7"
+	testArguments      = `{"number":9007199254740993}`
+	validAnswer        = `{"challenge":"private-nonce","approved":true}`
+	// A page that has no height to report still sends the object.
+	noSize = `{}`
+)
+
+// newWarmTestDialog is a dialog as a warm child has it before any prompt.
+func newWarmTestDialog(ctx context.Context) *dialog {
+	assets := fstest.MapFS{
+		"consent.html":            {Data: []byte("consent")},
+		"assets/consent/entry.js": {Data: []byte("trusted entry")},
+		"index.html":              {Data: []byte("host shell")},
+		"wails/runtime.js":        {Data: []byte("public runtime")},
+	}
+	d := newDialog(ctx, assets)
+	d.bindWindow(allowedWindowID)
+	return d
+}
+
+func testFrame() promptFrame {
+	return promptFrame{prompt: prompt{
+		Request:   access.Confirmation{ID: "request", ArgumentsJSON: testArguments},
+		Challenge: "private-nonce",
+		Deadline:  time.Now().Add(time.Minute),
+	}, Anchor: nil}
+}
+
+func newTestDialog(ctx context.Context) *dialog {
+	d := newWarmTestDialog(ctx)
+	d.arm(testFrame())
+	return d
+}
+
+func call(d *dialog, method, route, stamp, body string) *httptest.ResponseRecorder {
+	return callContext(context.Background(), d, method, route, stamp, body)
+}
+
+func callContext(ctx context.Context, d *dialog, method, route, stamp, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(ctx, method, route, strings.NewReader(body))
+	r.Header.Set(nativeWindowID, stamp)
+	r.Header.Set("X-Wails-Window-Name", "action-consent")
+	r.Header.Set("Content-Type", jsonContentType)
+	r.Header.Set("Origin", consentOrigin)
+	w := httptest.NewRecorder()
+	d.ServeHTTP(w, r)
+	return w
+}
+
+func issueTestPrompt(t *testing.T, d *dialog) {
+	t.Helper()
+	require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+	require.Equal(t, http.StatusOK, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+}
+
+func TestForeignConsentWindowCannotReadOrAnswer(t *testing.T) {
+	d := newTestDialog(t.Context())
+	require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+	for _, stamp := range []string{"", "100"} {
+		read := call(d, http.MethodGet, requestPath, stamp, "")
+		require.Equal(t, http.StatusForbidden, read.Code)
+		require.Empty(t, read.Body.String())
+		require.Equal(t, http.StatusForbidden, call(d, http.MethodPost, answerPath, stamp, validAnswer).Code)
+	}
+	read := call(d, http.MethodGet, requestPath, allowedWindowStamp, "")
+	require.Equal(t, http.StatusOK, read.Code)
+	require.Equal(t, "no-store", read.Header().Get("Cache-Control"))
+	var req prompt
+	require.NoError(t, json.Unmarshal(read.Body.Bytes(), &req))
+	require.Equal(t, testArguments, req.Request.ArgumentsJSON)
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	require.True(t, *d.proof().Answer.Approved)
+}
+
+func TestConsentDecisionRequiresChallengeAndCannotReplay(t *testing.T) {
+	d := newTestDialog(t.Context())
+	issueTestPrompt(t, d)
+	require.Equal(t, http.StatusForbidden, call(d, http.MethodPost, answerPath, allowedWindowStamp,
+		`{"challenge":"foreign-nonce","approved":true}`).Code)
+	require.Equal(t, http.StatusForbidden, call(d, http.MethodPost, answerPath, allowedWindowStamp,
+		`{"challenge":"private-nonce"}`).Code)
+	require.Equal(t, http.StatusBadRequest, call(d, http.MethodPost, answerPath, allowedWindowStamp,
+		validAnswer+validAnswer).Code)
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp,
+		`{"challenge":"private-nonce","approved":false}`).Code)
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	require.Equal(t, http.StatusGone, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+	require.False(t, *d.proof().Answer.Approved)
+}
+
+func TestConsentCloseAndExpiryRevoke(t *testing.T) {
+	t.Run("close", func(t *testing.T) {
+		d := newTestDialog(t.Context())
+		d.revoke()
+		require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+		require.False(t, *d.proof().Answer.Approved)
+	})
+	t.Run("expired before timer fires", func(t *testing.T) {
+		d := newTestDialog(t.Context())
+		d.prompt.Deadline = time.Now().Add(-time.Second)
+		require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	})
+	t.Run("cancelled after answer", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		d := newTestDialog(ctx)
+		issueTestPrompt(t, d)
+		require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+		cancel()
+		require.False(t, *d.proof().Answer.Approved)
+	})
+}
+
+func TestConsentCannotIssuePromptToReplacementDocument(t *testing.T) {
+	d := newTestDialog(t.Context())
+	require.Equal(t, http.StatusGone, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	issueTestPrompt(t, d)
+
+	second := call(d, http.MethodGet, requestPath, allowedWindowStamp, "")
+	require.Equal(t, http.StatusGone, second.Code)
+	require.Empty(t, second.Body.String())
+	require.Equal(t, http.StatusGone, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	require.False(t, *d.proof().Answer.Approved)
+}
+
+func TestConsentRejectsForeignOriginInExactWindow(t *testing.T) {
+	d := newTestDialog(t.Context())
+	issueTestPrompt(t, d)
+	r := httptest.NewRequest(http.MethodPost, answerPath, strings.NewReader(validAnswer))
+	r.Header.Set(nativeWindowID, allowedWindowStamp)
+	r.Header.Set("Content-Type", jsonContentType)
+	r.Header.Set("Origin", "https://foreign.example")
+	w := httptest.NewRecorder()
+	d.ServeHTTP(w, r)
+	require.Equal(t, http.StatusForbidden, w.Code)
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+}
+
+func TestConsentPageCannotReachHostAssets(t *testing.T) {
+	d := newTestDialog(t.Context())
+	for _, url := range []string{"/", "/index.html", "/wails/runtime.js", "/assets/consent/../../index.html", "/consent.html?proxy=1"} {
+		require.Equal(t, http.StatusNotFound, call(d, http.MethodGet, url, allowedWindowStamp, "").Code, url)
+	}
+	page := call(d, http.MethodGet, documentPath, allowedWindowStamp, "")
+	require.Equal(t, http.StatusOK, page.Code)
+	require.Equal(t, "consent", page.Body.String())
+	require.Contains(t, page.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'")
+	script := call(d, http.MethodGet, "/assets/consent/entry.js", allowedWindowStamp, "")
+	require.Equal(t, http.StatusOK, script.Code)
+	require.Equal(t, "trusted entry", script.Body.String())
+}
+
+func TestLossOfParentRevokesConsent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input, parent := io.Pipe()
+		d := newWarmTestDialog(t.Context())
+		go d.receive(input)
+		body, err := encodePayload(testFrame(), maxPromptBytes)
+		require.NoError(t, err)
+		require.NoError(t, writePacket(parent, body))
+		synctest.Wait()
+		require.True(t, d.isArmed())
+		require.NoError(t, d.ctx.Err())
+
+		require.NoError(t, parent.Close())
+		synctest.Wait()
+		require.Error(t, d.ctx.Err(), "losing the request pipe did not revoke consent")
+		require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	})
+}
+
+func TestExtraParentInputRevokesConsent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input, parent := io.Pipe()
+		d := newWarmTestDialog(t.Context())
+		go d.receive(input)
+		body, err := encodePayload(testFrame(), maxPromptBytes)
+		require.NoError(t, err)
+		require.NoError(t, writePacket(parent, body))
+		synctest.Wait()
+		require.NoError(t, d.ctx.Err())
+
+		_, err = parent.Write([]byte{'x'})
+		require.NoError(t, err)
+		synctest.Wait()
+		require.Error(t, d.ctx.Err(), "a second frame must never be read as another prompt")
+	})
+}
+
+func TestChildOnlyArmsAFrameItMayShow(t *testing.T) {
+	valid := testFrame()
+	for name, frame := range map[string]func(*promptFrame){
+		"no challenge": func(f *promptFrame) { f.Challenge = "" },
+		"no request":   func(f *promptFrame) { f.Request.ID = "" },
+		"expired":      func(f *promptFrame) { f.Deadline = time.Now().Add(-time.Second) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				input, parent := io.Pipe()
+				d := newWarmTestDialog(t.Context())
+				go d.receive(input)
+				bad := valid
+				frame(&bad)
+				body, err := encodePayload(bad, maxPromptBytes)
+				require.NoError(t, err)
+				require.NoError(t, writePacket(parent, body))
+				synctest.Wait()
+				require.False(t, d.isArmed())
+				require.Error(t, d.ctx.Err(), "a prompt that cannot be shown must end the child")
+			})
+		})
+	}
+	t.Run("unknown field", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			input, parent := io.Pipe()
+			d := newWarmTestDialog(t.Context())
+			go d.receive(input)
+			require.NoError(t, writePacket(parent, []byte(`{"request":{"id":"request"},"challenge":"nonce","extra":true}`)))
+			synctest.Wait()
+			require.False(t, d.isArmed())
+			require.Error(t, d.ctx.Err())
+		})
+	})
+}
+
+func TestWarmDialogEndsWhenTheParentGoesBeforeAPrompt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input, parent := io.Pipe()
+		d := newWarmTestDialog(t.Context())
+		go d.receive(input)
+		synctest.Wait()
+		require.NoError(t, d.ctx.Err())
+		require.NoError(t, parent.Close())
+		synctest.Wait()
+		require.Error(t, d.ctx.Err())
+		require.False(t, d.isArmed())
+	})
+}
+
+func TestWarmDialogHoldsTheRequestUntilItsPrompt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newWarmTestDialog(t.Context())
+		// The window's document loads while the host still has no prompt.
+		require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+		read := make(chan *httptest.ResponseRecorder, 1)
+		go func() { read <- call(d, http.MethodGet, requestPath, allowedWindowStamp, "") }()
+		synctest.Wait()
+		require.Empty(t, read, "the page's read must wait for the prompt")
+		select {
+		case <-d.ready:
+			t.Fatal("the window may not be shown before the page has its prompt")
+		default:
+		}
+
+		d.arm(testFrame())
+		answered := <-read
+		require.Equal(t, http.StatusOK, answered.Code)
+		var given prompt
+		require.NoError(t, json.Unmarshal(answered.Body.Bytes(), &given))
+		require.Equal(t, "private-nonce", given.Challenge)
+		require.Equal(t, testArguments, given.Request.ArgumentsJSON)
+		<-d.ready
+		require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	})
+}
+
+func TestWarmDialogNeverShowsThePromptToAFirstReaderOfAReplacedDocument(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newWarmTestDialog(t.Context())
+		require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+		read := make(chan *httptest.ResponseRecorder, 1)
+		go func() { read <- call(d, http.MethodGet, requestPath, allowedWindowStamp, "") }()
+		synctest.Wait()
+
+		// A second document revokes the first, and its waiting read with it.
+		require.Equal(t, http.StatusGone, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+		waiting := <-read
+		require.Equal(t, http.StatusGone, waiting.Code)
+		require.Empty(t, waiting.Body.String())
+		d.arm(testFrame())
+		require.Equal(t, http.StatusGone, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+		require.False(t, *d.proof().Answer.Approved)
+	})
+}
+
+func TestWarmDialogReadEndsWithItsChildOrItsPage(t *testing.T) {
+	t.Run("child ends", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+			read := make(chan *httptest.ResponseRecorder, 1)
+			go func() { read <- call(d, http.MethodGet, requestPath, allowedWindowStamp, "") }()
+			synctest.Wait()
+			d.stop()
+			waiting := <-read
+			require.Equal(t, http.StatusGone, waiting.Code)
+			require.Empty(t, waiting.Body.String())
+		})
+	})
+	t.Run("page abandons the read", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+			ctx, abandon := context.WithCancel(t.Context())
+			read := make(chan *httptest.ResponseRecorder, 1)
+			go func() { read <- callContext(ctx, d, http.MethodGet, requestPath, allowedWindowStamp, "") }()
+			synctest.Wait()
+			abandon()
+			require.Empty(t, (<-read).Body.String())
+			// Nothing was issued to the page that went away.
+			d.arm(testFrame())
+			require.Equal(t, http.StatusOK, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+		})
+	})
+}
+
+func TestRenderedSignalCountsOnceAndOnlyAfterThePromptWasServed(t *testing.T) {
+	d := newTestDialog(t.Context())
+	require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+	// The document's own first mount can say it before the prompt is served.
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+	select {
+	case <-d.rendered:
+		t.Fatal("a signal from before the prompt was served must not count")
+	default:
+	}
+
+	require.Equal(t, http.StatusOK, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+	<-d.rendered
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+	// Drawing the prompt decides nothing.
+	require.Equal(t, pending, d.decision)
+}
+
+func sizeBody(height float64) string {
+	return fmt.Sprintf(`{"height":%v}`, height)
+}
+
+func TestRenderedSignalCarriesTheContentHeight(t *testing.T) {
+	for name, test := range map[string]struct {
+		body   string
+		height int
+	}{
+		"a height":              {sizeBody(412.2), 413},
+		"a whole height":        {sizeBody(300), 300},
+		"no height":             {noSize, 0},
+		"zero":                  {sizeBody(0), 0},
+		"negative":              {sizeBody(-40), 0},
+		"far beyond any window": {sizeBody(1e12), maxReportedHeight},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newTestDialog(t.Context())
+			resizes := 0
+			d.onResize = func() { resizes++ }
+			issueTestPrompt(t, d)
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, test.body).Code)
+			require.Equal(t, test.height, d.contentHeight())
+			// A window shown before its page said how tall it is has to hear it afterwards.
+			require.Equal(t, test.height > 0, resizes == 1)
+		})
+	}
+}
+
+func TestRenderedSignalNeedsAnObjectBody(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty": "", "not json": "tall", "an array": "[300]", "a string height": `{"height":"300"}`,
+		"unknown field": `{"height":300,"width":500}`, "two objects": noSize + noSize,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newTestDialog(t.Context())
+			issueTestPrompt(t, d)
+			require.Equal(t, http.StatusBadRequest, call(d, http.MethodPost, renderedPath, allowedWindowStamp, body).Code)
+			// A refused signal neither counts nor uses up the one that will.
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+		})
+	}
+}
+
+func TestResizeIsTakenAsOftenAsThePageSendsItButOnlyForAServedPrompt(t *testing.T) {
+	d := newTestDialog(t.Context())
+	resizes := 0
+	d.onResize = func() { resizes++ }
+	require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+	// Before the prompt was served there is nothing to size.
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, resizePath, allowedWindowStamp, sizeBody(400)).Code)
+	require.Zero(t, d.contentHeight())
+	require.Zero(t, resizes)
+
+	require.Equal(t, http.StatusOK, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, resizePath, allowedWindowStamp, sizeBody(400)).Code)
+	require.Equal(t, 400, d.contentHeight())
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, resizePath, allowedWindowStamp, sizeBody(250.5)).Code)
+	require.Equal(t, 251, d.contentHeight(), "the latest height is the one that counts")
+	require.Equal(t, 2, resizes)
+
+	// A resize after the first signal does not undo it, and the signal still counts.
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+	require.Equal(t, 251, d.contentHeight(), "a page that names no height keeps the last one")
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, resizePath, allowedWindowStamp, sizeBody(300)).Code)
+
+	// Once answered, nothing may move the window the host is closing.
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, resizePath, allowedWindowStamp, sizeBody(500)).Code)
+	require.Equal(t, 300, d.contentHeight())
+	require.Equal(t, 3, resizes)
+}
+
+func TestResizeIsRefusedFromAnotherWindowOrOriginOrWithoutAHeight(t *testing.T) {
+	d := newTestDialog(t.Context())
+	resized := false
+	d.onResize = func() { resized = true }
+	issueTestPrompt(t, d)
+	for _, stamp := range []string{"", "100"} {
+		require.Equal(t, http.StatusForbidden, call(d, http.MethodPost, resizePath, stamp, sizeBody(400)).Code)
+	}
+	foreign := httptest.NewRequest(http.MethodPost, resizePath, strings.NewReader(sizeBody(400)))
+	foreign.Header.Set(nativeWindowID, allowedWindowStamp)
+	foreign.Header.Set("Content-Type", jsonContentType)
+	foreign.Header.Set("Origin", "https://foreign.example")
+	w := httptest.NewRecorder()
+	d.ServeHTTP(w, foreign)
+	require.Equal(t, http.StatusForbidden, w.Code)
+
+	for name, body := range map[string]string{
+		"no height": noSize, "zero": sizeBody(0), "negative": sizeBody(-1), "not json": "tall", "unknown field": `{"height":400,"top":0}`,
+	} {
+		require.Equal(t, http.StatusBadRequest, call(d, http.MethodPost, resizePath, allowedWindowStamp, body).Code, name)
+	}
+	require.Zero(t, d.contentHeight())
+	require.False(t, resized, "a refused resize must not move the window")
+}
+
+func TestResizeAfterTheDeadlineIsRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newWarmTestDialog(t.Context())
+		require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+		d.arm(testFrame())
+		require.Equal(t, http.StatusOK, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		require.Equal(t, http.StatusGone, call(d, http.MethodPost, resizePath, allowedWindowStamp, sizeBody(400)).Code)
+	})
+}
+
+func TestRenderedSignalIsRefusedFromAnotherWindowOrOrigin(t *testing.T) {
+	d := newTestDialog(t.Context())
+	issueTestPrompt(t, d)
+	for _, stamp := range []string{"", "100"} {
+		require.Equal(t, http.StatusForbidden, call(d, http.MethodPost, renderedPath, stamp, noSize).Code)
+	}
+	foreign := httptest.NewRequest(http.MethodPost, renderedPath, nil)
+	foreign.Header.Set(nativeWindowID, allowedWindowStamp)
+	foreign.Header.Set("Origin", "https://foreign.example")
+	w := httptest.NewRecorder()
+	d.ServeHTTP(w, foreign)
+	require.Equal(t, http.StatusForbidden, w.Code)
+	select {
+	case <-d.rendered:
+		t.Fatal("a refused signal must not show the window")
+	default:
+	}
+	require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+}
+
+func TestWindowWaitsForTheRenderedSignalOnlyBriefly(t *testing.T) {
+	serve := func(t *testing.T, d *dialog) {
+		t.Helper()
+		require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+		d.arm(testFrame())
+		require.Equal(t, http.StatusOK, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+	}
+	waiting := func(d *dialog) <-chan bool {
+		shown := make(chan bool, 1)
+		go func() { shown <- d.awaitRendered() }()
+		return shown
+	}
+	t.Run("page says it drew the prompt", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			started := time.Now()
+			shown := waiting(d)
+			serve(t, d)
+			synctest.Wait()
+			require.Empty(t, shown, "the window must wait for the page")
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, renderedPath, allowedWindowStamp, noSize).Code)
+			require.True(t, <-shown)
+			require.Equal(t, started, time.Now(), "a page that says so must not wait out the grace")
+		})
+	})
+	t.Run("page never says so", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			shown := waiting(d)
+			// The grace does not run while there is no prompt to draw.
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			require.Empty(t, shown)
+
+			serve(t, d)
+			served := time.Now()
+			time.Sleep(renderGrace - time.Nanosecond)
+			synctest.Wait()
+			require.Empty(t, shown, "the window must hold until the grace ends")
+			time.Sleep(time.Nanosecond)
+			require.True(t, <-shown)
+			require.Equal(t, served.Add(renderGrace), time.Now())
+		})
+	})
+	t.Run("dialog ends first", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			serve(t, d)
+			shown := waiting(d)
+			synctest.Wait()
+			require.Equal(t, http.StatusNoContent, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+			require.False(t, <-shown, "an answered dialog must not be shown")
+		})
+	})
+	t.Run("child ends first", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			d := newWarmTestDialog(t.Context())
+			shown := waiting(d)
+			synctest.Wait()
+			d.stop()
+			require.False(t, <-shown)
+		})
+	})
+}
+
+func TestWarmDialogServesAndAcceptsNothingBeforeItsPrompt(t *testing.T) {
+	d := newWarmTestDialog(t.Context())
+	// Without the document first, a read is refused at once, not held.
+	require.Equal(t, http.StatusGone, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+	require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, `{"challenge":"","approved":true}`).Code)
+	require.False(t, d.isArmed())
+	d.mu.Lock()
+	require.False(t, d.issued)
+	require.Equal(t, pending, d.decision)
+	d.mu.Unlock()
+}
+
+func TestPromptDeadlineStartsAtItsArrivalNotTheChildsStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newWarmTestDialog(t.Context())
+		// A warm child may wait for hours; that is not the prompt's time.
+		time.Sleep(3 * time.Hour)
+		require.NoError(t, d.ctx.Err())
+		require.Equal(t, http.StatusOK, call(d, http.MethodGet, documentPath, allowedWindowStamp, "").Code)
+
+		d.arm(testFrame())
+		require.Equal(t, http.StatusOK, call(d, http.MethodGet, requestPath, allowedWindowStamp, "").Code)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		require.Error(t, d.ctx.Err(), "the prompt's deadline must end the dialog")
+		require.Equal(t, http.StatusGone, call(d, http.MethodPost, answerPath, allowedWindowStamp, validAnswer).Code)
+		require.False(t, *d.proof().Answer.Approved)
+	})
+}
+
+func TestConsentWindowCentersOverTheHostAndStaysOnScreen(t *testing.T) {
+	screen := application.Rect{X: 0, Y: 0, Width: 1920, Height: 1080}
+	const width, height = 460, 300
+	for name, test := range map[string]struct {
+		host application.Rect
+		area application.Rect
+		x, y int
+	}{
+		"centered":             {application.Rect{X: 100, Y: 100, Width: 800, Height: 600}, screen, 270, 250},
+		"host smaller":         {application.Rect{X: 500, Y: 500, Width: 200, Height: 100}, screen, 370, 400},
+		"host off the left":    {application.Rect{X: -300, Y: 100, Width: 800, Height: 600}, screen, 0, 250},
+		"host off the bottom":  {application.Rect{X: 100, Y: 900, Width: 800, Height: 600}, screen, 270, 780},
+		"host off the right":   {application.Rect{X: 1700, Y: 100, Width: 800, Height: 600}, screen, 1460, 250},
+		"screen above primary": {application.Rect{X: 0, Y: -900, Width: 1000, Height: 800}, application.Rect{X: 0, Y: -1080, Width: 1920, Height: 1080}, 270, -650},
+		"area smaller":         {application.Rect{X: 0, Y: 0, Width: 800, Height: 600}, application.Rect{X: 10, Y: 20, Width: 300, Height: 200}, 10, 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x, y := centered(test.host, test.area, width, height)
+			require.Equal(t, test.x, x)
+			require.Equal(t, test.y, y)
+		})
+	}
+}
+
+func TestConsentWindowFitsItsContentWithinTheRangeAndTheScreen(t *testing.T) {
+	screen := application.Rect{X: 0, Y: 25, Width: 1920, Height: 1055}
+	for name, test := range map[string]struct {
+		top, content int
+		area         application.Rect
+		wantTop      int
+		wantHeight   int
+	}{
+		"as tall as the content":         {200, 380, screen, 200, 380},
+		"content shorter than a window":  {200, 90, screen, 200, windowMinHeight},
+		"content taller than a window":   {200, 2000, screen, 200, windowMaxHeight},
+		"room below is short":            {800, 560, screen, 800, 280},
+		"room below is shorter than min": {980, 560, screen, 860, windowMinHeight},
+		"top above the area":             {0, 400, screen, 0, 400},
+		"area shorter than the minimum":  {30, 400, application.Rect{X: 0, Y: 25, Width: 800, Height: 200}, 25, 200},
+		"screen above the primary":       {-900, 400, application.Rect{X: 0, Y: -1080, Width: 1920, Height: 1055}, -900, 400},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top, height := fitted(test.top, test.content, test.area)
+			require.Equal(t, test.wantHeight, height)
+			require.Equal(t, test.wantTop, top)
+		})
+	}
+}
+
+func TestFirstShowIsAtTheHeightTheContentNeeds(t *testing.T) {
+	screen := application.Rect{X: 0, Y: 0, Width: 1920, Height: 1080}
+	for content, want := range map[int]int{100: windowMinHeight, 340: 340, 9999: windowMaxHeight} {
+		require.Equal(t, want, heightFor(content, screen))
+	}
+	// No screen gives the window more than it has to show in.
+	require.Equal(t, 150, heightFor(400, application.Rect{X: 0, Y: 0, Width: 800, Height: 150}))
+}

@@ -1,0 +1,88 @@
+@layer ov.components {
+  /* One column of rows with no bullets. The type is the part's own (13/16, the plain text colour); the list takes the width it is given and never more. */
+  .root {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    list-style: none;
+  }
+
+  /* A row: the glyph of the severity, then the words. 24 px at the least with the density padding above and below, as the rows of a list are, and as tall as its lines; a hairline
+     between two rows, so that a message of several lines reads as one. */
+  .row {
+    display: grid;
+    box-sizing: border-box;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--ov-spacing-8);
+    align-items: start;
+    min-width: 0;
+    min-height: var(--ov-row-height);
+    margin: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact) */
+    padding: var(--ov-row-pad) 0;
+  }
+
+  .row + .row {
+    border-top: 1px solid var(--ov-border-subtle);
+  }
+
+  /* A long list: the browser skips the layout and the paint of a row that is far off screen, and the row is as high as the last time it was drawn (about two lines before that). */
+  .root[data-ov-long='true'] .row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 40px;
+  }
+
+  /* The glyph sits on the first line of the message: one line high, centred in it. The word for assistive technology is placed against this box. */
+  .glyph {
+    position: relative;
+    display: flex;
+    align-items: center;
+    block-size: var(--ov-lh-16);
+  }
+
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+  }
+
+  /* What is wrong: it wraps wherever it must, and is never cut. */
+  .message {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Where and who, muted and a size smaller, on one line: the path is cut at its start, the tool keeps its words. */
+  .where {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .location {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    font-family: var(--ov-font-code);
+  }
+
+  .source {
+    flex: none;
+  }
+}

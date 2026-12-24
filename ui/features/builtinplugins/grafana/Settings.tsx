@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Checkbox, Input, Stack, Text } from '@omniviewdev/base-ui';
-import { MetricClient } from '@omniviewdev/runtime/api';
-import { Browser } from '@omniviewdev/runtime/runtime';
+import { MetricClient, openExternalURL } from '@omniviewdev/runtime/api';
 import type { MetricDataSource, MetricDefinition, ProviderConnection, PluginSettingsBodyProps, MetricsObservationSpec } from '@omniviewdev/runtime';
 import { Mappings } from './Mappings';
 import './grafana.css';
@@ -10,6 +9,12 @@ import ValidationContext, { type ValidationSample } from './ValidationContext';
 import { SiGrafana } from 'react-icons/si';
 import { LuCheck, LuDatabase, LuExternalLink, LuKeyRound, LuPlug, LuSettings, LuTrash2 } from 'react-icons/lu';
 import DatasourceSelector, { MetricsSelect } from './DatasourceSelector';
+
+function clearCredential(input: HTMLInputElement | null) {
+  if (input) {
+    input.value = '';
+  }
+}
 
 const credentialLabels: Record<string, string> = {
   'grafana-service-account': 'Grafana service account token',
@@ -116,9 +121,8 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
           return;
         }
 
-        editorGeneration.current++; discoveryGeneration.current++; if (credential.current) {
-          credential.current.value = '';
-        }
+        editorGeneration.current++; discoveryGeneration.current++;
+        clearCredential(credential.current);
 
         setEditing(undefined); setMappingDrafts({}); setDraftEpoch(value => value + 1); 
       },
@@ -169,9 +173,8 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
   const credential = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => {
-    editorGeneration.current++; discoveryGeneration.current++; if (credential.current) {
-      credential.current.value = '';
-    } 
+    editorGeneration.current++; discoveryGeneration.current++;
+    clearCredential(credential.current);
   }, []);
   useEffect(() => {
     let active = true; Promise.all([MetricClient.GetProviderConnections('grafana'), MetricClient.GetMetricDefinitions(), MetricClient.GetMetricSourceDefaults()]).then(([catalog, mappings, defaults]) => {
@@ -209,9 +212,7 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
     }
 
     editorGeneration.current++; discoveryGeneration.current++;
-    if (credential.current) {
-      credential.current.value = '';
-    }
+    clearCredential(credential.current);
 
     setEditing(connection ?? { id: crypto.randomUUID(), name: '', plugin_id: 'grafana', kind: 'prometheus', url: '', has_credentials: false, public_config: { credentialKind: 'cloud-access-policy', username: '' } });
     setStep(0); setError('');
@@ -249,9 +250,7 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
     const generation = editorGeneration.current;
     setBusy(true); setError('');
     const token = credential.current?.value;
-    if (credential.current) {
-      credential.current.value = '';
-    }
+    clearCredential(credential.current);
 
     try {
       const saved = await MetricClient.SaveProviderConnection('grafana', { connection: editing, ...(token ? { credential: token } : {}) });
@@ -341,7 +340,7 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
       </Stack>}
       <div hidden={step !== 1}><Stack direction="column" spacing={2}>
         <Text size="sm">{editing.kind === 'grafana' ? 'Administration → Users and access → Service accounts. Create an account, grant datasource query access, then add a token.' : editing.public_config.credentialKind === 'prometheus-token' ? 'Use a bearer token with query access from your Prometheus-compatible service.' : 'Create a Cloud access policy with metrics:read. Use this stack’s query endpoint and instance ID.'}</Text>
-        <Button size="sm" variant="ghost" onClick={async () => Browser.OpenURL(editing.kind === 'grafana' ? 'https://grafana.com/docs/grafana/latest/administration/service-accounts/#add-a-token-to-a-service-account-in-grafana' : editing.public_config.credentialKind === 'prometheus-token' ? 'https://prometheus.io/docs/operating/security/' : 'https://grafana.com/docs/grafana-cloud/security-and-account-management/authentication-and-permissions/access-policies/').catch(err => {
+        <Button size="sm" variant="ghost" onClick={async () => openExternalURL(editing.kind === 'grafana' ? 'https://grafana.com/docs/grafana/latest/administration/service-accounts/#add-a-token-to-a-service-account-in-grafana' : editing.public_config.credentialKind === 'prometheus-token' ? 'https://prometheus.io/docs/operating/security/' : 'https://grafana.com/docs/grafana-cloud/security-and-account-management/authentication-and-permissions/access-policies/').catch(err => {
           setError(String(err));
         })}><LuExternalLink size={14} aria-hidden />{editing.kind === 'grafana' ? 'Service account setup' : editing.public_config.credentialKind === 'prometheus-token' ? 'Authentication guidance' : 'Cloud access policy setup'}</Button>
         <label>Credential type<MetricsSelect label="Credential type" value={editing.public_config.credentialKind ?? (editing.kind === 'grafana' ? 'grafana-service-account' : 'cloud-access-policy')} onChange={value => {
@@ -355,9 +354,8 @@ export default function GrafanaSettings({ registerNavigation }: Partial<PluginSe
       </Stack></div>
       {step === 2 && <Text size="sm">Save {editing.name} and check reachability. Use Test query to verify datasource permissions.</Text>}
       <Stack direction="row" spacing={2}><Button size="sm" disabled={busy} onClick={() => {
-        editorGeneration.current++; discoveryGeneration.current++; if (credential.current) {
-          credential.current.value = '';
-        }
+        editorGeneration.current++; discoveryGeneration.current++;
+        clearCredential(credential.current);
 
         setEditing(undefined); 
       }}>Cancel</Button>{step > 0 && <Button size="sm" disabled={busy} onClick={() => {

@@ -1,0 +1,22 @@
+.highlighted-code {
+  color: var(--ov-fg-editor);
+  font-size: .875rem;
+  line-height: 1.65;
+  tab-size: 2;
+  scrollbar-color: var(--ov-border-control) var(--ov-bg-editor);
+}
+
+.highlighted-code ::selection {
+  background: var(--ov-selection-active);
+}
+
+.highlighted-code .token:is(.comment, .prolog, .doctype, .cdata) { color: var(--ov-syntax-comment); }
+.highlighted-code .token.punctuation { color: var(--ov-fg-muted); }
+.highlighted-code .token:is(.keyword, .atrule, .important) { color: var(--ov-syntax-keyword); }
+.highlighted-code .token:is(.string, .attr-value, .char, .url) { color: var(--ov-syntax-string); }
+.highlighted-code .token:is(.class-name, .tag, .selector, .builtin, .namespace) { color: var(--ov-syntax-type); }
+.highlighted-code .token:is(.property, .attr-name) { color: var(--ov-syntax-key); }
+.highlighted-code .token:is(.boolean, .number, .constant, .symbol, .regex, .entity) { color: var(--ov-syntax-number); }
+.highlighted-code .token.function { color: var(--ov-syntax-function); }
+.highlighted-code .token:is(.operator, .interpolation-punctuation) { color: var(--ov-syntax-operator); }
+.highlighted-code .token:is(.plain-text, .script, .spread, .interpolation) { color: var(--ov-fg-editor); }

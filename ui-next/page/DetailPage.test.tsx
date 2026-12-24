@@ -1,8 +1,13 @@
+import { MenuHost, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from './detailDefinition';
+import type { ReactElement } from 'react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage } from './DetailPage';
-import { FELT_MS } from './useRefreshFeedback';
+import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
+
+// The real `setTimeout`, taken at import, before any test installs a fake clock: a test that has to let REAL time go by (a slow machine) sleeps with it.
+const realSetTimeout = globalThis.setTimeout;
 
 // The page is plugin-agnostic, so the tests are too: an invented widget in an invented bay. What is under test is what the page does with a source that says a read failed while the
 // object is on screen: it keeps the object, and says so where the page's other acknowledgements go, the header's operation slot.
@@ -18,7 +23,7 @@ const params = { name: 'lathe-4' };
 
 const view: DetailView = {
   state: { role: 'running', label: 'Running' },
-  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'north' }] }] } },
+  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', cell: { kind: 'text', text: 'north' } }] }] } },
 };
 
 const source = (state: DetailState, shown: DetailView | undefined = view, over: Partial<DetailSource> = {}): DetailSource => ({
@@ -33,9 +38,159 @@ const page = (given: DetailSource) => <DetailPage definition={definition} params
 
 const REPORT = 'Couldn\'t refresh lathe-4: The read timed out.';
 
+it('keeps the failed refresh trace with retained details until the next answer', () => {
+  const traceId = '1234567890abcdef1234567890abcdef';
+  const { rerender } = render(page(source({ kind: 'failed', traceId })));
+  expect(screen.getByText(traceId)).toBeVisible();
+  rerender(page(source({ kind: 'ready' })));
+  expect(screen.queryByRole('button', { name: 'Copy trace ID' })).toBeNull();
+});
+
+const popoverRule = document.createElement('style');
+beforeAll(() => {
+  // jsdom does not apply the browser's :popover-open display rule.
+  popoverRule.textContent = '[popover][data-test-popover-open] { display: block !important; }';
+  document.head.append(popoverRule);
+});
+afterAll(() => {
+  popoverRule.remove();
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+it('uses the object\'s visual only while showing its authorized view', () => {
+  const visuals: Readonly<Record<string, TileVisual>> = { 'res:lathe-4': { icon: 'layers', tone: 'teal', identity: 'Assembly' } };
+  const host: VisualSource = { get: (key) => visuals[key], subscribe: () => () => undefined };
+  const shown: DetailView = { ...view, visual: 'res:lathe-4' };
+  const drawn = (element: ReactElement) => <VisualSourceProvider source={host}>{element}</VisualSourceProvider>;
+  const { container, rerender } = render(drawn(page(source({ kind: 'loading' }, shown))));
+  const tile = container.querySelector('[data-ov-header-tile]');
+  const glyph = () => tile?.querySelector('svg')?.getAttribute('data-ov-glyph');
+  expect(glyph()).toBe('box');
+  // The identity line is there from the first frame, so the tile beside it is the same 32 px one before the object arrives and after.
+  expect(tile).toHaveAttribute('data-ov-size', '32');
+  expect(screen.queryByText('Assembly')).toBeNull();
+
+  rerender(drawn(page(source({ kind: 'ready' }, shown))));
+  expect(glyph()).toBe('layers');
+  expect(tile).toHaveAttribute('data-ov-tone', 'teal');
+  expect(tile).toHaveAttribute('data-ov-size', '32');
+  expect(screen.getByRole('heading', { level: 1, name: 'lathe-4' })).toBeInTheDocument();
+  expect(screen.getByText('Assembly')).toBeInTheDocument();
+  expect(screen.getByText('Running')).toBeInTheDocument();
+
+  rerender(drawn(page(source({ kind: 'failed' }, shown))));
+  expect(glyph()).toBe('layers');
+
+  rerender(drawn(page(source({ kind: 'denied' }, shown))));
+  expect(glyph()).toBe('box');
+  expect(tile).toHaveAttribute('data-ov-tone', 'neutral');
+  expect(screen.queryByText('Assembly')).toBeNull();
+  expect(screen.getByText('Access to lathe-4 is denied')).toBeInTheDocument();
+});
+
+it('retires the old resource menu without replacing the detail operation', () => {
+  const old = vi.fn();
+  const current = vi.fn();
+  const shown: DetailView = { ...view, operation: { title: 'Copying item', state: 'running', text: 'Copy in progress' } };
+  const drawn = (revision: string, onSelect: () => void) => (
+    <MenuHost>
+      <DetailPage
+        definition={definition}
+        params={params}
+        source={source({ kind: 'ready' }, shown)}
+        guardedCommands={{ menu: [{ id: 'inspect', label: 'Inspect item', onSelect }] }}
+        menuRevision={revision}
+        operationFallback={{ title: 'Delete resource', state: 'running', text: 'Deletion requested' }}
+      />
+    </MenuHost>
+  );
+  const { rerender } = render(drawn('before', old));
+  expect(screen.getByText('Copy in progress')).toBeInTheDocument();
+  expect(screen.queryByText('Deletion requested')).toBeNull();
+  const trigger = screen.getByRole('button', { name: 'More actions for lathe-4' });
+  fireEvent.click(trigger);
+  expect(screen.getByRole('menuitem', { name: 'Inspect item' })).toBeInTheDocument();
+
+  rerender(drawn('after', current));
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(trigger).toHaveFocus();
+  expect(screen.getByText('Copy in progress')).toBeInTheDocument();
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Inspect item' }));
+  expect(current).toHaveBeenCalledOnce();
+  expect(old).not.toHaveBeenCalled();
+});
+
+describe('the frame (one scroll region)', () => {
+  it('keeps the header and the strip outside the region that holds the tab\'s panel', () => {
+    render(page(source({ kind: 'ready' })));
+    const body = screen.getByRole('tabpanel').parentElement;
+    expect(body?.getAttribute('data-ov-part')).toBe('view-frame-body');
+    expect(body?.contains(screen.getByRole('heading', { level: 1 }))).toBe(false);
+    expect(body?.contains(screen.getByRole('tablist'))).toBe(false);
+  });
+
+  it('draws the same chrome while the object loads, so that nothing of it moves when the object arrives', () => {
+    const { container, rerender } = render(page(source({ kind: 'loading' }, undefined)));
+    const chrome = () => [...container.querySelectorAll('[data-ov-part="view-frame-header"], [data-ov-part="view-frame-tabs"]')];
+    const before = chrome();
+    rerender(page(source({ kind: 'ready' })));
+    expect(chrome()).toEqual(before);
+  });
+});
+
+describe('the identity line\'s progress word', () => {
+  // The word is drawn after the delay of the pending convention, and the object's own state takes its place at once, with no minimum: a load that is quick shows no chip at all.
+  const chip = (container: HTMLElement) => container.querySelector('[data-ov-part="view-frame-header"] [data-ov-role="progress"]');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it('is not drawn for a wait shorter than 250 ms, and is drawn when the wait goes on', () => {
+    const { container } = render(page(source({ kind: 'loading' }, undefined)));
+    act(() => {
+      vi.advanceTimersByTime(249);
+    });
+    expect(chip(container)).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(chip(container)).not.toBeNull();
+    expect(chip(container)).toHaveTextContent('Loading');
+  });
+
+  it('is never drawn by an object that arrives before the delay, and the header still says its kind', () => {
+    const { container, rerender } = render(page(source({ kind: 'loading' }, undefined)));
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    rerender(page(source({ kind: 'ready' })));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(chip(container)).toBeNull();
+    expect(screen.getByText('Running')).toBeInTheDocument();
+  });
+
+  it('is replaced by the object\'s own state in the commit that has it, with no minimum', () => {
+    const { container, rerender } = render(page(source({ kind: 'loading' }, undefined)));
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
+    expect(chip(container)).not.toBeNull();
+    rerender(page(source({ kind: 'ready' })));
+    expect(chip(container)).toBeNull();
+    expect(screen.getByText('Running')).toBeInTheDocument();
+  });
+
+  it('shows the kind as the identity line while it waits, so the line is there from the first frame', () => {
+    render(page(source({ kind: 'loading' }, undefined)));
+    expect(screen.getAllByText('Widget').length).toBeGreaterThan(0);
+  });
 });
 
 describe('a read that fails after the object was shown', () => {
@@ -102,6 +257,83 @@ describe('the user\'s own Refresh', () => {
     expect(screen.queryByText('Updated')).toBeNull();
     expect(screen.queryByText('Refreshing…')).toBeNull();
     expect(screen.getByText(REPORT)).toBeInTheDocument();
+  });
+});
+
+describe('the user\'s own Refresh that does not finish (S3)', () => {
+  // An overview's refresh is the aggregate of the plugin's reads, so one that hangs or fails is enough: the page says so in the header's slot, with a Retry, and Refresh is available again.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('says "Refresh did not finish", with a Retry, when the read rejects, and the command is available again', async () => {
+    const read = Promise.withResolvers<void>();
+    const refresh = vi.fn(async () => read.promise);
+    render(page(source({ kind: 'ready' }, view, { refresh })));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh lathe-4' }));
+    expect(screen.getByRole('button', { name: 'Refresh lathe-4', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+
+    await act(async () => {
+      read.reject(new Error('the read failed'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const operation = screen.getByRole('article', { name: 'Error: Refresh lathe-4' });
+    expect(operation).toHaveTextContent('Refresh did not finish');
+    expect(screen.queryByText('Refreshing…')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refresh lathe-4' })).not.toHaveAttribute('aria-disabled');
+    // What was on screen stays.
+    expect(screen.getByRole('heading', { level: 2, name: 'Details' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Refreshing…')).toBeInTheDocument();
+  });
+
+  it('says it after thirty seconds when the read never settles, and Dismiss puts it away', async () => {
+    const refresh = vi.fn(async () => new Promise<void>(() => undefined));
+    render(page(source({ kind: 'ready' }, view, { refresh })));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh lathe-4' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS - 1);
+    });
+    expect(screen.getByText('Refreshing…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh lathe-4', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(screen.getByRole('article', { name: 'Error: Refresh lathe-4' })).toHaveTextContent('Refresh did not finish');
+    expect(screen.getByRole('button', { name: 'Refresh lathe-4' })).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(screen.getByRole('button', { name: /^Dismiss/ }));
+    expect(screen.queryByText('Refresh did not finish')).toBeNull();
+  });
+
+  it('is not moved by real time passing: the thirty seconds are the fake clock\'s, so a starved machine says it at the same tick', async () => {
+    // The twin of the list page's test (`ListPage.test.tsx`): this block's clock is a plain fake one, which real time does not move, and this holds it so.
+    const refresh = vi.fn(async () => new Promise<void>(() => undefined));
+    render(page(source({ kind: 'ready' }, view, { refresh })));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh lathe-4' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS - 1);
+    });
+    await new Promise<void>((resolve) => {
+      realSetTimeout(resolve, 100);
+    });
+
+    expect(screen.getByText('Refreshing…')).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(screen.getByRole('article', { name: 'Error: Refresh lathe-4' })).toHaveTextContent('Refresh did not finish');
   });
 });
 

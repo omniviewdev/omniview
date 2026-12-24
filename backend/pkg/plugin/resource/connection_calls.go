@@ -179,6 +179,12 @@ func (calls *connectionCalls) end(key connectionCallKey) {
 	calls.broadcastLocked()
 }
 
+func (calls *connectionCalls) busy(plugin string) bool {
+	calls.mu.Lock()
+	defer calls.mu.Unlock()
+	return calls.busyLocked(plugin)
+}
+
 // busyLocked reports whether any call of the plugin is registered.
 func (calls *connectionCalls) busyLocked(plugin string) bool {
 	for key := range calls.active {
@@ -275,6 +281,14 @@ func insideConnectionCall(ctx context.Context) *connectionCallKey {
 		return nil
 	}
 	return &key
+}
+
+// InsideConnectionCall reports whether ctx is marked with the start or stop of the plugin's connection (WithinConnectionCall): the
+// registration of that connection is held by the call that ctx belongs to, so whoever waits for something that needs that registration
+// waits for itself. It is native composition for the plugin manager, not a Wails method.
+func InsideConnectionCall(ctx context.Context, pluginID, connectionID string) bool {
+	key := insideConnectionCall(ctx)
+	return key != nil && key.plugin == pluginID && key.connection == connectionID
 }
 
 // connectionCallReentry is what a path returns instead of waiting for the start

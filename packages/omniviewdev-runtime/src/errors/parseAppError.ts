@@ -1,11 +1,14 @@
 import type {
   AppError,
   AppErrorAction,
+  AppErrorProviderAccess,
   AppErrorShellAttempt,
   AppErrorShellReason,
   AppErrorShellSource,
 } from './types';
 import { ErrorTypes } from './types';
+import { classIn, classOf } from './failureClass';
+import { openExternalURLOrReport } from '../openExternal';
 import { navigateActivePage } from '../context/windows/activePageNavigator';
 import type { DiagnosticAction, NotificationOptions } from '../activity/types';
 
@@ -19,6 +22,7 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   CONFLICT: [ErrorTypes.RESOURCE_CONFLICT, 409, 'refreshContract'],
   ALREADY_EXISTS: [ErrorTypes.RESOURCE_CONFLICT, 409, 'refreshContract'],
   CANCELLED: [ErrorTypes.CANCELLED, 499, 'none'],
+  DECLINED: [ErrorTypes.ACTION_DECLINED, 499, 'none'],
   TIMEOUT: [ErrorTypes.RESOURCE_TIMEOUT, 408, 'none'],
   UNAVAILABLE: [ErrorTypes.CONNECTION_FAILED, 503, 'reconnect'],
   CONNECTION_ERROR: [ErrorTypes.CONNECTION_FAILED, 503, 'reconnect'],
@@ -28,7 +32,49 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   RESET_REQUIRED: [ErrorTypes.RESOURCE_RESET_REQUIRED, 409, 'restartQuery'],
   PARTIAL_RESULT: [ErrorTypes.RESOURCE_PARTIAL, 422, 'none'],
   PROVIDER_ERROR: [ErrorTypes.RESOURCE_PROVIDER_ERROR, 502, 'none'],
+  CREDENTIAL_STORE_UNREADABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
+  CREDENTIAL_RECORD_DAMAGED: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
+  CREDENTIAL_REMOVAL_LIST_UNUSABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
+  CREDENTIAL_ISSUER_UNAVAILABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'reconnect'],
+  CREDENTIAL_UNUSABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   INTERNAL: [ErrorTypes.INTERNAL, 500, 'none'],
+};
+
+/**
+ * The title and sentence of the credential classes whose words are the host's own: no provider's text is shown under their codes,
+ * as backend/pkg/apperror/resource.go (classTextOnly) never shows one. The C02 corpus test compares them with what the host says.
+ */
+const hostCredentialWords: Record<string, { readonly title: string; readonly detail: string }> = {
+  CREDENTIAL_STORE_UNREADABLE: {
+    title: 'Credentials unavailable',
+    detail:
+      'The credential store cannot be read, so the credentials for this plugin are unavailable until it can.',
+  },
+  CREDENTIAL_RECORD_DAMAGED: {
+    title: 'Credential damaged',
+    detail:
+      "A stored credential for this connection, or the record of which credential it uses, is damaged and cannot be read. Delete the damaged credential, or clear the connection's credential, and choose a credential again.",
+  },
+  CREDENTIAL_REMOVAL_LIST_UNUSABLE: {
+    title: 'Credential bindings unavailable',
+    detail:
+      'Omniview cannot use the list of removed connections whose credential bindings are still to be deleted, so the credentials for this connection are unavailable until it can.',
+  },
+  CREDENTIAL_ISSUER_UNAVAILABLE: {
+    title: 'Credential issuer unavailable',
+    detail:
+      'The plugin that issues a credential for this connection is not running, so the credential is unavailable until it is. Check that the plugin is installed and enabled, then connect again.',
+  },
+  CREDENTIAL_UNUSABLE: {
+    title: "Credential can't be used",
+    detail:
+      "A credential for this connection can't be used now, so the connection was not started. The Credentials page says why and what to do about it.",
+  },
+};
+
+/** The words of the classes that the host alone raises, outside the credential store: the person's answer in the confirmation window. */
+const hostClassWords: Record<string, { readonly title: string; readonly detail: string }> = {
+  DECLINED: { title: 'Declined', detail: 'The request was not approved.' },
 };
 
 /** The tokens a terminal's SHELL_UNAVAILABLE problem uses (backend/pkg/terminal, internal/shellenv); any other token is 'other'. */
@@ -47,12 +93,58 @@ function cancellation(): AppError {
   return {
     type: ErrorTypes.CANCELLED,
     code: 'CANCELLED',
+    class: classOf('CANCELLED'),
     title: 'Cancelled',
     status: 499,
     detail: 'The operation was cancelled.',
     recovery: 'none',
   };
 }
+const maxProviderReason = 200;
+const maxProviderTargets = 1024;
+
+/** The host cleans and bounds a plugin's denial in Go; this is a second fence. Anything outside its shape is no denial at all. */
+function decodeProviderAccess(value: unknown): AppErrorProviderAccess | undefined {
+  const denial = record(value);
+  if (!denial) return undefined;
+  const { reason, denied, targets } = denial;
+  if (
+    !Number.isInteger(denied) ||
+    !Number.isInteger(targets) ||
+    (denied as number) < 0 ||
+    (denied as number) > (targets as number) ||
+    (targets as number) > maxProviderTargets ||
+    (reason !== undefined && !text(reason, maxProviderReason))
+  ) {
+    return undefined;
+  }
+  return reason === undefined
+    ? { denied: denied as number, targets: targets as number }
+    : { reason: reason as string, denied: denied as number, targets: targets as number };
+}
+// The host's bounds of a field map. A sentence of 200 characters is at most 400 UTF-16 units.
+const maxFields = 32;
+const maxFieldKey = 256;
+const maxFieldSentence = 400;
+
+/**
+ * The field map of a problem, read once into a frozen copy of its own, without running a getter. A map that is not one the host sends (a list, too many places, a
+ * key that is no pointer, a sentence that is not bounded text) is no map.
+ */
+function decodeFields(value: unknown): Readonly<Record<string, string>> | undefined {
+  if (!record(value) || Array.isArray(value)) return undefined;
+  const map = value as object;
+  const keys = Object.keys(map);
+  if (keys.length === 0 || keys.length > maxFields) return undefined;
+  const fields: Record<string, string> = {};
+  for (const key of keys) {
+    const sentence: unknown = Object.getOwnPropertyDescriptor(map, key)?.value;
+    if (key[0] !== '/' || key.length > maxFieldKey || !text(sentence, maxFieldSentence)) return undefined;
+    fields[key] = sentence;
+  }
+  return Object.freeze(fields);
+}
+
 function decode(error: unknown, depth: number): AppError | undefined {
   if (depth > 12) return undefined;
   if (error === 'cancelled') return cancellation();
@@ -96,7 +188,14 @@ function decode(error: unknown, depth: number): AppError | undefined {
       result.detail = 'The operation could not be completed.';
     }
     if (text(parsed.code, 64)) result.code = parsed.code;
+    const kind = classIn(parsed.class);
+    if (kind) result.class = kind;
     if (text(parsed.requestId, 256)) result.requestId = parsed.requestId;
+    if (parsed.notDispatched === true) result.notDispatched = true;
+    const providerAccess = decodeProviderAccess(parsed.providerAccess);
+    if (providerAccess) result.providerAccess = providerAccess;
+    const fields = decodeFields(Object.getOwnPropertyDescriptor(parsed, 'fields')?.value);
+    if (fields) result.fields = fields;
     if (text(parsed.instance, 512)) result.instance = parsed.instance;
     if (Array.isArray(parsed.suggestions))
       result.suggestions = parsed.suggestions
@@ -161,27 +260,34 @@ function decode(error: unknown, depth: number): AppError | undefined {
     if (!Object.prototype.hasOwnProperty.call(resourceCodes, code)) code = 'INTERNAL';
     if (code === 'CANCELLED') return cancellation();
     const [type, status, recovery] = resourceCodes[code]!;
+    const hostWords = Object.prototype.hasOwnProperty.call(hostCredentialWords, code)
+      ? hostCredentialWords[code]
+      : Object.prototype.hasOwnProperty.call(hostClassWords, code)
+        ? hostClassWords[code]
+        : undefined;
     const safe =
       code === 'FORBIDDEN' ||
       code === 'UNAUTHORIZED' ||
       code === 'INTERNAL' ||
-      code === 'PROVIDER_ERROR';
+      code === 'PROVIDER_ERROR' ||
+      hostWords !== undefined;
     return {
       type,
       status,
       code,
+      class: classIn(parsed.class) ?? classOf(code),
       recovery,
       title: safe
         ? code === 'FORBIDDEN'
           ? 'Access denied'
           : code === 'UNAUTHORIZED'
             ? 'Authentication required'
-            : 'Operation failed'
+            : (hostWords?.title ?? 'Operation failed')
         : text(parsed.title, 256)
           ? parsed.title
           : 'Operation failed',
       detail: safe
-        ? 'The operation could not be completed.'
+        ? (hostWords?.detail ?? 'The operation could not be completed.')
         : text(parsed.message, 4096)
           ? parsed.message
           : 'The operation could not be completed.',
@@ -236,7 +342,9 @@ export function actionToNotification(action: AppErrorAction): DiagnosticAction |
       return {
         label: action.label,
         onClick: () => {
-          window.open(target.href, '_blank', 'noopener,noreferrer');
+          void openExternalURLOrReport(target.href, (error) => {
+            console.warn('The host could not open the address of an error action', error);
+          });
         },
       };
     }

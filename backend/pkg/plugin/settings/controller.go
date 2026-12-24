@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -29,6 +30,11 @@ const (
 type Controller interface {
 	internaltypes.Controller
 	settingsservice.Plugins
+	Reactive
+	ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (ConnectionView, error)
+	ConnectionSettings(pluginID, connection string) (ConnectionView, error)
+	ResetOverrides(ctx context.Context, pluginID string) error
+	OnConnectionSettingsChange(told func(pluginID string))
 }
 
 // runtime assertion to make sure we satisfy both internal and external interfaces.
@@ -56,11 +62,15 @@ type controller struct {
 	clients        map[string]Provider
 	hydrated       map[string]bool
 	schemaCache    map[string]map[string]pkgsettings.Setting
+	pageCache      map[string][]declaredPage // the pages each plugin declared, kept with schemaCache
 	baseline       map[string]map[string]any
 	pendingMu      sync.Mutex
 	pendingChanges map[string][]pendingChange
 	hydratingMu    sync.Mutex
 	hydrating      map[string]bool
+	slots          sync.Map // plugin ID to its *overridesSlot: the lock and the state of its connection settings table
+	changed        func(pluginID string)
+	react          reactor // subscriptions to committed changes, and the values last in effect
 }
 
 // NewController returns a new Controller instance.
@@ -72,6 +82,7 @@ func NewController(logger logging.Logger, store *settingsstore.Store) Controller
 		clients:        make(map[string]Provider),
 		hydrated:       make(map[string]bool),
 		schemaCache:    make(map[string]map[string]pkgsettings.Setting),
+		pageCache:      make(map[string][]declaredPage),
 		baseline:       make(map[string]map[string]any),
 		pendingMu:      sync.Mutex{},
 		pendingChanges: make(map[string][]pendingChange),
@@ -130,7 +141,7 @@ func (c *controller) OnPluginStart(
 
 	provider, err := dispenseProvider(pluginID, backend)
 	if err != nil {
-		logger.Errorw(ctx, "error", "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelError, "error", err)
 		return err
 	}
 
@@ -140,10 +151,12 @@ func (c *controller) OnPluginStart(
 	c.hydrating[pluginID] = true
 	c.hydratingMu.Unlock()
 
+	c.slot(pluginID).unsynced.Store(true) // the new instance holds no table until its hydration ends, and no schema of it is published before this
 	c.mu.Lock()
 	c.clients[pluginID] = provider
 	// A replacement connection's values must never be classified by old schema.
 	delete(c.schemaCache, pluginID)
+	delete(c.pageCache, pluginID)
 	delete(c.baseline, pluginID)
 	c.hydrated[pluginID] = false
 	c.mu.Unlock()
@@ -181,6 +194,7 @@ func (c *controller) hydratePlugin(
 	// stored for this schema, so that an uninstall can tell credentials from
 	// preferences even when the plugin does not run again.
 	c.rememberSchema(ctx, pluginID, schema, logger)
+	pages := declaredPages(ctx, client, schema, logger)
 
 	// 2. Load persisted values from bbolt
 	var persisted map[string]any
@@ -188,7 +202,7 @@ func (c *controller) hydratePlugin(
 		var err error
 		persisted, err = c.store.LoadPluginSettings(pluginID)
 		if err != nil {
-			logger.Warnw(ctx, "failed to load persisted settings", "plugin", pluginID, "error", err)
+			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to load persisted settings", err, "plugin", pluginID)
 			c.failPendingChanges(pluginID, err)
 			return
 		}
@@ -218,12 +232,12 @@ func (c *controller) hydratePlugin(
 			return c.store.SavePluginSettings(pluginID, merged)
 		}
 	}
-	result, err := client.CommitSettings(ctx, merged, persist)
+	result, err := client.CommitSettings(pkgsettings.WithBaseline(ctx), merged, persist)
 	if err != nil || !result.Applied {
 		if err == nil {
 			err = errors.New("hydration application uncertain")
 		}
-		logger.Errorw(ctx, "failed to push hydrated settings to plugin", "plugin", pluginID, "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelError, "failed to push hydrated settings to plugin", err, "plugin", pluginID)
 		c.mu.Lock()
 		c.hydrated[pluginID] = false
 		c.mu.Unlock()
@@ -231,10 +245,16 @@ func (c *controller) hydratePlugin(
 		return
 	}
 
-	// 6. Mark as hydrated and cache the schema for fallback use
+	// 6. The values in effect are the reactor's baseline before anything can commit, then the plugin is hydrated
+	// and its schema cached for fallback use.
+	c.react.baseline(pluginID, merged)
 	c.mu.Lock()
 	c.hydrated[pluginID] = true
 	c.schemaCache[pluginID] = schema
+	if c.pageCache == nil {
+		c.pageCache = make(map[string][]declaredPage)
+	}
+	c.pageCache[pluginID] = pages
 	if c.baseline == nil {
 		c.baseline = make(map[string]map[string]any)
 	}
@@ -244,9 +264,11 @@ func (c *controller) hydratePlugin(
 	}
 	c.baseline[pluginID] = baseline
 	c.mu.Unlock()
+	c.notify(pluginID) // for a page that read the plugin as not running while it started
 
 	// 7. Drain pending changes
 	c.drainPendingChanges(pluginID, client)
+	c.resendOverrides(ctx, pluginID, schema, logger)
 }
 
 // rememberSchema stores which of the plugin's declared settings are ordinary
@@ -271,13 +293,13 @@ func (c *controller) rememberSchema(
 	if err == nil {
 		return
 	}
-	logger.Warnw(ctx, "failed to remember plugin settings schema; uninstalling the plugin erases every value it stored",
-		"plugin", pluginID, "error", err)
+	telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to remember plugin settings schema; uninstalling the plugin erases every value it stored", err,
+		"plugin", pluginID)
 	if errors.Is(err, settingsstore.ErrSchemaTooLarge) {
 		return // The store dropped the earlier schema itself.
 	}
 	if forgetErr := c.store.ForgetPluginSchema(pluginID); forgetErr != nil {
-		logger.Warnw(ctx, "failed to forget plugin settings schema", "plugin", pluginID, "error", forgetErr)
+		telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to forget plugin settings schema", forgetErr, "plugin", pluginID)
 	}
 }
 
@@ -309,7 +331,7 @@ func (c *controller) drainPendingChanges(
 	c.pendingMu.Unlock()
 
 	for _, p := range pending {
-		result, err := c.commit(p.ctx, client, p.settings, p.persist)
+		result, err := c.commit(p.ctx, pluginID, client, p.settings, p.persist)
 		if p.done != nil {
 			p.done <- commitOutcome{result: result, err: err}
 		}
@@ -355,6 +377,9 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	delete(c.clients, pluginID)
 	c.hydrated[pluginID] = false
 	c.mu.Unlock()
+	c.notify(pluginID)
+	// No handler runs for a plugin that stopped: running ones are released and awaited.
+	c.react.retire(pluginID)
 
 	// Discard any pending changes (plugin is no longer running).
 	c.failPendingChanges(pluginID, errors.New("plugin stopped"))
@@ -377,17 +402,19 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	// Delete persisted settings from bbolt
 	if c.store != nil {
 		if err := c.store.DeletePluginSettings(pluginID); err != nil {
-			logger.Warnw(ctx, "failed to delete plugin settings from store", "plugin", pluginID, "error", err)
+			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to delete plugin settings from store", err, "plugin", pluginID)
 		}
 	}
 
 	// Discard any pending changes
 	c.failPendingChanges(pluginID, errors.New("plugin destroyed"))
+	c.react.retire(pluginID)
 
 	c.mu.Lock()
 	delete(c.hydrated, pluginID)
 	delete(c.clients, pluginID)
 	delete(c.schemaCache, pluginID)
+	delete(c.pageCache, pluginID)
 	delete(c.baseline, pluginID)
 	c.mu.Unlock()
 
@@ -447,7 +474,7 @@ func (c *controller) CommitSettings(
 	c.mu.RUnlock()
 	if hydrated {
 		c.pendingMu.Unlock()
-		return c.commit(ctx, client, values, persist)
+		return c.commit(ctx, plugin, client, values, persist)
 	}
 	cloned := make(map[string]any, len(values))
 	for id, value := range values {
@@ -485,6 +512,7 @@ func (c *controller) CommitSettings(
 
 func (c *controller) commit(
 	ctx context.Context,
+	pluginID string,
 	client Provider,
 	values map[string]any,
 	persist pkgsettings.PersistFunc,
@@ -495,15 +523,99 @@ func (c *controller) commit(
 	if persist == nil {
 		return pkgsettings.CommitResult{}, errors.New("settings persistence unavailable")
 	}
-	return client.CommitSettings(ctx, values, persist)
+	// The change is what the persisted values differ by from the ones subscribers were last told. Persistence runs inside
+	// the plugin's own commit, so values are recorded in the order the plugin applies them.
+	generation := c.react.generation(pluginID)
+	recorded := func(normalized map[string]any) error {
+		if err := persist(normalized); err != nil {
+			return err
+		}
+		c.react.record(pluginID, generation, normalized)
+		return nil
+	}
+	result, err := client.CommitSettings(ctx, values, recorded)
+	c.react.publish(pluginID, generation)
+	return result, err
 }
 
-// Snapshot projects saved values through authoritative plugin schema. Unknown
-// persisted values remain secret, including when no plugin connection exists.
-func (c *controller) Snapshot(pluginID string) (pkgsettings.Category, error) {
+// declaredPage is a page a plugin declared: its metadata, without values, and the IDs of the settings on it.
+type declaredPage struct {
+	meta pkgsettings.Category
+	ids  []string
+}
+
+// rootPage is the page of a plugin that declares none: only an id.
+func rootPage() declaredPage {
+	return declaredPage{meta: pkgsettings.Category{ID: rootPageID}, ids: nil}
+}
+
+// rootPageID is the plugin's first page, and the only page of a plugin that declares none.
+const rootPageID = "plugin"
+
+// declaredPages asks a plugin that implements sdksettings.CategoryLister for its pages. A plugin that does not, or
+// whose answer fails or declares nothing, has one page holding every setting: the layout before pages existed.
+func declaredPages(
+	ctx context.Context,
+	client Provider,
+	schema map[string]pkgsettings.Setting,
+	logger logging.Logger,
+) []declaredPage {
+	lister, ok := client.(sdksettings.CategoryLister)
+	if !ok {
+		return nil
+	}
+	categories, err := lister.ListCategories()
+	if err != nil {
+		telemetryutil.LogError(ctx, logger, logging.LevelWarn, "failed to list plugin settings pages; showing one page", err)
+		return nil
+	}
+	pages := make([]declaredPage, 0, len(categories)+1)
+	seen := make(map[string]bool, len(categories))
+	for _, category := range categories {
+		if category.ID == "" || seen[category.ID] {
+			logger.Warnw(ctx, "skipping a plugin settings page with an empty or duplicate id", "page", category.ID)
+			continue
+		}
+		seen[category.ID] = true
+		ids := make([]string, 0, len(category.Settings))
+		for id := range category.Settings {
+			if _, declared := schema[id]; declared {
+				ids = append(ids, id)
+			}
+		}
+		category.Settings = nil
+		page := declaredPage{meta: category.Clone(), ids: ids}
+		if category.ID == rootPageID {
+			pages = append([]declaredPage{page}, pages...)
+		} else {
+			pages = append(pages, page)
+		}
+	}
+	if len(pages) == 0 {
+		return nil
+	}
+	if pages[0].meta.ID != rootPageID {
+		pages = append([]declaredPage{rootPage()}, pages...)
+	}
+	return pages
+}
+
+// Snapshot projects saved values through authoritative plugin schema onto the plugin's pages, in declared order.
+// Unknown persisted values remain secret, including when no plugin connection exists, and sit on the root page.
+func (c *controller) Snapshot(pluginID string) ([]pkgsettings.Category, error) {
 	c.tryHydrate(context.Background(), pluginID)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	projected, err := c.projectSettings(pluginID)
+	if err != nil {
+		return nil, err
+	}
+	return placeOnPages(c.pageCache[pluginID], projected), nil
+}
+
+// projectSettings joins the plugin's authoritative schema with its saved values and marks what restarts or stays secret.
+// The caller holds the read lock.
+func (c *controller) projectSettings(pluginID string) (map[string]pkgsettings.Setting, error) {
 	schema := c.schemaCache[pluginID]
 	baseline := c.baseline[pluginID]
 	projected := make(map[string]pkgsettings.Setting, len(schema))
@@ -513,7 +625,7 @@ func (c *controller) Snapshot(pluginID string) (pkgsettings.Category, error) {
 	if c.store != nil {
 		saved, err := c.store.LoadPluginSettings(pluginID)
 		if err != nil {
-			return pkgsettings.Category{}, err
+			return nil, err
 		}
 		for id, value := range saved {
 			setting, known := projected[id]
@@ -525,7 +637,7 @@ func (c *controller) Snapshot(pluginID string) (pkgsettings.Category, error) {
 		}
 	}
 	if len(projected) == 0 && schema == nil {
-		return pkgsettings.Category{}, apperror.PluginNotFound(pluginID)
+		return nil, apperror.PluginNotFound(pluginID)
 	}
 	for id, setting := range projected {
 		authoritative, known := schema[id]
@@ -539,13 +651,42 @@ func (c *controller) Snapshot(pluginID string) (pkgsettings.Category, error) {
 		}
 		projected[id] = setting
 	}
-	return pkgsettings.Category{
-		ID:          "plugin",
-		Label:       "Plugin",
-		Description: "",
-		Icon:        "",
-		Settings:    RedactSettingsSchema(projected),
-	}, nil
+	return projected, nil
+}
+
+// placeOnPages sets the projected settings on the declared pages, redacted. A stored value that no page declares goes to
+// the first page, which is the root page when the plugin declares none.
+func placeOnPages(declared []declaredPage, projected map[string]pkgsettings.Setting) []pkgsettings.Category {
+	if len(declared) == 0 {
+		declared = []declaredPage{rootPage()}
+	}
+	pageOf := make(map[string]int, len(projected))
+	for index := len(declared) - 1; index >= 0; index-- {
+		for _, id := range declared[index].ids {
+			pageOf[id] = index // the first page to declare a setting owns it
+		}
+	}
+	onPage := make([]map[string]pkgsettings.Setting, len(declared))
+	for index := range onPage {
+		onPage[index] = make(map[string]pkgsettings.Setting)
+	}
+	for id, setting := range projected {
+		onPage[pageOf[id]][id] = setting // a stored value no page declares goes to page 0
+	}
+	// Conditions are judged against every setting of the plugin: a page may not name a sibling elsewhere, but
+	// the redaction must not depend on that.
+	secret := func(id string) bool { return settingIsSecret(projected, id) }
+	pages := make([]pkgsettings.Category, len(declared))
+	for index, page := range declared {
+		meta := page.meta.Clone()
+		if index == 0 && meta.Label == "" {
+			meta.Label = "Plugin"
+		}
+		meta.Groups = redactGroups(meta.Groups, secret)
+		meta.Settings = redactSettings(onPage[index], secret)
+		pages[index] = meta
+	}
+	return pages
 }
 
 func sameValue(left, right any) bool {

@@ -120,8 +120,8 @@ func TestInstallPluginFromPath_FailureIsClassifiedWithoutLeakingInput(t *testing
 
 	root := installFindSpan(t, exporter, "plugin.Install")
 	attrs := installSpanAttrMap(root.Attributes)
-	assert.Equal(t, "failure", attrs["outcome"])
-	assert.NotEmpty(t, attrs["error_class"])
+	assert.Equal(t, "error", attrs["omniview.outcome"])
+	assert.NotEmpty(t, attrs["error.type"])
 	for _, span := range exporter.GetSpans() {
 		blob := fmt.Sprint(span.Attributes, span.Status, span.Events)
 		assert.NotContains(t, blob, "path-secret-xyz", "span %s leaked the source path", span.Name)

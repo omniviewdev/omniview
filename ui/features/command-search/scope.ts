@@ -1,5 +1,21 @@
 import type { SearchScopeV1 } from './types';
-import { sameGraphNode } from '@omniviewdev/runtime';
+
+type ResourceScope = Extract<SearchScopeV1, { kind: 'resource' }>;
+
+/** The two scopes name one resource: one plugin, one incarnation, one address, the scope read as a set. */
+function sameResource(a: ResourceScope, b: ResourceScope): boolean {
+  const left = a.reference.address;
+  const right = b.reference.address;
+  return a.pluginId === b.pluginId
+    && a.reference.incarnation === b.reference.incarnation
+    && left.provider === right.provider
+    && left.authority === right.authority
+    && left.type === right.type
+    && left.id === right.id
+    && left.scope.length === right.scope.length
+    && left.scope.every(entry => right.scope.some(other =>
+      entry.dimension === other.dimension && entry.value === other.value));
+}
 
 export function scopeConnection(scope: SearchScopeV1): string {
   return scope.kind === 'connection' ? scope.connectionId
@@ -38,8 +54,7 @@ export function containsScope(parent: SearchScopeV1, target: SearchScopeV1): boo
   if (parent.kind === 'resource') {
     return target.kind === 'resource'
       && parent.representation === target.representation
-      && sameGraphNode({ pluginId: parent.pluginId, reference: parent.reference, route: parent.route },
-        { pluginId: target.pluginId, reference: target.reference, route: target.route });
+      && sameResource(parent, target);
   }
 
   const child = target.kind === 'resource-type' ? target.target : target.reference.address;

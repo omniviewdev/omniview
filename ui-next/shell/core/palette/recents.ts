@@ -1,7 +1,8 @@
 import { isObject } from '../tabs/json';
 import { migrate, type Migration } from '../tabs/persist';
 import { normaliseRoute, paramsText } from '../tabs/route';
-import type { CrumbInput, Description, Route } from '../tabs/types';
+import { normaliseSubject, sameSubject } from '../tabs/subject';
+import type { CrumbInput, Description, Route, VisualSubject } from '../tabs/types';
 import { NOUNS } from './results';
 import { isTone, LIMITS, PALETTE_VERSION, type PersistedPalette, type PersistedRecent, type RecordInput, type Recent } from './types';
 
@@ -66,8 +67,8 @@ export function contextOf(description: Description): string {
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-function make(route: Route, kind: Recent['kind'], noun: string, title: string, context: string, icon: string, tone: Recent['tone']): Recent {
-  return Object.freeze({ key: routeKey(route), route, kind, noun: noun === '' ? NOUNS[kind] : noun, title, context, icon, tone });
+function make(route: Route, kind: Recent['kind'], noun: string, title: string, context: string, icon: string, tone: Recent['tone'], subject: VisualSubject | undefined): Recent {
+  return Object.freeze({ key: routeKey(route), route, kind, noun: noun === '' ? NOUNS[kind] : noun, title, context, icon, tone, ...(subject === undefined ? {} : { subject }) });
 }
 
 /** The recent for a place, from what the caller knows and what its plugin says; `undefined` for a route that is not valid data or a place that has no name. */
@@ -83,10 +84,20 @@ export function recentOf(input: RecordInput, describe?: (route: Route) => Descri
     return undefined;
   }
 
-  return make(route, input.kind !== undefined && KINDS.includes(input.kind) ? input.kind : 'page', text(input.noun), title, input.context ?? (said === undefined ? '' : contextOf(said)), input.icon ?? text(said?.icon), isTone(input.tone) ? input.tone : 'neutral');
+  return make(
+    route,
+    input.kind !== undefined && KINDS.includes(input.kind) ? input.kind : 'page',
+    text(input.noun),
+    title,
+    input.context ?? (said === undefined ? '' : contextOf(said)),
+    input.icon ?? text(said?.icon),
+    isTone(input.tone) ? input.tone : 'neutral',
+    normaliseSubject(input.subject ?? said?.subject),
+  );
 }
 
-const same = (a: Recent, b: Recent): boolean => a.kind === b.kind && a.noun === b.noun && a.title === b.title && a.context === b.context && a.icon === b.icon && a.tone === b.tone;
+const same = (a: Recent, b: Recent): boolean =>
+  a.kind === b.kind && a.noun === b.noun && a.title === b.title && a.context === b.context && a.icon === b.icon && a.tone === b.tone && sameSubject(a.subject, b.subject);
 
 /**
  * The list with a place first, once, and at most `LIMITS.recents` long. The same list when the place is already first and says the same, so that remembering a place the user is
@@ -135,7 +146,15 @@ function readRecent(entry: unknown, note: (why: string) => void): Recent | undef
     note('had a kind or a tone that is not known');
   }
 
-  return make(route, kind ?? 'page', text(entry.noun), title, text(entry.context), text(entry.icon), isTone(entry.tone) ? entry.tone : 'neutral');
+  let subject: VisualSubject | undefined;
+  if (entry.subject !== undefined) {
+    subject = normaliseSubject(entry.subject);
+    if (subject === undefined) {
+      note('had a subject that is not valid');
+    }
+  }
+
+  return make(route, kind ?? 'page', text(entry.noun), title, text(entry.context), text(entry.icon), isTone(entry.tone) ? entry.tone : 'neutral', subject);
 }
 
 /**

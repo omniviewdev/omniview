@@ -39,6 +39,10 @@ type remoteChildFixture struct {
 	advertiseOnly        bool
 	waitUnavailable      bool
 	changeManifestOnLogs bool
+	// refuseStart is the code of the typed error the supervisor answers every start with, before it has made a child.
+	refuseStart  string
+	startRefused *bool
+	loseFirst    bool
 }
 type remoteChildProcess struct {
 	cmd      *exec.Cmd
@@ -69,6 +73,20 @@ func (f *remoteChildFixture) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	if request.Operation == "start" {
 		start := request.Start
+		if f.refuseStart != "" {
+			if f.loseFirst {
+				f.loseFirst = false
+				f.mu.Unlock()
+				panic(http.ErrAbortHandler)
+			}
+			response.StartRefused = f.startRefused
+			f.mu.Unlock()
+			response.Error = devcontract.Fail(4, f.refuseStart, "refused before any child")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(response)
+			return
+		}
 		if start == nil || start.Kind != "dev" || start.Source != filepath.Join(f.workspace.Root, "plugin") || start.PluginID != "remote" || start.PluginGeneration == "" {
 			f.mu.Unlock()
 			http.Error(w, "invalid source", 400)
@@ -332,6 +350,65 @@ func TestManagedViteCannotBecomeReadyAfterCompositionChangesDuringStart(t *testi
 	require.NoError(t, process.Start())
 	require.ErrorContains(t, process.WaitReady(), "reconfigure")
 	require.NoError(t, process.Stop(), "the real retained process must still terminate after readiness refusal")
+}
+
+// A start the supervisor refused before it made a child leaves nothing to resolve, so Stop releases the lease. A failure the host cannot place (the
+// supervisor may have made a child before it) keeps the lease until the supervisor's handle says what became of the child.
+func TestStopReleasesTheLeaseOfAStartTheSupervisorRefusedBeforeAnyChild(t *testing.T) {
+	for _, tc := range []struct {
+		code     string
+		released bool
+	}{
+		{"ownership_conflict", true},
+		{"invalid_process_source", true},
+		{"launch_failed", false},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			process, fixture := remoteFrontendFixture(t, false, false)
+			fixture.refuseStart = tc.code
+			var refusal *devcontract.Error
+			require.ErrorAs(t, process.Start(), &refusal)
+			require.Equal(t, tc.code, refusal.Code)
+			if tc.released {
+				require.NoError(t, process.Stop())
+			} else {
+				require.ErrorContains(t, process.Stop(), "start is unconfirmed")
+			}
+			fixture.mu.Lock()
+			defer fixture.mu.Unlock()
+			require.Empty(t, fixture.starts, "the refusal came before any child")
+		})
+	}
+}
+
+func TestManagedViteRequiresInitialRefusalToReleaseLease(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		refused   bool
+		loseFirst bool
+	}{
+		{"launch_failed", true, false},
+		{"ownership_conflict", false, false},
+		{"ownership_conflict", true, true},
+	} {
+		t.Run(fmt.Sprintf("%s/refused=%t/lost=%t", tc.code, tc.refused, tc.loseFirst), func(t *testing.T) {
+			process, fixture := remoteFrontendFixture(t, false, false)
+			fixture.refuseStart = tc.code
+			fixture.startRefused = &tc.refused
+			fixture.loseFirst = tc.loseFirst
+			var failure *devcontract.Error
+			require.ErrorAs(t, process.Start(), &failure)
+			require.Equal(t, tc.code, failure.Code)
+			if tc.loseFirst {
+				require.Error(t, process.Start(), "a subsequent refusal cannot resolve a lost response")
+			}
+			if tc.refused && !tc.loseFirst {
+				require.NoError(t, process.Stop())
+			} else {
+				require.ErrorContains(t, process.Stop(), "start is unconfirmed")
+			}
+		})
+	}
 }
 
 func TestRemoteViteLostOutputAndAdvertisementWithoutHTTPFailReadiness(t *testing.T) {

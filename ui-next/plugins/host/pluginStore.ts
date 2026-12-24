@@ -1,6 +1,9 @@
+import type { IconName } from '@omniviewdev/kit';
 import { admitOrThrow } from '../contract/admit';
-import type { ContributionV1 } from '../contract/v1';
-import { canRetry, classify, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from '../loader/failure';
+import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { canRetry, classify, DevServerError, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from '../loader/failure';
+import { telemetryBlockOf } from '../loader/pageTelemetry';
+import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 
 // What the host knows about each installed plugin's interface: loading, ready with its contribution, or failed with why. Framework-free (React reads it
 // through `useSyncExternalStore`), and the loader is injected, so the rules here (bounded parallel loads, one load per plugin at a time, a retry that
@@ -11,6 +14,24 @@ export type PluginDescriptor = {
   readonly id: string;
   /** The name the plugin's manifest gives it: how a frame is named before (or without) its contribution. */
   readonly name: string;
+  /** Whether the inventory says the plugin has a resource provider; absent for older inventory. */
+  readonly resourceProvider?: boolean | undefined;
+  /**
+   * Where the host serves the plugin's own icon, an address on the window's origin (`PluginInfo.iconUrl`, `inventory.ts`): the image the plugin's manifest names, whether or not the plugin runs. It stays on the plugin's entry in every phase, so a plugin
+   * that did not load, or is starting again, is still found by its own mark. Absent: the plugin declares none, and the places that draw it draw a glyph.
+   */
+  readonly iconUrl?: string | undefined;
+  /** The brand the plugin's manifest says it is the product of (`brandMarkOfIconName` of its `icon`, the kit's): its mark is the plugin's wherever the plugin has no image of its own, in place of any glyph. Absent: the manifest names no brand the kit has a mark for. */
+  readonly brand?: string | undefined;
+  /** The glyph the plugin's manifest `category` stands for (`categoryGlyphOf`): what draws the plugin when it has no image, no brand and its interface names no glyph. Absent: the category says none. */
+  readonly categoryGlyph?: IconName | undefined;
+  /** The generation the host issued when it loaded the plugin, present only for a page that is also a source of extensions. A new generation is a new load: the page is loaded again with it. */
+  readonly generation?: string;
+  /**
+   * The plugin is linked to its source tree and served by its own dev server (`inventory.ts`): its bundle is imported from there, and an edit of the source is a new generation. It stays on the plugin's entry, so that a retry or a reload after a
+   * restart reads the bundle from the same place.
+   */
+  readonly dev?: boolean | undefined;
   /**
    * The host holds the plugin as failed (`inventory.ts`): its load failed before the window asked, at the start of the host or while the window was away. The store shows it so from the first and reads no interface until the plugin runs: a
    * plugin that did not start has no process behind its pages, and the host's events do not reach a window that was not open.
@@ -21,14 +42,52 @@ export type PluginDescriptor = {
    * Retry is offered: the host's events do not reach a window that was not open, so this is how a window that opens after the refusal learns it.
    */
   readonly incompatible?: Incompatibility | undefined;
+  /**
+   * A plugin linked to its source tree whose dev server has not answered yet (`inventory.ts`): nothing is known of its page, so the entry is held as loading and nothing is imported, until the host's next answer says that there is a page
+   * (it loads, under its generation) or that there is none (`retract`). A tab restored from the window's session for such a plugin waits for it, where a tab of a plugin the store does not know says that it is not installed.
+   */
+  readonly pending?: boolean | undefined;
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
-type Named = Pick<PluginDescriptor, 'id' | 'name'>;
+type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev' | 'iconUrl' | 'brand' | 'categoryGlyph' | 'resourceProvider'>;
 
-const named = (descriptor: PluginDescriptor): Named => ({ id: descriptor.id, name: descriptor.name });
+/** The entry with its place: the same entry when it has that place already, so that what did not move is not replaced. */
+function placed(entry: PluginEntry, place: number | undefined): PluginEntry {
+  if (entry.place === place) {
+    return entry;
+  }
 
-export type PluginEntry = Named &
+  const { place: _was, ...rest } = entry;
+  return place === undefined ? rest : { ...rest, place };
+}
+
+/**
+ * Whether `now` is the load that `held` is of: the plugin's interface as it was read (its contribution) under the generation the host issued. The entry object is not the identity of a load: the store gives a plugin another object when the host's
+ * rail puts it elsewhere (`arrange`) or its icon changes, and the load is the same. A load that ended is another contribution, another generation, or no longer ready.
+ */
+export function sameLoad(now: PluginEntry | undefined, held: PluginEntry): boolean {
+  return now?.phase === 'ready' && held.phase === 'ready' && now.contribution === held.contribution && now.generation === held.generation;
+}
+
+const named = ({ id, name, generation, dev, iconUrl, brand, categoryGlyph, resourceProvider }: PluginDescriptor): Named => ({
+  id,
+  name,
+  ...(resourceProvider === undefined ? {} : { resourceProvider }),
+  ...(generation === undefined ? {} : { generation }),
+  ...(dev === true ? { dev } : {}),
+  ...(iconUrl === undefined ? {} : { iconUrl }),
+  ...(brand === undefined ? {} : { brand }),
+  ...(categoryGlyph === undefined ? {} : { categoryGlyph }),
+});
+
+export type PluginEntry = Named & {
+  /**
+   * Where the host's rail puts the plugin: its place in the order the host keeps (`railLayout.ts`, told by `PluginStore.arrange`), counted from 0. Absent for a plugin the host has not placed (the order has not
+   * been read, or the plugin is new to it). The rail, and every list that takes its order from the rail (`rail.ts`, `inRailOrder`), is in this order.
+   */
+  readonly place?: number | undefined;
+} &
   (
     | { readonly phase: 'loading' }
     | { readonly phase: 'ready'; readonly contribution: ContributionV1 }
@@ -36,7 +95,8 @@ export type PluginEntry = Named &
   );
 
 export type LoaderDeps = {
-  readonly importBundle: (id: string) => Promise<unknown>;
+  /** `dev` is a plugin linked to its source tree: its bundle is the one its dev server builds. */
+  readonly importBundle: (id: string, dev: boolean, signal: AbortSignal) => Promise<unknown>;
   readonly clearBundle: (id: string) => void;
   readonly log: (message: string, detail: unknown) => void;
 };
@@ -45,11 +105,45 @@ export type LoaderDeps = {
 export const MAX_CONCURRENT_LOADS = 5;
 
 /**
+ * The address of the dev server the host started for a plugin linked to its source tree, read when the plugin is loaded (not before: a dev server can be restarted
+ * on another port). `viteURL` is empty until its Vite server answers. The bindings are imported on the first dev load, as the loader is on the first load.
+ */
+async function developmentOrigin(id: string): Promise<string> {
+  const { DevServerManager } = await import('@omniviewdev/runtime/api');
+  const { viteURL } = await DevServerManager.GetDevServerState(id);
+  if (viteURL === '') {
+    throw new DevServerError('The plugin\'s dev server is not ready.');
+  }
+
+  return viteURL;
+}
+
+/**
+ * The `telemetry.ui` block of the plugin's manifest, as the host loaded it (`PluginManager.GetPluginMeta`: a block that failed the host's validation was dropped there), read
+ * alongside the bundle. It never rejects: a plugin whose manifest could not be read gets telemetry that declares nothing, and its page loads as before.
+ */
+async function manifestTelemetry(id: string): Promise<PluginTelemetryManifest | undefined> {
+  try {
+    const { PluginManager } = await import('@omniviewdev/runtime/api');
+    return telemetryBlockOf(await PluginManager.GetPluginMeta(id));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The production loader. SystemJS and the shared list are imported on the first load, so a screen that loads no plugin does not carry them: this is the
  * one place a static import cannot serve, because the point is to keep the loader out of the entry chunk.
  */
 export const productionDeps: LoaderDeps = {
-  importBundle: async (id) => (await import('../loader/importBundle')).importBundle(id),
+  importBundle: async (id, dev, signal) => {
+    const telemetry = manifestTelemetry(id);
+    const loader = await import('../loader/importBundle');
+    signal.throwIfAborted();
+    return dev
+      ? loader.importDevBundle(id, await developmentOrigin(id), undefined, signal, telemetry)
+      : loader.importBundle(id, undefined, signal, telemetry);
+  },
   clearBundle: (id) => {
     void import('../loader/importBundle').then((loader) => {
       loader.clearBundle(id);
@@ -95,9 +189,10 @@ function supersedes(told: GoneCause, held: GoneCause | undefined): boolean {
 
 export class PluginStore {
   private entries: ReadonlyMap<string, PluginEntry> = new Map();
+  private places: ReadonlyMap<string, number> = new Map();
   private snapshot: readonly PluginEntry[] = [];
   private readonly listeners = new Set<() => void>();
-  private readonly generation = new Map<string, number>();
+  private readonly lifetimes = new Map<string, AbortController>();
   private readonly waiting: Array<() => void> = [];
   private running = 0;
 
@@ -118,13 +213,45 @@ export class PluginStore {
   };
 
   /**
+   * Tells the store where the host's rail puts each plugin: `order` is the ids in the order the host keeps them. An entry carries its place (`PluginEntry.place`), also for a plugin that is not here yet when it arrives, and
+   * one the order does not name has none. Nothing is loaded or unloaded by it, and an order that puts every entry where it is already changes nothing, so the rail is told only of what moved.
+   */
+  arrange(order: readonly string[]): void {
+    const places = new Map(order.map((id, index) => [id, index]));
+    let next: Map<string, PluginEntry> | undefined;
+    for (const [id, entry] of this.entries) {
+      const place = places.get(id);
+      if (entry.place !== place) {
+        next ??= new Map(this.entries);
+        next.set(id, placed(entry, place));
+      }
+    }
+
+    this.places = places;
+    if (next !== undefined) {
+      this.publish(next);
+    }
+  }
+
+  /**
    * Starts loading a plugin that is not known yet. A plugin that is loading, ready or failed is left alone: retry is explicit. A plugin the host holds as failed (`PluginDescriptor.failed`) is a failed entry of the kind `unloaded` from the
    * first and its interface is not read: `revive` loads it when the host says it runs, and `retry` asks the host to start it. One the host refused by protocol number (`PluginDescriptor.incompatible`) is the same, in the words of
    * its refusal, with nothing to retry.
    */
   async load(descriptor: PluginDescriptor): Promise<void> {
-    if (this.entries.has(descriptor.id)) {
-      return Promise.resolve();
+    const held = this.entries.get(descriptor.id);
+    if (held) {
+      // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
+      if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
+        // Metadata can change without reloading the bundle, including the capability reported by a backend that just started.
+        if (held.iconUrl !== descriptor.iconUrl || held.brand !== descriptor.brand || held.categoryGlyph !== descriptor.categoryGlyph || held.resourceProvider !== descriptor.resourceProvider) {
+          this.set({ ...held, iconUrl: descriptor.iconUrl, brand: descriptor.brand, categoryGlyph: descriptor.categoryGlyph, resourceProvider: descriptor.resourceProvider });
+        }
+
+        return;
+      }
+
+      this.supersede(descriptor.id);
     }
 
     if (descriptor.incompatible !== undefined) {
@@ -134,6 +261,11 @@ export class PluginStore {
 
     if (descriptor.failed === true) {
       this.set({ ...named(descriptor), phase: 'failed', failure: unloadedFailure('failed') });
+      return Promise.resolve();
+    }
+
+    if (descriptor.pending === true) {
+      this.set({ ...named(descriptor), phase: 'loading' });
       return Promise.resolve();
     }
 
@@ -174,8 +306,7 @@ export class PluginStore {
     }
 
     if (cause === 'uninstalled' || cause === 'disabled') {
-      this.supersede(id);
-      this.forget(id);
+      this.retract(id);
       return;
     }
 
@@ -184,12 +315,24 @@ export class PluginStore {
       return;
     }
 
-    if (entry.phase === 'failed' && entry.failure.kind === 'unloaded' && !supersedes(cause, entry.failure.cause)) {
+    // A refusal that says another thing is news under the same cause: a plugin that waited for another now answers for itself.
+    if (entry.phase === 'failed' && entry.failure.kind === 'unloaded' && !supersedes(cause, entry.failure.cause) && !(cause === 'incompatible' && failure.message !== entry.failure.message)) {
       return;
     }
 
     this.supersede(id);
-    this.set({ id, name: entry.name, phase: 'failed', failure });
+    this.set({ ...named(entry), phase: 'failed', failure });
+  }
+
+  /**
+   * The host says the plugin has no page of its own (`inventory.ts`, `pluginsWithoutPage`): whatever the store holds of an interface of it goes, a load that was on its way is no longer wanted and its modules are dropped, as for a plugin that
+   * was uninstalled. It is how a plugin that was asked for a page before the host knew it had none (a route-less contributor linked to its source tree, while its dev server was down) stops being shown as one that did not load.
+   */
+  retract(id: string): void {
+    if (this.entries.has(id)) {
+      this.supersede(id);
+      this.forget(id);
+    }
   }
 
   /**
@@ -198,11 +341,11 @@ export class PluginStore {
    */
   async revive(id: string): Promise<void> {
     const entry = this.entries.get(id);
-    if (entry?.phase !== 'failed' || entry.failure.kind !== 'unloaded') {
+    if (entry?.phase !== 'failed' || entry.failure.kind !== 'unloaded' || entry.generation !== undefined) {
       return;
     }
 
-    return this.reload({ id, name: entry.name });
+    return this.reload(named(entry));
   }
 
   /**
@@ -228,47 +371,55 @@ export class PluginStore {
     }
 
     if (entry !== undefined && restarting) {
-      this.set({ id, name: entry.name, phase: 'failed', failure: unloadedFailure('failed') });
+      this.set({ ...named(entry), phase: 'failed', failure: unloadedFailure('failed') });
     }
   }
 
   /** Loads a plugin again from its files: the failed one, or one whose files changed. Its modules are dropped first, so no chunk of the old files is linked to the new. */
   private async reload(descriptor: PluginDescriptor): Promise<void> {
-    this.deps.clearBundle(descriptor.id);
+    this.supersede(descriptor.id);
     return this.start(descriptor);
   }
 
   /** The answers of loads that are on their way are stale from now on, and so are the modules of what they were loading. */
   private supersede(id: string): void {
-    this.generation.set(id, (this.generation.get(id) ?? 0) + 1);
+    this.lifetimes.get(id)?.abort();
+    this.lifetimes.delete(id);
     this.deps.clearBundle(id);
   }
 
   private async start(descriptor: PluginDescriptor): Promise<void> {
-    const generation = (this.generation.get(descriptor.id) ?? 0) + 1;
-    this.generation.set(descriptor.id, generation);
+    const life = new AbortController();
+    this.lifetimes.set(descriptor.id, life);
     this.set({ ...named(descriptor), phase: 'loading' });
-    return this.run(descriptor, generation);
+    return this.run(descriptor, life);
   }
 
-  private async run(descriptor: PluginDescriptor, generation: number): Promise<void> {
+  private async run(descriptor: PluginDescriptor, life: AbortController): Promise<void> {
     await this.acquire();
     try {
-      const exports = await this.deps.importBundle(descriptor.id);
-      this.settle(descriptor, generation, { ...named(descriptor), phase: 'ready', contribution: admitOrThrow(exports) });
+      if (life.signal.aborted) {
+        return;
+      }
+
+      const exports = await this.deps.importBundle(descriptor.id, descriptor.dev === true, life.signal);
+      if (life.signal.aborted) {
+        return;
+      }
+
+      const contribution = admitOrThrow(exports, descriptor.id);
+      this.set({ ...named(this.entries.get(descriptor.id) ?? descriptor), phase: 'ready', contribution });
     } catch (error) {
+      if (life.signal.aborted) {
+        return;
+      }
+
+      life.abort();
       const failure = classify(error);
       this.deps.log(`plugin "${descriptor.id}" did not load (${failure.kind})`, { failure, error });
-      this.settle(descriptor, generation, { ...named(descriptor), phase: 'failed', failure });
+      this.set({ ...named(this.entries.get(descriptor.id) ?? descriptor), phase: 'failed', failure });
     } finally {
       this.release();
-    }
-  }
-
-  /** An answer for a load that a later one superseded is dropped. */
-  private settle(descriptor: PluginDescriptor, generation: number, entry: PluginEntry): void {
-    if (this.generation.get(descriptor.id) === generation) {
-      this.set(entry);
     }
   }
 
@@ -294,7 +445,7 @@ export class PluginStore {
   }
 
   private set(entry: PluginEntry): void {
-    this.publish(new Map(this.entries).set(entry.id, entry));
+    this.publish(new Map(this.entries).set(entry.id, placed(entry, this.places.get(entry.id))));
   }
 
   private forget(id: string): void {

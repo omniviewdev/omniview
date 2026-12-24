@@ -5,10 +5,10 @@
   .root {
     --_fg: var(--ov-fg);
     --_icon: var(--ov-icon);
-    --_bg: transparent;
-    --_border: var(--ov-border-control);
-    --_hover: var(--ov-hover-row);
-    --_active: var(--ov-hover-toolbar);
+    --_bg: var(--ov-hover-row);
+    --_border: var(--ov-border-rest);
+    --_hover: var(--ov-hover-toolbar);
+    --_active: var(--ov-pressed);
 
     display: inline-flex;
     box-sizing: border-box;
@@ -32,7 +32,7 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   /* The glyph takes the icon role; the variants that paint their own text colour let it follow the text. */
@@ -50,6 +50,7 @@
   }
 
   .root:where([data-ov-variant='ghost']) {
+    --_bg: transparent;
     --_border: transparent;
     --_hover: var(--ov-hover-toolbar);
     --_active: var(--ov-pressed);
@@ -126,25 +127,18 @@
     --_border: transparent;
   }
 
+  /* The chevron of a command that opens a menu (the part draws it after the label, 12 px, set 4 px from it by the face's own gap). The artwork pins its stroke to the chevron role, as the mock's scope widgets paint theirs, and a neutral command
+     keeps that. The filled command draws it in its text colour (the chevron role on the accent fill measures 1.0 to 2.4:1 in the nine themes) and an unavailable command in the disabled icon role, as a select's arrow does. */
+  .root:where([data-ov-variant='primary']) > svg[data-ov-chevron] path[data-ov-stroke='chevron'] {
+    stroke: var(--_icon);
+  }
+
+  .root[aria-disabled='true'] > svg[data-ov-chevron] path[data-ov-stroke='chevron'] {
+    stroke: var(--_icon);
+  }
+
   .root:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
-  }
-
-  /* Busy: the loader takes the icon's slot after a second (the part swaps the glyph), and turns. */
-  .root > svg[data-ov-busy='true'] {
-    animation: spin 1.2s linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .root > svg[data-ov-busy='true'] {
-      animation: none;
-    }
   }
 }

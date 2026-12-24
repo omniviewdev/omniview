@@ -7,29 +7,34 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // ResourceCollection deliberately retains each source page's claims separately.
 // Returned cardinality is not represented as source cardinality or query coverage.
 type ResourceCollection struct {
-	Records      []resource.HostRecord         `json:"records"`
+	Records      []ResourceRecord              `json:"records"`
 	Target       resourcev2.ReadTarget         `json:"target"`
 	Operation    string                        `json:"operation"`
 	SourcePages  []resource.SourcePageMetadata `json:"sourcePages"`
 	Returned     int                           `json:"returned"`
 	Truncated    bool                          `json:"truncated"`
 	Continuation *string                       `json:"continuation,omitempty"`
+	// Cut says that the reply left records out because they did not fit the size of a reply. Such a reply has no continuation.
+	Cut *cutNotice `json:"cut,omitempty"`
 }
 type resourceContinuation struct {
 	expires     time.Time
 	binding     [32]byte
 	observation resource.Observation
-	pending     []resource.HostRecord
+	pending     []viewdata.HostRecord
 	next        *string
 	metadata    resource.SourcePageMetadata
 	size        int
@@ -82,6 +87,17 @@ func saveResourceCursor(state resourceContinuation) (*string, error) {
 	resourceCursors.bytes += state.size
 	return &token, nil
 }
+
+// forgetResourceCursor drops a continuation that no reply carries.
+func forgetResourceCursor(token string) {
+	resourceCursors.Lock()
+	defer resourceCursors.Unlock()
+	if state, ok := resourceCursors.entries[token]; ok {
+		delete(resourceCursors.entries, token)
+		resourceCursors.bytes -= state.size
+	}
+}
+
 func loadResourceCursor(token string, binding [32]byte, observation resource.Observation) (resourceContinuation, error) {
 	resourceCursors.Lock()
 	defer resourceCursors.Unlock()
@@ -95,13 +111,15 @@ func loadResourceCursor(token string, binding [32]byte, observation resource.Obs
 }
 
 func collectResources(ctx context.Context, service resource.Service, tool ToolInfo, args resourceArguments, target resourcev2.ReadTarget) (ResourceCollection, error) {
-	result := ResourceCollection{Records: []resource.HostRecord{}, SourcePages: []resource.SourcePageMetadata{}, Target: target, Operation: tool.Resource.Operation}
+	result := ResourceCollection{Records: []ResourceRecord{}, Target: target, Operation: tool.Resource.Operation, SourcePages: []resource.SourcePageMetadata{},
+		Returned: 0, Truncated: false, Continuation: nil}
+	var records []viewdata.HostRecord
 	limit := args.Limit
 	if limit == 0 {
-		limit = 200
+		limit = agentout.ListDefault
 	}
-	if limit > 500 {
-		return result, errors.New("resource limit exceeds 500")
+	if limit > agentout.ListMax {
+		return result, fmt.Errorf("resource limit exceeds %d", agentout.ListMax)
 	}
 	binding := collectionBinding(ctx, tool, args, target)
 	state := resourceContinuation{binding: binding, observation: tool.Resource.Observation}
@@ -127,15 +145,15 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 	}
 	pages := 0
 	for {
-		remaining := int(limit) - len(result.Records)
+		remaining := int(limit) - len(records)
 		if len(state.pending) > remaining {
-			result.Records = append(result.Records, state.pending[:remaining]...)
+			records = append(records, state.pending[:remaining]...)
 			state.pending = state.pending[remaining:]
 			break
 		}
-		result.Records = append(result.Records, state.pending...)
+		records = append(records, state.pending...)
 		state.pending = nil
-		if len(result.Records) == int(limit) || (pages > 0 && state.next == nil) || (args.Cursor != nil && pages == 0 && state.next == nil) {
+		if len(records) == int(limit) || (pages > 0 && state.next == nil) || (args.Cursor != nil && pages == 0 && state.next == nil) {
 			break
 		}
 		if pages == 256 {
@@ -157,6 +175,7 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 		state.next = page.SourcePage.NextCursor
 		state.metadata = page.SourcePage
 	}
+	result.Records = describeRecords(tool.Resource.Facts, tool.Resource.Descriptor, records)
 	result.Returned = len(result.Records)
 	result.Truncated = len(state.pending) > 0 || state.next != nil
 	if result.Truncated {

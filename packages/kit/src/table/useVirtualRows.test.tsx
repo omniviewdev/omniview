@@ -71,6 +71,132 @@ function mount(probe: Probe) {
 const base: Probe = { count: 5000, rowHeight: 40, overscan: 8, rangeStep: 4, viewport: 600 };
 
 describe('windowing', () => {
+  it('moves the two edges together while reading slowly in either direction', () => {
+    const rows = mount({ ...base, anticipate: true });
+    rows.scrollTo(100 * 40);
+    const initial = commits;
+    for (let index = 101; index <= 140; index++) {
+      rows.scrollTo(index * 40);
+      expect(rows.items()[0]).toBeLessThanOrEqual(index - 8);
+      expect(rows.items().at(-1)).toBeGreaterThanOrEqual(index + 14 + 8);
+    }
+
+    expect(commits - initial).toBeLessThanOrEqual(7);
+    const reverse = commits;
+    for (let index = 139; index >= 100; index--) {
+      rows.scrollTo(index * 40);
+      expect(rows.items()[0]).toBeLessThanOrEqual(index - 8);
+      expect(rows.items().at(-1)).toBeGreaterThanOrEqual(index + 14 + 8);
+    }
+
+    expect(commits - reverse).toBeLessThanOrEqual(7);
+  });
+
+  it('keeps fractional reading steps covered without retaining deleted rows or growing the window', () => {
+    const options = { ...base, anticipate: true, rowHeight: 28, viewport: 600 };
+    const rows = mount(options);
+    let top = 0;
+    for (const delta of [7, 14, 28, 56, 84, 112, -84, -56, -28, -14, -7]) {
+      for (let i = 0; i < 12; i++) {
+        top += delta;
+        rows.scrollTo(top);
+        const mounted = rows.items();
+        expect(mounted[0]).toBeLessThanOrEqual(Math.max(0, Math.floor(top / 28) - 8));
+        expect(mounted.at(-1)).toBeGreaterThanOrEqual(Math.ceil((top + 600) / 28) - 1 + 8);
+        // Up to 23 visible, eight behind, at most twelve ahead, six rounding rows.
+        expect(mounted.length).toBeLessThanOrEqual(49);
+      }
+    }
+
+    rows.rerender({ ...options, count: 72 });
+    expect(rows.items().at(-1)).toBe(71);
+    rows.rerender({ ...options, count: 0 });
+    expect(rows.items()).toEqual([]);
+    rows.rerender(options);
+    expect(rows.items()).toContain(Math.floor(top / 28));
+  });
+
+  it('covers the next fast stride and drops speculation on a distant jump', () => {
+    const rows = mount({ ...base, anticipate: true });
+    expect(rows.items().at(-1)).toBe(23);
+    for (const [top, next] of [[480, 960], [960, 1440], [1440, 1920], [960, 480], [480, 0]] as const) {
+      rows.scrollTo(top);
+      expect(rows.items()[0]).toBeLessThanOrEqual(next / 40);
+      expect(rows.items().at(-1)).toBeGreaterThanOrEqual(next / 40 + 14);
+      expect(rows.items().length).toBeLessThanOrEqual(15 + 3 * 12 + 4 + 6);
+    }
+
+    rows.scrollTo(150_000);
+    expect(rows.items().length).toBeLessThanOrEqual(15 + 2 * 8 + 6);
+  });
+
+  it('covers paired native wheel steps, the following step and a mid-list reversal', () => {
+    const rows = mount({ ...base, viewport: 600, rowHeight: 28, anticipate: true });
+    rows.scrollTo(100 * 28);
+    rows.scrollTo(120 * 28);
+    for (const index of [160, 180, 160, 120, 100, 120]) {
+      const mounted = rows.items();
+      expect(mounted[0]).toBeLessThanOrEqual(index);
+      expect(mounted.at(-1)).toBeGreaterThanOrEqual(index + 21);
+      expect(mounted.length).toBeLessThanOrEqual(22 + 2 * 22 + 40 + 6);
+      rows.scrollTo(index * 28);
+    }
+  });
+
+  it('keeps the previous trailing rows through braking and allows acceleration inside a pair', () => {
+    const rows = mount({ ...base, viewport: 600, rowHeight: 28, anticipate: true });
+    for (const index of [102, 117, 132]) {
+      rows.scrollTo(index * 28);
+    }
+
+    expect(rows.items().at(-1)).toBeGreaterThanOrEqual(132 + 35 + 20);
+    for (const sign of [1, -1]) {
+      for (const step of [20, 40, 45]) {
+        rows.scrollTo((200 + sign * step) * 28);
+      }
+
+      expect(rows.items()).toContain(200 + sign * 30);
+      expect(rows.items()).toContain(200 + sign * 30 + 21);
+    }
+  });
+
+  it('uses unused leading space at either limit for a paired reversal', () => {
+    const rows = mount({ ...base, viewport: 886, rowHeight: 28, count: 315, anticipate: true });
+    for (const index of [36, 21, 6]) {
+      rows.scrollTo(index * 28);
+    }
+
+    expect(rows.items().at(-1)).toBeGreaterThanOrEqual(36 + 30);
+    for (const index of [216, 236, 256]) {
+      rows.scrollTo(index * 28);
+    }
+
+    expect(rows.items()[0]).toBeLessThanOrEqual(216);
+  });
+
+  it('covers acceleration and a bounce at either limit without growing the window on every lap', () => {
+    const rows = mount({ ...base, viewport: 886, rowHeight: 28, count: 315, anticipate: true });
+    let top = 0;
+    let direction = 1;
+    for (const stride of [3, 10, 15, 20, 15, 10, 3]) {
+      for (let i = 0; i < 36; i += 1) {
+        if (top + stride > 315 - 32) {
+          direction = -1;
+        } else if (top < stride) {
+          direction = 1;
+        }
+
+        top += direction * stride;
+        const mounted = rows.items();
+        expect(mounted[0]).toBeLessThanOrEqual(top);
+        expect(mounted.at(-1)).toBeGreaterThanOrEqual(top + 31);
+        rows.scrollTo(top * 28);
+        const lead = stride + Math.max(8, stride + 4);
+        expect(rows.items().length).toBeLessThanOrEqual(32 + lead + (i === 0 ? 20 : Math.max(8, stride)) + 6);
+      }
+    }
+  });
+
   it('mounts the rows in view plus the overscan, in order, and knows the total height', () => {
     const rows = mount(base);
     const items = rows.items();

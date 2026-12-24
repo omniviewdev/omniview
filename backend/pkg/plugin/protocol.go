@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"net"
 	"os"
 	"os/exec"
@@ -9,16 +10,19 @@ import (
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/replylimit"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 	ep "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	lp "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	mp "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	np "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	sp "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
-	tp "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
+	lpv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
 // Which plugin protocols the host runs, and what it does with a plugin that speaks another (S4, docs/ui-next/status/S4.md).
@@ -33,18 +37,30 @@ import (
 // words in the host log. A ceiling is a policy, and this one is generous (the host runs 1, and one bump is planned). The cure is the producer's: the plugin stating its protocol where the host reads it before go-plugin does (S4-01).
 const offeredProtocolCeiling = 16
 
+// The resource client is the published SDK client over a connection that holds a Get to the reply limit its caller reserves.
+type resourceClientPlugin struct{ resourceplugin.GRPCPlugin }
+
+func (*resourceClientPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, conn *grpc.ClientConn) (any, error) {
+	return replylimit.NewClient(conn), nil
+}
+
 // capabilityClients is the set of clients the host speaks to a plugin of an accepted protocol: one per capability the SDK serves. Every accepted protocol has the same set today; the step that makes the host read
 // a second protocol gives the plugin of that protocol the clients of its wire here.
 func capabilityClients() goplugin.PluginSet {
 	return goplugin.PluginSet{
-		"resource":  &resourceplugin.GRPCPlugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil, SettingsProvider: nil},
+		"resource":  new(resourceClientPlugin),
 		"exec":      &ep.Plugin{Plugin: nil, Impl: nil},
 		"networker": &np.Plugin{Plugin: nil, Impl: nil},
 		"log":       &lp.Plugin{Plugin: nil, Impl: nil},
 		"metric":    &mp.Plugin{Plugin: nil, Impl: nil},
 		"settings":  &sp.SettingsPlugin{Plugin: nil, Impl: nil},
-		"tools":     &tp.Plugin{Plugin: nil, Impl: nil},
 		"lifecycle": &lc.Plugin{Plugin: nil, Impl: nil},
+
+		// Contract v2 of the logs, logs for a set of sources, is a capability of its own with a controller of its own: a plugin serves it beside "log", or instead of it.
+		lpv2.PluginID: &lpv2.Plugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil},
+
+		// Metrics, logs and events as frames. Dispensing the client sends the plugin nothing.
+		signalsplugin.PluginID: &signalsplugin.Plugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil},
 	}
 }
 

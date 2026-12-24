@@ -150,34 +150,41 @@ func TestFloorMatchesTheControllerPin(t *testing.T) {
 	require.Equal(t, config.StateIsolationSDKModule, Module)
 }
 
-// The controller's own pin is a real published release: its extracted module
-// directory must hash to the checksum go.sum records, and satisfy the policy,
-// the declaration reader and the capability check.
+// The pinned release must pass the cache and capability checks. Both the
+// controller and the published-mode fakevault fixture must declare that release.
 func TestRealPinnedReleaseSatisfiesEveryCheck(t *testing.T) {
 	cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-json", Module)
 	cmd.Dir = filepath.Join("..", "..")
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=")
-	output, err := cmd.Output()
-	require.NoError(t, err)
+	output, listErr := cmd.Output()
+	require.NoError(t, listErr)
 	var listed struct{ Dir, Version, Sum, GoModSum string }
 	require.NoError(t, json.Unmarshal(output, &listed))
 	require.NotEmpty(t, listed.Dir)
 
-	sum, err := hashModuleDirectory(listed.Dir, Module+"@"+listed.Version)
-	require.NoError(t, err)
+	sum, hashErr := hashModuleDirectory(listed.Dir, Module+"@"+listed.Version)
+	require.NoError(t, hashErr)
 	require.Equal(t, listed.Sum, sum, "dirhash over the extracted directory must reproduce go.sum's module checksum")
 	require.NoError(t, verifyCapability(listed.Dir))
 
-	goMod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
-	require.NoError(t, err)
-	goSum, err := os.ReadFile(filepath.Join("..", "..", "go.sum"))
-	require.NoError(t, err)
-	declared, err := Declare("omniview", ModuleFiles{GoMod: goMod, GoSum: goSum})
-	require.NoError(t, err)
-	require.Equal(t, Published{Module: Module, Version: listed.Version, ModuleSum: listed.Sum, GoModSum: listed.GoModSum}, declared)
-	identity, err := NewPublishedIdentity(declared)
-	require.NoError(t, err)
-	require.NoError(t, ReleasePolicy().Admit(identity))
+	pinned := Published{Module: Module, Version: listed.Version, ModuleSum: listed.Sum, GoModSum: listed.GoModSum}
+	for _, consumer := range []struct{ name, dir string }{
+		{name: "omniview", dir: cmd.Dir},
+		{name: "fakevault", dir: filepath.Join(cmd.Dir, "e2e", "fixtures", "fakevault")},
+	} {
+		t.Run(consumer.name, func(t *testing.T) {
+			goMod, err := os.ReadFile(filepath.Join(consumer.dir, "go.mod"))
+			require.NoError(t, err)
+			goSum, err := os.ReadFile(filepath.Join(consumer.dir, "go.sum"))
+			require.NoError(t, err)
+			declared, err := Declare(consumer.name, ModuleFiles{GoMod: goMod, GoSum: goSum})
+			require.NoError(t, err)
+			require.Equal(t, pinned, declared)
+			identity, err := NewPublishedIdentity(declared)
+			require.NoError(t, err)
+			require.NoError(t, ReleasePolicy().Admit(identity))
+		})
+	}
 }
 
 func TestVerifyCapabilityNamesWhatTheModuleLacks(t *testing.T) {

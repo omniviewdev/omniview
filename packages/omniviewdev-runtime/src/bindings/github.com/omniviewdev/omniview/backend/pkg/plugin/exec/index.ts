@@ -5,3 +5,10 @@ import * as ServiceWrapper from "./servicewrapper.js";
 export {
     ServiceWrapper
 };
+
+export {
+    ResourceShellAttachment,
+    ResourceShellIdentity,
+    ResourceShellRead,
+    ResourceShellReason
+} from "./models.js";

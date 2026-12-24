@@ -23,6 +23,22 @@ export function signEnvelope(manifestBytes, seedsHex) {
   return Buffer.from(JSON.stringify({ schema: 'omniview-update-envelope/v1', payload: manifestBytes.toString('base64'), signatures }));
 }
 
-export function buildManifest({ channel, version, gitSha, issuedAt, releaseUrl, artifacts }) {
-  return Buffer.from(JSON.stringify({ schema: 'omniview-update-manifest/v1', product: 'omniview', channel, version, gitSha, issuedAt, notes: '', releaseUrl, artifacts }));
+export function parseBuildOverrides(raw, channel) {
+  if (raw === undefined || raw === '') return {};
+  const overrides = JSON.parse(raw);
+  if (!overrides || Array.isArray(overrides) || typeof overrides !== 'object') throw new Error('invalid build overrides');
+  for (const [component, ref] of Object.entries(overrides)) {
+    if (!/^feature-[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(channel) ||
+        (component !== 'sdk' && (component !== 'ui' || channel === 'feature-ui-next')) ||
+        !ref || Object.keys(ref).length !== 2 ||
+        typeof ref.branch !== 'string' || !/^feature\/[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(ref.branch) ||
+        typeof ref.sha !== 'string' || !/^[a-f0-9]{40}$/.test(ref.sha)) {
+      throw new Error('invalid build override for channel');
+    }
+  }
+  return overrides;
+}
+
+export function buildManifest({ channel, version, gitSha, issuedAt, releaseUrl, artifacts, composition, changes }) {
+  return Buffer.from(JSON.stringify({ schema: 'omniview-update-manifest/v1', product: 'omniview', channel, version, gitSha, issuedAt, notes: '', releaseUrl, artifacts, composition, changes }));
 }

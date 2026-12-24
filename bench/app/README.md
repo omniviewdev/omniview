@@ -29,7 +29,7 @@ runner records the actual GPU renderer and driver rather than inferring them
 from the host CPU. This does not change CI or require any external service.
 
 Also `task perf:app -- <args>`. First run locally: `pnpm install --frozen-lockfile`,
-`task packages` (providers → runtime → Vite plugin) and
+`task packages` (providers → kit → runtime → Vite plugin) and
 `pnpm exec playwright install chromium`. Set `KUBERNETES_SOURCE` to an external
 Kubernetes checkout at the revision being measured. Its UI manifest and lockfile
 record standalone dependencies. Canonical candidate runs instead use the
@@ -66,19 +66,32 @@ rebuilding or linking the plugin:
 
 ```bash
 node bench/app/archive-smoke.mjs --directory /absolute/path/extracted-plugin
+
+# Optionally save the interaction:
+node bench/app/archive-smoke.mjs --directory /absolute/path/extracted-plugin --screenshot /tmp/connections.png
 ```
 
-The directory must contain `plugin.yaml` and `assets/` from the same archive.
+The package chooses the shell, not its version or the caller's ref: a
+`contract.json` that uses a `host/` surface was built for the new UI, and any
+other package for the old one. From `feature/ui-next` an old-UI package fails.
+
+The old shell of host `main` no longer exports what old-UI plugins import. When
+the caller's `host-ref` is `main`, the workflow therefore tries an old-UI package
+on `v0.36.0`. Do the same locally: run the harness of a `v0.36.0` checkout.
+
+The directory must be the whole extracted archive.
 Verify the archive's SHA-256 before extraction. Install the frozen host
-dependencies, build providers → runtime → Vite plugin, and install the pinned
+dependencies, build providers → kit → runtime → Vite plugin, and install the pinned
 Playwright Chromium first, as above. The harness removes its temporary build and
 closes its browser and HTTP server on success or failure.
 
 This gate uses the production React renderer, host shared-module registry,
 SystemJS loader, and packaged Kubernetes frontend bytes. It checks the homepage,
-the empty-kubeconfig plugin route, and cluster-search interaction. Every shipped
+the empty-kubeconfig plugin route, and cluster search. On next it opens Kubernetes
+from Home, visits All connections, and applies and removes a region filter. Every shipped
 System.register module, including lazy routes, has its named external imports
-checked against the actual host namespaces. A missing export, route failure,
+checked against the actual host namespaces, including the plugin's own page
+registry on next. A missing export, route failure,
 uncaught exception, or console error fails acceptance.
 
 The Wails backend is a deterministic in-page fixture. This is not proof of native
@@ -97,7 +110,7 @@ same-run output. No published-plugin download or maintained archive digest is a
 fallback.
 
 The workflow checks out host `main` by default and records its resolved commit.
-It builds providers → runtime → Vite plugin without stamping a separate package
+It builds providers → kit → runtime → Vite plugin without stamping a separate package
 cohort, then runs the archive export/browser checks and installed-plugin chunk
 retirement test. Merge this reusable workflow into host `main` before merging a
 plugin release caller.
@@ -212,7 +225,7 @@ GOWORK=off GOFLAGS= go run -mod=readonly -tags server ./bench/app/build-plugin \
 
 The builder uses committed source refs, not uncommitted checkout edits. It keeps
 the private collection alive while the original host runs `pnpm bench:app`,
-passing the actual Kubernetes `dist/assets` and matching `plugin.json` through
+passing the actual Kubernetes `dist/assets` and matching `plugin.yaml` through
 `OV_K8S_PLUGIN_DIST` and `OV_K8S_PLUGIN_METADATA`. On exit it unlinks, restores
 owned outputs, and retires its worktrees and branches. Ownership conflicts retain
 the collection and report its path instead of deleting uncertain files.
@@ -242,7 +255,7 @@ the collection and report its path instead of deleting uncertain files.
   `/_/plugins/kubernetes/assets/` by `vite preview`, where the app's SystemJS loader
   fetches it, exactly as from `~/.omniview/plugins` in the native app.
   `OV_K8S_PLUGIN_DIST=<assets-dir>` selects an explicitly built external bundle;
-  `OV_K8S_PLUGIN_METADATA=<plugin.json>` selects its matching source metadata. Relative
+  `OV_K8S_PLUGIN_METADATA=<plugin.yaml>` selects its matching source metadata. Relative
   override paths resolve from the host root, as in `vite.config.ts` (both use
   `plugin-bundle.mjs`), not from the working directory.
   Empty overrides and missing, empty or non-file `entry.js` entries fail before
@@ -306,14 +319,14 @@ Every result records what was measured, so it is compared only with a matching o
   `git diff --binary --no-ext-diff --no-textconv HEAD`. Other runners can use
   different diff flags, so their tracked-diff hashes are not necessarily interchangeable.
   Untracked files are not part of that identity. `plugin.checkout` records a plugin commit
-  only for a repository other than the host that tracks the selected `plugin.json` and
+  only for a repository other than the host that tracks the selected `plugin.yaml` and
   contains the selected assets directory. A plugin directory inside the host repository, such
   as an uninitialized `plugins/kubernetes` submodule, resolves to the host commit; it is
   recorded as `unknown` with its reason, never as the host SHA. A failed git lookup is
   `unknown` (`dirty: null`), not an empty value.
 - **Plugin bytes.** `plugin.bundle` has the file count, size, the `entry.js` SHA-256 and a
   SHA-256 over every served file by relative path and content; `plugin.metadataSHA256`
-  identifies the selected `plugin.json`. The bundle hash, not the commit, says which bytes
+  identifies the selected `plugin.yaml`. The bundle hash, not the commit, says which bytes
   were measured: a commit does not prove the bundle was built from it.
 
 A dirty run is reproducible only if its diff and built artifacts were retained. The hashes
@@ -347,13 +360,13 @@ its dependencies installed and the Kubernetes UI built; the harness installs not
 node bench/app/run.mjs --build-only --react normal --label baseline \
   --app-root /abs/baseline/omniview \
   --plugin-assets /abs/baseline/kubernetes/ui/dist/assets \
-  --plugin-metadata /abs/baseline/kubernetes/plugin.json \
+  --plugin-metadata /abs/baseline/kubernetes/plugin.yaml \
   --dist .local/bench-app/builds/baseline-normal/dist
 
 # Candidate: the harness checkout itself.
 node bench/app/run.mjs --build-only --react normal --label candidate \
   --plugin-assets /abs/candidate/kubernetes/ui/dist/assets \
-  --plugin-metadata /abs/candidate/kubernetes/plugin.json \
+  --plugin-metadata /abs/candidate/kubernetes/plugin.yaml \
   --dist .local/bench-app/builds/candidate-normal/dist
 ```
 
@@ -378,10 +391,10 @@ verifies against the bytes present, and a scroll scenario refuses one that does 
 ```sh
 node bench/app/run.mjs --no-build --react normal --dist .local/bench-app/builds/baseline-normal/dist --label baseline \
   --only scroll --metrics healthy,unavailable,hidden --cpu-throttle 1,4 \
-  --plugin-assets /abs/baseline/kubernetes/ui/dist/assets --plugin-metadata /abs/baseline/kubernetes/plugin.json
+  --plugin-assets /abs/baseline/kubernetes/ui/dist/assets --plugin-metadata /abs/baseline/kubernetes/plugin.yaml
 node bench/app/run.mjs --no-build --react normal --dist .local/bench-app/builds/candidate-normal/dist --label candidate \
   --only scroll --metrics healthy,unavailable,hidden --cpu-throttle 1,4 \
-  --plugin-assets /abs/candidate/kubernetes/ui/dist/assets --plugin-metadata /abs/candidate/kubernetes/plugin.json
+  --plugin-assets /abs/candidate/kubernetes/ui/dist/assets --plugin-metadata /abs/candidate/kubernetes/plugin.yaml
 node bench/app/report.mjs --compare .local/bench-app/results/<baseline>.json .local/bench-app/results/<candidate>.json
 ```
 
@@ -396,7 +409,7 @@ server are closed on success, failure and SIGINT/SIGTERM.
 | `--only scroll` | `pods-paced`, `pods-reversal`, `pods-jump` (or name them); the legacy scenarios stay the default |
 | `--react normal\|profiling` | Required for scroll scenarios, `--build-only` and `--serve-only`, a reused `--no-build` build included: a reused build is never assumed to be one variant. A verified manifest that names the other variant is refused |
 | `--app-root`, `--dist`, `--no-build`, `--build-only`, `--label` | Which checkout is built, where, whether to reuse it |
-| `--plugin-assets`, `--plugin-metadata` | The Kubernetes UI `dist/assets` and `plugin.json` served and recorded (same as the `OV_K8S_PLUGIN_*` variables) |
+| `--plugin-assets`, `--plugin-metadata` | The Kubernetes UI `dist/assets` and `plugin.yaml` served and recorded (same as the `OV_K8S_PLUGIN_*` variables) |
 | `--metrics hidden,unavailable,healthy` | Metric state of the Pod table (see Fixtures); one cell each |
 | `--updates none,sparse`, `--update-rate`, `--update-batch`, `--update-recreate-every`, `--update-seed`, `--metric-refresh-ms`, `--metric-changed-fraction` | The declared sparse-update workload |
 | `--cpu-throttle 1,4` | CDP CPU throttling per cell (the legacy scenarios take one value) |
@@ -497,7 +510,7 @@ numbers. Serve the built frontend and open the printed URL:
 
 ```sh
 node bench/app/run.mjs --serve-only --no-build --react normal --dist <dist> \
-  --plugin-assets <assets> --plugin-metadata <plugin.json> --port 9400
+  --plugin-assets <assets> --plugin-metadata <plugin.yaml> --port 9400
 # http://127.0.0.1:9400/?ovbench={"plugins":["kubernetes"],"pods":5000,"metrics":"healthy","instance":"production"}#/_plugin/kubernetes/cluster/bench/resources/k8s%3A%2Fpods
 ```
 
@@ -678,8 +691,8 @@ sampler directory. It never terminates another owner's workspace/process.
 - Source streams, source rows copied, frontend views and connection-owned
   inventory are different quantities. Only available counters and observations
   are reported; unavailable query semantics and counts are not measured as zero.
-  Cleanup closes the diagnostic's `OpenSourceView` handle using
-  `CloseSourceView`, then reads the provider's actual source-watch gauge through
+  Cleanup closes the diagnostic's own source view (the runtime's
+  `openSourceView`), then reads the provider's actual source-watch gauge through
   the real List path before stopping the connection. Connection-owned inventory
   or another view can still hold the stream at that point, so this gauge is not
   proof of cancellation. Table-only `window.__p02.unmount()` intentionally retains

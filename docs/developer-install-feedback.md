@@ -72,12 +72,12 @@ Focused coverage: `ui/pages/plugins/versionPolicy.test.ts`, `ui/hooks/plugin/use
 
 Marketplace installation holds the requested plugin's operation lock through download, archive validation, publication, and completion. Local archive installation and uninstall use that same per-plugin lock. A downloaded package whose manifest ID differs from the requested ID is rejected before staging, unloading, or replacing either installation.
 
-Registry download verification still authenticates the original archive. After verification, the installer writes the authoritative marketplace version into the private extracted `plugin.yaml` and syncs that file before publication. Unknown manifest fields remain intact. Loading, durable inventory, and completion events consume the same candidate version. The signed archive is not rewritten. Local archives retain their own manifest version.
+Registry download verification still authenticates the original archive. The signature covers the archive, not the version the registry lists it under, so the installer refuses an archive whose `plugin.yaml` names another version than the one requested. The extracted `plugin.yaml` is installed as it was signed. Loading, durable inventory, and completion events consume the same candidate version. The signed archive is not rewritten. Local archives retain their own manifest version.
 
 Archive rollback remains conditional on successful restoration of the captured installation, runtime, and durable state. Publication uncertainty and committed backup-cleanup failures retain their existing explicit recovery errors; neither means that the previous version was restored.
 
 Focused backend smoke command:
 
 ```sh
-GOWORK=off go test ./backend/pkg/plugin -run 'TestMarketplaceArchive_|TestArchiveCommitBoundary_|TestInstallPluginFromPath_' -count=1
+GOWORK=off go test ./backend/pkg/plugin -run 'TestRegistryArchive_|TestArchiveCommitBoundary_|TestInstallPluginFromPath_' -count=1
 ```

@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 // emitStatusFunc is the callback type for emitting status updates.
@@ -20,8 +22,8 @@ type emitStatusFunc func(pluginID string, state DevServerState)
 // emitLogsFunc is the callback type for emitting log batches.
 type emitLogsFunc func(pluginID string, entries []LogEntry)
 
-// emitErrorsFunc is the callback type for emitting build errors.
-type emitErrorsFunc func(pluginID string, errors []BuildError)
+// emitProblemsFunc is the callback type for emitting a plugin's current problems.
+type emitProblemsFunc func(pluginID string, problems []Problem)
 
 // DevServerInstance manages the dev server lifecycle for a single plugin.
 // It coordinates the Vite process and Go file watcher.
@@ -42,9 +44,9 @@ type DevServerInstance struct {
 	hasBackend        bool
 
 	// Event emission callbacks (bound to DevServerManager methods)
-	onStatus emitStatusFunc
-	onLogs   emitLogsFunc
-	onErrors emitErrorsFunc
+	onStatus   emitStatusFunc
+	onLogs     emitLogsFunc
+	onProblems emitProblemsFunc
 
 	// Mutable state (protected by mu)
 	mu                sync.RWMutex
@@ -58,6 +60,17 @@ type DevServerInstance struct {
 	buildStatus       LifecycleStage
 	rpcStatus         LifecycleStage
 	controllerStatus  LifecycleStage
+	// seq is the number of the last log line appended.
+	seq uint64
+	// problems are the current problems, by the tool that reported them.
+	problems     map[string][]Problem
+	viteProblems *viteProblems
+	// publishMu orders the publication of problems: each publication reads the
+	// list current when it runs, so the last one told is the latest.
+	publishMu sync.Mutex
+	// emitMu orders the telling of log lines with their numbers: a line is numbered and told under it, so that the writers of one plugin's output (the dev
+	// server's two streams, the build) cannot tell line 11 before line 10.
+	emitMu sync.Mutex
 
 	// Sub-components
 	logBuffer *LogRingBuffer
@@ -77,7 +90,7 @@ func NewDevServerInstance(
 	pluginsRoot *appstate.ScopedRoot,
 	onStatus emitStatusFunc,
 	onLogs emitLogsFunc,
-	onErrors emitErrorsFunc,
+	onProblems emitProblemsFunc,
 ) *DevServerInstance {
 	ctx, cancel := context.WithCancel(parentCtx)
 
@@ -95,7 +108,7 @@ func NewDevServerInstance(
 		runtimeGeneration: uuid.NewString(),
 		onStatus:          onStatus,
 		onLogs:            onLogs,
-		onErrors:          onErrors,
+		onProblems:        onProblems,
 		mu:                sync.RWMutex{},
 		mode:              DevServerModeManaged,
 		viteStatus:        DevProcessStatusIdle,
@@ -104,26 +117,26 @@ func NewDevServerInstance(
 		lastBuildTime:     time.Time{},
 		lastError:         "",
 		grpcConnected:     false,
+		seq:               0,
+		problems:          make(map[string][]Problem),
+		viteProblems:      newViteProblems(devPath),
+		publishMu:         sync.Mutex{},
+		emitMu:            sync.Mutex{},
 		logBuffer:         NewLogRingBuffer(DefaultLogBufferSize),
 		vite:              nil, // created by Start
 		goWatcher:         nil, // created by Start
 	}
 }
 
-// Start spawns the Vite dev server and Go watcher in background goroutines.
-func (inst *DevServerInstance) Start() error {
+// start runs only the producers admitted by the manager's metadata snapshot.
+func (inst *DevServerInstance) start(metadata config.PluginMeta) error {
 	inst.logger.Infow(context.Background(), "starting dev server instance")
 
-	metadata, err := sdktypes.LoadPluginMetadata(inst.devPath)
-	if err != nil {
-		return fmt.Errorf("load source capabilities: %w", err)
-	}
-	if metadata.ID != inst.pluginID {
-		return fmt.Errorf("source plugin ID %q does not match %q", metadata.ID, inst.pluginID)
-	}
 	hasUI, hasBackend := metadata.HasUICapabilities(), metadata.HasBackendCapabilities()
-	if !hasUI && !hasBackend {
-		return fmt.Errorf("plugin has no supported development capabilities")
+	if metadata.DeclaresThemes() {
+		if _, err := themepack.LoadLinked(inst.devPath, metadata); err != nil {
+			return fmt.Errorf("invalid theme source: %w", err)
+		}
 	}
 	// The manager publishes this instance before Start; State can already run.
 	inst.mu.Lock()
@@ -154,7 +167,7 @@ func (inst *DevServerInstance) Start() error {
 		inst.appendLog,
 		inst.setGoStatus,
 		inst.setBuildResult,
-		inst.onErrors,
+		func(_ string, problems []Problem) { inst.setProblems(logSourceGoBuild, problems) },
 	)
 	inst.goWatcher.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	if err := inst.goWatcher.Start(); err != nil {
@@ -219,6 +232,10 @@ func (inst *DevServerInstance) State() DevServerState {
 		viteURL = fmt.Sprintf("http://127.0.0.1:%d", inst.vitePort)
 	}
 
+	// A data-only source is ready once Start has marked both producers inapplicable.
+	dataReady := inst.viteStatus == DevProcessStatusNotApplicable && inst.buildStatus == StageNotApplicable
+	uiReady := !inst.hasUI || inst.viteStatus == DevProcessStatusReady
+	backendReady := !inst.hasBackend || inst.buildStatus == StageReady && inst.rpcStatus == StageReady && inst.controllerStatus == StageReady
 	return DevServerState{
 		PluginID:          inst.pluginID,
 		Mode:              inst.mode,
@@ -234,7 +251,7 @@ func (inst *DevServerInstance) State() DevServerState {
 		BuildStatus:       inst.buildStatus,
 		RPCStatus:         inst.rpcStatus,
 		ControllerStatus:  inst.controllerStatus,
-		Ready:             (inst.hasUI || inst.hasBackend) && (!inst.hasUI || inst.viteStatus == DevProcessStatusReady) && (!inst.hasBackend || (inst.buildStatus == StageReady && inst.rpcStatus == StageReady && inst.controllerStatus == StageReady)) && inst.mode == DevServerModeManaged,
+		Ready:             inst.mode == DevServerModeManaged && (inst.hasUI || inst.hasBackend || dataReady) && uiReady && backendReady,
 		LastError:         inst.lastError,
 		GRPCConnected:     inst.grpcConnected,
 	}
@@ -249,6 +266,79 @@ func (inst *DevServerInstance) GetLogs(count int) []LogEntry {
 		return inst.logBuffer.Entries()
 	}
 	return inst.logBuffer.Last(count)
+}
+
+// LogsAfter returns at most limit entries written after the line numbered
+// seq, and whether more remain.
+func (inst *DevServerInstance) LogsAfter(seq uint64, limit int) ([]LogEntry, bool) {
+	inst.mu.RLock()
+	defer inst.mu.RUnlock()
+	return inst.logBuffer.After(seq, limit)
+}
+
+// Problems returns the current problems in the order every reader shows them.
+func (inst *DevServerInstance) Problems() []Problem {
+	inst.mu.RLock()
+	defer inst.mu.RUnlock()
+	return inst.problemsLocked()
+}
+
+func (inst *DevServerInstance) problemsLocked() []Problem {
+	count := 0
+	for _, problems := range inst.problems {
+		count += len(problems)
+	}
+	all := make([]Problem, 0, count)
+	for _, problems := range inst.problems {
+		all = append(all, problems...)
+	}
+	sortProblems(all)
+	return all
+}
+
+// setProblems replaces what one tool reports, and tells the manager the whole
+// list when that changed it.
+func (inst *DevServerInstance) setProblems(source string, problems []Problem) {
+	inst.mu.Lock()
+	changed := !slices.Equal(inst.problems[source], problems)
+	if changed {
+		inst.replaceProblemsLocked(source, problems)
+	}
+	inst.mu.Unlock()
+	if changed {
+		inst.publishProblems()
+	}
+}
+
+func (inst *DevServerInstance) replaceProblemsLocked(source string, problems []Problem) {
+	if len(problems) == 0 {
+		delete(inst.problems, source)
+		return
+	}
+	inst.problems[source] = slices.Clone(problems)
+}
+
+// publishProblems tells the manager the list as it is now: two publications
+// that race tell it in turn, and the second reads what the first changed.
+func (inst *DevServerInstance) publishProblems() {
+	inst.publishMu.Lock()
+	defer inst.publishMu.Unlock()
+	inst.onProblems(inst.pluginID, inst.Problems())
+}
+
+// clearProblems forgets the problems without telling anyone: the manager
+// says it of a stopped plugin itself.
+func (inst *DevServerInstance) clearProblems() {
+	inst.mu.Lock()
+	clear(inst.problems)
+	inst.mu.Unlock()
+}
+
+// lastSeq is the number of the last line written.
+func (inst *DevServerInstance) lastSeq() uint64 {
+	inst.mu.RLock()
+	defer inst.mu.RUnlock()
+	return inst.seq
 }
 
 // VitePGID returns the process group ID of the Vite child process, or 0.
@@ -326,14 +416,27 @@ func (inst *DevServerInstance) setBuildResult(duration time.Duration, buildErr s
 func (inst *DevServerInstance) appendLog(entry LogEntry) {
 	entry.PluginID = inst.pluginID
 	if entry.Timestamp == "" {
-		entry.Timestamp = time.Now().Format(time.RFC3339)
+		entry.Timestamp = time.Now().Format(time.RFC3339Nano)
 	}
 
+	// The line is numbered and told under one lock of its own, so that lines are told in the order they are numbered: a reader that follows the numbers reads a
+	// line told early as a gap, and the same line told again as a repeat.
+	inst.emitMu.Lock()
 	inst.mu.Lock()
+	inst.seq++
+	entry.Seq = inst.seq
 	inst.logBuffer.Push(entry)
+	viteChanged := entry.Source == logSourceVite && inst.viteProblems.consume(entry.Message)
+	if viteChanged {
+		inst.replaceProblemsLocked(logSourceVite, inst.viteProblems.problems)
+	}
 	inst.mu.Unlock()
 
 	inst.onLogs(inst.pluginID, []LogEntry{entry})
+	inst.emitMu.Unlock()
+	if viteChanged {
+		inst.publishProblems()
+	}
 }
 
 func (inst *DevServerInstance) initializeStages() {

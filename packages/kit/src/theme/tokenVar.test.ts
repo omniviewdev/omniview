@@ -7,6 +7,12 @@ describe('tokenVar', () => {
     expect(tokenVar('--ov-spacing-8')).toBe('var(--ov-spacing-8)');
   });
 
+  it('names the indentation scale and the settings page measures', () => {
+    for (const token of ['indent-step', 'disclosure-size', 'indent-gap', 'row-inset', 'glyph-size', 'settings-label-col', 'settings-control-max', 'page-pad'] as const) {
+      expect(tokenVar(`--ov-${token}`)).toBe(`var(--ov-${token})`);
+    }
+  });
+
   it('fails type-check for a name the manifest does not generate', () => {
     // @ts-expect-error a misspelled colour role
     expect(tokenVar('--ov-bg-windw')).toBe('var(--ov-bg-windw)');

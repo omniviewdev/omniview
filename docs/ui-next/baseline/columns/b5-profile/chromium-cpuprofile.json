@@ -1,0 +1,267 @@
+{
+  "engine": "chromium",
+  "version": "156.0.8078.4",
+  "cpuProfile": {
+    "head-5025": {
+      "totalMs": 719.6310000000004,
+      "top": [
+        {
+          "fn": "(anonymous) fitprof.js:773 | { id: \"created\", kind: \"flex\", header: \"Created\", sortable: true, text: /* @__PURE__ */ __",
+          "selfMs": 264.45500000000146,
+          "share": 0.3674869481720511
+        },
+        {
+          "fn": "measureText :0 ",
+          "selfMs": 162.99499999999938,
+          "share": 0.226498024682093
+        },
+        {
+          "fn": "longestIndexes fitprof.js:209 | function longestIndexes(rows, columns, count = SAMPLE_LONGEST) {",
+          "selfMs": 114.1769999999994,
+          "share": 0.15866048016274914
+        },
+        {
+          "fn": "(anonymous) fitprof.js:310 | return (text, font) => {",
+          "selfMs": 75.47000000000004,
+          "share": 0.10487319195532155
+        },
+        {
+          "fn": "(program) :0 ",
+          "selfMs": 27.408999999999974,
+          "share": 0.03808757543796745
+        },
+        {
+          "fn": "(anonymous) fitprof.js:253 | const width = /* @__PURE__ */ __name((text, font) => {",
+          "selfMs": 20.142000000000003,
+          "share": 0.027989344539076266
+        },
+        {
+          "fn": "once fitprof.js:798 | function once(variant, rows, measure, window2, longestIn) {",
+          "selfMs": 19.32600000000001,
+          "share": 0.026855430074579887
+        },
+        {
+          "fn": "(garbage collector) :0 ",
+          "selfMs": 13.806000000000003,
+          "share": 0.019184832226516083
+        },
+        {
+          "fn": "(anonymous) fitprof.js:266 | const read = /* @__PURE__ */ __name((index) => {",
+          "selfMs": 4.461000000000002,
+          "share": 0.006199010326125472
+        },
+        {
+          "fn": "measureSample fitprof.js:251 | function measureSample(rows, indexes, columns, measure, longest) {",
+          "selfMs": 3.391,
+          "share": 0.004712137192533393
+        },
+        {
+          "fn": "(anonymous) fitprof.js:764 | { id: \"name\", kind: \"id\", header: \"Name\", sortable: true, lead: 36, text: /* @__PURE__ */ ",
+          "selfMs": 1.741,
+          "share": 0.0024192954444708457
+        },
+        {
+          "fn": "getContext :0 ",
+          "selfMs": 1.447,
+          "share": 0.0020107527329978826
+        },
+        {
+          "fn": "(idle) :0 ",
+          "selfMs": 1.361,
+          "share": 0.0018912470418867436
+        },
+        {
+          "fn": "(anonymous) fitprof.js:771 | { id: \"controller\", kind: \"flex\", header: \"Controller\", sortable: true, text: /* @__PURE__",
+          "selfMs": 1.1329999999999998,
+          "share": 0.0015744180003362822
+        },
+        {
+          "fn": "(anonymous) fitprof.js:774 | { id: \"selector\", kind: \"flex\", header: \"Selector\", sortable: false, text: /* @__PURE__ */",
+          "selfMs": 1.035,
+          "share": 0.0014382370965119614
+        },
+        {
+          "fn": "(anonymous) fitprof.js:770 | { id: \"ip\", kind: \"flex\", header: \"IP\", sortable: true, text: /* @__PURE__ */ __name((row)",
+          "selfMs": 0.9769999999999999,
+          "share": 0.0013576402350649142
+        },
+        {
+          "fn": "planFit fitprof.js:54 | function planFit(columns, available, options = {}) {",
+          "selfMs": 0.8979999999999999,
+          "share": 0.0012478617513697985
+        },
+        {
+          "fn": "sampleIndexes fitprof.js:174 | function sampleIndexes(count, visible) {",
+          "selfMs": 0.8749999999999999,
+          "share": 0.001215900927002866
+        },
+        {
+          "fn": "(anonymous) fitprof.js:769 | { id: \"node\", kind: \"flex\", header: \"Node\", sortable: true, text: /* @__PURE__ */ __name((",
+          "selfMs": 0.6699999999999998,
+          "share": 0.0009310327098193371
+        },
+        {
+          "fn": "(anonymous) fitprof.js:772 | { id: \"namespace\", kind: \"flex\", header: \"Namespace\", sortable: true, text: /* @__PURE__ *",
+          "selfMs": 0.613,
+          "share": 0.0008518254494317222
+        },
+        {
+          "fn": "(anonymous) fitprof.js:777 | var now = /* @__PURE__ */ __name(() => performance.now(), \"now\");",
+          "selfMs": 0.5680000000000001,
+          "share": 0.0007892934017572892
+        },
+        {
+          "fn": "set webkitSpeechRecognitionEvent :0 ",
+          "selfMs": 0.47300000000000003,
+          "share": 0.0006572813011112636
+        },
+        {
+          "fn": "pinPlan fitprof.js:130 | function pinPlan(columns, widths, available, scroll) {",
+          "selfMs": 0.41,
+          "share": 0.0005697364343670572
+        },
+        {
+          "fn": "(anonymous) fitprof.js:998 | loop: /* @__PURE__ */ __name(async (variant, name, reps) => {",
+          "selfMs": 0.32699999999999996,
+          "share": 0.0004543995464342139
+        },
+        {
+          "fn": "(anonymous) fitprof.js:68 | const sumOf = /* @__PURE__ */ __name((pick) => flex.reduce((total2, column) => total2 + pi",
+          "selfMs": 0.277,
+          "share": 0.00038491949346262163
+        }
+      ]
+    },
+    "p4-5025": {
+      "totalMs": 251.8750000000002,
+      "top": [
+        {
+          "fn": "longestIndexesP1 fitprof.js:605 | function longestIndexesP1(rows, columns, count = 16, useHint = false) {",
+          "selfMs": 70.9210000000001,
+          "share": 0.28157220843672476
+        },
+        {
+          "fn": "measureText :0 ",
+          "selfMs": 40.30900000000004,
+          "share": 0.1600357320099256
+        },
+        {
+          "fn": "once fitprof.js:798 | function once(variant, rows, measure, window2, longestIn) {",
+          "selfMs": 24.093000000000007,
+          "share": 0.09565459057071955
+        },
+        {
+          "fn": "(anonymous) fitprof.js:310 | return (text, font) => {",
+          "selfMs": 21.838000000000015,
+          "share": 0.08670173697270471
+        },
+        {
+          "fn": "(anonymous) fitprof.js:710 | const read = /* @__PURE__ */ __name((index) => {",
+          "selfMs": 15.269000000000004,
+          "share": 0.06062133995037217
+        },
+        {
+          "fn": "(anonymous) fitprof.js:773 | { id: \"created\", kind: \"flex\", header: \"Created\", sortable: true, text: /* @__PURE__ */ __",
+          "selfMs": 14.301000000000005,
+          "share": 0.05677816377171214
+        },
+        {
+          "fn": "(anonymous) fitprof.js:687 | const bound = /* @__PURE__ */ __name((text, font) => {",
+          "selfMs": 11.262,
+          "share": 0.0447126550868486
+        },
+        {
+          "fn": "(anonymous) fitprof.js:737 | const walk = /* @__PURE__ */ __name((set) => {",
+          "selfMs": 11.091000000000001,
+          "share": 0.044033746898263
+        },
+        {
+          "fn": "(program) :0 ",
+          "selfMs": 10.096000000000004,
+          "share": 0.040083374689826284
+        },
+        {
+          "fn": "(anonymous) fitprof.js:793 | var rawMeasure = /* @__PURE__ */ __name((text, font) => {",
+          "selfMs": 5.416,
+          "share": 0.021502729528535963
+        },
+        {
+          "fn": "measureSamplePruned fitprof.js:675 | function measureSamplePruned(rows, indexes, columns, measure, raw, longest, slackRatio = 0",
+          "selfMs": 4.191000000000001,
+          "share": 0.01663920595533498
+        },
+        {
+          "fn": "(anonymous) fitprof.js:677 | const width = /* @__PURE__ */ __name((text, font) => {",
+          "selfMs": 3.1209999999999996,
+          "share": 0.012391066997518598
+        },
+        {
+          "fn": "(garbage collector) :0 ",
+          "selfMs": 2.8209999999999997,
+          "share": 0.01119999999999999
+        },
+        {
+          "fn": "(anonymous) fitprof.js:738 | const ranked = [...set.values()].map((entry) => ({ entry, upper: bound(entry.text, entry.f",
+          "selfMs": 2.1390000000000002,
+          "share": 0.008492307692307686
+        },
+        {
+          "fn": "(anonymous) fitprof.js:740 | ranked.sort((a, b) => b.upper - a.upper);",
+          "selfMs": 1.8970000000000002,
+          "share": 0.007531513647642675
+        },
+        {
+          "fn": "(anonymous) fitprof.js:774 | { id: \"selector\", kind: \"flex\", header: \"Selector\", sortable: false, text: /* @__PURE__ */",
+          "selfMs": 1.8750000000000002,
+          "share": 0.00744416873449131
+        },
+        {
+          "fn": "(idle) :0 ",
+          "selfMs": 1.688,
+          "share": 0.006701736972704709
+        },
+        {
+          "fn": "(anonymous) fitprof.js:764 | { id: \"name\", kind: \"id\", header: \"Name\", sortable: true, lead: 36, text: /* @__PURE__ */ ",
+          "selfMs": 1.67,
+          "share": 0.0066302729528535925
+        },
+        {
+          "fn": "(anonymous) fitprof.js:769 | { id: \"node\", kind: \"flex\", header: \"Node\", sortable: true, text: /* @__PURE__ */ __name((",
+          "selfMs": 1.4999999999999998,
+          "share": 0.005955334987593047
+        },
+        {
+          "fn": "(anonymous) fitprof.js:772 | { id: \"namespace\", kind: \"flex\", header: \"Namespace\", sortable: true, text: /* @__PURE__ *",
+          "selfMs": 1.097,
+          "share": 0.004355334987593049
+        },
+        {
+          "fn": "(anonymous) fitprof.js:771 | { id: \"controller\", kind: \"flex\", header: \"Controller\", sortable: true, text: /* @__PURE__",
+          "selfMs": 1.0279999999999998,
+          "share": 0.004081389578163768
+        },
+        {
+          "fn": "getContext :0 ",
+          "selfMs": 0.9459999999999998,
+          "share": 0.0037558312655086813
+        },
+        {
+          "fn": "(anonymous) fitprof.js:770 | { id: \"ip\", kind: \"flex\", header: \"IP\", sortable: true, text: /* @__PURE__ */ __name((row)",
+          "selfMs": 0.9099999999999998,
+          "share": 0.003612903225806448
+        },
+        {
+          "fn": "sampleIndexes fitprof.js:174 | function sampleIndexes(count, visible) {",
+          "selfMs": 0.536,
+          "share": 0.002128039702233249
+        },
+        {
+          "fn": "__name fitprof.js:2 | var __name = (target, value) => __defProp(target, \"name\", { value, configurable: true });",
+          "selfMs": 0.43800000000000006,
+          "share": 0.00173895781637717
+        }
+      ]
+    }
+  },
+  "uptimeEnd": "17:07  up 12 days, 23:49, 5 users, load averages: 5.79 6.43 6.48"
+}

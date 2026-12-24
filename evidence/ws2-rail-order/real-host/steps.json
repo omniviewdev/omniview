@@ -1,0 +1,399 @@
+[
+ {
+  "step": "01-first-rail",
+  "note": "a host that has just started: every plugin has a place, in the order the host gave the new plugins",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Alpha Tools",
+   "Bravo Metrics",
+   "Charlie Logs",
+   "Delta Deploy",
+   "Echo Traces"
+  ],
+  "current": "Seam Fixture",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-alpha",
+   "ws2-bravo",
+   "ws2-charlie",
+   "ws2-delta",
+   "ws2-echo"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "02-open-entry-focus-elsewhere",
+  "note": "Charlie Logs is open and the focus is in the page: the open entry keeps the accent fill",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Alpha Tools",
+   "Bravo Metrics",
+   "Charlie Logs",
+   "Delta Deploy",
+   "Echo Traces"
+  ],
+  "current": "Charlie Logs",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-alpha",
+   "ws2-bravo",
+   "ws2-charlie",
+   "ws2-delta",
+   "ws2-echo"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "04-after-drop",
+  "note": "Echo Traces was dropped before Alpha Tools: one drop, the host keeps it, the open entry is still Charlie Logs",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Alpha Tools",
+   "Bravo Metrics",
+   "Charlie Logs",
+   "Delta Deploy"
+  ],
+  "current": "Charlie Logs",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "ws2-bravo",
+   "ws2-charlie",
+   "ws2-delta"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "06-after-move-up",
+  "note": "Move up from the menu of Delta Deploy",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Alpha Tools",
+   "Bravo Metrics",
+   "Delta Deploy",
+   "Charlie Logs"
+  ],
+  "current": "Charlie Logs",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "ws2-bravo",
+   "ws2-delta",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "07-hidden-overflow-button",
+  "note": "Bravo Metrics was taken off the rail from its menu: it has no cell, and the overflow button is the last cell of the column",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Alpha Tools",
+   "Delta Deploy",
+   "Charlie Logs",
+   "More plugins"
+  ],
+  "current": "Charlie Logs",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "09-after-reload",
+  "note": "the page was reloaded: the order, the hidden entry and the open entry are where they were",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Alpha Tools",
+   "Delta Deploy",
+   "Charlie Logs",
+   "More plugins"
+  ],
+  "current": "Charlie Logs",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "10-update-open-entry",
+  "note": "Delta Deploy, the open entry, was updated in place (0.0.1 to 0.0.2): it is where it was and is still the open entry",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Alpha Tools",
+   "Delta Deploy",
+   "Charlie Logs",
+   "More plugins"
+  ],
+  "current": "Delta Deploy",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "11-uninstalled",
+  "note": "Alpha Tools was uninstalled: its cell is gone, the others have not moved, and the host still keeps its place",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Delta Deploy",
+   "Charlie Logs",
+   "More plugins"
+  ],
+  "current": "Delta Deploy",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "12-reinstalled",
+  "note": "Alpha Tools was installed again: it comes back where it was, not at the end",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Alpha Tools",
+   "Delta Deploy",
+   "Charlie Logs",
+   "More plugins"
+  ],
+  "current": "Delta Deploy",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "13-reinstalled-hidden",
+  "note": "Bravo Metrics, which was off the rail, was uninstalled and installed again: it is still off the rail (unchecked in the menu) and keeps its place",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Alpha Tools",
+   "Delta Deploy",
+   "Charlie Logs",
+   "More plugins"
+  ],
+  "current": "Delta Deploy",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-charlie"
+  ]
+ },
+ {
+  "step": "14-short-window-focus-kept",
+  "note": "the window is short (1280 x 340): the entries that do not fit are the overflow menu's, and the focus that was on the last cell (Charlie Logs) is on the overflow button: More plugins",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Alpha Tools",
+   "More plugins"
+  ],
+  "current": "More plugins",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "ws2-alpha",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1280,
+   340
+  ]
+ },
+ {
+  "step": "16-alt-down-last-cell",
+  "note": "Alt and Down on Alpha Tools, the last cell: it moves one place along the whole order, past the first entry of the menu, and the focus is on More plugins",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Delta Deploy",
+   "More plugins"
+  ],
+  "current": "Delta Deploy",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-alpha",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1280,
+   340
+  ]
+ },
+ {
+  "step": "17-tall-again",
+  "note": "the window is tall again: the entries come back to the rail in the order the host keeps",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Delta Deploy",
+   "Alpha Tools",
+   "Charlie Logs",
+   "More plugins"
+  ],
+  "current": "Delta Deploy",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-alpha",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ },
+ {
+  "step": "18-after-host-restart",
+  "note": "the host was stopped and started again over the same state root: the order, the hidden entry and the open entry are as they were",
+  "rail": [
+   "Seam Fixture",
+   "Seam Fixture Missing, did not load",
+   "Seam Connections",
+   "Echo Traces",
+   "Delta Deploy",
+   "Alpha Tools",
+   "Charlie Logs",
+   "More plugins"
+  ],
+  "current": "Delta Deploy",
+  "host": [
+   "fixture-a-ok",
+   "fixture-d-missing",
+   "fixture-f-conn",
+   "ws2-echo",
+   "(ws2-bravo)",
+   "ws2-delta",
+   "ws2-alpha",
+   "ws2-charlie"
+  ],
+  "viewport": [
+   1440,
+   900
+  ]
+ }
+]

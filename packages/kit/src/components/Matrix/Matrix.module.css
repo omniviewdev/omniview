@@ -1,0 +1,600 @@
+@layer ov.components {
+  /* The default matrix fits its content; either layout scrolls in its own focusable region and keeps the row names in view. */
+  .root {
+    box-sizing: border-box;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    overflow-x: auto;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .table {
+    inline-size: max-content;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .root[data-ov-layout='expanded'] {
+    container-type: inline-size;
+    inline-size: 100%;
+    overflow-y: hidden;
+  }
+
+  .root[data-ov-layout='expanded'] .table {
+    inline-size: 100%;
+  }
+
+  .root[data-ov-layout='expanded'] .corner {
+    z-index: 1;
+  }
+
+  .root[data-ov-windowed] {
+    --_head-height: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 1px);
+    --_frame: 2px;
+
+    position: relative;
+    max-block-size: calc(2 * var(--_frame) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height));
+    overflow: auto;
+    overflow-anchor: none;
+    border: var(--_frame) solid transparent;
+    border-radius: var(--ov-radius-control);
+    outline: 1px solid var(--ov-border-subtle);
+    outline-offset: -1px;
+    scroll-padding-block-start: var(--_head-height);
+  }
+
+  /* The perimeter is reserved outside the scrollport: opaque sticky cells and platform scrollbars cannot paint
+     over it. It is one hairline, the same with and without the focus (a scroll region draws no ring). */
+  .root[data-ov-height='fill'] {
+    block-size: 100%;
+    min-block-size: 0;
+    max-block-size: none;
+  }
+
+  .root[data-ov-windowed]:not([data-ov-controls]) {
+    --_head-height: var(--ov-row-height);
+  }
+
+  .root[data-ov-windowed] thead th {
+    position: sticky;
+    z-index: 2;
+    inset-block-start: 0;
+    block-size: var(--_head-height);
+    border-block-end: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-bg-inline);
+  }
+
+  /* The pinned target heading is both a column head and the left edge as the table scrolls on both axes. */
+  .root[data-ov-windowed] thead .corner {
+    z-index: 3;
+  }
+
+  /* Persistent header footprints, not whichever rows happen to be mounted, own each windowed track. The browser
+     still distributes spare width and lays out the real labels, including when fonts, zoom or pane widths change. */
+  .root[data-ov-windowed] {
+    --_target-basis: 240px;
+    --_group-basis: 180px;
+  }
+
+  .root[data-ov-windowed][data-ov-layout='expanded'] {
+    --_target-basis: min(240px, 45cqi);
+    --_group-basis: min(180px, 28cqi);
+  }
+
+  .root[data-ov-windowed] .corner::before,
+  .root[data-ov-windowed] .groupCorner::before {
+    display: block;
+    inline-size: var(--_target-basis);
+    block-size: 0;
+    content: '';
+  }
+
+  .root[data-ov-windowed] .groupCorner::before {
+    inline-size: var(--_group-basis);
+  }
+
+  .root[data-ov-windowed] .table :is(.rowName, .groupName) {
+    contain: inline-size;
+    inline-size: 100%;
+    max-inline-size: none;
+  }
+
+  .windowFace {
+    display: flex;
+    contain: inline-size;
+    align-items: center;
+    justify-content: safe center;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .windowFace > * {
+    flex: none;
+  }
+
+  .cell:has(> .windowFace:focus-visible) {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The face scrolls, so it clips: the one control it holds draws its ring inside itself. */
+  .windowFace .mark[data-ov-detail-trigger]:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .root[data-ov-windowed][data-ov-column-sizing='content'] .cell,
+  .windowFace .mark {
+    padding-inline: var(--ov-spacing-2);
+  }
+
+  .sample {
+    display: block;
+    inline-size: max-content;
+    block-size: 0;
+    overflow: hidden;
+    visibility: hidden;
+    white-space: nowrap;
+  }
+
+  .sampleIcon {
+    inline-size: 16px;
+  }
+
+  /* Both sticky anchors have zero area. The thin cue uses only the existing edge of the scroller, leaving every
+     control, mark and following view in place; the name belongs to a live status inside the matrix region. */
+  .activity {
+    position: sticky;
+    z-index: 3;
+    inset-inline-start: 0;
+    inline-size: 0;
+    block-size: 0;
+    pointer-events: none;
+  }
+
+  .activity[data-ov-placement='header'] {
+    inset-block-start: 0;
+  }
+
+  .activity[data-ov-placement='tail'] {
+    inset-block-end: 0;
+  }
+
+  .activityLine {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: min(72px, 30cqi);
+    block-size: 2px;
+    background: repeating-linear-gradient(90deg, var(--ov-fg-muted) 0 6px, transparent 6px 10px);
+  }
+
+  .activity[data-ov-placement='tail'] :is(.activityLine, .visuallyHidden) {
+    inset-block: auto 0;
+  }
+
+  .probe {
+    position: absolute;
+    inline-size: 0;
+    block-size: var(--ov-row-height);
+    visibility: hidden;
+  }
+
+  .spacer {
+    block-size: var(--_height, 0);
+    padding: 0;
+    border: 0;
+  }
+
+  /* Replacing one set of rows briefly shortens a native table in WebKit and clamps the scroll offset. Keep its
+     real scroll extent through the whole commit, from the first body cell so even a taller header is accounted for. */
+  .spacer[data-ov-origin] {
+    position: relative;
+  }
+
+  .spacer[data-ov-origin]::after {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: 1px;
+    block-size: var(--_extent, 0);
+    pointer-events: none;
+    content: '';
+  }
+
+  .corner,
+  .column,
+  .groupCorner,
+  .groupHeader,
+  .rowHeader,
+  .cell {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-weight: 400;
+  }
+
+  /* The corner and the row names stay at the start edge while the table scrolls, over the content surface's cover, so that what scrolls under them is covered and they read as the surface they sit on. The corner is a column head too: the 12/16 muted of a head. */
+  .corner {
+    position: sticky;
+    inset-inline-start: 0;
+    padding-inline: var(--ov-spacing-8);
+    background-color: var(--ov-surface-content-cover);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-align: start;
+    vertical-align: bottom;
+    white-space: nowrap;
+  }
+
+  .cornerControl {
+    display: flex;
+    align-items: center;
+    inline-size: max-content;
+    gap: var(--ov-spacing-8);
+  }
+
+  .root[data-ov-layout='expanded'] .cornerControl {
+    max-inline-size: 60cqi;
+  }
+
+  /* The scope lives at the leading edge of one continuous header band, not a loose control above the marks. */
+  .root[data-ov-layout='expanded'][data-ov-controls] thead th {
+    padding-block: var(--ov-spacing-4);
+    border-block-end: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-bg-inline);
+    vertical-align: middle;
+  }
+
+  .root[data-ov-controls] .groupCorner {
+    padding-inline: var(--ov-spacing-8);
+    text-align: start;
+  }
+
+  /* A column is as wide as its mark or its name, whichever is more, and its name is centred over its marks. A head has 8 px of air at each side, so that the head of one glyph or one upright name is 32 px wide, which is a column of one
+     mark (24 px at the least, with 4 px of air at each side in its cell): the columns of a matrix are never closer than that. */
+  .column {
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-align: center;
+    vertical-align: bottom;
+  }
+
+  .heading {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    white-space: nowrap;
+  }
+
+  .glyph {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+
+  /* The data hue of the thing elsewhere on the page, before its name: an 8 px square, as a key marks a series. */
+  .swatch {
+    --_hue: var(--ov-fg-muted);
+
+    display: inline-block;
+    flex: none;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_hue);
+  }
+
+  .swatch[data-ov-tone='blue'] {
+    --_hue: var(--ov-data-blue);
+  }
+
+  .swatch[data-ov-tone='green'] {
+    --_hue: var(--ov-data-green);
+  }
+
+  .swatch[data-ov-tone='amber'] {
+    --_hue: var(--ov-data-amber);
+  }
+
+  .swatch[data-ov-tone='red'] {
+    --_hue: var(--ov-data-red);
+  }
+
+  .swatch[data-ov-tone='purple'] {
+    --_hue: var(--ov-data-purple);
+  }
+
+  .swatch[data-ov-tone='cyan'] {
+    --_hue: var(--ov-data-cyan);
+  }
+
+  .swatch[data-ov-tone='gray'] {
+    --_hue: var(--ov-data-gray);
+  }
+
+  /* Upright names: the heading is a column of its two pieces, centred on one axis, the glyph at the bottom over the marks and the text above it, 8 px apart. Only the text is turned, by its writing mode and by a half turn, so that it
+     reads from the bottom up and ends over its marks; it stays text, and the glyph stays upright and in the middle of the text's line, not on its baseline. The length of the text is its inline size, which in this writing mode is
+     the height: 160 px at most, which holds most names. A name that is longer is cut by the kit's middle cut, which fills the 160 px: its start gives way with an ellipsis and its end stays whole, so that names that begin alike are told apart. A link around
+     it is a block, so that it is as long as the name's box and the cut has that length to cut to. */
+  .table[data-ov-vertical='true'] .heading {
+    display: inline-flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    vertical-align: bottom;
+  }
+
+  .table[data-ov-vertical='true'] .headingText {
+    max-inline-size: 160px;
+    transform: rotate(180deg);
+    writing-mode: vertical-rl;
+  }
+
+  .table[data-ov-vertical='true'] .headingText > [data-ov-part='link'] {
+    display: block;
+  }
+
+  .root[data-ov-layout='expanded'] .column {
+    padding-block: var(--ov-spacing-2);
+    padding-inline: var(--ov-spacing-4);
+    vertical-align: middle;
+  }
+
+  /* Constrained data tracks have a small, responsive floor and breathing room; the group and target tracks still
+     receive the remaining width, and longer labels can exceed the floor without clipping. */
+  .root[data-ov-column-sizing='content'] {
+    --_column-floor: clamp(40px, 5cqi, 56px);
+  }
+
+  .root[data-ov-column-sizing='content'] .column {
+    inline-size: 1px;
+  }
+
+  .root[data-ov-column-sizing='content'] .heading {
+    justify-content: center;
+    min-inline-size: calc(var(--_column-floor) - 2 * var(--ov-spacing-8));
+  }
+
+  .root[data-ov-column-sizing='content'] :is(.column, .cell) {
+    padding-inline: var(--ov-spacing-8);
+  }
+
+  /* A row: as high as a row of a list at the density in force, with a hairline under it and the hover of a row. The hover is a layer over each cell's own fill, so that the sticky name keeps its opaque surface. */
+  .row > * {
+    block-size: var(--ov-row-height);
+    border-block-end: 1px solid var(--ov-border-subtle);
+  }
+
+  .row:hover > * {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  .rowHeader {
+    position: sticky;
+    inset-inline-start: 0;
+    padding-inline: var(--ov-spacing-8);
+    background-color: var(--ov-surface-content-cover);
+    color: var(--ov-fg);
+    text-align: start;
+  }
+
+  /* The name of a row: its glyph and a line that gives way in the middle, 320 px at most, so that a long name never takes the table's width. */
+  .rowName {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    max-inline-size: 320px;
+    min-inline-size: 0;
+  }
+
+  /* Pin the target, not the group, so that scrolling still leaves room for the relation grid in a narrow pane. */
+  .root[data-ov-layout='expanded'] .rowName {
+    inline-size: max-content;
+    max-inline-size: 45cqi;
+  }
+
+  .visuallyHidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Conversely, a stretching data grid keeps its row and group headings at their content widths. */
+  .root[data-ov-column-sizing='stretch'] .corner,
+  .root:not([data-ov-column-sizing='content']) .groupCorner {
+    inline-size: 1%;
+  }
+
+  .groupHeader {
+    padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .groupName {
+    display: flex;
+    align-items: center;
+    inline-size: max-content;
+    max-inline-size: 180px;
+    min-block-size: calc(var(--ov-row-height) - 1px);
+  }
+
+  .root[data-ov-layout='expanded'] .groupName {
+    max-inline-size: min(180px, 28cqi);
+  }
+
+  .groupName[aria-expanded] {
+    box-sizing: border-box;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  .groupName[aria-expanded] > svg {
+    flex: none;
+    color: var(--ov-icon);
+  }
+
+  .groupName[aria-expanded='true'] > svg {
+    transform: rotate(90deg);
+  }
+
+  .groupName[aria-expanded]:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .groupName[aria-expanded]:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .root[data-ov-windowed] .groupName {
+    position: sticky;
+    inset-block-start: var(--_head-height);
+  }
+
+  .skeletonCell {
+    padding-inline: var(--ov-spacing-8);
+  }
+
+  .skeletonCell > span {
+    margin-inline: auto;
+  }
+
+  tbody[data-ov-group] > .row:not(:last-child) > .rowHeader {
+    border-block-end: 0;
+  }
+
+  /* The frame already closes the final data row and its spanning group heading. Keep their native row metrics. */
+  tbody[data-ov-tail] > .row:last-child > *,
+  tbody[data-ov-tail] .groupHeader {
+    border-block-end-color: transparent;
+  }
+
+  .mark[data-ov-detail-trigger] {
+    padding-block: 0;
+    border: 0;
+    background: transparent;
+    cursor: default;
+    font-family: inherit;
+    line-height: inherit;
+  }
+
+  .mark[data-ov-detail-trigger]:hover,
+  .mark[data-ov-detail-trigger][aria-expanded='true'] {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .mark[data-ov-detail-trigger]:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+  }
+
+  .details {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .detailValues {
+    margin-block-start: var(--ov-spacing-4);
+    white-space: pre-wrap;
+  }
+
+  .cell {
+    padding-inline: var(--ov-spacing-4);
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  /* No mark and no focus target: an impossible intersection is shaded and hatched, unlike the dash for a possible but
+     unmarked relation. The pattern survives the high-contrast themes whose window and inline fills are identical. */
+  .cell[data-ov-state='not-applicable'] {
+    background-color: var(--ov-bg-inline);
+    background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--ov-border-subtle) 7px 8px);
+  }
+
+  @media (forced-colors: active) {
+    .cell[data-ov-state='not-applicable']::before {
+      content: 'N/A';
+    }
+  }
+
+  /* A mark: a glyph and a short text on one line, a line high and at least as wide as a row's target, so that every column is as wide as its marks and no row grows; in the figures of a table, in the colour of its state. */
+  .mark {
+    --_ink: var(--ov-fg);
+
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-2);
+    block-size: var(--ov-lh-16);
+    min-inline-size: var(--ov-row-target);
+    padding-inline: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    color: var(--_ink);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
+  }
+
+  .mark[data-ov-tone='success'] {
+    --_ink: var(--ov-success-fg);
+  }
+
+  .mark[data-ov-tone='warning'] {
+    --_ink: var(--ov-warning-fg);
+  }
+
+  .mark[data-ov-tone='error'] {
+    --_ink: var(--ov-error-fg);
+  }
+
+  .mark[data-ov-tone='info'] {
+    --_ink: var(--ov-link);
+  }
+
+  .mark[data-ov-tone='muted'] {
+    --_ink: var(--ov-fg-muted);
+  }
+
+  .text {
+    line-height: var(--ov-lh-16);
+  }
+
+  .marks {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+  }
+
+  .more {
+    display: inline-flex;
+    align-items: center;
+    padding-inline: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+}

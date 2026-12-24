@@ -1,0 +1,328 @@
+package resource
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The admin service looks after the age of the history it reads: it holds the setting that says how long the history is kept, and a
+// loop that deletes what is older, a step at a time and never one step straight after another. How large the history grows is not
+// its to keep: the history keeps each environment within the size the person allows it, by itself (the ingest gives it the cap, see
+// [GraphIngest.capEnvironment]). Compacting the files is not part of the loop. It needs up to twice the disk the file uses and holds
+// writers off while it runs, so it is done only when a person asks for it.
+
+const (
+	// graphHistoryFirstLook is how long after the host starts the loop first looks at the history, so that the work of
+	// starting is done by then.
+	graphHistoryFirstLook = time.Minute
+	// graphHistoryLookEvery is how often the loop looks at the history.
+	graphHistoryLookEvery = 10 * time.Minute
+	// graphHistoryPauseLeast is the shortest wait between two steps of one deletion, and graphHistoryPauseFactor how many
+	// times as long as the step took a step is followed by a wait, whichever is longer: the more a step costs, the more the
+	// writers of the history are given back.
+	graphHistoryPauseLeast  = time.Second
+	graphHistoryPauseFactor = 3
+	// graphHistoryDay is the length of a day of retention.
+	graphHistoryDay = 24 * time.Hour
+	// graphHistoryCompactTimeout bounds one compaction, which grows with the size of the file.
+	graphHistoryCompactTimeout = 30 * time.Minute
+	// graphHistoryCompactionRoom is how many times the size of the file the free disk space is that compacting may need, as
+	// [graphhistory.Maintenance.Compact] says.
+	graphHistoryCompactionRoom = 2
+	// graphHistoryActivityOwner owns the activities of the history in the host's activity list.
+	graphHistoryActivityOwner = "native:graph-history"
+	// graphHistoryTaskSucceeded and graphHistoryTaskFailed are the states that end an activity.
+	graphHistoryTaskSucceeded = "succeeded"
+	graphHistoryTaskFailed    = "failed"
+)
+
+// graphHistoryClock is the time the service reads and waits on, so that a test can step it.
+type graphHistoryClock interface {
+	Now() time.Time
+	After(delay time.Duration) <-chan time.Time
+}
+
+type graphHistorySystemClock struct{}
+
+func (graphHistorySystemClock) Now() time.Time                             { return time.Now() }
+func (graphHistorySystemClock) After(delay time.Duration) <-chan time.Time { return time.After(delay) }
+
+// GraphHistoryActivity reports work of the history that takes long to the host's activity list. The service has none
+// when nothing is told.
+type GraphHistoryActivity interface {
+	// Begin starts an activity of the title, and returns what ends it: true when the work was done.
+	Begin(title string) func(succeeded bool)
+}
+
+type graphHistoryActivity struct{ service *hostactivity.Service }
+
+// NewGraphHistoryActivity reports the long work of the history to the activity list of the host.
+func NewGraphHistoryActivity(service *hostactivity.Service) GraphHistoryActivity {
+	return graphHistoryActivity{service: service}
+}
+
+func (a graphHistoryActivity) Begin(title string) func(bool) {
+	record, err := a.service.BeginOwnedTask(graphHistoryActivityOwner, sdkactivity.Spec{
+		Presentation: resourcev2.ActivityPresentation{
+			Title: title, Message: "", Details: "", Progress: &resourcev2.ActivityProgress{Kind: "indeterminate", Message: "", Current: "", Total: "", Unit: "", Label: ""},
+			Metrics: nil, Actions: nil,
+		},
+		Source: nil, Severity: "", ParentID: "",
+	}, nil)
+	if err != nil {
+		// The work goes on without a line in the list.
+		return func(bool) {}
+	}
+	return func(succeeded bool) {
+		state := graphHistoryTaskFailed
+		if succeeded {
+			state = graphHistoryTaskSucceeded
+		}
+		_, _ = a.service.FinishOwnedTask(graphHistoryActivityOwner, sdkactivity.FinishTaskRequest{ID: record.ID, State: state, Presentation: nil})
+	}
+}
+
+// graphHistoryMaintenance is the loop of the service and what ends it. A person's choice about older details wakes it, so that a
+// removal does not wait for the next look.
+type graphHistoryMaintenance struct {
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	done   chan struct{}
+	wake   chan struct{}
+}
+
+// ServiceStartup starts the loop that keeps the history within the retention the person set.
+func (s *GraphHistoryAdminService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+	s.startMaintenance()
+	return nil
+}
+
+func (s *GraphHistoryAdminService) startMaintenance() {
+	s.maintenance.mu.Lock()
+	defer s.maintenance.mu.Unlock()
+	if s.maintenance.cancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.maintenance.cancel, s.maintenance.done = cancel, make(chan struct{})
+	go s.maintain(ctx, s.maintenance.done)
+}
+
+// stopMaintenance ends the loop, and waits for the step it is in.
+func (s *GraphHistoryAdminService) stopMaintenance() {
+	s.maintenance.mu.Lock()
+	cancel, done := s.maintenance.cancel, s.maintenance.done
+	s.maintenance.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+func (s *GraphHistoryAdminService) maintain(ctx context.Context, done chan struct{}) {
+	defer close(done)
+	wait := graphHistoryFirstLook
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.clock.After(wait):
+		case <-s.maintenance.wake:
+		}
+		if !s.settings.Active() {
+			// A history that is off is left alone: what a person asked of it waits for the switch, and the loop looks again later.
+			wait = graphHistoryLookEvery
+			continue
+		}
+		s.trim(ctx)
+		wait = graphHistoryLookEvery
+		// A clearing goes before a removal of details: it takes the questions of the history it clears out of the record, which cancels a
+		// removal of that history before the removal takes another step.
+		clearing := s.maintainClears(ctx)
+		if s.maintainDetails(ctx) || clearing {
+			// A clearing or a removal gave the loop back after its budget: the retention was looked at, and it goes on after the shortest pause.
+			wait = graphHistoryPauseLeast
+		}
+		// A clearing whose last look failed is tried again on its own, sooner than the next look and after longer each time it fails again (see
+		// graphHistoryClearRetryFirst): a lock or a slow disk goes away without a person pressing Retry.
+		if retry := s.details().clearRetryIn(); retry > 0 && retry < wait {
+			wait = retry
+		}
+	}
+}
+
+// trim deletes the history that is older than the retention, in every environment together. It does nothing while the history is not open.
+//
+// It reads the history start, which is no measure of size, to tell the windows when a pass moves it. How large an environment may grow is not decided here: the
+// history expires the oldest history of an environment that holds more than its cap, by itself and for that environment alone.
+func (s *GraphHistoryAdminService) trim(ctx context.Context) {
+	if !s.open(ctx) {
+		return
+	}
+	usage, err := s.store.Usage(ctx)
+	if err != nil {
+		return
+	}
+	horizon := s.clock.Now().Add(-time.Duration(s.settings.RetentionDays()) * graphHistoryDay)
+	s.expire(ctx, graphhistory.ExpireRequest{Horizon: graphhistory.InstantOf(horizon), MaxRows: graphhistory.DefaultExpireRows}, usage.HistoryStart)
+}
+
+// expire runs a deletion step by step, with a wait after each step that grows with what the step cost. A deletion that
+// takes more than one step is reported to the activity list. The start is the history start that was read before the pass.
+//
+// The windows are told twice for a pass, and not for each of its steps: when the first step that moved the history start or deleted something has, and
+// when a pass of more than one step ends. The first step raises the history start to the horizon ([graphhistory.Maintenance.Expire]), whether or not it
+// deletes anything (a history of long-lived resources has nothing older, and its start moves all the same), so from then on a read returns what it
+// returns when the pass is over, and what is deleted after that is what no read reaches: only the size of the history, and the figures that say it,
+// change as the pass goes on. A signal for each step would tell every window, once for every second of a long pass, that something expired somewhere,
+// and the number of them would say how much.
+func (s *GraphHistoryAdminService) expire(ctx context.Context, request graphhistory.ExpireRequest, start graphhistory.Instant) {
+	var finish func(bool)
+	end := func(done bool) {
+		if finish != nil {
+			finish(done)
+		}
+	}
+	removed, steps, told := 0, 0, false
+	defer func() {
+		if steps > 1 && removed > 0 {
+			s.ingest.infoChanged()
+		}
+	}()
+	for {
+		began := s.clock.Now()
+		result, err := s.store.Expire(ctx, request)
+		if err != nil {
+			s.log.Warnw(ctx, "graph history could not delete old history", "errorClass", telemetryutil.ErrorClass(err))
+			end(false)
+			return
+		}
+		steps++
+		if !told && movedHistory(result, start) {
+			// Every read of the history may return less, and what Info says of its start changed.
+			told = true
+			s.ingest.historyMoved()
+		}
+		removed += result.Removed
+		if !result.More {
+			break
+		}
+		if finish == nil && s.activity != nil {
+			finish = s.activity.Begin("Deleting old resource history")
+		}
+		pause := max(graphHistoryPauseLeast, graphHistoryPauseFactor*s.clock.Now().Sub(began))
+		select {
+		case <-ctx.Done():
+			end(false)
+			return
+		case <-s.clock.After(pause):
+		}
+	}
+	end(true)
+	if removed > 0 {
+		s.resumeAfterRoom(ctx)
+	}
+}
+
+// movedHistory says whether a step of an expiry pass changed what a read of the history returns: it deleted something, or it raised the history start
+// from the one that was read before the pass.
+func movedHistory(result graphhistory.ExpireResult, start graphhistory.Instant) bool {
+	return result.Removed > 0 || result.HistoryStart != start
+}
+
+// resumeAfterRoom lets the history record again when it stopped for want of disk and some was freed.
+func (s *GraphHistoryAdminService) resumeAfterRoom(ctx context.Context) {
+	if s.ingest.stoppedForRoom() {
+		if err := s.store.Resume(ctx); err != nil && !errors.Is(err, graphhistory.ErrUnavailable) && !errors.Is(err, graphhistory.ErrClosed) {
+			s.log.Warnw(ctx, "graph history could not record again", "errorClass", telemetryutil.ErrorClass(err))
+		}
+	}
+}
+
+// Compact gives the space of deleted history back to the operating system, and removes from its files the bytes of details that
+// were removed from it. It holds the writers of the history off for as long as it takes and needs free disk of up to twice the
+// size of the file, so it is done when a person asks, and the activity list shows it while it runs.
+func (s *GraphHistoryAdminService) Compact(ctx context.Context) error {
+	return s.serve(ctx, "graphhistory.Compact", graphHistoryWhole(), graphHistoryCompactTimeout,
+		func(ctx context.Context, call *graphHistoryCall) error {
+			if err := s.available(ctx, call.operation, call.target); err != nil {
+				return err
+			}
+			finish := func(bool) {}
+			if s.activity != nil {
+				finish = s.activity.Begin("Compacting resource history")
+			}
+			// The instant a compaction began is what the record keeps: a removal step that writes after it began may be behind the rewrite.
+			began := s.clock.Now()
+			err := s.store.Compact(ctx)
+			finish(err == nil)
+			if err != nil {
+				return s.backendError(ctx, call.operation, err)
+			}
+			s.details().compacted(began)
+			s.ingest.infoChanged()
+			return nil
+		})
+}
+
+// GraphHistoryCompactionCost says what compacting the history asks of the disk, for a window to say it before a person starts one.
+type GraphHistoryCompactionCost struct {
+	// FileBytes is the size of the history's main file.
+	FileBytes int64 `json:"fileBytes"`
+	// NeededBytes is the free space compacting may need: up to twice FileBytes, as [graphhistory.Maintenance.Compact] says.
+	NeededBytes int64 `json:"neededBytes"`
+	// FreeBytes is the space still free on the disk that holds the history. It says nothing while FreeKnown is false.
+	FreeBytes uint64 `json:"freeBytes"`
+	// FreeKnown is false when the host could not read the free space of the disk, which it then does not guess.
+	FreeKnown bool `json:"freeKnown"`
+}
+
+// GraphHistoryAdminOption sets what the host knows of the service beyond its settings.
+type GraphHistoryAdminOption func(*GraphHistoryAdminService)
+
+// WithDiskSpace gives the service the way to read the free space of the disk that holds the history, which is what the cost of a
+// compaction is set against. Without it the free space is unknown.
+func WithDiskSpace(free func() (uint64, error)) GraphHistoryAdminOption {
+	return func(s *GraphHistoryAdminService) {
+		s.diskFree = free
+	}
+}
+
+// CompactionCost says what compacting the history asks of the disk, so that a window says it before a person starts a compaction that
+// holds recording off for as long as it takes: the size of the history's file, the free space compacting may need (up to twice that
+// size, as Compact says) and the free space the disk has, when the host can read it. It compacts nothing.
+func (s *GraphHistoryAdminService) CompactionCost(ctx context.Context) (GraphHistoryCompactionCost, error) {
+	var cost GraphHistoryCompactionCost
+	err := s.serve(ctx, "graphhistory.CompactionCost", graphHistoryWhole(), s.readTimeout,
+		func(ctx context.Context, call *graphHistoryCall) error {
+			if err := s.available(ctx, call.operation, call.target); err != nil {
+				return err
+			}
+			usage, err := s.store.Usage(ctx)
+			if err != nil {
+				return s.backendError(ctx, call.operation, err)
+			}
+			cost = GraphHistoryCompactionCost{FileBytes: usage.FileBytes, NeededBytes: graphHistoryCompactionRoom * usage.FileBytes, FreeBytes: 0, FreeKnown: false}
+			if s.diskFree == nil {
+				return nil
+			}
+			free, freeErr := s.diskFree()
+			if freeErr != nil {
+				s.log.Warnw(ctx, "the free space of the disk that holds the graph history could not be read", "errorClass", telemetryutil.ErrorClass(freeErr))
+				return nil
+			}
+			cost.FreeBytes, cost.FreeKnown = free, true
+			return nil
+		})
+	return cost, err
+}

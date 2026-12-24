@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -8,6 +9,30 @@ import (
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 )
+
+func TestDrainPluginsStartsDeadlineBeforeWaitingForRelay(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var relayStopped, pluginsStopped bool
+	b := new(Service)
+	b.cancelPlugins = cancel
+	b.stopPlugins = func() {
+		if !relayStopped {
+			t.Fatal("plugins retired before the relay stopped using them")
+		}
+		pluginsStopped = true
+	}
+	DrainPlugins(b, func() error {
+		if ctx.Err() == nil {
+			t.Fatal("a relay waiting for a stuck RPC would delay the plugin deadline")
+		}
+		relayStopped = true
+		return nil
+	})
+	if !pluginsStopped {
+		t.Fatal("quit resumed before plugin retirement")
+	}
+}
 
 // TestPreparedCoreSettingsPreserveMigrations proves real host definitions and
 // migrations are ready for service consumers before Wails startup callbacks.

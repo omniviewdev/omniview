@@ -61,6 +61,12 @@ func (f *fixtureResources) GetSchemaDocument(ctx context.Context, owner string, 
 	}
 	return v2.SchemaDocument{Reference: request.Reference, Dialect: v2.DialectJSONSchema202012, Document: []byte(`{"type":"object"}`)}, nil
 }
+
+// Withheld of the fixtures' types withholds nothing: none of them has a schema that marks a value.
+func (f *fixtureResources) Withheld(_ context.Context, _ string, _ v2.AccessRoute, _, _ string, records []v2.Record) ([]v2.Record, bool, error) {
+	return records, false, nil
+}
+
 func (f *fixtureResources) Mutate(_ context.Context, _ string, req v2.MutationRequest) (v2.Record, error) {
 	f.writes.Add(1)
 	if f.onMutate != nil {
@@ -89,7 +95,7 @@ func TestEmptyGrantedCatalogPreservesPartialCoverage(t *testing.T) {
 	ctx, err := boundary.Admit(invocation.HostContext(context.Background()), "tools.call", invocation.Target{Provider: "flux", Connection: "cluster"})
 	require.NoError(t, err)
 	service := New("flux", provider, boundary)
-	token, stop, err := service.Begin(ctx, "kubernetes", v2.AccessRoute{Connection: "cluster"}, grant, true, func() error { return nil })
+	token, stop, err := service.Begin(ctx, "kubernetes", v2.AccessRoute{Connection: "cluster"}, grant, true, nil, func() error { return nil })
 	require.NoError(t, err)
 	defer stop()
 	catalog, err := service.Catalog(context.Background(), token, "kubernetes", v2.CatalogRequest{Route: v2.AccessRoute{Connection: "cluster"}, Refresh: true})
@@ -155,6 +161,11 @@ func TestCapabilitiesFenceReadWriteAndReplay(t *testing.T) {
 	provider.onMutate = func() { write.validate = func() error { return denied() } }
 	_, err = s.Update(context.Background(), writeToken, "kubernetes", "target", req)
 	require.Error(t, err)
+	// The write was made: that the grant ended during it does not make it one that failed.
+	var unknown interface{ ActionOutcomeUnknown() bool }
+	require.ErrorAs(t, err, &unknown)
+	require.True(t, unknown.ActionOutcomeUnknown())
+	require.Equal(t, "INTERNAL", v2.ErrorCode(err), "the code a borrower takes for an outcome that is not known")
 	require.EqualValues(t, 2, provider.writes.Load())
 	s.retire(hex.EncodeToString(writeToken), write)
 	_, err = s.Update(context.Background(), writeToken, "kubernetes", "target", req)
@@ -244,4 +255,27 @@ func TestSchemaCompletionRevalidatesTokenAndGrant(t *testing.T) {
 			require.Error(t, err, "in-flight result cannot outlive its invocation capability")
 		})
 	}
+}
+
+// A call that waits for the person is bound to the route it borrows: the watch ends when that route retires, the owner stops or
+// the service closes, and with nothing else.
+func TestAWatchedRouteEndsWithItsRouteAndNothingElse(t *testing.T) {
+	s := New("flux", nil, nil)
+	route := v2.AccessRoute{Connection: "cluster"}
+	watched := s.WatchRoute(t.Context(), "kubernetes", route)
+	other := s.WatchRoute(t.Context(), "kubernetes", v2.AccessRoute{Connection: "other"})
+	s.RetireConnection("kubernetes", "other")
+	<-other.Done()
+	require.NoError(t, watched.Err(), "another route's retirement ends nothing of this one")
+	s.RetireConnection("kubernetes", "cluster")
+	<-watched.Done()
+
+	owned := s.WatchRoute(t.Context(), "kubernetes", route)
+	s.RetireOwner("kubernetes")
+	<-owned.Done()
+
+	closing := s.WatchRoute(t.Context(), "kubernetes", route)
+	s.Close()
+	<-closing.Done()
+	require.Error(t, s.WatchRoute(t.Context(), "kubernetes", route).Err(), "a closed service watches nothing")
 }

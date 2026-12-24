@@ -1,4 +1,4 @@
-import { Icon, tip } from '@omniviewdev/kit';
+import { BrandMark, Icon, isBrandMarkId, tip } from '@omniviewdev/kit';
 import type { KeyboardEvent } from 'react';
 import type { Chip } from '../core/palette';
 import styles from './Palette.module.css';
@@ -30,7 +30,11 @@ export function Chips({ chips, selected, onSelect, onRemove, onKeyDown }: ChipsP
         const remove = index < chips.length - 1 ? `Remove ${name} and dependent scopes` : `Remove ${name}`;
         return (
           <span key={`${chip.kind}:${chip.id}`} className={styles.chip} data-palette-part="chip">
-            {chip.icon === '' ? null : (
+            {isBrandMarkId(chip.brand) ? (
+              <span className={styles.chipGlyph} aria-hidden="true">
+                <BrandMark brand={chip.brand} icon={glyphOf(chip.icon)} size={16} />
+              </span>
+            ) : chip.icon === '' ? null : (
               <span className={styles.chipGlyph} aria-hidden="true">
                 <Icon name={glyphOf(chip.icon)} />
               </span>

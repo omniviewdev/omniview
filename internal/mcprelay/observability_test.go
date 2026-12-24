@@ -12,7 +12,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 )
@@ -34,19 +35,19 @@ func TestObserveMiddlewareSpansWithoutArguments(t *testing.T) {
 		_, _ = handler(context.Background(), "tools/call", req)
 	}
 	call("known_tool", &mcp.CallToolResult{}, nil)
-	call("attacker/../name", nil, errors.New("backend said token=abc123"))
+	call("attacker/../name", nil, errors.New("backend said token=hunter-two"))
 	call("known_tool", &mcp.CallToolResult{IsError: true}, nil)
 
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 3)
 	for _, span := range spans {
-		require.Equal(t, "mcp.relay.tools/call", span.Name)
+		require.Equal(t, "mcp.relay.tools.call", span.Name)
 		for _, kv := range span.Attributes {
 			require.NotContains(t, kv.Value.String(), "arg-secret-9")
-			require.NotContains(t, kv.Value.String(), "abc123")
+			require.NotContains(t, kv.Value.String(), "hunter-two")
 			require.NotContains(t, kv.Value.String(), "attacker")
 		}
-		require.NotContains(t, span.Status.Description, "abc123")
+		require.NotContains(t, span.Status.Description, "hunter-two")
 	}
 	attrs := func(i int) map[string]string {
 		m := map[string]string{}
@@ -62,15 +63,25 @@ func TestObserveMiddlewareSpansWithoutArguments(t *testing.T) {
 	require.Equal(t, "tool_error", attrs(2)["error_class"])
 }
 
+// TestRelaySpanNamesMatchHubMapping checks each relay span is the name the hub made of the
+// mcp.relay.<method> name the relay started before, so exported span names are unchanged.
+func TestRelaySpanNamesMatchHubMapping(t *testing.T) {
+	for method, span := range relaySpanNames {
+		require.Equal(t, hub.SpanName("mcp.relay."+method), span, method)
+		require.Equal(t, span, hub.SpanName(span), method)
+	}
+	require.Equal(t, relayOtherSpan, hub.SpanName("mcp.relay.other"))
+}
+
 func TestListConnectionsFailureLogsClassOnly(t *testing.T) {
 	sink := &logtest.RecordingSink{}
 	r := &Relay{
 		log: logging.New(logging.Config{
 			Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug),
 		}),
-		connections: &fakeConnections{stateErr: errors.New("provider said token=abc123 at https://u:pw-secret@cluster")},
+		connections: &fakeConnections{stateErr: errors.New("provider said token=hunter-two at https://u:pw-secret@cluster")},
 	}
-	require.Nil(t, r.allowedConnections(context.Background(), &Config{}))
+	require.Nil(t, r.readyConnections(context.Background(), "alpha"))
 	var warned bool
 	for _, rec := range sink.Records() {
 		if rec.Message == "mcp relay: list connections" {
@@ -78,7 +89,7 @@ func TestListConnectionsFailureLogsClassOnly(t *testing.T) {
 			require.Equal(t, logging.LevelWarn, rec.Level)
 		}
 		for _, f := range rec.Fields {
-			require.NotContains(t, fmt.Sprint(f.Value), "abc123")
+			require.NotContains(t, fmt.Sprint(f.Value), "hunter-two")
 			require.NotContains(t, fmt.Sprint(f.Value), "pw-secret")
 		}
 	}

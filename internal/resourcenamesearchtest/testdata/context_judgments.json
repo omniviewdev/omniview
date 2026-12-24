@@ -1,0 +1,61 @@
+[
+  {
+    "label": "duplicate-name",
+    "intent": "Open the DNS deployment in the namespace currently in view.",
+    "text": "coredns",
+    "active": {"plugin": "cluster", "connection": "prod", "scope": "platform"},
+    "first": "dns-platform",
+    "tier": "exact",
+    "grades": {"dns-platform": 3, "dns": 2, "dns-dev": 1},
+    "improve": true
+  },
+  {
+    "label": "broad-prefix",
+    "intent": "Find the regional API service from its prefix while viewing its connection.",
+    "text": "api",
+    "active": {"plugin": "cluster", "connection": "prod", "scope": "platform"},
+    "first": "api-west",
+    "tier": "prefix",
+    "grades": {"api-west": 3, "api-east": 1},
+    "improve": true
+  },
+  {
+    "label": "same-tier-typo",
+    "intent": "Find the current connection's audit job after omitting a vowel.",
+    "text": "audit reconcilr",
+    "active": {"plugin": "cluster", "connection": "prod", "scope": "security"},
+    "first": "reconcile",
+    "tier": "typo",
+    "grades": {"reconcile": 3, "audit-local": 1},
+    "improve": true
+  },
+  {
+    "label": "strict-filter",
+    "intent": "Open the dev system DNS deployment despite viewing prod platform.",
+    "text": "ns:system coredns",
+    "filter": {"plugin": "cluster", "connection": "dev"},
+    "active": {"plugin": "cluster", "connection": "prod", "scope": "platform"},
+    "first": "dns-dev",
+    "tier": "exact",
+    "grades": {"dns-dev": 3},
+    "eligible": ["dns-dev"]
+  },
+  {
+    "label": "exact-over-local-typo",
+    "intent": "Open the audit job by its exact name from another connection.",
+    "text": "audit-reconciler",
+    "active": {"plugin": "cluster", "connection": "dev", "scope": "security"},
+    "first": "reconcile",
+    "tier": "exact",
+    "grades": {"reconcile": 3, "audit-local": 1},
+    "eligible": ["reconcile", "audit-local"]
+  },
+  {
+    "label": "absent-context",
+    "intent": "Open the canonical system DNS deployment from a neutral view.",
+    "text": "coredns",
+    "first": "dns",
+    "tier": "exact",
+    "grades": {"dns": 3, "dns-dev": 1, "dns-platform": 1}
+  }
+]

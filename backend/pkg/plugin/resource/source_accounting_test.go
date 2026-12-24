@@ -6,10 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
 
 func accountingObservation() resourcev2.SourceObservation {
@@ -186,27 +188,30 @@ func TestSourceTransientLedgerAvailability(t *testing.T) {
 }
 
 func TestSourcePackedPodFrameAdmission(t *testing.T) {
-	observations := make([]resourcev2.SourceObservation, defaultSourceMaxBatchItems)
-	for i := range observations {
-		observations[i] = podAccountingObservation(i)
-		// Mix large and medium anonymous managedFields trees so the full
-		// negotiated batch exercises dense, nonempty ownership maps.
-		fieldCount := 500
-		if i < len(observations)/2 {
-			fieldCount = 1000
-		}
+	t.Parallel()
+	// Share the two read-only trees until wire conversion expands each occurrence.
+	managedFields := func(fieldCount int) resourcev2.Value {
 		fields := make(map[string]resourcev2.Value, fieldCount)
 		for field := range fieldCount {
 			fields[fmt.Sprintf("f:field-%03d", field)] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-				"f:name":    {Kind: "string", String: "anonymous"},
-				"f:enabled": {Kind: "bool", Bool: true},
-				"f:version": {Kind: "string", String: "revision"},
+				".":         {Kind: "map"},
+				"f:enabled": {Kind: "map"},
 			}}
 		}
-		metadata := observations[i].Record.Body.Map["metadata"]
-		metadata.Map["managedFields"].List[0].Map["fieldsV1"].Map["f:spec"] = resourcev2.Value{Kind: "map", Map: fields}
-		_, err := resourcev2.SourceObservationWireSize(observations[i])
+		return resourcev2.Value{Kind: "map", Map: fields}
+	}
+	// The SDK fills a frame of several records up to 256 KiB.
+	fields := managedFields(1000)
+	var observations []resourcev2.SourceObservation
+	for size := 0; ; {
+		o := podAccountingObservation(len(observations))
+		o.Record.Body.Map["metadata"].Map["managedFields"].List[0].Map["fieldsV1"].Map["f:spec"] = fields
+		n, err := resourcev2.SourceObservationWireSize(o)
 		require.NoError(t, err)
+		if size += n; size > 256<<10 {
+			break
+		}
+		observations = append(observations, o)
 	}
 	frame := resourcev2.SourceFrame{SessionID: "session", Generation: "generation", Sequence: 1, Snapshot: &resourcev2.SourceSnapshot{Observations: observations}}
 	wire, err := resourcev2.ToProtoSourceFrame(frame)
@@ -229,6 +234,7 @@ func TestSourcePackedPodFrameAdmission(t *testing.T) {
 		}
 	}
 	require.Less(t, frameCost+maxMember, maxSourceTransientBytes*9/10)
+	require.Less(t, 2*frameCost, maxSourceTransientBytes*9/10, "changes hold the frame and the members it becomes")
 	s := accountingStagingSession()
 	_, err = s.applyLocked(decoded)
 	require.NoError(t, err)
@@ -266,7 +272,7 @@ func TestSourceMemberLedgerRetainsSnapshotUntilRelease(t *testing.T) {
 	member, _, err := makeTestSourceMember(accountingObservation(), maxSourceSessionBytes)
 	require.NoError(t, err)
 	var ledger sourceMemberLedger
-	require.True(t, ledger.reserve(member.size))
+	require.True(t, ledger.reserveMembers(member.size, 1))
 	member.attachReserved(&ledger)
 	member.retain()  // A lazy view snapshot holds the old blob.
 	member.release() // Membership is replaced.
@@ -287,7 +293,7 @@ func TestSourceViewSnapshotKeepsRemovedMemberCharged(t *testing.T) {
 			require.NoError(t, err)
 			member, key, err := makeTestSourceMember(observation, maxSourceSessionBytes)
 			require.NoError(t, err)
-			require.True(t, s.memberLedger.reserve(member.size))
+			require.True(t, s.memberLedger.reserveMembers(member.size, 1))
 			member.attachReserved(&s.memberLedger)
 			s.members = map[string]sourceMember{key: member}
 			s.memberBytes = member.size
@@ -459,20 +465,20 @@ func TestSourceChangesRejectMembershipBeyondSnapshotLimit(t *testing.T) {
 func TestSourceSnapshotInvalidLaterObservationLeavesMembershipAndAccountingUntouched(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
 	view := sourceTestOpen(t, ctrl, target)
-	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID)) })
+	t.Cleanup(func() { require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID)) })
 	firstOpen := sourceNextOpen(t, provider)
 	original := sourceTestRecord(target.Target, "original", "original-incarnation")
 	sourceSend(firstOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(original)}}}})
 	sourceSend(firstOpen.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool { return event.Kind == "snapshotEnd" })
-	current, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
+	waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool { return event.Kind == "snapshotEnd" })
+	current, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
 	require.NoError(t, err)
 	session := current.session
 	session.mu.Lock()
 	retained := session.memberBytes
 	session.mu.Unlock()
 
-	require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", view.ViewID))
 	refresh := sourceNextOpen(t, provider)
 	valid := sourceTestRecord(target.Target, "valid-prefix", "")
 	sourceSend(refresh.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(valid)}}}})
@@ -483,7 +489,7 @@ func TestSourceSnapshotInvalidLaterObservationLeavesMembershipAndAccountingUntou
 		Record:           resourcev2.CompactSourceRecord(invalid),
 		DocumentCoverage: resourcev2.DocumentCoverage{KnownAbsent: []resourcev2.DocumentFieldPath{{Segments: []resourcev2.FieldPathSegment{{Member: &present}}}}},
 	}}}})
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Status != nil && event.Status.State == "failed"
 	})
 	session.mu.Lock()
@@ -512,7 +518,7 @@ func TestSourceChangesInvalidSecondLeavesMembershipAndAccountingUntouched(t *tes
 	require.NoError(t, err)
 	member, key, err := makeTestSourceMember(original, maxSourceSessionBytes)
 	require.NoError(t, err)
-	require.True(t, s.memberLedger.reserve(member.size))
+	require.True(t, s.memberLedger.reserveMembers(member.size, 1))
 	member.attachReserved(&s.memberLedger)
 	s.members = map[string]sourceMember{key: member}
 	s.memberBytes = member.size
@@ -549,17 +555,19 @@ func TestSourceSnapshotRetainedLimitCheckedBeforeApply(t *testing.T) {
 }
 
 func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
+	t.Parallel()
+	const count = 5_120
 	ctrl, _, _, target := sourceTestFixture(t)
-	admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget("p1", target.Target))
+	admitted, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
-	_, generation, ctx, cancel, mode, owner, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none")
+	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none", nil)
 	require.NoError(t, err)
 	t.Cleanup(cancel)
 	binding := ctx.Value(sourceBindingKey{}).(sourceBinding)
 	session := &sourceSession{
-		coordinator: ctrl.sources, pluginID: "p1", owner: owner, target: target.Target,
+		coordinator: ctrl.sources, pluginID: "p1", target: target.Target,
 		pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode,
-		staging: make(map[string]sourceMember),
+		staging: make(map[string]sourceMember, count),
 	}
 	frameContext := sourceFrameContext{ctx: ctx, target: target.Target, descriptor: &binding.Descriptor}
 	body := resourcev2.Value{Kind: "map", Map: make(map[string]resourcev2.Value)}
@@ -568,7 +576,6 @@ func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
 	}
 	body.Map["counter"] = resourcev2.Value{Kind: "uint64", Uint: "18446744073709551615"}
 	body.Map["message"] = resourcev2.Value{Kind: "string", String: "retained 雪\n\"exact\""}
-	const count = 5_120
 	for start := 0; start < count; start += 16 {
 		observations := make([]resourcev2.SourceObservation, 0, 16)
 		for i := start; i < start+16; i++ {

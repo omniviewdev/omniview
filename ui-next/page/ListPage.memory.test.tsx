@@ -2,7 +2,7 @@ import type { DataTableColumn } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ListPageDefinition, ListSource } from './definition';
+import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from './ListPage';
 import type { PageMemory } from './memory';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
@@ -309,6 +309,62 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     expect([region().scrollTop, region().scrollLeft]).toEqual([80, 300]);
   });
 
+  it('keeps both offsets while refresh withholds rows and restores the next readable table', () => {
+    contentWidth = 2000;
+    const kept = memoryOf();
+    const scoped = (received: 'none' | 'snapshot') => (
+      <ListPage
+        kind="filter-list"
+        definition={{ title: 'Items', nouns: definition.nouns, columns: COLUMNS, lines: 1, getRowKey: definition.getRowKey, searchText: definition.searchText, filters: { fields: [] } }}
+        source={{ ...source(), filtering: { contextKey: 'same', received, access: 'readable', enumeration: 'exhausted' } }}
+        memory={kept.memory}
+      />
+    );
+    const { rerender } = render(scoped('snapshot'));
+    scrollTo(120, 230);
+    settle(SCROLL_SETTLE_MS);
+    rerender(scoped('none'));
+    expect(screen.getAllByRole('row')).toHaveLength(1);
+    rerender(scoped('snapshot'));
+    expect([region().scrollTop, region().scrollLeft]).toEqual([120, 230]);
+    fireEvent.scroll(region());
+    settle(SCROLL_SETTLE_MS);
+    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }]);
+
+    scrollTo(122, 230);
+    settle(SCROLL_SETTLE_MS);
+    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }, { scroll: { top: 122, left: 230 } }]);
+  });
+
+  describe('the rows a stale list keeps', () => {
+    const stale = (memory: PageMemory, access: 'readable' | 'stale') => (
+      <ListPage
+        kind="filter-list"
+        definition={{ title: 'Items', nouns: definition.nouns, columns: COLUMNS, lines: 1, getRowKey: definition.getRowKey, searchText: definition.searchText, filters: { fields: [] } }}
+        source={{ ...source(), filtering: { contextKey: 'same', received: 'snapshot', access, enumeration: access === 'stale' ? 'unknown' : 'exhausted' } }}
+        memory={memory}
+      />
+    );
+
+    it('are a table like any other: the position the page was left at is put back as it opens, not once the list is readable', () => {
+      render(stale(memoryOf({ scroll: { top: 120, left: 0 } }).memory, 'stale'));
+      expect(screen.getByRole('table')).toBeInTheDocument();
+      expect(region().scrollTop).toBe(120);
+    });
+
+    it('keep what the person scrolls while they are stale, and the position survives the list becoming readable', () => {
+      const kept = memoryOf();
+      const { rerender } = render(stale(kept.memory, 'stale'));
+      scrollTo(180);
+      settle(SCROLL_SETTLE_MS);
+      expect(kept.writes).toEqual([{ scroll: { top: 180, left: 0 } }]);
+
+      rerender(stale(kept.memory, 'readable'));
+      expect(region().scrollTop).toBe(180);
+      expect(kept.writes).toEqual([{ scroll: { top: 180, left: 0 } }]);
+    });
+  });
+
   it('puts it back once, and never again over a person who scrolled since: the table is theirs', () => {
     const { rerender } = render(page(memoryOf({ scroll: { top: 120, left: 0 } }).memory));
     expect(region().scrollTop).toBe(120);
@@ -332,7 +388,7 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     const memory = memoryOf({ scroll: { top: 400, left: 0 } }).memory;
     contentHeight = 0;
     const { rerender } = render(page(memory, { state: { kind: 'loading' }, rows: [], complete: false }));
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getAllByRole('row')).toHaveLength(1);
     expect(region().scrollTop).toBe(0);
     contentHeight = 2000;
     rerender(page(memory));
@@ -351,8 +407,12 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
 
   it('puts it back as far as the list goes when the list is complete and has become shorter than it was', () => {
     contentHeight = 700;
-    render(page(memoryOf({ scroll: { top: 400, left: 0 } }).memory));
+    const kept = memoryOf({ scroll: { top: 400, left: 0 } });
+    render(page(kept.memory));
     expect(region().scrollTop).toBe(100);
+    fireEvent.scroll(region());
+    settle(SCROLL_SETTLE_MS);
+    expect(kept.writes).toEqual([]);
   });
 
   it('puts nothing back for what is not a position: a negative offset, a text, not a number, a record with none, or nothing at all', () => {

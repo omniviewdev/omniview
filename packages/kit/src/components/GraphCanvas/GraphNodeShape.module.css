@@ -1,0 +1,65 @@
+@layer ov.components {
+  /* A flow dot has the same status edge as a card, following the left arc of its existing circle. */
+  .edge {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  /* The ink of the glyph of a dot's status, which its paths take from `color`. */
+  .badge[data-ov-role='healthy'] {
+    color: var(--ov-status-healthy);
+  }
+
+  .badge[data-ov-role='running'] {
+    color: var(--ov-status-running);
+  }
+
+  .badge[data-ov-role='progress'] {
+    color: var(--ov-status-progress);
+  }
+
+  .badge[data-ov-role='attention'] {
+    color: var(--ov-status-attention);
+  }
+
+  .badge[data-ov-role='error'] {
+    color: var(--ov-status-error);
+  }
+
+  .badge[data-ov-role='stopped'] {
+    color: var(--ov-status-stopped);
+  }
+
+  .badge[data-ov-role='info'] {
+    color: var(--ov-status-info);
+  }
+
+  [data-ov-status='progress'] .edge {
+    stroke: var(--ov-status-progress);
+  }
+
+  [data-ov-status='attention'] .edge {
+    stroke: var(--ov-status-attention);
+  }
+
+  [data-ov-status='attention'] .body {
+    fill: var(--ov-status-attention-tint);
+  }
+
+  [data-ov-status='error'] .body {
+    fill: var(--ov-status-error-tint);
+    stroke: var(--ov-status-error);
+  }
+
+  /* The count reflects failures below the dot, not the dot's own role. */
+  [data-ov-role='attention'] > .pip {
+    fill: var(--ov-status-attention-tint);
+    stroke: var(--ov-status-attention);
+  }
+
+  [data-ov-role='error'] > .pip {
+    fill: var(--ov-status-error-tint);
+    stroke: var(--ov-status-error);
+  }
+}

@@ -20,7 +20,7 @@ const keysOf = (target) => target.keys ?? (target.text ? ['x', 'w', 'cy'] : KEYS
 export async function readSide(page, side) {
   const wanted = TARGETS.map((target) => {
     const style = STYLES.find((entry) => entry.name === target.name);
-    return { name: target.name, selector: target[side], props: style?.props ?? [], path: style?.path ?? null };
+    return { name: target.name, selector: target[side], props: style?.props ?? [], path: style?.path ?? null, sharedFill: style?.sharedFill === true };
   });
   return page.evaluate((specs) => {
     const round = (value) => Math.round(value * 100) / 100;
@@ -38,6 +38,12 @@ export async function readSide(page, side) {
         style[prop] = prop === 'edge'
           ? (parseFloat(computed.borderTopWidth) > 0 ? computed.borderTopColor : computed.boxShadow.match(/rgba?\([^)]*\)/)?.[0] ?? '')
           : computed[prop];
+      }
+      // The window paints one chrome surface. Compare its visible colour through an unpainted row, not transparent black.
+      if (spec.sharedFill) {
+        for (let parent = element.parentElement; style.backgroundColor === 'rgba(0, 0, 0, 0)' && parent !== null; parent = parent.parentElement) {
+          style.backgroundColor = getComputedStyle(parent).backgroundColor;
+        }
       }
       if (spec.path !== null) {
         const path = element.querySelector('path');
@@ -80,7 +86,7 @@ export function compare(reference, got, { tolerance = 1, stylesOnly = false } = 
     const shell = got[entry.name]?.style;
     if (mock === undefined || shell === undefined) continue;
     for (const [prop, value] of Object.entries(mock)) {
-      if (shell[prop] !== value) problems.push(`${entry.name} ${prop}: mock ${value} shell ${shell[prop]}`);
+      if (!entry.own?.includes(prop) && shell[prop] !== value) problems.push(`${entry.name} ${prop}: mock ${value} shell ${shell[prop]}`);
     }
   }
   return { problems, worst };
@@ -137,7 +143,7 @@ export function compareStates(reference, got) {
       }
       if (state === 'hover' && !shell.matches.hover) problems.push(`${target.name} hover: not really hovered`);
       if (state === 'focus' && !(shell.matches.focus && shell.matches.focusVisible)) problems.push(`${target.name} focus: not really focus-visible`);
-      for (const key of ['fill', 'outline']) {
+      for (const key of target.compare ?? ['fill', 'outline']) {
         if (mock[key] !== shell[key]) problems.push(`${target.name} ${state} ${key}: mock ${mock[key]} shell ${shell[key]}`);
       }
     }

@@ -1,0 +1,52 @@
+//go:build !server && !mcp && !ios && cgo && !purego && !private_mac_apis
+
+package consent
+
+/*
+#cgo CFLAGS: -x objective-c -fblocks
+#cgo LDFLAGS: -framework Cocoa -framework WebKit
+#include <stdbool.h>
+#include <stdlib.h>
+bool omniviewIsolateConsentWebView(const char *document);
+void omniviewHideConsentFromDock(void);
+*/
+import "C"
+
+import (
+	"unsafe"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+const (
+	consentOrigin        = "wails://localhost"
+	consentStartURL      = documentPath
+	opaqueOriginPossible = true
+)
+
+func nativeOptions(_ string) (dialogPlatformOptions, bool) {
+	document := C.CString(consentOrigin + documentPath)
+	defer C.free(unsafe.Pointer(document))
+	if !C.omniviewIsolateConsentWebView(document) {
+		var options dialogPlatformOptions
+		return options, false
+	}
+	// A warm child waits hidden for its prompt, as long as the host runs. It
+	// must not take a Dock icon, a menu bar or focus until its window shows.
+	C.omniviewHideConsentFromDock()
+	return dialogPlatformOptions{
+		mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			ActivationPolicy: application.ActivationPolicyAccessory,
+		},
+		windows: application.WindowsOptions{},
+		linux:   application.LinuxOptions{},
+	}, true
+}
+
+func prepareNativeWindow(view *application.WebviewWindow, d *dialog) {
+	view.OnWindowEvent(events.Mac.WebViewWebContentProcessDidTerminate, func(*application.WindowEvent) {
+		d.invalidate()
+	})
+}

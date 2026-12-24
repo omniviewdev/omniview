@@ -15,6 +15,36 @@ export class Category {
     "description": string;
     "icon": string;
 
+    /**
+     * Parent is the ID of the parent Category; a non-empty value makes this a child page in the nav.
+     */
+    "parent"?: string;
+
+    /**
+     * Order sorts pages ascending among siblings; ties sort by ID.
+     */
+    "order"?: number;
+
+    /**
+     * Keywords are extra search terms for the page.
+     */
+    "keywords"?: string[];
+
+    /**
+     * Groups are the titled sections of the page, in declared order.
+     */
+    "groups"?: Group[];
+
+    /**
+     * Page names a custom page ("plugin:<id>" or a host slot name). Rows render below unless PageOnly.
+     */
+    "page"?: string;
+
+    /**
+     * PageOnly suppresses the setting rows when Page is set.
+     */
+    "pageOnly"?: boolean;
+
     /** Creates a new Category instance. */
     constructor($$source: Partial<Category> = {}) {
         if (!("settings" in $$source)) {
@@ -41,11 +71,202 @@ export class Category {
      */
     static createFrom($$source: any = {}): Category {
         const $$createField0_0 = $$createType1;
+        const $$createField7_0 = $$createType2;
+        const $$createField8_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("settings" in $$parsedSource) {
             $$parsedSource["settings"] = $$createField0_0($$parsedSource["settings"]);
         }
+        if ("keywords" in $$parsedSource) {
+            $$parsedSource["keywords"] = $$createField7_0($$parsedSource["keywords"]);
+        }
+        if ("groups" in $$parsedSource) {
+            $$parsedSource["groups"] = $$createField8_0($$parsedSource["groups"]);
+        }
         return new Category($$parsedSource as Partial<Category>);
+    }
+}
+
+/**
+ * Condition is a predicate over sibling setting values. Exactly one form is used:
+ * a leaf (Setting plus at most one of Equals, NotEquals, In, Truthy) or a
+ * combinator (All or Any). A leaf with no operator tests that the setting is truthy.
+ */
+export class Condition {
+    /**
+     * Setting is the ID of a sibling setting in the same Category.
+     */
+    "setting"?: string;
+
+    /**
+     * Equals matches when the sibling value equals this value.
+     */
+    "equals"?: any;
+
+    /**
+     * NotEquals matches when the sibling value differs from this value.
+     */
+    "notEquals"?: any;
+
+    /**
+     * In matches when the sibling value equals any listed value.
+     */
+    "in"?: any[];
+
+    /**
+     * Truthy matches when the sibling value's truthiness equals this flag.
+     */
+    "truthy"?: boolean | null;
+
+    /**
+     * All matches when every nested condition matches.
+     */
+    "all"?: Condition[];
+
+    /**
+     * Any matches when at least one nested condition matches.
+     */
+    "any"?: Condition[];
+
+    /** Creates a new Condition instance. */
+    constructor($$source: Partial<Condition> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Condition instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Condition {
+        const $$createField3_0 = $$createType5;
+        const $$createField5_0 = $$createType7;
+        const $$createField6_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("in" in $$parsedSource) {
+            $$parsedSource["in"] = $$createField3_0($$parsedSource["in"]);
+        }
+        if ("all" in $$parsedSource) {
+            $$parsedSource["all"] = $$createField5_0($$parsedSource["all"]);
+        }
+        if ("any" in $$parsedSource) {
+            $$parsedSource["any"] = $$createField6_0($$parsedSource["any"]);
+        }
+        return new Condition($$parsedSource as Partial<Condition>);
+    }
+}
+
+/**
+ * DisplayHint selects an alternative rendering for a setting's control.
+ */
+export enum DisplayHint {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * DisplaySegmented renders a select as a segmented control.
+     */
+    DisplaySegmented = "segmented",
+
+    /**
+     * DisplaySlider renders a number as a slider.
+     */
+    DisplaySlider = "slider",
+
+    /**
+     * DisplayRadio renders a select as a radio group.
+     */
+    DisplayRadio = "radio",
+
+    /**
+     * DisplayTextarea renders text as a multi-line field.
+     */
+    DisplayTextarea = "textarea",
+
+    /**
+     * DisplayList renders an array as an editable list.
+     */
+    DisplayList = "list",
+
+    /**
+     * DisplayColor renders text as a color field.
+     */
+    DisplayColor = "color",
+
+    /**
+     * DisplayMono renders text in a monospace face.
+     */
+    DisplayMono = "mono",
+};
+
+/**
+ * Effect names a subsystem a setting drives. A setting that declares an effect says that changing
+ * its value makes that subsystem react, so the host or the SDK runs the reaction and the plugin does
+ * not have to watch the setting itself. An effect the receiver does not know is ignored, so a plugin
+ * may declare an effect that only newer hosts act on.
+ */
+export enum Effect {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * EffectConnectionDiscovery re-runs connection discovery of the plugin when the setting changes:
+     * the host asks the plugin to load its connections again, and publishes the result to every window.
+     * Connections that are no longer discovered are retired, and the ones that are new appear. Nothing
+     * restarts and no other connection is touched.
+     */
+    EffectConnectionDiscovery = "connections.discovery",
+};
+
+/**
+ * Group is a titled section of a Category page.
+ */
+export class Group {
+    "id": string;
+
+    /**
+     * Label is the section title (Title Case, at most four words).
+     */
+    "label": string;
+    "description"?: string;
+
+    /**
+     * Parent is the ID of an enclosing Group in the same Category (nesting depth is at most 2).
+     */
+    "parent"?: string;
+    "collapsed"?: boolean;
+
+    /**
+     * Order sorts groups ascending among siblings; ties sort by Label.
+     */
+    "order"?: number;
+    "visibleWhen"?: Condition | null;
+
+    /** Creates a new Group instance. */
+    constructor($$source: Partial<Group> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Group instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Group {
+        const $$createField6_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("visibleWhen" in $$parsedSource) {
+            $$parsedSource["visibleWhen"] = $$createField6_0($$parsedSource["visibleWhen"]);
+        }
+        return new Group($$parsedSource as Partial<Group>);
     }
 }
 
@@ -115,6 +336,93 @@ export class Setting {
      */
     "pendingRestart": boolean;
 
+    /**
+     * ConnectionOverridable lets each connection hold its own value. Read it with ForConnection.
+     */
+    "connectionOverridable": boolean;
+
+    /**
+     * Effects names the subsystems that react when this setting changes (see Effect). The host runs the
+     * reaction after the new value is in effect in the plugin; the plugin declares it and writes no code.
+     * A subsystem the receiver does not know is ignored.
+     */
+    "effects"?: Effect[];
+
+    /**
+     * Group is the ID of a Group declared on the same Category; empty places the setting at the page top.
+     */
+    "group"?: string;
+
+    /**
+     * Order sorts ascending within its group; ties sort by Label.
+     */
+    "order"?: number;
+
+    /**
+     * Display is a rendering hint for the control.
+     */
+    "display"?: DisplayHint;
+
+    /**
+     * Editor names a custom editor ("plugin:<id>" or a host slot name).
+     */
+    "editor"?: string;
+
+    /**
+     * Placeholder is shown in an empty control.
+     */
+    "placeholder"?: string;
+
+    /**
+     * Unit is a value suffix such as "s", "MiB", "px" or "%".
+     */
+    "unit"?: string;
+
+    /**
+     * Min is an optional lower bound for numeric controls (UI hint, not validation).
+     */
+    "min"?: number | null;
+
+    /**
+     * Max is an optional upper bound for numeric controls (UI hint, not validation).
+     */
+    "max"?: number | null;
+
+    /**
+     * Step is the increment for numeric controls.
+     */
+    "step"?: number | null;
+
+    /**
+     * Keywords are extra search terms.
+     */
+    "keywords"?: string[];
+
+    /**
+     * VisibleWhen hides the setting unless the condition holds.
+     */
+    "visibleWhen"?: Condition | null;
+
+    /**
+     * EnabledWhen disables the setting unless the condition holds.
+     */
+    "enabledWhen"?: Condition | null;
+
+    /**
+     * DisabledReason is shown when EnabledWhen is false.
+     */
+    "disabledReason"?: string;
+
+    /**
+     * Advanced marks the setting as rarely needed; groups of only advanced settings collapse by default.
+     */
+    "advanced"?: boolean;
+
+    /**
+     * Deprecated is a message; the row is hidden unless the value differs from the default.
+     */
+    "deprecated"?: string;
+
     /** Creates a new Setting instance. */
     constructor($$source: Partial<Setting> = {}) {
         if (!("id" in $$source)) {
@@ -153,6 +461,9 @@ export class Setting {
         if (!("pendingRestart" in $$source)) {
             this["pendingRestart"] = false;
         }
+        if (!("connectionOverridable" in $$source)) {
+            this["connectionOverridable"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -161,14 +472,30 @@ export class Setting {
      * Creates a new Setting instance from a string or object.
      */
     static createFrom($$source: any = {}): Setting {
-        const $$createField6_0 = $$createType3;
-        const $$createField7_0 = $$createType5;
+        const $$createField6_0 = $$createType10;
+        const $$createField7_0 = $$createType12;
+        const $$createField13_0 = $$createType13;
+        const $$createField23_0 = $$createType2;
+        const $$createField24_0 = $$createType8;
+        const $$createField25_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField6_0($$parsedSource["options"]);
         }
         if ("fileSelection" in $$parsedSource) {
             $$parsedSource["fileSelection"] = $$createField7_0($$parsedSource["fileSelection"]);
+        }
+        if ("effects" in $$parsedSource) {
+            $$parsedSource["effects"] = $$createField13_0($$parsedSource["effects"]);
+        }
+        if ("keywords" in $$parsedSource) {
+            $$parsedSource["keywords"] = $$createField23_0($$parsedSource["keywords"]);
+        }
+        if ("visibleWhen" in $$parsedSource) {
+            $$parsedSource["visibleWhen"] = $$createField24_0($$parsedSource["visibleWhen"]);
+        }
+        if ("enabledWhen" in $$parsedSource) {
+            $$parsedSource["enabledWhen"] = $$createField25_0($$parsedSource["enabledWhen"]);
         }
         return new Setting($$parsedSource as Partial<Setting>);
     }
@@ -237,7 +564,7 @@ export class SettingFileSelection {
      * Creates a new SettingFileSelection instance from a string or object.
      */
     static createFrom($$source: any = {}): SettingFileSelection {
-        const $$createField2_0 = $$createType6;
+        const $$createField2_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("extensions" in $$parsedSource) {
             $$parsedSource["extensions"] = $$createField2_0($$parsedSource["extensions"]);
@@ -264,6 +591,16 @@ export class SettingOption {
      * Value is the value of the option
      */
     "value": any;
+
+    /**
+     * Disabled shows the option but prevents choosing it.
+     */
+    "disabled"?: boolean;
+
+    /**
+     * Group is an optgroup label.
+     */
+    "group"?: string;
 
     /** Creates a new SettingOption instance. */
     constructor($$source: Partial<SettingOption> = {}) {
@@ -384,8 +721,15 @@ export class ValidationResult {
 // Private type creation functions
 const $$createType0 = Setting.createFrom;
 const $$createType1 = $Create.Map($Create.Any, $$createType0);
-const $$createType2 = SettingOption.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = SettingFileSelection.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = $Create.Array($Create.Any);
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = Group.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = $Create.Array($Create.Any);
+const $$createType6 = Condition.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = $Create.Nullable($$createType6);
+const $$createType9 = SettingOption.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = SettingFileSelection.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = $Create.Array($Create.Any);

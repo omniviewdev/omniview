@@ -9,13 +9,14 @@ import type { WindowKind } from './windowKind';
 afterEach(cleanup);
 
 const settings = <p>the settings window</p>;
+const report = <p>the report window</p>;
 const shell = <p>the shell</p>;
 
 describe('in a browser', () => {
   it('draws the shell at once and never asks which window it is', () => {
     const resolve = vi.fn();
     render(
-      <WindowKindScreen native={false} resolve={resolve} settings={settings}>
+      <WindowKindScreen native={false} resolve={resolve} settings={settings} report={report}>
         {shell}
       </WindowKindScreen>,
     );
@@ -29,7 +30,7 @@ describe('in a native window', () => {
     const answer = deferred<WindowKind>();
     const resolve = vi.fn(async () => answer.promise);
     const view = render(
-      <WindowKindScreen native resolve={resolve} settings={settings}>
+      <WindowKindScreen native resolve={resolve} settings={settings} report={report}>
         {shell}
       </WindowKindScreen>,
     );
@@ -44,11 +45,22 @@ describe('in a native window', () => {
 
   it('draws the Settings window and no shell in a window of kind settings', async () => {
     render(
-      <WindowKindScreen native resolve={async () => 'settings'} settings={settings}>
+      <WindowKindScreen native resolve={async () => 'settings'} settings={settings} report={report}>
         {shell}
       </WindowKindScreen>,
     );
     expect(await screen.findByText('the settings window')).toBeInTheDocument();
     expect(screen.queryByText('the shell')).toBeNull();
+  });
+
+  it('draws the Report window and no shell in a window of kind report', async () => {
+    render(
+      <WindowKindScreen native resolve={async () => 'report'} settings={settings} report={report}>
+        {shell}
+      </WindowKindScreen>,
+    );
+    expect(await screen.findByText('the report window')).toBeInTheDocument();
+    expect(screen.queryByText('the shell')).toBeNull();
+    expect(screen.queryByText('the settings window')).toBeNull();
   });
 });

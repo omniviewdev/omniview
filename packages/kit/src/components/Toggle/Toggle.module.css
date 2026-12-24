@@ -17,7 +17,7 @@
     border: 0;
     border-radius: var(--ov-radius-control);
     background-color: transparent;
-    cursor: pointer;
+    cursor: default;
     vertical-align: middle;
   }
 
@@ -26,7 +26,7 @@
   }
 
   .root:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 

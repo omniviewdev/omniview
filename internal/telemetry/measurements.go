@@ -12,6 +12,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 var activeMetrics atomic.Pointer[Metrics]
@@ -61,9 +63,6 @@ func safeOperation(domain, operation string) (string, string) {
 		case "load", "unload":
 			return domain, operation
 		}
-	case "wails":
-		// Only real binding middleware may use this domain. Binding names are omitted.
-		return domain, "call"
 	}
 	return "other", "other"
 }
@@ -111,9 +110,6 @@ func (o Operation) End(err error) {
 		if o.operation == "load" {
 			o.metrics.PluginLoadDuration.Record(o.ctx, elapsed, result)
 		}
-	case "wails":
-		o.metrics.WailsCalls.Add(o.ctx, 1, result)
-		o.metrics.WailsCallDuration.Record(o.ctx, elapsed, result)
 	}
 }
 
@@ -150,7 +146,7 @@ func RecordPluginHealthProbe(ctx context.Context, pluginID, outcome string, d ti
 	if m := activeMetrics.Load(); m != nil {
 		attrs := append([]attribute.KeyValue{attribute.String("outcome", outcome)}, pluginAttributes(ctx)...)
 		m.PluginHealthProbes.Add(ctx, 1, metric.WithAttributes(attrs...))
-		m.PluginHealthProbeDuration.Record(ctx, d.Seconds(), metric.WithAttributes(attrs...))
+		m.PluginHealthProbeDuration.Record(ctx, float64(d)/float64(time.Millisecond), metric.WithAttributes(attrs...))
 	}
 }
 
@@ -167,7 +163,7 @@ func RecordPluginInstall(ctx context.Context, pluginID, source, outcome string, 
 			attribute.String("source", source), attribute.String("outcome", outcome),
 		}, pluginAttributes(ctx)...)
 		m.PluginInstalls.Add(ctx, 1, metric.WithAttributes(attrs...))
-		m.PluginInstallDuration.Record(ctx, d.Seconds(), metric.WithAttributes(attrs...))
+		m.PluginInstallDuration.Record(ctx, float64(d)/float64(time.Millisecond), metric.WithAttributes(attrs...))
 	}
 }
 
@@ -188,6 +184,19 @@ func RecordPluginStreamEvent(ctx context.Context, pluginID, stream, event string
 			attribute.String("stream", stream), attribute.String("event", event),
 		}, pluginAttributes(ctx)...)
 		m.PluginStreamEvents.Add(ctx, 1, metric.WithAttributes(attrs...))
+	}
+}
+
+// RecordPluginManifestTelemetryRejected counts a plugin load whose manifest
+// telemetry block failed validation, so the host dropped the block and loaded
+// the plugin without it.
+func RecordPluginManifestTelemetryRejected(ctx context.Context, pluginID string) {
+	if !pluginIDPattern.MatchString(pluginID) {
+		pluginID = "other"
+	}
+	if m := activeMetrics.Load(); m != nil {
+		m.PluginManifestTelemetryRejected.Add(ctx, 1,
+			metric.WithAttributes(telemetrykeys.AttrPluginID.String(pluginID)))
 	}
 }
 
@@ -261,17 +270,25 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 		return err
 	}
 	if m.PluginHealthProbeDuration, err = meter.Float64Histogram(
-		"omniview.plugin.health.probe.duration", metric.WithUnit("s")); err != nil {
+		"omniview.plugin.health.probe.duration", metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(telemetrykeys.MetricPluginHealthProbeDurationBuckets...)); err != nil {
 		return err
 	}
 	if m.PluginInstalls, err = meter.Int64Counter("omniview.plugin.installs"); err != nil {
 		return err
 	}
 	if m.PluginInstallDuration, err = meter.Float64Histogram(
-		"omniview.plugin.install.duration", metric.WithUnit("s")); err != nil {
+		"omniview.plugin.install.duration", metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(telemetrykeys.MetricPluginInstallDurationBuckets...)); err != nil {
 		return err
 	}
 	if m.PluginStreamEvents, err = meter.Int64Counter("omniview.plugin.stream.events"); err != nil {
+		return err
+	}
+	if m.PluginManifestTelemetryRejected, err = meter.Int64Counter(
+		telemetrykeys.MetricPluginManifestTelemetryRejected,
+		metric.WithUnit(telemetrykeys.MetricPluginManifestTelemetryRejectedUnit),
+		metric.WithDescription("Plugin loads that dropped an invalid manifest telemetry block")); err != nil {
 		return err
 	}
 	if m.OperationCalls, err = meter.Int64Counter("omniview.operation.calls", metric.WithDescription("Completed host operations, including failed admission")); err != nil {
@@ -286,23 +303,23 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 	if m.PipelineEvents, err = meter.Int64Counter("omniview.metric.pipeline.events", metric.WithDescription("Finite metrics coordinator cache, dispatch and cancellation events")); err != nil {
 		return err
 	}
-	if m.PipelineQueueDuration, err = meter.Float64Histogram("omniview.metric.pipeline.queue_duration", metric.WithUnit("ms"), metric.WithDescription("Age of oldest sample interest at provider job dispatch")); err != nil {
+	if m.PipelineQueueDuration, err = meter.Float64Histogram("omniview.metric.pipeline.queue_duration", metric.WithUnit("ms"), metric.WithExplicitBucketBoundaries(telemetrykeys.MetricMetricPipelineQueueDurationBuckets...), metric.WithDescription("Age of oldest sample interest at provider job dispatch")); err != nil {
 		return err
 	}
-	if m.PipelineProviderDuration, err = meter.Float64Histogram("omniview.metric.pipeline.provider_duration", metric.WithUnit("ms"), metric.WithDescription("Actual finite QueryResources or GetResourceMetricsCatalog provider call duration, excluding admission and projection")); err != nil {
+	if m.PipelineProviderDuration, err = meter.Float64Histogram("omniview.metric.pipeline.provider_duration", metric.WithUnit("ms"), metric.WithExplicitBucketBoundaries(telemetrykeys.MetricMetricPipelineProviderDurationBuckets...), metric.WithDescription("Actual finite QueryResources or GetResourceMetricsCatalog provider call duration, excluding admission and projection")); err != nil {
 		return err
 	}
 	if m.PipelineWork, err = meter.Int64Counter("omniview.metric.pipeline.work", metric.WithDescription("Dispatched target and target-metric pair counts; validated response result counts")); err != nil {
 		return err
 	}
-	if m.PipelineResponseBytes, err = meter.Int64Histogram("omniview.metric.pipeline.response_bytes", metric.WithUnit("By"), metric.WithDescription("JSON bytes of validated bounded provider responses before caller projection")); err != nil {
+	if m.PipelineResponseBytes, err = meter.Int64Histogram("omniview.metric.pipeline.response_size", metric.WithUnit("By"), metric.WithExplicitBucketBoundaries(telemetrykeys.MetricMetricPipelineResponseSizeBuckets...), metric.WithDescription("JSON bytes of validated bounded provider responses before caller projection")); err != nil {
 		return err
 	}
 	state, err := meter.Int64ObservableGauge("omniview.metric.pipeline.state", metric.WithUnit("{item}"), metric.WithDescription("Sampled coordinator counts; queued means interests with uncovered work; inflight includes retired jobs until provider return"))
 	if err != nil {
 		return err
 	}
-	stateBytes, err := meter.Int64ObservableGauge("omniview.metric.pipeline.state_bytes", metric.WithUnit("By"), metric.WithDescription("Retained finite sample cache and displayed observation snapshot bytes"))
+	stateBytes, err := meter.Int64ObservableGauge("omniview.metric.pipeline.state_size", metric.WithUnit("By"), metric.WithDescription("Retained finite sample cache and displayed observation snapshot bytes"))
 	if err != nil {
 		return err
 	}
@@ -310,7 +327,7 @@ func registerMeasurements(meter metric.Meter, m *Metrics) error {
 	if err != nil {
 		return err
 	}
-	heap, err := meter.Int64ObservableGauge("omniview.process.go_heap_bytes", metric.WithUnit("By"), metric.WithDescription("Live Go heap allocation; not process resident memory"))
+	heap, err := meter.Int64ObservableGauge("omniview.process.go_heap_size", metric.WithUnit("By"), metric.WithDescription("Live Go heap allocation; not process resident memory"))
 	if err != nil {
 		return err
 	}

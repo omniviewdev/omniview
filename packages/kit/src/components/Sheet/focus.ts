@@ -8,18 +8,6 @@ export function opener(doc: Document): HTMLElement | null {
   return activeElement instanceof HTMLElement && activeElement !== doc.body && activeElement !== doc.documentElement ? activeElement : null;
 }
 
-/**
- * Gives the focus back to `element`, once the dialog has left and only if it is still in the document. It acts only on a focus that is lost, on the body or on nothing: a dialog that leaves takes its own
- * focus with it, and what is left is nothing. When something already holds the focus, someone sent it there while the sheet closed, and the user is meant to be there.
- */
-export function restoreFocus(doc: Document, element: HTMLElement | null): void {
-  const { activeElement } = doc;
-  const lost = activeElement === null || activeElement === doc.body || activeElement === doc.documentElement;
-  if (lost && element?.isConnected === true) {
-    element.focus({ preventScroll: true });
-  }
-}
-
 /** What Tab can stop on, before the layout is asked: links, buttons, fields, summaries, editable text and whatever has a tabindex. */
 const CANDIDATES = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [tabindex]';
 

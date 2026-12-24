@@ -18,8 +18,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -443,7 +443,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	ctx, end := startOp(context.Background(), "logs.OnPluginStop", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginStop")
+	c.logger.Debug(ctx, "OnPluginStop", logging.Any("pluginID", pluginID))
 	// Batch publication and retirement share this outer lock. Never acquire
 	// batchMux while holding mu.
 	c.batchMux.Lock()
@@ -508,7 +508,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	ctx, end := startOp(context.Background(), "logs.OnPluginDestroy", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginDestroy")
+	c.logger.Debug(ctx, "OnPluginDestroy", logging.Any("pluginID", pluginID))
 	return nil
 }
 
@@ -605,7 +605,7 @@ func (c *controller) createSessionWithContext(
 ) (_ *logs.LogSession, err error) {
 	ctx, end := startOp(ctx, "logs.CreateSession",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&err)
 	started := time.Now()
@@ -619,7 +619,7 @@ func (c *controller) createSessionWithContext(
 		admitted, admitErr := c.uiReferenceAdmitter(ctx, "logs.CreateSession", pluginID, *opts.Route, *opts.Reference)
 		if admitErr != nil {
 			c.logger.Warnw(ctx, "log session reference admission rejected", "pluginID", pluginID,
-				"connectionID", connectionID, "errorClass", telemetryutil.ErrorClass(admitErr))
+				"connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(admitErr))
 			return nil, admitErr
 		}
 		ctx = admitted
@@ -684,7 +684,7 @@ func (c *controller) createSessionWithContext(
 			delete(c.batches, opts.SessionID)
 		}
 		c.batchMux.Unlock()
-		c.logger.Errorw(ctx, "log session create failed", "pluginID", pluginID, "connectionID", connectionID,
+		c.logger.Errorw(ctx, "log session create failed", "pluginID", pluginID, "connection_id", connectionID,
 			"sessionID", opts.SessionID, "errorClass", telemetryutil.ErrorClass(err))
 		return nil, err
 	}
@@ -715,7 +715,7 @@ func (c *controller) GetSession(sessionID string) (_ *logs.LogSession, err error
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID),
+		telemetryutil.ConnectionID(index.connectionID),
 	)
 
 	pctx, err := c.getConnectedCtx(invocation.HostContext(ctx), index.pluginID, index.connectionID)
@@ -773,7 +773,7 @@ func (c *controller) CloseSession(sessionID string) (err error) {
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID),
+		telemetryutil.ConnectionID(index.connectionID),
 	)
 
 	pctx, err := c.getConnectedCtx(invocation.HostContext(ctx), index.pluginID, index.connectionID)
@@ -858,7 +858,7 @@ func (c *controller) UpdateSessionOptions(
 	}
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID),
+		telemetryutil.ConnectionID(index.connectionID),
 	)
 
 	pctx, err := c.getConnectedCtx(invocation.HostContext(ctx), index.pluginID, index.connectionID)

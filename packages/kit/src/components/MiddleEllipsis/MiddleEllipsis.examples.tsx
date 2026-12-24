@@ -20,3 +20,6 @@ export const TwelveCharacters = () => <MiddleEllipsis>exactly-12ch</MiddleEllips
 
 /** The shortest name that is. */
 export const ThirteenCharacters = () => <MiddleEllipsis>exactly-13chr</MiddleEllipsis>;
+
+/** A path: when the box is too narrow the start gives way, and what stays whole are its last segments, from a slash, never part of a word. */
+export const Path = () => <MiddleEllipsis path>/etc/ssl/orders/certificates/chain</MiddleEllipsis>;

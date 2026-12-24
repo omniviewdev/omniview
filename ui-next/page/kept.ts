@@ -42,6 +42,17 @@ export function keptFilter(kept: unknown, filters: ReadonlyArray<{ readonly id: 
 /** What the page writes once the quick filter is `filter` (`null`: All): with the filter set in what the host held, or taken out. */
 export const keepFilter = (kept: unknown, filter: string | null): unknown => withMember(kept, 'filter', filter ?? undefined);
 
+/** The longest tab id that is kept: a longer text is no tab of any page. */
+const TAB_KEPT_MAX = 128;
+
+/** The subtab the page was left on. Whether the page offers it is for the page to decide when it has its tabs: the object may offer more than its definition declares (`DetailView.extraTabs`), and a tab it does not offer is not selected. */
+export function keptDetailTab(kept: unknown): string | undefined {
+  const value = memberOf(kept, 'detailTab');
+  return typeof value === 'string' && value !== '' && value.length <= TAB_KEPT_MAX ? value : undefined;
+}
+
+export const keepDetailTab = (kept: unknown, tab: string): unknown => withMember(kept, 'detailTab', tab);
+
 /** A whole, positive offset, or 0 for what is not one: a negative number, a text, NaN and what no table is long enough for. */
 const offset = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= SCROLL_KEPT_MAX ? Math.round(value) : 0);
 

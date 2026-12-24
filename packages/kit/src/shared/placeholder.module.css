@@ -1,0 +1,10 @@
+@layer ov.components {
+  /* The bar of every placeholder (a table's rows, a region's lines): static, no shimmer and no pulse, as the mock's skeleton draws it. A part composes it and sets `--_w`. */
+  .bar {
+    display: block;
+    width: var(--_w, 60%);
+    height: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+}

@@ -1,6 +1,26 @@
-/* A plugin's row in the Installed list (ch16 S133, X4): 40 px, 4 px above and below two 16 px lines, the tile (`Tile.tsx`, 24 px) 12 px in, 8 px before the text. The button is the row and paints the hover and the selection; its focus
-   ring is drawn inside it, 2 px, as the mock's row button draws it. Both lines clip with an ellipsis and never wrap: the state chip leads the second line and only the text after it is cut. */
+/* The installed row pairs a selection button with an enablement switch. Both share the row fill. */
 @layer ov.shell {
+  .frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  .frame > button {
+    grid-area: 1 / 1;
+  }
+
+  .frame > button[role='switch'] {
+    justify-self: end;
+    margin-inline-end: var(--ov-spacing-12);
+  }
+
+  .frame > .row::after {
+    flex: 0 0 34px;
+    content: '';
+  }
+
   .row {
     display: flex;
     flex: none;
@@ -16,7 +36,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
-    cursor: pointer;
+    cursor: default;
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
     font-size: var(--ov-fs-13);
@@ -37,7 +57,7 @@
   }
 
   .row:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
@@ -65,22 +85,13 @@
     color: var(--ov-fg-muted);
   }
 
-  /* Line 2: the chip, 6 px, then the text that clips. The line keeps its 16 px with nothing on it. */
-  .second {
-    display: flex;
-    align-items: center;
-    gap: var(--ov-spacing-6);
-    min-inline-size: 0;
-    min-block-size: var(--ov-lh-16);
+  /* The chip keeps its width: the line's columns share a short line's room equally, which cuts into a chip that is wider than half. */
+  [data-pl-part='row-line2']:has(> [data-pl-part='row-chip']) {
+    grid-template-columns: max-content;
   }
 
-  .chip {
-    display: inline-flex;
-    flex: none;
-  }
-
+  /* Line 2 (a kit `Line`, 6 px apart): the chip, then the text that clips, on the chip's word's baseline. The line keeps its 16 px with nothing on it. */
   .clip {
-    flex: 1 1 auto;
     min-inline-size: 0;
     overflow: hidden;
     color: var(--ov-fg-muted);

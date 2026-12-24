@@ -1,7 +1,8 @@
 @layer ov.components {
   /* The page header (design 12 PH1 to PH3; the mock's `.page-header`): a breadcrumb, the title row, and the identity line, 8 px apart, with no margin of its
-     own (the view that holds it owns the 12 px under it). It is its own container: where the commands sit and how wide the operation slot is are
-     decided by the width of the page the header fills, not by the window. Measured on the mock: breadcrumb 16, 8, title 28, 4, identity line 28. */
+     own (the view that holds it owns the space under it). It is its own container: where the commands sit and how wide the operation slot is are
+     decided by the width of the page the header fills, not by the window. Breadcrumb 16, 8, title 28, identity line 28: the mock has 4 px between the title and
+     the identity line, and this header none, because the title's and the chip's own 2 px of air are the gap (the owner's tightening of the detail page). */
   .root {
     display: grid;
     box-sizing: border-box;
@@ -65,12 +66,12 @@
   }
 
   .crumbLink:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
 
-  /* The title row: [tile] title [commands]. The tile, when there is one, is the first column; an operation slot with no identity line to live in is a column of
-     its own, no wide at rest, between the title and the commands. */
+  /* The title row: [tile] title [commands], and the identity line under the title. The tile, when there is one, is the first column, beside the title and, when there
+     is an identity line, beside that too; an operation slot with no identity line to live in is a column of its own, no wide at rest, between the title and the commands. */
   .row {
     --_op-size: 360px;
 
@@ -78,7 +79,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
     column-gap: var(--ov-spacing-12);
-    row-gap: var(--ov-spacing-4);
+    row-gap: 0;
     min-width: 0;
   }
 
@@ -109,6 +110,13 @@
     grid-row: 1;
     align-self: start;
     margin-block-start: var(--ov-spacing-4);
+  }
+
+  /* With an identity line the tile is the 32 px one and stands beside both lines, centred on the two: no empty space is left under a glyph that sits on the title row alone. */
+  .row[data-ov-tile='tall'] > [data-ov-header-tile] {
+    grid-row: 1 / span 2;
+    align-self: center;
+    margin-block-start: 0;
   }
 
   .row[data-ov-slot-row] > [data-ov-header-tile] {
@@ -191,7 +199,11 @@
     align-items: center;
     min-width: 0;
     overflow: clip;
-    overflow-clip-margin: 4px;
+  }
+
+  /* The lane clips: a fact's Copy draws its ring inside itself. */
+  .facts button:focus-visible {
+    outline-offset: -2px;
   }
 
   .fact {
@@ -255,6 +267,11 @@
     min-width: 0;
   }
 
+  /* A lane with nothing in it, as a stale page with no command has until its mark appears, is not drawn and names nothing: an empty group would still be read out. */
+  .commands:empty {
+    display: none;
+  }
+
   /* The operation slot is the last cell of the last line of the header (the identity line, else the title row) and takes no room at rest: no width and
      no line of its own, so a header with no operation shows no gap. While an operation shows it is 360 px wide, 480 px from 1000 px of page width, at the
      trailing edge of the line, and the line stays one 28 px line: starting, finishing, failing, retrying or clearing an operation moves nothing below. */
@@ -264,7 +281,6 @@
     min-inline-size: 0;
     min-block-size: var(--ov-control-height);
     margin-inline-start: auto;
-    overflow: hidden;
   }
 
   .reason + .slot {
@@ -275,7 +291,6 @@
     flex: 0 1 var(--_op-size);
     inline-size: auto;
     min-inline-size: min(240px, 100%);
-    overflow: visible;
   }
 
   /* At rest the slot is a box of no width with 12 px before it: the one gap between the title and the commands. While an operation shows it has 12 px on
@@ -312,13 +327,14 @@
 
   /* Below 800 px of page width a lane of four or more controls drops under the identity line and starts at the page edge (a long title keeps its room). A
      lane and a title that fit one row of 700 px (`beside`, decided from the labels) stay together down to 700 px, so a short name at 707 px (a 1030 px
-     window) keeps its commands beside it. A short lane (three controls at most) stays on the title row until 520 px. */
+     window) keeps its commands beside it. A short lane (three controls at most) stays on the title row until 520 px. The dropped lane is 8 px under the line:
+     the 4 px that the rows' gap used to be, and its own 4. */
   @container (width < 800px) {
     .root[data-ov-lane='default'] .commands {
       grid-column: 1 / -1;
       grid-row: 3;
       justify-content: flex-start;
-      margin-block-start: var(--ov-spacing-4);
+      margin-block-start: var(--ov-spacing-8);
     }
   }
 
@@ -327,7 +343,7 @@
       grid-column: 1 / -1;
       grid-row: 3;
       justify-content: flex-start;
-      margin-block-start: var(--ov-spacing-4);
+      margin-block-start: var(--ov-spacing-8);
     }
   }
 
@@ -336,7 +352,7 @@
       grid-column: 1 / -1;
       grid-row: 3;
       justify-content: flex-start;
-      margin-block-start: var(--ov-spacing-4);
+      margin-block-start: var(--ov-spacing-8);
     }
   }
 }

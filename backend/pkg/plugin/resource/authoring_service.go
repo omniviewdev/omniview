@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -60,7 +61,7 @@ func (c *controller) CompletePredicate(ctx context.Context, pluginID string, req
 		ctx,
 		"resource.CompletePredicate",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Target.Route.Connection),
+		telemetryutil.ConnectionID(request.Target.Route.Connection),
 		attribute.String("resource_type", request.Target.Type),
 	)
 	defer end(&retErr)
@@ -131,10 +132,11 @@ func (c *controller) completeAgainstSnapshot(ctx context.Context, pluginID strin
 		return resourceauthoring.CompletionResponse{}, err
 	}
 	schemaRequest := resourcev2.SchemaRequest{Route: target.Route, Type: target.Type, Target: entry.Target}
-	ctx, entry, err = c.admitSchemaTarget(ctx, pluginID, provider, generation, schemaRequest)
+	ctx, admitted, err := c.admitSchemaTarget(ctx, pluginID, provider, generation, schemaRequest)
 	if err != nil {
 		return resourceauthoring.CompletionResponse{}, err
 	}
+	entry = admitted.entry
 	resolution, resolveErr := entry.Resolve(ctx, schemaBindingSource(provider), schemaDocumentSource(provider, target.Route))
 	schema := resolution.Schema
 	if resolveErr != nil {
@@ -162,7 +164,7 @@ func (c *controller) completeAgainstSnapshot(ctx context.Context, pluginID strin
 		EnvironmentRevision:    resourceauthoring.EnvironmentRevision(environment.Revision, request.Declarations),
 		AccessGeneration: resourceauthoring.AccessGeneration(
 			generation.generationID, target.Route.Connection, strconv.FormatUint(epoch.Epoch, 10),
-			string(principal.Origin()), principal.Owner(), principal.Generation()),
+			string(principal.Kind()), principal.Owner(), principal.Generation()),
 	}
 	if resolution.Binding.Revision != nil {
 		identity.SchemaRevision = *resolution.Binding.Revision
@@ -184,7 +186,7 @@ func (c *controller) completeAgainstSnapshot(ctx context.Context, pluginID strin
 	if err != nil {
 		return resourceauthoring.CompletionResponse{}, err
 	}
-	if err := c.finishSchemaTarget(ctx, "resource.CompletePredicate", pluginID, provider, generation, schemaRequest, entry, resolution.Observation); err != nil {
+	if err = c.finishSchemaTarget(ctx, "resource.CompletePredicate", pluginID, provider, generation, schemaRequest, admitted, resolution.Observation); err != nil {
 		return resourceauthoring.CompletionResponse{}, err
 	}
 	if snapshot.Revision() != catalogRevision {

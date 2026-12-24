@@ -1,4 +1,4 @@
-import { valueToJSON, type HostRecord } from '@omniviewdev/runtime';
+import type { HostRecord } from '@omniviewdev/runtime';
 import type { ResourceTableRow } from '@/hooks/resource/useResourceDefinition';
 
 /**
@@ -14,7 +14,7 @@ export function projectResourceRows(records: readonly HostRecord[]): ResourceTab
   return records.map((record) => {
     let row = projections.get(record);
     if (row === undefined) {
-      row = { record, data: valueToJSON(record.record.body) };
+      row = { record, data: record.record.body };
       projections.set(record, row);
     }
 

@@ -1,9 +1,9 @@
 // Section `window` of the Settings probe: the content of the Settings WINDOW (the product's `window.tsx` over a host in memory, the page `?case=window` of the fixture, which is what a native window of kind `settings` and a browser's
 // `/?screen=settings-window` draw) against the original application's window, and what the host's window service makes of it.
 //
-//   old       the window at 1060 x 640 (the size the host makes it) against the numbers of the original application's window (old-settings.json, pinned from the study of docs/ui-next/status/ST1.md): each number the new window MATCHES
+//   old       the window at its preferred size against the numbers of the original application's window (old-settings.json, pinned from the study of docs/ui-next/status/ST1.md): each number the new window MATCHES
 //             (`window.old.match`) and each that DELIBERATELY DIFFERS (`window.old.decided`: the new value is pinned, with the decision that made it, so a change of it that nobody decided is a failure). The table is printed.
-//   bare      the window is Settings and nothing else: no shell, no dialog, one h1, a caption that is the window's one header, no scroll of the document, at 1060 x 640 and at the least the host lets it be, 960 x 600
+//   bare      the window is Settings and nothing else: no shell, no dialog, one h1, a caption that is the window's one header, no scroll of the document, at its preferred size and the native minimum
 //   drag      the caption moves the window and Close does not (`--wails-draggable`, what the Wails runtime reads), and nothing else in the window does
 //   keys      Escape and the platform's close chord hide the window (`HideSettings`), the other platform's chord and a key that something already used do not, Close hides it, and Escape in a field with a draft is the field's
 //   request   the host's requests: a window never asked to show draws nothing; a new request id with a category goes to that page, the same id does not move it, a target that names nothing leaves it; a hide lays out and paints
@@ -37,7 +37,7 @@ const READ_CONTAINER = () => {
   const window_ = q('[data-settings-part="window"]');
   const caption = q('[data-settings-part="caption"]');
   const nav = q('[data-settings-part="nav"]');
-  const items = nav === null ? [] : [...nav.querySelectorAll('button')];
+  const items = [...document.querySelectorAll('[data-settings-part="nav"] [role="treeitem"][data-ov-id]')];
   const page = q('[data-settings-part="page"]');
   const row = q('[data-settings-row]');
   const control = row === null ? null : q('[data-ov-part="control"]', row);
@@ -52,24 +52,22 @@ const READ_CONTAINER = () => {
     nav: rect(nav),
     items: items.map(rect),
     itemType: type(items[0]),
-    group: rect(q(':scope > [aria-hidden="true"]', nav ?? document)),
     content: rect(q('[data-settings-part="content"]')),
     page: rect(page),
     heading: rect(q('header > :first-child', page ?? document)),
-    headingType: type(q('header > :first-child', page ?? document)),
+    headingType: type(q('header > :first-child > :is(h1, h2, h3)', page ?? document)),
     row: rect(row),
     text: rect(row === null ? null : q('[data-ov-part="text"]', row)),
     control: rect(control),
     widget: rect(row === null ? null : q('select, input, [role="switch"]', row)),
-    searches: document.querySelectorAll('input[type="search"], [role="searchbox"], [role="search"]').length,
+    searches: nav?.querySelectorAll('input[data-settings-part="search"]').length ?? 0,
     footers: document.querySelectorAll('footer, [role="contentinfo"]').length,
-    names: items.map((item) => item.textContent),
   };
 };
 
 /** The numbers of the original application's window that the new one matches, and the ones it differs from on purpose, each with its reason (docs/ui-next/status/ST1.md section 1 and 4, ch16 S124 to S126, the mock's `.sheet > .hd`). */
 function judgeOld(env, got) {
-  const where = `${env.engine}@1060x640`;
+  const where = `${env.engine}@${env.viewportName}`;
   const old = OLD[env.engine];
   const table = [];
   const match = (quantity, was, now, tolerance = 0.51) => {
@@ -82,27 +80,29 @@ function judgeOld(env, got) {
   };
   const type = (value) => (value === null ? 'none' : `${value.size}/${value.line} ${value.weight}`);
   // What the two have in common.
-  match('window width', old.viewport[0], got.window?.[2] ?? 0);
-  match('sidebar width', old.sidebar[2], got.nav?.[2] ?? 0);
-  match('content column x', old.content[0], got.content?.[0] ?? 0);
-  match('content column width', old.content[2], got.content?.[2] ?? 0);
   match('Close width', old.close[2], got.close?.[2] ?? 0);
   match('Close height', old.close[3], got.close?.[3] ?? 0);
-  match('Close x', old.close[0], got.close?.[0] ?? 0);
+  match('Close end inset', old.viewport[0] - old.close[0] - old.close[2], got.viewport[0] - (got.close?.[0] ?? 0) - (got.close?.[2] ?? 0));
+  decided('page item x', old.navFirst[0], 5, got.items[0]?.[0] ?? 0, 'the 5 px outer track: the selection runs edge to edge of the sidebar, without the original\'s 10 px of side inset');
   match('page text size of a nav item', Number.parseFloat(old.type.navItem.fontSize), Number.parseFloat(got.itemType?.size ?? '0'));
   // What differs on purpose.
+  decided('window width', old.viewport[0], 1280, got.window?.[2] ?? 0, 'preferred next window width');
+  decided('window height', old.viewport[1], 800, got.window?.[3] ?? 0, 'preferred next window height');
+  decided('sidebar width', old.sidebar[2], 244, got.nav?.[2] ?? 0, 'the mock sidebar');
+  decided('content column x', old.content[0], 254, got.content?.[0] ?? 0, 'a 5 px outer track, the 244 px sidebar and the 5 px gutter');
+  decided('content column width', old.content[2], got.viewport[0] - 254 - 5, got.content?.[2] ?? 0, 'the remaining width up to the 5 px end track');
   decided('caption height', old.brand[3], 41, got.caption?.[3] ?? 0, 'the sheet\'s header, 41 px, as the mock\'s .sheet > .hd; the original had a 56 px brand row in the sidebar only');
   decided('Close y', old.close[1], 8.5, got.close?.[1] ?? 0, 'centred in the 41 px caption, (41 - 24) / 2; the original put it 8 px from the top');
   decided('title size', Number.parseFloat(old.type.brand.fontSize), 13, Number.parseFloat(got.titleType?.size ?? '0'), 'the sheet\'s title is 13/16 at 600, the original\'s brand 16/20');
   decided('sidebar top', old.sidebar[1], 41, got.nav?.[1] ?? 0, 'the caption spans both columns, so the sidebar starts under it');
   decided('page item height', old.navFirst[3], 24, got.items[0]?.[3] ?? 0, 'the mock\'s tree row is 24 px (S124); the original\'s rows were 34 px');
-  decided('page item x', old.navFirst[0], 6, got.items[0]?.[0] ?? 0, 'a 6 px inset on the spacing scale (the original 10 px, the mock 5 px, which is not on the scale)');
-  decided('page item radius', Number.parseFloat(old.type.navItem.borderRadius), 4, Number.parseFloat(got.itemType?.radius ?? '0'), 'the mock\'s tree row radius');
-  decided('number of pages', old.navItemCount, 6, got.items.length, 'the host declares six pages that have something to draw; the original also listed AI Tools, Updates and a plugin');
-  decided('search field', 1, 0, got.searches, 'search is not built in slice 1 (the ST1 status file, section 4)');
+  decided('page item radius', Number.parseFloat(old.type.navItem.borderRadius), 0, Number.parseFloat(got.itemType?.radius ?? '0'), 'the tree\'s rows are square: the selection is a bar to the pane\'s edges');
+  decided('number of pages', old.navItemCount, 7, got.items.length, 'six Core pages and one installed plugin with settings; the original also listed AI Tools and Updates');
+  match('search field', 1, got.searches);
   decided('heading size', Number.parseFloat(old.type.heading.fontSize), 18, Number.parseFloat(got.headingType?.size ?? '0'), 'the page heading is 18/24 (S124), without the original\'s breadcrumb');
-  decided('heading x', old.heading[0], 236, got.heading?.[0] ?? 0, 'the content column (212) and a 24 px page inset; the original\'s was 22');
-  decided('row height', old.row[3], 60, got.row?.[3] ?? 0, 'S126: 6 + 16 title + 16 description + 16 lane + 6; the original\'s row held a key line and was 74 px');
+  decided('heading x', old.heading[0], got.content[0] + 24, got.heading?.[0] ?? 0, 'the content column and the page\'s 24 px padding (`--ov-page-pad`)');
+  decided('form width', old.row[2], got.content[2] - 48 - 20, got.row?.[2] ?? 0, 'equal 24 px insets and one indentation step (20 px) for the group the row is in');
+  decided('row height', old.row[3], 68, got.row?.[3] ?? 0, 'a row is 2 px of padding over and under its content (control 28, help 16, lane 16, with 2 px between them) and the 1 px divider; the original\'s row held a key line and was 74 px');
   decided('control height', old.rowControl[3], 28, got.widget?.[3] ?? 0, 'the mock\'s control is 28 px high; the original\'s was 36 px');
   decided('control width', old.rowControl[2], 200, got.widget?.[2] ?? 0, 'a select is 200 px, a text field 280 px, as the mock\'s .settings-select and .settings-input; the original\'s controls were all 235 px');
   decided('footer', 1, 0, got.footers, 'apply on change: there is no Save, Apply or Done (S125); the original had a 45 px footer');
@@ -110,10 +110,11 @@ function judgeOld(env, got) {
 }
 
 async function oldPart(env) {
-  const where = `${env.engine}@1060x640`;
-  const { page, context, errors } = await openFixture(env, GENERAL, { viewport: WINDOW_SIZES['1060x640'] });
+  const where = `${env.engine}@${env.viewportName}`;
+  const { page, context, errors } = await openFixture(env, `${GENERAL}&plugins=installed`);
   try {
     await page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]', { timeout: 10_000 });
+    await page.locator('[data-settings-part="nav"] [data-ov-id="plugin/acme"]').waitFor();
     await plant(env, page);
     await sleep(200);
     const got = await page.evaluate(READ_CONTAINER);
@@ -127,8 +128,8 @@ async function oldPart(env) {
 
 /** The window is Settings alone, whole in the window, at the size the host makes it and at the least. */
 async function barePart(env) {
-  for (const [name, size] of Object.entries(WINDOW_SIZES)) {
-    const where = `${env.engine}@${name}`;
+  for (const size of Object.values(WINDOW_SIZES)) {
+    const where = `${env.engine}@${size.width}x${size.height}`;
     const { page, context } = await openFixture(env, GENERAL, { viewport: size });
     try {
       await page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]', { timeout: 10_000 });
@@ -153,6 +154,8 @@ async function barePart(env) {
           window: box(q('[data-settings-part="window"]')),
           caption: box(caption),
           content: box(content),
+          form: box(q('[data-settings-part="page"] > header')),
+          available: content?.clientWidth ?? 0,
           contentOverflowX: content === null ? 0 : content.scrollWidth - content.clientWidth,
           scrollerY: content === null ? '' : getComputedStyle(content).overflowY,
         };
@@ -166,6 +169,7 @@ async function barePart(env) {
       check(got.window !== null && near(got.window[0], 0) && near(got.window[1], 0) && near(got.window[2], size.width) && near(got.window[3], size.height), where, 'window.bare', `the window\'s content is ${JSON.stringify(got.window)}, not the whole ${size.width} x ${size.height}`);
       check(got.caption !== null && near(got.caption[3], 41) && near(got.caption[2], size.width), where, 'window.bare', `the caption is ${JSON.stringify(got.caption)}, wanted ${size.width} x 41 at the top`);
       check(got.contentOverflowX <= 0, where, 'window.bare', `the page overflows its pane by ${got.contentOverflowX} px sideways`);
+      check(got.content !== null && got.form !== null && near(got.form[0], got.content[0] + 24) && near(got.form[2], got.available - 48), where, 'window.bare', `form ${JSON.stringify(got.form)} does not fill the pane at the page's 24 px padding`);
       check(got.scrollerY === 'auto', where, 'window.bare', `the page's pane has overflow-y ${got.scrollerY}, wanted auto`);
     } finally {
       await context.close();
@@ -175,8 +179,8 @@ async function barePart(env) {
 
 /** What the Wails runtime reads: `--wails-draggable` in the computed style, drag on the caption and no-drag on Close, and on nothing else. */
 async function dragPart(env) {
-  const where = `${env.engine}@1060x640`;
-  const { page, context } = await openFixture(env, GENERAL, { viewport: WINDOW_SIZES['1060x640'] });
+  const where = `${env.engine}@${env.viewportName}`;
+  const { page, context } = await openFixture(env, GENERAL);
   try {
     await page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]');
     await plant(env, page);
@@ -197,17 +201,18 @@ async function dragPart(env) {
 /** The hides of the fixture's window service, and the visible state of the page. */
 const hides = (page) => page.evaluate(() => window.__windows.calls.hide);
 const draw = (page) => page.evaluate(() => ({ visible: document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible'), hiddenPaint: getComputedStyle(document.querySelector('[data-settings-part="window"]')).contentVisibility }));
-const current = (page) => page.evaluate(() => document.querySelector('[data-settings-part="nav"] [aria-current="page"]')?.textContent ?? null);
+const current = (page) => page.evaluate(() => document.querySelector('[data-settings-part="nav"] [data-ov-id][aria-selected="true"] [data-ov-part="label"]')?.textContent ?? null);
 
 async function keysPart(env) {
-  const where = `${env.engine}@1060x640`;
-  const { page, context } = await openFixture(env, TERMINAL, { viewport: WINDOW_SIZES['1060x640'] });
+  const where = `${env.engine}@${env.viewportName}`;
+  const { page, context } = await openFixture(env, TERMINAL);
   try {
     await page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]');
     await plant(env, page);
-    // The page puts the keyboard on its navigation: the keys are read from there, as a person meets them.
     const start = await page.evaluate(WHO);
-    check(start === 'Terminal', where, 'window.keys', `the keyboard starts on ${start}, wanted the page on screen (Terminal)`);
+    check(start === 'Search settings', where, 'window.keys', `the keyboard starts on ${start}, wanted Search settings`);
+    await page.keyboard.press('ArrowDown');
+    check((await page.evaluate(WHO)) === 'Terminal', where, 'window.keys', 'ArrowDown did not enter the requested Terminal page in the tree');
     const close = await closeChordOf(page);
     const other = close.startsWith('Meta') ? 'Control+w' : 'Meta+w';
     await page.keyboard.press('Escape');
@@ -219,7 +224,7 @@ async function keysPart(env) {
     await page.locator('[data-settings-part="caption"] button').click();
     check((await hides(page)) === 3, where, 'window.keys', `Close did not hide the window (${await hides(page)} hides)`);
     // A key that something in the page used is not taken from it: Escape in a field with a draft puts the applied value back and hides nothing; the next Escape hides.
-    const field = page.getByRole('textbox', { name: 'Default Shell' });
+    const field = page.getByRole('textbox', { name: 'Startup shell' });
     await field.click();
     await page.keyboard.type('x');
     const typed = await field.inputValue();
@@ -236,9 +241,9 @@ async function keysPart(env) {
 
 /** The host's requests, in the order the host makes them. */
 async function requestPart(env) {
-  const where = `${env.engine}@1060x640`;
+  const where = `${env.engine}@${env.viewportName}`;
   // A window that was never asked to show: the page is there, loaded, and draws nothing.
-  const { page, context } = await openFixture(env, 'case=window', { viewport: WINDOW_SIZES['1060x640'] });
+  const { page, context } = await openFixture(env, 'case=window');
   try {
     await page.waitForFunction(() => document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') === 'false', null, { timeout: 5000 });
     await plant(env, page);
@@ -261,11 +266,11 @@ async function requestPart(env) {
     // A new request names a page.
     await page.evaluate(() => window.__windows.emit({ requestId: 2, target: '/settings?category=developer', visible: true }));
     await page.waitForSelector('[data-settings-part="page"][data-settings-page-id="developer"]', { state: 'attached', timeout: 5000 }).catch(() => undefined);
-    check((await current(page)) === 'Developer Settings', where, 'window.request', `a new request for category=developer shows ${await current(page)}`);
+    check((await current(page)) === 'Advanced', where, 'window.request', `a new request for category=developer shows ${await current(page)}`);
     // A target that names nothing the window knows leaves the page.
     await page.evaluate(() => window.__windows.emit({ requestId: 3, target: '/settings', visible: true }));
     await sleep(100);
-    check((await current(page)) === 'Developer Settings', where, 'window.request', `a request that names no page moved the window to ${await current(page)}`);
+    check((await current(page)) === 'Advanced', where, 'window.request', `a request that names no page moved the window to ${await current(page)}`);
     await page.evaluate(() => window.__windows.emit({ requestId: 4, target: '/settings?category=nowhere', visible: true }));
     await sleep(100);
     const nowhere = await page.evaluate(() => document.querySelectorAll('[data-settings-part="page"]').length);
@@ -291,7 +296,7 @@ async function requestPart(env) {
     const size = await page.getByRole('spinbutton', { name: 'Font Size' }).inputValue();
     check(size === '20', where, 'window.request', `a value the host changed while the window was hidden is ${size} after the show, wanted 20`);
     // What a person typed is not lost by a hide, as the original window's was not (a field that loses the focus applies its value, so the text may be applied by then, and it is the same text).
-    const field = page.getByRole('textbox', { name: 'Default Shell' });
+    const field = page.getByRole('textbox', { name: 'Startup shell' });
     await field.click();
     await page.keyboard.type('x');
     await page.evaluate(() => window.__windows.emit({ requestId: 4, target: '/settings?category=terminal', visible: false }));
@@ -300,7 +305,7 @@ async function requestPart(env) {
     await page.evaluate(() => window.__windows.emit({ requestId: 4, target: '/settings?category=terminal', visible: true }));
     await page.waitForFunction(() => document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') === 'true');
     await sleep(250);
-    const kept = await page.getByRole('textbox', { name: 'Default Shell' }).inputValue();
+    const kept = await page.getByRole('textbox', { name: 'Startup shell' }).inputValue();
     check(kept === '/bin/zshx', where, 'window.request', `what a person typed is ${JSON.stringify(kept)} after a hide and a show, wanted /bin/zshx`);
   } finally {
     await context.close();
@@ -309,8 +314,8 @@ async function requestPart(env) {
 
 /** A change the host reports reaches the page, and a change made in the page reaches the host. */
 async function syncPart(env) {
-  const where = `${env.engine}@1060x640`;
-  const { page, context } = await openFixture(env, TERMINAL, { viewport: WINDOW_SIZES['1060x640'] });
+  const where = `${env.engine}@${env.viewportName}`;
+  const { page, context } = await openFixture(env, TERMINAL);
   try {
     await page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]');
     await plant(env, page);
@@ -328,7 +333,7 @@ async function syncPart(env) {
     check(moved >= 0, where, 'window.sync', `a change the host reported never reached a field that has no draft (it holds ${await size.inputValue()}, wanted 18)`);
     note('window', `sync ${env.engine}`, { millisecondsToTheField: moved });
     // A field with a draft keeps it, and says the host changed under it; Escape takes the host's value.
-    const shell = page.getByRole('textbox', { name: 'Default Shell' });
+    const shell = page.getByRole('textbox', { name: 'Startup shell' });
     await shell.click();
     await page.keyboard.type('x');
     await page.evaluate(() => window.__host.change('terminal.defaultShell', '/bin/fish'));
@@ -339,16 +344,16 @@ async function syncPart(env) {
     await page.keyboard.press('Escape');
     check((await shell.inputValue()) === '/bin/fish', where, 'window.sync', `Escape took ${JSON.stringify(await shell.inputValue())}, wanted the host's /bin/fish`);
     // A change made here is sent, one setting, and the host holds it.
-    await page.getByRole('switch', { name: 'Cursor Blink' }).click();
+    await page.getByRole('switch', { name: 'Shell integration' }).click();
     await sleep(200);
-    const sent = await page.evaluate(() => ({ commits: window.__host.calls.commit, held: window.__host.values.get('terminal.cursorBlink') }));
-    check(JSON.stringify(sent.commits) === JSON.stringify([{ 'terminal.cursorBlink': false }]) && sent.held === false, where, 'window.sync', `a change made in the page reached the host as ${JSON.stringify(sent)}, wanted the one setting, false`);
+    const sent = await page.evaluate(() => ({ commits: window.__host.calls.commit, held: window.__host.values.get('terminal.shellIntegration') }));
+    check(JSON.stringify(sent.commits) === JSON.stringify([{ 'terminal.shellIntegration': false }]) && sent.held === false, where, 'window.sync', `a change made in the page reached the host as ${JSON.stringify(sent)}, wanted the one setting, false`);
   } finally {
     await context.close();
   }
 }
 
-/** Runs the parts of the section `window` for one engine (the window's size is its own: the host makes it 1060 x 640). */
+/** Runs the window contracts once per engine, at the host's preferred size unless the part supplies its own. */
 export async function windowSection(env) {
   const timed = async (part, run) => {
     const from = Date.now();

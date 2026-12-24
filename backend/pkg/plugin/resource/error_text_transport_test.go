@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/apperror"
-	grpcplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -16,7 +14,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	grpcplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
 
 // kubernetesErrors are the classes of the Kubernetes plugin
@@ -66,7 +66,7 @@ func olderPlugin() grpc.UnaryServerInterceptor {
 	}
 }
 
-func setupGRPCProviderWith(t *testing.T, provider resource.Provider, options ...grpc.ServerOption) *grpcplugin.Client {
+func setupGRPCProviderWith(t testing.TB, provider resource.Provider, options ...grpc.ServerOption) *grpcplugin.Client {
 	t.Helper()
 	listener := bufconn.Listen(grpcTestBufSize)
 	server := grpc.NewServer(append(grpcplugin.ServerOptions(), options...)...)
@@ -86,13 +86,13 @@ func catalogFailure(t *testing.T, code, title, message string, options ...grpc.S
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{}
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		return resource.Catalog{}, &resource.ResourceOperationError{
 			Err:  errors.New("Get \"https://10.0.0.1:6443/api/v1/pods?token=NATIVE-SECRET\": native diagnostic"),
 			Code: code, Title: title, Message: message,
 			Suggestions: []string{"Check your network connection"},
 		}
-	}
+	})
 	registerMockPlugin(ctrl, "kubernetes", setupGRPCProviderWith(t, provider, options...))
 	_, err := ctrl.Catalog(testInvocationContext(), "kubernetes", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "route"}})
 	return requireAppError(t, err)

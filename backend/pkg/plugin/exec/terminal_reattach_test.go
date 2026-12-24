@@ -70,7 +70,7 @@ func (fx *terminalFixture) listed(window application.Window, key string) []termi
 	return got
 }
 
-func (fx *terminalFixture) retire(page *terminalPage) { fx.pages.set(page.client, false) }
+func (fx *terminalFixture) retire(page *terminalPage) { fx.pages.set(page.client, nil) }
 
 // detached waits until the key's one terminal is detached, which is what the retirement of its page does.
 func (fx *terminalFixture) detached(id string) {
@@ -290,6 +290,38 @@ func TestADisplacedPageIsToldAndCannotDetachWhatTheNewPageOwns(t *testing.T) {
 	fx.detached(info.ID)
 }
 
+// The input queue of a terminal is the terminal's, not the page's: a page that reloads and attaches continues the
+// sequence of WriteTerminal and ResizeTerminal where the page before it stopped, and the host says where that is
+// (Listed and Attached, next_input_seq). A number below it is refused SEQUENCE_STALE, so a page that guessed 1
+// would be refused, and one that is told is not.
+func TestAReloadedPageContinuesTheInputSequenceFromTheNumberTheHostSays(t *testing.T) {
+	fx := newTerminalFixture(t)
+	first := fx.page(1)
+	info := fx.mustOpenKeyed(first, keyA, `stty -echo; cat`)
+	require.NoError(t, fx.wrapper.WriteTerminal(info.ID, 1, []byte("one\n")))
+	require.NoError(t, fx.wrapper.ResizeTerminal(info.ID, 2, 30, 100))
+	require.NoError(t, fx.wrapper.WriteTerminal(info.ID, 3, []byte("two\n")))
+	require.Eventually(t, func() bool { text, _ := fx.positioned(info.ID); return strings.Contains(text, "two\r\n") }, 20*time.Second, 5*time.Millisecond)
+
+	fx.retire(first)
+	fx.detached(info.ID)
+	second := fx.page(2)
+	listed := fx.listed(second, keyA)
+	require.Len(t, listed, 1)
+	assert.Equal(t, uint64(4), listed[0].NextInputSeq, "the list says where the sequence stands")
+	attached, err := fx.wrapper.AttachTerminal(fx.ctx(second), info.ID, terminal.AttachRequest{PageKey: keyA})
+	require.NoError(t, err)
+	assert.Equal(t, uint64(4), attached.NextInputSeq, "and so does the attach")
+
+	var stale *apperror.AppError
+	require.ErrorAs(t, fx.wrapper.WriteTerminal(info.ID, 1, []byte("x\n")), &stale)
+	assert.Equal(t, "SEQUENCE_STALE", stale.Code, "a page that started again at 1 is refused")
+	require.NoError(t, fx.wrapper.WriteTerminal(info.ID, attached.NextInputSeq, []byte("three\n")))
+	require.NoError(t, fx.wrapper.ResizeTerminal(info.ID, attached.NextInputSeq+1, 24, 80))
+	require.Eventually(t, func() bool { text, _ := fx.positioned(info.ID); return strings.Contains(text, "three\r\n") }, 20*time.Second, 5*time.Millisecond)
+	assert.Equal(t, uint64(6), fx.listed(second, keyA)[0].NextInputSeq)
+}
+
 // A window that is already retired is refused: a terminal is not handed to a page nobody can reach, and it stays
 // as it was.
 func TestARetiredWindowCannotListOrAttachAndTheTerminalStaysDetached(t *testing.T) {
@@ -366,6 +398,12 @@ func TestTheAttachRequestAndTheDetachRequestAreTheirJSONNames(t *testing.T) {
 	assert.InDelta(t, 4, replay["end"], 0)
 	assert.Contains(t, replay, "start_size")
 	assert.Contains(t, replay, "start_modes")
+	assert.InDelta(t, 0, wire["next_input_seq"], 0, "the number the terminal takes next is on the wire, under its name")
+	rawListed, err := json.Marshal(terminal.Listed{NextInputSeq: 4})
+	require.NoError(t, err)
+	var listedWire map[string]any
+	require.NoError(t, json.Unmarshal(rawListed, &listedWire))
+	assert.InDelta(t, 4, listedWire["next_input_seq"], 0)
 	assert.NotContains(t, wire, "ended", "a terminal that has not ended says nothing of an end")
 }
 
@@ -378,10 +416,13 @@ func TestDetachTerminalLeavesTheTerminalWaitingForTheLeaseAndAnAttachTakesItBack
 	require.NoError(t, err)
 	assert.Equal(t, 90000, info.LeaseMs)
 
+	before := time.Now()
 	detached, err := fx.wrapper.DetachTerminal(fx.ctx(page), info.ID, terminal.DetachRequest{})
+	after := time.Now()
 	require.NoError(t, err)
 	assert.Equal(t, 90000, detached.LeaseMs)
-	assert.WithinDuration(t, time.Now().Add(90*time.Second), time.UnixMilli(detached.LeaseExpiresUnixMs), 5*time.Second)
+	assert.GreaterOrEqual(t, detached.LeaseExpiresUnixMs, before.Add(90*time.Second).UnixMilli(), "the lease runs from the detach: not before the call")
+	assert.LessOrEqual(t, detached.LeaseExpiresUnixMs, after.Add(90*time.Second).UnixMilli(), "and not after it")
 	fx.detached(info.ID)
 	assert.False(t, listedAttached(t, fx, page), "the page that detached it no longer has it")
 
@@ -513,9 +554,11 @@ func TestAWindowRetiredBetweenTheStartAndTheAnswerOfACreateEndsItsKeyedTerminal(
 
 	require.Eventually(t, func() bool { return len(fx.ctrl.terminalManager.ListSessions()) == 0 }, 20*time.Second, 5*time.Millisecond,
 		"the terminal the failed create made is ended, not detached and kept for a page that never heard of it")
-	if left, ok := children(t); ok {
-		assert.Empty(t, left)
-	}
+	// The list leaves out a session that is ending, and the shell is reaped a moment after: the system's own list is what is asked, so it is waited for.
+	require.Eventually(t, func() bool {
+		left, ok := children(t)
+		return !ok || len(left) == 0
+	}, 20*time.Second, 5*time.Millisecond, "the shell the failed create made is gone, as the system lists this process's children")
 	assert.Zero(t, fx.indexed())
 }
 

@@ -1,0 +1,155 @@
+@layer ov.shell {
+  .picker {
+    display: grid;
+    gap: var(--ov-spacing-12);
+    inline-size: 480px;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .group, .family {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+    gap: var(--ov-spacing-8);
+  }
+
+  .variants {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  .choice {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--ov-spacing-16);
+    align-items: start;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-rest);
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-fg);
+  }
+
+  .variant {
+    grid-template-columns: 48px minmax(0, 1fr) var(--ov-spacing-16);
+    align-items: center;
+    max-inline-size: 100%;
+    border-radius: var(--ov-radius-popup);
+    padding-block: var(--ov-spacing-4);
+  }
+
+  .choice:has(.radio:hover:not(:disabled, :checked)) {
+    background-color: var(--ov-hover-row);
+  }
+
+  .choice:has(.radio:checked) {
+    border-color: var(--ov-tab-border);
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
+  }
+
+  /* WebKit does not always mark native arrow-key radio focus as focus-visible. */
+  .choice:focus-within, .picker:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 1px;
+  }
+
+  .radio {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: default;
+  }
+
+  .radio:disabled {
+    cursor: default;
+  }
+
+  .name {
+    min-inline-size: 0;
+    line-height: var(--ov-lh-16);
+    pointer-events: none;
+  }
+
+  .mark {
+    display: grid;
+    place-items: center;
+    block-size: var(--ov-lh-16);
+    pointer-events: none;
+  }
+
+  .swatches {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    block-size: var(--ov-spacing-16);
+    overflow: hidden;
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-mark);
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
+    background-color: var(--ov-bg-window);
+    pointer-events: none;
+    forced-color-adjust: none;
+  }
+
+  .card .swatches {
+    grid-column: 1 / -1;
+  }
+
+  .variant .swatches {
+    grid-area: 1 / 1;
+  }
+
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
+  .window { background-color: var(--ov-bg-window); }
+  .editor { background-color: var(--ov-bg-editor); }
+  .ink { background-color: var(--ov-fg); }
+  .accent { background-color: var(--ov-accent); }
+  .status { background-color: var(--ov-status-healthy); }
+
+  .notice {
+    grid-column: 1 / -1;
+    pointer-events: none;
+  }
+
+  .unavailable {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  [data-ov-layout='row']:has(.picker) > [data-ov-part='text'] {
+    align-self: flex-start;
+  }
+
+  /* Stack the picker below its label when the row cannot fit both. */
+  @container settings-content (max-width: 720px) {
+    [data-ov-layout='row']:has(.picker) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--ov-spacing-4);
+    }
+
+    [data-ov-layout='row']:has(.picker) > [data-ov-part='text'] {
+      align-self: stretch;
+    }
+
+    [data-ov-part='control']:has(> .picker) {
+      inline-size: 100%;
+      margin-inline-start: 0;
+    }
+  }
+}

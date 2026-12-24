@@ -15,6 +15,65 @@ import (
 	"github.com/spf13/pflag"
 )
 
+const (
+	operationGroup   = "operation"
+	pluginGroup      = "plugin"
+	settingsGroup    = "settings"
+	instanceGroup    = "instance"
+	extensionsGroup  = "extensions"
+	removeVerb       = "remove"
+	workspaceIDKey   = "workspaceID"
+	schemaVersionKey = "schemaVersion"
+	listVerb         = "list"
+	repositoryAdd    = "add"
+
+	exitUsage        = 2
+	exitUnavailable  = 3
+	exitInvalid      = 4
+	exitOperation    = 5
+	exitUnauthorized = 6
+	exitInterrupted  = 7
+)
+
+func addUsageHelp(parent *cobra.Command, unknownChild string, failure *devcontract.Error) {
+	// A leaf parse error needs its own help, not its parent's inventory.
+	var commands []string
+	for _, child := range parent.Commands() {
+		if child.IsAvailableCommand() {
+			commands = append(commands, child.Name())
+		}
+	}
+	if len(commands) == 0 {
+		return
+	}
+	helpCommand := parent.CommandPath() + " --help"
+	if failure.Details == nil {
+		failure.Details = map[string]any{}
+	}
+	failure.Details["helpCommand"] = helpCommand
+	failure.Message += "; inspect " + helpCommand + "; valid commands: " + strings.Join(commands, " ")
+	if parent.Name() != workspaceGroup {
+		return
+	}
+	if unknownChild == "" {
+		unknownChild = parent.Flags().Arg(0)
+	}
+	var suggestion []string
+	switch unknownChild {
+	case "source":
+		suggestion = []string{"repository", repositoryAdd}
+	case "start":
+		suggestion = []string{workspaceGroup, "up"}
+	default:
+		return
+	}
+	if target, rest, findErr := parent.Root().Find(suggestion); findErr == nil && len(rest) == 0 && target.IsAvailableCommand() {
+		suggested := target.CommandPath() + " --help"
+		failure.Details["suggestedHelp"] = suggested
+		failure.Message += "; see " + suggested
+	}
+}
+
 // commandExitError carries an exit status after the command has written its result.
 type commandExitError struct{ code int }
 
@@ -42,6 +101,14 @@ func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 		Args:          cobra.NoArgs,
 		RunE:          func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
+	root.Long = root.Short + `.
+
+Check command support with the exact binary you will run:
+  omniview-dev version --json --require "plugin verify"
+Older binaries may return success for an unknown command's --help.
+If version or --require is unavailable, check the parent command's
+command list (for example, omniview-dev plugin --help) for the exact
+subcommand. To get a current binary, ` + controllerBuildHint + `.`
 	root.SetIn(in)
 	root.SetOut(out)
 	root.SetErr(diagnostics)
@@ -56,6 +123,14 @@ func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 		case errors.As(err, &unknown):
 			// Only registered names are public. Unknown names can themselves
 			// contain credentials, even when no flag value was supplied.
+			if unknown.GetSpecifiedName() == "reviewed-sdk-revision" {
+				switch cmd.CommandPath() {
+				case "omniview-dev workspace create":
+					return controlUsage("--reviewed-sdk-revision was removed; omit it for published SDK mode or select registered SDK source with --repo plugin-sdk; see omniview-dev workspace create --help")
+				case "omniview-dev workspace up", "omniview-dev workspace preflight":
+					return controlUsage("--reviewed-sdk-revision was removed; omit it and its value; workspace repository selection determines SDK mode")
+				}
+			}
 			if registeredFlag(root, unknown.GetSpecifiedName()) {
 				name = unknown.GetSpecifiedName()
 			}
@@ -69,7 +144,7 @@ func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 			message += ": --" + name
 		}
 		help := cmd.CommandPath() + " --help"
-		failure := devcontract.Fail(2, "usage", message+"; inspect "+help+" for accepted flags and values")
+		failure := devcontract.Fail(exitUsage, "usage", message+"; inspect "+help+" for accepted flags and values")
 		failure.Details = map[string]any{"helpCommand": help}
 		if name != "" {
 			failure.Details["flag"] = "--" + name
@@ -80,6 +155,7 @@ func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 	addControlCommands(root, in)
 	addViteFeedbackCommand(root)
 	addDiagnosticsCommands(root)
+	root.AddCommand(newVersionCommand(), newDiskCommand())
 	configureCommandGroups(root)
 	return root
 }
@@ -135,8 +211,53 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 		}
 	}()
 	root := newRootCommand(in, out, diagnostics)
+	// Cobra dispatches --help before Args validation. Inspect only operands
+	// parsed for the resolved group, never raw flag values or leaf arguments.
+	help := root.HelpFunc()
+	var invalidGroup *cobra.Command
+	var unknownChild string
+	root.InitDefaultHelpCmd()
+	helpTopic, _, _ := root.Find([]string{"help"})
+	resolveTopic := func(args []string) *cobra.Command {
+		target, rest, err := root.Find(args)
+		if err != nil || len(rest) != 0 {
+			invalidGroup = target
+			if len(rest) != 0 {
+				unknownChild = rest[0]
+			}
+			return nil
+		}
+		return target
+	}
+	helpTopic.Args = func(_ *cobra.Command, args []string) error {
+		if resolveTopic(args) == nil {
+			return controlUsage("unknown help topic")
+		}
+		return nil
+	}
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		// "help PATH --help" bypasses the help command's Args check too.
+		if cmd == helpTopic && cmd.Flags().NArg() > 0 {
+			target := resolveTopic(cmd.Flags().Args())
+			if target != nil {
+				target.InitDefaultHelpFlag()
+				target.InitDefaultVersionFlag()
+				help(target, args)
+			}
+			return
+		}
+		if cmd.HasSubCommands() && cmd.Flags().NArg() > 0 {
+			invalidGroup = cmd
+			unknownChild = cmd.Flags().Arg(0)
+			return
+		}
+		help(cmd, args)
+	})
 	root.SetArgs(args)
 	cmd, err := root.ExecuteContextC(ctx)
+	if invalidGroup != nil {
+		cmd, err = invalidGroup, controlUsage("unknown command")
+	}
 	if err == nil {
 		return 0
 	}
@@ -149,20 +270,10 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 	}
 	var failure *devcontract.Error
 	if !errors.As(err, &failure) {
-		failure = devcontract.Fail(2, "usage", "invalid command or arguments")
+		failure = devcontract.Fail(exitUsage, "usage", "invalid command or arguments")
 	}
-	if failure.Exit == 2 {
-		parent := cmd
-		// A leaf parse error needs its own help, not its parent's inventory.
-		var commands []string
-		for _, child := range parent.Commands() {
-			if child.IsAvailableCommand() {
-				commands = append(commands, child.Name())
-			}
-		}
-		if len(commands) > 0 {
-			failure.Message += "; valid commands: " + strings.Join(commands, " ")
-		}
+	if failure.Exit == exitUsage {
+		addUsageHelp(cmd, unknownChild, failure)
 	}
 	jsonOutput := wantsJSON(args)
 	if jsonOutput || controlCommandOutput(cmd) {
@@ -174,7 +285,7 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 		}
 	} else {
 		fmt.Fprintf(diagnostics, "%s: %s\n", failure.Code, failure.Message)
-		if failure.Exit == 2 {
+		if failure.Exit == exitUsage {
 			fmt.Fprint(diagnostics, cmd.UsageString())
 		}
 	}
@@ -186,7 +297,7 @@ func controlCommandOutput(cmd *cobra.Command) bool {
 		cmd = cmd.Parent()
 	}
 	switch cmd.Name() {
-	case "instance", "plugin", "settings", "operation", "extensions", "diagnostics":
+	case instanceGroup, pluginGroup, settingsGroup, operationGroup, extensionsGroup, "diagnostics", connectionGroup:
 		return true
 	default:
 		return false

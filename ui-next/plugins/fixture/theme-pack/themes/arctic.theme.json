@@ -1,0 +1,21 @@
+{
+  "schema": "omniview.theme/v1",
+  "contract": 3,
+  "id": "arctic",
+  "name": "Arctic",
+  "variants": [
+    {
+      "id": "night",
+      "name": "Arctic Night",
+      "scheme": "dark",
+      "extends": "builtin:void",
+      "colors": {
+        "accent": "#486884",
+        "focus-ring": "#81A1C1",
+        "link": "#88C0D0",
+        "border-control": "#808A98",
+        "fg-secondary": "#98A4B0"
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "quantity",
+    "value": 1,
+    "unit": "bytes",
+    "precision": 1
+  }
+}

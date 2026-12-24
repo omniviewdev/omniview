@@ -1,0 +1,12 @@
+@layer ov.components {
+  /* A settings page's content area: it pads its content by the page padding, which the rows' dividers cancel at the end. */
+  .page {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 920px;
+    padding: var(--ov-spacing-8) var(--ov-page-pad);
+    border: 1px solid var(--ov-border-subtle);
+    color: var(--ov-fg);
+  }
+}

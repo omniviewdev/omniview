@@ -137,6 +137,45 @@ func TestGetConnection_NotFound(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestGetConnectionDuringStatusUpsert(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	conn := types.Connection{ID: "c", Name: "connection", Data: map[string]any{"name": "connection"}}
+	provider := connectionOverlayTestProvider(conn)
+	stopped := types.Connection{ID: conn.ID, Name: "stopped", Data: map[string]any{"name": "stopped"}}
+	reads := make(chan struct{})
+	provider.StopConnectionFunc = func(context.Context, string) (types.Connection, error) {
+		reads <- struct{}{}
+		return stopped, nil
+	}
+	registerMockPlugin(ctrl, "p", provider)
+	listed, loadErr := ctrl.LoadConnections(testInvocationContext(), "p")
+	require.NoError(t, loadErr)
+	require.Len(t, listed, 1)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer close(reads)
+		for range 100 {
+			if _, err := ctrl.StopConnection(testInvocationContext(), "p", conn.ID); !assert.NoError(t, err) {
+				return
+			}
+		}
+	})
+	for range reads {
+		got, err := ctrl.GetConnection(testInvocationContext(), "p", conn.ID)
+		if assert.NoError(t, err) {
+			assert.Equal(t, conn.ID, got.ID)
+			assert.Equal(t, got.Name, got.Data["name"])
+		}
+		metadata, err := ctrl.GetConnectionMetadata(testInvocationContext(), "p", conn.ID)
+		if assert.NoError(t, err) {
+			assert.Equal(t, conn.ID, metadata.ConnectionID)
+		}
+		assert.Equal(t, conn.ID, listed[0].ID)
+	}
+	wg.Wait()
+}
+
 // ============================================================================
 // RemoveConnection
 // ============================================================================
@@ -144,10 +183,11 @@ func TestGetConnection_NotFound(t *testing.T) {
 func TestRemoveConnection_Success(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerMockPlugin(ctrl, "p", connectionOverlayTestProvider(types.Connection{ID: "c1", Name: "one"}, types.Connection{ID: "c2", Name: "two"}))
-	_, err := ctrl.LoadConnections(testInvocationContext(), "p")
+	listed, err := ctrl.LoadConnections(testInvocationContext(), "p")
 	require.NoError(t, err)
 
 	require.NoError(t, ctrl.RemoveConnection(testInvocationContext(), "p", "c1"))
+	assert.Contains(t, connectionIDs(listed), "c1", "removal must not alter the previously returned inventory")
 
 	result, err := ctrl.ListConnections(testInvocationContext(), "p")
 	require.NoError(t, err)
@@ -463,6 +503,7 @@ func TestListAllConnections_MultiplePlugins(t *testing.T) {
 func TestScopeValues_Success(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	mock := &mockProvider{
+		CatalogFunc: scopeValuesCatalog("namespace"),
 		ScopeValuesFunc: func(_ context.Context, route resource.AccessRoute, dimension string) ([]string, error) {
 			assert.Equal(t, "conn-1", route.Connection)
 			assert.Equal(t, "namespace", dimension)
@@ -479,8 +520,11 @@ func TestScopeValues_Success(t *testing.T) {
 
 func TestScopeValues_ProviderError(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	asked := false
 	mock := &mockProvider{
+		CatalogFunc: scopeValuesCatalog("namespace"),
 		ScopeValuesFunc: func(_ context.Context, _ resource.AccessRoute, _ string) ([]string, error) {
+			asked = true
 			return nil, errors.New("ns error")
 		},
 	}
@@ -488,6 +532,62 @@ func TestScopeValues_ProviderError(t *testing.T) {
 
 	_, err := ctrl.ScopeValues(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "namespace")
 	assert.Error(t, err)
+	assert.True(t, asked, "the provider was asked")
+}
+
+// The catalog of a provider that declares each of `dimensions` on its one type.
+func scopeValuesCatalog(dimensions ...string) func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	return func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+		catalog := canonicalTestCatalog("p1", "items")
+		var scope resource.QueryScope
+		for _, name := range dimensions {
+			catalog.Types[0].QueryDimensions = append(catalog.Types[0].QueryDimensions, resource.Dimension{Name: name})
+			scope = append(scope, resource.QueryScope{{Dimension: name, Match: resource.ScopeAny}}...)
+		}
+		for i := range catalog.Types[0].Capabilities {
+			catalog.Types[0].Capabilities[i].Scope = scope
+		}
+		return catalog, nil
+	}
+}
+
+// A page's ScopeValues call carries no retained observation: the transport pins no catalog revision and a page cannot (an `AccessRoute` is a connection). The plugin's side of the call refuses one that pins no accepted
+// revision (`ValidateCatalogRevision`, as the SDK's server does), so the host pins the revision of the route's catalog, as every other call that reaches a provider does (SC1).
+func TestScopeValues_PlainCallPinsTheRouteCatalogRevision(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	var pinned []string
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		CatalogFunc: scopeValuesCatalog("zone"),
+		ScopeValuesFunc: func(ctx context.Context, _ resource.AccessRoute, _ string) ([]string, error) {
+			revision, _ := resource.CatalogRevisionFromContext(ctx)
+			if err := resource.ValidateCatalogRevision(revision); err != nil {
+				return nil, err
+			}
+			pinned = append(pinned, revision)
+			return []string{"inner", "outer"}, nil
+		},
+	})
+
+	values, err := ctrl.ScopeValues(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "zone")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"inner", "outer"}, values)
+	catalog, err := ctrl.Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "conn-1"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{catalog.Revision}, pinned)
+}
+
+func TestScopeValues_PlainCallAnswersUnsupportedForADimensionTheCatalogDoesNotDeclare(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		CatalogFunc: scopeValuesCatalog("zone"),
+		ScopeValuesFunc: func(context.Context, resource.AccessRoute, string) ([]string, error) {
+			t.Error("the provider is asked for a dimension its catalog does not declare")
+			return nil, nil
+		},
+	})
+
+	_, err := ctrl.ScopeValues(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "band")
+	require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
 }
 
 func TestCatalogOnlyConnectionOperationsAreExplicitlyUnsupported(t *testing.T) {

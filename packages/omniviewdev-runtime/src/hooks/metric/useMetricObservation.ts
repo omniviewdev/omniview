@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { GetResourceMetricsCatalog } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/metric/servicewrapper';
-import type { MetricUnit, NumericPoint } from '@omniviewdev/base-ui/metrics';
-import type { MetricSourceRef, ResourceMetricTarget, ResourceMetricsCatalog } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/v1/metric/models';
 import type { MetricsObservationSnapshot, MetricsObservationSpec } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/metric/models';
 import { observeMetrics, type MetricObservationLease } from './observationClient';
 import { targetIdentity } from './targetIdentity';
-import type { ResourceReference, AccessRoute, ScopeEntry } from '../../resource/v2/domain';
+import type { MetricCatalog, MetricSource, MetricTarget, PreparedMetricPoint, PreparedMetricReference, PreparedMetricUnit } from './types';
+import type { AccessRoute, ScopeEntry } from '../../resource/v2/domain';
 export type { ResourceMetricTarget } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/v1/metric/models';
 export type { ResourceMetricsCatalog } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/v1/metric/models';
 
@@ -16,9 +15,9 @@ export interface UseMetricObservationOptions {
   ownerConnectionID: string;
   resourceKey: string;
   /** Explicit routing is separate from presentation preferences. */
-  bindingID?: MetricsObservationSpec['binding_id'];
-  source?: MetricsObservationSpec['source'];
-  targets: readonly ResourceMetricTarget[];
+  bindingID?: string;
+  source?: MetricSource | null;
+  targets: readonly MetricTarget[];
   metricIDs: readonly string[];
   shape?: 'current' | 'range';
   startTime?: string;
@@ -30,40 +29,40 @@ export interface UseMetricObservationOptions {
   intervalMs?: number;
   enabled?: boolean;
 }
+/** What the source of one owner's resource type is asked about: the metrics it serves before any is observed. */
+export type UseMetricCatalogOptions = Pick<UseMetricObservationOptions, 'ownerPluginID' | 'ownerConnectionID' | 'resourceKey' | 'bindingID' | 'source' | 'enabled'>;
 /** Discover admitted source metadata without opening a second metric query path. */
-export function useMetricCatalog(options: Pick<UseMetricObservationOptions, 'ownerPluginID' | 'ownerConnectionID' | 'resourceKey' | 'bindingID' | 'source' | 'enabled'>) {
+export function useMetricCatalog(options: UseMetricCatalogOptions): UseQueryResult<MetricCatalog | null> {
   const request = {
     owner_plugin_id: options.ownerPluginID, owner_connection_id: options.ownerConnectionID,
     resource_key: options.resourceKey, binding_id: options.bindingID ?? '', source: options.source ?? null,
   };
   return useQuery({
     queryKey: ['metric', 'catalog', request],
-    queryFn: () => GetResourceMetricsCatalog(request),
+    queryFn: (): Promise<MetricCatalog | null> => GetResourceMetricsCatalog(request),
     enabled: options.enabled !== false && !!options.ownerConnectionID,
   });
 }
-type DeepReadonly<T> = T extends readonly (infer Item)[] ? readonly DeepReadonly<Item>[]
-  : T extends object ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> } : T;
 
 export interface PreparedMetricResult {
   readonly id: string;
   readonly resourceIdentity: string;
   readonly resourceToken: string;
   /** Copied admitted identity; series dimensions never supply resource identity. */
-  readonly resourceReference: DeepReadonly<ResourceReference>;
+  readonly resourceReference: PreparedMetricReference;
   readonly resourceRoute: Readonly<AccessRoute>;
   readonly metricID: string;
   readonly status: string;
   readonly value: number | null;
-  readonly points: readonly NumericPoint[];
+  readonly points: readonly PreparedMetricPoint[];
   readonly observedAt: number | null;
   readonly windowMs: number;
   readonly freshUntilMs: number | null;
   readonly freshness: 'fresh' | 'delayed' | 'unknown';
   readonly dimensions: Readonly<Record<string, string>>;
   readonly message: string;
-  readonly unit: MetricUnit | null;
-  readonly source: Readonly<MetricSourceRef> | null;
+  readonly unit: PreparedMetricUnit | null;
+  readonly source: MetricSource | null;
   /** Name-scoped samples cannot prove the sampled resource's UID. */
   readonly identityScope: string;
 }
@@ -74,7 +73,7 @@ const epoch = (value: unknown): number | null => {
   return Number.isFinite(result) ? result : null;
 };
 const finite = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null;
-const units: Readonly<Record<string, MetricUnit>> = {
+const units: Readonly<Record<string, PreparedMetricUnit>> = {
   cores: { kind: 'cpu', base: 'cores' }, bytes: { kind: 'bytes', display: 'binary' },
   seconds: { kind: 'duration', base: 'seconds' }, count: { kind: 'count' },
   ratio: { kind: 'ratio' }, percent: { kind: 'percent' },
@@ -87,36 +86,33 @@ interface AdmittedTarget {
   readonly reference: PreparedMetricResult['resourceReference'];
   readonly route: PreparedMetricResult['resourceRoute'];
 }
-const admissions = new WeakMap<ResourceMetricTarget, AdmittedTarget>();
-function admittedTarget(target: ResourceMetricTarget): AdmittedTarget {
+const admissions = new WeakMap<MetricTarget, AdmittedTarget>();
+function admittedTarget(target: MetricTarget): AdmittedTarget {
   let admitted = admissions.get(target);
   if (!admitted) {
-    const reference: ResourceReference = {
-      incarnation: target.reference.incarnation ?? undefined,
-      address: {
-        provider: target.reference.address.provider,
-        authority: target.reference.address.authority,
-        type: target.reference.address.type,
-        id: target.reference.address.id,
-        scope: Object.freeze((target.reference.address.scope ?? []).map((scope: ScopeEntry) =>
-          Object.freeze({ dimension: scope.dimension, value: scope.value }))),
-      },
+    const address: PreparedMetricReference['address'] = {
+      provider: target.reference.address.provider,
+      authority: target.reference.address.authority,
+      type: target.reference.address.type,
+      id: target.reference.address.id,
+      scope: Object.freeze((target.reference.address.scope ?? []).map((scope: ScopeEntry) =>
+        Object.freeze({ dimension: scope.dimension, value: scope.value }))),
     };
     const route: AccessRoute = { connection: target.route.connection };
     admitted = {
       identity: targetIdentity(target),
-      reference: Object.freeze({ incarnation: reference.incarnation, address: Object.freeze(reference.address) }),
+      reference: Object.freeze({ incarnation: target.reference.incarnation ?? undefined, address: Object.freeze(address) }),
       route: Object.freeze(route),
     };
     admissions.set(target, admitted);
   }
   return admitted;
 }
-function sourceKey(source: MetricSourceRef | null | undefined): string {
+function sourceKey(source: MetricSource | null | undefined): string {
   return JSON.stringify(source ? [source.plugin_id, source.connection_id, source.datasource_uid, source.datasource_kind, source.native === true] : null);
 }
 /** The source each described metric resolves to: its own lane, else the catalog default. */
-function laneSources(catalog: ResourceMetricsCatalog | null | undefined): Map<string, string> {
+function laneSources(catalog: MetricCatalog | null | undefined): Map<string, string> {
   return new Map((catalog?.metrics ?? []).map(metric => [metric.id, sourceKey(metric.source ?? catalog?.source)] as const));
 }
 /**
@@ -124,7 +120,7 @@ function laneSources(catalog: ResourceMetricsCatalog | null | undefined): Map<st
  * shares one of its targets and metrics; a result-less frame for any other request
  * is not shown.
  */
-function sharesRequest(displayed: DisplayedSnapshot, targets: readonly ResourceMetricTarget[], metricIDs: readonly string[]): boolean {
+function sharesRequest(displayed: DisplayedSnapshot, targets: readonly MetricTarget[], metricIDs: readonly string[]): boolean {
   const held = new Set(displayed.targets.map(targetIdentity));
   return targets.some(target => held.has(targetIdentity(target))) && metricIDs.some(id => displayed.metricIDs.includes(id));
 }
@@ -135,7 +131,7 @@ function sharesRequest(displayed: DisplayedSnapshot, targets: readonly ResourceM
  * tokens or result order. Unknown targets are not delivered. Values keep physical
  * catalog units; wire timestamps become epoch milliseconds and nulls remain gaps.
  */
-export function prepareMetricResults(snapshot: MetricsObservationSnapshot | null, catalog: ResourceMetricsCatalog | null, targets: readonly ResourceMetricTarget[]): readonly PreparedMetricResult[] {
+export function prepareMetricResults(snapshot: MetricsObservationSnapshot | null, catalog: MetricCatalog | null, targets: readonly MetricTarget[]): readonly PreparedMetricResult[] {
   if (!snapshot?.data || snapshot.invalidated) return EMPTY;
   const admitted = new Map(targets.map(target => [target.token, admittedTarget(target)] as const));
   const descriptors = new Map(catalog?.metrics?.map(metric => [metric.id, metric]));
@@ -179,7 +175,7 @@ function sameDimensions(a: PreparedMetricResult['dimensions'], b: PreparedMetric
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key]);
 }
-function samePoints(a: readonly NumericPoint[], b: readonly NumericPoint[]): boolean {
+function samePoints(a: readonly PreparedMetricPoint[], b: readonly PreparedMetricPoint[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
@@ -238,7 +234,7 @@ function evaluate(result: PreparedMetricResult, token: string, freshness: Prepar
 interface DisplayedSnapshot {
   snapshot: MetricsObservationSnapshot;
   prepared: readonly PreparedMetricResult[];
-  targets: readonly ResourceMetricTarget[];
+  targets: readonly MetricTarget[];
   /** Selection and resolution of the request that produced the snapshot stay with its data. */
   metricIDs: readonly string[];
   stepMs: number | null;
@@ -247,7 +243,7 @@ interface DisplayedSnapshot {
 interface ObservationState {
   authority: string;
   displayed: DisplayedSnapshot | null;
-  catalog: ResourceMetricsCatalog | null;
+  catalog: MetricCatalog | null;
   requestIdentity: string;
   settled: boolean;
   fetching: boolean;
@@ -261,7 +257,7 @@ interface ObservationState {
  * raw snapshot stays whole; `prepared` is the exposed view. A data frame that carried no
  * catalog is judged against the last catalog the observation held (`observed`).
  */
-function withoutChangedSources(displayed: DisplayedSnapshot | null, observed: ResourceMetricsCatalog | null, catalog: ResourceMetricsCatalog | null): DisplayedSnapshot | null {
+function withoutChangedSources(displayed: DisplayedSnapshot | null, observed: MetricCatalog | null, catalog: MetricCatalog | null): DisplayedSnapshot | null {
   const heldCatalog = displayed?.snapshot.catalog ?? observed;
   if (!displayed || !catalog || !heldCatalog) return displayed;
   const held = laneSources(heldCatalog), next = laneSources(catalog);
@@ -306,6 +302,22 @@ function preservesDisplayedRange(previous: DisplayedSnapshot, incoming: readonly
   return true;
 }
 
+/** What `useMetricObservation` answers: the results of the request in view, the catalog that interprets them, and the domain and step they were collected for. */
+export interface MetricObservation {
+  /** One result per requested target and metric that the host has answered, under the token of the target it was requested for. */
+  readonly results: readonly PreparedMetricResult[];
+  readonly catalog: MetricCatalog | null;
+  /** The bounds the answer on display was collected for, in epoch milliseconds (each `null` for a current-value request); `null` before the first answer. */
+  readonly domain: { readonly startMs: number | null; readonly endMs: number | null } | null;
+  readonly stepMs: number | null;
+  /** The answer on display omits pairs the host has not reached yet: an absent result is pending, never missing. */
+  readonly isPartial: boolean;
+  readonly isLoading: boolean;
+  readonly isFetching: boolean;
+  readonly error: Error | null;
+  /** Asks the host to collect again now. Polling stays the host's. */
+  readonly refresh: () => Promise<void>;
+}
 /**
  * Observe finite resource metrics. The host alone schedules network work.
  * Compatible range/step changes retain one displayed snapshot and its original
@@ -332,7 +344,7 @@ function preservesDisplayedRange(previous: DisplayedSnapshot, incoming: readonly
  *   resourceKey: 'k8s:/pods', targets: observedTargets,
  *   metricIDs: ['kubernetes.pod.cpu.usage'], intervalMs: 30000 });
  */
-export function useMetricObservation(options: UseMetricObservationOptions) {
+export function useMetricObservation(options: UseMetricObservationOptions): MetricObservation {
   const { ownerPluginID, ownerConnectionID, resourceKey, bindingID, source, targets, metricIDs, shape, startTime, endTime, durationMs, stepMs, intervalMs, enabled } = options;
   const metricKey = JSON.stringify([...new Set(metricIDs)].sort());
   // Canonical sets prevent presentation reordering from reopening observations. The serialization

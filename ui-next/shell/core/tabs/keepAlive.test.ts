@@ -100,6 +100,17 @@ describe('mounted: which pages stay mounted', () => {
     sound(h);
   });
 
+  it('keeps a dirty preview when another search result is previewed', () => {
+    const h = boot({ home: false });
+    const draft = doneId(h.store.open(cloudPage('instances', { item: 'a' }), { source: 'search' }));
+    expect(tabOf(h, draft).flags.preview).toBe(true);
+    h.store.setUnsaved(draft, true);
+    const next = doneId(h.store.open(stackPage('services'), { source: 'search' }));
+    expect(tabOf(h, draft).flags).toMatchObject({ unsaved: true, preview: false });
+    expect(mounted(h)).toContain(draft);
+    expect(tabOf(h, next).flags.preview).toBe(true);
+  });
+
   it('lets the policy not exempt unsaved tabs', () => {
     const h = boot({ home: false, keepAlive: { cap: 2, keepUnsaved: false } });
     const a = h.open(cloudPage('instances', { item: 'a' }), { how: 'new' });

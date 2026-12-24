@@ -4,20 +4,21 @@ import (
 	"fmt"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // NativeProviders is one activation's SDK provider graph. Construct fresh providers
 // for each activation; never share providers between backend generations.
 // Resource and exec controllers own Close, logs owns Close when available,
 // networking owns StopAll, and metrics owns cancellation of its streams.
-// Settings and tools expose no disposal contract. Shutdown owns only shared
+// Settings exposes no disposal contract. Shutdown owns only shared
 // clients and other aggregate resources after all controllers have retired.
 type NativeProviders struct {
 	Resource resourcev2.Provider
@@ -28,9 +29,11 @@ type NativeProviders struct {
 	Metric interface {
 		GetSupportedResources(*types.PluginContext) (*metric.ProviderInfo, []metric.Handler)
 	}
+	// Signals is the client of the plugin's signals provider, which the host's controller dispenses as it does a
+	// process's.
+	Signals     signals.Provider
 	Networker   networker.Provider
 	Settings    settings.Provider
-	Tools       tools.Provider
 	Lifecycle   *NativeLifecycle
 	HealthCheck func() bool
 	Shutdown    func() error
@@ -43,6 +46,10 @@ func ComposeNativeBackend(native NativeProviders) (*InProcessBackend, error) {
 	providers := make(map[string]interface{})
 	if native.Resource != nil {
 		providers["resource"] = native.Resource
+	}
+	// Signals takes its connections from its own server, and no resource connection context.
+	if native.Signals != nil {
+		providers[string(capability.Signals)] = native.Signals
 	}
 	utilities := []struct {
 		name     string
@@ -79,11 +86,8 @@ func ComposeNativeBackend(native NativeProviders) (*InProcessBackend, error) {
 	if native.Settings != nil {
 		providers["settings"] = native.Settings
 	}
-	if native.Tools != nil {
-		providers["tools"] = native.Tools
-	}
 	if native.Lifecycle != nil {
-		providers["lifecycle"] = native.Lifecycle
+		providers[lifecycleProvider] = native.Lifecycle
 	}
 	return newOwnedInProcessBackend(InProcessBackendConfig{
 		Providers:   providers,

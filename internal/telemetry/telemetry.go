@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -11,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	otelpyroscope "github.com/grafana/otel-profiling-go"
 	"github.com/grafana/pyroscope-go"
 	"go.opentelemetry.io/contrib/bridges/otelzap"
 	otelruntime "go.opentelemetry.io/contrib/instrumentation/runtime"
@@ -22,13 +22,17 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 	nooptrace "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"gopkg.in/natefinch/lumberjack.v2"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/diagnostics"
+	"github.com/omniviewdev/omniview/internal/telemetry/profwindow"
+	"github.com/omniviewdev/omniview/internal/telemetry/startup"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 // Rotation limits for the omniview.log file.
@@ -66,9 +70,15 @@ type Service struct {
 	switchableMetricExp *SwitchableMetricExporter
 	switchableLogExp    *SwitchableLogExporter
 
-	pluginTraceGeneration uint64 // invalidates receivers when trace shipping is disabled
-	diagnostics           *diagnostics.Service
-	mu                    sync.RWMutex
+	diagnostics *diagnostics.Service
+	mu          sync.RWMutex
+	level       levelPublisher
+	hubs        hubState // the telemetry hub, when SetHubDir gave it a directory (hubwiring.go)
+	field       fieldDelivery
+	heartbeat   atomic.Pointer[Heartbeat] // the IPC heartbeat, once StartHeartbeat ran (heartbeat.go)
+	startup     *startup.Join             // this launch's startup phases, once StartStartup ran (startupwiring.go)
+	cohort      cohortState               // the host's profiling cohort (cohort.go)
+	windows     *profwindow.Watcher       // the triggers of the profiling windows (profwindow.go)
 }
 
 // New creates a telemetry Service. Call Init to start it.
@@ -93,6 +103,13 @@ func New(cfg Config, version, commit, date string, isDev bool, logDir string) *S
 		switchableMetricExp: nil,
 		switchableLogExp:    nil,
 		mu:                  sync.RWMutex{},
+		level:               levelPublisher{}, //nolint:exhaustruct // The other fields start at their zero values.
+		hubs:                hubState{},       //nolint:exhaustruct // Set by SetHubDir and Init.
+		field:               fieldDelivery{base: "", reader: nil, active: atomic.Pointer[fieldSession]{}},
+		heartbeat:           atomic.Pointer[Heartbeat]{},
+		startup:             nil,
+		cohort:              cohortState{}, //nolint:exhaustruct // The fields start at their zero values.
+		windows:             newWindowWatcher(),
 	}
 }
 
@@ -119,7 +136,7 @@ func (s *Service) Init(ctx context.Context) error {
 	s.switchableLogExp = &SwitchableLogExporter{inner: atomic.Value{}}
 
 	// Initialize enabled signals, including validation of the selected log format.
-	if s.cfg.Enabled {
+	if s.cfg.Exporting() {
 		if err = s.swapInInitialExporters(ctx); err != nil {
 			return err
 		}
@@ -128,27 +145,23 @@ func (s *Service) Init(ctx context.Context) error {
 	// Always create providers — they delegate to switchable exporters which
 	// start as noop and get swapped to real exporters via ApplyConfig.
 	s.tracerProvider = NewTracerProvider(s.resource, s.switchableTraceExp)
-	if s.cfg.Enabled && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
-		otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.tracerProvider))
+	if s.hubs.dir != "" {
+		// Whether an earlier launch left anything here, read before the hub creates its store: the startup timing tells a
+		// first run from the first launch of a release that records launches (startupwiring.go).
+		s.hubs.earlier = startup.HasEarlierContent(s.hubs.dir)
+		// Without the hub the host still traces through its own provider, as before.
+		if hubErr := s.startHub(ctx); hubErr != nil {
+			fmt.Fprintf(os.Stderr, "telemetry hub did not start, continuing without the local store: %v\n", hubErr)
+		}
+	}
+	if s.profilingOn(s.cfg) {
+		otel.SetTracerProvider(profilingTracerProvider(s.globalTracerProvider(), s.isDev))
+		s.cohort.wrapped = true
 	} else {
-		otel.SetTracerProvider(s.tracerProvider)
+		otel.SetTracerProvider(s.globalTracerProvider())
 	}
 
-	if s.diagnostics != nil {
-		s.diagnostics.SetRemote(withClientIDMetrics(s.switchableMetricExp, clientIDFromResource(s.resource)))
-		s.updateDiagnosticsIdentity(s.cfg)
-		s.meterProvider = sdkmetric.NewMeterProvider(
-			sdkmetric.WithResource(s.resource),
-			sdkmetric.WithCardinalityLimit(metricCardinalityLimit),
-			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(
-				s.diagnostics, sdkmetric.WithInterval(runtimeMetricsInterval), pluginDiagnosticsReaderOption(),
-			)),
-		)
-	} else {
-		s.meterProvider = NewMeterProvider(
-			s.resource, withClientIDMetrics(s.switchableMetricExp, clientIDFromResource(s.resource)),
-		)
-	}
+	s.meterProvider = s.applicationMeterProvider()
 	otel.SetMeterProvider(s.meterProvider)
 	if err = otelruntime.Start(otelruntime.WithMinimumReadMemStatsInterval(runtimeMetricsInterval)); err != nil {
 		otel.SetMeterProvider(noopmeter.NewMeterProvider())
@@ -163,21 +176,30 @@ func (s *Service) Init(ctx context.Context) error {
 	s.loggerProvider = NewLoggerProvider(s.resource, s.switchableLogExp)
 
 	var otelLevel *zap.AtomicLevel
-	s.zapLogger, otelLevel, err = buildZapLogger(s.isDev, s.loggerProvider, s.cfg.LogsShipLevel, s.logDir)
+	s.zapLogger, otelLevel, err = buildZapLogger(s.isDev, s.loggerProvider, s.cfg.LogsShipLevel, s.logDir, s.hubEventCore())
 	s.otelLevel = otelLevel
 	if err != nil {
 		return err
 	}
+	s.hubs.log.Store(s.zapLogger)
+	if p := s.cfg.LevelInputs.Policy; p != nil && len(p.UnknownKeys) > 0 {
+		// Once per launch: Init runs once, and the keys are the file's, not a user's text.
+		s.zapLogger.Debug("telemetry machine policy has keys this build ignores", zap.Strings("keys", p.UnknownKeys))
+	}
 
-	// Start profiling if enabled at boot.
-	if s.cfg.Enabled && s.cfg.Profiling && s.cfg.PyroscopeEndpoint != "" {
+	// Start profiling if enabled at boot, and draw the cohort again each week.
+	if s.profilingOn(s.cfg) {
 		profiler, profErr := startProfiling(
-			s.version, s.cfg.PyroscopeEndpoint, clientIDFromResource(s.resource),
+			s.version, s.cfg.PyroscopeEndpoint, clientIDFromResource(s.resource), !s.isDev,
 		)
 		if profErr != nil {
 			return profErr
 		}
 		s.profiler = profiler
+	}
+	s.startCohortDraw()
+	if fieldErr := s.configureField(ctx, s.cfg, time.Time{}); fieldErr != nil {
+		s.hubError(fieldErr)
 	}
 
 	return nil
@@ -187,20 +209,20 @@ func (s *Service) Init(ctx context.Context) error {
 // them into the switchable exporters. Callers must hold s.mu.
 func (s *Service) swapInInitialExporters(ctx context.Context) error {
 	if s.cfg.Traces && s.cfg.OTLPEndpoint != "" {
-		exp, err := NewTraceExporter(ctx, s.cfg.OTLPEndpoint, s.cfg.AuthHeader, s.cfg.AuthValue)
+		exp, err := NewTraceExporter(ctx, s.cfg.OTLPEndpoint, s.cfg.endpointHeaders())
 		if err != nil {
 			return err
 		}
 		s.switchableTraceExp.Swap(exp)
 	}
-	if s.cfg.Metrics && s.cfg.OTLPEndpoint != "" {
-		exp, err := NewMetricExporter(ctx, s.cfg.OTLPEndpoint, s.cfg.AuthHeader, s.cfg.AuthValue)
+	if s.cfg.metricsOn() && s.cfg.OTLPEndpoint != "" {
+		exp, err := NewMetricExporter(ctx, s.cfg.OTLPEndpoint, s.cfg.endpointHeaders())
 		if err != nil {
 			return err
 		}
 		s.switchableMetricExp.Swap(exp)
 	}
-	if s.cfg.LogsShip {
+	if s.cfg.logsOn() {
 		exp, err := logExporterFor(ctx, s.cfg, true)
 		if err != nil {
 			return err
@@ -217,10 +239,13 @@ func (s *Service) swapInInitialExporters(ctx context.Context) error {
 func (s *Service) Shutdown(ctx context.Context) error {
 	StopPluginProcessSampling()
 	StopPluginDiagnostics()
+	s.stopCohortDraw()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pluginTraceGeneration++
-	s.cfg.Enabled = false
+	// Off with no policy: nothing can raise it again.
+	s.cfg.UserLevel, s.cfg.LevelInputs = privacy.LevelOff, LevelInputs{Getenv: nil, Remote: "", Policy: nil, PolicyWarning: ""}
+
+	s.stopFieldProfiles()
 
 	// Swap globals to noop before shutting down the concrete providers.
 	if s.tracerProvider != nil {
@@ -231,13 +256,18 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 
 	var errs []error
-	if s.tracerProvider != nil {
-		if err := s.tracerProvider.Shutdown(ctx); err != nil {
+	// PeriodicReader.Shutdown collects the last delta. Keep the store open until then.
+	if s.meterProvider != nil {
+		if err := s.meterProvider.Shutdown(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	if s.meterProvider != nil {
-		if err := s.meterProvider.Shutdown(ctx); err != nil {
+	// The hub hands its last upload batch to the trace exporter.
+	if err := s.shutdownHub(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	if s.tracerProvider != nil {
+		if err := s.tracerProvider.Shutdown(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -254,6 +284,19 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	if s.zapLogger != nil {
 		_ = s.zapLogger.Sync()
 	}
+	if dst := s.field.active.Load(); dst != nil {
+		// Give the final delta a bounded chance to leave. Offline batches
+		// remain on disk; a slow endpoint must not hold the window open.
+		const drainLimit = 250 * time.Millisecond
+		drain, cancel := context.WithTimeout(ctx, drainLimit)
+		dst.queue.Drain(drain)
+		cancel()
+	}
+	if err := s.field.stop(false); err != nil {
+		errs = append(errs, err)
+	}
+	// The exporters have flushed: nothing more is sent, so nothing more is recorded.
+	sentTarget.Set(nil, nil)
 	if len(errs) > 0 {
 		return errs[0]
 	}
@@ -262,6 +305,33 @@ func (s *Service) Shutdown(ctx context.Context) error {
 
 // TracerProvider returns the SDK TracerProvider, or nil when telemetry is disabled.
 func (s *Service) TracerProvider() *sdktrace.TracerProvider { return s.tracerProvider }
+
+// TraceExportFilter lets callers skip optional spans the runtime would discard.
+// Capture it after Init; exporter swaps are visible without the settings lock.
+// Independent providers keep their own recording policy.
+func (s *Service) TraceExportFilter() func(trace.TracerProvider) bool {
+	s.mu.RLock()
+	provider, exporter, h := s.tracerProvider, s.switchableTraceExp, s.hubs.hub
+	s.mu.RUnlock()
+	if provider == nil {
+		return nil
+	}
+	return func(candidate trace.TracerProvider) bool {
+		if h != nil && candidate == h.TracerProvider() {
+			// The hub records every span for the local store from level local up.
+			return h.Level() != privacy.LevelOff
+		}
+		if candidate != provider {
+			return true
+		}
+		switch exporter.load().(type) {
+		case nil, noopSpanExporter:
+			return false
+		default:
+			return true
+		}
+	}
+}
 
 // LoggerProvider returns the SDK LoggerProvider, or nil when log shipping is disabled.
 func (s *Service) LoggerProvider() *sdklog.LoggerProvider { return s.loggerProvider }
@@ -284,9 +354,16 @@ func (s *Service) SetDiagnostics(service *diagnostics.Service) { s.diagnostics =
 
 func (s *Service) updateDiagnosticsIdentity(cfg Config) {
 	if s.diagnostics != nil {
-		s.diagnostics.SetRemoteEnabled(cfg.Enabled && cfg.Metrics && cfg.OTLPEndpoint != "")
-		s.diagnostics.SetConfigID(fmt.Sprintf("application-v1:enabled=%t:metrics=%t:traces=%t:profiling=%t", cfg.Enabled, cfg.Metrics, cfg.Traces, cfg.Profiling))
+		s.diagnostics.SetRemoteEnabled(s.hubs.hub == nil && metricUploadLevel(cfg) == privacy.LevelAll)
+		s.diagnostics.SetConfigID(DiagnosticsConfigID(cfg))
 	}
+}
+
+// DiagnosticsConfigID names the telemetry settings a diagnostics capture was
+// taken under, so captures under different settings are never compared.
+func DiagnosticsConfigID(cfg Config) string {
+	return fmt.Sprintf("application-v2:level=%s:exporting=%t:metrics=%t:traces=%t:profiling=%t",
+		cfg.Level().Level, cfg.Exporting(), cfg.Metrics, cfg.Traces, cfg.Profiling)
 }
 
 // ZapLogger returns the triple-core Zap logger.
@@ -317,30 +394,55 @@ func (s *Service) SetLogShipLevel(level string) {
 // ApplyConfig applies new telemetry settings at runtime by swapping exporters.
 // This is the primary hot-toggle mechanism — called when the user changes
 // telemetry settings via the UI. The context is used for exporter creation.
+// A change of the effective level is then published (see PublishLevel).
 func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
+	return s.applyConfig(ctx, func() Config { return cfg })
+}
+
+// reapplyConfig applies the config the service holds, for a change that is not in the settings (a new
+// week's cohort draw). It reads the config under the lock, so a settings change made meanwhile is kept.
+func (s *Service) reapplyConfig(ctx context.Context) error {
+	return s.applyConfig(ctx, func() Config { return s.cfg })
+}
+
+// applyConfig is ApplyConfig for the config that pick returns once the lock is held.
+func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { //nolint:gocognit,gocyclo,cyclop,funlen // the body is ApplyConfig's, moved as it was
+	// Deferred first, so they run after the unlock.
+	defer s.publishCohort()
+	defer s.publishLevelChange()
+	defer s.syncHubLevel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	cfg := pick()
 	if !IsValidClientID(cfg.ClientID) {
 		return errors.New("invalid telemetry client ID")
 	}
 
-	// Master switch OFF — swap all to noop.
-	if !cfg.Enabled {
-		s.pluginTraceGeneration++
+	// Stop hosted delivery before changing destination, even if a replacement
+	// collector fails validation. Never fall back to the gateway on failure.
+	if err := s.stopFieldIfChanged(cfg); err != nil {
+		return err
+	}
+	// Below the level the exporters need — swap all to noop.
+	if !cfg.Exporting() {
+		if err := s.configureMetrics(ctx, cfg, noopMetricExporter{}); err != nil {
+			return err
+		}
 		s.disableAll()
 		s.cfg = cfg
 		s.updateDiagnosticsIdentity(cfg)
 		s.logExporterConfig("trace", modeOTLP, false, "")
 		s.logExporterConfig("metric", modeOTLP, false, "")
 		s.logExporterConfig("log", modeOTLP, false, "")
-		return nil
+		return s.configureField(ctx, cfg, time.Now())
 	}
 
-	wasEnabled := s.cfg.Enabled
+	wasEnabled := s.cfg.Exporting()
 	hasEndpoint := cfg.OTLPEndpoint != ""
 	configChanged := cfg.OTLPEndpoint != s.cfg.OTLPEndpoint ||
 		cfg.AuthHeader != s.cfg.AuthHeader ||
 		cfg.AuthValue != s.cfg.AuthValue ||
+		!maps.Equal(cfg.EndpointHeaders, s.cfg.EndpointHeaders) ||
 		!wasEnabled
 
 	// Stage 1: Allocate all new exporters/profiler into locals. If any
@@ -369,33 +471,33 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 		}
 	}
 
-	needMetricSwap := cfg.Metrics != s.cfg.Metrics || configChanged
+	needMetricSwap := cfg.metricsOn() != s.cfg.metricsOn() || configChanged
 	if needMetricSwap {
-		newMetricExp, err = metricExporterFor(ctx, cfg, cfg.Metrics && hasEndpoint)
+		newMetricExp, err = metricExporterFor(ctx, cfg, cfg.metricsOn() && hasEndpoint)
 		if err != nil {
 			return err
 		}
 	}
 
-	needLogSwap := cfg.LogsShip != s.cfg.LogsShip || configChanged ||
+	needLogSwap := cfg.logsOn() != s.cfg.logsOn() || configChanged ||
 		cfg.LogFormat != s.cfg.LogFormat || cfg.OTLPLogEndpoint != s.cfg.OTLPLogEndpoint ||
 		cfg.OTLPLogAuthHeader != s.cfg.OTLPLogAuthHeader || cfg.OTLPLogAuthValue != s.cfg.OTLPLogAuthValue ||
 		cfg.OTLPLogTenantID != s.cfg.OTLPLogTenantID ||
 		cfg.LokiEndpoint != s.cfg.LokiEndpoint || cfg.LokiTenantID != s.cfg.LokiTenantID ||
 		cfg.LokiAuthHeader != s.cfg.LokiAuthHeader || cfg.LokiAuthValue != s.cfg.LokiAuthValue
 	if needLogSwap {
-		newLogExp, err = logExporterFor(ctx, cfg, cfg.LogsShip)
+		newLogExp, err = logExporterFor(ctx, cfg, cfg.logsOn())
 		if err != nil {
 			return err
 		}
 	}
 
-	needProfilerStart := cfg.Profiling && s.profiler == nil && cfg.PyroscopeEndpoint != ""
-	needProfilerEndpointChange := cfg.Profiling && s.profiler != nil &&
-		cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint && cfg.PyroscopeEndpoint != ""
+	profilingOn := s.profilingOn(cfg)
+	needProfilerStart := profilingOn && s.profiler == nil
+	needProfilerEndpointChange := profilingOn && s.profiler != nil && cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint
 	if needProfilerStart || needProfilerEndpointChange {
 		newProfiler, err = startProfiling(
-			s.version, cfg.PyroscopeEndpoint, clientIDFromResource(s.resource),
+			s.version, cfg.PyroscopeEndpoint, clientIDFromResource(s.resource), !s.isDev,
 		)
 		if err != nil {
 			return err
@@ -403,14 +505,11 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 	}
 
 	// Stage 2: All allocations succeeded — apply atomically.
-	if !cfg.Traces || cfg.OTLPEndpoint == "" {
-		s.pluginTraceGeneration++
+	if err = s.configureMetrics(ctx, cfg, newMetricExp); err != nil {
+		return err
 	}
 	if needTraceSwap {
 		s.swapTraceExporter(newTraceExp)
-	}
-	if needMetricSwap {
-		s.swapMetricExporter(newMetricExp)
 	}
 	if needLogSwap {
 		s.swapLogExporter(newLogExp)
@@ -426,7 +525,7 @@ func (s *Service) ApplyConfig(ctx context.Context, cfg Config) error {
 	s.updateDiagnosticsIdentity(cfg)
 	applied = true
 	s.logConfigChange(cfg, needTraceSwap, needMetricSwap, needLogSwap)
-	return nil
+	return s.configureField(ctx, cfg, time.Now())
 }
 
 // releaseUnapplied shuts down exporters and stops a profiler that ApplyConfig
@@ -522,7 +621,7 @@ func (s *Service) logConfigChange(cfg Config, traces, metrics, logs bool) {
 		s.logExporterConfig("trace", modeOTLP, cfg.Traces && cfg.OTLPEndpoint != "", cfg.OTLPEndpoint)
 	}
 	if metrics {
-		s.logExporterConfig("metric", modeOTLP, cfg.Metrics && cfg.OTLPEndpoint != "", cfg.OTLPEndpoint)
+		s.logExporterConfig("metric", modeOTLP, cfg.metricsOn() && cfg.OTLPEndpoint != "", cfg.OTLPEndpoint)
 	}
 	if logs {
 		mode, endpoint := modeOTLP, cfg.OTLPLogEndpoint
@@ -532,15 +631,14 @@ func (s *Service) logConfigChange(cfg Config, traces, metrics, logs bool) {
 		if cfg.LogFormat == modeLoki {
 			mode, endpoint = modeLoki, cfg.LokiEndpoint
 		}
-		s.logExporterConfig("log", mode, cfg.LogsShip && endpoint != "", endpoint)
+		s.logExporterConfig("log", mode, cfg.logsOn() && endpoint != "", endpoint)
 	}
 }
 
-// disableAll swaps every exporter to noop and stops the profiler.
+// disableAll stops the remaining signals after configureMetrics disabled uploads.
 // Callers must hold s.mu.
 func (s *Service) disableAll() {
 	s.swapTraceExporter(noopSpanExporter{})
-	s.swapMetricExporter(noopMetricExporter{})
 	s.swapLogExporter(noopLogExporter{})
 	if s.profiler != nil {
 		if err := s.profiler.Stop(); err != nil {
@@ -555,12 +653,14 @@ func (s *Service) disableAll() {
 // replaced by cfg. Callers must hold s.mu.
 func (s *Service) applyProfiling(cfg Config, newProfiler *pyroscope.Profiler) {
 	// Update tracer provider wrapper when profiling changes.
-	if (cfg.Profiling != s.cfg.Profiling || cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint) && s.tracerProvider != nil {
-		if cfg.Profiling && cfg.PyroscopeEndpoint != "" {
-			otel.SetTracerProvider(otelpyroscope.NewTracerProvider(s.tracerProvider))
+	on := s.profilingOn(cfg)
+	if (on != s.cohort.wrapped || cfg.PyroscopeEndpoint != s.cfg.PyroscopeEndpoint) && s.tracerProvider != nil {
+		if on {
+			otel.SetTracerProvider(profilingTracerProvider(s.globalTracerProvider(), s.isDev))
 		} else {
-			otel.SetTracerProvider(s.tracerProvider)
+			otel.SetTracerProvider(s.globalTracerProvider())
 		}
+		s.cohort.wrapped = on
 	}
 
 	// Profiling toggle.
@@ -571,7 +671,7 @@ func (s *Service) applyProfiling(cfg Config, newProfiler *pyroscope.Profiler) {
 			}
 		}
 		s.profiler = newProfiler
-	} else if !cfg.Profiling && s.profiler != nil {
+	} else if !on && s.profiler != nil {
 		if err := s.profiler.Stop(); err != nil {
 			s.warnReleaseUnapplied("profiler", err)
 		}
@@ -591,7 +691,7 @@ func traceExporterFor(ctx context.Context, cfg Config, enabled bool) (sdktrace.S
 	if !enabled {
 		return noopSpanExporter{}, nil
 	}
-	exp, err := newTraceExporter(ctx, cfg.OTLPEndpoint, cfg.AuthHeader, cfg.AuthValue)
+	exp, err := newTraceExporter(ctx, cfg.OTLPEndpoint, cfg.endpointHeaders())
 	if err != nil {
 		return nil, err
 	}
@@ -603,7 +703,7 @@ func metricExporterFor(ctx context.Context, cfg Config, enabled bool) (sdkmetric
 	if !enabled {
 		return noopMetricExporter{}, nil
 	}
-	exp, err := newMetricExporter(ctx, cfg.OTLPEndpoint, cfg.AuthHeader, cfg.AuthValue)
+	exp, err := newMetricExporter(ctx, cfg.OTLPEndpoint, cfg.endpointHeaders())
 	if err != nil {
 		return nil, err
 	}
@@ -622,17 +722,24 @@ func logExporterFor(ctx context.Context, cfg Config, enabled bool) (sdklog.Expor
 		}
 		return NewLokiLogExporter(cfg.LokiEndpoint, cfg.LokiTenantID, cfg.LokiAuthHeader, cfg.LokiAuthValue)
 	case "", modeOTLP:
-		endpoint, header, value := cfg.OTLPLogEndpoint, cfg.OTLPLogAuthHeader, cfg.OTLPLogAuthValue
+		endpoint, headers := cfg.OTLPLogEndpoint, authHeaders(cfg.OTLPLogAuthHeader, cfg.OTLPLogAuthValue)
 		if endpoint == "" {
-			endpoint, header, value = cfg.OTLPEndpoint, cfg.AuthHeader, cfg.AuthValue
+			endpoint, headers = cfg.OTLPEndpoint, cfg.endpointHeaders()
 		}
 		if endpoint == "" {
 			return noopLogExporter{}, nil
 		}
-		return newLogExporter(ctx, endpoint, header, value, cfg.OTLPLogTenantID)
+		return newLogExporter(ctx, endpoint, headers, cfg.OTLPLogTenantID)
 	default:
 		return nil, fmt.Errorf("unsupported log format %q", cfg.LogFormat)
 	}
+}
+
+// Policy returns the machine policy, or the policy that restricts nothing when there is none.
+func (s *Service) Policy() Policy {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.LevelInputs.Policy.Get()
 }
 
 // Config returns the current telemetry configuration.
@@ -709,13 +816,36 @@ func (c *levelFilterCore) With(fields []zapcore.Field) zapcore.Core {
 	return &levelFilterCore{Core: c.Core.With(fields), level: c.level}
 }
 
+// fileLogLevel is the level of the omniview.log core. Debug detail is not kept
+// on disk; a time-boxed Debug ring for diagnostic mode is not built because no
+// diagnostic-mode setting exists yet.
+const fileLogLevel = zapcore.InfoLevel
+
+// newFileWriter returns the rotating writer of omniview.log: 50 MiB x 3
+// backups, kept 14 days, rotated files gzip'd.
+func newFileWriter(logDir string) *lumberjack.Logger {
+	return &lumberjack.Logger{
+		Filename:   filepath.Join(logDir, "omniview.log"),
+		MaxSize:    logMaxSizeMB,
+		MaxBackups: logMaxBackups,
+		MaxAge:     logMaxAgeDays,
+		LocalTime:  false,
+		Compress:   true,
+	}
+}
+
 // buildZapLogger constructs a Zap logger with up to three cores:
 //   - fileCore: JSON logs rotated by lumberjack
 //   - consoleCore: human-readable stderr output (dev mode only)
 //   - otelCore: OTel log bridge (when loggerProvider is non-nil)
+//   - eventCore: the hub's event core (when events is non-nil): the records that name a
+//     declared event become OTel log records in the hub
 //
 // Every core is wrapped by NewRedactingCore, so none of them is given text with
 // the shape of a credential. A core added here has to be wrapped the same way.
+// The OTel core, the only one whose records leave the machine, is also behind
+// newLocalOnlyCore, so fields with a local key (telemetryutil.LocalOnlyLogKey)
+// reach the file and the console but are never shipped.
 //
 // The returned *zap.AtomicLevel (nil when loggerProvider is nil) controls the
 // OTel core and can be used for hot-toggling the ship level at runtime.
@@ -724,21 +854,15 @@ func buildZapLogger(
 	loggerProvider *sdklog.LoggerProvider,
 	shipLevel string,
 	logDir string,
+	events zapcore.Core,
 ) (*zap.Logger, *zap.AtomicLevel, error) {
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return nil, nil, err
 	}
 
-	fileWriter := &lumberjack.Logger{
-		Filename:   filepath.Join(logDir, "omniview.log"),
-		MaxSize:    logMaxSizeMB,
-		MaxBackups: logMaxBackups,
-		MaxAge:     logMaxAgeDays,
-		LocalTime:  false,
-		Compress:   false,
-	}
+	fileWriter := newFileWriter(logDir)
 	fileEncoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
-	fileCore := NewRedactingCore(zapcore.NewCore(fileEncoder, zapcore.AddSync(fileWriter), zapcore.DebugLevel))
+	fileCore := NewRedactingCore(zapcore.NewCore(fileEncoder, zapcore.AddSync(fileWriter), fileLogLevel))
 
 	cores := []zapcore.Core{fileCore}
 
@@ -748,11 +872,15 @@ func buildZapLogger(
 		cores = append(cores, consoleCore)
 	}
 
+	if events != nil {
+		cores = append(cores, NewRedactingCore(events))
+	}
+
 	var atomicLevel *zap.AtomicLevel
 	if loggerProvider != nil {
 		lvl := zap.NewAtomicLevelAt(parseShipLevel(shipLevel))
 		atomicLevel = &lvl
-		otelCore := NewRedactingCore(otelzap.NewCore("omniview", otelzap.WithLoggerProvider(loggerProvider)))
+		otelCore := NewRedactingCore(newLocalOnlyCore(otelzap.NewCore("omniview", otelzap.WithLoggerProvider(loggerProvider))))
 		cores = append(cores, &levelFilterCore{
 			Core:  otelCore,
 			level: atomicLevel,

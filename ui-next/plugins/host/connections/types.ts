@@ -5,20 +5,37 @@ import type { StatusRole } from '@omniviewdev/kit';
 
 /**
  * Where a connection stands, as the host says it: connected; being connected; not connected; or a start that failed, by the class of the failure. The class is what the person can do about it
- * (sign in, ask for access, wait for the server), and it is read from the host's own error (`words.ts`), never from the text a plugin wrote.
+ * (sign in, ask for access, trust the server's certificate, wait for the server), and it is read from the host's own error (`words.ts`), never from the text a plugin wrote.
  */
-export type ConnectionState = 'connected' | 'connecting' | 'disconnected' | 'unauthorized' | 'forbidden' | 'unreachable' | 'failed';
+export type ConnectionState = 'connected' | 'connecting' | 'disconnected' | 'unauthorized' | 'forbidden' | 'certificate' | 'unreachable' | 'failed';
+
+/** What this window is doing to a connection: a start (`connecting`), or the verb that holds it (`checking`, `disconnecting`, `removing`; `store.ts`, `hold`). One at a time. */
+export type ConnectionBusy = 'connecting' | 'checking' | 'disconnecting' | 'removing';
 
 /** One connection of one plugin. */
 export type HostConnection = {
   readonly plugin: string;
   /** The plugin's id for it: what a route carries. Never drawn. */
   readonly key: string;
+  /** The plugin's secondary text for it (the SDK connection's `description`: a region, a provider), one line as the host makes it: whitespace collapsed, at most `DETAIL_MAX` characters. Absent when the plugin gives none. */
+  readonly detail?: string | undefined;
+  /** The labels the plugin's backend put on it (the SDK connection's `labels`), the ones whose value is text, in the order the host gave them. Absent when there are none. The same object while they do not change. */
+  readonly labels?: Readonly<Record<string, string>> | undefined;
   /** What a person reads. Never empty and never the key. */
   readonly name: string;
+  /** The host gave it no name: `name` is then a placeholder a person reads, and says nothing of what a page calls the connection. Absent when it has one. */
+  readonly unnamed?: true | undefined;
+  /** The name the source gave it, when a person's own name is `name`'s (LH8): what the window offers to give back. Cut as a name is. Absent when nobody named the connection. */
+  readonly sourceName?: string | undefined;
   readonly state: ConnectionState;
   /** Why the last start failed, in one line the host made safe to show. Absent unless the state is a failure the host saw. */
   readonly reason: string | undefined;
+  /** When the host found the started connection no longer answering (milliseconds since the epoch): present only while the host's list says so (`readinessSince`), never for a failed start. */
+  readonly since?: number | undefined;
+  /** The host's code for the class of the failure, when it classified one (`CREDENTIAL_AUDIENCE_MISMATCH`): what a page words in its own terms where the one line above is not enough. Absent unless the state is a failure the host classified. Never drawn as it is. */
+  readonly code?: string | undefined;
+  /** What this window is doing to it now (`connecting` while a start of this window runs, else the verb that holds it). Absent when it is doing nothing: while it is set, no other verb runs on the connection. */
+  readonly busy?: ConnectionBusy | undefined;
 };
 
 /** How a start ended. */

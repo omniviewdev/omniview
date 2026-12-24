@@ -13,7 +13,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,7 +22,9 @@ func catalogManager(t *testing.T, entries []CatalogEntry) *pluginManager {
 	catalog, err := NewCatalog(entries)
 	require.NoError(t, err)
 	roots := appstate.NewTestService(t)
-	return NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, catalog).(*pluginManager)
+	manager, ok := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, catalog).(*pluginManager)
+	require.True(t, ok, "NewManager returns the plugin manager")
+	return manager
 }
 
 func TestBuiltinOfflineDiscoveryPreferenceAndLifetime(t *testing.T) {
@@ -254,6 +256,22 @@ func TestBuiltinFailedFactoryRemainsVisibleAndRetriesFresh(t *testing.T) {
 	require.NoError(t, pm.UnloadPlugin("native"))
 }
 
+// A hyphen does not enter the reserved MCP namespace.
+func TestHostPluginIDWithAHyphenIsAnOrdinaryID(t *testing.T) {
+	pm := newTestManager(t)
+	archive := writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0644, body: "id: omniview-dev\nversion: 1.0.0\ncapabilities: [ui]\n"},
+		{name: "assets/", mode: 0755, dir: true},
+		{name: "assets/entry.js", mode: 0644, body: "installed bundle"},
+	})
+	meta, err := pm.InstallPluginFromPath(archive)
+	require.NoError(t, err)
+	require.Equal(t, "omniview-dev", meta.ID)
+	info, err := pm.LoadPlugin(meta.ID, nil)
+	require.NoError(t, err)
+	require.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+}
+
 func TestCatalogRejectsDuplicateAndMissingComposition(t *testing.T) {
 	entry := CatalogEntry{Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"resource"}}}
 	_, err := NewCatalog([]CatalogEntry{entry})
@@ -264,6 +282,83 @@ func TestCatalogRejectsDuplicateAndMissingComposition(t *testing.T) {
 	entry.FrontendModule = "native"
 	_, err = NewCatalog([]CatalogEntry{entry, entry})
 	require.ErrorContains(t, err, "duplicate")
+}
+
+// A built-in backend serves its lifecycle service beside its capability providers. The load fails on a
+// reported capability that is not on the list, so the lifecycle service must not be reported as one.
+func TestBuiltinWithALifecycleServiceStartsWithoutAnUnknownCapability(t *testing.T) {
+	entry := CatalogEntry{
+		Metadata:       config.PluginMeta{ID: "native", Name: "Native", Version: "1.0.0", Capabilities: []string{"resource", "ui"}},
+		FrontendModule: "native",
+		NewBackend: func(context.Context) (plugintypes.PluginBackend, error) {
+			return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{
+				"resource":  "provider",
+				"lifecycle": plugintypes.NewNativeLifecycle("native", "1.0.0", []string{"resource", "ui"}, func() bool { return true }),
+			}}), nil
+		},
+	}
+	pm := catalogManager(t, []CatalogEntry{entry})
+	require.NoError(t, pm.Initialize(context.Background()))
+
+	info, err := pm.LoadPlugin("native", nil)
+
+	require.NoError(t, err)
+	require.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+}
+
+// A built-in may declare any name on the one capability list, and only those.
+func TestCatalogAdmitsEveryCapabilityOnTheListAndNothingElse(t *testing.T) {
+	newBackend := func(context.Context) (plugintypes.PluginBackend, error) { return nil, errors.New("not started") }
+	for _, name := range capability.Names() {
+		t.Run(name, func(t *testing.T) {
+			entry := CatalogEntry{Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{name}}}
+			switch c := capability.Capability(name); {
+			case c.IsBackend():
+				entry.NewBackend = newBackend
+			case c == capability.UI:
+				entry.FrontendModule = "native"
+			case c == capability.Themes:
+				entry.Metadata.Themes = &config.ThemesSpec{Families: []string{"themes/night.theme.json"}}
+			case c == capability.Checks:
+				entry.Metadata.Checks = &config.ChecksSpec{Packs: []string{"checks/rules.json"}}
+			case c == capability.Agent:
+				entry.Metadata.Agent = &config.AgentSpec{Instructions: "agent/instructions.md"}
+			}
+			_, err := NewCatalog([]CatalogEntry{entry})
+			require.NoError(t, err)
+		})
+	}
+
+	entry := CatalogEntry{Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"ui", "gadgets"}}, FrontendModule: "native"}
+	_, err := NewCatalog([]CatalogEntry{entry})
+	require.ErrorContains(t, err, `unknown capability "gadgets"`)
+	entry.Metadata.Capabilities = []string{"ui", "ui"}
+	_, err = NewCatalog([]CatalogEntry{entry})
+	require.ErrorContains(t, err, `duplicate capability "ui"`)
+}
+
+// The catalog keeps its own copy of the data declarations a built-in is admitted with.
+func TestCatalogSnapshotsChecksAndVisualsDeclarations(t *testing.T) {
+	packs := []string{"checks/rules.json"}
+	visuals := []string{"visuals/pack.json"}
+	entry := CatalogEntry{Metadata: config.PluginMeta{
+		ID: "native", Version: "1.0.0", Capabilities: []string{"checks", "visuals"},
+		Checks:  &config.ChecksSpec{Packs: packs},
+		Visuals: &config.VisualsSpec{Packs: visuals},
+	}}
+	catalog, err := NewCatalog([]CatalogEntry{entry})
+	require.NoError(t, err)
+
+	packs[0] = "checks/other.json"
+	visuals[0] = "visuals/other.json"
+	entry.Metadata.Checks.Packs = nil
+	entry.Metadata.Visuals.Packs = nil
+
+	held := catalog.entries["native"].Metadata
+	require.Equal(t, []string{"checks/rules.json"}, held.Checks.Packs)
+	require.Equal(t, []string{"visuals/pack.json"}, held.Visuals.Packs)
+	require.NotSame(t, entry.Metadata.Checks, held.Checks)
+	require.NotSame(t, entry.Metadata.Visuals, held.Visuals)
 }
 
 func TestBuiltinShutdownErrorRetainsTruthfulInventory(t *testing.T) {
@@ -296,7 +391,7 @@ func TestBuiltinArchiveReplacementRejectsBeforeStaging(t *testing.T) {
 	before, err := pm.pluginsRoot.ReadDir(".")
 	require.NoError(t, err)
 	published, err := pm.installArchiveCandidate(
-		context.Background(), "does-not-exist.tar.gz", &config.PluginMeta{ID: "owned"}, "1.0.0", "",
+		context.Background(), "does-not-exist.tar.gz", &config.PluginMeta{ID: "owned"}, "1.0.0", "", archiveVerification{}, nil,
 	)
 	require.ErrorContains(t, err, "built into")
 	require.False(t, published)
@@ -371,12 +466,11 @@ func TestBuiltinPreferenceWriteFailureLeavesRunningLifetime(t *testing.T) {
 	require.NoError(t, pm.UnloadPlugin("native"))
 }
 
-func TestCatalogSnapshotsNestedMetadataWithoutDroppingMarkdown(t *testing.T) {
+func TestCatalogSnapshotsNestedMetadata(t *testing.T) {
 	entry := CatalogEntry{Metadata: config.PluginMeta{
-		ID: "owned", Version: "1.0.0", Markdown: "Host documentation",
+		ID: "owned", Version: "1.0.0",
 		Author:       &config.PluginAuthor{Name: "Host"},
 		Capabilities: []string{"ui"},
-		Components:   config.PluginComponents{Resource: []config.PluginResourceComponent{{Resources: []string{"original"}}}},
 		Exports: &config.ExportsSpec{Connections: &config.ConnectionExport{
 			Operations: []string{"get"}, ResourceTypes: []string{"apps/*"},
 		}},
@@ -387,7 +481,6 @@ func TestCatalogSnapshotsNestedMetadataWithoutDroppingMarkdown(t *testing.T) {
 	pm := catalogManager(t, []CatalogEntry{entry})
 	entry.Metadata.Capabilities[0] = "resource"
 	entry.Metadata.Author.Name = "Untrusted mutation"
-	entry.Metadata.Components.Resource[0].Resources[0] = "changed"
 	entry.Metadata.Exports.Connections.Operations[0] = "update"
 	entry.Metadata.Exports.Connections.ResourceTypes[0] = "secrets/*"
 	entry.Metadata.Requires.Connections[0].Plugin = "other"
@@ -396,10 +489,8 @@ func TestCatalogSnapshotsNestedMetadataWithoutDroppingMarkdown(t *testing.T) {
 	require.NoError(t, pm.Initialize(context.Background()))
 	info, err := pm.GetPlugin("owned")
 	require.NoError(t, err)
-	require.Equal(t, "Host documentation", info.Metadata.Markdown)
 	require.Equal(t, "Host", info.Metadata.Author.Name)
 	require.Equal(t, []string{"ui"}, info.Metadata.Capabilities)
-	require.Equal(t, []string{"original"}, info.Metadata.Components.Resource[0].Resources)
 	require.Equal(t, []string{"get"}, info.Metadata.Exports.Connections.Operations)
 	require.Equal(t, []string{"apps/*"}, info.Metadata.Exports.Connections.ResourceTypes)
 	require.Equal(t, "owner", info.Metadata.Requires.Connections[0].Plugin)
@@ -501,7 +592,7 @@ func TestBuiltinConnectionOwnerUsesCatalogAndDependencyAdmission(t *testing.T) {
 	require.NoError(t, pm.Initialize(context.Background()))
 	pm.sharing = &sharingState{}
 	ctrl := &dependencyTrackingController{}
-	pm.connfullControllers[sdktypes.CapabilityResource] = ctrl
+	pm.connfullControllers[capability.Resource] = ctrl
 
 	require.NoError(t, pm.validateDependencies(consumer))
 	require.Zero(t, starts, "metadata validation must not activate the owner")
@@ -647,4 +738,60 @@ func TestBuiltinArchiveRecoveryBlocksActivationAndStageOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, marker, after)
 	require.DirExists(t, pm.pluginsRoot.ResolvePath(recovery.Stage))
+}
+
+func TestUnreadSetupsAreTheOnesOfEnabledBuiltins(t *testing.T) {
+	ui := func(id string, unread func() (string, error)) CatalogEntry {
+		return CatalogEntry{Metadata: config.PluginMeta{ID: id, Name: "Name of " + id, Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: id, TakeUnreadSetup: unread}
+	}
+	asked := []string{}
+	says := func(id, file string, err error) func() (string, error) {
+		return func() (string, error) {
+			asked = append(asked, id)
+			return file, err
+		}
+	}
+	pm := catalogManager(t, []CatalogEntry{
+		ui("holds", says("holds", "/state/holds/old", nil)),
+		ui("has-none", says("has-none", "", nil)),
+		ui("broken", says("broken", "", errors.New("unreadable"))),
+		ui("off", says("off", "/state/off/old", nil)),
+		ui("says-nothing", nil),
+	})
+	require.NoError(t, pm.Initialize(context.Background()))
+	_, err := pm.SetPluginEnabled("off", false)
+	require.NoError(t, err)
+
+	require.Equal(t, map[string]string{"Name of holds": "/state/holds/old"}, pm.TakeUnreadSetups())
+	require.ElementsMatch(t, []string{"holds", "has-none", "broken"}, asked, "one that is off is not asked, so it is told of once it is on")
+}
+
+// The notice has room for a short path alone, so the person's home is written as they write it.
+func TestAnUnreadSetupsFileUnderTheHomeIsNamedFromIt(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	file := filepath.Join(home, ".state", "old.json")
+	pm := catalogManager(t, []CatalogEntry{{Metadata: config.PluginMeta{ID: "holds", Name: "Holds", Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: "holds", TakeUnreadSetup: func() (string, error) { return file, nil }}})
+	require.NoError(t, pm.Initialize(context.Background()))
+
+	require.Equal(t, map[string]string{"Holds": filepath.Join("~", ".state", "old.json")}, pm.TakeUnreadSetups())
+}
+
+func TestOnlyTheMainWindowTakesTheUnreadSetups(t *testing.T) {
+	asked := 0
+	pm := catalogManager(t, []CatalogEntry{{Metadata: config.PluginMeta{ID: "holds", Name: "Holds", Version: "1.0.0", Capabilities: []string{"ui"}}, FrontendModule: "holds", TakeUnreadSetup: func() (string, error) {
+		asked++
+		return "/state/holds/old", nil
+	}}})
+	require.NoError(t, pm.Initialize(context.Background()))
+	type mainKey struct{}
+	fromMain := func(ctx context.Context) bool { return ctx.Value(mainKey{}) == true }
+
+	require.Empty(t, (&ServiceWrapper{Mgr: pm}).TakeUnreadSetups(context.Background()), "a host that cannot tell the main window answers nobody")
+	wrapper := &ServiceWrapper{Mgr: pm, AuthorizeMainWindow: fromMain}
+	require.Empty(t, wrapper.TakeUnreadSetups(context.Background()))
+	require.Zero(t, asked, "another caller takes nothing from the main window")
+	require.Len(t, wrapper.TakeUnreadSetups(context.WithValue(context.Background(), mainKey{}, true)), 1)
 }

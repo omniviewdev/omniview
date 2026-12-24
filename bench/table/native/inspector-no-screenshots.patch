@@ -1,0 +1,48 @@
+diff --git a/wkperf_inspector_frontend.js b/wkperf_inspector_frontend.js
+index 0ef3b683d..e362c7017 100644
+--- a/wkperf_inspector_frontend.js
++++ b/wkperf_inspector_frontend.js
+@@ -24,6 +24,35 @@
+         output.postMessage(JSON.stringify(message));
+     }
+ 
++    // The stock frontend turns on the Timelines it shows by default, and for a web-page debuggable that includes Screenshots: WebKit then encodes a PNG of the page at
++    // every composite and sends it (about 100 KB, 55 times a second, whether or not the page changes; the capture makes the page composite again). That takes most of the
++    // page's main thread, and its bursts overflow this bridge's queue: the socket closes about 25 s into a recording. A recording never uses them: they are taken out of the
++    // instruments the frontend asks the backend for.
++    function withoutScreenshots(text) {
++        if (typeof text !== "string" || !text.includes("Timeline.setInstruments"))
++            return text;
++        const outer = JSON.parse(text);
++        const strip = request => {
++            if (request?.method === "Timeline.setInstruments" && Array.isArray(request.params?.instruments))
++                request.params.instruments = request.params.instruments.filter(instrument => instrument !== "Screenshot");
++        };
++        if (outer.method === "Target.sendMessageToTarget") {
++            const inner = JSON.parse(outer.params.message);
++            strip(inner);
++            outer.params.message = JSON.stringify(inner);
++        } else
++            strip(outer);
++        return JSON.stringify(outer);
++    }
++
++    function quietInstruments() {
++        const host = InspectorFrontendHost;
++        const send = host.sendMessageToBackend;
++        host.sendMessageToBackend = function (message) {
++            return send.call(this, withoutScreenshots(message));
++        };
++    }
++
+     function isCaptureEvent(method) {
+         return typeof method === "string" && captureDomains.has(method.slice(0, method.indexOf(".")));
+     }
+@@ -90,6 +119,7 @@
+             const dispatch = api.dispatchMessageAsync;
+             if (typeof dispatch !== "function")
+                 throw new Error("WebKit Inspector frontend dispatch is unavailable");
++            quietInstruments();
+             api.dispatchMessageAsync = function (wireMessage) {
+                 const message = typeof wireMessage === "string" ? JSON.parse(wireMessage) : wireMessage;
+                 // Keep the Inspector frontend's own command stream intact,

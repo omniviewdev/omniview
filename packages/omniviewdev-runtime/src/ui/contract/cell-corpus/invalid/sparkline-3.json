@@ -1,0 +1,9 @@
+{
+  "refusal": "unit",
+  "value": {
+    "kind": "sparkline",
+    "label": "Requests",
+    "values": [1, 2],
+    "unit": "furlongs"
+  }
+}

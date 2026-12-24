@@ -1,0 +1,86 @@
+@layer ov.components {
+  /* The whole cell is the target and the paint: as wide as the rail it stands in and 40 px high, the glyph in the middle of it (equal room on both sides). The focus ring is drawn inside
+     the cell, over the fill, so that it is never cut off by the rail's edge. */
+  .root {
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    flex: 0 0 40px;
+    place-items: center;
+    inline-size: 100%;
+    block-size: 40px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-tab);
+    background-color: transparent;
+    color: var(--ov-icon);
+    cursor: default;
+    outline: none;
+    touch-action: none;
+  }
+
+  /* Keep the current item transparent even under the pointer. */
+  .root:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .root[aria-current='true'] {
+    background-color: transparent;
+  }
+
+  .root[aria-current='true']::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 2px;
+    background-color: var(--ov-accent);
+    content: '';
+  }
+
+  .root:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* BrandMark normally leaves room around inline artwork. The rail already provides that space. */
+  .root [data-ov-face='brand'] > [data-ov-brand],
+  .root [data-ov-brand] > img {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* The state of a thing drawn by its visual: on the corner of the 20 px glyph, on a plate of the surface, and never the pointer's target. */
+  .status {
+    position: absolute;
+    inset-block-end: 6px;
+    inset-inline-end: 6px;
+    display: flex;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-chrome-cover);
+    pointer-events: none;
+  }
+
+  /* The count sits over the corner of the mark and never takes the pointer. */
+  .count {
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-end: 3px;
+    display: flex;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-chrome-cover);
+    outline: 1px solid var(--ov-status-attention);
+    pointer-events: none;
+  }
+
+  /* The item a drag has hold of (useSortable): it follows the pointer, over the others, and shows it. */
+  .root[data-ov-sortable-dragging] {
+    position: relative;
+    cursor: grabbing;
+    opacity: 0.8;
+  }
+
+  :global([data-ov-sorting]) .root {
+    cursor: grabbing;
+  }
+}

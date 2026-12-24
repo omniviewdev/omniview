@@ -11,8 +11,12 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 // What the host returns for the connection's facts (`ServiceWrapper.GetConnectionMetadata`: the envelope, then the SDK's snapshot) when the plugin has read a cluster with the one unavailable group.
 const NAMED = { groups: [{ groupVersion: GROUP_VERSION, reason: REASON }], count: 1 };
 const metadata = (entries, over = {}) => ({ pluginID: 'kubernetes', supported: true, transportAvailable: true, snapshot: { connectionID: 'kind-ui-next-pods-54c660ecd1', active: true, entries }, ...over });
-const named = (value = NAMED, state = 'current') => metadata({ 'kubernetes.server_version': { state: 'current', value: 'v1.35.0' }, [FACT]: { state, value } });
+const named = (value = NAMED, state = 'current') => metadata({ 'kubernetes.server.version': { state: 'current', value: 'v1.35.0' }, [FACT]: { state, value } });
 const failure = (status, answered, asked = '') => ({ status, method: 'POST', path: '/wails/runtime', asked, answered });
+// What a call asks, as the host's Wails server receives it (`asked` is the first 400 characters of the body, which names the method): the page's own aborted list query, and a shell close.
+const ENUMERATE = '{"object":0,"method":0,"args":{"call-id":"a1","methodName":"github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.Enumerate","args":["kubernetes"]}}';
+const asking = (method, service = 'resource') => `{"object":0,"method":0,"args":{"call-id":"a3","methodName":"github.com/omniviewdev/omniview/backend/pkg/plugin/${service}.ServiceWrapper.${method}","args":["kubernetes",{"route":{"connection":"kind-ui-next-pods-54c660ecd1"},"type":"k8s:batch/jobs"}]}}`;
+const CLOSE_SHELL = '{"object":0,"method":0,"args":{"call-id":"a2","methodName":"github.com/omniviewdev/omniview/backend/pkg/plugin/exec.ServiceWrapper.CloseResourceShell","args":["id","lease"]}}';
 
 // What the host answers a call it refuses with, as the real host wrote them (backend/pkg/apperror: the error as JSON in the `message` of a 422): the admission it refused before plugin #281 (what the demo drew as "Couldn't load Pods"),
 // and a call the page itself cancelled.
@@ -31,9 +35,8 @@ test('negative control: a cluster that lacks the APIService, or has one that ans
   }
 });
 
-test('a page whose requests all answered, and one whose only failure is its own cancelled query, made no refused request', () => {
+test('a page whose requests all answered made no refused request', () => {
   assert.deepEqual(refusedRequests([]), []);
-  assert.deepEqual(refusedRequests([failure(422, CANCELLED, '{"args":{"methodID":1}}')]), []);
 });
 
 test('negative control: the admission the host refused (what the page drew as "Connection admission requires complete discovered support.") is a refused request, with what was asked and what came back', () => {
@@ -41,14 +44,12 @@ test('negative control: the admission the host refused (what the page drew as "C
   assert.deepEqual(refusedRequests([failure(422, ADMISSION, asked)]), [`POST /wails/runtime -> 422: asked ${asked} | answered ${ADMISSION}`]);
 });
 
-test('negative control: only a 422 that says CANCELLED is the page\'s own: another 422, a 400, a 404 and a 500 are refused whatever they say, and a cancelled one in a list does not hide the refusal beside it', () => {
-  assert.equal(refusedRequests([failure(422, 'omniview:resource/forbidden')]).length, 1);
-  assert.equal(refusedRequests([failure(422, '')]).length, 1);
-  assert.equal(refusedRequests([failure(400, CANCELLED)]).length, 1, 'the status is part of the allowance');
-  assert.equal(refusedRequests([failure(404, '')]).length, 1);
-  assert.equal(refusedRequests([failure(500, CANCELLED)]).length, 1);
-  assert.deepEqual(refusedRequests([failure(422, CANCELLED), failure(422, ADMISSION)]), [`POST /wails/runtime -> 422: asked  | answered ${ADMISSION}`], 'a cancelled query in a list does not hide the refusal beside it');
-  assert.equal(refusedRequests([failure(422, undefined)]).length, 1, 'a body that could not be read is not a cancellation');
+test('negative control: a cancelled answer is a refused request whatever call it answers, and so is any other 4xx or 5xx: the page hangs up on what it cancels, so one that arrives is not its own', () => {
+  for (const asked of [ENUMERATE, asking('ResolveTarget'), CLOSE_SHELL, '{"args":{"methodID":1}}', '']) {
+    assert.equal(refusedRequests([failure(422, CANCELLED, asked)]).length, 1, asked);
+  }
+  assert.equal(refusedRequests([failure(400, '', ENUMERATE), failure(404, '', ENUMERATE), failure(500, CANCELLED, ENUMERATE)]).length, 3);
+  assert.deepEqual(refusedRequests([failure(422, CANCELLED, ENUMERATE), failure(422, ADMISSION)]).length, 2, 'a cancelled query in a list hides nothing');
 });
 
 test('the facts that name the one unavailable group, as the host hands them over, agree (an object, or the text of one)', () => {
@@ -65,7 +66,7 @@ test('negative control: no metadata, a plugin without the trait, and a snapshot 
 });
 
 test('negative control: the plugin that names no unavailable group (the fact is absent, as it is when every group answers, and as it was before #281) is reported with the facts it does have', () => {
-  assert.deepEqual(compareFacts(metadata({ 'kubernetes.server_version': { state: 'current', value: 'v1.35.0' } })), [`the connection has no fact ${FACT}: the plugin named no unavailable group (the facts it has: kubernetes.server_version)`]);
+  assert.deepEqual(compareFacts(metadata({ 'kubernetes.server.version': { state: 'current', value: 'v1.35.0' } })), [`the connection has no fact ${FACT}: the plugin named no unavailable group (the facts it has: kubernetes.server.version)`]);
   assert.match(compareFacts(metadata({}))[0], /the facts it has: none/);
 });
 
@@ -123,7 +124,7 @@ test('the workflow registers the manifest and waits for the APIService to be una
   assert.ok(steps[register].run.includes(`kubectl wait --for=condition=Available=false apiservice/${APISERVICE} `), 'the step waits for the APIService it registered to be Available=False');
   assert.equal(steps[control].env.OMNIVIEW_CHECK_MODE, 'control-group-absent');
   assert.equal(steps[check].env.OMNIVIEW_CHECK_MODE, 'unavailable-group');
-  assert.match(steps[start].run, /host\.sh start unavailable-group 34204 /);
-  assert.equal(steps[check].env.OMNIVIEW_CHECK_BASE_URL, 'http://127.0.0.1:34204', 'the check reads the host that started after the group was registered');
-  assert.equal(steps[control].env.OMNIVIEW_CHECK_BASE_URL, 'http://127.0.0.1:34201', 'the control reads the host of the main check, on the cluster that has no such group');
+  assert.match(steps[start].run, /host\.sh start unavailable-group 24204 /);
+  assert.equal(steps[check].env.OMNIVIEW_CHECK_BASE_URL, 'http://127.0.0.1:24204', 'the check reads the host that started after the group was registered');
+  assert.equal(steps[control].env.OMNIVIEW_CHECK_BASE_URL, 'http://127.0.0.1:24201', 'the control reads the host of the main check, on the cluster that has no such group');
 });

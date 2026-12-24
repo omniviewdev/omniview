@@ -126,6 +126,26 @@ func TestInstance_AppendLog(t *testing.T) {
 	assert.NotEmpty(t, last.entries[0].Timestamp)         // timestamp set
 }
 
+// A log line is stamped to less than a second, so that the window's clock tells
+// the lines of one second apart.
+func TestInstance_AppendLog_StampKeepsFractionsOfASecond(t *testing.T) {
+	inst, _, _ := newTestInstance(t, "log-fraction")
+
+	for range 20 {
+		inst.appendLog(LogEntry{Source: "go-build", Level: "info", Message: "line"})
+	}
+
+	fractional := 0
+	for _, entry := range inst.GetLogs(0) {
+		at, err := time.Parse(time.RFC3339Nano, entry.Timestamp)
+		require.NoError(t, err)
+		if at.Nanosecond() != 0 {
+			fractional++
+		}
+	}
+	assert.Positive(t, fractional)
+}
+
 func TestInstance_AppendLog_PreservesTimestamp(t *testing.T) {
 	inst, _, lr := newTestInstance(t, "log-ts")
 

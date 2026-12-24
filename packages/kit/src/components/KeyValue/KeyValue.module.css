@@ -54,8 +54,11 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  /* One baseline: the 12 px label moves down 1 px to meet the 13 px value, so the row gives that pixel back at the bottom and stays 24 px
-     (22 px compact: the density token is the row's padding). */
+  /* One baseline: the 12 px label and the 13 px value share the baseline of the value's first line (a state, a chip or a link in the value
+     offers its own words' baseline, so it needs no alignment of its own). A 12 px line's baseline sits higher in its 16 px than a 13 px line's,
+     by a third of a pixel in WebKit and a whole one in Chromium, which rounds a face's ascent; aligned, the label hangs that much below the
+     value's line, so the row gives one pixel back at the bottom and its minimum keeps it 24 px (22 px compact: the density token is the
+     row's padding) in both engines. */
   .row {
     display: grid;
     box-sizing: border-box;
@@ -95,11 +98,6 @@
     font-size: var(--ov-fs-12);
     font-variant-ligatures: none;
     line-height: var(--ov-lh-16);
-  }
-
-  /* A status is a box whose own baseline comes from its glyph, so it is top aligned in the line: its word then sits on the line's baseline. */
-  .value > [data-ov-role] {
-    vertical-align: top;
   }
 
   @container (width < 900px) {

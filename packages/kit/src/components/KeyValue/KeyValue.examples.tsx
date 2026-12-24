@@ -1,9 +1,9 @@
-import { KeyValue, Link, LinkProvider, MiddleEllipsis, Status, type KeyValueRow, type LinkTarget } from '@omniviewdev/kit';
+import { KeyValue, Link, LinkProvider, MiddleEllipsis, Status, type KeyValueRow, type PageLinkTarget } from '@omniviewdev/kit';
 import styles from './KeyValue.examples.module.css';
 
 // A link that goes nowhere: the examples are about how a value looks.
 const handler = {
-  hrefOf: (target: LinkTarget) => `#/${target.page}`,
+  hrefOf: (target: PageLinkTarget) => `#/${target.page}`,
   onOpen: () => undefined,
 };
 

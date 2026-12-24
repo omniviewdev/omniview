@@ -1,6 +1,6 @@
 export * from './bindings/github.com/omniviewdev/omniview/models';
+export { Capability as PluginCapability } from './bindings/github.com/omniviewdev/plugin-sdk/pkg/types/capability/models';
 export {
-  Capability as PluginCapability,
   Connection,
   ConnectionAutoConnect,
   ConnectionAutoConnectRetry,
@@ -11,10 +11,11 @@ export {
 } from './bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 export { PluginInfo } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/types/models';
 export * from './bindings/github.com/omniviewdev/plugin-sdk/pkg/config/models';
+export * from './action/types';
 export * from './resource/v2/domain';
 export * from './resource/v2/ancillary';
 export * from './resource/v2/host';
-export * from './resource/v2/graph';
+export * from './resource/v2/graph-history';
 export * as ResourceQuery from './resource/v2/query';
 export * as QueryLease from './resource/v2/query-lease';
 export type { SourceSessionState, SourceMode, SourceContinuity, SourceCoverage } from './types/source';
@@ -22,16 +23,16 @@ export type { LogSessionRequest } from './logs';
 export type { MetricQueryRequest, SubscribeRequest } from './metric';
 export type { PortForwardSessionRequest, ResourcePortForwardTarget } from './networker';
 
-// exec: selectively re-export to avoid Handler/ActionTargetBuilder collisions
-// with logs and metric packages. The UI only uses exec's Handler.
+export { TargetBuilder } from './bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
+
+// The exec Handler is the one used by the UI.
 export {
-  ActionTargetBuilder,
   Handler,
   Session,
   SessionOptions,
 } from './bindings/github.com/omniviewdev/plugin-sdk/pkg/v1/exec/models';
 
-// logs: re-export everything except Handler and ActionTargetBuilder (collide with exec)
+// logs: re-export everything except Handler (collides with exec)
 export {
   LogSession,
   LogSessionOptions,
@@ -100,21 +101,19 @@ export * from './bindings/github.com/omniviewdev/plugin-sdk/settings/models';
 
 // devserver: re-export everything except LogEntry (collides with pluginlog)
 export {
-  BuildError,
   DevProcessStatus,
   LifecycleStage,
-  DevServerErrorPayload,
   DevServerMode,
+  DevServerProblemsPayload,
   DevServerState,
   LogEntry as DevServerLogEntry,
+  Problem as DevServerProblem,
 } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/devserver/models';
 
 // pluginlog: only LogEntry remains (re-aliased to avoid collision with devserver)
 export {
   LogEntry as PluginLogEntry,
 } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog/models';
-
-export * from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/ui/models';
 
 // ---------------------------------------------------------------------------
 // Namespace exports (back-compat with the Wails v2 bindings)
@@ -136,7 +135,6 @@ export * as devserver from './bindings/github.com/omniviewdev/omniview/backend/p
 export * as pluginlog from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog/models';
 export * as mcprelay from './bindings/github.com/omniviewdev/omniview/internal/mcprelay/models';
 export * as registry from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registry/models';
-export * as ui from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/ui/models';
 export * as utils from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/utils/models';
 export * as terminal from './bindings/github.com/omniviewdev/omniview/backend/pkg/terminal/models';
 export * as time from './bindings/time/models';

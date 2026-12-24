@@ -1,0 +1,34 @@
+@layer ov.components {
+  /* A count: the one box of the kit for a number that says how many (after a tab's label, in a filter, in a heading, in a menu). One line of the scale less the two edges high, so that it
+     stands inside an 18 px chip and beside 13/16 words with air above and below; at least as wide as it is high, so that one figure is a square, and as wide as its figures and their 2 px of
+     air when there are more. The paint is a quiet overlay, the one hover of a toolbar, so that it reads over any surface (the island, a chip's fill, a selected tab, a menu row) in every theme, and
+     a subtle edge, which the high contrast themes draw. The figures are the plain text colour in the interface face at the small size, tabular, centred in the box and on the line of the words
+     beside it: `align-self: center` stands the box on the middle of the line, and a line's words are centred on that middle too, so the figures keep the words' baseline. */
+  .root {
+    display: inline-flex;
+    flex: none;
+    box-sizing: border-box;
+    align-items: center;
+    align-self: center;
+    justify-content: center;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the box is one line of the scale less its two edges: it stands inside the 16 px line of a chip, a tab and a heading, which a whole line would fill */
+    block-size: calc(var(--ov-lh-16) - 2px);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as wide as it is high: one figure is a square */
+    min-inline-size: calc(var(--ov-lh-16) - 2px);
+    margin: 0;
+    padding-inline: var(--ov-spacing-2);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-hover-toolbar);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+}

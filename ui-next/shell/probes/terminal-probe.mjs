@@ -4,35 +4,40 @@
 //   node ui-next/shell/probes/terminal-probe.mjs      builds the fixture twice (OMNIVIEW_UI=next, once for the processes of a shard that share BUILD_CACHE), serves it, probes it in WebKit and Chromium at 1440 x 900 and 1280 x 800
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      SECTIONS=geometry,keys      REPORT=<file>   the report as JSON
-//   PART=view|data            run the sections of one part (the unit of CI that runs this script is PART=view, and terminal-data-probe.mjs, the other unit, is PART=data): every section is in one part and only one, and the probe refuses to start when it is not
+//   PART=view|data|reattach-a|reattach-b|reattach-c|reattach-d|reattach-e|reattach-f|reattach-g   run the sections of one part (the unit of CI that runs this script is PART=view, and terminal-data-probe.mjs and the six terminal-reattach*-probe.mjs, the others, are PART=data and the six of the reattach sections): every section is in one part and only one, and the probe refuses to start when it is not
 //   NEGATIVE_CONTROL=<name>   perturb the page so ONE assertion must fail, in the section it belongs to; "detected" and exit 0 when only that assertion failed, "NOT DETECTED" or "failed another assertion" and exit 1 when not
 //   ASSERTION_OFF=<regex>     drops the failures whose name matches, as if the assertion were not there: the control of it must then print NOT DETECTED (the proof that it trips that assertion and no other)
 //   SCREEN_READER=on          turn the Terminal's screen reader mode on right after each terminal starts, through its palette command and by the keyboard as a person does, so that a section measures a terminal with the mode on:
 //                             `SECTIONS=flood,hidden,idle,commits SCREEN_READER=on` is what the mode costs (docs/ui-next/status/T1.md section 16). Every other section is written for the mode off.
+//   CPU_SLOWDOWN=<n>          Chromium, section `hidden` only, for a PROOF and never for CI (no unit sets it): the page's main thread runs n times slower (`Emulation.setCPUThrottlingRate`), so that a laptop reads what a shared runner reads and a
+//                             bound can be shown to have room: `CPU_SLOWDOWN=3.5 NEGATIVE_CONTROL=draw-hidden` (docs/ui-next/status/PT2/red-terminal.txt). The section's notes say when it is on.
 //
-// Sections and their assertions (the name starts each line of a failure). PART=view: geometry, words, title, ended, start, keys, close, resize, size, bundle, paint, axe, screenreader, screenreader-cost. PART=data: hidden, idle, commits, flood, latency, memory, order.
+// #698 item 18 (terminal-accessible.mjs, which has its own header): PART=accessible runs the section accessible-view (a keyboard opens a read only text of the buffer, its text with wrapped rows joined, axe, Escape returns the keyboard), through terminal-accessible-probe.mjs; its controls are accessible-editable, accessible-escape-swallowed, accessible-rows-not-joined and accessible-unlabelled.
+// T3a (terminal-find.mjs, which has its own header): PART=find-a|find-b|find-c|find-d run the sections of find in the scrollback (find-open, find-count, find-keys, find-lazy, find-replay, find-idle, find-cap, find-axe), the context
+// menu (menu-open, menu-mouse, menu-axe) and the links in the output (links-tooltip, links-activate, links-axe); find-idle needs the development build, and every section waits for a state and never for a time.
+// Sections and their assertions (the name starts each line of a failure). PART=view: geometry, words, title, ended, start, keys, close, resize, size, bundle, paint, axe, screenreader, screenreader-cost. PART=data: hidden, idle, commits, flood, latency, memory, order. PART=reattach-a to f (the terminal channel's capability and stream, terminal-reattach.mjs and terminal-reattach-followups.mjs, which have their own headers: a terminal survives a reload of the page, against the probe's own host, terminal-host.mjs): reattach-slot, reattach-restore, reattach-exact; reattach-muted, reattach-modes, reattach-size; reattach-detached, reattach-lease, reattach-restart, reattach-tombstone, reattach-leave, reattach-axe; restore-open; reattach-takeback, reattach-takeback-guard, reattach-takeback-offline; reattach-reconnect, reattach-reconnect-gap, reattach-gone, reattach-reconnect-keys, reattach-reconnect-acks.
 //   geometry   (both viewports, both engines)  geometry.body / tools / button / screen / lane / rows / colors: the rectangles, sizes and colours of the mock's terminal body (mock-terminal.json: the mock measured in each engine at each
 //              viewport)
-//   words      the empty state, the toolbar and its names, the input's name and hint, the lane for a running, ended and failed session, the exit line written into the transcript
+//   words      the empty state and its layout at normal and minimum panel height, the toolbar and its names, the input's name and hint, the lane for a running, ended and failed session, the exit line written into the transcript
 //   title      the session's tab is called by the shell the host says it started, zsh and bash, and not Terminal; the tool's tab and the emulator's input (title.shell)
 //   ended      how a process ended, from the host's typed CLOSE: the lane's words and note, the last muted line of the transcript and the tab's state, for an exit with its code and a program that kept the terminal open (ended.code), a signal and a core dump
 //              (ended.signal), the host closing it (ended.closed)
 //   start      a start the host refuses: no shell could be started, from the error's code, the lane and the two transcript lines, every path the host tried on the screen (start.unavailable); any other refusal (start.failed)
 //   keys       A14, never trap: Escape and Tab stay in the shell (keys.escape, keys.tab), F6 leaves (keys.f6), Ctrl+C is the interrupt (keys.interrupt), copy and paste chords (keys.copy, keys.paste)
 //   close      the question a close of a running terminal asks, when the host says something runs and not otherwise: a program named in a modal whose Cancel has the focus (close.modal, close.cancel, close.words, close.busy), Escape and Cancel say no (close.no),
-//              Terminate session ends the process and the focus goes to the tool's tab (close.yes); a shell at its prompt asks nothing and the tab goes at once (close.idle); a host that cannot say (close.unknown) or never answers (close.hang) gets the general question;
+//              Terminate session ends the process and the focus goes to the tool's tab (close.yes); a shell at its prompt asks nothing and the tab goes at once (close.idle); a host that cannot say (close.unknown) or never answers (close.hang) gets the general question; a host that counts jobs below the shell (a stopped vim, jobs in the background) has them worded as it counted (close.children);
 //              after a no (Escape, Cancel, a press on the scrim) the focus is on the session's own tab, never on the pointer-only close button, whether the close was pressed with the mouse or asked for with Delete on the tab, and axe finds nothing there;
 //              each of the six paths must be asked and answered: a question that does not come, or does not go, fails it (close.focus)
 //   resize     the first size at once (resize.first), a drag of the splitter is one message after it settles (resize.messages) and it is the size the screen has (resize.last)
 //   size       the process starts at the size the person sees and nothing is resized after it started, in both viewports and both engines, until the panel is resized: the log holds no resize after the create call, not at the start and not after the panel
 //              was hidden and shown (resize.none); the size the shell reports is the emulator's cells and the size the GPU renderer's measure gives (resize.cells)
-//   order      the input goes to the host as numbered calls (docs/ui-next/status/T1-go.md 2.4): the numbers are 1, 2, 3 ... for the keys and the sizes together (order.seq), the old calls are never made (order.legacy), what is typed comes out in the
-//              order it was typed whatever order the calls arrive in, with one inversion that is known (the size call arrives after the keys made after it): by the host's own records every call was applied, in the order of the numbers (order.echo),
-//              and a call is made at once, while the call before it has not been answered (order.nowait)
+//   order      the input goes to the host as frames of one stream (docs/ui-next/terminal-channel-protocol.md section 4): one stream carries the terminal, with keys and a size (order.stream), what is typed comes out in the order it was typed
+//              with a size between the keys and each frame taking another time to arrive: by the host's own records every frame was applied, in the order it was sent, and the shell's size is the emulator's (order.echo), and a frame is
+//              sent at once, while the one before it has not been applied (order.nowait)
 //   bundle     the emulator costs nothing until the first terminal: not in the entry chunk or the entry stylesheet (bundle.entry), not requested before (bundle.lazy), requested after (bundle.fetched)
 //   hidden     a hidden terminal goes on reading, parsing and acknowledging, so that its shell is never stalled by the view, and draws nothing of the page's (docs/ui-next/status/T1-go.md 2.8.6, docs/ui-next/status/T2a.md): the first acknowledgement is
 //              made with the process (flow.on); the shell writes 2 MB and then 20 MB while the panel is hidden, and every byte is delivered, parsed and acknowledged (flow.hidden), the emulator is given every byte in order (hidden.drain), no
-//              byte is acknowledged before it was parsed (flow.paced), in a number of frames that follows from the bytes (hidden.frames) and in callbacks of bounded number, total time and length (hidden.work); the page's own document is not
+//              byte is acknowledged before it was parsed (flow.paced), in a number of frames that follows from the bytes (hidden.frames) and in callbacks of bounded number, total time and length, and in no task that is long (hidden.work; the browser counts long tasks in Chromium alone); the page's own document is not
 //              touched and xterm's own changes are bounded (hidden.draws); once everything was taken in it is at rest: no frame, no timer, no change of the document (hidden.rest)
 //   idle       an idle terminal runs no timer and asks for no frame (idle.timers), and renders nothing (idle.commits, development build)
 //   commits    no React commit for an output chunk (commits.chunk, development build)
@@ -57,6 +62,18 @@ import { sharedBuild } from '../../../packages/kit/probes/build-cache.mjs';
 import { ENGINES, launch } from '../../../packages/kit/probes/probe-lib.mjs';
 import { serve } from '../../../packages/kit/probes/serve.mjs';
 import { AXE } from './harness.mjs';
+import { createFindSections, FIND_CONTROLS, FIND_PARTS } from './terminal-find.mjs';
+import { ACCESSIBLE_CONTROLS, ACCESSIBLE_PARTS, createAccessibleSections } from './terminal-accessible.mjs';
+import { COPY_CONTROLS, COPY_PARTS, createCopySections } from './terminal-copy.mjs';
+import { createGutterSections, GUTTER_CONTROLS, GUTTER_PARTS } from './terminal-gutter.mjs';
+import { createRendererSections, RENDERER_CONTROLS, RENDERER_PARTS } from './terminal-renderer.mjs';
+import { createReattachSections, REATTACH_CONTROLS, REATTACH_PARTS } from './terminal-reattach.mjs';
+import { APPLY_CONTROLS, APPLY_PARTS, createApplySections } from './terminal-apply.mjs';
+import { createSettingsSections, SETTINGS_CONTROLS, SETTINGS_PARTS } from './terminal-settings.mjs';
+import { createPanesSections, PANES_CONTROLS, PANES_PARTS } from './terminal-panes.mjs';
+import { createFilelinksSections, FILELINKS_CONTROLS, FILELINKS_PARTS } from './terminal-filelinks.mjs';
+import { createUrlsSections, URLS_CONTROLS, URLS_PARTS } from './terminal-urls.mjs';
+import { createWhereSections, WHERE_CONTROLS, WHERE_PARTS } from './terminal-where.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -71,6 +88,9 @@ const PART = process.env.PART ?? '';
 const READER = process.env.SCREEN_READER ?? '';
 if (READER !== '' && READER !== 'on') throw new Error(`SCREEN_READER must be on or not set, it is ${JSON.stringify(READER)}`);
 const MODE = READER === 'on' ? ' [screen reader mode on]' : '';
+/** The main thread slowed this many times in the section `hidden` of Chromium (`CPU_SLOWDOWN=<n>`): a proof that a bound has room on a slower machine, set by no unit of CI. 1 is no slowdown. */
+const SLOWDOWN = process.env.CPU_SLOWDOWN === undefined || process.env.CPU_SLOWDOWN === '' ? 1 : Number(process.env.CPU_SLOWDOWN);
+if (!Number.isFinite(SLOWDOWN) || SLOWDOWN < 1) throw new Error(`CPU_SLOWDOWN must be a number of 1 or more, or not set, it is ${JSON.stringify(process.env.CPU_SLOWDOWN)}`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -83,9 +103,9 @@ const CONTROLS = {
   'lane-border': { assertion: 'geometry.lane', section: 'geometry', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalLane"]{border-block-start-color:rgb(255, 0, 0) !important}' }) },
   'button-size': { assertion: 'geometry.button', section: 'geometry', after: (page) => page.addStyleTag({ content: '[data-terminal-tool]{inline-size:32px !important;block-size:32px !important}' }) },
   'ring-back': { assertion: 'paint.ring', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"]:focus-within{outline:2px solid rgb(56, 113, 225) !important;outline-offset:-2px !important}' }) },
-  'scrollbar-block': { assertion: 'scrollbar.rest', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"]:not([data-scrollable]) .xterm-scrollable-element > .scrollbar.vertical{display:block !important;opacity:1 !important}' }) },
+  'scrollbar-block': { assertion: 'scrollbar.rest', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"]:not([data-scrollable]) .xterm-scrollable-element > .xterm-scrollbar.xterm-vertical{display:block !important;opacity:1 !important}' }) },
   // A scrollbar that stays once there is scrollback: it is forced only after the screen has something to scroll to, so the screen that does not scroll still passes `scrollbar.rest` and the thumb still passes `scrollbar.thin`.
-  'scrollbar-stuck': { assertion: 'scrollbar.hides', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"][data-scrollable] .xterm-scrollable-element > .scrollbar.vertical{opacity:1 !important;transition:none !important}' }) },
+  'scrollbar-stuck': { assertion: 'scrollbar.hides', section: 'paint', after: (page) => page.addStyleTag({ content: '[data-shell-part="terminalScreen"][data-scrollable] .xterm-scrollable-element > .xterm-scrollbar.xterm-vertical{opacity:1 !important;transition:none !important}' }) },
   'f6-trap': { assertion: 'keys.f6', section: 'keys', init: () => document.addEventListener('keydown', (event) => { if (event.key === 'F6') { event.stopImmediatePropagation(); } }, true) },
   'escape-leaves': { assertion: 'keys.escape', section: 'keys', init: () => document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { document.activeElement?.blur(); } }, true) },
   // A dialog that is open and not modal (what `show()` makes): Escape still says no (the browser's own cancel is told by hand), so only the modal assertion can see it.
@@ -93,8 +113,11 @@ const CONTROLS = {
   'resize-chatty': { assertion: 'resize.messages', section: 'resize', init: () => { const original = window.setTimeout.bind(window); window.setTimeout = (fn, ms, ...rest) => original(fn, ms === 100 ? 0 : ms, ...rest); } },
   // A hidden panel that asks for frames it has no use for: six loops of animation frames, for as long as the shell's output is being taken in (`stage: flood`, which is the 2 MB and then the 20 MB written while the panel is hidden).
   'hidden-frames': { assertion: 'hidden.frames', section: 'hidden', engines: ['chromium'], stage: 'flood', after: (page) => page.evaluate(() => { for (let n = 0; n < 6; n += 1) { const tick = () => { if (window.__phase === 'flood') requestAnimationFrame(tick); }; tick(); } }) },
-  // One callback of the page that holds the main thread for 150 ms while the shell's output is being taken in: the longest task, and a long task in Chromium, which the count of callbacks and the frames never see.
+  // One callback of the page that holds the main thread for 150 ms while the shell's output is being taken in: the longest callback (90 ms at most), which the count of callbacks and the frames never see. It is under the bound of a long task (250 ms): `hidden-long-task` is the one that is over it.
   'hidden-burn': { assertion: 'hidden.work', section: 'hidden', engines: ['chromium'], stage: 'flood', after: (page) => page.evaluate(() => { if (window.__burnInstalled) return; window.__burnInstalled = true; const original = window.setTimeout; window.setTimeout = (fn, ms, ...rest) => original(typeof fn === 'function' ? (...inner) => { if (!window.__burned && window.__phase === 'flood') { window.__burned = true; const until = performance.now() + 150; while (performance.now() < until); } return fn(...inner); } : fn, ms, ...rest); }) },
+  // One task of the page that holds the main thread for 400 ms while the shell's output is being taken in, and that no callback shows: it runs as a microtask after the first timer callback of the flood has returned, so the time the callbacks add up
+  // to and the longest of them do not see it, and only the browser's own count of long tasks (Chromium) does: 400 ms against the bound of 250.
+  'hidden-long-task': { assertion: 'hidden.longtask', section: 'hidden', engines: ['chromium'], stage: 'flood', after: (page) => page.evaluate(() => { if (window.__stallInstalled) return; window.__stallInstalled = true; const original = window.setTimeout; window.setTimeout = (fn, ms, ...rest) => original(typeof fn === 'function' ? (...inner) => { const result = fn(...inner); if (!window.__stalled && window.__phase === 'flood') { window.__stalled = true; queueMicrotask(() => { const until = performance.now() + 400; while (performance.now() < until); }); } return result; } : fn, ms, ...rest); }) },
   // A hidden panel that is not at rest once everything was taken in: a frame loop and an interval that go on (`stage: rest`: the shell's output has all been taken in).
   'hidden-rest': { assertion: 'hidden.rest', section: 'hidden', engines: ['chromium'], stage: 'rest', after: (page) => page.evaluate(() => { const tick = () => { if (window.__phase === 'rest') requestAnimationFrame(tick); }; tick(); setInterval(() => undefined, 500); }) },
   // A page that draws what a hidden terminal is given: every event delivered changes an attribute of the document, outside the emulator's own element.
@@ -142,12 +165,23 @@ const CONTROLS = {
   // the pty one column wider than it was asked to, so that the shell's size is not the emulator's.
   'early-size': { assertion: 'resize.none', section: 'size', engines: ['chromium'], query: 'control=early-size' },
   'size-off': { assertion: 'resize.cells', section: 'size', engines: ['chromium'], query: 'control=size-off' },
-  // The input as numbered calls (docs/ui-next/status/T1-go.md 2.4): a host that applies the calls in the order they arrive, a host that refuses the size call (a call that was refused is not an applied one), a page that sends what is typed one call at a time, calls numbered with a number missing, and an old call made as well.
-  'arrival-order': { assertion: 'order.echo', section: 'order', engines: ['chromium'], query: 'control=arrival-order' },
-  'resize-refused': { assertion: 'order.echo', section: 'order', engines: ['chromium'], query: 'control=resize-refused' },
+  // The input as frames of one stream (docs/ui-next/terminal-channel-protocol.md): a host that takes a size frame and keeps its size (a frame that was not applied is not a finished one: the shell's size is not the emulator's), and a page that sends what is typed one frame at a time, each after the one before was applied.
+  'resize-dropped': { assertion: 'order.echo', section: 'order', engines: ['chromium'], query: 'control=resize-dropped' },
+  // The GPU addon is made once for a terminal (#698 item 15): every WebGL context the page makes is lost 100 ms after it was made, so that the addon goes with it and the next showing makes another, as an engine that made one at every showing would.
+  'webgl-every-show': {
+    assertion: 'gpu.once',
+    section: 'size',
+    engines: ['chromium'],
+    init: () => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+        const context = getContext.call(this, kind, ...rest);
+        if (context !== null && (kind === 'webgl' || kind === 'webgl2')) setTimeout(() => context.getExtension('WEBGL_lose_context')?.loseContext(), 100);
+        return context;
+      };
+    },
+  },
   'input-serial': { assertion: 'order.nowait', section: 'order', engines: ['chromium'], query: 'control=input-serial' },
-  'seq-gap': { assertion: 'order.seq', section: 'order', engines: ['chromium'], query: 'control=seq-gap' },
-  'legacy-write': { assertion: 'order.legacy', section: 'order', engines: ['chromium'], query: 'control=legacy-write' },
   // After a no on the close question the focus goes where a keyboard is: something puts it on the pointer-only close button of the tab once the question is gone.
   'focus-close-button': { assertion: 'close.focus', section: 'close', engines: ['chromium'], stage: 'start', after: (page) => page.evaluate(() => { let asked = false; new MutationObserver(() => { const open = document.querySelector('dialog[role="alertdialog"]') !== null; if (open) asked = true; else if (asked) { asked = false; setTimeout(() => document.querySelector('[data-shell-part="sessionClose"]')?.focus(), 0); } }).observe(document.body, { childList: true, subtree: true }); }) },
   // The first Delete on the tab never reaches the tab, so that the question of that path is never asked: a path that is not asked is not let go on, and its keyboard is not looked at as if it had been.
@@ -162,12 +196,28 @@ const CONTROLS = {
   'busy-always': { assertion: 'close.idle', section: 'close', engines: ['chromium'], query: 'control=busy-always' },
   'busy-nameless': { assertion: 'close.busy', section: 'close', engines: ['chromium'], query: 'control=busy-nameless' },
   'unknown-idle': { assertion: 'close.unknown', section: 'close', engines: ['chromium'], query: 'control=unknown-idle' },
+  // The host counts the shell's children (a stopped vim, jobs in the background) and says idle all the same: nothing is asked and what is there is ended.
+  'children-idle': { assertion: 'close.children', section: 'close', engines: ['chromium'], query: 'control=children-idle' },
   'ask-never': { assertion: 'close.hang', section: 'close', engines: ['chromium'], stage: 'hang', after: (page) => page.evaluate(() => { const original = window.setTimeout.bind(window); window.setTimeout = (fn, ms, ...rest) => original(fn, ms === 1500 ? 1_000_000 : ms, ...rest); }) },
   // The host's refusal to find a shell has its words and no code; its plain start failure carries the code of a missing shell.
   'code-less': { assertion: 'start.unavailable', section: 'start', engines: ['chromium'], query: 'control=code-less' },
   'start-typed': { assertion: 'start.failed', section: 'start', engines: ['chromium'], query: 'control=start-typed' },
   // A violation that exists only in the lane of a terminal that could not start: an image with no text alternative.
   'axe-failed': { assertion: 'axe.unavailable', section: 'axe', engines: ['chromium'], stage: 'unavailable', after: (page) => page.evaluate(() => { const image = document.createElement('img'); image.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; document.querySelector('[data-shell-part="terminalLane"]').append(image); }) },
+  // The reattach assertions (docs/ui-next/status/T2-go.md, T2b): a terminal survives a reload of the page. Their far end, their sections and their controls are in terminal-reattach.mjs.
+  ...REATTACH_CONTROLS,
+  // The T3a assertions: find in the scrollback, the context menu, the links in the output. Their sections, their parts and their controls are in terminal-find.mjs.
+  ...FIND_CONTROLS,
+  ...GUTTER_CONTROLS,
+  ...WHERE_CONTROLS,
+  ...URLS_CONTROLS,
+  ...FILELINKS_CONTROLS,
+  ...SETTINGS_CONTROLS,
+  ...RENDERER_CONTROLS,
+  ...PANES_CONTROLS,
+  ...APPLY_CONTROLS,
+  ...COPY_CONTROLS,
+  ...ACCESSIBLE_CONTROLS,
 };
 if (CONTROL !== '' && CONTROL !== 'all' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be all or one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -212,8 +262,8 @@ const percentile = (values, p) => {
 };
 const round = (n) => Math.round(n * 100) / 100;
 
-/** The host's own numbers for its credit flow control (docs/ui-next/status/T1-go.md 2.8.6, `limits` of the answer to the create call): it stops reading the pty at `high` bytes delivered and not acknowledged, reads again at `low`, and a read is `read` bytes at most. `frame` and `hiddenFrame` are the shares of bytes a frame of the page takes at most while its screen is shown and while it is hidden (`FLOW.frame` and `FLOW.hiddenFrame` of screen.ts). */
-const FLOW = Object.freeze({ high: 1_048_576, low: 262_144, read: 20_480, frame: 524_288, hiddenFrame: 262_144 });
+/** The host's own numbers for its flow control (docs/ui-next/terminal-channel-protocol.md section 7, `limits` of the answer to the create call): it holds at most `inflight` bytes sent and not acknowledged once the page's first acknowledgement has turned the window on, and cuts a frame to the credit that is left. `frame` and `hiddenFrame` are the shares of bytes a frame of the page takes at most while its screen is shown and while it is hidden (`FLOW.frame` and `FLOW.hiddenFrame` of screen.ts). */
+const FLOW = Object.freeze({ inflight: 1_048_576, frame: 524_288, hiddenFrame: 262_144 });
 /** The bytes of one event of a burst of the fixture (twelve lines of 80 columns and one of 40, the first line numbered): what the shell writes while the panel is hidden, 2,000 of them and then 20,000. */
 const EVENT_BYTES = 1000;
 const FLOODS = Object.freeze([
@@ -270,7 +320,15 @@ async function calm(page, { stall = 400, limit = 15_000 } = {}) {
  * began is still a timer that fires). Installed before the page's own scripts.
  */
 const COUNTERS = () => {
-  const counts = (window.__count = { on: false, timeout: 0, interval: 0, raf: 0, fired: 0, frames: 0, busy: 0, longest: 0, active: 0 });
+  // The WebGL contexts the page asked for (the GPU addon's dispose() does not release its context in 0.19.0, and WebKit allows 16 live ones in a page): `gl.made` is every one made, `gl.live` is those not lost by the page.
+  const gl = (window.__gl = { made: 0 });
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    const context = getContext.call(this, kind, ...rest);
+    if (context !== null && (kind === 'webgl' || kind === 'webgl2')) gl.made += 1;
+    return context;
+  };
+  const counts = (window.__count = { on: false, timeout: 0, interval: 0, raf: 0, fired: 0, frames: 0, busy: 0, longest: 0, active: 0, what: [] });
   const alive = new Set();
   const wrap = (name, key, repeats) => {
     const original = window[name].bind(window);
@@ -287,6 +345,7 @@ const COUNTERS = () => {
               } finally {
                 const took = performance.now() - started;
                 counts.fired += 1;
+                if (counts.what.length < 8) counts.what.push(`${key}: ${String(callback).replace(/\s+/g, ' ').slice(0, 140)}`);
                 if (key === 'raf') counts.frames += 1;
                 counts.busy += took;
                 counts.longest = Math.max(counts.longest, took);
@@ -321,6 +380,7 @@ const COUNTERS = () => {
     waiting: window.__pty.log.waiting(),
     paused: window.__pty.log.paused(),
     acked: window.__pty.log.acked,
+    frames: window.__pty.log.receivedFrames,
     acks: window.__pty.log.acks.length,
     maxUnacked: window.__pty.log.maxUnacked,
     accepted: window.__engine.accepted,
@@ -397,11 +457,16 @@ async function startRefused(page) {
 const readTerminal = (page) =>
   page.evaluate(() => {
     const lane = document.querySelector('[data-shell-part="terminalLane"]');
+    // The lane's words, without the button of its actions (Restart): the button is read on its own (`restart`).
+    const words = lane === null ? null : lane.cloneNode(true);
+    const restart = lane?.querySelector('[data-shell-part="terminalRestart"]') ?? null;
+    words?.querySelectorAll('[data-shell-part="terminalRestart"]').forEach((button) => button.parentElement?.remove());
     return {
+      restart: restart !== null,
       session: [...document.querySelectorAll('[data-shell-part="sessionTabs"] [role="tab"]')].map((tab) => tab.getAttribute('aria-label') ?? ''),
       tools: [...document.querySelectorAll('[data-shell-part="panelTools"] [role="tab"]')].map((tab) => tab.textContent ?? ''),
       words: lane?.querySelector('span')?.textContent ?? '',
-      lane: lane?.textContent ?? '',
+      lane: words?.textContent ?? '',
       rows: [...document.querySelectorAll('.xterm-rows > div')].map((row) => (row.textContent ?? '').trimEnd()).filter((text) => text !== ''),
       input: document.querySelector('.xterm-helper-textarea')?.getAttribute('aria-label') ?? '',
     };
@@ -487,8 +552,9 @@ async function geometry(ctx) {
     panel: '[data-shell-part="panel"]',
     body: '[data-shell-part="terminalBody"]',
     tools: '[data-shell-part="terminalTools"]',
-    button: '[data-terminal-tool="clear"]',
-    button2: '[data-terminal-tool="copy"]',
+    button: '[data-terminal-tool="find"]',
+    button2: '[data-terminal-tool="clear"]',
+    button3: '[data-terminal-tool="copy"]',
     screen: '[data-shell-part="terminalScreen"]',
     lane: '[data-shell-part="terminalLane"]',
     row: '.xterm-rows > div:nth-child(1)',
@@ -499,7 +565,12 @@ async function geometry(ctx) {
       const el = document.querySelector(selector);
       if (el === null) return null;
       const computed = getComputedStyle(el);
-      return Object.fromEntries(props.map((prop) => [prop, computed.getPropertyValue(prop)]));
+      const values = Object.fromEntries(props.map((prop) => [prop, computed.getPropertyValue(prop)]));
+      // The status lane borrows the panel's fill; compare the plane actually visible behind it.
+      for (let parent = el.parentElement; values['background-color'] === 'rgba(0, 0, 0, 0)' && parent !== null; parent = parent.parentElement) {
+        values['background-color'] = getComputedStyle(parent).backgroundColor;
+      }
+      return values;
     };
     return {
       screen: css('[data-shell-part="terminalScreen"]', ['background-color', 'outline-width', 'outline-style', 'outline-color', 'outline-offset']),
@@ -514,12 +585,18 @@ async function geometry(ctx) {
   const ref = REF.viewports[engine]?.[vp] ?? REF.viewports.webkit[vp];
   check('geometry.body', rectNear(r.panel, ref.panel) && rectNear(r.body, ref.body), `${tag}: panel ${JSON.stringify(r.panel)} body ${JSON.stringify(r.body)}, the mock's ${JSON.stringify(ref.panel)} ${JSON.stringify(ref.body)}`);
   check('geometry.tools', rectNear(r.tools, ref.tools), `${tag}: the toolbar column is ${JSON.stringify(r.tools)}, the mock's ${JSON.stringify(ref.tools)}`);
-  check('geometry.button', rectNear(r.button, ref.firstButton), `${tag}: the first button is ${JSON.stringify(r.button)}, the mock's ${JSON.stringify(ref.firstButton)}`);
+  check('geometry.button', rectNear(r.button, ref.firstButton), `${tag}: the first button (Find) is ${JSON.stringify(r.button)}, the mock's ${JSON.stringify(ref.firstButton)}`);
   check('geometry.screen', rectNear(r.screen, ref.screen), `${tag}: the screen is ${JSON.stringify(r.screen)}, the mock's ${JSON.stringify(ref.screen)}`);
   check('geometry.lane', rectNear(r.lane, ref.lane), `${tag}: the lane is ${JSON.stringify(r.lane)}, the mock's ${JSON.stringify(ref.lane)}`);
   check('geometry.rows', rectNear(r.row, ref.firstRow, 1) || (near(r.row?.[1], ref.firstRow[1]) && near(r.row?.[3], ref.firstRow[3]) && near(r.row?.[0], ref.firstRow[0] + REF.rules.inset)), `${tag}: the first row is ${JSON.stringify(r.row)}, the mock's ${JSON.stringify(ref.firstRow)} (its text starts ${String(REF.rules.inset)} px in)`);
 
-  check('geometry.button', near(r.button2?.[1] - r.button?.[1], REF.rules.buttonPitch), `${tag}: the buttons are ${String(r.button2?.[1] - r.button?.[1])} px apart, the mock's ${String(REF.rules.buttonPitch)}`);
+  // Clear and Copy selection take the mock's next two slots, one pitch apart (the mock's column goes on with Paste and the rest, which the host's toolbar does not have yet).
+  const slot = (index) => [ref.firstButton[0], ref.firstButton[1] + index * REF.rules.buttonPitch, ref.firstButton[2], ref.firstButton[3]];
+  check(
+    'geometry.button',
+    near(r.button2?.[1] - r.button?.[1], REF.rules.buttonPitch) && near(r.button3?.[1] - r.button2?.[1], REF.rules.buttonPitch) && rectNear(r.button2, slot(1)) && rectNear(r.button3, slot(2)),
+    `${tag}: Find, Clear and Copy selection are ${String(r.button2?.[1] - r.button?.[1])} and ${String(r.button3?.[1] - r.button2?.[1])} px apart, the mock's ${String(REF.rules.buttonPitch)}; Clear is ${JSON.stringify(r.button2)}, the mock's second slot ${JSON.stringify(slot(1))}; Copy selection is ${JSON.stringify(r.button3)}, its third ${JSON.stringify(slot(2))}`,
+  );
   check('geometry.lane', near(r.lane?.[3], REF.rules.laneHeight) && style.lane?.['border-top-color'] === REF.rules.laneBorderTop && style.lane?.['background-color'] === REF.rules.laneBackground, `${tag}: the lane is ${style.lane?.height} with a ${style.lane?.['border-top-color']} border on ${style.lane?.['background-color']}, the mock's ${REF.rules.laneHeight} px, ${REF.rules.laneBorderTop} on ${REF.rules.laneBackground}`);
   check('geometry.rows', near(r.row2?.[1] - r.row?.[1], REF.rules.rowPitch) && style.row?.['font-size'] === `${REF.rules.fontSize}px`, `${tag}: the rows are ${String(r.row2?.[1] - r.row?.[1])} px apart at ${style.row?.['font-size']}, the mock's ${REF.rules.rowPitch} px at ${REF.rules.fontSize}px (swatch ${JSON.stringify(style.font)})`);
   check('geometry.colors', style.screen?.['background-color'] === REF.rules.screenBackground && style.foreground?.color === REF.rules.rowText, `${tag}: the screen is ${style.screen?.['background-color']} with text ${style.foreground?.color}, the mock's ${REF.rules.screenBackground} and ${REF.rules.rowText}`);
@@ -531,14 +608,48 @@ async function geometry(ctx) {
 
 // ---------------------------------------------------------------------------------------------------- words
 async function words(ctx) {
-  const { browser, origin, viewport, engine } = ctx;
-  if (ctx.vp !== '1440x900') return;
+  const { browser, origin, viewport, engine, vp } = ctx;
+  const tag = `${engine} ${vp}`;
   const page = await open(browser, origin, viewport, { query: 'renderer=dom' });
   await page.click('[data-shell-part="panelToggle"]');
-  await page.waitForSelector('[data-shell-part="panelEmpty"]');
-  const empty = await page.evaluate(() => ({ text: document.querySelector('[data-shell-part="panelEmpty"]')?.innerText, buttons: [...document.querySelectorAll('[data-shell-part="panelEmpty"] button')].map((b) => b.textContent) }));
-  check('words.empty', /No terminals/.test(empty.text ?? '') && /Start a shell in this window\. A session stays available when you switch tabs\./.test(empty.text ?? '') && empty.buttons.length === 1 && empty.buttons[0] === 'New terminal', `${engine}: the empty tool says ${JSON.stringify(empty)}`);
-  await page.click('[data-shell-part="panelEmpty"] button');
+  const state = page.locator('[data-shell-part="panelEmpty"] > [data-ov-part="empty-state"]');
+  await state.waitFor();
+  const empty = await state.evaluate((element) => ({
+    title: element.querySelector(':scope > [data-ov-part="title"]')?.textContent,
+    hint: element.querySelector(':scope > [data-ov-part="hint"]')?.textContent,
+    buttons: [...element.parentElement.querySelectorAll('button')].map((button) => button.textContent),
+    role: element.parentElement.getAttribute('role'),
+  }));
+  check('words.empty', empty.title === 'No terminals' && empty.hint === 'Start a shell in this window. A session stays available when you switch tabs.' && empty.buttons.length === 1 && empty.buttons[0] === 'New terminal' && empty.role === 'status', `${tag}: the empty tool says ${JSON.stringify(empty)}`);
+
+  const placement = () => state.evaluate((element) => {
+    const region = element.parentElement;
+    const outer = region.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const { flexDirection, flexWrap } = getComputedStyle(element);
+    return {
+      flexDirection,
+      flexWrap,
+      inlineOffset: (box.left + box.right - outer.left - outer.right) / 2,
+      blockOffset: (box.top + box.bottom - outer.top - outer.bottom) / 2,
+      fits: region.scrollWidth <= region.clientWidth && region.scrollHeight <= region.clientHeight,
+    };
+  });
+  const centered = (read) => read.fits && near(read.inlineOffset, 0) && near(read.blockOffset, 0);
+  const normal = await placement();
+  check('words.empty-stack', normal.flexDirection === 'column' && centered(normal), `${tag}: at normal height the empty stack is ${JSON.stringify(normal)}`);
+  const splitter = page.getByRole('separator', { name: 'Resize panel' });
+  await splitter.press('Home');
+  const short = await placement();
+  check('words.empty-row', (await splitter.getAttribute('aria-valuenow')) === '120' && short.flexDirection === 'row' && short.flexWrap === 'wrap' && centered(short), `${tag}: at minimum height the empty row is ${JSON.stringify(short)}`);
+  report.numbers[`words empty ${tag}`] = { normal, short };
+  if (vp !== '1440x900') {
+    await page.context().close();
+    return;
+  }
+
+  await splitter.press('Enter');
+  await state.getByRole('button', { name: 'New terminal', exact: true }).click();
   await page.waitForSelector('.xterm-helper-textarea', { timeout: 20_000 });
   await page.waitForFunction(() => window.__engine.writes > 0);
   await sleep(500);
@@ -557,7 +668,7 @@ async function words(ctx) {
       laneRole: document.querySelector('[data-shell-part="terminalLane"]')?.getAttribute('role'),
     };
   });
-  check('words.toolbar', toolbar.label === 'Terminal tools' && toolbar.orientation === 'vertical' && JSON.stringify(toolbar.names) === JSON.stringify(['Clear', 'Copy selection']) && toolbar.copyDisabled === 'true' && toolbar.copyReason === 'Select text in the terminal first', `${engine}: the toolbar is ${JSON.stringify(toolbar)}`);
+  check('words.toolbar', toolbar.label === 'Terminal tools' && toolbar.orientation === 'vertical' && JSON.stringify(toolbar.names) === JSON.stringify(['Find', 'Clear', 'Copy selection', 'Rename session', 'Split terminal']) && toolbar.copyDisabled === 'true' && toolbar.copyReason === 'Select text in the terminal first', `${engine}: the toolbar is ${JSON.stringify(toolbar)}`);
   check('words.input', toolbar.input === 'Terminal input, zsh' && /^Escape and Tab go to the shell\. Press F6 to move to the next part of the window/.test(toolbar.hint ?? ''), `${engine}: the input is ${JSON.stringify([toolbar.input, toolbar.hint])}`);
   check('words.running', toolbar.lane === '' && toolbar.laneRole === 'status', `${engine}: the lane of a running session says ${JSON.stringify(toolbar.lane)} (role ${toolbar.laneRole})`);
   // Ended: the process exits with code 0 (the host's typed end); the lane says so, input is off, the transcript keeps its lines and ends with the exit line (`ended.*` has the other ways a process ends).
@@ -700,7 +811,7 @@ async function ended(ctx) {
     const read = await readTerminal(page);
     const tail = read.rows.slice(-one.tail.length);
     const said = `${one.words} ${NOTE}`;
-    check(one.assertion, read.words === one.words && read.lane === said && JSON.stringify(tail) === JSON.stringify(one.tail) && read.session[0] === 'zsh, ended', `${engine}: after "${one.command}" the lane says ${JSON.stringify(read.lane)} (${JSON.stringify(said)}), the last lines of the transcript are ${JSON.stringify(tail)} (${JSON.stringify(one.tail)}) and the session's tab is ${JSON.stringify(read.session)} (zsh, ended)`);
+    check(one.assertion, read.words === one.words && read.lane === said && read.restart === true && JSON.stringify(tail) === JSON.stringify(one.tail) && read.session[0] === 'zsh, ended', `${engine}: after "${one.command}" the lane says ${JSON.stringify(read.lane)} (${JSON.stringify(said)}) and offers Restart: ${String(read.restart)}, the last lines of the transcript are ${JSON.stringify(tail)} (${JSON.stringify(one.tail)}) and the session's tab is ${JSON.stringify(read.session)} (zsh, ended)`);
     await page.context().close();
   }
 }
@@ -899,6 +1010,24 @@ async function close(ctx) {
   await hang.getByRole('alertdialog').waitFor({ timeout: 6000 }).catch(() => undefined);
   const silent = await askedOf(hang);
   const silentAfter = await hang.evaluate(() => (window.__closing.questions[0] ?? Infinity) - (window.__closing.pressed[0] ?? 0));
+  // The host counts the children of the shell (docs/ui-next/status/T8-busy.md): a vim stopped with `:stop`, jobs in the background, and says so with the count; the question words them, and the page infers nothing.
+  const children = [
+    ['stopped', 'vim is stopped in this terminal. This ends the terminal session and stops it.'],
+    ['jobs', '2 jobs are running in this terminal. This ends the terminal session and stops them.'],
+    ['mixed', '3 jobs are running or stopped in this terminal. This ends the terminal session and stops them.'],
+  ];
+  const wording = [];
+  for (const [mode, words] of children) {
+    const kids = await open(browser, origin, viewport, { query: `renderer=dom&busy=${mode}`, control: ctx.control });
+    await start(kids);
+    await watchClose(kids);
+    await kids.click('[data-shell-part="sessionClose"]');
+    await kids.getByRole('alertdialog').waitFor({ timeout: 5000 }).catch(() => undefined);
+    const asked = await askedOf(kids);
+    wording.push({ mode, words, title: asked?.title, body: asked?.body, closed: await kids.evaluate(() => window.__pty.log.closed.length) });
+    await kids.context().close();
+  }
+  check('close.children', wording.every((one) => one.title === TITLE && one.body === one.words && one.closed === 0), `${engine}: the host counts what is below the shell and the question says ${JSON.stringify(wording.map((one) => ({ [one.mode]: one.body })))} (${JSON.stringify(children.map(([, words]) => words))}); nothing was closed without the question`);
   check('close.hang', silent?.title === TITLE && silent.body === GENERAL && silentAfter >= 1_400 && silentAfter <= 4_000, `${engine}: the host never answered: the question says ${JSON.stringify(silent)} (${JSON.stringify(GENERAL)}) ${String(round(silentAfter))} ms after the press (after the wait of 1,500 ms: not before 1,400 and within 4,000)`);
   await hang.context().close();
 }
@@ -962,6 +1091,22 @@ async function size(ctx) {
     cycled = await sizes();
   }
 
+  if (vp === '1440x900') {
+    // The panel hidden and shown 40 times: one terminal, one GPU context (#698 item 15: the addon is made once for a terminal, not at every showing).
+    const before = await page.evaluate(() => window.__gl.made);
+    for (let cycle = 0; cycle < 40; cycle += 1) {
+      await page.click('[data-shell-part="panelToggle"]');
+      await sleep(60);
+      await page.click('[data-shell-part="panelToggle"]');
+      await sleep(120);
+    }
+
+    await sleep(300);
+    const after = await page.evaluate(() => window.__gl.made);
+    check('gpu.once', after - before === 0 && after <= 1, `${engine} ${vp}: ${String(before)} WebGL contexts were made before 40 hidings and showings of the panel and ${String(after)} after them (one terminal: at most 1, and none made by a showing)`);
+    note(`gpu ${engine} ${vp}: ${String(after)} WebGL contexts after 40 hidings and showings of one terminal`);
+  }
+
   check('resize.none', started.length === 1 && (vp !== '1440x900' || cycled.length === 1), `${engine} ${vp}: the log of sizes holds ${String(started.length)} after the start and ${vp === '1440x900' ? String(cycled.length) : 'no look'} after the panel was hidden and shown (the create call's, and nothing after it, is right): ${JSON.stringify(cycled.length > 0 ? cycled : started)}`);
   const same = (a, b) => a !== null && a !== undefined && a.rows === b.rows && a.cols === b.cols;
   check('resize.cells', same(read.reported, read.grid) && same(read.fit, read.grid) && started.length >= 1 && started[0][0] === read.grid.rows, `${engine} ${vp}: the shell reports ${JSON.stringify(read.reported)} (rows, columns), the emulator's grid is ${JSON.stringify(read.grid)} and the renderer in place measures ${JSON.stringify(read.fit)}, the create call's size ${JSON.stringify(started[0])}; renderers asked for: ${JSON.stringify(read.renderers)}`);
@@ -972,11 +1117,10 @@ async function size(ctx) {
 
 // ---------------------------------------------------------------------------------------------------- order
 /**
- * The input goes to the host as numbered calls (docs/ui-next/status/T1-go.md 2.4), and the host puts them in the order of their numbers whatever order they arrive in. The page numbers every call, the keys and the sizes with one
- * counter, from 1 (`order.seq`: read from the log of the calls the fixture's host took, in the order they were made), and never makes the old calls (`order.legacy`). What is typed comes out of the shell in the order it was typed
- * (`order.echo`) when the calls take up to 40 ms to arrive, each a different time, and with one inversion that is known: the call that sets the size takes 600 ms to arrive, and the keys typed right after it arrive first. The host's own
- * records of arrival and application say what happened: every call was applied (a call that was refused is not a finished one), and the calls were applied in the order of their numbers, the keys and the size together. A call is made at
- * once, whatever became of the one before it (`order.nowait`): the keys made after the size call arrive before it, and, with the host slow to apply a call (1.5 s), the next keys are made while it has not been answered.
+ * The input goes to the host as frames of ONE stream (docs/ui-next/terminal-channel-protocol.md section 4), and the order is the stream's: the keys and the sizes are applied in the order the page sent them, whatever time each takes to
+ * arrive (`order.stream`: one stream was opened for the terminal, and what was sent was keys and a size). What is typed comes out of the shell in the order it was typed (`order.echo`) when the frames take up to 40 ms to arrive, each a different
+ * time, with a size between the keys: by the host's own record every frame was applied (a frame the host took and did not apply is not a finished one), in the order they were sent, and the size the shell reports is the emulator's. A frame is sent
+ * at once, whatever became of the one before it (`order.nowait`): with the host slow to apply a frame (1.5 s), the keys that follow are sent while it has not been applied.
  */
 async function order(ctx) {
   const { browser, origin, viewport, engine } = ctx;
@@ -984,64 +1128,64 @@ async function order(ctx) {
   const page = await open(browser, origin, viewport, { query: 'renderer=dom', control: ctx.control });
   await start(page);
   const LINE_TYPED = 'the quick brown fox jumps over the lazy dog 0123456789';
-  // Calls that take up to 40 ms to arrive, each a different time: the transport does not deliver them in the order they were made. And one inversion that is known: the call that sets the size takes 600 ms to arrive, so the keys
-  // typed right after it, which take 40 ms at most, arrive before it.
+  // Frames that take up to 40 ms to arrive, each a different time, but in order: the transport is one ordered connection.
   await page.evaluate(() => {
     window.__pty.net.latency = 40;
-    window.__pty.net.late = { kind: 'resize', calls: 1, ms: 600 };
   });
+  const before = await page.evaluate(() => window.__pty.log.calls.length);
   await page.keyboard.type(LINE_TYPED.slice(0, 20));
-  // A size between the keys: the panel's own splitter changes the height of the screen, and the feed tells the host the new size with the next number.
+  // A size between the keys: the panel's own splitter changes the height of the screen, and the feed sends the host the new size.
   await page.locator('[data-shell-part="panelHandle"]').focus();
   await page.evaluate(() => document.querySelector('[data-shell-part="panelHandle"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })));
-  // The keys are typed as soon as the size call is made, and not at a time that was guessed.
-  const sized = await page.waitForFunction(() => window.__pty.log.calls.some((call) => call.kind === 'resize'), null, { timeout: 10_000 }).then(() => true, () => false);
+  // The keys are typed as soon as the size frame is sent, and not at a time that was guessed.
+  const sized = await page.waitForFunction((from) => window.__pty.log.calls.slice(from).some((call) => call.kind === 'resize'), before, { timeout: 10_000 }).then(() => true, () => false);
   await page.locator('.xterm-helper-textarea').focus();
   await page.keyboard.type(LINE_TYPED.slice(20));
-  // Every call the host took is applied: a call it refused is not a finished call, and the wait ends at one.
+  // Every frame the host took is applied: a frame it took and did not apply is not a finished one, and the wait ends at one.
   const finished = await page
     .waitForFunction(
-      (text) => {
+      ({ text, from }) => {
         const { calls, writes } = window.__pty.log;
-        return calls.some((call) => call.outcome !== 'sent' && call.outcome !== 'applied') || (writes.join('').length >= text.length && calls.every((call) => call.outcome === 'applied'));
+        const mine = calls.slice(from);
+        return mine.some((call) => call.outcome !== 'sent' && call.outcome !== 'applied') || (writes.join('').length >= text.length && mine.every((call) => call.outcome === 'applied'));
       },
-      LINE_TYPED,
+      { text: LINE_TYPED, from: before },
       { timeout: 10_000 },
     )
     .then(() => true, () => false);
-  await sleep(300);
-  const made = await page.evaluate(() => ({
-    calls: window.__pty.log.calls.map((call) => ({ kind: call.kind, seq: call.seq, outcome: call.outcome, arrival: call.arrival, application: call.application })),
-    applied: window.__pty.log.writes.join(''),
-    legacy: window.__pty.log.legacy,
+  // The line typed was never sent: the interrupt clears it, so that the command that follows is the command.
+  await page.keyboard.press('Control+c');
+  await typeLine(page, 'size');
+  await page.waitForFunction(() => window.__pty.log.sizeReports.length > 0, null, { timeout: 5000 }).catch(() => undefined);
+  const made = await page.evaluate((from) => ({
+    calls: window.__pty.log.calls.slice(from).map((call) => ({ kind: call.kind, outcome: call.outcome, application: call.application })),
+    applied: window.__pty.log.writes.join('').slice(0, 54),
+    streams: window.__pty.log.streams,
+    reported: window.__pty.log.sizeReports.at(-1) ?? null,
+    grid: window.__engine.grid(),
     rows: [...document.querySelectorAll('.xterm-rows > div')].map((row) => (row.textContent ?? '').trimEnd()).filter((text) => text !== ''),
-  }));
-  const seqs = made.calls.map((call) => call.seq);
-  // The host's records: the calls in the order it applied them (the numbers of the ones it applied), and how many keys made after the size call arrived before it.
-  const byApplication = made.calls.filter((call) => call.application !== null).sort((a, b) => a.application - b.application).map((call) => call.seq);
-  const sorted = byApplication.every((seq, index) => index === 0 || seq > byApplication[index - 1]);
+  }), before);
+  const byApplication = made.calls.filter((call) => call.application !== null).map((call) => call.application);
+  const sorted = byApplication.every((application, index) => index === 0 || application > byApplication[index - 1]);
   const unapplied = made.calls.filter((call) => call.application === null || call.outcome !== 'applied');
-  const resize = made.calls.find((call) => call.kind === 'resize');
-  const overtook = resize === undefined || resize.arrival === null ? 0 : made.calls.filter((call) => call.kind === 'write' && call.seq > resize.seq && call.arrival !== null && call.arrival < resize.arrival).length;
-  check('order.seq', seqs.length > 0 && seqs.every((seq, index) => seq === index + 1) && made.calls.some((call) => call.kind === 'resize') && made.calls.some((call) => call.kind === 'write'), `${engine}: the input calls were numbered ${JSON.stringify(seqs)} in the order they were made (1, 2, 3 ... with the keys and the size together is right): ${JSON.stringify(made.calls.map((call) => `${call.kind[0]}${String(call.seq)}`))}`);
-  check('order.legacy', made.legacy.length === 0, `${engine}: the page made the old calls ${JSON.stringify(made.legacy.slice(0, 4))} (${String(made.legacy.length)} in all; none is right)`);
+  check('order.stream', made.streams === 1 && made.calls.some((call) => call.kind === 'resize') && made.calls.some((call) => call.kind === 'write'), `${engine}: ${String(made.streams)} streams were opened for one terminal (one is right), and the frames sent were ${JSON.stringify(made.calls.map((call) => call.kind[0]))} (keys and a size)`);
   check(
     'order.echo',
-    finished && sized && unapplied.length === 0 && made.calls.length > 0 && sorted && made.applied === LINE_TYPED && made.rows.some((row) => row.includes(LINE_TYPED)),
-    `${engine}: with calls that arrive in another order than they were made in, the host applied ${String(byApplication.length)} of ${String(made.calls.length)} calls${unapplied.length === 0 ? '' : ` (not applied: ${JSON.stringify(unapplied.slice(0, 4).map((call) => `${call.kind[0]}${String(call.seq)} ${call.outcome}`))})`} in the order ${JSON.stringify(byApplication.slice(0, 24))} (${sorted ? 'the order of their numbers' : 'not the order of their numbers'}), the shell was given ${JSON.stringify(made.applied)} (${JSON.stringify(LINE_TYPED)} was typed) and echoed ${JSON.stringify(made.rows.at(-1))}${finished ? '' : '; the calls were not all applied in 10 s'}${sized ? '' : '; no size call was made'}`,
+    finished && sized && unapplied.length === 0 && made.calls.length > 0 && sorted && made.applied === LINE_TYPED && made.reported !== null && made.reported.rows === made.grid.rows && made.reported.cols === made.grid.cols,
+    `${engine}: with frames that take another time each to arrive, the host applied ${String(byApplication.length)} of ${String(made.calls.length)} frames${unapplied.length === 0 ? '' : ` (not applied: ${JSON.stringify(unapplied.slice(0, 4).map((call) => `${call.kind[0]} ${call.outcome}`))})`} ${sorted ? 'in the order they were sent' : 'NOT in the order they were sent'}, the shell was given ${JSON.stringify(made.applied)} (${JSON.stringify(LINE_TYPED)} was typed), the shell reports a size of ${JSON.stringify(made.reported)} and the emulator's grid is ${JSON.stringify(made.grid)}${finished ? '' : '; the frames were not all applied in 10 s'}${sized ? '' : '; no size frame was sent'}`,
   );
-  // The host is slow to apply the next call (1.5 s) and no longer takes its time to receive them: a key typed meanwhile is made at once.
+  // The host is slow to apply the next frame (1.5 s) and the frames no longer take their time to arrive: a key typed meanwhile is sent at once.
   await page.evaluate(() => { window.__pty.net.latency = 0; window.__pty.net.hold = { calls: 1, ms: 1500 }; });
   const mark = await page.evaluate(() => window.__pty.log.calls.length);
   await page.keyboard.press('Control+c');
-  await sleep(100);
   await page.keyboard.type('xy');
-  await sleep(400);
-  const slow = await page.evaluate((from) => window.__pty.log.calls.slice(from).map((call) => ({ at: call.at, answeredAt: call.answeredAt, seq: call.seq })), mark);
-  const unanswered = slow.length > 0 && slow[0].answeredAt === null;
-  check('order.nowait', overtook >= 1 && slow.length >= 3 && unanswered && slow.slice(1).every((call) => call.answeredAt === null || call.at < (slow[0].answeredAt ?? Infinity)), `${engine}: ${String(overtook)} keys made after the size call arrived before it (1 or more is right: they are made while it is on its way); with the host slow to apply a call, ${String(slow.length)} calls were made in 500 ms (3 or more is right: the one it is slow with and the keys behind it), the first answered: ${String(!unanswered)}`);
-  note(`order ${engine}: ${String(seqs.length)} calls numbered ${String(seqs[0])} to ${String(seqs.at(-1))}, applied in the order of their numbers although ${String(overtook)} keys made after the size call arrived before it, the shell was given the line typed in the order it was typed; with the first of three calls slow, ${String(slow.length)} were made in 500 ms`);
-  report.numbers[`order ${engine}`] = { calls: made.calls, overtook, slow };
+  const slow = await page
+    .waitForFunction((from) => (window.__pty.log.calls.length - from >= 3 ? window.__pty.log.calls.slice(from).map((call) => ({ kind: call.kind, appliedWhenSent: call.appliedWhenSent })) : null), mark, { timeout: 5000 })
+    .then((handle) => handle.jsonValue(), () => []);
+  // Read from what the page recorded at each send, and not from a look at the log: the third frame was sent while none of the three had been applied, however late the probe looks.
+  check('order.nowait', slow.length >= 3 && slow[2].appliedWhenSent === slow[0].appliedWhenSent, `${engine}: with the host slow to apply a frame, ${String(slow.length)} frames were sent (3 or more is right: the one it is slow with and the keys behind it) while ${String((slow[2]?.appliedWhenSent ?? 0) - (slow[0]?.appliedWhenSent ?? 0))} of them had been applied when the third was sent (none is right)`);
+  note(`order ${engine}: ${String(made.calls.length)} frames on ${String(made.streams)} stream, applied in the order they were sent, the shell was given the line typed in the order it was typed; with the first of three frames slow, ${String(slow.length)} were sent`);
+  report.numbers[`order ${engine}`] = { calls: made.calls, slow };
   await page.context().close();
 }
 
@@ -1130,19 +1274,23 @@ const earlyAcks = (page) => page.evaluate(() => window.__pty.log.ackState.filter
  * acknowledged, and the host has no pause left (`flow.hidden`); the emulator was given every byte in the order the shell wrote them (`hidden.drain`: the numbered events are where they belong); in a number of frames that follows from the bytes
  * (`hidden.frames`: a frame takes `FLOW.hiddenFrame` bytes, and what xterm asks for besides is counted too); in callbacks that are bounded in number, in their time added up and in the longest of them (`hidden.work`); and the page's own
  * document is not touched while xterm's own is bounded (`hidden.draws`: xterm measures and updates its scrollbar in a hidden element, which costs mutations that grow with what it is given). No byte is acknowledged before it was
- * parsed (`flow.paced`). Once everything is in, the page is at rest: no frame, no timer, no change (`hidden.rest`). The bounds are counts, and times with at least 3 times the room the laptop needs.
+ * parsed (`flow.paced`). Once everything is in, the page is at rest: no frame, no timer, no change (`hidden.rest`). The bounds are counts, and times that keep at least 3 times the laptop's figure and 1.5 times the worst the runner showed (the comment above `hidden.work`).
  */
 async function hidden(ctx) {
   const { browser, origin, viewport, engine } = ctx;
   if (ctx.vp !== '1440x900') return;
   const page = await open(browser, origin, viewport, { control: ctx.control });
   await start(page);
-  // The host's flow control is turned on with the process: the first acknowledgement, of nothing yet, is made as soon as the host has answered the call that started it, before any byte of the shell's was delivered to the page, given to the emulator or parsed.
+  // The host's window is turned on with the stream: the first acknowledgement, of nothing yet, is made as soon as the host's ready is read, before any byte of the shell's was given to the emulator or parsed.
   const first = await page.evaluate(() => window.__pty.log.ackState[0] ?? null);
-  check('flow.on', first !== null && first.count === 0 && first.exists && first.delivered === 0 && first.accepted === 0 && first.parsed === 0, `${engine}: the first AckTerminal call was ${JSON.stringify(first)}: it must be made with the process (count 0, the session there) before any byte was delivered, given to the emulator or parsed`);
+  check('flow.on', first !== null && first.count === 0 && first.exists && first.accepted === 0 && first.parsed === 0, `${engine}: the first acknowledgement was ${JSON.stringify(first)}: it must be made with the stream (count 0, the host's ready read) before any byte was given to the emulator or parsed`);
   await typeLine(page, 'hello');
   const cdp = engine === 'chromium' ? await page.context().newCDPSession(page) : null;
   await cdp?.send('Performance.enable');
+  if (cdp !== null && SLOWDOWN > 1) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
+    note(`hidden ${engine}: the main thread is slowed ${String(SLOWDOWN)} times (CPU_SLOWDOWN: a proof, no unit of CI sets it)`);
+  }
   await page.click('[data-shell-part="panelToggle"]');
   await sleep(400);
   const hooks = { cdp, perturb: (stage) => perturb(ctx, page, stage) };
@@ -1157,15 +1305,31 @@ async function hidden(ctx) {
     const tag = `${engine}, ${flood.name} written while the panel was hidden`;
     check('flow.hidden', calmed.calm && gained.delivered === bytes && settled.waiting === 0 && settled.paused === false && gained.acked === bytes, `${tag}: ${calmed.calm ? '' : `what came before the burst was still moving after ${String(calmed.waited)} ms (${JSON.stringify(calmed.last)}), so there was no baseline to count it from; `}the burst took the host ${burst.paused ? 'past its mark, to a pause' : 'to no pause'} (${String(burst.waiting)} B waiting in the pty), and then ${String(gained.delivered)} of ${String(bytes)} B were delivered, ${String(gained.acked)} acknowledged, ${String(settled.waiting)} B still wait in the pty and the host is ${settled.paused ? 'paused' : 'not paused'}`);
     check('hidden.drain', gained.accepted === gained.delivered && settled.parsed === settled.accepted && checked.bad === 0 && checked.checked >= Math.floor((gained.delivered / EVENT_BYTES) * 0.9), `${tag}: the emulator was given ${String(gained.accepted)} of the ${String(gained.delivered)} B delivered and parsed ${String(settled.parsed)} of ${String(settled.accepted)}, ${String(checked.bad)} of ${String(checked.checked)} numbered events looked at were not where they belong${checked.first === null ? '' : ` (first: ${JSON.stringify(checked.first)})`}`);
-    const frames = Math.ceil(5.5 * units) + 20;
-    check('hidden.frames', during.raf <= frames, `${tag}: the page asked for ${String(during.raf)} frames to take it in (${String(frames)} at most: 5.5 times the ${String(Math.round(units * 10) / 10)} frames of ${String(FLOW.hiddenFrame)} B the bytes need, and 20)`);
+    // What the page takes in follows from the bytes AND from how many frames the host delivered them in: the stream hands the page one frame in a task of its own (at most 64 KiB, and at most the credit the page's acknowledgements left), and the page asks for about one frame of its own for each one it is handed.
+    const deliveries = settled.frames - before.frames;
+    const frames = Math.ceil(1.5 * units) + 80 + deliveries;
+    check('hidden.frames', during.raf <= frames, `${tag}: the page asked for ${String(during.raf)} frames to take it in (${String(frames)} at most: 1.5 times the ${String(Math.round(units * 10) / 10)} frames of ${String(FLOW.hiddenFrame)} B the bytes need, 80, and 1 for each of the ${String(deliveries)} output frames the host delivered)`);
     const timers = Math.ceil(5 * units) + 40;
     const ran = during.fired - during.frames;
-    const busy = 80 * MB + 150;
+    const busy = 80 * MB + 250;
+    // The bounds that are times come from the runner, not the laptop (docs/ui-next/status/PT2/terminal-samples.txt: 228 processes of this section in the logs of 21 runs of the kit probes workflow on 2026-11-24, in Chromium, and WebKit in the 21 of the probe
+    // itself); each keeps at least 1.5 times the worst the runner showed, and 3 times the laptop's. A CALLBACK (a timer or a frame, the page's or xterm's), 2 MB burst: 13.2 to 45.7 ms, median 18.3, in Chromium and 17 to 33 ms in WebKit; 90 ms is 2.0 and
+    // 2.7 times the worst and 4.9 times the median (it was 60: 1.3 times). The TIME ADDED UP, 2 MB burst: 54 to 156 ms in Chromium and 126 to 249 in WebKit; 410 is 2.6 and 1.65 times the worst (it was 310: 1.2 times in WebKit); 20 MB burst: 270 to 571 ms
+    // and 587 to 1,065; 1,850 is 3.2 and 1.7 times the worst. A LONG TASK (the browser's own count, 50 ms and over): none in the 205 runs of the 20 MB burst without `draw-hidden`, none in the 205 of the 2 MB burst without `hidden-burn`. The 20 MB burst is
+    // one task of the fixture's own, the shell writing the bytes: 74.5 to 157.8 ms on the runner in 228 runs (the laptop: 34 ms), and the browser reported it in none of the 205 without `draw-hidden` and in 23 of its 23, where the 20,000 changes it makes to the
+    // page's document run the probe's own observer in that same task. That burst took 76.3 to 129.3 ms, median 99.4, and the old bound of 120 ms failed it 5 times in 23 (long tasks of 124, 126, 127, 128 and 130 ms; one job read 129.3 ms and, rerun, 82.8, another
+    // 126.3 and 81.7). 250 ms is 1.9 times the worst of those, 2.5 times their median and 1.6 times the longest burst of any control; a task of 250 ms takes in 8.7 MB at the runner's worst cost of 28.6 ms a MB, more than 8 times the 1 MiB the host lets stay
+    // unacknowledged. Each of the two has an assertion and a control that only it sees (`hidden.work`, `hidden.longtask`): `hidden-burn` holds a callback for 150 ms (over 90, under 250) and `hidden-long-task` holds the thread for 400 ms where no callback shows it (over 250).
+    const longestCallback = 90;
+    const longestTask = 250;
     const longtask = during.longtasks === null ? 0 : Math.max(0, ...during.longtasks);
-    check('hidden.work', ran <= timers && during.busy <= busy && during.longest <= 60 && longtask <= 120, `${tag}: ${String(ran)} timer callbacks ran (${String(timers)} at most: xterm's own write timers), the callbacks of the page and of xterm took ${String(round(during.busy))} ms in all (${String(busy)} at most), the longest ${String(round(during.longest))} ms (60 at most)${during.longtasks === null ? '' : `, the longest long task ${String(round(longtask))} ms (120 at most)`}`);
-    const draws = Math.ceil(6000 * MB) + 2000;
-    check('hidden.draws', during.mutations.page <= 2 && during.mutations.xterm <= draws, `${tag}: the page's own document changed ${String(during.mutations.page)} times (2 at most${during.mutations.first === null ? '' : `: ${during.mutations.first}`}), xterm's own ${String(during.mutations.xterm)} times (${String(draws)} at most)`);
+    check('hidden.work', ran <= timers && during.busy <= busy && during.longest <= longestCallback, `${tag}: ${String(ran)} timer callbacks ran (${String(timers)} at most: xterm's own write timers), the callbacks of the page and of xterm took ${String(round(during.busy))} ms in all (${String(busy)} at most), the longest ${String(round(during.longest))} ms (${String(longestCallback)} at most)`);
+    // The browser's own count of a task that held the main thread, which no callback shows (Chromium): its own assertion, so that a control for it trips it and not the sum of the callbacks.
+    if (during.longtasks !== null) check('hidden.longtask', longtask <= longestTask, `${tag}: the longest long task was ${String(round(longtask))} ms (${String(longestTask)} at most)`);
+    // xterm measures and updates its scrollbar for each write it is given, so its changes grow with the bytes and with the frames they came in: 6000 a MB and 20 for each output frame.
+    const draws = Math.ceil(6000 * MB) + 5000 + 20 * deliveries;
+    note(`hidden ${engine}, ${flood.name}: ${String(deliveries)} output frames reached the page for ${String(bytes)} B`);
+    check('hidden.draws', during.mutations.page <= 2 && during.mutations.xterm <= draws, `${tag}: the page's own document changed ${String(during.mutations.page)} times (2 at most${during.mutations.first === null ? '' : `: ${during.mutations.first}`}), xterm's own ${String(during.mutations.xterm)} times (${String(draws)} at most: 6000 a MB, 5000, and 20 for each of the ${String(deliveries)} output frames)`);
     note(`hidden ${engine}${MODE}, ${flood.name} written while the panel was hidden: the host paused at its mark after ${String(burst.delivered)} B with ${String(burst.waiting)} B waiting, and everything was delivered, parsed and acknowledged (${String(settled.acks - before.acks)} acknowledgements, never more than ${String(settled.maxUnacked)} B unacknowledged); the page asked for ${String(during.raf)} frames and ${String(during.timeout)} timers, ${String(during.fired)} callbacks ran in ${String(round(during.busy))} ms (the longest ${String(round(during.longest))} ms${during.longtasks === null ? '' : `, ${String(during.longtasks.length)} long tasks`})${run.browser === null ? '' : `, the browser counts ${String(round(run.browser.task))} ms of tasks (${String(round(run.browser.script))} ms of script, ${String(round(run.browser.layout + run.browser.style))} ms of layout and style)`}; ${String(during.mutations.page)} changes of the page's document and ${String(during.mutations.xterm)} of xterm's own; the burst took ${String(round(burst.ms))} ms of the page's task`);
   }
 
@@ -1189,7 +1353,8 @@ async function bundle(ctx) {
   const css = files.filter((name) => name.endsWith('.css'));
   const entrySource = readFileSync(path.join(assets, entry), 'utf8');
   const lazySource = readFileSync(path.join(assets, lazy), 'utf8');
-  const MARK = 'xterm-helper-textarea';
+  // Not 'xterm-helper-textarea': the host's own focus code (panel/focus.ts) names that selector, so it is in the entry chunk by right; the measure element's class is only in the emulator.
+  const MARK = 'xterm-char-measure-element';
   // The host's own rules for the screen name `.xterm` and `.xterm-viewport` (its overrides); the emulator's own rules (the helper textarea, the measure element) arrive with its chunk.
   const styled = css.some((name) => /\.xterm-(?:helper-textarea|char-measure-element|decoration|accessibility)/.test(readFileSync(path.join(assets, name), 'utf8')));
   check('bundle.entry', !entrySource.includes(MARK) && lazySource.includes(MARK) && !styled, `${engine}: the emulator is in the entry chunk or the entry stylesheet (entry ${String(entrySource.includes(MARK))}, lazy ${String(lazySource.includes(MARK))}, stylesheet ${String(styled)})`);
@@ -1246,6 +1411,7 @@ async function idle(ctx) {
   if (READER === 'on') await switchReader(page);
   await typeLine(page, 'hello');
   const counts = await sitIdle(page, () => ctx.control?.after?.(page));
+  if (counts.fired > 0) note(`idle ${engine}: the callbacks that fired: ${JSON.stringify(counts.what)}`);
   const nodes = await page.evaluate(() => document.querySelector('[data-shell-part="terminalScreen"]').querySelectorAll('*').length);
   check('idle.timers', counts.timeout === 0 && counts.interval === 0 && counts.raf === 0 && counts.fired === 0 && counts.active === baseline, `${engine}: an idle terminal started ${String(counts.timeout)} timeouts, ${String(counts.interval)} intervals and asked for ${String(counts.raf)} frames in 3 s, ${String(counts.fired)} callbacks fired, and ${String(counts.active - baseline)} intervals are alive that the panel without a terminal does not have`);
   note(`idle ${engine}${MODE}: 3 s on screen: ${String(counts.timeout)} timeouts, ${String(counts.interval)} intervals, ${String(counts.raf)} frames, ${String(counts.fired)} callbacks fired; ${String(counts.active - baseline)} intervals more than the panel without a terminal; the screen holds ${String(nodes)} nodes`);
@@ -1321,9 +1487,9 @@ async function flood(ctx) {
   const gained = result.accepted - base.accepted;
   const parsedGained = result.parsed - base.parsed;
   check('flood.complete', (result.flood?.bytes ?? 0) >= 16_000_000 && gained >= result.flood.bytes && gained - result.flood.bytes <= 256 && parsedGained === gained, `${engine}: the flood was ${String(result.flood?.bytes)} B; from the command on the emulator accepted ${String(gained)} B (the flood and at most 256 B of echo and prompt) and parsed ${String(parsedGained)}`);
-  // The credit, exactly (docs/ui-next/status/T1-go.md 2.8.6): every byte the host delivered was given to the emulator, parsed and acknowledged once (the counts of the acknowledgements add up to what was delivered, which is what was parsed: nothing is dropped and nothing is
-  // acknowledged twice), and the host never had more than its high mark and one read delivered and not acknowledged.
-  check('flow.exact', settled.acked === settled.delivered && settled.delivered === settled.parsed && settled.parsed === settled.accepted && settled.maxUnacked <= FLOW.high + FLOW.read, `${engine}: the host delivered ${String(settled.delivered)} B, the emulator was given ${String(settled.accepted)} and parsed ${String(settled.parsed)}, the page acknowledged ${String(settled.acked)} B in ${String(settled.acks)} calls, and the host never had more than ${String(settled.maxUnacked)} B delivered and not acknowledged (${String(FLOW.high)} and one read of ${String(FLOW.read)} at most)`);
+  // The credit, exactly (docs/ui-next/terminal-channel-protocol.md section 7): every byte the host delivered was given to the emulator, parsed and acknowledged once (the counts of the acknowledgements add up to what was delivered, which is what was parsed: nothing is dropped and nothing is
+  // acknowledged twice), and the host never had more than its window, `FLOW.inflight`, sent and not acknowledged.
+  check('flow.exact', settled.acked === settled.delivered && settled.delivered === settled.parsed && settled.parsed === settled.accepted && settled.maxUnacked <= FLOW.inflight, `${engine}: the host delivered ${String(settled.delivered)} B, the emulator was given ${String(settled.accepted)} and parsed ${String(settled.parsed)}, the page acknowledged ${String(settled.acked)} B in ${String(settled.acks)} frames, and the host never had more than ${String(settled.maxUnacked)} B sent and not acknowledged (${String(FLOW.inflight)} at most)`);
   // The sample is the frames from the command on, none of them thrown away. A flood of N bytes cannot be taken in fewer than N / `FLOW.frame` frames (a frame takes that many bytes at most while the screen is shown), so a sample with fewer has
   // lost some, and one with no frames proves nothing: it does not pass.
   const needed = Math.max(1, Math.floor((result.flood?.bytes ?? 0) / FLOW.frame));
@@ -1361,7 +1527,7 @@ async function latency(ctx) {
   // or the command would be "abcd...flood" and no flood would start. The flood's start is recorded by the shell, and so is its end: both are asserted.
   await page.keyboard.press('Control+c');
   await sleep(200);
-  await page.keyboard.type('flood 1000000 80');
+  await page.keyboard.type('flood Infinity 80');
   await page.keyboard.press('Enter');
   await sleep(1500);
   const startedBefore = await page.evaluate(() => window.__pty.log.floodStarts.length);
@@ -1551,7 +1717,7 @@ async function paint(ctx) {
   await page.mouse.wheel(0, -400);
   await sleep(250);
   const thumb = await page.evaluate(() => {
-    const slider = document.querySelector('[data-shell-part="terminalScreen"] .xterm-scrollable-element > .scrollbar.vertical > .slider');
+    const slider = document.querySelector('[data-shell-part="terminalScreen"] .xterm-scrollable-element > .xterm-scrollbar.xterm-vertical > .xterm-slider');
     const track = slider?.parentElement;
     return slider === null || slider === undefined ? null : { width: slider.getBoundingClientRect().width, opacity: getComputedStyle(track).opacity, scrollable: document.querySelector('[data-shell-part="terminalScreen"]').hasAttribute('data-scrollable') };
   });
@@ -1656,6 +1822,7 @@ async function screenreaderCost(ctx) {
   await switchReader(page);
   await typeLine(page, 'hello');
   const counts = await sitIdle(page, () => perturb(ctx, page, 'idle'));
+  if (counts.fired > 0) note(`screenreader-cost ${engine}: the callbacks that fired: ${JSON.stringify(counts.what)}`);
   const layer = () => page.evaluate(() => document.querySelector('[data-shell-part="terminalScreen"] .xterm-accessibility-tree') !== null);
   const idleLayer = await layer();
   check('screenreader.idle', idleLayer && counts.timeout === 0 && counts.interval === 0 && counts.raf === 0 && counts.fired === 0 && counts.active === baseline, `${engine}: with the mode on (accessibility layer ${idleLayer ? 'there' : 'MISSING'}) an idle terminal started ${String(counts.timeout)} timeouts, ${String(counts.interval)} intervals and asked for ${String(counts.raf)} frames in 3 s, ${String(counts.fired)} callbacks fired, and ${String(counts.active - baseline)} intervals are alive that the panel without a terminal does not have`);
@@ -1681,11 +1848,23 @@ async function screenreaderCost(ctx) {
   await page.context().close();
 }
 
-const SECTIONS = { geometry, words, title, ended, start: refusals, keys, close, resize, size, bundle, paint, axe, screenreader, 'screenreader-cost': screenreaderCost, hidden, idle, commits, flood, latency, memory, order };
+const SECTIONS = { geometry, words, title, ended, start: refusals, keys, close, resize, size, bundle, paint, axe, screenreader, 'screenreader-cost': screenreaderCost, hidden, idle, commits, flood, latency, memory, order, ...createReattachSections({ check, note, report, runAxe }), ...createFindSections({ check, note, report, runAxe }), ...createGutterSections({ check, note, report, runAxe }), ...createWhereSections({ check, note, report, runAxe }), ...createUrlsSections({ check, note, runAxe }), ...createFilelinksSections({ check, note, runAxe }), ...createSettingsSections({ check, note, report }), ...createPanesSections({ check, note, report, runAxe }), ...createApplySections({ check, note, report }), ...createCopySections({ check, note, report, runAxe }), ...createAccessibleSections({ check, note, report, runAxe }), ...createRendererSections({ check, note, report }) };
 /** The two parts the probe is run in, by the units of CI: the sections of the page (what a person sees and does) and those of the data path (what flows, and what it costs). Every section is in one and only one. */
 const PARTS = {
   view: ['geometry', 'words', 'title', 'ended', 'start', 'keys', 'close', 'resize', 'size', 'bundle', 'paint', 'axe', 'screenreader', 'screenreader-cost'],
   data: ['hidden', 'idle', 'commits', 'flood', 'latency', 'memory', 'order'],
+  ...REATTACH_PARTS,
+  ...FIND_PARTS,
+  ...GUTTER_PARTS,
+  ...WHERE_PARTS,
+  ...URLS_PARTS,
+  ...FILELINKS_PARTS,
+  ...SETTINGS_PARTS,
+  ...RENDERER_PARTS,
+  ...PANES_PARTS,
+  ...APPLY_PARTS,
+  ...COPY_PARTS,
+  ...ACCESSIBLE_PARTS,
 };
 {
   const named = Object.values(PARTS).flat();
@@ -1700,7 +1879,7 @@ const PARTS = {
 const wanted = CONTROL === '' ? (process.env.SECTIONS ?? (PART === '' ? Object.keys(SECTIONS) : PARTS[PART]).join(',')).split(',') : [CONTROLS[CONTROL].section];
 const t0 = Date.now();
 const dist = build('production');
-const needsDev = wanted.includes('commits');
+const needsDev = wanted.includes('commits') || wanted.includes('find-idle');
 const devDist = needsDev ? build('development') : undefined;
 const prod = await serve(dist);
 const dev = devDist === undefined ? undefined : await serve(devDist);

@@ -1,0 +1,121 @@
+name: Kit documentation
+
+# main -> https://kit.omniview.dev/          (S3 prefix main/)
+# PR   -> https://kit-preview.omniview.dev/pr-<N>/   (S3 prefix pr-<N>/, removed when the PR closes)
+# Infrastructure: tf-infra-registry, module kit_docs_cdn.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'packages/kit-docs/**'
+      - 'packages/kit/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/kit-docs.yml'
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths: *paths
+
+concurrency:
+  group: kit-docs-${{ github.event.pull_request.number || github.ref }}
+  # A new push to a pull request supersedes the run of the one before it; a run on main is not cancelled by a newer push.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+env:
+  BUCKET: ${{ vars.KIT_DOCS_S3_BUCKET }}
+
+jobs:
+  publish:
+    # Forks have no access to the AWS role. A closed PR only runs the cleanup job.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    # The build makes the overview's thumbnails (a Chromium screenshot of each part's first example, in two themes: packages/kit-docs/scripts/thumbnails.ts), and the browser
+    # is installed before it. An attempt at that install that hangs is killed after 5 minutes and tried once more, which is why the limit is 20 minutes and not 10.
+    timeout-minutes: 20
+    env:
+      PREFIX: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}
+      DISTRIBUTION: ${{ github.event_name == 'pull_request' && vars.KIT_DOCS_PREVIEW_CF_DISTRIBUTION_ID || vars.KIT_DOCS_PROD_CF_DISTRIBUTION_ID }}
+      SITE_URL: ${{ github.event_name == 'pull_request' && format('https://kit-preview.omniview.dev/pr-{0}/', github.event.pull_request.number) || 'https://kit.omniview.dev/' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.tool-versions'
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: 'false'
+          install: false
+      - run: pnpm --filter @omniviewdev/kit-docs... install --frozen-lockfile --ignore-scripts
+      # The browser of the thumbnails is the one the Playwright of packages/kit-docs (the version pnpm-lock.yaml resolves) drives, so the cache is keyed by that version. The build
+      # fails, and does not go without, if the browser is not there: CI never sets KIT_DOCS_SKIP_THUMBNAILS, and the build refuses a run that has it with CI set.
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --filter @omniviewdev/kit-docs exec playwright --version | awk '{ print $2 }')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-headless-shell
+      - name: Install the browser of the thumbnails
+        run: |
+          # A hung browser download once held a job for 29 minutes (app-profile.yml): bound each attempt, retry once.
+          for attempt in 1 2; do
+            if timeout --kill-after=15 300 pnpm --filter @omniviewdev/kit-docs exec playwright install --with-deps --only-shell chromium; then
+              exit 0
+            fi
+            echo "::warning::Playwright browser install attempt $attempt failed or timed out after 300 s"
+            # The killed attempt can leave its root apt-get running: let the retry wait for the dpkg lock instead of failing on it.
+            echo 'DPkg::Lock::Timeout "600";' | sudo tee /etc/apt/apt.conf.d/99-dpkg-lock-timeout >/dev/null
+          done
+          echo "::error::Playwright browser install failed twice"
+          exit 1
+      - run: pnpm --filter @omniviewdev/kit-docs build
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.KIT_DOCS_AWS_ROLE_ARN }}
+          aws-region: us-east-2
+      - name: Sync to S3
+        run: aws s3 sync packages/kit-docs/dist/ "s3://${BUCKET}/${PREFIX}/" --delete
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "/${PREFIX}/*" "/${PREFIX}"
+      - name: Comment the preview URL
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          body="<!-- kit-docs-preview -->
+          **Kit docs preview:** ${SITE_URL}
+
+          Storybook: ${SITE_URL}storybook/ (commit ${SHA})"
+          existing=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '[.[] | select(.body | startswith("<!-- kit-docs-preview -->"))][0].id // empty')
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing}" -f body="$body" >/dev/null
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="$body" >/dev/null
+          fi
+
+  cleanup:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.KIT_DOCS_AWS_ROLE_ARN }}
+          aws-region: us-east-2
+      - run: aws s3 rm "s3://${BUCKET}/pr-${{ github.event.pull_request.number }}/" --recursive

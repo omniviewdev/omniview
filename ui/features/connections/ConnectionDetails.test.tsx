@@ -164,7 +164,7 @@ it('does not apply invalid desired JSON', async () => {
 
 it.each(['prod/blue', 'prod%2Fblue', 'prod%252Fblue'])('edits the exact opaque host profile %s', async (connectionID) => {
   const pluginID = 'provider%2Fopaque';
-  const connection = Connection.createFrom({ ...effective, id: connectionID });
+  const connection = new Connection({ ...effective, id: connectionID });
   mocks.profiles = [{ id: connectionID, source: 'native', active: true, connection }];
   open(pluginID, connectionID);
   expect(mocks.useConnectionProfiles).toHaveBeenCalledWith({ pluginID });

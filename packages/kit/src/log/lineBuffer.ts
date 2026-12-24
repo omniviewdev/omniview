@@ -6,7 +6,18 @@
 // selection, a search match, the scroll anchor) has to be shifted when the head goes.
 import type { LogEntry } from './types';
 
+const NONE: readonly LogEntry[] = [];
+
+/** The most characters of line text a view holds, whatever its capacity in lines: lines of a mebibyte each would otherwise be gigabytes (plan open question 16). */
+export const MAX_HELD_CHARS = 32 * 1024 * 1024;
+
+const charsOf = (entry: LogEntry): number => (entry.kind === 'line' ? entry.text.length : 0);
+
 export class LineBuffer {
+  private readonly maxChars: number;
+  private chars = 0;
+  /** Whether the bound of characters is what last pushed entries out. */
+  private byChars = false;
   private cap: number;
   private slots: Array<LogEntry | undefined>;
   /** The index of the oldest entry in `slots`. */
@@ -17,11 +28,12 @@ export class LineBuffer {
   private goneLines = 0;
   private markers = 0;
 
-  constructor(capacity: number) {
+  constructor(capacity: number, maxChars: number = MAX_HELD_CHARS) {
     if (!Number.isInteger(capacity) || capacity < 1) {
       throw new RangeError('capacity must be a positive integer');
     }
 
+    this.maxChars = maxChars;
     this.cap = capacity;
     this.slots = new Array<LogEntry | undefined>(capacity);
   }
@@ -61,6 +73,11 @@ export class LineBuffer {
     return this.goneLines;
   }
 
+  /** The bound of characters where it is what last pushed entries out, and undefined where the capacity was, or nothing was. */
+  get actingCharBound(): number | undefined {
+    return this.byChars ? this.maxChars : undefined;
+  }
+
   /** Appends the next entry. When the ring is full the oldest entry is overwritten and given back, so the caller can trim what refers to it. */
   push(entry: LogEntry): LogEntry | undefined {
     if (entry.n !== this.upcoming) {
@@ -68,7 +85,8 @@ export class LineBuffer {
     }
 
     this.upcoming += 1;
-    if (entry.kind === 'gap') {
+    this.chars += charsOf(entry);
+    if (entry.kind !== 'line') {
       this.markers += 1;
     }
 
@@ -78,17 +96,32 @@ export class LineBuffer {
       return undefined;
     }
 
-    const old = this.slots[this.head];
+    const old = this.slots[this.head]!;
     this.slots[this.head] = entry;
     this.head = (this.head + 1) % this.cap;
-    this.gone += 1;
-    if (old?.kind === 'line') {
-      this.goneLines += 1;
-    } else {
-      this.markers -= 1;
+    this.lose(old);
+    this.byChars = false;
+    return old;
+  }
+
+  /** Gives up the oldest entries while the lines held have more characters than the buffer's bound, but never the newest, and hands them back oldest first, as `resize` does. */
+  trim(): readonly LogEntry[] {
+    if (this.chars <= this.maxChars) {
+      return NONE;
     }
 
-    return old;
+    const lost: LogEntry[] = [];
+    while (this.chars > this.maxChars && this.size > 1) {
+      const old = this.slots[this.head]!;
+      lost.push(old);
+      this.slots[this.head] = undefined;
+      this.head = (this.head + 1) % this.cap;
+      this.size -= 1;
+      this.lose(old);
+    }
+
+    this.byChars = true;
+    return lost;
   }
 
   /**
@@ -109,12 +142,11 @@ export class LineBuffer {
     for (let index = 0; index < this.size - kept; index += 1) {
       const old = this.at(index);
       lost.push(old);
-      this.gone += 1;
-      if (old.kind === 'line') {
-        this.goneLines += 1;
-      } else {
-        this.markers -= 1;
-      }
+      this.lose(old);
+    }
+
+    if (lost.length > 0) {
+      this.byChars = false;
     }
 
     const slots = new Array<LogEntry | undefined>(capacity);
@@ -139,6 +171,8 @@ export class LineBuffer {
     this.size = 0;
     this.goneLines = 0;
     this.markers = 0;
+    this.chars = 0;
+    this.byChars = false;
   }
 
   /** The entry `index` places after the oldest. The index must be inside the buffer. */
@@ -150,5 +184,16 @@ export class LineBuffer {
   byOrdinal(n: number): LogEntry | undefined {
     const index = n - this.first;
     return index < 0 || index >= this.size ? undefined : this.at(index);
+  }
+
+  /** Counts an entry that left the head as evicted. */
+  private lose(old: LogEntry): void {
+    this.gone += 1;
+    this.chars -= charsOf(old);
+    if (old.kind === 'line') {
+      this.goneLines += 1;
+    } else {
+      this.markers -= 1;
+    }
   }
 }

@@ -18,11 +18,13 @@
     box-sizing: border-box;
     inline-size: 40px;
     min-block-size: 0;
-    padding-block: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4);
     overflow: hidden;
   }
 
+  /* The column of the screen over its lane. It is the positioning context of what floats over the screen (the find bar, `find/FindBar.module.css`), which covers the screen and moves nothing in it. */
   .main {
+    position: relative;
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
@@ -37,27 +39,28 @@
      plane shows, and the scrollbar. */
   .screen {
     position: relative;
+    /* The emulator's own layers (its decorations, its scrollbar, its accessibility text) hold z-indexes up to 11: they stay inside the screen, so that what floats over it is painted over them. */
+    isolation: isolate;
     flex: 1 1 auto;
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-terminal-bg);
   }
 
-  /* The scrollbar is the shell's: the platform's overlay one, nothing painted at rest, thin while it is shown (written rule: scrollbar mode, appearance and size are the platform's, ch03 section on scroll ownership; the
-     shell reserves no lane, `scrollbar-gutter: auto`, S15). The emulator draws its own, 14 px wide in inline styles, so it is made thin and rounded here and is not drawn at all while there is nothing to scroll to
+  /* The shell's scrollbar is the app's one slim themed scrollbar (`global.css`, decision R21), which replaced the platform's overlay one; the terminal does not use it. The emulator draws its own, 14 px wide in inline styles, so it is made thin and rounded here and is not drawn at all while there is nothing to scroll to
      (`data-scrollable`, set by the adapter once the buffer holds more than the screen): a full-height slider over a screen that does not scroll is a block of grey. The slider's colour is the emulator's own, the text colour at
      20% (40% on hover, 50% pressed), so it follows the theme. It is shown on scroll and on hover by the emulator (opacity), as the platform's is. The inline widths are beaten without `!important` (the built stylesheet may carry
      none, `scripts/ui-flavour.test.mjs`): a maximum size wins over an inline size, and a margin moves the slider whatever its inline offset. */
-  .screen:not([data-scrollable]) :global(.xterm-scrollable-element > .scrollbar) {
+  .screen:not([data-scrollable]) :global(.xterm-scrollable-element > .xterm-scrollbar) {
     display: none;
   }
 
-  .screen :global(.xterm-scrollable-element > .scrollbar.vertical) {
+  .screen :global(.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical) {
     max-inline-size: 10px;
   }
 
-  .screen :global(.xterm-scrollable-element > .scrollbar.vertical > .slider) {
+  .screen :global(.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical > .xterm-slider) {
     max-inline-size: 6px;
     margin-inline-start: var(--ov-spacing-2);
     border-radius: var(--ov-radius-mark);
@@ -72,8 +75,8 @@
     background-color: transparent;
   }
 
-  /* The bell (BEL) is shown and never sounded: one 240 ms fade of the text colour over the plane, a change of brightness that moves nothing and flashes once (fewer than three flashes a second, WCAG 2.3.1; none while
-     `prefers-reduced-motion`, as the toasts' fade). The screen holds `data-bell` `a` or `b`, switched for each bell: two names for the same fade restart it without a timer or a reflow. */
+  /* The bell (BEL) is shown and never sounded: one 240 ms fade of the text colour over the plane, a change of brightness that moves nothing and flashes once (fewer than three flashes a second, WCAG 2.3.1).
+     Reduced motion disables the fade. The screen holds `data-bell` `a` or `b`, switched for each bell: two names for the same fade restart it without a timer or a reflow. */
   .screen[data-bell]::after {
     position: absolute;
     inset: 0;
@@ -83,11 +86,11 @@
     pointer-events: none;
   }
 
-  .screen[data-bell='a']::after {
+  :where(:root:not([data-ov-motion='reduced'])) .screen[data-bell='a']::after {
     animation: bell-a 240ms ease-out;
   }
 
-  .screen[data-bell='b']::after {
+  :where(:root:not([data-ov-motion='reduced'])) .screen[data-bell='b']::after {
     animation: bell-b 240ms ease-out;
   }
 
@@ -112,7 +115,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .screen[data-bell]::after {
+    :where(:root:not([data-ov-motion='normal'])) .screen[data-bell]::after {
       animation: none;
     }
   }
@@ -129,7 +132,6 @@
     block-size: 28px;
     padding-inline: var(--ov-spacing-12);
     border-block-start: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-island);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -151,6 +153,22 @@
     text-overflow: ellipsis;
   }
 
+  /* The lane's action (Take it back), at the lane's right end, as the mock draws a lane's button (`.ptool__actions`, shell-panel.css: an inline row, 8 px apart, buttons of 24 px). The kit's button takes the row target (24 px,
+     22 px in compact density), so the lane stays the one 28 px row whatever it holds. The auto margin pushes it to the end while the words and the note take what they need and give way, with an ellipsis, when they do not fit. */
+  .laneActions {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin-inline-start: auto;
+  }
+
+  /* The kit's ring stands 2 px off the button, and a button of 24 px in a lane of 28 px puts it 2 px outside the lane, where the panel clips it at the bottom edge. The ring is drawn inside the button, as the shell draws
+     it for a control in a strip with no room (`outline-offset: -2px`, as the status bar's toggles do). */
+  .laneActions > :focus-visible {
+    outline-offset: -2px;
+  }
+
   /* What a person who cannot see the lane is told: a copy that was made, and how to leave the terminal. Read and never drawn; it takes no room and holds no focus. */
   .live,
   .hint {
@@ -168,70 +186,91 @@
   }
 
   .swatches [data-swatch='background'] {
-    color: var(--ov-bg-editor);
+    color: var(--ov-terminal-bg);
   }
 
-  .swatches [data-swatch='foreground'],
+  .swatches [data-swatch='foreground'] {
+    color: var(--ov-terminal-fg);
+  }
+
   .swatches [data-swatch='cursor'] {
-    color: var(--ov-fg-editor);
+    color: var(--ov-terminal-cursor);
   }
 
   .swatches [data-swatch='cursorAccent'] {
-    color: var(--ov-bg-editor);
+    color: var(--ov-terminal-cursor-accent);
   }
 
   .swatches [data-swatch='selection'] {
-    color: var(--ov-selection-active);
+    color: var(--ov-terminal-selection);
   }
 
   .swatches [data-swatch='selectionInactive'] {
-    color: var(--ov-selection-inactive);
+    color: var(--ov-terminal-selection-inactive);
   }
 
   .swatches [data-swatch='black'] {
-    color: var(--ov-fg-disabled);
+    color: var(--ov-ansi-black);
   }
 
-  .swatches [data-swatch='red'],
-  .swatches [data-swatch='brightRed'] {
-    color: var(--ov-error-fg);
+  .swatches [data-swatch='red'] {
+    color: var(--ov-ansi-red);
   }
 
-  .swatches [data-swatch='green'],
-  .swatches [data-swatch='brightGreen'] {
-    color: var(--ov-success-fg);
+  .swatches [data-swatch='green'] {
+    color: var(--ov-ansi-green);
   }
 
-  .swatches [data-swatch='yellow'],
-  .swatches [data-swatch='brightYellow'] {
-    color: var(--ov-warning-fg);
+  .swatches [data-swatch='yellow'] {
+    color: var(--ov-ansi-yellow);
   }
 
-  .swatches [data-swatch='blue'],
-  .swatches [data-swatch='brightBlue'] {
-    color: var(--ov-link);
+  .swatches [data-swatch='blue'] {
+    color: var(--ov-ansi-blue);
   }
 
-  .swatches [data-swatch='magenta'],
-  .swatches [data-swatch='brightMagenta'] {
-    color: var(--ov-chart-purple);
+  .swatches [data-swatch='magenta'] {
+    color: var(--ov-ansi-magenta);
   }
 
-  .swatches [data-swatch='cyan'],
-  .swatches [data-swatch='brightCyan'] {
-    color: var(--ov-chart-teal);
+  .swatches [data-swatch='cyan'] {
+    color: var(--ov-ansi-cyan);
   }
 
   .swatches [data-swatch='white'] {
-    color: var(--ov-fg-editor);
+    color: var(--ov-ansi-white);
   }
 
   .swatches [data-swatch='brightBlack'] {
-    color: var(--ov-fg-muted);
+    color: var(--ov-ansi-bright-black);
+  }
+
+  .swatches [data-swatch='brightRed'] {
+    color: var(--ov-ansi-bright-red);
+  }
+
+  .swatches [data-swatch='brightGreen'] {
+    color: var(--ov-ansi-bright-green);
+  }
+
+  .swatches [data-swatch='brightYellow'] {
+    color: var(--ov-ansi-bright-yellow);
+  }
+
+  .swatches [data-swatch='brightBlue'] {
+    color: var(--ov-ansi-bright-blue);
+  }
+
+  .swatches [data-swatch='brightMagenta'] {
+    color: var(--ov-ansi-bright-magenta);
+  }
+
+  .swatches [data-swatch='brightCyan'] {
+    color: var(--ov-ansi-bright-cyan);
   }
 
   .swatches [data-swatch='brightWhite'] {
-    color: var(--ov-fg);
+    color: var(--ov-ansi-bright-white);
   }
 
   .swatches [data-swatch='font'] {

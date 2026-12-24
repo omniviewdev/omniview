@@ -1,9 +1,12 @@
-import { useState } from 'react';
-import { isNativeWindow } from './core/native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ChromeSeat } from './chrome/types';
+import { isFullscreenWindow, isNativeWindow } from './core/native';
+import type { TabId } from './core/tabs';
 import { useMaybePalette } from './palette/context';
 import { Search } from './palette/Search';
 import { useMaybeSettings } from './settings/context';
 import { Gear } from './settings/Gear';
+import { TopRowButton } from './TopRowButton';
 import { NavButtons } from './tabs/NavButtons';
 import { TabStrip } from './tabs/TabStrip';
 import styles from './TopRow.module.css';
@@ -11,42 +14,60 @@ import styles from './TopRow.module.css';
 type TopRowProps = {
   readonly prefix: string;
   readonly panelId: string;
-  readonly onNewTab: (() => void) | undefined;
+  readonly onNewTab: ((after?: TabId) => void) | undefined;
+  readonly scope: ReactNode;
+  /** The items the host adds, once it has them: seated after the scope and before the window actions, taking their width from the drag lane (`chrome/`). Absent, and while the host has nothing to give: the row is as it was. */
+  readonly chrome?: ChromeSeat | undefined;
 };
 
 /**
- * The window's top row (ch16 S4 to S6): the safe area for the OS window controls, Back and Forward, a drag gap, the tab strip, the drag lane, and the window actions. Of those Search and Settings are
- * built (Search is drawn when the shell has a palette and Settings when it has the control that opens it; the room of All tabs before them is kept empty, so each sits where the mock's does); with neither
- * the 138 px at the end are empty and hidden. The row has one geometry at every width and only the strip flexes. Not built: All tabs and Developer Tools, the tab menu, drag and the overflow menu. Kit
- * part it should become: the top row, around `TabStrip`.
+ * The window's top row: OS controls, Back and Forward, the tab strip and its drag lane, the active page's optional scope, the items the host adds and window actions.
+ * Scope stays outside the tablist so each picker keeps its own Tab stop. It sits in a track of its own, the same size on every page (`.scope`): a page with no faces leaves the track empty, so the tabs keep their width and place from page to page.
  */
-export function TopRow({ prefix, panelId, onNewTab }: TopRowProps) {
+export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps) {
   const palette = useMaybePalette();
   const settings = useMaybeSettings();
-  // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has none, so the shell draws three inert dots in
-  // their place (the layout and the probes' reference are the same in both); beside the real controls they would peek out around them (N22b).
+  const commands = palette?.windowCommands;
+  const row = useRef<HTMLElement>(null);
+  const lane = useRef<HTMLDivElement>(null);
+  // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has no window controls, and a fullscreen window hides them:
+  // in both the area goes, and the row's content starts at the left edge.
   const [native] = useState(isNativeWindow);
+  const [fullscreen, setFullscreen] = useState(isFullscreenWindow);
+  useEffect(() => {
+    const update = () => {
+      setFullscreen(isFullscreenWindow());
+    };
+
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('resize', update);
+    };
+  }, []);
   return (
-    <header className={styles.topRow} data-shell-region="topRow" aria-label="Window">
-      <div className={styles.safeArea} data-shell-part="safeArea" aria-hidden="true">
-        {native ? null : (
-          <span className={styles.dots} data-shell-part="standIn">
-            <span className={styles.dot} />
-            <span className={styles.dot} />
-            <span className={styles.dot} />
-          </span>
-        )}
-      </div>
+    <header ref={row} className={styles.topRow} data-shell-region="topRow" aria-label="Window">
+      {native && !fullscreen ? <div className={styles.safeArea} data-shell-part="safeArea" aria-hidden="true" /> : null}
       <NavButtons />
       <div className={styles.gap} aria-hidden="true" />
       <div className={styles.tracks}>
         <TabStrip prefix={prefix} panelId={panelId} onNewTab={onNewTab} />
-        <div className={styles.dragLane} data-shell-part="dragLane" />
+        <div ref={lane} className={styles.dragLane} data-shell-part="dragLane" />
       </div>
+      <div className={styles.scope} data-shell-part="scopeTrack">
+        {scope}
+      </div>
+      {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={lane} region={row} />}
       {palette === null && settings === null ? (
         <div className={styles.actions} data-shell-part="actions" aria-hidden="true" />
       ) : (
         <div className={styles.actions} data-shell-part="actions" role="group" aria-label="Window actions">
+          {commands === undefined
+            ? null
+            : commands.items.map(({ id, title, icon }) => (
+              <TopRowButton key={id} part={`${id.replace(/^host\./, '')}Button`} label={title} icon={icon} command={id} onPress={() => {
+                commands.run(id); 
+              }} />
+            ))}
           {palette === null ? null : <Search />}
           {settings === null ? null : <Gear />}
         </div>

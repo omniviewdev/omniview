@@ -1,4 +1,4 @@
-/* The panel's header (ch16 S113; the mock's shell-widgets.css, "tool header", and shell-tabs.css, the face of a tab). 41 px, a 12 px start and 8 px end inset, 8 px between its parts:
+/* The panel's header (ch16 S113). 41 px, a 12 px start and 8 px end inset, 8 px between its parts:
    the tool tabs, a 1 x 16 px separator, the session tabs with the `+`, and the trailing actions. Host composition, so every rule sits in ov.shell. The 41, 28, 26 and 24 px are the
    chapter's own metrics. */
 @layer ov.shell {
@@ -24,6 +24,7 @@
     align-items: center;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
+    padding-block: var(--ov-spacing-4);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -65,7 +66,7 @@
   }
 
   .toolTab:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
@@ -83,7 +84,7 @@
     flex: 0 0 1px;
     inline-size: 1px;
     block-size: 16px;
-    background-color: var(--ov-border-control);
+    background-color: var(--ov-border-subtle);
   }
 
   /* The session tabs and the `+`: the strip takes what the tool tabs and the actions leave, and a face keeps its width (SCT1: a strip squeezed to a minimum width is illegible), so it scrolls. */
@@ -95,9 +96,10 @@
     min-inline-size: 96px;
   }
 
-  /* A session tab has the anatomy of a closable document tab: a capsule 28 px high (a 1 px border, radius 6), the button inside it 26 px with a 7 px inset, then the close control, which is always laid
-     out so a tab never moves when it is revealed. A tab is as wide as its title up to 208 px, the width of a document tab; past that the head gives way. */
+  /* A session tab has the box of a closable document tab: 28 px high (a 1 px transparent border, radius 6), the button inside it 26 px with a 7 px inset, then the close control, which is always laid
+     out so a tab never moves when it is revealed. A tab is as wide as its title up to 208 px, the width of a document tab; past that the head gives way. Its selection is the in-page tabs' underline. */
   .sessionItem {
+    position: relative;
     display: flex;
     flex: 0 0 auto;
     align-items: center;
@@ -107,16 +109,31 @@
     border: 1px solid transparent;
     border-radius: var(--ov-radius-tab);
     color: var(--ov-fg);
-    user-select: none;
   }
 
   .sessionItem:not([data-selected]):hover {
     background-color: var(--ov-hover-toolbar);
   }
 
-  .sessionItem[data-selected] {
-    border-color: var(--ov-tab-border);
-    background-color: var(--ov-tab-bg);
+  .sessionItem:not([data-selected]) {
+    color: var(--ov-fg-muted);
+  }
+
+  /* On the strip's bottom edge, under the list's 4 px inset and the item's 1 px border. */
+  .sessionItem[data-selected]::after {
+    content: '';
+    position: absolute;
+    inset-inline: -1px;
+    bottom: calc(-1px - var(--ov-spacing-4));
+    border-block-end: 2px solid var(--ov-accent);
+    pointer-events: none;
+  }
+
+  /* The name of a session being renamed: the field takes the tab's width, within its 208 px. */
+  .sessionRename {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-4);
   }
 
   .sessionTab {
@@ -129,9 +146,10 @@
     min-block-size: 26px;
     margin: 0;
     padding-block: var(--ov-spacing-4);
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the face is the capsule's 1 px border and 7 px of padding (the mock's `padding-inline: 7px 0`): the lead sits 8 px in, where a document tab's does; the scale has no 7 */
-    padding-inline: calc(var(--ov-spacing-8) - 1px) 0;
+    /* The lead sits 8 px in from the capsule's edge, where a document tab's does: the capsule's 1 px border, this 1 px and 6 of padding (the mock's 7). */
+    padding-inline: var(--ov-spacing-6) 0;
     border: 0;
+    border-inline-start: 1px solid transparent;
     border-start-start-radius: var(--ov-radius-tab);
     border-end-start-radius: var(--ov-radius-tab);
     border-start-end-radius: 0;
@@ -145,11 +163,22 @@
   }
 
   .sessionTab:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
-  /* ONE 16 px lead slot: the tool's glyph, or the state while the session is not steady. */
+  /* What a tool puts on a session's tab beyond its name (a bell rang in a terminal that is not shown): a 6 px dot in the state role, after the name, one 4 px gap away like every part of the tab. Still: nothing animates, and the
+     words the dot stands for are in the tab's accessible name. */
+  .sessionMark {
+    flex: 0 0 auto;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background-color: var(--ov-warning-fg);
+  }
+
+  /* ONE 16 px lead slot: the tool's glyph, or the state while the session is not steady. A session about a resource draws it in the kit's glyph tile (the tool's or the state's glyph, with the resource as a badge on its corner), which has the
+     colour of its own tone: the state's colour and the loader's turn are put on the tile and on its own glyph, never on the badge, which is the resource's. */
   .lead {
     display: grid;
     flex: 0 0 16px;
@@ -159,16 +188,19 @@
     color: var(--ov-icon);
   }
 
-  .lead[data-state='failed'] {
+  .lead[data-state='failed'],
+  .lead[data-state='failed'] > [data-ov-tone] {
     color: var(--ov-error-fg);
   }
 
-  .lead[data-state='starting'] > svg {
+  :where(:root:not([data-ov-motion='reduced'])) .lead[data-state='starting'] > svg,
+  :where(:root:not([data-ov-motion='reduced'])) .lead[data-state='starting'] > [data-ov-tone] > svg {
     animation: spin 1.2s linear infinite;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .lead[data-state='starting'] > svg {
+    :where(:root:not([data-ov-motion='normal'])) .lead[data-state='starting'] > svg,
+    :where(:root:not([data-ov-motion='normal'])) .lead[data-state='starting'] > [data-ov-tone] > svg {
       animation: none;
     }
   }
@@ -179,7 +211,9 @@
     }
   }
 
-  /* The name in two parts: an unbroken head with an end ellipsis, and a tail that keeps its end (a generated suffix, the ordinal), then the muted scope, which gives way first. Nothing is measured. */
+  /* The name in two parts: an unbroken head with an end ellipsis, and a tail that keeps its end (a generated suffix, the ordinal), then the muted scope, which gives way first. Nothing is measured.
+     The head has no floor in the width of characters (the mock's `min-width: min(100%, 3ch)`): a percentage does not count when the tab is sized, so a head whose text is narrower than three characters
+     (`zsh`) was laid out wider than its text and pushed the end of the tail under the label's clip (`zsh (2` and a sliver of `)`), with a gap before the tail. The tail is never clipped for a head of any length. */
   .sessionLabel {
     display: flex;
     flex: 1 1 auto;
@@ -199,7 +233,7 @@
 
   .sessionHead {
     flex: 0 1 auto;
-    min-inline-size: min(100%, 3ch);
+    min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }

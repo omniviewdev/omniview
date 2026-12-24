@@ -1,4 +1,4 @@
-import { Icon, type IconName } from '@omniviewdev/kit';
+import { Button, Icon, type IconName } from '@omniviewdev/kit';
 import type { State } from './core/types';
 import styles from './StatusLane.module.css';
 
@@ -8,7 +8,11 @@ import styles from './StatusLane.module.css';
 // running with errors, one that is off or stopped, or in a state this version does not know. The lane is a polite status: the page announces nothing by itself beyond it. Nothing a plugin wrote is in it: the model gives only the host's
 // own words.
 
-export function StatusLane({ state, working }: { readonly state: State; readonly working: boolean }) {
+export function StatusLane({ state, working, update }: {
+  readonly state: State;
+  readonly working: boolean;
+  readonly update?: { readonly label: string; readonly show: () => void } | undefined;
+}) {
   const quiet = state.kind === 'running' || state.busy || working;
   // A fault and a warning have a glyph of their own; every other notice is information.
   const glyph: IconName = state.tone === 'error' ? 'status-error' : state.tone === 'warning' ? 'status-warning' : 'status-info';
@@ -17,9 +21,9 @@ export function StatusLane({ state, working }: { readonly state: State; readonly
       {quiet ? (
         <>
           <p className={styles.line}>
-            <strong>{state.title}</strong>
+            <strong>{update?.label ?? state.title}</strong>
           </p>
-          <p className={styles.line}>{state.sentence}</p>
+          <p className={styles.line}>{update === undefined ? state.sentence : <Button variant="ghost" size="row" onClick={update.show}>Release notes</Button>}</p>
         </>
       ) : (
         <>

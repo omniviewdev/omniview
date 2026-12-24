@@ -1,4 +1,4 @@
-import type { DetailPageDefinition } from './detailDefinition';
+import type { DetailPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 
 // What a detail route says about its object, read from its parameters and the page's definition: the object's name, the tab's title and the qualifiers that tell two tabs of one name
 // apart (design 16 TI1, DM1). Pure and synchronous, so the tab model can ask before any data is read and before the page's hook has run; the page draws its heading from the same words.
@@ -19,6 +19,9 @@ export function titleOf(definition: Pick<DetailPageDefinition, 'identity' | 'kin
   const name = nameOf(definition, params);
   return name === '' ? definition.kind : `${name} · ${definition.kind}`;
 }
+
+/** The page's one heading, and the words the host says what its menus are about: the object's name, or the kind when the route names none. */
+export const headingOf = (definition: Pick<DetailPageDefinition, 'identity' | 'kind'>, params: RouteParams): string => nameOf(definition, params) || definition.kind;
 
 /** The plugin's qualifiers for the tab, most to least preferred: the parameters the definition lists that the route has, each once. */
 export function facetsOf(definition: Pick<DetailPageDefinition, 'identity'>, params: RouteParams): readonly string[] {

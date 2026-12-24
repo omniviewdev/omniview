@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LineBuffer } from './lineBuffer';
 import { LineSearch, SEARCH_CHUNK_LINES } from './lineSearch';
+import { LEVEL_RANK } from './level';
 import { LineView } from './lineView';
 import { MAX_MATCH_COUNT, SEARCH_TIME_BUDGET_MS } from './regexSafety';
 import type { LineEntry, LogEntry, LogLevel } from './types';
@@ -138,7 +139,7 @@ describe('what it finds', () => {
     const { view, search, add } = setup();
     add('needle in info', 'info');
     add('needle in error', 'error');
-    view.setMinRank(3);
+    view.setMinRank(LEVEL_RANK.error);
     search.configure(literal('needle'));
     drain(search);
     expect(search.count).toBe(1);

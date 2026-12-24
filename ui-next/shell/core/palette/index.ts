@@ -5,7 +5,6 @@ export { createPaletteSaver } from './saver';
 export type { PaletteSaverOptions, Saver } from './saver';
 export { MIGRATIONS, contextOf, recentOf, record, restoreRecents, routeKey, serialiseRecents } from './recents';
 export type { RestoreRecentsOptions, RestoreRecentsResult } from './recents';
-export { highlight, matchWord, partsOf, scoreCandidate, wordsOf } from './match';
 export { rank } from './rank';
 export type { Hit, RankSource, Ranked } from './rank';
 export { KINDS, LIMITS, PALETTE_VERSION, TIMING, kindOfPrefix } from './types';

@@ -1,0 +1,175 @@
+import { MenuHost, PageHeader, type PageHeaderCommands } from '@omniviewdev/kit';
+import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { installDialog } from '../../../shell/palette/testing';
+import { ActionDialogs } from './ActionDialogs';
+import { ActionHostContext } from './context';
+import { ListActionHeader, useActionHeader } from './header';
+import type { ActionHost } from './host';
+import { createActionRunner } from './run';
+import { createActionStore } from './store';
+import type { ActionTargetV1 } from './types';
+
+const native = vi.hoisted(() => ({
+  callHostAction: vi.fn(),
+  startResourceAction: vi.fn(),
+  watchHostActionReadiness: vi.fn(),
+  withHostActionConnectionReady: vi.fn(),
+}));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
+
+const popoverRule = document.createElement('style');
+beforeAll(() => {
+  installDialog();
+  // jsdom does not apply the browser's :popover-open display rule.
+  popoverRule.textContent = '[popover][data-test-popover-open] { display: block !important; }';
+  document.head.append(popoverRule);
+});
+afterAll(() => {
+  popoverRule.remove();
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const target: ActionTargetV1 = {
+  pluginID: 'fixture', route: { connection: 'work' },
+  typeTarget: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [] },
+};
+const inspect: ActionDescriptor = {
+  id: 'inspect', label: 'Inspect collection', description: '', icon: 'box', scope: 'type', streaming: false, effect: 'read',
+};
+
+function DetailHeaderView({ target, capture }: Pick<Parameters<typeof ListActionHeader>[0], 'target' | 'capture'>) {
+  return <PageHeader title="Item" commands={useActionHeader(undefined, 'instance', target, capture)} />;
+}
+
+function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial = target) {
+  const store = createActionStore(async () => [descriptor]);
+  const readItems = vi.spyOn(store, 'items');
+  const runner = createActionRunner(store);
+  const publications = new Set<() => void>();
+  const host: ActionHost = {
+    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(initial), evidence: () => undefined, applyRecord: () => undefined,
+    subscribe(listener) {
+      publications.add(listener);
+      const unwatch = store.subscribe(listener);
+      return () => {
+        publications.delete(listener); unwatch(); 
+      };
+    },
+  };
+  const release = store.retain(initial);
+  const capture = { live: true };
+  const capturePage = () => () => capture.live;
+  const draw = (target: ActionTargetV1) => (
+    <MenuHost>
+      <ActionHostContext.Provider value={host}>
+        {target.reference === undefined ? (
+          <ListActionHeader own={own} target={target} capture={capturePage}>
+            {commands => <PageHeader title="Items" commands={commands} />}
+          </ListActionHeader>
+        ) : <DetailHeaderView target={target} capture={capturePage} />}
+        <ActionDialogs runner={runner} />
+      </ActionHostContext.Provider>
+    </MenuHost>
+  );
+  const { rerender } = render(draw(initial));
+  return {
+    capture,
+    release,
+    readItems,
+    publish() {
+      for (const listener of publications) {
+        listener();
+      } 
+    },
+    show(next: ActionTargetV1) {
+      rerender(draw(next)); 
+    },
+    dispose() {
+      runner.dispose(); store.dispose(); 
+    },
+  };
+}
+
+it('withdraws a released catalog from an open header, retaining the local session control', async () => {
+  const openSession = vi.fn();
+  const mounted = setup(inspect, { primary: { id: 'session', label: 'Open session', onSelect: openSession } });
+  const session = screen.getByRole('button', { name: 'Open session' });
+  const overflow = await screen.findByRole('button', { name: 'More actions for Items' });
+  const reads = mounted.readItems.mock.calls.length;
+  expect(reads).toBeGreaterThan(0);
+  fireEvent.click(overflow);
+  expect(screen.getByRole('menuitem', { name: 'Inspect collection' })).toBeVisible();
+  expect(mounted.readItems).toHaveBeenCalledTimes(reads);
+
+  // MenuHost closes a removed menu after its registration cleanup's microtask.
+  await act(async () => {
+    mounted.release();
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'More actions for Items' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Open session' })).toBe(session);
+  fireEvent.click(session);
+  expect(openSession).toHaveBeenCalledOnce();
+  mounted.dispose();
+});
+
+it('refuses a form submission when the list evidence changes before the header redraws', async () => {
+  const mounted = setup({
+    ...inspect, presentation: { primary: true },
+    paramsSchema: { type: 'object', properties: { mode: { type: 'string' } }, required: ['mode'] },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Inspect collection' }));
+  const form = within(screen.getByRole('dialog', { name: 'Inspect collection' }));
+  fireEvent.change(form.getByRole('textbox', { name: 'mode' }), { target: { value: 'summary' } });
+
+  mounted.capture.live = false;
+  fireEvent.click(form.getByRole('button', { name: 'Continue' }));
+  const failure = await screen.findByRole('dialog', { name: 'Action failed' });
+  expect(within(failure).getByRole('alert')).toHaveTextContent('This action is no longer available for the current target.');
+  expect(native.callHostAction).not.toHaveBeenCalled();
+  act(mounted.dispose);
+});
+
+it.each(['publication', 'commit'] as const)('cancels pending native consent after the displayed detail revision changes by %s', async (kind) => {
+  const reference = { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'item' }, incarnation: 'original' };
+  const record = { reference, body: null, representation: { id: 'main', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision: '1' } as const;
+  const before: ActionTargetV1 = { pluginID: target.pluginID, route: target.route, reference, record };
+  const pending = Promise.withResolvers<never>();
+  const cancel = vi.fn(() => {
+    pending.reject(new Error('Native admission cancelled')); 
+  });
+  native.watchHostActionReadiness.mockReturnValue(() => undefined);
+  native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run) => run());
+  native.startResourceAction.mockReturnValue(Object.assign(pending.promise, { cancel }));
+
+  const mounted = setup({
+    ...inspect, scope: 'instance', effect: 'write', presentation: { primary: true },
+    label: 'Update item', confirmation: { title: 'Update item?', label: 'Update' },
+  }, undefined, before);
+  fireEvent.click(await screen.findByRole('button', { name: 'Update item' }));
+  // The wait shows on the pressed button, not in a dialog.
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Update item' })).toHaveAttribute('aria-busy', 'true');
+  await waitFor(() => {
+    expect(native.startResourceAction).toHaveBeenCalledOnce(); 
+  });
+  expect(cancel).not.toHaveBeenCalled();
+
+  if (kind === 'publication') {
+    mounted.capture.live = false;
+    act(mounted.publish);
+  } else {
+    mounted.show({ ...before, record: { ...record, sourceRevision: '2' } });
+  }
+
+  const failure = await screen.findByRole('dialog', { name: 'Action failed' });
+  expect(within(failure).getByRole('alert')).toHaveTextContent('This action is no longer available for the current target.');
+  expect(cancel).toHaveBeenCalledOnce();
+  act(mounted.dispose);
+});

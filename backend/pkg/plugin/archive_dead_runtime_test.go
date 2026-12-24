@@ -10,7 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdksettings "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 	"github.com/stretchr/testify/assert"
@@ -148,7 +148,7 @@ func TestInstallPluginFromPath_ShutdownRefusalAfterBackendExit(t *testing.T) {
 				}
 				shutdownErr := errors.New("settings shutdown refused")
 				controller := &archiveDeadRuntimeShutdownController{shutdownErr: shutdownErr}
-				pm.connlessControllers[sdktypes.CapabilitySettings] = controller
+				pm.connlessControllers[capability.Settings] = controller
 				var opts *LoadPluginOptions
 				servers := &transactionDevServers{}
 				var source string
@@ -212,7 +212,7 @@ func TestInstallPluginFromPath_ShutdownRefusalAfterBackendExit(t *testing.T) {
 						require.NotNil(t, proof, "failed runtime restoration must retain durable ownership proof")
 						require.NotNil(t, proof.Previous)
 						assert.False(t, proof.committed)
-						previous := *proof.Previous
+						previous := proof.Previous.PluginStateRecord
 						assert.True(t, before.InstalledAt.Equal(previous.InstalledAt), "durable recovery must preserve the installation's wall-clock instant")
 						// JSON does not retain time.Time's monotonic/location representation.
 						// Compare every other field without mutating the validated proof.

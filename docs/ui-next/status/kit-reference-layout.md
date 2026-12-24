@@ -1,0 +1,6 @@
+# Kit reference · responsive examples
+
+Goal: make the component library usable on narrow screens and give an interactive example the full window without losing work. Requested follow-up to #1310; no tracker ID assigned. Worktree `/Users/joshuapare/Repos/omniviewdev/worktrees/helm-lab/kit-reference`, branch `feat/kit-reference-layout`, base `3a30e7802`.
+
+- 2026-12-16: The layout capped examples at 880 px on large displays. The existing width menu only narrowed the frame. Added a wide reading layout and per-example full-window view with fixed or fluid widths. Verify against the built site, including the live editor, narrow screens and keyboard return.
+- 2026-12-16: Reflowed the header, search, drawer, filters and foundation layouts. The site build passed (116 tests, 944 example bundles, 127 routes, Storybook and thumbnails). Probes found a forwarded search shortcut and focus restoration competing with the frame. Fixed both. After the final focus fix, the 116 tests, TypeScript, Vite and routes passed. Chromium and WebKit passed the editor, keyboard, resize, width, landscape, live playback and eight guide/index checks, including 320 px at 125% text. The changed-probe selector found no matching host unit. No physical device or native host run. Next: publish the docs PR and check its preview.

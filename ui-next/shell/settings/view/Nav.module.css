@@ -1,68 +1,111 @@
-/* The pages of Settings (the old window's sidebar: 212 px, a group label and a list; the mock's tree rows: 24 px, 13 px text, the selected row on the selection role, which is the active one while it has the focus). The
-   items are the mock's tree rows without their glyph: the host's glyph names are not the kit's, and a nav that drew two of six would look unfinished (see the README, "Later slices"). */
+/* The settings navigation: fixed search over two kit trees (core pages, plugin pages) and the plugins caption between them. Rows, indent and selection are the Tree's. */
 @layer ov.shell {
   .nav {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
     box-sizing: border-box;
     min-block-size: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    padding: var(--ov-spacing-8) var(--ov-spacing-6) var(--ov-spacing-12);
-    border-inline-end: 1px solid var(--ov-border-subtle);
+    min-inline-size: 0;
+    overflow: hidden;
   }
 
-  /* The group's label (the mock's `.tree__row` of a group: 13 px, 600, the text colour, in a 24 px row). It names nothing for assistive technology: the group is named by the list. */
-  .group {
-    padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    color: var(--ov-fg);
+  .search {
+    padding: var(--ov-spacing-8) var(--ov-row-inset);
+  }
+
+  .scroll {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+
+  .browse,
+  .results {
+    display: grid;
+    align-content: start;
+    padding-block-end: var(--ov-spacing-12);
+  }
+
+  .heading {
+    margin: 0;
+    padding: var(--ov-spacing-12) var(--ov-row-inset) var(--ov-spacing-4) calc(var(--ov-row-inset) + var(--ov-disclosure-size) + var(--ov-indent-gap));
+    color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
-    font-feature-settings: var(--ov-font-features);
-    font-size: var(--ov-fs-13);
-    font-synthesis: none;
-    font-weight: 600;
-    letter-spacing: normal;
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
     line-height: var(--ov-lh-16);
   }
 
-  .item {
-    display: block;
+  .result,
+  .notice {
+    display: grid;
+    justify-items: start;
     box-sizing: border-box;
     inline-size: 100%;
-    block-size: 24px;
-    margin: 0;
-    padding: 0 var(--ov-spacing-8);
-    overflow: hidden;
+    min-inline-size: 0;
+    padding: var(--ov-spacing-4) var(--ov-row-inset);
     border: 0;
-    border-radius: var(--ov-radius-control);
-    background-color: transparent;
+    background: transparent;
     color: var(--ov-fg);
-    cursor: default;
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
     font-size: var(--ov-fs-13);
-    font-synthesis: none;
-    font-weight: 400;
-    letter-spacing: normal;
     line-height: var(--ov-lh-16);
     text-align: start;
+    cursor: default;
+  }
+
+  .notice {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    cursor: default;
+  }
+
+  .result > * {
+    max-inline-size: 100%;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .item:hover {
+  .empty {
+    margin: 0;
+    padding: var(--ov-spacing-4) var(--ov-row-inset) var(--ov-spacing-4) calc(var(--ov-row-inset) + var(--ov-disclosure-size) + var(--ov-indent-gap));
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    overflow-wrap: anywhere;
+  }
+
+  .live {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .result:hover,
+  .notice:hover {
     background-color: var(--ov-hover-row);
   }
 
-  .item[aria-current='page'],
-  .item[aria-current='page']:hover {
+  /* A result is selected as a tree's row is: the filled bar, muted until the results hold the focus. */
+  .result[data-ov-selected='true'] {
     background-color: var(--ov-selection-inactive);
   }
 
-  .item:focus-visible,
-  .item[aria-current='page']:focus-visible {
+  .results:focus-within .result[data-ov-selected='true'],
+  .notice:focus {
     background-color: var(--ov-selection-active);
-    outline: 2px solid var(--ov-accent);
+  }
+
+  .result:focus,
+  .notice:focus {
+    outline: 0;
+  }
+
+  .result:focus-visible:not([data-ov-selected='true']),
+  .notice:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 }

@@ -1,0 +1,14 @@
+{
+  "refusal": "cap",
+  "value": {
+    "kind": "ratio",
+    "value": 0.5,
+    "label": "Requests",
+    "thresholds": [
+      {
+        "at": 2,
+        "tone": "error"
+      }
+    ]
+  }
+}

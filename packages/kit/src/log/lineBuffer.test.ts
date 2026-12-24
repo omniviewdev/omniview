@@ -4,6 +4,22 @@ import { describe, expect, it } from 'vitest';
 import { LineBuffer } from './lineBuffer';
 import type { GapEntry, LineEntry } from './types';
 
+describe('the characters the buffer holds', () => {
+  const line = (n: number, text: string) => ({ kind: 'line', n, seq: n, source: '', timestamp: '', text, level: undefined, runs: undefined }) as const;
+
+  it('gives up the oldest past its cap, and never the newest', () => {
+    const buffer = new LineBuffer(10, 6);
+    buffer.push(line(1, 'abc'));
+    buffer.push(line(2, 'abc'));
+    expect(buffer.trim()).toEqual([]);
+    buffer.push(line(3, 'ab'));
+    expect(buffer.trim().map((entry) => entry.n)).toEqual([1]);
+    buffer.push(line(4, 'far too long for it'));
+    expect(buffer.trim().map((entry) => entry.n)).toEqual([2, 3]);
+    expect([buffer.length, buffer.evictedLines]).toEqual([1, 3]);
+  });
+});
+
 const line = (n: number, text = `line ${n}`): LineEntry => ({ kind: 'line', n, seq: n, source: '', timestamp: '', text, level: undefined, runs: undefined });
 const gap = (n: number, dropped = 3): GapEntry => ({ kind: 'gap', n, dropped });
 

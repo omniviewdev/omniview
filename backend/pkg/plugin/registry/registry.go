@@ -2,64 +2,84 @@ package registry
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"hash"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	otelcodes "go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/mod/semver"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	regclient "github.com/omniviewdev/registry"
 )
 
-// AvailablePlugin represents a plugin from the marketplace, enriched with
+// AvailablePlugin represents a plugin from the registry, enriched with
 // local install status for the desktop app frontend.
 type AvailablePlugin struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Description   string   `json:"description"`
-	IconURL       string   `json:"icon_url"`
-	Category      string   `json:"category"`
-	Tags          []string `json:"tags"`
-	License       string   `json:"license"`
-	Official      bool     `json:"official"`
-	Featured      bool     `json:"featured"`
-	DownloadCount int64    `json:"download_count"`
-	AverageRating float64  `json:"average_rating"`
-	ReviewCount   int64    `json:"review_count"`
-	Repository    string   `json:"repository"`
-	URL           string   `json:"url"`
-	PublisherName string   `json:"publisher_name"`
-	Installed     bool     `json:"installed"`
-	InstalledVer  string   `json:"installed_version"`
-	LatestVer     string   `json:"latest_version"`
-	UpdateAvail   bool     `json:"update_available"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	IconURL         string   `json:"icon_url"`
+	Category        string   `json:"category"`
+	Tags            []string `json:"tags"`
+	License         string   `json:"license"`
+	Official        bool     `json:"official"`
+	Featured        bool     `json:"featured"`
+	DownloadCount   int64    `json:"download_count"`
+	AverageRating   float64  `json:"average_rating"`
+	ReviewCount     int64    `json:"review_count"`
+	Repository      string   `json:"repository"`
+	URL             string   `json:"url"`
+	PublisherName   string   `json:"publisher_name"`
+	AuthorName      string   `json:"author_name,omitempty"`
+	Installed       bool     `json:"installed"`
+	InstalledVer    string   `json:"installed_version"`
+	LatestVer       string   `json:"latest_version"`
+	LatestReleaseAt string   `json:"latest_release_at,omitempty"`
+	UpdateAvail     bool     `json:"update_available"`
+
+	// Capabilities are declarations of the latest compatible release. Nil means unrecorded.
+	Capabilities *[]string     `json:"capabilities"`
+	ThemeSummary *ThemeSummary `json:"theme_summary,omitempty"`
 }
 
 // VersionInfo represents a plugin version for the frontend.
 type VersionInfo struct {
-	Version             string   `json:"version"`
-	Channel             string   `json:"channel"`
-	Description         string   `json:"description"`
-	Changelog           string   `json:"changelog"`
-	MinIDEVersion       string   `json:"min_ide_version"`
-	MaxIDEVersion       string   `json:"max_ide_version"`
-	Capabilities        []string `json:"capabilities"`
-	CreatedAt           string   `json:"created_at"`
-	Compatible          bool     `json:"compatible"`
-	CompatibilityReason string   `json:"compatibility_reason"`
-	DiscoverySupported  bool     `json:"discovery_supported"`
+	Version             string    `json:"version"`
+	Channel             string    `json:"channel"`
+	Description         string    `json:"description"`
+	Changelog           string    `json:"changelog"`
+	MinIDEVersion       string    `json:"min_ide_version"`
+	MaxIDEVersion       string    `json:"max_ide_version"`
+	Capabilities        *[]string `json:"capabilities"` // Preserve unknown (null) through generated JS bindings.
+	CreatedAt           string    `json:"created_at"`
+	PublishedAt         string    `json:"published_at,omitempty"`
+	Compatible          bool      `json:"compatible"`
+	CompatibilityReason string    `json:"compatibility_reason"`
+	DiscoverySupported  bool      `json:"discovery_supported"`
+	ArtifactSize        int64     `json:"artifact_size"`
+	ArtifactChecksum    string    `json:"artifact_checksum"`
+	PlatformAvailable   *bool     `json:"platform_available,omitempty"`
+	RegistrySource      string    `json:"registry_source"`
 }
 
 // Review represents a plugin review for the frontend.
@@ -90,15 +110,29 @@ type DailyStat struct {
 type Client struct {
 	mu                 sync.RWMutex
 	inner              *regclient.Client
+	httpClient         *http.Client
+	readToken          func(context.Context) (string, error)
 	baseURL            string // tracks the current API URL so we can detect changes
+	source             string // opaque identity of the current client, not the configured URL
+	keySetting         string
+	invalidKey         bool
 	logger             logging.Logger
 	hostReleaseChannel string
 }
 
 // NewClient creates a new registry client.
 func NewClient(baseURL string) *Client {
-	c := &Client{mu: sync.RWMutex{}, inner: nil, baseURL: baseURL, logger: nil}
-	c.inner = newRegistryClient(baseURL, c)
+	c := &Client{mu: sync.RWMutex{}, inner: nil, baseURL: baseURL, source: uuid.NewString(), keySetting: "", invalidKey: false, logger: nil, hostReleaseChannel: ""}
+	c.inner, c.httpClient = newRegistryClient(baseURL, nil, c)
+	return c
+}
+
+// NewPrivateClient configures a registry's own verification key and reads its
+// token only when sending a direct API request. Redirects never receive it.
+func NewPrivateClient(baseURL, key string, readToken func(context.Context) (string, error)) *Client {
+	c := new(Client)
+	c.readToken = readToken
+	c.configureLocked(baseURL, key)
 	return c
 }
 
@@ -122,14 +156,39 @@ func (c *Client) HostReleaseChannel() string {
 func (c *Client) SetBaseURL(baseURL string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if baseURL == c.baseURL {
-		return
-	}
-	c.baseURL = baseURL
-	c.inner = newRegistryClient(baseURL, c)
+	c.configureLocked(baseURL, c.keySetting)
 }
 
-// BaseURL returns the current marketplace API URL.
+// Configure atomically updates the registry URL and its verification policy.
+// An empty key restores the SDK defaults. Invalid custom keys fail closed.
+func (c *Client) Configure(baseURL, keySetting string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.configureLocked(baseURL, keySetting)
+}
+
+func (c *Client) configureLocked(baseURL, keySetting string) {
+	if baseURL == c.baseURL && keySetting == c.keySetting {
+		return
+	}
+	var key ed25519.PublicKey
+	invalidKey := false
+	if keySetting != "" {
+		decoded, err := hex.DecodeString(keySetting)
+		invalidKey = err != nil || len(decoded) != ed25519.PublicKeySize
+		if invalidKey {
+			key = ed25519.PublicKey{0} // Nonempty and invalid; never enable default trust.
+		} else {
+			key = decoded
+		}
+	}
+	c.baseURL, c.keySetting, c.invalidKey = baseURL, keySetting, invalidKey
+	c.inner, c.httpClient = newRegistryClient(baseURL, key, c)
+	c.invalidKey = invalidKey || (keySetting != "" && len(c.inner.TrustedPublicKeys()) == 0)
+	c.source = uuid.NewString()
+}
+
+// BaseURL returns the current registry API URL.
 func (c *Client) BaseURL() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -142,23 +201,63 @@ func (c *Client) snapshot() *regclient.Client {
 	return c.inner
 }
 
-func newRegistryClient(baseURL string, owner *Client) *regclient.Client {
+// registrySnapshot identifies the same origin as the returned immutable client.
+// The origin itself may contain credentials and does not cross the binding.
+func (c *Client) registrySnapshot() (*regclient.Client, string, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.inner, c.source, c.invalidKey
+}
+
+// SourceSnapshot returns the opaque verification stamp and API URL from one snapshot.
+func (c *Client) SourceSnapshot() (string, string) {
+	_, baseURL, source := c.httpSnapshot()
+	return source, baseURL
+}
+
+func (c *Client) httpSnapshot() (*http.Client, string, string) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.httpClient, c.inner.BaseURL(), c.source
+}
+
+func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner *Client) (*regclient.Client, *http.Client) {
 	if baseURL == "" {
-		baseURL = coresettings.DefaultMarketplaceURL
+		baseURL = coresettings.DefaultRegistryURL
 	}
 	// The registry client appends absolute API paths to this string.
 	baseURL = strings.TrimRight(baseURL, "/")
-	client := regclient.NewClient(regclient.WithBaseURL(baseURL))
-	base, err := url.Parse(baseURL)
-	if err != nil {
-		// Preserve the registry client's request-time validation of malformed URLs.
-		return client
-	}
-	regclient.WithHTTPClient(&http.Client{
+	base, _ := url.Parse(baseURL) // Malformed legacy overrides fail when building the request.
+	httpClient := &http.Client{
 		Timeout:   30 * time.Second, // Preserve the registry client's default.
 		Transport: &compatibilityTransport{base: base, next: http.DefaultTransport, owner: owner},
-	})(client)
-	return client
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			const maxRedirects = 10 // Match net/http's default redirect policy.
+			if len(via) >= maxRedirects {
+				return errors.New("stopped after 10 redirects")
+			}
+			if req.Method != http.MethodGet && req.Method != http.MethodHead && !mayResendBody(via[0].URL, req.URL) {
+				return errBodyRedirect
+			}
+			// A previous CDN URL can carry a signature in its query.
+			req.Header.Del("Referer")
+			req.Header.Del("Authorization")
+			return nil
+		},
+	}
+	inner := regclient.NewClient(regclient.WithBaseURL(baseURL), regclient.WithVerificationKey(verificationKey), regclient.WithHTTPClient(httpClient))
+	return inner, httpClient
+}
+
+var errBodyRedirect = errors.New("redirect would send the request body to another host")
+
+// A 307 or 308 keeps the method and sends the body again, which only the host it
+// was written for may receive. Moving that host from HTTP to HTTPS is allowed.
+func mayResendBody(from, to *url.URL) bool {
+	if from.Scheme == to.Scheme && from.Host == to.Host {
+		return true
+	}
+	return from.Scheme == "http" && to.Scheme == "https" && from.Hostname() == to.Hostname()
 }
 
 // compatibilityTransport only decorates direct registry API requests. Redirects
@@ -179,7 +278,14 @@ type versionDiscovery struct {
 
 // Each DownloadPlugin call resolves one artifact URL before fetching it.
 type artifactRequest struct {
-	url string
+	url      string
+	digest   hash.Hash
+	maxBytes int64
+}
+
+type artifactBody struct {
+	io.Reader
+	io.Closer
 }
 
 // RoundTrip traces every registry request. Only the URL path is recorded (never the
@@ -187,17 +293,32 @@ type artifactRequest struct {
 // path is replaced by a fixed token.
 func (t *compatibilityTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	artifact, _ := req.Context().Value(artifactRequestKey{}).(*artifactRequest)
-	isArtifact := artifact != nil && artifact.url == req.URL.String()
+	isArtifact := artifact != nil && (artifact.url == req.URL.String() || req.Response != nil)
 	path := req.URL.Path
 	if isArtifact {
 		path = "{artifact}"
 	}
 	ctx, span := startSpan(req.Context(), "registry.http",
 		attribute.String("http.request.method", req.Method),
-		attribute.String("url.path", path),
 		attribute.Bool("artifact", isArtifact))
 	started := time.Now()
 	resp, err := t.roundTrip(req.WithContext(ctx))
+	if err == nil && artifact != nil && artifact.digest != nil &&
+		req.Header.Get("Range") != "" && resp.StatusCode == http.StatusPartialContent {
+		if artifact.maxBytes > 0 {
+			// The SDK checks each range and its exact body length. Reject an
+			// oversized object before the SDK copies the first range to disk.
+			_, total, _ := strings.Cut(resp.Header.Get("Content-Range"), "/")
+			if size, _ := strconv.ParseInt(total, 10, 64); size > artifact.maxBytes {
+				resp.Body.Close()
+				resp, err = nil, ErrArtifactTooLarge
+			}
+		}
+		if err == nil {
+			// Hash the same ranged bytes the SDK authenticates, not a later file read.
+			resp.Body = artifactBody{io.TeeReader(resp.Body, artifact.digest), resp.Body}
+		}
+	}
 	elapsed := time.Since(started).Milliseconds()
 	switch {
 	case err != nil:
@@ -230,6 +351,16 @@ func (t *compatibilityTransport) roundTrip(req *http.Request) (*http.Response, e
 		return t.next.RoundTrip(req)
 	}
 	clone := req.Clone(req.Context())
+	if t.owner != nil && t.owner.readToken != nil &&
+		strings.HasPrefix(path.Clean(req.URL.Path), strings.TrimSuffix(t.base.Path, "/")+"/v1/") {
+		token, err := t.owner.readToken(req.Context())
+		if err != nil {
+			return nil, err
+		}
+		// Clone the request so net/http cannot forward this Authorization
+		// header on a redirect, even to a matching hostname on another port.
+		clone.Header.Set("Authorization", "Bearer "+token)
+	}
 	query := clone.URL.Query()
 	if t.owner != nil && t.owner.HostReleaseChannel() == "nightly" {
 		query.Set("ignore_ide_compatibility", "true")
@@ -242,6 +373,14 @@ func (t *compatibilityTransport) roundTrip(req *http.Request) (*http.Response, e
 	}
 	clone.URL.RawQuery = query.Encode()
 	resp, err := t.next.RoundTrip(clone)
+	if err == nil && t.owner != nil && t.owner.readToken != nil {
+		// Don't let an authenticated endpoint's error body disclose credentials
+		// through runtime errors. Only the HTTP status is needed for failures.
+		if resp.StatusCode >= http.StatusBadRequest {
+			resp.Body.Close()
+			resp.Body = http.NoBody
+		}
+	}
 	if err == nil && discovery != nil {
 		discovery.supported = resp.Header.Get("X-Omniview-Incompatible-Versions") == "true"
 	}
@@ -262,31 +401,44 @@ const (
 )
 
 // toAvailablePlugin converts a registry Plugin to the frontend-facing AvailablePlugin.
-func toAvailablePlugin(p regclient.Plugin) AvailablePlugin {
+func toAvailablePlugin(p regclient.Plugin, nightly bool) AvailablePlugin {
+	publishedAt := ""
+	if p.LatestReleaseAt != nil {
+		publishedAt = p.LatestReleaseAt.UTC().Format(time.RFC3339Nano)
+	}
+	var declarations *[]string
+	if v := p.Version; v != nil && v.Version == p.LatestVersion && v.Capabilities != nil &&
+		(nightly || compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion) == "") {
+		capabilities := v.Capabilities
+		declarations = &capabilities
+	}
 	return AvailablePlugin{
-		ID:            p.ID,
-		Name:          p.Name,
-		Description:   p.Description,
-		IconURL:       p.IconURL,
-		Category:      p.Category,
-		Tags:          p.Tags,
-		License:       p.License,
-		Official:      p.Official,
-		Featured:      p.Featured,
-		DownloadCount: p.DownloadCount,
-		AverageRating: p.AverageRating,
-		ReviewCount:   p.ReviewCount,
-		Repository:    p.Repository,
-		URL:           p.URL,
-		PublisherName: p.PublisherName,
-		LatestVer:     p.LatestVersion,
-		Installed:     false,
-		InstalledVer:  "",
-		UpdateAvail:   false,
+		ID:              p.ID,
+		Name:            p.Name,
+		Description:     p.Description,
+		IconURL:         p.IconURL,
+		Category:        p.Category,
+		Tags:            p.Tags,
+		License:         p.License,
+		Official:        p.Official,
+		Featured:        p.Featured,
+		DownloadCount:   p.DownloadCount,
+		AverageRating:   p.AverageRating,
+		ReviewCount:     p.ReviewCount,
+		Repository:      p.Repository,
+		URL:             p.URL,
+		PublisherName:   p.PublisherName,
+		AuthorName:      p.Author.Name,
+		LatestVer:       p.LatestVersion,
+		LatestReleaseAt: publishedAt,
+		Installed:       false,
+		InstalledVer:    "",
+		UpdateAvail:     false,
+		Capabilities:    declarations,
 	}
 }
 
-// ListPlugins fetches all available plugins from the marketplace, paginating
+// ListPlugins fetches all available plugins from the registry, paginating
 // through results automatically.
 //
 //nolint:nonamedreturns // Deferred telemetry records the result count and error.
@@ -296,45 +448,42 @@ func (c *Client) ListPlugins(ctx context.Context) (plugins []AvailablePlugin, er
 		span.SetAttributes(attribute.Int("count", len(plugins)))
 		endSpan(span, err)
 	}()
-	return c.fetchAllPlugins(ctx, &regclient.ListOptions{
-		Page:           0,
-		PerPage:        pluginsPageSize,
-		OrderField:     "",
-		OrderDirection: "",
-		Search:         "",
-		Category:       "",
-		Featured:       false,
-	})
+	return c.fetchAllPlugins(ctx, catalogQuery())
 }
 
-// fetchAllPlugins walks through all pages and collects every plugin.
-func (c *Client) fetchAllPlugins(ctx context.Context, opts *regclient.ListOptions) ([]AvailablePlugin, error) {
-	if opts.Page == 0 {
-		opts.Page = 1
-	}
+func catalogQuery() url.Values {
+	return url.Values{"per_page": {strconv.Itoa(pluginsPageSize)}, "summary": {"true"}}
+}
 
-	inner := c.snapshot()
+// fetchAllPlugins walks through all pages and decodes the registry's theme summary extension.
+func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]AvailablePlugin, error) {
+	const maxCatalogPageBytes = 16 << 20
+	client, base, _ := c.httpSnapshot()
+	nightly := c.HostReleaseChannel() == "nightly"
 	var all []AvailablePlugin
-	for {
-		result, err := inner.ListPlugins(ctx, opts)
+	for page := 1; ; page++ {
+		query.Set("page", strconv.Itoa(page))
+		result, err := readRegistry[[]catalogListing](ctx, client, base+"/v1/plugins?"+query.Encode(), maxCatalogPageBytes)
 		if err != nil {
-			c.warn(ctx, "registry list page failed", "page", opts.Page, "errorClass", telemetryutil.ErrorClass(err))
-			return nil, fmt.Errorf("listing plugins (page %d): %w", opts.Page, err)
+			c.warn(ctx, "registry list page failed", "page", page, "errorClass", telemetryutil.ErrorClass(err))
+			return nil, fmt.Errorf("listing plugins (page %d): %w", page, err)
 		}
 		trace.SpanFromContext(ctx).AddEvent("page",
-			trace.WithAttributes(attribute.Int("page", opts.Page), attribute.Int("items", len(result.Items))))
-		c.debug(ctx, "registry list page", "page", opts.Page, "items", len(result.Items))
+			trace.WithAttributes(attribute.Int("page", page), attribute.Int("items", len(result.Data))))
+		c.debug(ctx, "registry list page", "page", page, "items", len(result.Data))
 
-		for _, p := range result.Items {
-			all = append(all, toAvailablePlugin(p))
+		for _, item := range result.Data {
+			plugin := toAvailablePlugin(item.Plugin, nightly)
+			if plugin.Capabilities != nil {
+				plugin.ThemeSummary = item.ThemeSummary
+			}
+			all = append(all, plugin)
 		}
 
-		if result.Pagination == nil || opts.Page >= int(result.Pagination.TotalPages) {
-			break
+		if result.Pagination == nil || page >= int(result.Pagination.TotalPages) {
+			return all, nil
 		}
-		opts.Page++
 	}
-	return all, nil
 }
 
 // SearchPlugins searches plugins with filters, paginating through all results.
@@ -351,20 +500,18 @@ func (c *Client) SearchPlugins(
 		span.SetAttributes(attribute.Int("count", len(plugins)))
 		endSpan(span, err)
 	}()
-	opts := &regclient.ListOptions{
-		Page:           0,
-		PerPage:        pluginsPageSize,
-		OrderField:     "",
-		OrderDirection: "",
-		Search:         query,
-		Category:       category,
-		Featured:       false,
+	options := catalogQuery()
+	if query != "" {
+		options.Set("q", query)
+	}
+	if category != "" {
+		options.Set("category", category)
 	}
 	if sort != "" {
-		opts.OrderField = sort
-		opts.OrderDirection = "desc"
+		options.Set("order_field", sort)
+		options.Set("order_direction", "desc")
 	}
-	return c.fetchAllPlugins(ctx, opts)
+	return c.fetchAllPlugins(ctx, options)
 }
 
 // GetPluginReadme fetches the readme for a plugin.
@@ -383,6 +530,23 @@ func (c *Client) GetPluginReadme(ctx context.Context, pluginID string) (readme s
 	return p.Readme, nil
 }
 
+// LatestChannelRelease asks the registry for the highest compatible release
+// without paging through history. An active stream with no eligible build can
+// return stable instead; callers following a stream must check Channel.
+func (c *Client) LatestChannelRelease(ctx context.Context, pluginID, channel string) (VersionInfo, error) {
+	const maxReleaseBytes = 1 << 20
+	client, base, source := c.httpSnapshot()
+	endpoint := base + "/v1/plugins/" + url.PathEscape(pluginID) + "/latest-version?channel=" + url.QueryEscape(channel)
+	result, err := readRegistry[regclient.PluginVersion](ctx, client, endpoint, maxReleaseBytes)
+	if err != nil {
+		return VersionInfo{}, err
+	}
+	if result.Data.PluginID != "" && result.Data.PluginID != pluginID {
+		return VersionInfo{}, ErrRegistryChanged
+	}
+	return projectVersion(result.Data, source, regclient.CurrentPlatform(), false, c.HostReleaseChannel() == "nightly"), nil
+}
+
 // GetPluginVersions fetches version history for a plugin.
 //
 //nolint:nonamedreturns // Deferred telemetry records the result count and error.
@@ -394,12 +558,14 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 	}()
 	discovery := &versionDiscovery{}
 	ctx = context.WithValue(ctx, versionDiscoveryKey{}, discovery)
-	inner := c.snapshot()
+	inner, source, _ := c.registrySnapshot()
 	opts := &regclient.ListOptions{Page: 1, PerPage: pluginsPageSize}
 	if channel != "stable" {
 		opts.Channel = channel
 	}
 	versions = make([]VersionInfo, 0)
+	platform := regclient.CurrentPlatform()
+	nightly := c.HostReleaseChannel() == "nightly"
 	for {
 		result, err := inner.ListVersions(ctx, pluginID, opts)
 		if err != nil {
@@ -410,23 +576,7 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 		trace.SpanFromContext(ctx).AddEvent("page",
 			trace.WithAttributes(attribute.Int("page", opts.Page), attribute.Int("items", len(result.Items))))
 		for _, v := range result.Items {
-			reason := ""
-			if c.HostReleaseChannel() != "nightly" {
-				reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
-			}
-			versions = append(versions, VersionInfo{
-				Version:             v.Version,
-				Channel:             v.Channel,
-				Description:         v.Description,
-				Changelog:           v.Changelog,
-				MinIDEVersion:       v.MinIDEVersion,
-				MaxIDEVersion:       v.MaxIDEVersion,
-				Capabilities:        v.Capabilities,
-				CreatedAt:           v.CreatedAt.Format("2006-01-02T15:04:05Z"),
-				Compatible:          reason == "",
-				CompatibilityReason: reason,
-				DiscoverySupported:  discovery.supported,
-			})
+			versions = append(versions, projectVersion(v, source, platform, discovery.supported, nightly))
 		}
 		if result.Pagination == nil || opts.Page >= int(result.Pagination.TotalPages) {
 			break
@@ -437,6 +587,111 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 		return semver.Compare("v"+versions[i].Version, "v"+versions[j].Version) > 0
 	})
 	return versions, nil
+}
+
+// GetPluginVersionsPage reads one page. Page zero is a small recommendation
+// window; it returns no release notes and never walks the remaining history.
+func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel string, page int) ([]VersionInfo, bool, error) {
+	discovery := &versionDiscovery{supported: false}
+	ctx = context.WithValue(ctx, versionDiscoveryKey{}, discovery)
+	inner, source, _ := c.registrySnapshot()
+	header := page == 0
+	pageSize := 20
+	if header {
+		page, pageSize = 1, 8
+	}
+	if channel == "stable" {
+		channel = ""
+	}
+	options := new(regclient.ListOptions)
+	options.Page, options.PerPage, options.Channel, options.Summary = page, pageSize, channel, header
+	result, err := inner.ListVersions(ctx, pluginID, options)
+	if err != nil {
+		return nil, false, err
+	}
+	platform := regclient.CurrentPlatform()
+	nightly := c.HostReleaseChannel() == "nightly"
+	versions := make([]VersionInfo, 0, len(result.Items))
+	for _, item := range result.Items {
+		if header {
+			item.Changelog = ""
+		}
+		versions = append(versions, projectVersion(item, source, platform, discovery.supported, nightly))
+	}
+	more := len(versions) >= pageSize // Legacy registries may omit pagination.
+	if result.Pagination != nil {
+		more = len(versions) != 0 && page < int(result.Pagination.TotalPages)
+	}
+	return versions, more, nil
+}
+
+func projectVersion(v regclient.PluginVersion, source, platform string, discovered, nightly bool) VersionInfo {
+	reason := ""
+	if !nightly {
+		reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+	}
+	var platformAvailable *bool
+	artifact, available := v.Artifacts[platform]
+	if v.Artifacts != nil {
+		platformAvailable = &available
+	}
+	var declarations *[]string
+	if v.Capabilities != nil {
+		capabilities := v.Capabilities
+		declarations = &capabilities
+	}
+	checksum := ""
+	if IsArtifactChecksum(artifact.Checksum) {
+		checksum = artifact.Checksum
+	}
+	published := ""
+	if v.PublishedAt != nil {
+		published = v.PublishedAt.UTC().Format(time.RFC3339)
+	}
+	return VersionInfo{
+		Version: v.Version, Channel: v.Channel, Description: v.Description, Changelog: v.Changelog,
+		MinIDEVersion: v.MinIDEVersion, MaxIDEVersion: v.MaxIDEVersion, Capabilities: declarations,
+		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: reason == "",
+		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
+		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source,
+	}
+}
+
+// IsArtifactChecksum accepts the canonical SHA-256 string used by signed registry downloads.
+func IsArtifactChecksum(checksum string) bool {
+	if len(checksum) != sha256.Size*2 {
+		return false
+	}
+	for i := range len(checksum) {
+		ch := checksum[i]
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckUpdates asks in one request which installed plugins have a release this
+// host can install. It returns the source that answered, like the other reads.
+//
+//nolint:nonamedreturns // Deferred telemetry records the returned error.
+func (c *Client) CheckUpdates(
+	ctx context.Context, plugins []regclient.InstalledPlugin,
+) (updates []regclient.PluginUpdate, source string, err error) {
+	ctx, span := startSpan(ctx, "registry.CheckUpdates", attribute.Int("count", len(plugins)))
+	defer func() { endSpan(span, err) }()
+	inner, source, _ := c.registrySnapshot()
+	updates, err = inner.CheckUpdates(ctx, regclient.CurrentPlatform(), plugins)
+	if errors.Is(err, errBodyRedirect) {
+		// The per-plugin reads can follow this redirect, so ask that way.
+		err = fmt.Errorf("%w: %w", regclient.ErrUpdateCheckUnsupported, errBodyRedirect)
+	}
+	return updates, source, err
+}
+
+// Compatible reports whether this host can run a release with these IDE bounds.
+func (c *Client) Compatible(minimum, maximum string) bool {
+	return c.HostReleaseChannel() == "nightly" || compatibilityReason(minimum, maximum) == ""
 }
 
 // ListChannels returns the active release channels for a plugin.
@@ -530,22 +785,52 @@ func (c *Client) GetPluginDownloadStats(ctx context.Context, pluginID string) (s
 	return stats, nil
 }
 
-// DownloadPlugin downloads and verifies a plugin artifact.
-// Returns the path to the downloaded temp file.
-//
+// ErrRegistryChanged reports that a selection came from a different registry.
+var ErrRegistryChanged = errors.New("registry changed")
+
+// ErrInvalidRegistryKey means the configured public key cannot verify a package.
+var ErrInvalidRegistryKey = errors.New("invalid registry verification key")
+
+// ErrArtifactTooLarge reports an artifact exceeding the caller's download budget.
+var ErrArtifactTooLarge = errors.New("registry artifact exceeds the download limit")
+
+// DownloadPlugin returns the temporary archive and the digest authenticated by the registry download.
+func (c *Client) DownloadPlugin(ctx context.Context, pluginID, version string) (string, string, error) {
+	return c.DownloadPluginFromSource(ctx, pluginID, version, "")
+}
+
+// DownloadPluginFromSource optionally requires the registry that listed the selected release.
+// Both the comparison and signed download use one immutable client.
+func (c *Client) DownloadPluginFromSource(ctx context.Context, pluginID, version, expectedSource string) (string, string, error) {
+	return c.downloadPluginFromSource(ctx, pluginID, version, expectedSource, 0)
+}
+
+// DownloadPluginFromSourceBounded verifies the release and caps its archive size before reading the ranges.
+func (c *Client) DownloadPluginFromSourceBounded(ctx context.Context, pluginID, version, expectedSource string, maxBytes int64) (string, string, error) {
+	return c.downloadPluginFromSource(ctx, pluginID, version, expectedSource, maxBytes)
+}
+
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
-func (c *Client) DownloadPlugin(ctx context.Context, pluginID, version string) (path string, err error) {
+func (c *Client) downloadPluginFromSource(ctx context.Context, pluginID, version, expectedSource string, maxBytes int64) (path, digest string, err error) {
 	ctx, span := startSpan(ctx, "registry.DownloadPlugin",
 		attribute.String("plugin_id", pluginID), attribute.String("version", version))
 	defer func() { endSpan(span, err) }()
-	ctx = context.WithValue(ctx, artifactRequestKey{}, &artifactRequest{})
-	path, err = c.snapshot().DownloadPlugin(ctx, pluginID, version)
+	inner, source, invalidKey := c.registrySnapshot()
+	if expectedSource != "" && expectedSource != source {
+		return "", "", ErrRegistryChanged
+	}
+	if invalidKey {
+		return "", "", ErrInvalidRegistryKey
+	}
+	artifact := &artifactRequest{url: "", digest: sha256.New(), maxBytes: maxBytes}
+	ctx = context.WithValue(ctx, artifactRequestKey{}, artifact)
+	path, err = inner.DownloadPlugin(ctx, pluginID, version)
 	if err != nil {
-		return path, err
+		return path, "", err
 	}
 	if info, statErr := os.Stat(path); statErr == nil {
 		span.SetAttributes(attribute.Int64("bytes", info.Size()))
 		c.debug(ctx, "registry artifact downloaded", "pluginID", pluginID, "version", version, "bytes", info.Size())
 	}
-	return path, nil
+	return path, hex.EncodeToString(artifact.digest.Sum(nil)), nil
 }

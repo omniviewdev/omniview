@@ -29,6 +29,8 @@ export type IconButtonProps = {
 /**
  * A command with a glyph and no visible text, in a native button whose name is its `label`. Props are closed: no `className`, no
  * `style`; `data-*` passes through. It is never natively disabled and never submits a form.
+ * @category Actions
+ * @icon settings
  */
 export function IconButton({ icon, label, variant = 'secondary', tone = 'neutral', size = 'standard', busy, pressed, disabledReason, 'aria-haspopup': hasPopup, onClick, ...rest }: IconButtonProps) {
   const command = useCommand({ busy, disabledReason, onClick });
@@ -49,7 +51,7 @@ export function IconButton({ icon, label, variant = 'secondary', tone = 'neutral
       aria-describedby={command.reason === undefined ? undefined : command.reasonId}
       onClick={command.onClick}
     >
-      <Icon name={command.loader ? 'loader' : icon} data-ov-busy={command.loader ? 'true' : undefined} />
+      <Icon name={command.loader ? 'loader' : icon} motion={command.loader ? 'spin' : undefined} data-ov-busy={command.loader ? 'true' : undefined} />
       {command.reason === undefined ? null : (
         <span id={command.reasonId} hidden>
           {command.reason}

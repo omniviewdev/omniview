@@ -1,0 +1,137 @@
+@layer ov.components {
+  /* The half ring and, inside its arch, the value and the note: one cell, both in it, the words at its foot. A box as wide as the scale says, as tall as the arch. */
+  .root {
+    display: grid;
+    flex: none;
+    justify-items: center;
+    box-sizing: border-box;
+  }
+
+  .arch,
+  .reading {
+    grid-area: 1 / 1;
+  }
+
+  .root[data-ov-size='120'] {
+    inline-size: 120px;
+  }
+
+  .root[data-ov-size='160'] {
+    inline-size: 160px;
+  }
+
+  .arch {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    overflow: visible;
+  }
+
+  .track,
+  .fill {
+    fill: none;
+    stroke-linecap: round;
+  }
+
+  .track {
+    stroke: var(--ov-progress-track);
+  }
+
+  /* The share of the scale: the tone's paint, as a Meter part of that tone is filled. */
+  .fill {
+    --_tone: var(--ov-accent);
+
+    stroke: var(--_tone);
+  }
+
+  .fill[data-ov-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  .fill[data-ov-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  .fill[data-ov-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  .fill[data-ov-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  .fill[data-ov-tone='muted'] {
+    --_tone: var(--ov-fg-secondary);
+  }
+
+  .fill[data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  .fill[data-ov-tone='blue'] {
+    --_tone: var(--ov-data-blue);
+  }
+
+  .fill[data-ov-tone='green'] {
+    --_tone: var(--ov-data-green);
+  }
+
+  .fill[data-ov-tone='amber'] {
+    --_tone: var(--ov-data-amber);
+  }
+
+  .fill[data-ov-tone='red'] {
+    --_tone: var(--ov-data-red);
+  }
+
+  .fill[data-ov-tone='purple'] {
+    --_tone: var(--ov-data-purple);
+  }
+
+  .fill[data-ov-tone='cyan'] {
+    --_tone: var(--ov-data-cyan);
+  }
+
+  .fill[data-ov-tone='gray'] {
+    --_tone: var(--ov-data-gray);
+  }
+
+  /* The value in 18/24 semibold with the figures of a table (16/20 in the narrow gauge) over a muted 12/16 note, at the foot of the arch, inside it. */
+  .reading {
+    display: flex;
+    flex-direction: column;
+    align-self: end;
+    align-items: center;
+    max-inline-size: 70%;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-synthesis: none;
+    letter-spacing: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .value {
+    font-size: var(--ov-fs-18);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: var(--ov-lh-24);
+  }
+
+  .value[data-ov-missing] {
+    color: var(--ov-fg-muted);
+  }
+
+  .root[data-ov-size='120'] .value {
+    font-size: var(--ov-fs-16);
+    line-height: var(--ov-lh-20);
+  }
+
+  .note {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
+    line-height: var(--ov-lh-16);
+  }
+}

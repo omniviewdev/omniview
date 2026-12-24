@@ -11,6 +11,10 @@ const (
 	TypePluginBuildFailed             = "omniview:plugin/build-failed"
 	TypePluginCommittedCleanupPending = "omniview:plugin/committed-cleanup-pending"
 	TypePluginCommitUncertain         = "omniview:plugin/commit-uncertain"
+	TypePluginSelectionChanged        = "omniview:plugin/selection-changed"
+	TypePluginVerificationFailed      = "omniview:plugin/verification-failed"
+	TypePluginThemeConsentMismatch    = "omniview:plugin/theme-consent-mismatch"
+	TypePluginOwnerUpdateNeeded       = "omniview:plugin/owner-update-needed"
 
 	// Settings errors.
 	TypeSettingsMissingConfig = "omniview:settings/missing-config"
@@ -35,6 +39,12 @@ const (
 	// Session errors.
 	TypeSessionNotFound = "omniview:session/not-found"
 	TypeSessionFailed   = "omniview:session/failed"
+
+	// Credential errors.
+	TypeCredentialStoreUnavailable = "omniview:credential/store-unavailable" //nolint:gosec // G101: the name of an error class, not a credential.
+
+	// Action errors.
+	TypeActionDeclined = "omniview:action/declined"
 
 	// General errors.
 	TypeCancelled      = "omniview:cancelled"

@@ -4,24 +4,27 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SHARED_PACKAGES } from '../src/sharedPackages';
 import { safeFilename } from '../src/safeFilename';
-import { discoverExports, generateShim } from './shared-exports';
+import { discoverExports, generateShim, type SharedExports } from './shared-exports';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const shimsDir = process.env.OMNIVIEW_SHIMS_OUTPUT_DIRECTORY || path.resolve(scriptDir, '..', 'shims');
 
-async function main(): Promise<void> {
+export async function generateShims(): Promise<ReadonlyMap<string, SharedExports>> {
   // Resolve every package before replacing any existing facade. Missing builds
   // must fail generation rather than silently publish default-only shims.
-  const shims = await Promise.all(SHARED_PACKAGES.map(async packageName => ({
-    filename: `${safeFilename(packageName)}.mjs`,
-    source: generateShim(packageName, (await discoverExports(packageName)).names),
-  })));
+  const packages = new Map(await Promise.all(SHARED_PACKAGES.map(async packageName =>
+    [packageName, await discoverExports(packageName)] as const)));
   fs.mkdirSync(shimsDir, { recursive: true });
   for (const filename of fs.readdirSync(shimsDir).filter(name => name.endsWith('.mjs'))) {
     fs.unlinkSync(path.join(shimsDir, filename));
   }
-  for (const shim of shims) fs.writeFileSync(path.join(shimsDir, shim.filename), shim.source);
-  console.log(`Generated ${shims.length} shim files in ${shimsDir}`);
+  for (const [packageName, { names }] of packages) {
+    fs.writeFileSync(path.join(shimsDir, `${safeFilename(packageName)}.mjs`), generateShim(packageName, names));
+  }
+  console.log(`Generated ${packages.size} shim files in ${shimsDir}`);
+  return packages;
 }
 
-await main();
+if (import.meta.main) {
+  await generateShims();
+}

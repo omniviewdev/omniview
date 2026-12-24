@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
-import type { ContextV1, DetailPageV1, ListPageV1, ListPageViewV1 } from '../contract/v1';
+import type { ContextV1, DetailPageV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -86,6 +86,7 @@ function sortable(title: string, defaultSort?: DataTableSort): ListPageV1<Row> {
 
 const sprocketPage: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: (context: ContextV1) => ({
     scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }],
@@ -93,7 +94,7 @@ const sprocketPage: DetailPageV1 = {
       state: { kind: 'ready' },
       refreshing: false,
       refresh: async () => undefined,
-      view: { state: { role: 'running', label: 'Running' }, facts: [], tabs: { overview: { kind: 'overview', summary: [], sections: [] } } },
+      view: { state: { role: 'running', label: 'Running' }, facts: [], tabs: { overview: { kind: 'overview', sections: [] } } },
     },
   }),
 };
@@ -221,7 +222,7 @@ describe('a plugin\'s list through the host: the sort a person chose is the tab\
     expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
 
     set([loading()]);
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getAllByRole('row')).toHaveLength(1);
     set([ready()]);
     expect(marks()).toEqual(['none', 'ascending']);
     expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
@@ -345,7 +346,7 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
     await user.click(screen.getByRole('link', { name: 'alpha' }));
     await screen.findByRole('heading', { level: 1, name: 'alpha' });
 
-    await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('button', { name: 'Widgets' }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Current resource' })).getByRole('button', { name: 'Widgets' }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(marks()).toEqual(['none', 'ascending']);
     expect(chip(/^Many/)).toHaveAttribute('aria-pressed', 'true');
@@ -368,5 +369,22 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
     await user.click(tabNamed(1));
     expect(chip(/^All/)).toHaveAttribute('aria-pressed', 'true');
     expect(rowNames()).toEqual(['alpha', 'beta', 'gamma']);
+  });
+});
+
+describe('a plugin\'s list through the host: what its hook may open', () => {
+  it('draws the layer the hook answers, and gives the hook the settings of the connections', () => {
+    const seen: ContextV1[] = [];
+    const page: ListPageV1<Row> = {
+      ...sortable('Widgets'),
+      usePage: (context) => {
+        seen.push(context);
+        return { ...answer('Widgets')(context), layer: <div role="dialog" aria-label="Asked of a row" /> };
+      },
+    };
+    mount([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: page } }) }], [{ id: 't1', page: 'widgets' }]);
+
+    expect(screen.getByRole('dialog', { name: 'Asked of a row' })).toBeInTheDocument();
+    expect(seen.at(-1)?.settings?.connection).toBeDefined();
   });
 });

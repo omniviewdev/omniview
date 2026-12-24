@@ -1,0 +1,936 @@
+import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
+import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type Value } from '@omniviewdev/runtime/ui/v2';
+import {
+  AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
+  assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
+  watchHostActionReadiness, withHostActionConnectionReady,
+  type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
+} from '../../../../packages/omniviewdev-runtime/src/action/host';
+import type { PreviewAsk } from './ActionParameters';
+import type { Refused } from './refusal';
+import { pluginSays } from './availability';
+import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
+import type { ActionStore } from './store';
+import { canPreview, isHostActionID, type ActionItemV1 } from './types';
+
+type Watch = (changed: () => void) => () => void;
+type LiveOptions = {
+  readonly current?: () => boolean;
+  readonly watch?: Watch;
+  readonly signal?: AbortSignal;
+};
+type BulkOptions = LiveOptions & { readonly input?: Value };
+type RunOptions = BulkOptions & {
+  readonly authorize?: () => Promise<boolean>;
+  /** Open the parameters dialog and start its preview at once, for an action that declares a dry run. Nothing runs until the person continues. */
+  readonly preview?: boolean;
+  readonly retryOf?: string;
+  /** Optional predecessor guard, used only until the retry request is sent. */
+  readonly retryCurrent?: () => boolean;
+  /** Names what the action runs on in its parameters form, for a run that was started away from the resource's own page. */
+  readonly subject?: string;
+  /** Releases caller demand after admission/failure or after any visible read result closes. */
+  readonly release?: () => void;
+};
+type DeleteOptions = {
+  readonly request: DeleteBatchRequest;
+  readonly current: () => boolean;
+  readonly watch?: Watch;
+  readonly execute: (request: DeleteBatchRequest & {
+    readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch;
+  }) => Promise<DeleteBatchResult>;
+};
+type ValidateInput = (input: Value) => void;
+
+type DialogBase = { readonly id: number };
+type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
+type ActionDialog = DialogBase & (
+  | {
+    readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
+    readonly subject: string | undefined;
+    /** Present only when the action declares a dry run. */
+    readonly preview: PreviewDialog | undefined;
+    /** The last run of this form, refused by field. */
+    readonly refused: Refused | undefined;
+    readonly keep: (draft: Refused['draft']) => void;
+    readonly submit: (input: Value) => void; readonly dismiss: () => void;
+  }
+  | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly dismiss: () => void }
+  | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
+);
+
+export type ActionRunner = {
+  readonly runAction: (item: ActionItemV1, options?: RunOptions) => Promise<void>;
+  /** Returns the admitted parent; its terminal outcome is reported by the activity feed. */
+  readonly runBulk: (items: readonly ActionItemV1[], options?: BulkOptions) => Promise<ActivityRecord>;
+  readonly runDelete: (item: ActionItemV1, options: DeleteOptions) => Promise<DeleteBatchResult>;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly getSnapshot: () => ActionDialog | null;
+  /**
+   * The actions whose run waits on the host (native confirmation or dispatch) and has not started streaming or ended.
+   * Stable between changes, so it is a store snapshot; `subscribe` notifies when it changes.
+   */
+  readonly getPending: () => ReadonlySet<string> | undefined;
+  /** Whether this exact action on this exact target waits on the host. */
+  readonly pending: (item: ActionItemV1) => boolean;
+  readonly busy: () => boolean;
+  readonly dispose: () => void;
+};
+
+const stale = 'This action is no longer available for the current target.';
+const catalogChanged = 'The available actions changed. Select the action again.';
+const failed = 'The action could not be completed.';
+const unknown = 'The action outcome is unknown.';
+const cancelled = 'The action was cancelled.';
+const invalidBatch = 'This set of targets cannot run the action together.';
+const maxBulkTargets = 50;
+const resultLimit = 8192;
+const activityTitleLimit = 512;
+
+class RunIssue extends Error {
+  constructor(message: string, readonly show = true) {
+    super(message);
+  }
+}
+
+class CatalogResetIssue extends RunIssue {
+  constructor(message = catalogChanged) {
+    super(message);
+  }
+}
+
+class BusyIssue extends RunIssue {
+  constructor() {
+    super('Another action is already running in this window.', false);
+  }
+}
+
+/** The person declined in the native confirmation. That is their choice, not a failure to report. */
+class DeniedIssue extends RunIssue {
+  constructor() {
+    super('The request was not approved.', false);
+  }
+}
+
+/** Identifies one action on one target without its observed incarnation, so the key survives a refresh. */
+export function actionPendingKey({ ref: { action, target: { pluginID, route, reference, typeTarget } } }: ActionItemV1): string {
+  const place = reference !== undefined
+    ? ['instance', reference.address.provider, reference.address.authority, reference.address.type, reference.address.id,
+      reference.address.scope.map(({ dimension, value }) => [dimension, value])]
+    : typeTarget !== undefined
+      ? ['type', typeTarget.provider, typeTarget.authority, typeTarget.type, typeTarget.scope]
+      : ['route'];
+  return JSON.stringify([pluginID, route.connection, action, place]);
+}
+
+/** Identifies a batch command by its action across targets, for the control that offers it. */
+export function bulkPendingKey(pluginID: string, connection: string, action: string): string {
+  return JSON.stringify([pluginID, connection, action, 'bulk']);
+}
+
+/** For void event handlers. Direct callers receive the same fixed failure shown in the window. */
+export function triggerAction(runner: ActionRunner, item: ActionItemV1, options?: RunOptions): void {
+  void runner.runAction(item, options).catch((error: unknown) => {
+    if (!(error instanceof RunIssue)) {
+      throw error;
+    }
+  });
+}
+
+/**
+ * What a person reads when the plugin said its credential cannot do the action. The plugin's own sentence is quoted and attributed
+ * to it; every other word, and the counts, are the host's.
+ */
+function deniedByPlugin(plugin: string, { reason, denied, targets }: AppErrorProviderAccess): string {
+  if (targets > 1) {
+    return `The action was not run: ${plugin} reports that ${denied} of ${targets} selected resources are not allowed for your credential.`;
+  }
+
+  return reason === undefined ? `The action was not run: ${plugin} reports that your credential does not allow it.`
+    : `The action was not run. ${pluginSays(plugin, reason)}`;
+}
+
+function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
+  if (error instanceof RunIssue) {
+    return error;
+  }
+
+  const { code, providerAccess } = parseAppError(error);
+  if (code === 'CANCELLED') {
+    return new RunIssue(cancelled);
+  }
+
+  if (code === 'FORBIDDEN' && providerAccess !== undefined) {
+    return new RunIssue(deniedByPlugin(plugin, providerAccess));
+  }
+
+  return code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed);
+}
+
+function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
+  const { action, target } = item.ref;
+  const base = { route: target.route, action, input, expectedDescriptor: item.descriptor };
+  if (target.reference !== undefined) {
+    return { ...base, reference: target.reference };
+  }
+
+  if (target.typeTarget !== undefined) {
+    return { ...base, typeTarget: target.typeTarget };
+  }
+
+  return base;
+}
+
+/** The dry run of the same request the run would send: same target, same pinned descriptor, same bound revision. */
+function previewFor(
+  item: ActionItemV1, revision: string | undefined, store: ActionStore, check: () => void, beforeDispatch?: () => Promise<void>,
+): PreviewAsk | undefined {
+  if (!canPreview(item)) {
+    return undefined;
+  }
+
+  const { ref: { target: { pluginID } } } = item;
+  return async (value, signal) => {
+    const request = requestFor(item, revision === undefined ? value : bindSourceRevision(value, revision));
+    let sent = false;
+    try {
+      return await withHostActionConnectionReady(pluginID, request.route, async () => {
+        signal.throwIfAborted();
+        check();
+        sent = true;
+        return previewAction(pluginID, request, signal);
+      }, beforeDispatch);
+    } catch (error) {
+      const { code } = parseAppError(error);
+      if (code === 'RESET_REQUIRED') {
+        store.refreshAfterReset(item);
+      }
+
+      // A missing or unreadable reply after dispatch cannot prove the plugin did nothing.
+      if (sent && (code === undefined || code === 'ACTIVITY_OBSERVATION_LOST' || code === 'PARTIAL_RESULT' ||
+          code === 'TIMEOUT' || code === 'CANCELLED' || code === 'UNAVAILABLE' || code === 'CONNECTION_ERROR')) {
+        return 'unknown';
+      }
+
+      throw error;
+    }
+  };
+}
+
+function fitsActivityTitle(title: string): boolean {
+  return title.length > 0 && title.length <= activityTitleLimit &&
+    (title.length * 3 <= activityTitleLimit || new TextEncoder().encode(title).length <= activityTitleLimit);
+}
+
+function rejectRevisionMismatch(input: Value, revision: string): void {
+  if (input.kind === 'map' && Object.hasOwn(input.value, EXPECTED_SOURCE_REVISION)) {
+    const supplied = input.value[EXPECTED_SOURCE_REVISION];
+    if (supplied?.kind !== 'string' || supplied.value !== revision) {
+      throw new TypeError('The supplied source revision does not match the displayed resource.');
+    }
+  }
+}
+
+function bindSourceRevision(input: Value, revision: string): Value {
+  if (input.kind !== 'map') {
+    throw new TypeError('A source revision requires an action input object.');
+  }
+
+  rejectRevisionMismatch(input, revision);
+  // Own the bound field even when the caller supplied the same value.
+  return { kind: 'map', value: { ...input.value, [EXPECTED_SOURCE_REVISION]: { kind: 'string', value: revision } } };
+}
+
+function singleEnvelope(
+  item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined, revision: string | undefined,
+  catalogToken: string | undefined,
+): Exclude<HostActionBudgetRequest, { lane: 'bulk' }> {
+  const request = requestFor(item, revision === undefined ? input : bindSourceRevision(input, revision));
+  const observation = catalogToken === undefined ? undefined : { catalogToken };
+  if (retryOf !== undefined) {
+    return { lane: 'retry', request: { request, retryOf, ...observation } };
+  }
+
+  if (tracked) {
+    const { label } = item.descriptor;
+    const title = fitsActivityTitle(label) ? label : fitsActivityTitle(request.action) ? request.action : 'Resource action';
+    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title }, ...observation } };
+  }
+
+  return { lane: item.descriptor.streaming ? 'stream' : 'unary', request };
+}
+
+function assertBulk(items: readonly ActionItemV1[]): void {
+  const first = items[0];
+  const anchor = first?.ref.target.reference?.address;
+  const descriptor = first?.descriptor;
+  if (anchor === undefined || descriptor?.scope !== 'instance' || descriptor?.bulk !== true || requiresSourceRevision(descriptor) ||
+      (descriptor.effect !== 'write' && descriptor.effect !== 'destructive') || isHostActionID(descriptor.id)) {
+    throw new RunIssue(invalidBatch);
+  }
+
+  const keys = new Set<string>();
+  for (const item of items) {
+    const target = item.ref.target;
+    const address = target.reference?.address;
+    if (address === undefined || item.descriptor !== descriptor || item.ref.action !== descriptor.id ||
+        target.pluginID !== first.ref.target.pluginID || target.route.connection !== first.ref.target.route.connection ||
+        address.provider !== anchor.provider || address.authority !== anchor.authority || address.type !== anchor.type) {
+      throw new RunIssue(invalidBatch);
+    }
+
+    const key = addressKey(address);
+    if (key === undefined || keys.has(key)) {
+      throw new RunIssue(invalidBatch);
+    }
+
+    keys.add(key);
+  }
+}
+
+function requireKnownAdmission(state: string | undefined): void {
+  if (state === 'unknown') {
+    throw new RunIssue(unknown);
+  }
+
+  if (state === 'cancelled') {
+    throw new RunIssue(cancelled);
+  }
+
+  if (state === 'failed' || state === 'denied') {
+    throw new RunIssue(failed);
+  }
+}
+
+type NativeCall = { cancel: () => unknown };
+
+function stopNative(call: NativeCall | undefined): void {
+  if (call !== undefined) {
+    void Promise.resolve(call.cancel()).catch(() => undefined);
+  }
+}
+
+/** Stop waiting immediately, but still drain any reply so a late handle can be released. */
+async function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      reject(publicIssue(signal.reason));
+    };
+
+    if (signal.aborted) {
+      abort();
+    } else {
+      signal.addEventListener('abort', abort, { once: true });
+    }
+
+    void work.then(resolve, reject).finally(() => {
+      signal.removeEventListener('abort', abort); 
+    });
+  });
+}
+
+async function nativeUntilSettled<T>(call: Promise<T> & NativeCall, signal: AbortSignal): Promise<T> {
+  const stop = () => {
+    stopNative(call); 
+  };
+
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    return await call;
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+type MutationEnvelope = Extract<HostActionBudgetRequest, { lane: 'tracked' | 'bulk' | 'retry' }>;
+
+async function admitMutation(
+  pluginID: string, route: AccessRoute, signal: AbortSignal, envelope: MutationEnvelope,
+  dispatch: () => void, beforeDispatch?: () => Promise<void>,
+): Promise<ActivityRecord> {
+  let receipt: ActivityRecord | undefined;
+  const work = withHostActionConnectionReady(pluginID, route, async () => {
+    let settled = false;
+    // A raw Wails reply can already have queued its projection when readiness invalidates.
+    const stop = () => {
+      queueMicrotask(() => {
+        if (!settled) {
+          stopNative(call);
+        } 
+      }); 
+    };
+
+    const finish = () => {
+      settled = true;
+      signal.removeEventListener('abort', stop);
+    };
+
+    const observe = (record: ActivityRecord) => {
+      receipt = record;
+      finish();
+    };
+
+    dispatch();
+    // Hold the native promise itself: an async wrapper would erase its cancellation.
+    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe)
+      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe)
+        : retryAction(pluginID, envelope.request, observe);
+    const observed = call.then(record => {
+      if (!settled) {
+        observe(record);
+      }
+
+      return record;
+    }, (error: unknown) => {
+      finish();
+      throw error;
+    });
+    if (!settled) {
+      if (signal.aborted) {
+        stop();
+      } else {
+        signal.addEventListener('abort', stop, { once: true });
+      }
+    }
+
+    return observed;
+  }, beforeDispatch);
+  const record = await untilAbort(work, signal).catch((error: unknown) => {
+    // A lost readiness fence cannot undo a durable admission the host acknowledged.
+    if (receipt === undefined) {
+      // Only the person's decline is DECLINED; a refused permission stays FORBIDDEN and is reported as the failure it is.
+      throw parseAppError(error).code === 'DECLINED' ? new DeniedIssue() : error;
+    }
+
+    return receipt;
+  });
+  requireKnownAdmission(record.task?.state);
+  return record;
+}
+
+function releaseStream(handle: string): void {
+  // A closed window or changed epoch can already have released this owner-bound handle.
+  void Promise.resolve(CancelStreamAction(handle)).catch(() => undefined);
+}
+
+async function terminalSnapshot(handle: string, signal: AbortSignal): Promise<Value | undefined> {
+  let stop: (() => void) | undefined;
+  let attaching: NativeCall | undefined;
+  try {
+    const terminal = new Promise<Value | undefined>((resolve, reject) => {
+      const receive = ({ terminal, event }: ActionSnapshot) => {
+        if (!terminal) {
+          return;
+        }
+
+        switch (event.type) {
+          case 'complete': resolve(event.data); break;
+          case 'cancelled': reject(new RunIssue(cancelled)); break;
+          case 'error':
+            reject(event.error?.code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed));
+            break;
+          case 'unknown':
+            reject(event.error?.code === 'RESET_REQUIRED' ? new CatalogResetIssue(unknown) : new RunIssue(unknown));
+            break;
+          case 'progress': case 'ready': reject(new RunIssue(unknown)); break;
+        }
+      };
+
+      // Subscribe before the first attach so the attach/event race cannot miss completion.
+      stop = ListenStreamAction(handle, receive);
+      const initial = AttachStreamAction(handle);
+      attaching = initial;
+      void initial.then(
+        snapshot => {
+          attaching = undefined; receive(snapshot); 
+        },
+        (error: unknown) => {
+          attaching = undefined;
+          reject(parseAppError(error).code === 'RESET_REQUIRED' ? new CatalogResetIssue(unknown) : new RunIssue(unknown));
+        },
+      );
+    });
+    return await untilAbort(terminal, signal);
+  } finally {
+    stop?.();
+    stopNative(attaching);
+  }
+}
+
+async function streamRead(
+  pluginID: string, request: HostActionRequest, signal: AbortSignal, dispatch: () => void,
+  beforeDispatch: (() => Promise<void>) | undefined,
+): Promise<Value | undefined> {
+  const work = withHostActionConnectionReady(pluginID, request.route, async () => {
+    dispatch();
+    const handle = await nativeUntilSettled(StreamAction(pluginID, request), signal);
+    try {
+      signal.throwIfAborted();
+      return await terminalSnapshot(handle, signal);
+    } finally {
+      releaseStream(handle);
+    }
+  }, beforeDispatch);
+  return untilAbort(work, signal);
+}
+
+function displayResult(item: ActionItemV1, value: Value | undefined): { message: string; text: string | undefined } {
+  const { outputSchema, hidden, confirmation } = item.descriptor;
+  if (outputSchema === undefined || hidden === true || confirmation !== undefined || value === undefined || value === null) {
+    return { message: 'The action finished.', text: undefined };
+  }
+
+  const text = valueToJSONText(value);
+  return text.length > resultLimit
+    ? { message: 'The action finished. Its result is too large to display.', text: undefined }
+    : { message: 'The action finished.', text };
+}
+
+type Active = {
+  readonly abort: AbortController;
+  readonly changed: () => void;
+};
+type Intent = {
+  readonly id: number;
+  readonly signal: AbortSignal;
+  readonly current: () => boolean;
+  readonly check: () => void;
+  readonly sent: (pluginID: string, route: AccessRoute) => void;
+  readonly cancel: () => void;
+};
+
+/** One runner per window. The store supplies catalog-issued items with body-free targets. */
+export function createActionRunner(store: ActionStore): ActionRunner {
+  let dialog: ActionDialog | null = null;
+  let resultCurrent: (() => boolean) | undefined;
+  let releaseResult: (() => void) | undefined;
+  let active: Active | undefined;
+  let pending: ReadonlySet<string> | undefined;
+  let disposed = false;
+  let nextID = 0;
+  const listeners = new Set<() => void>();
+
+  const setPending = (next: ReadonlySet<string> | undefined) => {
+    if (next === pending) {
+      return;
+    }
+
+    pending = next;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const show = (next: ActionDialog | null) => {
+    if (next === dialog) {
+      return;
+    }
+
+    dialog = next;
+    if (next?.kind !== 'result') {
+      resultCurrent = undefined;
+      const release = releaseResult;
+      releaseResult = undefined;
+      release?.();
+    }
+
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const stopWatchingStore = store.subscribe(() => {
+    active?.changed();
+    if (resultCurrent !== undefined && !resultCurrent()) {
+      show(null);
+    }
+  });
+
+  const dismiss = (id: number) => {
+    if (dialog?.id === id && (dialog.kind === 'result' || dialog.kind === 'failure')) {
+      show(null);
+    }
+  };
+
+  const ask = async (
+    { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
+    refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined, subject?: string,
+  ): Promise<Value> => {
+    return new Promise<Value>((resolve, reject) => {
+      const abort = () => {
+        reject(publicIssue(signal.reason));
+      };
+
+      signal.addEventListener('abort', abort, { once: true });
+      show({
+        id, kind: 'parameters', item, subject, validateInput, preview, refused, keep, dismiss: cancel,
+        submit: value => {
+          if (dialog?.id !== id || dialog.kind !== 'parameters') {
+            return;
+          }
+
+          signal.removeEventListener('abort', abort);
+          resolve(value);
+        },
+      });
+    });
+  };
+
+  async function invoke<T>(
+    available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>,
+    { catalogItem, showErrors = true, currentBeforeSend, release }: {
+      readonly catalogItem?: ActionItemV1 | undefined;
+      readonly showErrors?: boolean; readonly currentBeforeSend?: () => boolean; readonly release?: () => void;
+    } = {},
+  ): Promise<T> {
+    if (disposed) {
+      release?.();
+      throw new RunIssue(cancelled, false);
+    }
+
+    const id = ++nextID;
+    // A second press cannot replace a draft or in-flight invocation.
+    if (active !== undefined) {
+      // The pending control already says why; a second press is dropped without a window.
+      release?.();
+      throw new BusyIssue();
+    }
+
+    const abort = new AbortController();
+    const { signal } = abort;
+    const isLive = options?.current;
+    let ready = true;
+    let preflight = currentBeforeSend;
+    const current = () => ready && available() && (isLive?.() ?? true) && (preflight?.() ?? true);
+    const check = () => {
+      signal.throwIfAborted();
+      if (!current()) {
+        throw new RunIssue(stale);
+      }
+    };
+
+    const demand = options?.signal;
+    const retire = () => {
+      if (dialog?.id === id && dialog.kind === 'result') {
+        show(null);
+      } else {
+        abort.abort(new RunIssue(cancelled, false));
+      }
+    };
+
+    const cancel = () => {
+      if (dialog?.id === id && dialog.kind === 'parameters') {
+        retire();
+      }
+    };
+
+    const changed = () => {
+      if (dialog?.kind === 'result' && dialog.id === id) {
+        if (!current()) {
+          show(null);
+        }
+      } else if (!signal.aborted && !current()) {
+        abort.abort(new RunIssue(stale));
+      }
+    };
+
+    let unwatchReadiness: (() => void) | undefined;
+    let dispatched = false;
+    let owner = catalogItem?.ref.target.pluginID;
+    const sent = (pluginID: string, route: AccessRoute) => {
+      dispatched = true;
+      owner = pluginID;
+      // Native retry admission publishes a successor before consent, retiring the predecessor.
+      preflight = undefined;
+      // A form that a run sent back is run again.
+      unwatchReadiness?.();
+      unwatchReadiness = watchHostActionReadiness(pluginID, route, () => {
+        ready = false;
+        changed();
+      });
+    };
+
+    // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
+    active = { abort, changed: showErrors ? changed : () => undefined };
+    let unwatch: (() => void) | undefined;
+    try {
+      if (demand?.aborted) {
+        retire();
+      } else {
+        demand?.addEventListener('abort', retire, { once: true });
+      }
+
+      if (showErrors) {
+        unwatch = options?.watch?.(changed);
+      }
+
+      check();
+      return await work({ id, signal, current, check, sent, cancel });
+    } catch (error) {
+      if (!showErrors) {
+        throw error;
+      }
+
+      const reported = publicIssue(error, owner);
+      const issue = signal.aborted ? publicIssue(signal.reason, owner) : reported;
+      if (dispatched && catalogItem !== undefined && reported instanceof CatalogResetIssue) {
+        store.refreshAfterReset(catalogItem);
+      }
+
+      if (!disposed) {
+        show(issue.show ? { id, kind: 'failure', message: issue.message, dismiss: () => {
+          dismiss(id); 
+        } } : null);
+      }
+
+      throw issue;
+    } finally {
+      active = undefined;
+      setPending(undefined);
+      const clean = () => {
+        demand?.removeEventListener('abort', retire);
+        unwatch?.();
+        unwatchReadiness?.();
+        release?.();
+      };
+
+      if (dialog?.kind === 'result' && dialog.id === id) {
+        releaseResult = clean;
+      } else {
+        clean();
+      }
+    }
+  }
+
+  async function runAction(item: ActionItemV1, options?: RunOptions): Promise<void> {
+    const { descriptor } = item;
+    const needsRevision = requiresSourceRevision(descriptor);
+    const revision = needsRevision ? item.expectedSourceRevision : undefined;
+    // A catalog receipt alone does not prove that its instance is still displayed.
+    const hasEvidence = !needsRevision || (typeof revision === 'string' && revision.length > 0 && options?.current !== undefined);
+    return invoke(() => hasEvidence && item.disabledReason === undefined && store.current(item), options, async intent => {
+      const { ref: { action, target: { pluginID } } } = item;
+      const { id, signal, check, current, sent } = intent;
+      const { authorize, retryOf } = options ?? {};
+      if (descriptor.effect === 'open-ui') {
+        throw new RunIssue('This action requires a local UI handler.');
+      }
+
+      const tracked = descriptor.effect === 'write' || descriptor.effect === 'destructive';
+      if (isHostActionID(action) || (retryOf !== undefined && (!tracked || retryOf === ''))) {
+        throw new RunIssue(stale);
+      }
+
+      const catalogToken = tracked ? store.catalogToken(item) : undefined;
+      const supplied = options?.input;
+      if (retryOf !== undefined && revision !== undefined && supplied !== undefined) {
+        rejectRevisionMismatch(supplied, revision);
+      }
+
+      const beforeDispatch = authorize === undefined ? undefined : async () => {
+        check();
+        if (!await authorize()) {
+          throw new RunIssue(stale);
+        }
+      };
+
+      const previewFirst = options?.preview === true;
+      const dryRun = previewFor(item, revision, store, check, beforeDispatch);
+      // Only an action that declares a dry run, asked for by a person with no input already in hand, opens in preview mode.
+      if (previewFirst && (dryRun === undefined || retryOf !== undefined || supplied !== undefined)) {
+        throw new RunIssue(stale);
+      }
+
+      const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(descriptor) || previewFirst);
+      let refused: Refused | undefined;
+      // Once, and again for each run that sends the form back with the fields it refused.
+      for (;;) {
+        let draft: Refused['draft'] = {};
+        const input = asks
+          ? await ask(intent, item, value => {
+            assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision, catalogToken));
+          }, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
+            draft = value;
+          }, options?.subject)
+          : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
+        check();
+        const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);
+        // Close the form; the triggering control shows the wait while the host confirms and dispatches.
+        show(null);
+        setPending(new Set([actionPendingKey(item)]));
+
+        if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
+          const { route } = envelope.request.request;
+          await admitMutation(pluginID, route, signal, envelope, () => {
+            check();
+            sent(pluginID, route);
+            signal.throwIfAborted();
+          }, beforeDispatch);
+          // Admission is not completion. The operation's host-owned activity reports its outcome.
+          show(null);
+          return;
+        }
+
+        check();
+        const { request } = envelope;
+        let value: Value | undefined;
+        try {
+          value = envelope.lane === 'stream'
+            ? await streamRead(pluginID, request, signal, () => {
+              check();
+              sent(pluginID, request.route);
+              signal.throwIfAborted();
+            }, beforeDispatch)
+            : await callHostAction({ pluginID, request, signal, authorize, current: () => {
+              if (!current()) {
+                return false;
+              }
+
+              sent(pluginID, request.route);
+              return !signal.aborted;
+            } });
+        } catch (error) {
+          const { code, fields } = parseAppError(error);
+          // Changed actions come first: the catalog is read again, and what was typed is not for the form of the new action.
+          if (!asks || fields === undefined || code === 'RESET_REQUIRED') {
+            throw error;
+          }
+
+          check();
+          setPending(undefined);
+          refused = { draft, fields };
+          continue;
+        }
+
+        check();
+        resultCurrent = current;
+        show({ id, kind: 'result', label: descriptor.label, ...displayResult(item, value), dismiss: () => {
+          dismiss(id); 
+        } });
+        return;
+      }
+    }, {
+      catalogItem: item,
+      currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
+      release: options?.release,
+    });
+  }
+
+  async function runBulk(items: readonly ActionItemV1[], options?: BulkOptions): Promise<ActivityRecord> {
+    // The caller's selection may change while the common form is open. Never dispatch that new set.
+    const selected = items.length <= maxBulkTargets ? [...items] : [];
+    return invoke(() => selected.every(item => item.disabledReason === undefined && store.current(item)), options, async intent => {
+      assertBulk(selected);
+      const first = selected[0];
+      const { pluginID, route } = first.ref.target;
+      const { descriptor } = first;
+      const { signal, check, sent } = intent;
+      const catalogToken = store.catalogToken(first);
+      const request = (input: Value) => ({
+        ...(catalogToken === undefined ? undefined : { catalogToken }),
+        requests: selected.map(({ ref }) => {
+          const { reference } = ref.target;
+          if (reference === undefined) {
+            throw new RunIssue(invalidBatch);
+          }
+
+          return { route, reference, action: ref.action, expectedDescriptor: descriptor, input };
+        }),
+      });
+      const supplied = options?.input;
+      const input = supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)
+        ? await ask(intent, first, value => {
+          assertHostActionRequestBudget(pluginID, { lane: 'bulk', request: request(value) }); 
+        })
+        : emptyParameters(descriptor);
+      check();
+      show(null);
+      setPending(new Set([bulkPendingKey(pluginID, route.connection, first.ref.action), ...selected.map(actionPendingKey)]));
+      const record = await admitMutation(pluginID, route, signal, { lane: 'bulk', request: request(input) }, () => {
+        check();
+        sent(pluginID, route);
+        signal.throwIfAborted();
+      });
+      if (record.task === undefined) {
+        throw new RunIssue(unknown);
+      }
+
+      show(null);
+      return record;
+    }, { catalogItem: selected[0] });
+  }
+
+  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
+    let delegated = false;
+    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal }) => {
+      const { action, target: { pluginID, route, reference } } = item.ref;
+      if (!isHostActionID(action) || reference === undefined || route.connection !== request.route.connection) {
+        throw new RunIssue(stale);
+      }
+
+      const anchor = addressKey(reference.address);
+      if (anchor === undefined || !request.targets.some(({ reference: exact }) => exact.incarnation === reference.incarnation &&
+           addressKey(exact.address) === anchor)) {
+        throw new RunIssue(stale);
+      }
+
+      show(null);
+      delegated = true;
+      return execute({
+        pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
+        watch: changed => {
+          const unstore = store.subscribe(changed);
+          const unwatch = watch?.(changed);
+          signal.addEventListener('abort', changed, { once: true });
+          return () => {
+            unstore();
+            unwatch?.();
+            signal.removeEventListener('abort', changed);
+          };
+        },
+      });
+    }, { showErrors: false }).catch((error: unknown) => {
+      if (delegated) {
+        throw error;
+      }
+
+      const problem = publicIssue(error);
+      const refusal = problem instanceof BusyIssue
+        ? { type: ErrorTypes.RESOURCE_LIMIT, status: 429, code: 'RESOURCE_LIMIT' }
+        : { type: ErrorTypes.RESOURCE_RESET_REQUIRED, status: 409, code: 'RESET_REQUIRED' };
+      throw Object.assign(problem, refusal, {
+        title: 'Delete not started', detail: problem.message, recovery: 'none', notDispatched: true,
+      });
+    });
+  }
+
+  return {
+    runAction,
+    runBulk,
+    runDelete,
+    subscribe: listener => {
+      if (!disposed) {
+        listeners.add(listener);
+      }
+
+      return () => {
+        listeners.delete(listener); 
+      };
+    },
+    getSnapshot: () => dialog,
+    getPending: () => pending,
+    pending: item => pending?.has(actionPendingKey(item)) === true,
+    busy: () => active !== undefined,
+    dispose: () => {
+      if (disposed) {
+        return;
+      }
+
+      disposed = true;
+      stopWatchingStore();
+      active?.abort.abort(new RunIssue(cancelled, false));
+      show(null);
+      listeners.clear();
+    },
+  };
+}

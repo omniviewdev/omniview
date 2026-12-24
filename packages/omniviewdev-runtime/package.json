@@ -1,10 +1,11 @@
 {
   "author": "Omniview",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "name": "@omniviewdev/runtime",
   "version": "0.7.4",
   "description": "Runtime shared library for Omniview",
   "sideEffects": false,
+  "omniviewExternalKit": true,
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",
@@ -25,10 +26,33 @@
       "import": "./dist/runtime.js",
       "require": "./dist/runtime.cjs"
     },
-    "./ui/v1": {
-      "types": "./dist/ui-v1/ui/v1.d.ts",
-      "import": "./dist/ui/v1.js",
-      "require": "./dist/ui/v1.cjs"
+    "./ui/v2": {
+      "types": "./dist/ui-v2/ui/v2.d.ts",
+      "import": "./dist/ui/v2.js",
+      "require": "./dist/ui/v2.cjs"
+    },
+    "./ui/extensions/v2": {
+      "types": "./dist/ui-v2/ui/extensions/v2.d.ts",
+      "import": "./dist/ui/extensions/v2.js",
+      "require": "./dist/ui/extensions/v2.cjs"
+    },
+    "./ui/pages/v1": {
+      "types": "./pages-v1/index.d.ts"
+    },
+    "./ui/testing": {
+      "types": "./dist/ui-v2/ui/testing.d.ts",
+      "import": "./dist/ui/testing.js"
+    },
+    "./contract/*": "./dist/contract/*",
+    "./internal/bundle-v1": {
+      "types": "./dist/ui-v2/ui/bundle/imports.d.ts",
+      "import": "./dist/internal/bundle-v1.js",
+      "require": "./dist/internal/bundle-v1.cjs"
+    },
+    "./internal/extensions-v2": {
+      "types": "./dist/ui-v2/ui/extensions/wire.d.ts",
+      "import": "./dist/internal/extensions-v2.js",
+      "require": "./dist/internal/extensions-v2.cjs"
     }
   },
   "types": "dist/index.d.ts",
@@ -38,22 +62,26 @@
     "url": "https://github.com/omniviewdev/omniview.git"
   },
   "files": [
-    "dist"
+    "dist",
+    "pages-v1",
+    "LICENSE"
   ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"
   },
   "scripts": {
-    "build": "tsc && vite build && node scripts/build-ui-v1-types.ts && node scripts/check-ui-v1.ts",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:verbose": "vitest run --reporter=verbose",
+    "build": "tsc && vite build && node --import ./scripts/build-ui-v2-types.ts scripts/check-ui-v2.ts && node scripts/copy-contract.ts",
+    "test": "node node_modules/vitest/vitest.mjs run --configLoader runner",
+    "test:watch": "node node_modules/vitest/vitest.mjs --configLoader runner",
+    "test:verbose": "node node_modules/vitest/vitest.mjs run --configLoader runner --reporter=verbose",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
-    "api:check": "api-extractor run",
-    "api:update": "api-extractor run --local",
-    "lint": "eslint --cache --ext .js,.jsx,.ts,.tsx ./src",
-    "lint:fix": "pnpm lint -- --fix"
+    "api:check": "api-extractor run && api-extractor run --config api-extractor.pages-v1.json && api-extractor run --config api-extractor.testing.json && api-extractor run --config api-extractor.ui-extensions-v2.json && api-extractor run --config api-extractor.internal-extensions-v2.json",
+    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.pages-v1.json && api-extractor run --local --config api-extractor.testing.json && api-extractor run --local --config api-extractor.ui-extensions-v2.json && api-extractor run --local --config api-extractor.internal-extensions-v2.json",
+    "contract:update": "node scripts/update-surface.ts",
+    "check:pages-v1": "node scripts/check-pages-v1.ts",
+    "lint": "pnpm -w exec oxlint packages/omniviewdev-runtime/src && pnpm -w exec eslint packages/omniviewdev-runtime/src",
+    "lint:fix": "pnpm -w exec oxlint --fix packages/omniviewdev-runtime/src && pnpm -w exec eslint --fix packages/omniviewdev-runtime/src"
   },
   "keywords": [
     "omniview"
@@ -61,10 +89,12 @@
   "devDependencies": {
     "@microsoft/api-extractor": "7.60.1",
     "@omniviewdev/base-ui": "~0.17.3",
+    "@omniviewdev/kit": "workspace:*",
     "@tanstack/react-query": "5.105.0",
     "@types/node": "26.6.5",
     "@types/react": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
+    "postcss": "8.5.32",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router": "8.5.1",
@@ -73,10 +103,20 @@
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "7.3.7",
     "vite-plugin-dts": "5.1.2",
+    "vitest": "5.1.2",
     "@typescript/native": "npm:typescript@7.0.2"
+  },
+  "peerDependenciesMeta": {
+    "@omniviewdev/base-ui": {
+      "optional": true
+    },
+    "react-router": {
+      "optional": true
+    }
   },
   "peerDependencies": {
     "@omniviewdev/base-ui": "~0.17.0",
+    "@omniviewdev/kit": "workspace:^",
     "@tanstack/react-query": "^5.105.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

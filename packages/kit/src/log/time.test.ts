@@ -2,7 +2,7 @@
 // in the window when they render, never for every line at ingest. The mock shows it in the viewer's local time, and in UTC (with a `Z` after it) when the reader
 // chose that (`shell-panel.js` 129-132 `clock`, 1572 `ts: 'local'`, 1708 the UTC span, 2666 the Timestamps option).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatClock, formatStamp, instantOf } from './time';
+import { formatClock, formatStamp, instantOf, lineInstant, timeText } from './time';
 
 // Local time is the machine's: a test that tells it from UTC puts the process in a zone of its own (V8 follows `process.env.TZ` as it is written) and takes it out again.
 afterEach(() => {
@@ -14,6 +14,18 @@ const local = (text: string) => {
   const date = new Date(text);
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
 };
+
+describe('the instant of a line', () => {
+  it('takes the number only where it is a whole number that is held exactly, and else reads the text', () => {
+    const timestamp = '2024-01-15T10:30:00.000Z';
+    const read = Date.parse(timestamp);
+    expect(lineInstant({ timestamp, atUs: 1_000_000 })).toBe(1000);
+    for (const atUs of [1.5, 2 ** 60, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(lineInstant({ timestamp, atUs }), String(atUs)).toBe(read);
+      expect(timeText({ timestamp: '', atUs }), String(atUs)).toBe('');
+    }
+  });
+});
 
 describe('formatClock', () => {
   it('writes the UTC clock of a Z timestamp when asked for UTC', () => {

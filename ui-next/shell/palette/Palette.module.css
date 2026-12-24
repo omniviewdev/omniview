@@ -1,4 +1,4 @@
-/* The command palette (ch16 S66 to S73; the mock's shell-search.css). One modal dialog per window, 640 px wide and 64 px from the top, a frame of 480 px whose rows never depend on the results:
+/* The command palette (ch16 S66 to S73; the mock's shell-search.css). One modal dialog per window, up to 752 px wide and 64 px from the top, a frame of 480 px whose rows never depend on the results:
    the input 40, the kinds 40, the list (the rest), the status band 24, the footer 33 (S72: nothing moves when a source answers late). The dialog is the scrim: the whole window, transparent, in
    the browser's top layer, so no z-index is needed and the page behind it is inert. The shell's own metrics are the exceptions to the closed scales that the chapter names (the frame's
    width and height, the row's 24 px, the offset from the top): they are track sizes and sizes, not spacing. */
@@ -13,7 +13,7 @@
     position: fixed;
     inset: 0;
     display: grid;
-    grid-template-columns: minmax(0, 640px);
+    grid-template-columns: minmax(0, 752px);
     grid-template-rows: 64px minmax(0, auto);
     justify-content: center;
     align-content: start;
@@ -23,7 +23,7 @@
     max-inline-size: none;
     max-block-size: none;
     margin: 0;
-    padding: 0;
+    padding: 0 var(--ov-spacing-16);
     overflow: visible;
     border: 0;
     background-color: transparent;
@@ -38,7 +38,7 @@
     position: relative;
     grid-row: 2;
     display: grid;
-    grid-template-columns: 40px auto minmax(0, 1fr);
+    grid-template-columns: 40px auto minmax(120px, 1fr);
     grid-template-rows: 40px 40px minmax(0, 1fr) 24px 33px;
     box-sizing: border-box;
     min-inline-size: 0;
@@ -47,7 +47,7 @@
     overflow: hidden;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised);
     box-shadow: var(--ov-shadow-popup);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -57,6 +57,10 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
+  }
+
+  .frame[data-picker] {
+    grid-template-rows: 40px 0 minmax(0, 1fr) 0 33px;
   }
 
   /* Said by assistive technology and never drawn: the dialog's name and the live region. */
@@ -124,7 +128,7 @@
     block-size: 28px;
     padding: 0 0 0 var(--ov-spacing-8);
     overflow: clip;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-rest);
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
@@ -166,7 +170,7 @@
 
   .chipLabel:focus-visible,
   .chipRemove:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
@@ -255,6 +259,7 @@
     --_icon: 2;
     --_text: 2;
     --_body: 3;
+    --_body-track: minmax(0, min(38%, 232px));
     --_meta: 3;
 
     display: grid;
@@ -270,7 +275,7 @@
   }
 
   .rows[data-body] {
-    grid-template-columns: 4px minmax(64px, 1fr) minmax(0, 232px) 4px;
+    grid-template-columns: 4px minmax(64px, 1fr) var(--_body-track) 4px;
   }
 
   .rows[data-meta] {
@@ -280,7 +285,7 @@
   .rows[data-icon][data-body] {
     --_body: 4;
 
-    grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) var(--_body-track) 4px;
   }
 
   .rows[data-icon][data-meta] {
@@ -292,14 +297,53 @@
   .rows[data-body][data-meta] {
     --_meta: 4;
 
-    grid-template-columns: 4px minmax(64px, 1fr) minmax(0, 232px) fit-content(33%) 4px;
+    grid-template-columns: 4px minmax(64px, 1fr) var(--_body-track) fit-content(33%) 4px;
   }
 
   .rows[data-icon][data-body][data-meta] {
     --_body: 4;
     --_meta: 5;
 
-    grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) fit-content(33%) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) var(--_body-track) fit-content(33%) 4px;
+  }
+
+  /* Share the actual widths of the kind and scope, and the connection when shown. The caps give the name room even when metadata is long. */
+  .list[data-aligned-columns] {
+    --_body-span: 1;
+    --_meta-column: 5;
+
+    display: grid;
+    grid-template-columns: 4px auto minmax(64px, 1fr) fit-content(min(40%, 256px)) var(--_connection-track,) var(--_trailing-track,) 4px;
+    column-gap: var(--ov-spacing-8);
+  }
+
+  .list[data-aligned-columns]:has(.body[data-connection]) {
+    --_body-span: 2;
+    --_connection-track: fit-content(min(18%, 128px));
+    --_meta-column: 6;
+  }
+
+  .list[data-aligned-columns]:has(.rows[data-meta]) {
+    --_trailing-track: fit-content(33%);
+  }
+
+  .list[data-aligned-columns] .group,
+  .list[data-aligned-columns] .group .rows {
+    --_text: 3;
+    --_body: 4;
+    --_meta: var(--_meta-column);
+
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+
+  .list[data-aligned-columns] .body {
+    grid-column: var(--_body) / span var(--_body-span);
+  }
+
+  .list[data-aligned-columns] .label {
+    grid-column: 1 / -1;
   }
 
   /* ---- a row (S68): 24 px, a glyph, the name (the matched run in weight 600), the muted context, the trailing slot. One native button with the role option; the container owns the keys. ---- */
@@ -331,11 +375,12 @@
     cursor: default;
   }
 
-  /* The active row is the one blue fill, shared by the keyboard and the pointer (ch05:57). */
-  .row[aria-selected='true'] {
+  /* The visible selection stays with the published frame while the input has no active descendant. */
+  .row[data-active] {
     --_sub: var(--ov-fg-editor);
 
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   /* Unavailable (S65): dimmed and still in the arrow order. Active, it keeps the retained-selection fill and a muted text, so its label stays legible while its reason is in the footer. */
@@ -347,7 +392,7 @@
     color: var(--ov-fg-disabled);
   }
 
-  .row[data-state='unavailable'][aria-selected='true'] {
+  .row[data-state='unavailable'][data-active] {
     --_sub: var(--ov-fg-muted);
     --_glyph: var(--ov-fg-secondary);
 
@@ -355,19 +400,9 @@
     color: var(--ov-fg-muted);
   }
 
-  /* A stale row (S71) is inert but not dimmed: it stays where it was until its source answers. */
-  .row[data-inert] {
-    background-color: transparent;
-    color: var(--ov-fg);
-  }
-
-  .row[data-inert][aria-selected='true'] {
-    background-color: var(--ov-selection-active);
-  }
-
   /* A fill is not drawn in forced colours: the active row is an outline there. */
   @media (forced-colors: active) {
-    .row[aria-selected='true'] {
+    .row[data-active] {
       outline: 2px solid currentcolor;
       outline-offset: -2px;
     }
@@ -375,10 +410,20 @@
 
   .icon {
     grid-column: var(--_icon);
+  }
+
+  .icon,
+  .resourceGlyph {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--_glyph);
+  }
+
+  /* A glyph the window's visual store draws is a tile of the kit, which paints itself in a colour of its own: a tile that names no tone takes the row's glyph colour, so that the glyph of a row that cannot be opened is dimmed as every other. */
+  .icon > [data-ov-tone='neutral'],
+  .resourceGlyph > [data-ov-tone='neutral'] {
+    color: inherit;
   }
 
   .text {
@@ -404,6 +449,28 @@
     font-size: var(--ov-fs-12);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .body[data-resource-context] {
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+
+  .resourceIdentity {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .resourceIdentity[data-scope] .context {
+    flex: 1 1 0;
+    max-inline-size: max-content;
+  }
+
+  .resourceGlyph,
+  .separator {
+    flex: none;
   }
 
   .context {
@@ -465,7 +532,7 @@
     gap: var(--ov-spacing-12);
     box-sizing: border-box;
     min-inline-size: 0;
-    padding: 0 var(--ov-spacing-12);
+    padding: var(--ov-spacing-4) var(--ov-spacing-12);
     overflow: hidden;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
@@ -501,7 +568,7 @@
   }
 
   .linkButton:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
 
@@ -512,7 +579,7 @@
     align-items: center;
     box-sizing: border-box;
     min-inline-size: 0;
-    padding: 0 var(--ov-spacing-16);
+    padding: var(--ov-spacing-4) var(--ov-spacing-16);
     overflow: hidden;
     border-block-start: 1px solid var(--ov-border-popup);
     color: var(--ov-fg-muted);
@@ -528,24 +595,6 @@
     gap: var(--ov-spacing-12);
     min-inline-size: 0;
     overflow: hidden;
-  }
-
-  .hint {
-    display: inline-flex;
-    align-items: baseline;
-    gap: var(--ov-spacing-4);
-  }
-
-  .kbd {
-    direction: ltr;
-    unicode-bidi: isolate;
-    color: var(--ov-fg-muted);
-    font: inherit;
-    white-space: nowrap;
-  }
-
-  .keys .kbd {
-    color: var(--_sub);
   }
 
   .reason {

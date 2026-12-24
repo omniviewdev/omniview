@@ -1,0 +1,11 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "tags",
+    "items": [
+      {
+        "value": "prod"
+      }
+    ]
+  }
+}

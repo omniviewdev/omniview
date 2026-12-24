@@ -1,0 +1,14 @@
+{
+  // Emit the curated runtime and extension contracts without the main barrel in the program. Otherwise TypeScript can name an inferred type
+  // through that barrel and make plugin authors resolve the previous UI library and router. scripts/check-ui-v2.ts checks the emitted graphs.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "src",
+    "outDir": "dist/ui-v2"
+  },
+  "include": ["src/ui/v2.ts", "src/ui/extensions/v2.ts", "src/ui/extensions/wire.ts", "src/ui/bundle/imports.ts", "src/ui/testing.ts"],
+  "exclude": []
+}

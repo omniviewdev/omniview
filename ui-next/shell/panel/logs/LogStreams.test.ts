@@ -66,6 +66,20 @@ describe('opening a session for a target', () => {
     expect(store.selectors.activeSession(state, 'logs')).toBe(opened?.id);
   });
 
+  // The session is about the resource its target names: the keys the window's visual store knows it by (the resource's and its type's) and the glyph of its kind. A target that names none leaves the session about nothing the store can know.
+  it('opens the session about the resource its target names: its key, its type\'s key and the kind\'s glyph, so that its tab and its card draw it as a badge', () => {
+    const { store, streams, target } = harness();
+    const addressKey = '["omniview.address.v1","acme","north","acme:/items",[],"orders-api"]';
+    const { target: given } = target({ resource: { label: 'Item orders-api', kind: 'Item', icon: 'box', addressKey, type: { provider: 'acme', type: 'acme:/items' } } });
+    const opened = streams.open(given);
+    expect(store.getSnapshot().sessions[opened?.id ?? '']?.subject).toEqual({ visual: `res:${addressKey}`, type: 'type:acme/acme:/items', fallback: 'box' });
+
+    const { target: bare } = target({ id: 'item/other/app', resource: { label: 'Item other' } });
+    const openedBare = streams.open(bare);
+    expect(store.getSnapshot().sessions[openedBare?.id ?? '']).toBeDefined();
+    expect(store.getSnapshot().sessions[openedBare?.id ?? '']?.subject).toBeUndefined();
+  });
+
   it('starts the stream once, when the session opens, and takes the lines and the controls from nobody but the view: the registry only listens', () => {
     const { streams, target } = harness();
     const { target: given, feed } = target();
@@ -590,6 +604,16 @@ describe('a plugin that goes away', () => {
     expect(streams.feedOf(id)).toBe(feed);
   });
 
+  it('stops a running stream: it is closed, the tab stays and says it ended, and nothing is left to stop', () => {
+    const { store, streams, target } = harness();
+    const { target: given, feed } = target();
+    const id = streams.open(given)?.id ?? '';
+    streams.stopOf(id)?.();
+    expect(feed.closed()).toBe(1);
+    expect(store.getSnapshot().sessions[id]?.state).toBe('ended');
+    expect(streams.stopOf(id)).toBeUndefined();
+  });
+
   it('hears nothing more of the stream it closed: the end the stream publishes as it closes, and anything after, writes nothing to the session, which keeps the unload\'s cause', () => {
     const { store, streams } = harness();
     const feed: FakeFeed = fakeFeed({
@@ -799,6 +823,50 @@ describe('the registry\'s own end', () => {
     expect(feed.closed()).toBe(0);
     streams.attach();
     expect(feed.closed()).toBe(1);
+  });
+});
+
+describe('what runs for a session besides its stream (an export), which ends when the registry lets the session go', () => {
+  it('is told by a signal that is aborted when the session\'s tab closes, and that the registry no longer gives out once the session is gone', () => {
+    const { store, streams, target } = harness();
+    const id = streams.open(target().target)?.id ?? '';
+    const signal = streams.releasedOf(id);
+    expect(signal).toBeDefined();
+    expect(signal?.aborted).toBe(false);
+    expect(streams.releasedOf(id)).toBe(signal);
+    store.closeSession(id);
+    expect(signal?.aborted).toBe(true);
+    expect(streams.releasedOf(id)).toBeUndefined();
+  });
+
+  it('is not told when the stream only stops, or its plugin\'s unload ends it: the session stays, with the lines it had, and what is written from them may be whole', () => {
+    const { store, streams, target } = harness();
+    const stopped = streams.open(target().target)?.id ?? '';
+    const held = streams.open(target({ id: 'second', title: 'second-stream' }).target)?.id ?? '';
+    const signals = [streams.releasedOf(stopped), streams.releasedOf(held)];
+    streams.stopOf(stopped)?.();
+    store.syncPlugins([]);
+    expect(signals.map((signal) => signal?.aborted)).toEqual([false, false]);
+    // The tab of each closes: now the session is gone.
+    store.closeSession(stopped);
+    store.closeSession(held);
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+  });
+
+  it('is told when the registry itself ends (the window is going), whichever sessions it held', () => {
+    const { store, streams, detach, target } = harness();
+    const id = streams.open(target().target)?.id ?? '';
+    const stays = streams.open(target({ id: 'second', title: 'second-stream' }).target)?.id ?? '';
+    const signals = [streams.releasedOf(id), streams.releasedOf(stays)];
+    store.syncPlugins([]);
+    expect(signals.map((signal) => signal?.aborted)).toEqual([false, false]);
+    detach();
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+  });
+
+  it('gives no signal for a session it never held', () => {
+    const { streams } = harness();
+    expect(streams.releasedOf('nobody')).toBeUndefined();
   });
 });
 

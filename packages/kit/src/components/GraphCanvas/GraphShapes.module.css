@@ -1,0 +1,615 @@
+@layer ov.components {
+  /* The shapes a graph is drawn with, in the units of the scene (one unit is one pixel at zoom 1; the scene scales them); the paint is tokens only. A node's kind sets its hue (the ink of the ring and the glyph) and its tint (the body).
+     Its state changes the ring: solid exists, dashed is removed, hatched was last seen before a gap, dotted could not be observed or is not shown yet. A comparison mark is a sign, a line style and a colour, never a colour alone.
+     Text carries a halo of the current canvas colour so that a line passing under it does not cut it. Nothing here receives the pointer: the part hit-tests by geometry. */
+  .ring {
+    fill: none;
+    stroke: var(--ov-graph-ring);
+    stroke-width: 1;
+    stroke-dasharray: 2 5;
+    pointer-events: none;
+  }
+
+  .node,
+  .ringLabel,
+  .edgeLabel,
+  .slotBg {
+    --_ground: var(--_graph-ground, var(--ov-graph-canvas));
+  }
+
+  .ringLabel,
+  .label,
+  .edgeLabel {
+    stroke: var(--_ground);
+    paint-order: stroke;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+
+  .ringLabel {
+    fill: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    stroke-width: 4;
+    text-anchor: middle;
+  }
+
+  /* ---- comparison marks ---- */
+  .edge[data-ov-mark='added'],
+  .node[data-ov-mark='added'] {
+    --_mark-ink: var(--ov-status-healthy);
+    --_mark-tint: var(--ov-status-healthy-tint);
+  }
+
+  .edge[data-ov-mark='removed'],
+  .node[data-ov-mark='removed'] {
+    --_mark-ink: var(--ov-status-error);
+    --_mark-tint: var(--ov-status-error-tint);
+  }
+
+  .edge[data-ov-mark='changed'],
+  .node[data-ov-mark='changed'] {
+    --_mark-ink: var(--ov-status-attention);
+    --_mark-tint: var(--ov-status-attention-tint);
+  }
+
+  /* ---- connections ---- */
+  .edge {
+    --_ink: var(--_mark-ink, var(--ov-graph-edge));
+    --_ground: var(--_graph-ground, var(--ov-graph-canvas));
+
+    pointer-events: none;
+  }
+
+  .edge[data-ov-state='unavailable'],
+  .edge[data-ov-dimmed='true'] {
+    --_ink: var(--_mark-ink, var(--ov-graph-edge-weak));
+  }
+
+  .line {
+    fill: none;
+    stroke: var(--_ink);
+    stroke-width: 1.25;
+  }
+
+  /* A reference or placement line at rest, so that it reads as background to the spine. It stays solid, which tells it from a weak line. It fades its own ink into the ground: the weak ink is no use for this, as in the
+     high-contrast themes it is the strongest ink there is. */
+  .edge[data-ov-quiet='true'] .line {
+    stroke-width: 1;
+  }
+
+  /* A muted line is faded as a whole already. */
+  .edge[data-ov-quiet='true']:not([data-ov-muted='true']) :is(.line, .arrow) {
+    opacity: var(--_quiet, 0.72);
+  }
+
+  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light'])) .edge {
+    --_quiet: 1;
+  }
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    .edge {
+      --_quiet: 1;
+    }
+  }
+
+  .arrow {
+    fill: var(--_ink);
+  }
+
+  /* Overview keeps just the spine. A mark, highlight or keyboard ring still wins. */
+  :where([data-ov-zoom='overview']) .edge[data-ov-spine] .line {
+    stroke-width: 1;
+  }
+
+  /* A weak connection is dashed in the ink of its own role. The rules below it win, so that a state or a mark that has a line style of its own keeps it. */
+  .edge[data-ov-strength='weak'] .line {
+    stroke-dasharray: 3 3;
+  }
+
+  .edge[data-ov-state='removed'] .line {
+    stroke-dasharray: 5 4;
+  }
+
+  .edge[data-ov-state='unavailable'] .line {
+    stroke-dasharray: 2 4;
+    stroke-linecap: round;
+  }
+
+  .edge[data-ov-state='last-seen'] .line {
+    stroke-dasharray: 1 3;
+    stroke-linecap: round;
+  }
+
+  .edge[data-ov-mark='added'] .line {
+    stroke-width: 2;
+  }
+
+  .edge[data-ov-mark='removed'] .line {
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+  }
+
+  .edge[data-ov-mark='changed'] .line {
+    stroke-width: 2.25;
+    stroke-dasharray: 1.5 4;
+    stroke-linecap: round;
+  }
+
+  /* The two ends of an equivalent pair are one thing seen from two places, so the line is double: it is drawn wide, in its ink and its dashes, and its core in the colour of the canvas is drawn down the middle.
+     What is left is a rail on each side, as thick as the line would be on its own (a line that is selected, hovered or picked has thicker rails). */
+  .core {
+    fill: none;
+    stroke: var(--_ground);
+    stroke-width: 1.5;
+  }
+
+  .edge[data-ov-equivalent] .line {
+    stroke-width: 4;
+  }
+
+  .edge[data-ov-equivalent]:is([data-ov-selected='true'], [data-ov-hovered='true'], [data-ov-picked='true']) .line {
+    stroke-width: 5.5;
+  }
+
+  /* A line that touches the selected node. */
+  .edge[data-ov-selected='true'] {
+    --_ink: var(--ov-graph-selected);
+  }
+
+  .edge[data-ov-selected='true'] .line {
+    stroke-width: 2;
+  }
+
+  .edge[data-ov-dimmed='true'] {
+    opacity: 0.35;
+  }
+
+  .edgeLabel {
+    fill: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    stroke-width: 5;
+    text-anchor: middle;
+  }
+
+  .edgeLabel[data-ov-selected='true'] {
+    fill: var(--ov-fg);
+  }
+
+  .edgeLabel[data-ov-dimmed='true'] {
+    opacity: 0.35;
+  }
+
+  /* ---- nodes ---- */
+  .node {
+    --_hue: var(--ov-data-gray);
+    --_tint: var(--ov-tint-gray);
+    --_mark-ink: var(--ov-data-gray);
+
+    pointer-events: none;
+  }
+
+  .node[data-ov-hue='blue'] {
+    --_hue: var(--ov-data-blue);
+    --_tint: var(--ov-tint-blue);
+  }
+
+  .node[data-ov-hue='green'] {
+    --_hue: var(--ov-data-green);
+    --_tint: var(--ov-tint-green);
+  }
+
+  .node[data-ov-hue='amber'] {
+    --_hue: var(--ov-data-amber);
+    --_tint: var(--ov-tint-amber);
+  }
+
+  .node[data-ov-hue='red'] {
+    --_hue: var(--ov-data-red);
+    --_tint: var(--ov-tint-red);
+  }
+
+  .node[data-ov-hue='purple'] {
+    --_hue: var(--ov-data-purple);
+    --_tint: var(--ov-tint-purple);
+  }
+
+  .node[data-ov-hue='cyan'] {
+    --_hue: var(--ov-data-cyan);
+    --_tint: var(--ov-tint-cyan);
+  }
+
+  .node[data-ov-dimmed='true'] {
+    opacity: 0.58;
+  }
+
+  .body {
+    fill: var(--_tint);
+    stroke: var(--_hue);
+    stroke-width: 1.5;
+  }
+
+  /* Activity sits inside the ring or at the free lower-left corner. Only the arc turns; the body, glyph and labels never move. */
+  .activityArc {
+    fill: none;
+    stroke: var(--ov-status-progress);
+    stroke-width: 2;
+    stroke-linecap: round;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .activityChange {
+    fill: var(--_hue);
+    opacity: 0;
+
+    /* A silent change must still finish and remove its circle. With animation: none it would play much later, when motion is restored. */
+    animation: activityChange 0s var(--ov-easing-standard);
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .activityArc[data-ov-spin] {
+    animation: activityTurn 1.6s linear infinite;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .activityChange {
+    animation-duration: 480ms;
+  }
+
+  @keyframes activityTurn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes activityChange {
+    35% {
+      opacity: 0.28;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .activityArc[data-ov-spin] {
+      animation: none;
+    }
+
+    :where(:root:not([data-ov-motion='normal'])) .activityChange {
+      animation-duration: 0s;
+    }
+  }
+
+  /* Seen before a gap and not known since: the hatching is a second circle over the body (a pattern is an attribute, not a colour). */
+  .hatch {
+    stroke: none;
+  }
+
+  .hatchLine {
+    stroke: var(--ov-graph-edge);
+    stroke-width: 1;
+  }
+
+  .glyph {
+    color: var(--_hue);
+  }
+
+  .glyph[data-ov-tone='orange'] {
+    color: var(--ov-brand-orange);
+  }
+
+  .glyph[data-ov-tone='green'] {
+    color: var(--ov-brand-green);
+  }
+
+  .glyph[data-ov-tone='blue'] {
+    color: var(--ov-brand-blue);
+  }
+
+  .glyph[data-ov-tone='purple'] {
+    color: var(--ov-brand-purple);
+  }
+
+  .glyph[data-ov-tone='pink'] {
+    color: var(--ov-brand-pink);
+  }
+
+  .glyph[data-ov-tone='red'] {
+    color: var(--ov-brand-red);
+  }
+
+  .glyph[data-ov-tone='teal'] {
+    color: var(--ov-brand-teal);
+  }
+
+  .glyph path[data-ov-fill='success'] {
+    fill: var(--ov-status-healthy);
+  }
+
+  .glyph path[data-ov-fill='error'] {
+    fill: var(--ov-status-error);
+  }
+
+  .glyph path[data-ov-fill='info'] {
+    fill: var(--ov-status-info);
+  }
+
+  .glyph path[data-ov-fill='warning'] {
+    fill: var(--ov-status-attention);
+  }
+
+  .glyph path[data-ov-stroke='success'] {
+    stroke: var(--ov-status-healthy);
+  }
+
+  .glyph path[data-ov-stroke='error'] {
+    stroke: var(--ov-status-error);
+  }
+
+  .glyph path[data-ov-stroke='info'] {
+    stroke: var(--ov-status-info);
+  }
+
+  .glyph path[data-ov-stroke='warning'] {
+    stroke: var(--ov-status-attention);
+  }
+
+  .glyph path[data-ov-stroke='warning-mark'] {
+    stroke: var(--ov-icon-warning-mark);
+  }
+
+  .glyph path[data-ov-stroke='chevron'] {
+    stroke: var(--ov-icon-chevron);
+  }
+
+  .glyph path[data-ov-stroke='run'] {
+    stroke: var(--ov-status-running);
+  }
+
+  .node:is([data-ov-state='removed'], [data-ov-state='unknown'], [data-ov-state='unavailable'], [data-ov-state='group']) .body {
+    fill: var(--_ground);
+    stroke: var(--ov-graph-edge);
+  }
+
+  .node[data-ov-state='removed'] .body {
+    stroke-dasharray: 3.5 3;
+  }
+
+  .node[data-ov-state='removed'] .glyph {
+    color: var(--ov-graph-edge);
+  }
+
+  .node[data-ov-state='unknown'] .body {
+    stroke-dasharray: 1 3.5;
+    stroke-linecap: round;
+    stroke-width: 2;
+  }
+
+  .node[data-ov-state='unavailable'] .body {
+    stroke-dasharray: 2 3.5;
+    stroke-linecap: round;
+  }
+
+  .node[data-ov-state='group'] .body {
+    stroke: var(--ov-graph-edge-weak);
+  }
+
+  .node[data-ov-state='unknown'] .glyph,
+  .node[data-ov-state='unavailable'] .glyph,
+  .node[data-ov-state='group'] .glyph {
+    color: var(--ov-data-gray);
+  }
+
+  .node[data-ov-state='removed'] .label,
+  .node[data-ov-state='unknown'] .label,
+  .node[data-ov-state='unavailable'] .label {
+    fill: var(--ov-fg-muted);
+  }
+
+  /* A flow dot keeps its round footprint in overview, with the same status ink as an HTML card. */
+  .node[data-ov-form='dot'] {
+    --_dot-ink: var(--_hue);
+  }
+
+  .node[data-ov-form='dot']:is([data-ov-state='removed'], [data-ov-state='unknown'], [data-ov-state='unavailable']) {
+    --_dot-ink: var(--ov-graph-edge);
+  }
+
+  .node[data-ov-form='dot'][data-ov-activity='progress'] {
+    --_dot-ink: var(--ov-status-progress);
+  }
+
+  .node[data-ov-form='dot'][data-ov-activity='healthy'] {
+    --_dot-ink: var(--ov-status-healthy);
+  }
+
+  .node[data-ov-form='dot'][data-ov-activity='attention'] {
+    --_dot-ink: var(--ov-status-attention);
+  }
+
+  .node[data-ov-form='dot'][data-ov-activity='error'] {
+    --_dot-ink: var(--ov-status-error);
+  }
+
+  [data-ov-zoom='overview'] .node[data-ov-form='dot'] .body {
+    fill: var(--_dot-ink);
+  }
+
+  /* ---- rings round a node: the centre's second ring, the mark of a comparison, the selection and the keyboard focus ---- */
+  .centreRing {
+    fill: none;
+    stroke: var(--_hue);
+    stroke-width: 1;
+  }
+
+  .markRing {
+    fill: none;
+    stroke: var(--_mark-ink);
+    stroke-width: 2;
+  }
+
+  .node[data-ov-mark='removed'] .markRing {
+    stroke-dasharray: 4 3;
+  }
+
+  .node[data-ov-mark='changed'] .markRing {
+    stroke-dasharray: 1.5 3;
+    stroke-linecap: round;
+  }
+
+  .halo {
+    fill: none;
+    stroke: var(--ov-graph-selected);
+    stroke-width: 2;
+  }
+
+  .focusRing {
+    fill: none;
+    stroke: var(--ov-fg);
+    stroke-width: 2;
+    stroke-dasharray: 5 3;
+  }
+
+  /* ---- the badge in a node's upper right: the sign of a mark, the clock of a node last seen before a gap, the "?" of one that was not observed ---- */
+  .badgeBg,
+  .badge {
+    fill: var(--_ground);
+  }
+
+  .badge {
+    stroke: var(--ov-graph-edge);
+    stroke-width: 1.5;
+  }
+
+  .badge[data-ov-mark] {
+    fill: var(--_mark-tint);
+    stroke: var(--_mark-ink);
+  }
+
+  .badgeGlyph {
+    color: var(--ov-data-gray);
+  }
+
+  .sign {
+    fill: none;
+    stroke: var(--_mark-ink);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* ---- labels ---- */
+  .label {
+    fill: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    stroke-width: 4;
+  }
+
+  .label[data-ov-anchor='start'] {
+    text-anchor: start;
+  }
+
+  .label[data-ov-anchor='middle'] {
+    text-anchor: middle;
+  }
+
+  .label[data-ov-anchor='end'] {
+    text-anchor: end;
+  }
+
+  .label[data-ov-strong='true'] {
+    font-weight: 600;
+  }
+
+  .sub {
+    fill: var(--ov-fg-muted);
+  }
+
+  /* ---- the "+N" pill ---- */
+  [data-ov-zoom='compact'] .node[data-ov-form='dot'] .pill {
+    display: none;
+  }
+
+  .pillBg {
+    fill: var(--ov-bg-popup);
+    stroke: var(--ov-graph-edge-weak);
+    stroke-width: 1;
+  }
+
+  .pillText {
+    fill: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+
+  .pill[data-ov-hovered='true'] .pillBg {
+    stroke: var(--ov-accent);
+  }
+
+  /* ---- a connection the pointer is over, the selected one, and the one the keyboard is on ---- */
+  .edge[data-ov-hovered='true'] .line {
+    stroke-width: 2.25;
+  }
+
+  .edge[data-ov-picked='true'] {
+    --_ink: var(--ov-graph-selected);
+  }
+
+  .edge[data-ov-picked='true'] .line {
+    stroke-width: 2.75;
+  }
+
+  .focusLine {
+    fill: none;
+    stroke: var(--ov-fg);
+    stroke-width: 7;
+    stroke-dasharray: 5 3;
+    stroke-linecap: round;
+    opacity: 0.35;
+  }
+
+  .edgeLabel[data-ov-hovered='true'] {
+    fill: var(--ov-fg);
+  }
+
+  .edgeLabel[data-ov-picked='true'] {
+    fill: var(--ov-graph-selected);
+    font-weight: 600;
+  }
+
+  /* ---- the pill that says a node has no connections on one side ---- */
+  .slotBg {
+    fill: var(--_ground);
+    stroke: var(--ov-graph-edge-weak);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+
+  .slotText {
+    fill: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+
+  /* SVG paint is not replaced by forced colours, so a dark theme's ink and halo would stay on the system's canvas. */
+  @media (forced-colors: active) {
+    .ringLabel,
+    .label,
+    .node[data-ov-state] .label,
+    .edgeLabel,
+    .edgeLabel[data-ov-selected],
+    .edgeLabel[data-ov-hovered],
+    .edgeLabel[data-ov-picked] {
+      --_system-ink: CanvasText;
+      --_system-ground: Canvas;
+
+      fill: var(--_system-ink);
+      stroke: var(--_system-ground);
+    }
+  }
+}

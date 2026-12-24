@@ -2,14 +2,23 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 type scriptedSourceStream struct {
@@ -31,6 +40,7 @@ func (s *scriptedSourceStream) Recv() (resourcev2.SourceFrame, error) {
 func (s *scriptedSourceStream) Close() { s.once.Do(func() { close(s.closed) }) }
 
 type scriptedSourceOpen struct {
+	ctx      context.Context
 	request  resourcev2.SourceOpenRequest
 	stream   *scriptedSourceStream
 	revision string
@@ -42,16 +52,20 @@ type scriptedSourceProvider struct {
 }
 
 func (p *scriptedSourceProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureConnections, resourcev2.FeatureSourceSessions}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureConnections, resourcev2.FeatureSourceSessions}}, nil
+}
+
+func (p *scriptedSourceProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
 }
 func (p *scriptedSourceProvider) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
 	stream := &scriptedSourceStream{frames: make(chan resourcev2.SourceFrame, 16), closed: make(chan struct{}), request: request}
 	revision, _ := resourcev2.CatalogRevisionFromContext(ctx)
-	p.opens <- scriptedSourceOpen{request: request, stream: stream, revision: revision}
+	p.opens <- scriptedSourceOpen{ctx: ctx, request: request, stream: stream, revision: revision}
 	return stream, nil
 }
 
-func sourceTestFixture(t *testing.T, configure ...func(*scriptedSourceProvider)) (*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget) {
+func sourceTestFixture(t testing.TB, configure ...func(*scriptedSourceProvider)) (*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget) {
 	t.Helper()
 	ctrl, events := newTestControllerWithEmitter(t)
 	base := &mockProvider{
@@ -70,11 +84,21 @@ func sourceTestFixture(t *testing.T, configure ...func(*scriptedSourceProvider))
 	return ctrl, events, provider, admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 }
 
-func sourceTestOpen(t *testing.T, ctrl *controller, target ResolvedTarget) HostSourceViewOpened {
+func pageViews(t *testing.T, ctrl *controller, realm *invocation.WindowRealm, target ResolvedTarget) (*viewdata.Service, viewdata.OpenRequest) {
 	t.Helper()
-	opened, err := ctrl.OpenSourceView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	arm := ctrl.ViewArm()
+	binding, err := json.Marshal(resourcesBindingOf(target))
 	require.NoError(t, err)
-	require.NoError(t, ctrl.SyncSourceView(testInvocationContext(), "p1", opened.ViewID))
+	return viewdata.NewService(invocation.NewAuthenticatedWindows(realm), arm, arm), viewdata.OpenRequest{
+		Binding: string(binding), TargetID: target.TargetID, ExpectedProvider: &target.Target.Provider, ExpectedAuthority: &target.Target.Authority,
+	}
+}
+
+func sourceTestOpen(t *testing.T, ctrl *controller, target ResolvedTarget) viewdata.Opened {
+	t.Helper()
+	opened, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	require.NoError(t, err)
+	require.NoError(t, ctrl.syncView(testInvocationContext(), "p1", opened.ViewID))
 	return opened
 }
 func sourceNextOpen(t *testing.T, provider *scriptedSourceProvider) scriptedSourceOpen {
@@ -114,22 +138,207 @@ func sourceTestRecord(target resourcev2.ReadTarget, id, incarnation string) reso
 	return record
 }
 
+func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		pages := &graphPages{open: make(map[string]application.Window)}
+		retired := make(chan string, 1)
+		realm := invocation.NewWindowRealm(func(owner string) {
+			ctrl.RetireSourceOwner(owner)
+			retired <- owner
+		}, invocation.WithPageSweep(pages.window, time.Millisecond))
+		service, request := pageViews(t, ctrl, realm, target)
+		old := &graphPageWindow{id: 1, client: "original"}
+		current := &graphPageWindow{id: 2, client: old.client}
+		foreign := &graphPageWindow{id: 3, client: "another-document"}
+		pages.set(old.client, old)
+		pages.set(foreign.client, foreign)
+		call := func(window *graphPageWindow, client string) context.Context {
+			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), client)
+		}
+		oldCtx, newCtx := call(old, old.client), call(current, current.client)
+		opened, err := service.Open(oldCtx, request)
+		require.NoError(t, err)
+		first := sourceNextOpen(t, provider)
+		require.NoError(t, service.Sync(oldCtx, opened.ViewID))
+		owner := realm.ScopeForWindow(old).Principal().Owner()
+		defer ctrl.RetireSourceOwner(owner)
+		requireClass := func(err error, code string, detail string) {
+			t.Helper()
+			require.Error(t, err, detail)
+			require.Equal(t, code, apperror.ForResource(err, "").Code, detail)
+		}
+
+		pages.set(current.client, current)
+		err = service.Sync(oldCtx, opened.ViewID)
+		requireClass(err, "UNAVAILABLE", "an old socket cannot use its own view after replacement")
+		err = service.Sync(call(foreign, old.client), opened.ViewID)
+		requireClass(err, "FORBIDDEN", "a different socket cannot claim the document")
+		err = service.Refresh(newCtx, opened.ViewID)
+		requireClass(err, "NOT_FOUND", "the fresh scope does not adopt an old view")
+		select {
+		case closedOwner := <-retired:
+			require.Equal(t, owner, closedOwner)
+		case <-time.After(time.Second):
+			t.Fatal("the replaced socket was not retired")
+		}
+		select {
+		case <-first.stream.closed:
+		default:
+			t.Fatal("the retired owner's stream is still open")
+		}
+
+		reopened, err := service.Open(newCtx, request)
+		require.NoError(t, err)
+		defer func() { _ = service.Close(newCtx, reopened.ViewID) }()
+		require.NotEqual(t, opened.ViewID, reopened.ViewID)
+		require.NoError(t, service.Sync(newCtx, reopened.ViewID))
+		require.NoError(t, service.Close(newCtx, reopened.ViewID))
+		pages.set(current.client, nil)
+		<-retired
+	})
+}
+
+// B-87: a page whose events socket is absent for two sweeps is retired with its views. What it sees on return: NOT_FOUND for the old handle,
+// a retryable refusal to open while no socket is registered, and a working replacement under the new socket.
+func TestSourceViewOfAPageAbsentPastTheSweepIsRetiredAndReopensOnReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		pages := &graphPages{open: make(map[string]application.Window)}
+		retired := make(chan string, 1)
+		realm := invocation.NewWindowRealm(func(owner string) {
+			ctrl.RetireSourceOwner(owner)
+			retired <- owner
+		}, invocation.WithPageSweep(pages.window, time.Millisecond))
+		service, request := pageViews(t, ctrl, realm, target)
+		old := &graphPageWindow{id: 1, client: "original"}
+		returned := &graphPageWindow{id: 2, client: old.client}
+		pages.set(old.client, old)
+		call := func(window *graphPageWindow) context.Context {
+			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), window.client)
+		}
+		opened, err := service.Open(call(old), request)
+		require.NoError(t, err)
+		first := sourceNextOpen(t, provider)
+		require.NoError(t, service.Sync(call(old), opened.ViewID))
+		owner := realm.ScopeForWindow(old).Principal().Owner()
+
+		pages.set(old.client, nil)
+		require.Equal(t, owner, <-retired)
+		select {
+		case <-first.stream.closed:
+		default:
+			t.Fatal("the retired owner's stream is still open")
+		}
+		err = service.Sync(call(returned), opened.ViewID)
+		require.Error(t, err)
+		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "the caller must authenticate before a handle lookup")
+		_, err = service.Open(call(returned), request)
+		require.Error(t, err)
+		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "no socket is registered for the page yet")
+
+		pages.set(returned.client, returned)
+		err = service.Sync(call(returned), opened.ViewID)
+		require.Error(t, err)
+		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle stays gone after the socket returns")
+		reopened, err := service.Open(call(returned), request)
+		require.NoError(t, err)
+		require.NotEqual(t, opened.ViewID, reopened.ViewID)
+		require.NoError(t, service.Sync(call(returned), reopened.ViewID))
+		require.NoError(t, service.Close(call(returned), reopened.ViewID))
+		pages.set(returned.client, nil)
+		<-retired
+	})
+}
+
+// B-87 on owner sets: a page whose events socket is absent for two sweeps is retired, with its views, and leaves the owners of the session it read; the window that
+// reads the session on keeps it. What the page sees on return: NOT_FOUND for the old handle, a retryable refusal to open while no socket is registered, and a
+// working replacement under the new socket, which reads the session the window kept and opens no second upstream.
+func TestAPageAbsentPastTheSweepLeavesTheOwnersOfItsSessionAndReopensOnReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		pages := &graphPages{open: make(map[string]application.Window)}
+		retired := make(chan string, 1)
+		realm := invocation.NewWindowRealm(func(owner string) {
+			ctrl.RetireSourceOwner(owner)
+			retired <- owner
+		}, invocation.WithPageSweep(pages.window, time.Millisecond))
+		service, request := pageViews(t, ctrl, realm, target)
+		old := &graphPageWindow{id: 1, client: "original"}
+		returned := &graphPageWindow{id: 2, client: old.client}
+		pages.set(old.client, old)
+		call := func(window *graphPageWindow) context.Context {
+			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), window.client)
+		}
+		native := invocation.NewScope(invocation.KindWindow)
+		nativeCtx := native.Context(t.Context())
+		nativeView, err := ctrl.ViewArm().Open(nativeCtx, resourcesBindingOf(target), viewdata.Reader{})
+		require.NoError(t, err)
+		defer func() { _ = ctrl.closeView(nativeCtx, "p1", nativeView.ViewID) }()
+		opened, err := service.Open(call(old), request)
+		require.NoError(t, err)
+		first := sourceNextOpen(t, provider)
+		require.NoError(t, service.Sync(call(old), opened.ViewID))
+		owner := realm.ScopeForWindow(old).Principal().Owner()
+
+		pages.set(old.client, nil)
+		require.Equal(t, owner, <-retired)
+		synctest.Wait()
+		select {
+		case <-first.stream.closed:
+			t.Fatal("the page left the session that the window still reads")
+		default:
+		}
+		ctrl.sources.mu.Lock()
+		require.Len(t, ctrl.sources.sessions, 1)
+		for _, session := range ctrl.sources.sessions {
+			require.False(t, session.hasOwner(owner), "the retired page is no longer an owner of the session")
+			require.True(t, session.hasOwner(native.Principal().Owner()))
+		}
+		ctrl.sources.mu.Unlock()
+		err = service.Sync(call(returned), opened.ViewID)
+		require.Error(t, err)
+		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "the caller must authenticate before a handle lookup")
+		_, err = service.Open(call(returned), request)
+		require.Error(t, err)
+		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "no socket is registered for the page yet")
+
+		pages.set(returned.client, returned)
+		err = service.Sync(call(returned), opened.ViewID)
+		require.Error(t, err)
+		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle stays gone after the socket returns")
+		reopened, err := service.Open(call(returned), request)
+		require.NoError(t, err)
+		require.NotEqual(t, opened.ViewID, reopened.ViewID)
+		require.NoError(t, service.Sync(call(returned), reopened.ViewID))
+		synctest.Wait()
+		select {
+		case <-provider.opens:
+			t.Fatal("the page that returned reads the session of the window: no second upstream opens")
+		default:
+		}
+		require.NoError(t, service.Close(call(returned), reopened.ViewID))
+		pages.set(returned.client, nil)
+		<-retired
+	})
+}
+
 func TestSourceCoordinatorSharesAndReleases(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	first := sourceTestOpen(t, ctrl, target)
 	open := sourceNextOpen(t, provider)
-	require.EqualValues(t, 16, open.request.Limits.MaxBatchItems)
+	require.EqualValues(t, resourcev2.MaxSourceBatchItems, open.request.Limits.MaxBatchItems)
 	second := sourceTestOpen(t, ctrl, target)
 	ctrl.sources.mu.Lock()
 	require.Len(t, ctrl.sources.sessions, 1)
 	ctrl.sources.mu.Unlock()
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", first.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", first.ViewID))
 	select {
 	case <-open.stream.closed:
 		t.Fatal("shared stream closed with remaining view")
 	default:
 	}
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", second.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", second.ViewID))
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):
@@ -140,9 +349,9 @@ func TestSourceNegotiatedChangeBatchLimit(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	view := sourceTestOpen(t, ctrl, target)
 	open := sourceNextOpen(t, provider)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID)
+	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", view.ViewID) }()
 	request := open.request
-	require.EqualValues(t, 16, request.Limits.MaxBatchItems)
+	require.EqualValues(t, resourcev2.MaxSourceBatchItems, request.Limits.MaxBatchItems)
 	descriptor := canonicalTestCatalog("p1", "native::Pod").Types[0]
 	descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 	tracker := resourcev2.NewCatalogBoundSourcePhaseTracker(request, descriptor)
@@ -179,9 +388,9 @@ func TestSourceCoordinatorSyncWaitsForSnapshotBoundary(t *testing.T) {
 		return err == nil && states.Types[target.Target.Type].State == "snapshotting"
 	}, 5*time.Second, time.Millisecond)
 	require.Never(t, func() bool {
-		for _, emitted := range events.EventsWithKey(view.Topic) {
+		for _, emitted := range events.EventsWithKey(view.ViewID) {
 			if len(emitted.Data) == 1 {
-				if event, ok := emitted.Data[0].(HostSourceViewEvent); ok && event.Kind == "snapshotEnd" {
+				if event, ok := emitted.Data[0].(viewdata.Event); ok && event.Kind == "snapshotEnd" {
 					return true
 				}
 			}
@@ -189,16 +398,16 @@ func TestSourceCoordinatorSyncWaitsForSnapshotBoundary(t *testing.T) {
 		return false
 	}, 100*time.Millisecond, time.Millisecond, "view must not complete before the source boundary")
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+	snapshot := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshot" && len(event.Records) == 1
 	})
-	end := waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+	end := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
-	require.Equal(t, record, snapshot.Records[0].Record)
+	require.Equal(t, record, viewdatatest.Record(snapshot.Records[0].Record))
 	require.Equal(t, open.request.Binding.Representation, snapshot.Records[0].Record.Representation)
 	require.Equal(t, snapshot.ViewGeneration, end.ViewGeneration)
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceCoordinatorSnapshotAndRemove(t *testing.T) {
@@ -208,7 +417,7 @@ func TestSourceCoordinatorSnapshotAndRemove(t *testing.T) {
 	record := sourceTestRecord(target.Target, "pod", "new")
 	sourceSend(open.stream, resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: open.request.Mode}})
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
-	sourceView, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
+	sourceView, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
 	require.NoError(t, err)
 	session := sourceView.session
 	require.Eventually(t, func() bool {
@@ -220,7 +429,7 @@ func TestSourceCoordinatorSnapshotAndRemove(t *testing.T) {
 	require.Error(t, err, "staged records must not authorize observed identity")
 	require.Nil(t, guard)
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
 	guard, err = ctrl.GuardObservedReference(testInvocationContext(), "metric.Query", "p1", target.Target.Route, record.Reference)
@@ -233,10 +442,10 @@ func TestSourceCoordinatorSnapshotAndRemove(t *testing.T) {
 	updated := record
 	updated.Body.Map = map[string]resourcev2.Value{"name": {Kind: "string", String: "changed"}}
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(updated)}}}}})
-	change := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
-	require.Equal(t, updated, change.Upserts[0].Record)
+	change := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
+	require.Equal(t, updated, viewdatatest.Record(change.Upserts[0].Record))
 	require.NoError(t, guard(testInvocationContext()), "old incarnation removal must not retire the current observed identity")
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceCoordinatorRefreshRetirement(t *testing.T) {
@@ -248,10 +457,10 @@ func TestSourceCoordinatorRefreshRetirement(t *testing.T) {
 			record := sourceTestRecord(target.Target, "pod", "")
 			sourceSend(first.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 			sourceSend(first.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-			waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+			waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 				return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 			})
-			require.NoError(t, ctrl.RefreshSourceView(testInvocationContext(), "p1", view.ViewID))
+			require.NoError(t, ctrl.refreshView(testInvocationContext(), "p1", view.ViewID))
 			second := sourceNextOpen(t, provider)
 			sourceSend(second.stream, sourceBoundary(enumeration))
 			require.Eventually(t, func() bool {
@@ -262,7 +471,7 @@ func TestSourceCoordinatorRefreshRetirement(t *testing.T) {
 			guard, err := ctrl.GuardObservedReference(testInvocationContext(), "metric.Query", "p1", target.Target.Route, record.Reference)
 			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err), "a fresh empty snapshot cannot authorize an unobserved body, even when coverage is partial")
 			require.Nil(t, guard)
-			require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+			require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 		})
 	}
 }
@@ -273,10 +482,11 @@ func TestSourceCoordinatorScopeKey(t *testing.T) {
 	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "conn"}, Provider: "p", Authority: "a", Type: "t", Representation: "native", Scope: resourcev2.QueryScope{{Dimension: "node", Match: resourcev2.ScopeOneOf, Values: &valuesA}}}
 	other := target
 	other.Scope = resourcev2.QueryScope{{Dimension: "node", Match: resourcev2.ScopeOneOf, Values: &valuesB}}
-	require.Equal(t, sourceKey("p", "owner", target, resourcev2.SourceModeSnapshot), sourceKey("p", "owner", other, resourcev2.SourceModeSnapshot))
+	person := access.AudienceOf(invocation.NewScope(invocation.KindWindow).Principal())
+	require.Equal(t, sourceKey("p", person, target, resourcev2.SourceModeSnapshot), sourceKey("p", person, other, resourcev2.SourceModeSnapshot))
 	valuesC := []string{"c"}
 	other.Scope = resourcev2.QueryScope{{Dimension: "node", Match: resourcev2.ScopeOneOf, Values: &valuesC}}
-	require.NotEqual(t, sourceKey("p", "owner", target, resourcev2.SourceModeSnapshot), sourceKey("p", "owner", other, resourcev2.SourceModeSnapshot))
+	require.NotEqual(t, sourceKey("p", person, target, resourcev2.SourceModeSnapshot), sourceKey("p", person, other, resourcev2.SourceModeSnapshot))
 }
 
 func TestSourceCoordinatorReopenLimit(t *testing.T) {
@@ -309,7 +519,7 @@ func TestSourceCoordinatorReopenLimit(t *testing.T) {
 		status := states.Types[target.Target.Type]
 		return err == nil && status.State == "failed" && status.Error != nil && status.Error.Code == "RESET_REQUIRED"
 	}, 5*time.Second, time.Millisecond)
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
 func TestSourceCoordinatorRouteInvalidationClosesView(t *testing.T) {
@@ -319,7 +529,7 @@ func TestSourceCoordinatorRouteInvalidationClosesView(t *testing.T) {
 	record := sourceTestRecord(target.Target, "pod", "")
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
 	ctrl.pluginsMu.Lock()
@@ -334,7 +544,7 @@ func TestSourceCoordinatorRouteInvalidationClosesView(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("route invalidation did not close stream")
 	}
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool {
 		return e.Kind == "reset" && e.Reset != nil && e.Reset.Reason == "closed"
 	})
 	ctrl.sources.mu.Lock()
@@ -346,13 +556,18 @@ func TestSourceCoordinatorSnapshotLimits(t *testing.T) {
 	record := sourceTestRecord(resourcev2.ReadTarget{Provider: "p", Authority: "a", Type: "t"}, "new", "")
 	frame := resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}}
 	t.Run("members", func(t *testing.T) {
-		staging := make(map[string]sourceMember, maxSourceSessionMembers)
-		for i := range maxSourceSessionMembers {
-			staging[time.Unix(int64(i), 0).String()] = sourceMember{size: 1}
-		}
-		session := &sourceSession{staging: staging}
+		session := accountingStagingSession()
+		defer session.discardStagingLocked()
+		session.memberLedger.itemsPerPopulation = 1
 		_, err := session.applyLocked(frame)
+		require.NoError(t, err)
+		_, err = session.applyLocked(frame)
+		require.NoError(t, err, "a repeated address does not grow staging")
+		frame.Snapshot.Observations[0].Record.Reference.Address.ID = "second"
+		_, err = session.applyLocked(frame)
 		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+		require.Len(t, session.staging, 1)
+		require.Equal(t, 1, sourceCoverageLedgerItems(session))
 	})
 	t.Run("bytes", func(t *testing.T) {
 		session := &sourceSession{staging: make(map[string]sourceMember), stagingBytes: maxSourceSessionBytes}
@@ -376,6 +591,7 @@ func (p *blockedSourceOpener) OpenSourceStream(ctx context.Context, _ resourcev2
 func TestSourceCoordinatorPendingOpenCancellation(t *testing.T) {
 	opener := &blockedSourceOpener{entered: make(chan struct{}), cancelled: make(chan struct{})}
 	s := sourceDirectTestSession(t, opener, resourcev2.SourceModeSnapshot)
+	sourceHold(t, s)
 	s.run()
 	select {
 	case <-opener.entered:
@@ -394,6 +610,7 @@ func TestSourceViewOverflowResetsGeneration(t *testing.T) {
 	emitter := newRecordingEmitter()
 	ctrl := &controller{emitter: emitter}
 	session := &sourceSession{coordinator: newSourceCoordinator(ctrl), pluginGeneration: &pluginState{generationID: "generation"}, members: make(map[string]sourceMember), hasSnapshot: true}
+	tellViewsTo(session.coordinator, emitter)
 	view := newSourceView(session, "view", "owner", "target")
 	view.generation = "old"
 	view.synced = true
@@ -407,10 +624,10 @@ func TestSourceViewOverflowResetsGeneration(t *testing.T) {
 		return view.control != nil && view.control.Reset != nil && view.control.Reset.Reason == "overflow" && view.generation != "old"
 	}, 5*time.Second, time.Millisecond)
 	go view.emitLoop()
-	reset := waitSourceView(t, emitter, "resource/source-view/view", func(event HostSourceViewEvent) bool {
+	reset := waitSourceView(t, emitter, "view", func(event viewdata.Event) bool {
 		return event.Kind == "reset" && event.Reset != nil && event.Reset.Reason == "overflow"
 	})
-	end := waitSourceView(t, emitter, "resource/source-view/view", func(event HostSourceViewEvent) bool { return event.Kind == "snapshotEnd" })
+	end := waitSourceView(t, emitter, "view", func(event viewdata.Event) bool { return event.Kind == "snapshotEnd" })
 	require.NotEqual(t, reset.ViewGeneration, end.ViewGeneration)
 	require.Equal(t, "1", end.Sequence)
 	view.close()
@@ -435,18 +652,21 @@ func (p blockedRecvOpener) OpenSourceStream(context.Context, resourcev2.SourceOp
 }
 
 func TestSourceCoordinatorCloseBoundedWhenRecvStalls(t *testing.T) {
-	stream := &blockedRecvStream{entered: make(chan struct{}), release: make(chan struct{})}
-	defer close(stream.release)
-	s := sourceDirectTestSession(t, blockedRecvOpener{stream}, resourcev2.SourceModeSnapshot)
-	s.run()
-	select {
-	case <-stream.entered:
-	case <-time.After(time.Second):
-		t.Fatal("Recv did not start")
-	}
-	started := time.Now()
-	s.close()
-	require.Less(t, time.Since(started), sourceCloseJoinTimeout+time.Second)
+	synctest.Test(t, func(t *testing.T) {
+		stream := &blockedRecvStream{entered: make(chan struct{}), release: make(chan struct{})}
+		defer close(stream.release)
+		s := sourceDirectTestSession(t, blockedRecvOpener{stream}, resourcev2.SourceModeSnapshot)
+		sourceHold(t, s)
+		s.run()
+		select {
+		case <-stream.entered:
+		case <-time.After(time.Second):
+			t.Fatal("Recv did not start")
+		}
+		started := time.Now()
+		s.close()
+		require.Equal(t, sourceCloseJoinTimeout, time.Since(started))
+	})
 }
 
 type lateSourceStream struct {
@@ -479,6 +699,7 @@ func TestSourceCoordinatorDropsOldGeneration(t *testing.T) {
 	opener.streams <- old
 	opener.streams <- current
 	s := sourceDirectTestSession(t, opener, resourcev2.SourceModeSnapshotAndUpdates)
+	sourceHold(t, s)
 	s.run()
 	<-opener.opened
 	require.Eventually(t, func() bool {
@@ -489,7 +710,7 @@ func TestSourceCoordinatorDropsOldGeneration(t *testing.T) {
 	s.mu.Lock()
 	oldDone := s.done
 	s.mu.Unlock()
-	s.refresh()
+	require.NoError(t, s.refresh(testInvocationContext()))
 	<-opener.opened
 	old.frame <- resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: resourcev2.SourceModeSnapshotAndUpdates}}
 	select {
@@ -526,7 +747,7 @@ func TestSourceCoordinatorDifferentScopesOpenSeparateStreams(t *testing.T) {
 	_, err := ctrl.StartConnection(ctx, "p1", "conn-1")
 	require.NoError(t, err)
 	route := resourcev2.AccessRoute{Connection: "conn-1"}
-	var views []HostSourceViewOpened
+	var views []viewdata.Opened
 	for _, region := range []string{"east", "west"} {
 		values := []string{region}
 		scope := resourcev2.QueryScope{{Dimension: "region", Match: resourcev2.ScopeOneOf, Values: &values}}
@@ -540,6 +761,6 @@ func TestSourceCoordinatorDifferentScopesOpenSeparateStreams(t *testing.T) {
 	require.Len(t, ctrl.sources.sessions, 2)
 	ctrl.sources.mu.Unlock()
 	for _, view := range views {
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+		require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	}
 }

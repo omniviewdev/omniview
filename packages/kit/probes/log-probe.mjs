@@ -73,6 +73,7 @@ const LABEL = 'Omniview host logs';
 /** The Tab stops of the log, in order, each as [role, name]: the field, the toggles and steps (one stop: a roving row), the level choice (one stop) and the list (one stop). */
 const TAB_STOPS = [['input', 'Search logs'], ['button', 'Match case'], ['radio', 'All'], ['grid', `Log lines, ${LABEL}`]];
 const MOCK_LEVELS = ['info', 'warn', 'error', 'info', 'debug', 'info', 'warn', 'info', 'debug', 'info'];
+const ANSI_YELLOW = 'rgb(211, 157, 77)';
 const MESSAGE_98 = 'worker 2 reconciled 97 objects';
 /** Row `row` (from 1) as the list copies it: the clock (the probe's page is in UTC), the level padded to five, the source of the line (the parity fixtures' feed names `source/main`; a copy carries the source of every line that has one, as the mock's `lineText` does) and two spaces, and the text, without the escape sequence that line 4 holds. */
 const copyLine = (row) => {
@@ -116,6 +117,22 @@ const KNOWN_DEVIATIONS = [
     when: movedBy(0, 19, { x: 1.5, y: 0.5, w: 1, h: 0.5 }),
     approval: 'the same decision as search-field-lane (the room of the clear button), and a dependence the mock itself has: see the reason',
     reason: 'The same 19 px. In WebKit (inferred from the numbers below, not measured separately) a flex group is as wide as the intrinsic width of its input (padding included) and not its flex basis, so the level choice that follows the find group stands as far right as the input\'s padding makes it. The mock has the same CSS and the same dependence (its level choice stands at x = 442.61 in WebKit and 432 in Chromium at 1440 x 900, mock-log.json, seg); its input has 19 px less padding at the end than the field\'s (the lane\'s own room, above), so the kit\'s stands 19 px further right in WebKit. In Chromium nothing moves.',
+  },
+  {
+    id: 'level-choice-of-six-levels',
+    match: /^geometry\.filters\.(segLabels|seg(\.|$))/,
+    // The labels are the five; a rectangle is on the same row and as high as the mock's, and differs in x and width only (a choice more, and `Error+` a character wider than `Error`).
+    when: ({ mock, kit }) => (typeof kit?.[0] === 'string' ? kit.join(',') === 'All,Debug+,Info+,Warn+,Error+' : mock != null && kit != null && Math.abs(kit[1] - mock[1]) <= TOL.y && Math.abs(kit[3] - mock[3]) <= TOL.h),
+    approval: 'the owner\'s order (2026-12-20): trace, debug and fatal are first-class severity levels, in the log viewer too',
+    reason: 'The mock\'s level choice has four choices (All, Info+, Warn+, Error) over five levels and no fatal. The view tells six levels apart, so its choice is All, Debug+, Info+, Warn+ and Error+ (the last keeps fatal with error): one choice more, which moves the ones after it right, and a `+` on the last. The row, the height and the order of the others are the mock\'s.',
+  },
+  {
+    id: 'debug-level-tone',
+    match: /^geometry\.level\.debug\.(glyphColor|wordColor)$/,
+    // The staged theme is `void`: the debug glyph is `--ov-data-cyan` and its word `--ov-fg-muted`, and nothing else of the row differs.
+    when: ({ kit }) => kit === 'rgb(87, 152, 141)' || kit === 'rgb(159, 162, 168)',
+    approval: 'the owner\'s order (2026-12-20): trace, debug and fatal are first-class severity levels, each with a glyph and a tone of its own',
+    reason: 'The mock draws DEBUG as a plain circle in the icon colour and the word in the text colour, the same as TRACE. The kit gives debug the `bug` glyph in a cool teal (`--ov-data-cyan`) and a muted word (`--ov-fg-muted`), and trace the `activity` glyph in `--ov-fg-secondary`, so that no two levels look alike.',
   },
   {
     id: 'mock-message-offset',
@@ -288,8 +305,13 @@ function installLib() {
       const b = row.getBoundingClientRect();
       return b.bottom > headBottom && b.top < scrollBox.bottom;
     });
-    const stat = p.strip.querySelector('span:not([class*="state"])');
+    // The count lane is the first span of the strip that is neither its state ("Stream ended") nor the host's note: the note is always in the strip, empty at rest and out of the flow, a live region put there before the count so that the
+    // sentence a host puts into it is announced (the kit's StatusStrip, LOGS-MS S4b).
+    const stat = p.strip.querySelector('span:not([class*="state"]):not([class*="note"])');
     const stripText = stat?.textContent ?? p.strip.textContent;
+    const stripStyle = style(p.strip, [...STYLE, 'height']);
+    // The strip shares the viewer's background; compare the visible paint to the mock, including any paint on the strip itself.
+    if (stripStyle.backgroundColor === 'rgba(0, 0, 0, 0)') stripStyle.backgroundColor = getComputedStyle(p.strip.parentElement).backgroundColor;
     return {
       tool: [r2(o.width), r2(o.height)],
       regions: { filters: rel(p.filters, o), scroll: rel(p.grid, o), status: rel(p.strip, o) },
@@ -302,7 +324,7 @@ function installLib() {
         last: rows.at(-1) ? rel(rows.at(-1), o) : null,
         headBottom: r2(headBottom - o.y),
       },
-      strip: { rect: rel(p.strip, o), text: stripText.trim(), style: style(p.strip, [...STYLE, 'height']), statRect: rel(stat, o), statTextRect: stat === null ? null : textRect(stat, o), statStyle: style(stat, ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'fontVariantNumeric', 'textAlign']) },
+      strip: { rect: rel(p.strip, o), text: stripText.trim(), style: stripStyle, statRect: rel(stat, o), statTextRect: stat === null ? null : textRect(stat, o), statStyle: style(stat, ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'fontVariantNumeric', 'textAlign']) },
       filters: controls(o),
       following: p.strip.textContent.includes('Following'),
     };
@@ -541,9 +563,9 @@ function geometryChecks(m, kit, top) {
     checks.push(equal(`geometry.level.${level}.wordColor`, row.levelWordStyle.color, k?.level.wordColor ?? null));
   }
 
-  // The ANSI span: the amber of the mock's `.plog__a`, on the words it covers.
+  // These words match the mock, but their SGR 33 ink belongs to the terminal palette.
   checks.push(equal('geometry.ansi.text', L.special.ansi.text, top.ansi?.text ?? null));
-  checks.push(equal('geometry.ansi.color', L.special.ansi.style.color, top.ansi?.color ?? null));
+  checks.push(equal('geometry.ansi.color', ANSI_YELLOW, top.ansi?.color ?? null));
   checks.push(rect('geometry.ansi.rect', L.special.ansi.rect, top.ansi?.rect ?? null, TEXT));
   checks.push(equal('geometry.long.chars', L.special.long.chars, top.long?.chars ?? null));
   checks.push(rect('geometry.long.rect', L.special.long.rowRect, top.long?.rect ?? null));
@@ -669,7 +691,9 @@ async function sectionGeometry(page, where, m, size) {
   await stage(page, 'List', size);
   await untilAtRest(page);
   const kit = await page.evaluate(() => window.__lp.readList());
+  const ink = await page.addStyleTag({ content: `[data-probe-stage] { --ov-ansi-yellow: ${ANSI_YELLOW}; }` });
   const top = await page.evaluate(() => window.__lp.readTop());
+  await ink.evaluate(el => el.remove());
   const checks = geometryChecks(m, kit, top);
   const bad = judge(where, checks);
   console.log(`${where} geometry: ${checks.length} checks, ${bad.length} differ`);
@@ -784,7 +808,7 @@ async function sectionKeys(page, where, m, size) {
   await page.focus('[data-probe-stage] [role="radiogroup"] [role="radio"][aria-checked="true"]');
   await page.keyboard.press('ArrowRight');
   await sleep(150);
-  checks.push(equal('keys.seg.ArrowRight', 'Info+', await page.evaluate(() => document.querySelector('[data-probe-stage] [role="radio"][aria-checked="true"]')?.textContent)));
+  checks.push(equal('keys.seg.ArrowRight', 'Debug+', await page.evaluate(() => document.querySelector('[data-probe-stage] [role="radio"][aria-checked="true"]')?.textContent)));
   await page.click('[data-probe-stage] [role="radio"]:first-child');
   await sleep(150);
 
@@ -953,6 +977,23 @@ async function sectionAxe(page, where, size) {
 
     await sleep(300);
     found[`example ${name}`] = await run([[`[data-example="${name}"]`]]);
+
+    // A wrapped row is as tall as its text (LOGS-MS D11): a line whose characters are not one cell wide is drawn by the browser in more rows than its count says, and the block of its text, which the stylesheet clips to the rows that
+    // were estimated, must not hold more than it shows (the list reads its scroll height). jsdom has no max-height and cannot show it: no block of a line that is not cut is taller in its text than in its box. The figure of the parts
+    // page is too narrow for a message cell that has a column (the clock and the level take 208 px), so the example is staged at the size of the mock's tool for the reading and put back.
+    if (name === 'LogView/WrappedWideCharacters') {
+      const pin = (on) => page.evaluate(([n, w, h, pinned]) => {
+        const figure = document.querySelector(`[data-example="${n}"]`);
+        if (pinned) figure.setAttribute('data-probe-stage', ''); else figure.removeAttribute('data-probe-stage');
+        figure.style.setProperty('--probe-w', `${w}px`);
+        figure.style.setProperty('--probe-h', `${h}px`);
+      }, [name, size[0], size[1], on]);
+      await pin(true);
+      await sleep(700);
+      const clipped = await page.evaluate((n) => [...document.querySelectorAll(`[data-example="${n}"] [data-ov-body]`)].filter((body) => body.closest('[role="row"]')?.querySelector('[data-ov-more]') === null && body.scrollHeight > body.clientHeight + 1).map((body) => body.textContent.slice(0, 24)), name);
+      await pin(false);
+      checks.push(equal('wrap.wide.unclipped', [], clipped));
+    }
   }
 
   // One check a state: the serious and critical violations it has, as words (none is the pass).
@@ -976,6 +1017,9 @@ const openTip = (page) => page.evaluate(() => { const host = document.querySelec
 /** The `Sources` fixture of the parity examples (LogView.parity.examples.tsx: the list scenario's 90 lines written by three sources in turn), staged at the size of the mock's Logs tool, where the column is on screen. */
 async function sectionSources(page, where, size) {
   await stage(page, 'Sources', size);
+  // A separate data role must repaint the swatch without changing the theme's link color.
+  const blue = 'rgb(115, 190, 255)';
+  const theme = await page.addStyleTag({ content: `${STAGED} { --ov-data-blue: ${blue}; }` });
   const read = await page.evaluate((selector) => {
     const r2 = (v) => Math.round(v * 100) / 100;
     const grid = document.querySelector(`${selector} [role="grid"]`);
@@ -992,11 +1036,12 @@ async function sectionSources(page, where, size) {
       const cell = cells[2].getBoundingClientRect();
       const c = chip.getBoundingClientRect();
       const swatch = getComputedStyle(chip, '::before');
-      sources.set(full, { full, cut: name.scrollWidth > name.clientWidth, chipX: r2(c.left - cell.left), chipY: r2(c.top - box.top), chipH: r2(c.height), chipW: r2(c.width), nameX: r2(name.getBoundingClientRect().left - c.left), swatch: [swatch.width, swatch.height, swatch.borderTopLeftRadius], hue: chip.getAttribute('data-ov-hue') });
+      sources.set(full, { full, cut: name.scrollWidth > name.clientWidth, chipX: r2(c.left - cell.left), chipY: r2(c.top - box.top), chipH: r2(c.height), chipW: r2(c.width), nameX: r2(name.getBoundingClientRect().left - c.left), swatch: [swatch.width, swatch.height, swatch.borderTopLeftRadius], paint: swatch.backgroundColor, hue: chip.getAttribute('data-ov-hue') });
     }
 
     return { heads: heads.map((h) => h.textContent), widths: heads.map((h) => r2(h.getBoundingClientRect().width)), colcount: grid.getAttribute('aria-colcount'), sources: [...sources.values()] };
   }, STAGED);
+  await theme.evaluate((style) => style.remove());
   const wantNames = ['app', 'sidecar', CUT_NAME];
   const number = (id, mock, kit, tol) => ({ id, kind: 'number', mock, kit, tol });
   const checks = [
@@ -1004,7 +1049,9 @@ async function sectionSources(page, where, size) {
     equal('sources.colcount', '4', read.colcount),
     equal('sources.head.widths', MOCK_SOURCE.heads, read.widths.slice(0, 3)),
     equal('sources.names', wantNames, read.sources.map((s) => s.full)),
-    equal('sources.hues', ['blue', 'green', 'amber'], read.sources.map((s) => s.hue)),
+    // Owner decision D9 (LOGS-MS) puts blue, purple and cyan first. The fixture's three sources carry no labels, so they take those three hues rather than the mock's blue, green and amber.
+    equal('sources.hues', ['blue', 'purple', 'cyan'], read.sources.map((s) => s.hue)),
+    equal('sources.swatch.app.paint', blue, read.sources.find((s) => s.full === 'app')?.paint ?? null),
     equal('sources.cut', [false, false, true], read.sources.map((s) => s.cut)),
   ];
   for (const s of read.sources) {
@@ -1073,7 +1120,8 @@ async function runAll() {
         const context = await browser.newContext({ viewport: VIEWPORTS[viewportName], deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' });
         const errors = [];
         try {
-          const page = await load(context, partsUrl, errors);
+          // Only the accessibility pass needs the other LogView stories.
+          const page = await load(context, wanted('axe') ? partsUrl : `${partsUrl}&part=LogViewParity`, errors);
           for (const [name, run] of [
             ['geometry', () => sectionGeometry(page, where, m, size)],
             ['find', () => sectionFind(page, where, m, size)],

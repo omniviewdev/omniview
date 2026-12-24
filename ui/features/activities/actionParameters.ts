@@ -24,7 +24,7 @@ export function createActionParameterDraft(
   schema: Schema | undefined,
   input: Value,
 ): ActionParameterDraft {
-  const draft: ActionParameterDraft = { fields: {}, additional: '{}', raw: valueToJSONText(input) };
+  const draft: ActionParameterDraft = { fields: Object.create(null), additional: '{}', raw: valueToJSONText(input) };
   if (!schema) {
     return draft;
   }
@@ -36,7 +36,7 @@ export function createActionParameterDraft(
   }
 
   const values = input.kind === 'map' ? input.value : {};
-  const additional: Record<string, Value> = {};
+  const additional: Record<string, Value> = Object.create(null);
   for (const [name, value] of Object.entries(values)) {
     if (!Object.hasOwn(schema.properties ?? {}, name)) {
       additional[name] = value;
@@ -45,7 +45,7 @@ export function createActionParameterDraft(
 
   draft.additional = valueToJSONText({ kind: 'map', value: additional });
   for (const [name, property] of Object.entries(schema.properties ?? {})) {
-    const value = values[name];
+    const value = Object.hasOwn(values, name) ? values[name] : undefined;
     draft.fields[name] = {
       enabled: schema.required?.includes(name) === true || value !== undefined,
       text:
@@ -65,17 +65,36 @@ export function createActionParameterDraft(
   return draft;
 }
 
-function numericBound(value: Value, bound: number, minimum: boolean): boolean {
-  if (!Number.isFinite(bound)) {
-    throw new Error('The provider supplied an invalid numeric constraint.');
+const doubleBits = new DataView(new ArrayBuffer(8));
+
+function numericBound(
+  value: Extract<Value, { kind: 'int64' | 'uint64' | 'double' }>,
+  bound: string,
+  minimum: boolean,
+): boolean {
+  const [mantissa, exponent = '0'] = bound.split(/[eE]/);
+  const point = mantissa.indexOf('.');
+  const places = point === -1 ? 0 : mantissa.length - point - 1;
+  const coefficient = BigInt(mantissa.replace('.', ''));
+  const scale = Number(exponent) - places;
+
+  let numerator: bigint;
+  let shift = 0n;
+  if (value.kind === 'double' && !Number.isInteger(value.value)) {
+    // Compare the tagged double's exact binary value, not its shortest decimal spelling.
+    doubleBits.setFloat64(0, value.value);
+    const bits = doubleBits.getBigUint64(0);
+    const biased = Number((bits >> 52n) & 0x7ffn);
+    const fraction = bits & ((1n << 52n) - 1n);
+    numerator = (biased === 0 ? fraction : fraction | (1n << 52n)) * (value.value < 0 ? -1n : 1n);
+    shift = BigInt(1075 - Math.max(1, biased));
+  } else {
+    numerator = BigInt(value.value);
   }
 
-  if (value.kind === 'int64' || value.kind === 'uint64') {
-    const integer = BigInt(value.value);
-    return minimum ? integer >= BigInt(Math.ceil(bound)) : integer <= BigInt(Math.floor(bound));
-  }
-
-  return value.kind === 'double' && (minimum ? value.value >= bound : value.value <= bound);
+  const left = scale < 0 ? numerator * 10n ** BigInt(-scale) : numerator;
+  const right = (scale > 0 ? coefficient * 10n ** BigInt(scale) : coefficient) << shift;
+  return minimum ? left >= right : left <= right;
 }
 
 function validateObject(schema: Schema, value: Value, path: string): void {
@@ -89,10 +108,11 @@ function validateObject(schema: Schema, value: Value, path: string): void {
     }
   }
 
-  for (const [name, property] of Object.entries(schema.properties ?? {})) {
-    const item = value.value[name];
-    if (item !== undefined) {
-      validateProperty(property, item, `${path}.${name}`);
+  for (const [name, item] of Object.entries(value.value)) {
+    if (schema.properties && Object.hasOwn(schema.properties, name)) {
+      validateProperty(schema.properties[name], item, `${path}.${name}`);
+    } else if (schema.additionalProperties === false) {
+      throw new Error(`${path}.${name} is not allowed.`);
     }
   }
 }
@@ -104,8 +124,22 @@ function validateProperty(property: SchemaProperty, value: Value, path: string):
         throw new Error(`${path} must be text.`);
       }
 
-      if (property.enum?.length && !property.enum.includes(value.value)) {
+      if (property.enum && !property.enum.includes(value.value)) {
         throw new Error(`${path} must match one of the available choices.`);
+      }
+
+      if (property.minLength !== undefined) {
+        const minimum = Number(property.minLength);
+        let length = 0;
+        for (const _ of value.value) {
+          if (++length >= minimum) {
+            break;
+          }
+        }
+
+        if (length < minimum) {
+          throw new Error(`${path} must contain at least ${property.minLength} characters.`);
+        }
       }
 
       return;
@@ -121,6 +155,12 @@ function validateProperty(property: SchemaProperty, value: Value, path: string):
     case 'array':
       if (value.kind !== 'list') {
         throw new Error(`${path} must be an array.`);
+      }
+
+      if (property.items) {
+        for (let index = 0; index < value.value.length; index++) {
+          validateProperty(property.items, value.value[index], `${path}[${index}]`);
+        }
       }
 
       return;
@@ -174,7 +214,7 @@ export function actionParameterValue(
     throw new Error('Additional parameters must be a JSON object.');
   }
 
-  const values = { ...additional.value };
+  const values: Record<string, Value> = Object.assign(Object.create(null), additional.value);
   for (const [name, property] of Object.entries(schema.properties ?? {})) {
     if (Object.hasOwn(values, name)) {
       throw new Error(`${name} must be edited in its own field, not in additional parameters.`);

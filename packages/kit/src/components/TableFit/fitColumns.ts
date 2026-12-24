@@ -17,6 +17,8 @@ export const FIT_FLOOR = { flex: 72, id: 160 } as const;
 export const FIT_CAP = 520;
 /** The start of a cut value that stays beside its kept end and the ellipsis, in px. */
 export const HEAD_MIN = 24;
+/** The narrowest a text column goes when the person sizes it, as a cell width in px: the mock's floors (`columns.floor`), 160 for the identity column and 72 for the others. */
+export const USER_FLOOR = { flex: 72, id: 160 } as const;
 
 /** What a column declares for the planner. */
 export type FitColumnDeclaration = {
@@ -27,30 +29,53 @@ export type FitColumnDeclaration = {
   readonly sortable: boolean;
   /** A utility column (selection): it leads the table and is pinned with the identity. */
   readonly utility?: boolean | undefined;
+  /** A column of commands that ends the row: the last, fixed, with no header word. It sticks to the end edge once the table scrolls. */
+  readonly trailing?: boolean | undefined;
+  /** The person cannot size it (`resizable: false`). */
+  readonly locked?: boolean | undefined;
   /** `fixed`: the width of the cell in px. */
   readonly width?: number | undefined;
+  /**
+   * The width the person gave the column, in px: the column takes it, never less than its floor (`USER_FLOOR` for a text column, the width it
+   * declares for a fixed one, and what its header needs), and is counted with the fixed columns whatever its kind. A column that has one is not
+   * measured: there is no text to sample.
+   */
+  readonly user?: number | undefined;
   /** A flexible column: what sits between the cell inset and the text (a tile and its gap), in px. */
   readonly lead?: number | undefined;
   /** A flexible column: what sits after the text beyond the cell inset (a copy button, a trailing chip), in px. */
   readonly trail?: number | undefined;
 };
 
+/** What a column's header needs: its word, the sort affordance and the two insets. A header clips for no column, so no width is under it. */
+function headerWidth(column: FitColumnDeclaration, measure: TextMeasurer, insetStart: number, insetEnd: number): number {
+  return Math.ceil(measure(column.header, 'text')) + (column.sortable ? SORT_AFFORDANCE : 0) + insetStart + insetEnd;
+}
+
 /** The planner's input for every column, in order. `samples` holds the measured text of the flexible columns, by column id. */
 export function fitInputs(declared: readonly FitColumnDeclaration[], samples: ReadonlyMap<string, ColumnSample>, measure: TextMeasurer): FitInput[] {
   const last = declared.length - 1;
   const ellipsis = measure('\u2026', 'text');
   return declared.map((column, index) => {
-    if (column.kind === 'fixed') {
-      const width = column.width ?? 0;
-      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, utility: column.utility };
-    }
-
     const insetStart = index === 0 ? EDGE_INSET : CELL_INSET;
     const insetEnd = index === last ? EDGE_INSET : CELL_INSET;
+    const header = headerWidth(column, measure, insetStart, insetEnd);
+    // The narrowest a width of the person's goes, whatever the column has now. A fixed cell does not clip, so a fixed column only grows from the width it declares.
+    const floor = column.kind === 'fixed' ? Math.max(column.width ?? 0, header) : Math.max(USER_FLOOR[column.kind], header);
+    if (column.user !== undefined) {
+      // The person's width, in whole pixels.
+      const width = Math.max(floor, Math.round(column.user));
+      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing, user: true };
+    }
+
+    if (column.kind === 'fixed') {
+      const width = column.width ?? 0;
+      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing, locked: column.locked };
+    }
+
     const lead = insetStart + (column.lead ?? 0);
     const trail = insetEnd + (column.trail ?? 0);
     const sample = samples.get(column.id) ?? { textWidth: 0, tailWidth: 0 };
-    const header = Math.ceil(measure(column.header, 'text')) + (column.sortable ? SORT_AFFORDANCE : 0) + insetStart + insetEnd;
     // A value cut in the middle keeps its end: the floor never takes less than the end, an ellipsis and the start of it.
     const kept = sample.tailWidth > 0 ? sample.tailWidth + ellipsis + HEAD_MIN : 0;
     const text = Math.max(FIT_FLOOR[column.kind], kept);
@@ -58,6 +83,6 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
     const min = Math.min(natural, Math.max(text, header));
     const read = Math.max(min, Math.min(natural, Math.max(Math.ceil(lead + text + trail), header)));
     const full = Math.max(read, Math.ceil(lead + text + trail));
-    return { id: column.id, kind: column.kind, natural, min, read, full, utility: column.utility };
+    return { id: column.id, kind: column.kind, natural, min, read, full, floor, utility: column.utility, locked: column.locked };
   });
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
@@ -243,7 +244,7 @@ func (vp *viteProcess) Start() error {
 		select {
 		case <-vp.ctx.Done():
 			if err := vp.signalOwnedTree(true); err != nil {
-				vp.logger.Errorw(context.Background(), "cancel owned Vite tree", "error", err)
+				telemetryutil.LogError(context.Background(), vp.logger, logging.LevelError, "cancel owned Vite tree", err)
 			}
 		case <-vp.done:
 		}
@@ -423,7 +424,7 @@ func (vp *viteProcess) pipeStdout(stdoutPipe io.Reader, readyCh chan<- struct{})
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		vp.logger.Warnw(context.Background(), "vite stdout scanner error", "error", err)
+		telemetryutil.LogError(context.Background(), vp.logger, logging.LevelWarn, "vite stdout scanner error", err)
 	}
 }
 
@@ -463,7 +464,7 @@ func (vp *viteProcess) waitForExit(cmd *exec.Cmd) {
 	err := cmd.Wait()
 	_ = vp.finishViteOutputs(false)
 	if err != nil {
-		vp.logger.Warnw(context.Background(), "vite process exited with error", "error", err)
+		telemetryutil.LogError(context.Background(), vp.logger, logging.LevelWarn, "vite process exited with error", err)
 		vp.appendLog(newLogEntry(logSourceVite, logLevelError, fmt.Sprintf("Vite process exited: %v", err)))
 	} else {
 		vp.logger.Infow(context.Background(), "vite process exited cleanly")

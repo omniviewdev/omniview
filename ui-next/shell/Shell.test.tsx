@@ -1,6 +1,9 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { standInSeat } from './chrome/testing';
+import type { ChromeBindings } from './chrome/types';
 import { createTabsStore, type TabsStore } from './core/tabs';
 import type { ShellRegistration } from './registration';
 import { Shell } from './Shell';
@@ -34,13 +37,15 @@ const page = <button type="button">Inside the page</button>;
 type Extras = {
   readonly tabs?: TabsStore;
   readonly onChoose?: (id: string, event: unknown) => void;
+  readonly onSidebarIntent?: (id: string, phase: 'on' | 'off') => void;
   readonly onNewTab?: () => void;
   readonly onSelectRail?: (id: string) => void;
   readonly onCloseWindow?: () => void;
+  readonly chrome?: ChromeBindings;
 };
 
 const shellOf = (value: ShellRegistration, tabs: TabsStore, extras: Extras = {}) => (
-  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} onCloseWindow={extras.onCloseWindow} />
+  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onSidebarIntent={extras.onSidebarIntent} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} onCloseWindow={extras.onCloseWindow} chrome={extras.chrome} />
 );
 
 /** The shell over the real tab model; `again` hands it another registration, keeping the tabs and the state under them. */
@@ -68,6 +73,24 @@ afterEach(() => {
   cleanup();
 });
 
+describe('a window without the system focus', () => {
+  it('is marked on blur and unmarked on focus', () => {
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    renderShell();
+    const shell = document.querySelector('[data-shell-part="window"]');
+
+    focused.mockReturnValue(false);
+    fireEvent.blur(window);
+    expect(shell).toHaveAttribute('data-window-inactive');
+    expect(document.documentElement).not.toHaveAttribute('data-window-inactive');
+
+    focused.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(shell).not.toHaveAttribute('data-window-inactive');
+    focused.mockRestore();
+  });
+});
+
 describe('regions are landmarks with names', () => {
   it('names the window, the sidebar, the page and the status bar from the registration', () => {
     renderShell();
@@ -77,6 +100,29 @@ describe('regions are landmarks with names', () => {
     expect(screen.getByRole('main', { name: 'Acme workspace' })).toBeInTheDocument();
     expect(screen.getByRole('contentinfo', { name: 'Status bar' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Acme scope' })).toBeInTheDocument();
+  });
+
+  it('seats what the host gives for the items of the status bar after the path, and for the top row after the scope and before the window actions, and nothing of its own when it gives none', () => {
+    const { unmount } = renderShell();
+
+    expect(within(screen.getByRole('contentinfo', { name: 'Status bar' })).queryByText('Status item')).toBeNull();
+    expect(within(screen.getByRole('banner', { name: 'Window' })).queryByText('Top item')).toBeNull();
+    unmount();
+
+    renderShell(registration, { chrome: { statusBar: standInSeat('status-item', 'Status item'), topBar: standInSeat('top-item', 'Top item') } });
+    const bar = screen.getByRole('contentinfo', { name: 'Status bar' });
+    const item = within(bar).getByTestId('status-item');
+    const path = within(bar).getByRole('navigation', { name: 'Current resource' });
+    // Drawn after the path, directly in the bar: not inside the path, and not in the toolbar of the shell's own items.
+    expect(path.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(path).not.toContainElement(item);
+    expect(item.parentElement).toBe(bar);
+
+    const row = screen.getByRole('banner', { name: 'Window' });
+    const top = within(row).getByTestId('top-item');
+    const scope = within(row).getByRole('group', { name: 'Acme scope' });
+    expect(scope.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(top.parentElement).toBe(row);
   });
 
   it('draws only the regions the registration declares, and none of the plugin\'s words are the shell\'s', () => {
@@ -121,13 +167,17 @@ describe('regions are landmarks with names', () => {
     expect(screen.getByRole('main')).toContainElement(panel);
   });
 
-  it('puts the scope lane above the page, inside the main landmark', () => {
-    renderShell();
+  it.each(['document', 'pane'] as const)('keeps scope in the window header and gives the %s page the entire island', (layout) => {
+    const { again } = renderShell({ ...registration, layout });
     const main = screen.getByRole('main');
-    const lane = screen.getByRole('group', { name: 'Acme scope' });
+    const header = screen.getByRole('banner', { name: 'Window' });
+    const panel = screen.getByRole('tabpanel');
+    expect(within(header).getByRole('group', { name: 'Acme scope' })).toBeInTheDocument();
+    expect([...main.children]).toEqual([panel]);
 
-    expect(main).toContainElement(lane);
-    expect(lane.compareDocumentPosition(screen.getByRole('tabpanel')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    again({ ...registration, layout, scope: [] });
+    expect(header.querySelector('[data-shell-part="lane"]')).toBeNull();
+    expect([...main.children]).toEqual([panel]);
   });
 
   it('names no control by a title attribute, and leaves every icon to the text beside it', () => {
@@ -161,6 +211,13 @@ describe('the page region', () => {
     expect(panel).not.toHaveAttribute('tabindex');
   });
 
+  it('lets a split page paint its own islands without changing pane scrolling', () => {
+    renderShell({ ...registration, layout: 'split' });
+    expect(screen.getByRole('main')).toHaveAttribute('data-split');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('data-layout', 'pane');
+    expect(screen.getByRole('tabpanel')).not.toHaveAttribute('tabindex');
+  });
+
   it('still hosts the page, whatever its layout', () => {
     renderShell({ ...registration, layout: 'pane' });
     expect(within(screen.getByRole('tabpanel', { name: 'Widgets' })).getByRole('button', { name: 'Inside the page' })).toBeInTheDocument();
@@ -184,6 +241,27 @@ describe('the tabs and the top row', () => {
     expect(within(screen.getByRole('banner')).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Back', 'Forward', 'New tab']);
   });
 
+  it('reaches each scope picker after the tab strip, in contribution order, skipping read-only values', async () => {
+    const user = userEvent.setup();
+    const picker = { title: 'Choices', placeholder: 'Find a value', empty: 'No values', icon: 'box', options: [], current: undefined, onChoose: vi.fn() } as const;
+    renderShell({
+      ...registration,
+      scope: [
+        { label: 'Region', icon: 'box', text: 'West', picker },
+        { label: 'Mode', icon: 'layers', text: 'Live' },
+        { label: 'Account', icon: 'server', text: 'North', picker },
+      ],
+    });
+
+    act(() => {
+      screen.getByRole('tab', { name: 'Widgets' }).focus();
+    });
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Region: West' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Account: North' })).toHaveFocus();
+  });
+
   it('draws the tabs the model has, in the order of the strip, with the one on screen selected', () => {
     renderShell(registration, { tabs: staticTabs([widgets, { title: 'Gadgets', icon: 'box', path: ['Acme', 'Gadgets'] }], 1) });
 
@@ -205,23 +283,30 @@ describe('the window controls', () => {
     }
   });
 
-  it('draws three inert stand-in dots in the safe area in a browser, which has no window controls of its own', () => {
+  it('leaves no safe area in a browser, which has no window controls of its own', () => {
     const { container } = renderShell();
-    const safeArea = container.querySelector('[data-shell-part="safeArea"]');
 
-    expect(safeArea).toHaveAttribute('aria-hidden', 'true');
-    expect(safeArea?.querySelectorAll('[data-shell-part="standIn"] > span')).toHaveLength(3);
+    expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
   });
 
   for (const [name, bridge] of Object.entries(bridges)) {
-    it(`draws none of them in the native window (${name}) and keeps the safe area the real controls draw in`, () => {
+    it(`keeps the safe area the real controls draw in the native window (${name}), and drops it in fullscreen`, () => {
       Object.assign(window, bridge);
       const { container } = renderShell();
       const safeArea = container.querySelector('[data-shell-part="safeArea"]');
 
       expect(safeArea).toBeEmptyDOMElement();
-      expect(container.querySelector('[data-shell-part="standIn"]')).toBeNull();
       expect(screen.getByRole('tab', { name: 'Widgets' })).toBeInTheDocument();
+    });
+
+    it(`drops the safe area when the native window (${name}) is fullscreen`, () => {
+      Object.assign(window, bridge);
+      const size = { width: window.innerWidth, height: window.innerHeight };
+      vi.spyOn(window, 'screen', 'get').mockReturnValue(size as Screen);
+      const { container } = renderShell();
+
+      expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
+      vi.restoreAllMocks();
     });
   }
 });
@@ -233,7 +318,7 @@ describe('the sidebar tree', () => {
     const items = within(tree).getAllByRole('treeitem');
 
     expect(items.map((item) => item.textContent)).toEqual(['Group', 'Widgets 89', 'Gadgets', 'Other']);
-    expect(items.filter((item) => item.hasAttribute('aria-label'))).toEqual([]);
+    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(['Group', 'Widgets, 89', 'Gadgets', 'Other']);
     expect(items[0]).toHaveAttribute('aria-level', '1');
     expect(items[0]).toHaveAttribute('aria-expanded', 'true');
     expect(items[1]).toHaveAttribute('aria-level', '2');
@@ -252,7 +337,7 @@ describe('the sidebar tree', () => {
 
   it('opens the groups above the current entry even when the registration did not ask', () => {
     renderShell({ ...registration, sidebar: { ...(registration.sidebar!), open: [] } });
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toBeInTheDocument();
   });
 
   it('has one tab stop, on the current entry, and Tab reaches it after the rail and before the page', async () => {
@@ -260,7 +345,7 @@ describe('the sidebar tree', () => {
     renderShell(registration, { onNewTab: vi.fn() });
     const stops = screen.getAllByRole('treeitem').filter((item) => item.getAttribute('tabindex') === '0');
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toHaveAccessibleName('Widgets 89');
+    expect(stops[0]).toHaveAccessibleName('Widgets, 89');
 
     // Back, Forward (focusable, though they say there is nowhere to go), the tab, the new-tab control, the rail (one stop), the tree, the page. The close control is not a stop of its own.
     await user.tab();
@@ -274,7 +359,7 @@ describe('the sidebar tree', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Acme' })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('tabpanel', { name: 'Widgets' })).toHaveFocus();
     await user.tab();
@@ -284,12 +369,14 @@ describe('the sidebar tree', () => {
   it('moves the stop with the arrow keys, Home and End, and the stop follows the focus', async () => {
     const user = userEvent.setup();
     renderShell();
-    screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
+    });
 
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveFocus();
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveAttribute('tabindex', '-1');
 
     await user.keyboard('{End}');
     expect(screen.getByRole('treeitem', { name: 'Other' })).toHaveFocus();
@@ -303,15 +390,17 @@ describe('the sidebar tree', () => {
     const user = userEvent.setup();
     renderShell();
     const group = () => screen.getByRole('treeitem', { name: 'Group' });
-    group().focus();
+    act(() => {
+      group().focus();
+    });
 
     await user.keyboard('{ArrowLeft}');
     expect(group()).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('treeitem', { name: 'Widgets 89' })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Widgets, 89' })).toBeNull();
 
     await user.keyboard('{ArrowRight}');
     expect(group()).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toBeInTheDocument();
 
     await user.keyboard('{Enter}');
     expect(group()).toHaveAttribute('aria-expanded', 'false');
@@ -325,19 +414,23 @@ describe('the sidebar tree', () => {
   it('goes from an entry to its parent with ArrowLeft, and into a group with ArrowRight', async () => {
     const user = userEvent.setup();
     renderShell();
-    screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
+    });
 
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByRole('treeitem', { name: 'Group' })).toHaveFocus();
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
   });
 
   it('leaves the keys it does not own to the browser, and Enter on an entry changes nothing', async () => {
     const user = userEvent.setup();
     renderShell();
-    const entry = screen.getByRole('treeitem', { name: 'Widgets 89' });
-    entry.focus();
+    const entry = screen.getByRole('treeitem', { name: 'Widgets, 89' });
+    act(() => {
+      entry.focus();
+    });
     const keydown = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
     document.addEventListener('keydown', keydown);
 
@@ -358,7 +451,9 @@ describe('the sidebar tree', () => {
     await user.click(screen.getByRole('treeitem', { name: 'Gadgets' }));
     expect(onChoose).toHaveBeenLastCalledWith('gadgets', expect.objectContaining({ type: 'click', ctrlKey: false, metaKey: false }));
 
-    screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
+    });
     await user.keyboard('{Enter}');
     expect(onChoose).toHaveBeenLastCalledWith('widgets', undefined);
     await user.keyboard(' ');
@@ -369,13 +464,28 @@ describe('the sidebar tree', () => {
     expect(onChoose).toHaveBeenCalledTimes(3);
   });
 
+  it('tells the host which entry the pointer rests on or the focus is on, in which way, and when it stops, and never for a group', async () => {
+    const user = userEvent.setup();
+    const onSidebarIntent = vi.fn();
+    renderShell(registration, { onSidebarIntent });
+
+    await user.hover(screen.getByRole('treeitem', { name: 'Gadgets' }));
+    await user.unhover(screen.getByRole('treeitem', { name: 'Gadgets' }));
+    await user.hover(screen.getByRole('treeitem', { name: 'Group' }));
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
+    });
+
+    expect(onSidebarIntent.mock.calls).toEqual([['gadgets', 'on', 'pointer'], ['gadgets', 'off', 'pointer'], ['widgets', 'on', 'focus']]);
+  });
+
   it('leaves the current entry to the host: choosing one selects nothing until the screen registers the page it opened', async () => {
     const user = userEvent.setup();
     const { again } = renderShell(registration, { onChoose: vi.fn() });
 
     await user.click(screen.getByRole('treeitem', { name: 'Gadgets' }));
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveAttribute('aria-selected', 'true');
 
     again({ ...registration, sidebar: { ...registration.sidebar!, current: 'gadgets' } });
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('aria-selected', 'true');
@@ -384,9 +494,11 @@ describe('the sidebar tree', () => {
   it('keeps what the user opened and closed when the screen registers again with a new count', async () => {
     const user = userEvent.setup();
     const { again } = renderShell();
-    screen.getByRole('treeitem', { name: 'Group' }).focus();
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Group' }).focus();
+    });
     await user.keyboard('{ArrowLeft}');
-    expect(screen.queryByRole('treeitem', { name: 'Widgets 89' })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Widgets, 89' })).toBeNull();
 
     const sidebar = registration.sidebar!;
     const nodes = [{ ...sidebar.nodes[0], children: [{ id: 'widgets', label: 'Widgets', icon: 'box' as const, count: 90 }, ...(sidebar.nodes[0].children ?? []).slice(1)] }, ...sidebar.nodes.slice(1)];
@@ -394,15 +506,15 @@ describe('the sidebar tree', () => {
     expect(screen.getByRole('treeitem', { name: 'Group' })).toHaveAttribute('aria-expanded', 'false');
 
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 90' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 90' })).toBeInTheDocument();
   });
 
   it('tints the glyphs with the accent the registration names, and draws none without one', () => {
     renderShell();
-    expect(screen.getByRole('tree')).toHaveAttribute('data-accent', 'blue');
+    expect(screen.getByRole('tree')).toHaveAttribute('data-ov-accent', 'blue');
     cleanup();
     renderShell({ ...registration, sidebar: { ...registration.sidebar!, accent: undefined } });
-    expect(screen.getByRole('tree')).not.toHaveAttribute('data-accent');
+    expect(screen.getByRole('tree')).not.toHaveAttribute('data-ov-accent');
   });
 });
 
@@ -597,7 +709,9 @@ describe('the rail', () => {
   it('is a region of its own for F6, which lands on the current entry, and Escape returns the focus to the page', async () => {
     const user = userEvent.setup();
     renderShell({ ...registration, rail: { ...STATIC_RAIL, current: 'beta' } });
-    screen.getByRole('tab', { name: 'Widgets' }).focus();
+    act(() => {
+      screen.getByRole('tab', { name: 'Widgets' }).focus();
+    });
 
     await user.keyboard('{F6}');
     expect(screen.getByRole('button', { name: 'Beta' })).toHaveFocus();
@@ -613,7 +727,7 @@ describe('the rail', () => {
 });
 
 describe('a frame that is pending', () => {
-  it('reserves the rail, the sidebar and the scope lane at their rectangles, empty and out of the reading order', () => {
+  it('reserves the navigation but no scope slot while a plugin is loading', () => {
     const { container } = renderShell({ plugin: { name: 'Acme' }, pending: true });
 
     expect(container.querySelector('[data-shell-part="rail"]')).toHaveAttribute('aria-hidden', 'true');
@@ -623,22 +737,19 @@ describe('a frame that is pending', () => {
     expect(sidebar).toHaveAttribute('aria-busy', 'true');
     expect(within(sidebar).queryByRole('tree')).toBeNull();
     expect(within(sidebar).queryByRole('heading')).toBeNull();
-    const lane = container.querySelector('[data-shell-part="lane"]');
-    expect(lane).toHaveAttribute('aria-hidden', 'true');
-    expect(lane).not.toHaveAttribute('role');
-    expect(lane).toBeEmptyDOMElement();
+    expect(container.querySelector('[data-shell-part="lane"]')).toBeNull();
     expect(screen.queryByRole('group', { name: /scope/i })).toBeNull();
   });
 
   it('is the same sidebar element the registered one lands in, so nothing moves when the frame registers', () => {
     const { again } = renderShell({ plugin: { name: 'Acme' }, pending: true });
     const sidebar = document.querySelector('[data-shell-region="sidebar"]');
-    const lane = document.querySelector('[data-shell-part="lane"]');
+    const page = screen.getByRole('tabpanel');
 
     again(registration);
 
     expect(document.querySelector('[data-shell-region="sidebar"]')).toBe(sidebar);
-    expect(document.querySelector('[data-shell-part="lane"]')).toBe(lane);
+    expect(screen.getByRole('tabpanel')).toBe(page);
     expect(screen.getByRole('navigation', { name: 'Acme items' })).not.toHaveAttribute('aria-busy');
     expect(screen.getByRole('tree', { name: 'Acme items' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Acme scope' })).toBeInTheDocument();
@@ -656,12 +767,14 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
   it('moves the focus through the regions in reading order, skipping the ones with nothing to focus', async () => {
     const user = userEvent.setup();
     renderShell();
-    screen.getByRole('tab', { name: 'Widgets' }).focus();
+    act(() => {
+      screen.getByRole('tab', { name: 'Widgets' }).focus();
+    });
 
     await user.keyboard('{F6}');
     expect(screen.getByRole('button', { name: 'Acme' })).toHaveFocus();
     await user.keyboard('{F6}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
     await user.keyboard('{F6}');
     expect(screen.getByRole('main')).toHaveFocus();
     await user.keyboard('{F6}');
@@ -671,7 +784,9 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
   it('goes back with Shift+F6, and lands on the stop the tree kept, not on its first row', async () => {
     const user = userEvent.setup();
     renderShell();
-    screen.getByRole('treeitem', { name: 'Gadgets' }).focus();
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Gadgets' }).focus();
+    });
     await user.keyboard('{Shift>}{F6}{/Shift}');
     expect(screen.getByRole('button', { name: 'Acme' })).toHaveFocus();
     await user.keyboard('{Shift>}{F6}{/Shift}');
@@ -694,7 +809,9 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
     await user.keyboard('{F6}');
     expect(screen.getByRole('tab', { name: 'Widgets' })).toHaveFocus();
 
-    screen.getByRole('button', { name: 'Outside' }).focus();
+    act(() => {
+      screen.getByRole('button', { name: 'Outside' }).focus();
+    });
     await user.keyboard('{F6}');
     expect(screen.getByRole('tab', { name: 'Widgets' })).toHaveFocus();
   });
@@ -704,7 +821,9 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
     const { container } = renderShell();
     container.querySelector('[data-shell-region="rail"]')?.setAttribute('inert', '');
     container.querySelector('[data-shell-region="sidebar"]')?.setAttribute('inert', '');
-    screen.getByRole('tab', { name: 'Widgets' }).focus();
+    act(() => {
+      screen.getByRole('tab', { name: 'Widgets' }).focus();
+    });
 
     await user.keyboard('{F6}');
     expect(screen.getByRole('main')).toHaveFocus();
@@ -713,11 +832,15 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
   it('returns the focus to the page with Escape from another region, and leaves Escape alone in the page', async () => {
     const user = userEvent.setup();
     renderShell();
-    screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
+    });
     await user.keyboard('{Escape}');
     expect(screen.getByRole('main')).toHaveFocus();
 
-    screen.getByRole('tab', { name: 'Widgets' }).focus();
+    act(() => {
+      screen.getByRole('tab', { name: 'Widgets' }).focus();
+    });
     await user.keyboard('{Escape}');
     expect(screen.getByRole('main')).toHaveFocus();
 
@@ -729,8 +852,10 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
 
   it('does not take an Escape that something else already took', () => {
     renderShell();
-    const entry = screen.getByRole('treeitem', { name: 'Widgets 89' });
-    entry.focus();
+    const entry = screen.getByRole('treeitem', { name: 'Widgets, 89' });
+    act(() => {
+      entry.focus();
+    });
     entry.addEventListener('keydown', (event) => {
       event.preventDefault();
     });
@@ -745,7 +870,9 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
   it('ignores F6 with a modifier, which belongs to the browser or the system', async () => {
     const user = userEvent.setup();
     renderShell();
-    screen.getByRole('tab', { name: 'Widgets' }).focus();
+    act(() => {
+      screen.getByRole('tab', { name: 'Widgets' }).focus();
+    });
 
     await user.keyboard('{Control>}{F6}{/Control}');
     expect(screen.getByRole('tab', { name: 'Widgets' })).toHaveFocus();

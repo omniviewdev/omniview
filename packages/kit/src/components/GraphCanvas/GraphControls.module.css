@@ -1,0 +1,39 @@
+@layer ov.components {
+  .surface {
+    box-sizing: border-box;
+    width: fit-content;
+    min-width: 0;
+    max-width: 100%;
+    padding: var(--ov-spacing-4);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-surface-content-cover);
+  }
+
+  /* Wrap between choices first, keeping each set of commands together when it fits. */
+  .arrange,
+  .commands {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .arrange > [data-ov-offered='true'] {
+    position: relative;
+  }
+
+  .arrange > [data-ov-offered='true']::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    box-sizing: border-box;
+    width: var(--ov-spacing-8);
+    height: var(--ov-spacing-8);
+    border: 1px solid var(--ov-bg-island);
+    border-radius: 50%;
+    background-color: var(--ov-accent);
+    pointer-events: none;
+  }
+}

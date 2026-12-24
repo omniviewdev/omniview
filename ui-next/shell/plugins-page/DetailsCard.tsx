@@ -1,54 +1,96 @@
-import { useId } from 'react';
+import type { ReactNode } from 'react';
+import { Button, KeyValue, SectionCard, Stack } from '@omniviewdev/kit';
 import { capabilityWord } from './capabilityWords';
+import { channelOf, dateLabel, type CatalogPlugin, type Release } from './core/catalog';
+import { pluginWebAddress } from './core/inventory';
 import type { Installed } from './core/types';
 import styles from './DetailsCard.module.css';
+import { packageSize } from './ReleasePanels';
 
-// The "Details" card of a plugin (ch16 S133, the mock's `.plug-card`): a row for each fact the host has of the plugin and none for what it lacks (a plugin with no licence has no License row). The repository and the website are plain
-// selectable text, in the code face: nothing in this slice opens an address, so none is a link.
+// Manifest and listing facts are descriptive. Only the host's install receipt establishes provenance.
 
-type Fact = { readonly label: string; readonly value: string; readonly mono: boolean };
+type Fact = { readonly label: string; readonly value: ReactNode; readonly mono?: boolean };
 
-/** Where the plugin came from, as far as the host says: the product's own, a development link, or an installed one. */
 function sourceOf(plugin: Installed): string {
   if (plugin.builtin) {
     return 'Built into Omniview';
   }
 
-  return plugin.devMode ? 'Linked from a source folder' : 'Installed';
+  if (plugin.devMode) {
+    return 'Linked from a source folder';
+  }
+
+  const receipt = plugin.archiveProvenance;
+  if (receipt?.kind === 'registry') {
+    return [receipt.registryName, receipt.registryURL].filter(Boolean).join(' · ');
+  }
+
+  return receipt?.kind === 'local' ? 'Local archive' : 'Installed';
 }
 
-/** The rows of the card, in the order the person reads them. */
-export function factsOf(plugin: Installed): readonly Fact[] {
-  const provides = [...new Set(plugin.capabilities.map(capabilityWord))].join(', ');
-  const all: readonly Fact[] = [
-    { label: 'Version', value: plugin.version, mono: false },
-    { label: 'Publisher', value: plugin.publisher, mono: false },
-    { label: 'License', value: plugin.license, mono: false },
-    { label: 'Category', value: plugin.category, mono: false },
-    { label: 'Source', value: sourceOf(plugin), mono: false },
-    { label: 'Provides', value: provides, mono: false },
-    { label: 'Channel', value: plugin.releaseChannel, mono: false },
-    { label: 'Repository', value: plugin.repository, mono: true },
-    { label: 'Website', value: plugin.website, mono: true },
+function signatureOf(plugin: Installed | undefined): string {
+  if (plugin === undefined) {
+    return 'Required at install';
+  }
+
+  if (plugin.builtin) {
+    return '';
+  }
+
+  if (plugin.devMode || plugin.archiveProvenance?.kind === 'local') {
+    return 'Unsigned (local)';
+  }
+
+  if (plugin.archiveProvenance?.kind === 'registry' && plugin.archiveProvenance.verifiedSHA256) {
+    // The registry signs the archive, not the manifest author's identity.
+    return 'Verified registry signature';
+  }
+
+  return 'Not recorded for this installation';
+}
+
+export function DetailsCard({ plugin, release, update, onOpenSettings }: {
+  readonly plugin: Installed | CatalogPlugin;
+  readonly release?: Release | undefined;
+  readonly update?: Release | undefined;
+  readonly onOpenSettings?: (() => void) | undefined;
+}) {
+  const published = 'latest_version' in plugin ? plugin : undefined;
+  const installed = 'versionIdentity' in plugin ? plugin : undefined;
+  const version = installed?.version ?? release?.version ?? published?.latest_version ?? '';
+  const date = dateLabel(release === undefined ? (published?.latest_release_at ?? '') : (release.published_at ?? ''));
+  const channel = installed?.releaseChannel ?? (release === undefined ? '' : channelOf(release));
+  const minimum = release?.min_ide_version;
+  const maximum = release?.max_ide_version;
+  const worksWith = minimum ? (maximum ? `Omniview ${minimum} to ${maximum}` : `Omniview ${minimum} or newer`) : maximum ? `Omniview ${maximum} or older` : '';
+  const facts: readonly Fact[] = [
+    { label: 'Version', value: update === undefined ? version : <>{version} <span className={styles.update} role="img" aria-label={`Update available to ${update.version}`}>→ {update.version}</span></> },
+    { label: 'Released', value: date },
+    { label: 'Size', value: packageSize(release?.artifact_size ?? 0) },
+    { label: 'Signature', value: signatureOf(installed) },
+    { label: 'Works with', value: worksWith },
+    { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
+    { label: 'Reads', value: installed?.reads ?? '' },
+    { label: 'Shares', value: installed?.shares ?? '' },
+    { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
+    { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
+    { label: 'Channel', value: channel },
+    { label: 'Provides', value: installed === undefined ? '' : [...new Set(installed.capabilities.map(capabilityWord))].join(', ') },
+    { label: 'Website', value: installed?.website ?? pluginWebAddress(published?.url), mono: true },
   ];
-  return all.filter((fact) => fact.value !== '');
-}
 
-export function DetailsCard({ plugin }: { readonly plugin: Installed }) {
-  const heading = useId();
   return (
-    <section className={styles.card} aria-labelledby={heading} data-pl-part="card">
-      <h3 id={heading} className={styles.title}>
-        Details
-      </h3>
-      <dl className={styles.list}>
-        {factsOf(plugin).map((fact) => (
-          <div key={fact.label} className={styles.row} data-pl-part="card-row">
-            <dt className={styles.term}>{fact.label}</dt>
-            <dd className={fact.mono ? styles.code : styles.value}>{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
+    <section aria-label="Details">
+      <SectionCard title="Details" level={3} pad data-pl-part="card">
+        <Stack gap={12}>
+          <KeyValue rows={facts.filter(({ value }) => value !== '')} labelWidth={96} />
+          {onOpenSettings === undefined ? null : (
+            <Stack direction="row">
+              <Button icon="settings" onClick={onOpenSettings}>Open plugin settings</Button>
+            </Stack>
+          )}
+        </Stack>
+      </SectionCard>
     </section>
   );
 }

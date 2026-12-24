@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 func measurementReader(t *testing.T) *sdkmetric.ManualReader {
@@ -68,7 +70,7 @@ func TestPipelineSamplesStateAndUnregistersWithoutStaleValues(t *testing.T) {
 		measurements := measurementCollect(t, reader)
 		state := measurements["omniview.metric.pipeline.state"]
 		require.Equal(t, "{item}", state.Unit)
-		bytes := measurements["omniview.metric.pipeline.state_bytes"]
+		bytes := measurements["omniview.metric.pipeline.state_size"]
 		require.Equal(t, "By", bytes.Unit)
 		var inflight, cache int64
 		for _, p := range state.Data.(metricdata.Gauge[int64]).DataPoints {
@@ -104,6 +106,7 @@ func TestPipelineProviderCountsActualCallsWithBoundedOutcomes(t *testing.T) {
 	data := measurementCollect(t, reader)["omniview.metric.pipeline.provider_duration"].Data.(metricdata.Histogram[float64])
 	require.Len(t, data.DataPoints, 2)
 	for _, p := range data.DataPoints {
+		require.Equal(t, telemetrykeys.MetricMetricPipelineProviderDurationBuckets, p.Bounds)
 		require.EqualValues(t, 1, p.Count)
 	}
 }
@@ -111,7 +114,8 @@ func TestPipelineProviderCountsActualCallsWithBoundedOutcomes(t *testing.T) {
 func TestProcessMeasurementsAreRealOrAbsent(t *testing.T) {
 	reader := measurementReader(t)
 	measurements := measurementCollect(t, reader)
-	heap := measurements["omniview.process.go_heap_bytes"].Data.(metricdata.Gauge[int64])
+	heap, ok := measurements["omniview.process.go_heap_size"].Data.(metricdata.Gauge[int64])
+	require.True(t, ok)
 	require.Positive(t, heap.DataPoints[0].Value)
 	goroutines := measurements["omniview.process.goroutines"].Data.(metricdata.Gauge[int64])
 	require.Positive(t, goroutines.DataPoints[0].Value)
@@ -128,4 +132,24 @@ func TestProcessMeasurementsAreRealOrAbsent(t *testing.T) {
 		_, exists := measurements["omniview.process.cpu_time"]
 		require.False(t, exists)
 	}
+}
+
+func TestPluginManifestTelemetryRejectedCountsLoadsByBoundedPluginID(t *testing.T) {
+	reader := measurementReader(t)
+	ctx := context.Background()
+	RecordPluginManifestTelemetryRejected(ctx, "logs-viewer")
+	RecordPluginManifestTelemetryRejected(ctx, "logs-viewer")
+	RecordPluginManifestTelemetryRejected(ctx, "not a plugin id/../")
+	rejected := measurementCollect(t, reader)[telemetrykeys.MetricPluginManifestTelemetryRejected]
+	require.Equal(t, telemetrykeys.MetricPluginManifestTelemetryRejectedUnit, rejected.Unit)
+	sum, ok := rejected.Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	counts := map[string]int64{}
+	for _, p := range sum.DataPoints {
+		id, found := p.Attributes.Value(telemetrykeys.AttrPluginID)
+		require.True(t, found)
+		require.Equal(t, 1, p.Attributes.Len())
+		counts[id.AsString()] = p.Value
+	}
+	require.Equal(t, map[string]int64{"logs-viewer": 2, "other": 1}, counts)
 }

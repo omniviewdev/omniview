@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@omniviewdev/kit';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { Profiler, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore, type Session } from '../../core/panel';
@@ -155,8 +155,10 @@ describe('the body of a Logs session', () => {
 
   it('says what is left of a session that has no stream (restored from the last run, or whose plugin came back): the earlier lines are gone, and how to get logs again; no view is made over nothing', () => {
     mount({ stream: false });
-    expect(screen.getByText('The earlier lines are gone')).toBeInTheDocument();
-    expect(screen.getByText('Open logs from the resource to follow them again.')).toBeInTheDocument();
+    const status = within(screen.getByRole('status'));
+    expect(status.getByText('The earlier lines are gone')).toBeInTheDocument();
+    expect(status.getByText('Open logs from the resource to follow them again.')).toBeInTheDocument();
+    expect(status.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('grid')).toBeNull();
     expect(screen.queryByRole('group', { name: /^Log,/ })).toBeNull();
@@ -407,15 +409,20 @@ describe('the source of a line (L2)', () => {
     feed.push(2, 'item/worker');
     frames();
     expect(heads()).toEqual(['Time', 'Level', 'Source', 'Message']);
+    // The column is there in the first frame; the rows of several sources follow the 150 ms hold.
+    frames(10);
     expect(dataRows().map((row) => cells(row)[2])).toEqual(['item/app', 'item/app', 'item/worker', 'item/worker']);
   });
 
   it('names a source by the label the stream lists for it', () => {
     const { feed } = mount();
-    feed.set({ sources: [{ id: 'item/app', label: 'app' }, { id: 'item/worker', label: 'worker' }] });
-    feed.push(2, 'item/worker');
+    act(() => {
+      feed.set({ sources: [{ id: 'item/app', label: 'app' }, { id: 'item/worker', label: 'worker' }] });
+      feed.push(2, 'item/worker');
+    });
     frames();
     expect(heads()).toEqual(['Time', 'Level', 'Source', 'Message']);
+    frames(10);
     expect(dataRows().map((row) => cells(row)[2])).toEqual(['worker', 'worker']);
   });
 });
@@ -442,5 +449,31 @@ describe('the strip of a Logs session and the rate its feed says it has (S1)', (
     });
     expect(strip()).toBe('20 lines · No rate · Following');
     expect(rows()).toBeGreaterThan(0);
+  });
+});
+
+describe('the keyboard when the logs come on screen (ch16 S116a)', () => {
+  /** The list is the log view's keyboard: what the arrows, `Page Down` and `/` are for, once the logs are open in front. */
+  const list = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-ov-part="log-list"]');
+
+  it('goes into the list of a session that was opened, and is not taken again when the body is drawn again', () => {
+    const opened = mount();
+    expect(list()).not.toBeNull();
+    expect(document.activeElement).toBe(list());
+
+    // The reader moved to a control of the body: the ask is spent, so a body that is merely drawn again (its tab comes back) leaves the keys where they were put.
+    const control = document.querySelector<HTMLElement>('[data-shell-part="logsBody"] button');
+    control?.focus();
+    expect(document.activeElement).toBe(control);
+    opened.show(false);
+    opened.show(true);
+    expect(document.activeElement).toBe(control);
+    expect(opened.streams.takeFocus(opened.session.id)).toBe(false);
+  });
+
+  it('is left where it is for a session restored from the last run, which nobody opened', () => {
+    const restored = document.activeElement;
+    mount({ stream: false });
+    expect(document.activeElement).toBe(restored);
   });
 });

@@ -1,5 +1,6 @@
-import { place } from './placement';
-import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE } from './tip';
+import { place, type Side } from './placement';
+import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE, TIP_SIDE_ATTRIBUTE } from './tip';
+import { keyCaps, keyJoiner, keyboardPlatform } from '../../shared/keys';
 
 /**
  * The delegated tooltip: ONE set of listeners on the document and the window serves every trigger in the application, however many
@@ -13,7 +14,7 @@ import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE } fr
  *            the trigger leaving the page or changing what it says, or opening a popup of its own
  *   Escape   hides the tip and goes on: it is never prevented or stopped, so a dialog whose Close shows its tip closes on that same
  *            press (the mock, finding PB-13). The same hover or focus does not bring the tip back; leaving it does
- *   sets     the trigger is described by the tip while it is open, unless its own name already is the text
+ *   sets     the trigger is described by the tip while it is open, unless its own name, or its name and its description together, already are the text
  *
  * Scrolling. A tip describes the trigger the pointer is on, so a scroll ends it when that trigger is no longer where the pointer reached it: its
  * rectangle changed (which is what a trigger scrolled out of the window does too). The mock closes a tip on ANY scroll of anything that holds its
@@ -32,13 +33,35 @@ export const DELAY_MS = 500;
 /** A pixel is the rounding of a layout, not a move (as `isCut` allows a pixel of text): a trigger this near its place has not moved. */
 const MOVED_PX = 1;
 
+/**
+ * The side the view wants for its tip: one named on the trigger, or on the nearest group that names one (a rail, a column of tools);
+ * else, for a toolbar that runs up and down, the horizontal side away from the window edge it stands against: the pointer travels that
+ * column, and a tip below or above it stands in the path. A named side the host cannot place on is no side. Everything else keeps the default order.
+ */
+function preferredSide(owner: Element, box: Where, viewportWidth: number): Side | undefined {
+  const named = owner.closest(`[${TIP_SIDE_ATTRIBUTE}]`)?.getAttribute(TIP_SIDE_ATTRIBUTE);
+  if (named === 'bottom' || named === 'top' || named === 'right' || named === 'left') {
+    return named;
+  }
+
+  // The bar the trigger stands in decides, by its own orientation: a horizontal bar nested in a vertical one is still a row, and its tips
+  // keep the default order rather than the outer column's side.
+  return owner.closest('[role="toolbar"]')?.getAttribute('aria-orientation') !== 'vertical' ? undefined : box.left + box.width / 2 < viewportWidth / 2 ? 'right' : 'left';
+}
+
 const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;
+const SENSITIVE = `[${SENSITIVE_ATTRIBUTE}]`;
 const WATCHED = [TIP_ATTRIBUTE, FULL_ATTRIBUTE, CLIP_ATTRIBUTE, 'inert', 'aria-expanded', 'popovertarget'];
 
 /** A host is attached once per document: a second one would be a second popup, which is what this exists to prevent. */
 const attached = new WeakSet<Document>();
 
-type Described = { readonly text: string; readonly clip: boolean };
+type Described = {
+  readonly text: string;
+  readonly clip: boolean;
+  /** The last line of `text` when it is the trigger's shortcut: it is drawn as a key. */
+  readonly shortcut?: string;
+};
 /** Where a trigger is, in the window: what `getBoundingClientRect` says. */
 type Where = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>;
 
@@ -63,6 +86,11 @@ function clipText(element: Element): string {
     return named;
   }
 
+  // What a clipping element shows could be a value that the page keeps only while the person asks for it: the tip would copy it out of its part and keep it in its own body. Unless a caller named the element, one that holds or is inside such a part says nothing.
+  if (element.closest(SENSITIVE) !== null || element.querySelector(SENSITIVE) !== null) {
+    return '';
+  }
+
   const shown = element instanceof HTMLElement && typeof element.innerText === 'string' ? element.innerText : (element.textContent ?? '');
   return shown.replace(/\s+/g, ' ').trim();
 }
@@ -83,7 +111,8 @@ function isCut(element: Element): boolean {
 function candidate(element: Element): Described | null {
   const own = element.getAttribute(TIP_ATTRIBUTE);
   if (own !== null && own.trim() !== '') {
-    return { text: own, clip: false };
+    const chord = element.getAttribute(TIP_SHORTCUT_ATTRIBUTE)?.trim() ?? '';
+    return chord !== '' && own.endsWith(`\n${chord}`) ? { text: own, clip: false, shortcut: chord } : { text: own, clip: false };
   }
 
   if (!element.hasAttribute(CLIP_ATTRIBUTE)) {
@@ -160,6 +189,20 @@ export function attachTooltips(host: HTMLElement): () => void {
     }
   };
 
+  /** Whether a trigger already says `text` by itself: its name is the text, or its name and what else describes it (not this host) make it ("Profiling, capturing CPU"). A tip adds nothing then, and a second description would be said twice. */
+  const saysAlready = (element: Element, text: string) => {
+    const said = text.trim();
+    const name = element.getAttribute('aria-label')?.trim() ?? '';
+    if (name === said) {
+      return true;
+    }
+
+    const described = ids(element)
+      .filter((id) => id !== host.id)
+      .map((id) => doc.getElementById(id)?.textContent?.trim() ?? '');
+    return [name, ...described].filter((part) => part !== '').join(', ') === said;
+  };
+
   /** A trigger worth a tip now: on the page, not behind an inert region, not holding a popup of its own, with something to say. */
   const valid = (element: Element, measure: boolean): Described | null => {
     if (!element.isConnected || element.closest('[inert]') !== null || holdsPopup(element)) {
@@ -218,15 +261,18 @@ export function attachTooltips(host: HTMLElement): () => void {
       }
     }
 
+    // A tip that has closed leaves no text in the page: what it said was copied from the page, and nothing should keep it there.
+    body.textContent = '';
     observer?.disconnect();
   }
 
-  /** Below, above, right or left of the trigger; the host measures itself first, so the text is already in. */
-  function position(box: Where) {
+  /** Below, above, right or left of the trigger, on the side the view asks for when it has room; the host measures itself first, so the text is already in. */
+  function position(owner: Element, box: Where) {
     host.style.maxHeight = '';
     host.style.left = '0px';
     host.style.top = '0px';
-    const where = place(box, { width: host.offsetWidth, height: host.offsetHeight }, { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight });
+    const viewport = { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight };
+    const where = place(box, { width: host.offsetWidth, height: host.offsetHeight }, viewport, preferredSide(owner, box, viewport.width));
     host.style.left = `${where.left}px`;
     host.style.top = `${where.top}px`;
     host.setAttribute('data-placement', where.side);
@@ -257,18 +303,40 @@ export function attachTooltips(host: HTMLElement): () => void {
     }
 
     hide();
-    body.textContent = said.text;
+    if (said.shortcut === undefined) {
+      body.textContent = said.text;
+    } else {
+      // The name, then the chord as keycaps on the line after it: what the body holds as text is still the whole tip.
+      const key = doc.createElement('kbd');
+      key.setAttribute('data-ov-tip-key', '');
+      const platform = keyboardPlatform();
+      const between = keyJoiner(said.shortcut, platform);
+      const fragment = doc.createDocumentFragment();
+      keyCaps(said.shortcut, platform).forEach((cap, index) => {
+        if (index > 0 && between !== '') {
+          fragment.append('+');
+        }
+
+        const capElement = doc.createElement('span');
+        capElement.setAttribute('data-ov-key-cap', '');
+        capElement.textContent = cap.glyph;
+        fragment.append(capElement);
+      });
+      key.append(fragment);
+      body.replaceChildren(said.text.slice(0, said.text.length - said.shortcut.length), key);
+    }
+
     host.showPopover();
     open = true;
     shown = owner;
     shownText = said.text;
-    // A trigger whose name already is the text needs no second description; a clipping element holds the text as its own content.
-    if (!said.clip && owner.getAttribute('aria-label')?.trim() !== said.text.trim()) {
+    // A trigger that already says the text, by its name or by its name and its description, needs no second description; a clipping element holds the text as its own content.
+    if (!said.clip && !saysAlready(owner, said.text)) {
       describe(owner);
     }
 
     reached = box;
-    position(box);
+    position(owner, box);
     watch();
   }
 

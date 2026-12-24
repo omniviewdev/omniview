@@ -1,4 +1,4 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { NoticesStore } from '../core/notices';
 import type { ActionFailure } from './core/model';
 import type { Operation } from './core/types';
@@ -9,7 +9,7 @@ import type { Operation } from './core/types';
 // cleans it (`backend/pkg/plugin`, `docs/ui-next/status/PL1.md` PLB-04, PLB-20), and a plain Go error carries no class at all. So the words here are chosen by the CLASS of the error, the one thing of it that is the host's
 // (`parseAppError(error).type`, a closed set of constants), and nothing of its text is read.
 
-const VERBS: Readonly<Record<Operation, string>> = { reload: 'reload', retry: 'restart', enable: 'enable', disable: 'disable', uninstall: 'uninstall' };
+const VERBS: Readonly<Record<Operation, string>> = { reload: 'reload', retry: 'restart', enable: 'enable', disable: 'disable', uninstall: 'uninstall', restore: 'put back', remove: 'remove' };
 
 const GENERIC = 'The host couldn\'t finish it. Try again.';
 
@@ -41,16 +41,16 @@ export function describeFailure(operation: Operation, name: string, error: unkno
 /** Tells the person: a sticky error toast of the host, whose Retry runs the call again. A second failure of the same words is a count on the one toast. */
 export function reportFailure(store: NoticesStore, failure: ActionFailure): void {
   const said = describeFailure(failure.operation, failure.name, failure.error);
-  console.error(`[plugins] ${failure.operation} of ${failure.id} failed`, failure.error);
   if (said === undefined) {
     return;
   }
 
+  console.error(`[plugins] ${failure.operation} of ${failure.id} failed`, failure.error);
   store.notify({
     severity: 'error',
     title: said.title,
     detail: said.detail,
     initiator: 'user',
-    actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: failure.retry }],
+    actions: [{ id: 'again', label: 'Retry', icon: 'rotate-cw', primary: true, run: failure.retry }],
   });
 }

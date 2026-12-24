@@ -1,0 +1,11 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "ref",
+    "text": "orders-api",
+    "to": {
+      "page": "services",
+      "resource": "orders"
+    }
+  }
+}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -116,6 +118,78 @@ func TestP02MetricsControlRemainsHostOnly(t *testing.T) {
 		if !strings.Contains(joined, "KEEP=yes") {
 			t.Fatal("unrelated environment changed")
 		}
+	}
+}
+
+func TestWKPerfControlsRemainHostOnly(t *testing.T) {
+	p := Profile{Descriptor: devcontract.InstanceDescriptor{StateRoot: t.TempDir(), Kind: "development", WorkspaceID: fixtureID}}
+	base := []string{
+		"OMNIVIEW_WKPERF_TRACE=/private/trace.ndjson",
+		"OMNIVIEW_WKPERF_READY=/private/ready.json",
+		"OMNIVIEW_WKPERF_INSPECTOR_ENDPOINT_FILE=/private/inspector",
+		"OMNIVIEW_WKPERF_FUTURE_CONTROL=host-only",
+		"OMNIVIEW_WKPERFTEST_KEEP=yes",
+	}
+	for _, pluginID := range []string{"", "workspace-probe"} {
+		child, err := p.ChildEnvironment(base, pluginID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range child {
+			if strings.HasPrefix(entry, "OMNIVIEW_WKPERF_") {
+				t.Fatalf("wkperf control inherited by child %q", pluginID)
+			}
+		}
+		if !strings.Contains(strings.Join(child, "\n"), "OMNIVIEW_WKPERFTEST_KEEP=yes") {
+			t.Fatal("unrelated environment changed")
+		}
+	}
+}
+
+func TestWKPerfControlsConsumedBeforeChildLaunch(t *testing.T) {
+	const child = "WKPERF_TEST_CHECK_INHERITANCE"
+	if os.Getenv(child) == "1" {
+		for _, entry := range os.Environ() {
+			key, _, _ := strings.Cut(entry, "=")
+			if wkperfEnvironmentKey(key) != "" {
+				t.Fatalf("implicit child inherited %s", key)
+			}
+		}
+		if os.Getenv("OMNIVIEW_WKPERFTEST_KEEP") != "yes" {
+			t.Fatal("child lost unrelated setting")
+		}
+		return
+	}
+
+	traceKey, readyKey := "OMNIVIEW_WKPERF_TRACE", "OMNIVIEW_WKPERF_READY"
+	if runtime.GOOS == "windows" {
+		traceKey, readyKey = "OMNIVIEW_WKPERF_Trace", "Omniview_WKPerf_READY"
+	}
+	t.Setenv(traceKey, "/private/trace=one.ndjson")
+	t.Setenv(readyKey, "/private/ready.json")
+	t.Setenv("OMNIVIEW_WKPERF_INSPECTOR_ENDPOINT_FILE", "/private/inspector")
+	t.Setenv("OMNIVIEW_WKPERF_INSPECTOR_ALLOW_SCRIPT", "1")
+	t.Setenv("OMNIVIEW_WKPERF_PRESENTATION", "1")
+	t.Setenv("OMNIVIEW_WKPERF_FUTURE_CONTROL", "host-only")
+	t.Setenv("OMNIVIEW_WKPERFTEST_KEEP", "yes")
+	t.Setenv(child, "1")
+
+	want := WKPerfControls{
+		TracePath:             "/private/trace=one.ndjson",
+		ReadyPath:             "/private/ready.json",
+		InspectorEndpointPath: "/private/inspector",
+		InspectorAllowScript:  true,
+		Presentation:          true,
+	}
+	if got, err := ConsumeWKPerfEnvironment(); err != nil || got != want {
+		t.Fatalf("consume WKPerf controls: got %+v, %v; want %+v", got, err, want)
+	}
+	if got, err := ConsumeWKPerfEnvironment(); err != nil || got != (WKPerfControls{}) {
+		t.Fatalf("controls still present after consumption: %+v, %v", got, err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWKPerfControlsConsumedBeforeChildLaunch$")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("implicit child environment: %v\n%s", err, output)
 	}
 }
 

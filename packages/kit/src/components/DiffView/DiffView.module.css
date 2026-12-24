@@ -1,0 +1,357 @@
+@layer ov.components {
+  /* The comparison of two versions: the two ends in a header that stays in view, then one group for each kind of fact. It fills the room it is given and
+     scrolls inside it. It is a size container, so a changed value reads on one line when the part is wide (`auto`), whatever the window is. */
+  .root {
+    display: flex;
+    box-sizing: border-box;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    container-type: inline-size;
+    min-width: 0;
+    max-height: 100%;
+    margin: 0;
+    overflow: hidden auto;
+    padding: var(--ov-spacing-8);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .ends {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    display: grid;
+    box-sizing: border-box;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .end {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .end > small {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .end > b {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .endState {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .to {
+    display: inline-flex;
+    justify-content: center;
+    color: var(--ov-fg-muted);
+  }
+
+  .groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-block: var(--ov-spacing-2);
+  }
+
+  /* A row: the sign, then the key with its word, then the values. A nested value is a block of rows inside the row, under a line that shows whose they are. */
+  .row {
+    display: grid;
+    box-sizing: border-box;
+    grid-template-columns: 20px minmax(0, 1fr);
+    column-gap: var(--ov-spacing-4);
+    align-items: start;
+    min-width: 0;
+    padding-block: var(--ov-spacing-4);
+  }
+
+  .row + .row {
+    box-shadow: inset 0 1px 0 var(--ov-border-subtle);
+  }
+
+  .mark {
+    display: grid;
+    box-sizing: border-box;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-control);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .mark[data-ov-status='added'] {
+    border-color: var(--ov-success-border);
+    background-color: var(--ov-diff-added-bg);
+    color: var(--ov-diff-added-fg);
+  }
+
+  .mark[data-ov-status='removed'] {
+    border-color: var(--ov-error-border);
+    background-color: var(--ov-diff-removed-bg);
+    color: var(--ov-diff-removed-fg);
+  }
+
+  .mark[data-ov-status='changed'] {
+    border-color: var(--ov-warning-border);
+    background-color: var(--ov-warning-bg);
+    color: var(--ov-warning-fg);
+  }
+
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+  }
+
+  .keyline {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .key {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .key[data-ov-code],
+  .val[data-ov-code] {
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    font-variant-ligatures: none;
+  }
+
+  /* Before and after: stacked, the old above the new, each tinted and each with its word read; inline, on one line with an arrow between. */
+  .values {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+  }
+
+  .arrow {
+    display: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .root[data-ov-arrangement='inline'] .values {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+  }
+
+  .root[data-ov-arrangement='inline'] .arrow {
+    display: inline;
+  }
+
+  @container (min-width: 480px) {
+    .root[data-ov-arrangement='auto'] .values {
+      flex-flow: row wrap;
+      align-items: center;
+      gap: var(--ov-spacing-6);
+    }
+
+    .root[data-ov-arrangement='auto'] .arrow {
+      display: inline;
+    }
+  }
+
+  .val {
+    display: block;
+    min-width: 0;
+    padding: var(--ov-spacing-2) var(--ov-spacing-6);
+    border-radius: var(--ov-radius-mark);
+    color: var(--ov-fg);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .val[data-ov-side='before'] {
+    background-color: var(--ov-diff-removed-bg);
+  }
+
+  .val[data-ov-side='after'] {
+    background-color: var(--ov-diff-added-bg);
+  }
+
+  .rest {
+    color: var(--ov-fg-muted);
+  }
+
+  .unknown {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+
+  /* A change whose time is not known: a tilde after the key, with the span in its tip. */
+  .range {
+    color: var(--ov-fg-muted);
+    cursor: default;
+  }
+
+  /* What changed in a group: a sign and a number each, at the end of its heading. */
+  .counts {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding-inline-end: var(--ov-spacing-8);
+  }
+
+  .count {
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    cursor: default;
+  }
+
+  .count[data-ov-status='added'] {
+    color: var(--ov-diff-added-fg);
+  }
+
+  .count[data-ov-status='removed'] {
+    color: var(--ov-diff-removed-fg);
+  }
+
+  .count[data-ov-status='changed'] {
+    color: var(--ov-warning-fg);
+  }
+
+  .nested {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-inline-start: var(--ov-spacing-4);
+    padding-inline-start: var(--ov-spacing-8);
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  /* The facts that did not change: a count that stands for them, which lists them when it is pressed (muted rows, a key and its value, with no sign and no tint). */
+  .kept {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+    padding-block: var(--ov-spacing-2);
+  }
+
+  .same {
+    display: inline-flex;
+    box-sizing: border-box;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0 var(--ov-spacing-6);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg-muted);
+    font-family: inherit;
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    cursor: default;
+  }
+
+  .same > b {
+    color: var(--ov-fg);
+    font-weight: 400;
+  }
+
+  button.same {
+    cursor: default;
+  }
+
+  button.same[aria-expanded='true'] {
+    background-color: var(--ov-bg-inline);
+  }
+
+  button.same:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .keptList {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    min-width: 0;
+  }
+
+  .keptRow {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding-block: var(--ov-spacing-2);
+    color: var(--ov-fg-muted);
+  }
+
+  .keptRow > .key {
+    flex: none;
+  }
+
+  /* The state of a comparison that has nothing to compare or could not be read: an icon and a title. */
+  .state {
+    display: grid;
+    min-height: 90px;
+    place-items: center;
+  }
+
+  .skeleton {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding: var(--ov-spacing-4);
+  }
+
+  .bar {
+    display: block;
+    width: var(--_w, 100%);
+    height: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .hidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

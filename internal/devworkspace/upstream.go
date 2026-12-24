@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
@@ -59,7 +58,18 @@ type RepositoryUpdatePlan struct {
 	TreesEqual           bool                          `json:"treesEqual"`
 	BlockerPaths         []string                      `json:"blockerPaths,omitempty"`
 	BlockedReason        string                        `json:"blockedReason,omitempty"`
+	BlockedDetail        string                        `json:"blockedDetail,omitempty"`
+	LocalPin             *LocalPinChoice               `json:"localPin,omitempty"`
 	ConfigurationChoices []UpstreamConfigurationChoice `json:"configurationChoices,omitempty"`
+}
+
+// LocalPinChoice captures a branch tip without creating tracking policy.
+type LocalPinChoice struct {
+	Branch      string   `json:"branch"`
+	TargetSHA   string   `json:"targetSHA"`
+	NextArgv    []string `json:"nextArgv"`
+	NextCommand string   `json:"nextCommand"`
+	Guidance    string   `json:"guidance"`
 }
 
 type UpstreamConfigurationChoice struct {
@@ -120,6 +130,7 @@ func UpdateConfigurationFingerprint(manifest devcontract.WorkspaceManifest) stri
 // Mutation authority and captured-state revalidation remain the apply transaction's job.
 func (m *Manager) PlanUpdate(ctx context.Context, name string, options UpdateOptions) (UpdatePlan, error) {
 	var plan UpdatePlan
+	plan.Result = updateBlocked
 	w, err := m.Inspect(ctx, name)
 	if err != nil {
 		return plan, err
@@ -138,7 +149,6 @@ func (m *Manager) PlanUpdate(ctx context.Context, name string, options UpdateOpt
 	}
 	plan.WorkspaceID = w.Manifest.WorkspaceID
 	plan.OperationID = uuid.NewString()
-	plan.Result = "up_to_date"
 	overlays, err := plannerOwnedOverlays(ctx, w)
 	if err != nil {
 		return plan, err
@@ -152,6 +162,16 @@ func (m *Manager) PlanUpdate(ctx context.Context, name string, options UpdateOpt
 	fingerprint.Write(mapping)
 	if err = m.planUpdateCohort(ctx, name, w, j.Resources, selected, overlays, fingerprint, &plan); err != nil {
 		return plan, err
+	}
+	if err = ctx.Err(); err != nil {
+		return plan, err
+	}
+	plan.Result = "up_to_date"
+	for _, p := range plan.Repositories {
+		if p.Classification == updateBehind {
+			plan.Result = updateAvailable
+			break
+		}
 	}
 	plan.CompositionFingerprint = hex.EncodeToString(fingerprint.Sum(nil))
 	if updatePlanBlocked(plan) {
@@ -181,9 +201,6 @@ func (m *Manager) planUpdateCohort(
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
-		}
-		if p.Classification == updateBehind {
-			plan.Result = updateAvailable
 		}
 		if fingerprintPlannedRepository(ctx, fingerprint, owned, &p) {
 			plan.DependencyChanged = true
@@ -261,6 +278,10 @@ func (m *Manager) planOwnedRepository(
 		return p, err
 	}
 	branch := strings.TrimPrefix(repository.BaseRef, "refs/heads/")
+	full := "refs/heads/" + branch
+	if branch != "HEAD" && p.ActualHEAD == p.OldSHA && len(p.BlockerPaths) == 0 {
+		p.LocalPin = m.localPinChoice(ctx, name, w, owned, repository, full)
+	}
 	for _, remote := range strings.Split(remotes, "\n") {
 		if remote == "" {
 			continue
@@ -274,6 +295,28 @@ func (m *Manager) planOwnedRepository(
 		})
 	}
 	return p, nil
+}
+
+func (m *Manager) localPinChoice(ctx context.Context, name string, w Workspace, owned *resource, repository devcontract.Repository, branch string) *LocalPinChoice {
+	resolved, err := git(ctx, owned.CommonDir, "", "rev-parse", "--verify", "--symbolic-full-name", "--end-of-options", repository.BaseRef)
+	if err != nil || resolved != branch {
+		return nil
+	}
+	target, err := resolveCommit(ctx, owned.CommonDir, branch)
+	if err != nil || target == repository.BaseCommit {
+		return nil
+	}
+	if _, err = git(ctx, owned.CommonDir, "", "merge-base", "--is-ancestor", repository.BaseCommit, target); err != nil {
+		return nil
+	}
+	var probe RepositoryUpdatePlan
+	probe.ID, probe.TargetSHA = repository.ID, target
+	if validateCapturedPlugins(ctx, w, owned, probe) != nil {
+		return nil
+	}
+	argv := []string{"omniview-dev", "workspace", "edit", name, "--root", m.Root, "--ref", repository.ID + "=" + target}
+	return &LocalPinChoice{Branch: branch, TargetSHA: target, NextArgv: argv, NextCommand: shellCommand(argv),
+		Guidance: "Stop first, review and pin this local commit, then refresh with the required launch settings. A pin does not track future branch changes."}
 }
 
 func fingerprintPlannedRepository(
@@ -290,9 +333,12 @@ func fingerprintPlannedRepository(
 	if target == "" {
 		target = p.ActualHEAD
 	}
-	next, err := upstreamDependencyFingerprint(ctx, owned.CommonDir, target)
-	if err != nil {
-		p.BlockedReason = "dependency_inputs_unreadable"
+	next := old
+	if target != p.ActualHEAD {
+		next, err = upstreamDependencyFingerprint(ctx, owned.CommonDir, target)
+		if err != nil {
+			p.BlockedReason = "dependency_inputs_unreadable"
+		}
 	}
 	fmt.Fprintf(fingerprint, "%s\x00%s\x00", p.ID, next)
 	return old != next
@@ -329,6 +375,7 @@ func (m *Manager) planRepository(
 		p.SelectionKind = "commit"
 		p.Classification = updatePinned
 		p.TargetSHA = p.ActualHEAD
+		validatePlannedPlugins(ctx, w, r, &p)
 		return p
 	}
 	tag := strings.TrimPrefix(repository.BaseRef, "refs/tags/")
@@ -336,6 +383,7 @@ func (m *Manager) planRepository(
 		p.SelectionKind = "tag"
 		p.Classification = updatePinned
 		p.TargetSHA = p.ActualHEAD
+		validatePlannedPlugins(ctx, w, r, &p)
 		return p
 	}
 	return planTrackingRepository(ctx, w, r, repository, p)
@@ -352,7 +400,9 @@ func planTrackingRepository(
 	}
 	if upstream == nil {
 		p.Classification = upstreamMissing
-		p.BlockedReason = "upstream_not_configured"
+		if p.BlockedReason == "" {
+			p.BlockedReason = "upstream_not_configured"
+		}
 		return p
 	}
 	p.Remote, p.Branch = upstream.Remote, upstream.Branch
@@ -380,7 +430,7 @@ func planTrackingRepository(
 	p.TreesEqual = refValue(ctx, r.CommonDir, p.ActualHEAD+"^{tree}") ==
 		refValue(ctx, r.CommonDir, p.TargetSHA+"^{tree}")
 	classifyUpstreamAncestry(ctx, r, &p)
-	validatePlannedPlugins(ctx, w, r, repository.ID, &p)
+	validatePlannedPlugins(ctx, w, r, &p)
 	return p
 }
 
@@ -406,19 +456,11 @@ func classifyUpstreamAncestry(ctx context.Context, r resource, p *RepositoryUpda
 	}
 }
 
-func validatePlannedPlugins(ctx context.Context, w Workspace, r resource, id string, p *RepositoryUpdatePlan) {
-	for _, plugin := range w.Manifest.Plugins {
-		if plugin.RepositoryID != id {
-			continue
-		}
-		raw, err := git(ctx, r.CommonDir, "", "show", p.TargetSHA+":plugin.yaml")
-		var meta struct {
-			ID string `yaml:"id"`
-		}
-		if err != nil || yaml.Unmarshal([]byte(raw), &meta) != nil || meta.ID != plugin.ID {
-			p.BlockedReason = "plugin_identity_changed"
-			p.BlockerPaths = append(p.BlockerPaths, "plugin.yaml")
-		}
+func validatePlannedPlugins(ctx context.Context, w Workspace, r resource, p *RepositoryUpdatePlan) {
+	if refusal := validateCapturedPlugins(ctx, w, &r, *p); refusal != nil {
+		p.BlockedReason = refusal.Code
+		p.BlockedDetail = refusal.Message
+		p.BlockerPaths = append(p.BlockerPaths, pluginMetadataFile)
 	}
 }
 
@@ -518,7 +560,7 @@ func parseGitStatusRecord(record string) (string, string, error) {
 			count = unmergedFields
 		}
 		fields := strings.SplitN(record, " ", count)
-		if len(fields) != count {
+		if len(fields) != count || len(fields[1]) != 2 || fields[count-1] == "" {
 			return "", "", devcontract.Fail(upstreamExitBlocked, "git_state_unreadable", "malformed Git status")
 		}
 		return fields[count-1], fields[1], nil
@@ -548,6 +590,10 @@ func plannerCleanWorktree(ctx context.Context, w Workspace, r resource) error {
 	if err != nil {
 		return err
 	}
+	return checkPlannedChanges(ctx, r, overlays)
+}
+
+func checkPlannedChanges(ctx context.Context, r resource, overlays map[string]string) error {
 	paths, err := upstreamDirtyPaths(ctx, r, overlays)
 	if err != nil {
 		return err
@@ -559,6 +605,25 @@ func plannerCleanWorktree(ctx context.Context, w Workspace, r resource) error {
 	return nil
 }
 
+func interruptedOverlay(w Workspace, links *linkJournal) error {
+	retained, err := retainedOperation(w)
+	var facts recoveryFacts
+	facts.linkPhase, facts.failure = links.Phase, linkConflictCode
+	facts.retained, facts.unknown = retained, err != nil
+	verb, advice := recoveryDecision(facts)
+	if verb == workspaceRecoverVerb {
+		advice += " Recovery may stop and restart the workspace, resume source updates and reinstall dependencies."
+	}
+	paths := make([]string, 0, len(links.Files))
+	for _, file := range links.Files {
+		paths = append(paths, filepath.Join(w.Root, file.Path))
+	}
+	command := workspaceRecoveryCommand(w, verb)
+	failure := devcontract.Fail(upstreamExitBlocked, linkConflictCode, fmt.Sprintf("dependency overlay transaction is unfinished (phase %s); preserve %q. %s Next: %s", links.Phase, paths, advice, command))
+	failure.Details = map[string]any{linkPhaseDetail: links.Phase, "preservedPaths": paths, recoveryCommandDetail: command, "guidance": advice}
+	return failure
+}
+
 func plannerOwnedOverlays(ctx context.Context, w Workspace) (map[string]string, error) {
 	overlays := map[string]string{}
 	links, err := loadLinkJournal(w)
@@ -567,8 +632,7 @@ func plannerOwnedOverlays(ctx context.Context, w Workspace) (map[string]string, 
 	}
 	if err == nil {
 		if links.Phase != "linked" {
-			return nil, devcontract.Fail(upstreamExitBlocked, "link_conflict",
-				"dependency overlay transaction is unfinished")
+			return nil, interruptedOverlay(w, links)
 		}
 		for _, file := range links.Files {
 			current, e := snapshotLinkFile(w.Root, filepath.Join(w.Root, file.Path))

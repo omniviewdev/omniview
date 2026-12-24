@@ -1,31 +1,5 @@
-/* The content of a session's card (ch16 SCD1; the mock's `.psession-card`): the surface, its placement and its behaviour are the kit's hover card; this places the parts. 12 px inside the
-   surface, 8 px between the parts. Host composition, so every rule sits in ov.shell. */
+/* What the card of a session adds to the kit's `TabTooltip` (ch16 SCD1; the mock's `.psession-card`): the surface and its placement are the kit's hover card's, the rows are the tooltip's. Host composition, so every rule sits in ov.shell. */
 @layer ov.shell {
-  .card {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ov-spacing-8);
-    min-inline-size: 0;
-  }
-
-  .head {
-    display: flex;
-    align-items: center;
-    gap: var(--ov-spacing-8);
-    min-inline-size: 0;
-  }
-
-  .head > svg {
-    color: var(--ov-icon);
-  }
-
-  .resource {
-    display: flex;
-    align-items: center;
-    gap: var(--ov-spacing-8);
-    min-inline-size: 0;
-  }
-
   .resourceName {
     min-inline-size: 0;
     overflow: hidden;
@@ -35,12 +9,5 @@
 
   .since {
     color: var(--ov-fg-muted);
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--ov-spacing-8);
   }
 }

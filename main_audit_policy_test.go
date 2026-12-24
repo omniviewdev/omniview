@@ -19,6 +19,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/internal/auditgate"
+	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 // These tests keep the audit gateway allowlist (internal/auditgate/policy.json)
@@ -31,6 +32,15 @@ func auditPolicy(t testing.TB) *auditgate.Policy {
 	policy, err := auditgate.Default()
 	require.NoError(t, err)
 	return policy
+}
+
+// profilingServicePrefix starts the name of every method of the opt-in profiling binding (internal/wkperf.Service). Only a build with the wkperf tag binds them: the type of every other build has no
+// methods, so its rows in policy.json name no bound method there, and the committed bindings, which are generated without the tag, hold no call to it.
+const profilingServicePrefix = "github.com/omniviewdev/omniview/internal/wkperf.Service."
+
+// profilingBindingBuilt says whether this build binds the profiling service's methods.
+func profilingBindingBuilt() bool {
+	return reflect.TypeFor[*wkperf.Service]().NumMethod() > 0
 }
 
 // reflectedFQNs lists every bound method of boundServiceTypes under the names
@@ -67,11 +77,19 @@ func TestEveryBoundMethodIsClassified(t *testing.T) {
 		"bound methods missing from internal/auditgate/policy.json: "+
 			"classify each as allow or deny (docs/development-audit-gateway.md)")
 
+	// A build with the profiling tag classifies its methods by these rows, and only that build can tell they are missing: a build without it keeps them, and does not call them stale.
+	for _, method := range []string{"Echo", "Record", "RevealTrace", "Status", "Unwatch", "Watch"} {
+		_, ok := policy.Method(profilingServicePrefix + method)
+		require.True(t, ok, "policy.json has no row for the profiling binding's %s: the build with the wkperf tag cannot start", method)
+	}
+
+	profiling := profilingBindingBuilt()
 	var stale []string
 	for _, rule := range policy.Methods() {
-		if _, ok := reflected[rule.FQN]; !ok {
-			stale = append(stale, rule.FQN)
+		if _, ok := reflected[rule.FQN]; ok || (!profiling && strings.HasPrefix(rule.FQN, profilingServicePrefix)) {
+			continue
 		}
+		stale = append(stale, rule.FQN)
 	}
 	require.Empty(t, stale, "policy.json rows without a bound method: remove or rename them")
 }
@@ -154,6 +172,10 @@ func generatedBindingIDs(t testing.TB) map[uint32]string {
 func TestPolicyMatchesGeneratedBindings(t *testing.T) {
 	computed := make(map[uint32]string)
 	for _, fqn := range reflectedFQNs(t) {
+		// The profiling binding exists only in a build with the wkperf tag, and the committed bindings are generated without it: the page calls it by name.
+		if strings.HasPrefix(fqn, profilingServicePrefix) {
+			continue
+		}
 		computed[auditgate.MethodID(fqn)] = fqn
 	}
 	generated := generatedBindingIDs(t)
@@ -208,6 +230,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 	policy := auditPolicy(t)
 	const (
 		plugin = "github.com/omniviewdev/omniview/backend/pkg/plugin"
+		action = "github.com/omniviewdev/omniview/backend/pkg/actions.Service."
 		mcp    = "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper."
 	)
 	sentinels := []string{
@@ -228,9 +251,20 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/exec.ServiceWrapper.DetachTerminal",
 		plugin + "/exec.ServiceWrapper.ListTerminals",
 		plugin + "/exec.ServiceWrapper.DetachSession",
+		// The channel terminal's calls: whoever holds a capability reads the history of the terminal, types into it and ends it
+		// (its stream is /wails/stream/ws, which the gateway denies as a path; the five calls that name it are denied here).
+		plugin + "/exec.ServiceWrapper.CloseChannelTerminal",
+		plugin + "/exec.ServiceWrapper.ChannelTerminalBusy",
+		plugin + "/exec.ServiceWrapper.ChannelTerminalCwd",
+		plugin + "/exec.ServiceWrapper.ChannelTerminalCommands",
+		plugin + "/exec.ServiceWrapper.ChannelTerminalResolveLink",
+		plugin + "/exec.ServiceWrapper.ChannelTerminalRevealFile",
+		plugin + "/exec.ServiceWrapper.ListChannelTerminals",
+		plugin + "/exec.ServiceWrapper.DismissChannelTerminal",
 		// Arbitrary file write and native dialogs on the host.
 		"main.AppService.WriteFileContent",
 		"main.AppService.OpenFileSelectionDialog",
+		"main.AppService.OpenExternalURL",
 		"main.AppService.SaveFileDialog",
 		// Installing, linking and starting plugin executables.
 		plugin + ".ServiceWrapper.InstallPluginFromPath",
@@ -238,6 +272,9 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + ".ServiceWrapper.InstallInDevMode",
 		plugin + ".ServiceWrapper.InstallFromPathPrompt",
 		plugin + ".ServiceWrapper.InstallPluginVersion",
+		plugin + ".ServiceWrapper.InstallRegistryRelease",
+		plugin + ".ServiceWrapper.PickNewLocalPlugin",
+		plugin + ".ServiceWrapper.InstallNewLocalPlugin",
 		plugin + ".ServiceWrapper.LoadPlugin",
 		plugin + ".ServiceWrapper.ReloadPlugin",
 		plugin + ".ServiceWrapper.UninstallPlugin",
@@ -245,24 +282,53 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + ".ServiceWrapper.SetPluginEnabled",
 		plugin + "/devserver.ServiceWrapper.StartDevServerForPath",
 		plugin + "/devserver.ServiceWrapper.StartDevServer",
+		// The development plugins: each of these builds from a host path or starts the plugin's processes.
+		plugin + "/devtools.ServiceWrapper.Start",
+		plugin + "/devtools.ServiceWrapper.Restart",
+		plugin + "/devtools.ServiceWrapper.Rebuild",
+		plugin + "/devtools.ServiceWrapper.Reload",
 		// Settings, ports and remote mutations.
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.Commit",
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.CommitConnectionSettings",
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.ResetConnectionSettings",
+		// A view-only remote window cannot fetch registry packages, edit themes, change native material, or write plugin logs.
+		plugin + ".ThemeService.PreviewRegistryTheme",
+		plugin + ".ThemeService.ListUserThemes",
+		plugin + ".ThemeService.SaveUserTheme",
+		plugin + ".ThemeService.RenameUserTheme",
+		plugin + ".ThemeService.DeleteUserTheme",
+		plugin + ".ThemeService.ExportUserTheme",
+		plugin + ".ThemeService.ConfirmThemeAppearance",
+		plugin + ".ThemeService.SetCompiledCache",
+		plugin + ".ThemeService.DropCompiledCache",
+		plugin + ".ThemeService.ReportThemeRefusals",
 		plugin + "/networker.ServiceWrapper.StartResourcePortForwardingSession",
 		plugin + "/resource.ServiceWrapper.Mutate",
-		plugin + "/resource.ServiceWrapper.Action",
 		plugin + "/resource.ServiceWrapper.SaveConnectionProfile",
 		plugin + "/resource.ServiceWrapper.RemoveConnection",
-		// Metric provider credentials and activity writes.
+		// The authenticated action surface: descriptors, dispatch, and owner-bound runs.
+		action + "List",
+		action + "Get",
+		action + "Preview",
+		action + "ListHost",
+		action + "Access",
+		action + "Run",
+		action + "Attach",
+		action + "Cancel",
+		// Metric provider credentials and persisted plugin data.
 		plugin + "/metric.ServiceWrapper.SaveProviderConnection",
 		plugin + "/data.ServiceWrapper.Set",
-		"github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.StartResourceAction",
-		// The MCP relay: its bearer token, its approvals, its listener.
+		// The MCP relay: its bearer token, policy, and listener.
 		mcp + "GetConfig",
 		mcp + "CopyClientSetup",
 		mcp + "RotateToken",
-		mcp + "ResolveConfirmation",
 		mcp + "SetEnabled",
 		mcp + "SetPort",
+		mcp + "ClearQuarantine",
+		mcp + "SetConnectionAccess",
+		mcp + "RemoveConnectionRule",
+		mcp + "LiftInheritedNone",
+		mcp + "ResetAgentTools",
 	}
 
 	reflected := make(map[string]struct{})
@@ -310,6 +376,213 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 	}
 }
 
+// TestGraphHistoryChoicesStayDeniedToARemoteWindow pins the calls of the graph history's admin service: the ones that clear recorded
+// history for good, or retry or stop a clearing, or remove older details, or keep them, or compact the files are only a person's in a
+// window of the host, and a view-only browser that reaches the host from outside never makes them. What the admin service lists, which
+// reads the host's own record (the clearings, the loss of the record, the older details) or the size of the history's file (the cost of
+// compacting), is allowed as the connection list is. The service binds these ten methods and no others, and the service that reads
+// the history binds none of them.
+func TestGraphHistoryChoicesStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const (
+		admin = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryAdminService."
+		reads = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService."
+	)
+	reflected := make(map[string]struct{})
+	for _, fqn := range reflectedFQNs(t) {
+		reflected[fqn] = struct{}{}
+	}
+	choices := map[string]auditgate.Decision{
+		"ClearHistory":       auditgate.Deny,
+		"RetryClearing":      auditgate.Deny,
+		"StopClearing":       auditgate.Deny,
+		"Compact":            auditgate.Deny,
+		"RemoveOlderDetails": auditgate.Deny,
+		"KeepOlderDetails":   auditgate.Deny,
+		"ListClearable":      auditgate.Allow,
+		"ListOlderDetails":   auditgate.Allow,
+		"RecordLoss":         auditgate.Allow,
+		"CompactionCost":     auditgate.Allow,
+	}
+	for name, decision := range choices {
+		fqn := admin + name
+		_, bound := reflected[fqn]
+		require.True(t, bound, "%s is not a bound method any more: update this test", fqn)
+		_, stillThere := reflected[reads+name]
+		require.False(t, stillThere, "%s is a method of the service that reads the history: a person's choices are the admin service's", reads+name)
+		rule, ok := policy.Method(fqn)
+		require.True(t, ok, fqn)
+		require.Equal(t, decision, rule.Decision, fqn)
+		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
+		require.Equal(t, decision == auditgate.Allow, verdict.Allowed, fqn)
+		if decision == auditgate.Deny {
+			require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
+		}
+	}
+	for fqn := range reflected {
+		if name, ours := strings.CutPrefix(fqn, admin); ours {
+			_, pinned := choices[name]
+			require.True(t, pinned, "%s is bound and not pinned here: decide whether a remote window may call it", fqn)
+		}
+	}
+}
+
+// TestTheGraphReadsKeepTheirDecisionsForARemoteWindow pins the calls of the service that reads the graph. A remote inspection window reads what the
+// connections it may reach hold, as it read it before the reads moved to this service, and may read the runs of actions as the list without the session
+// labels: only an authenticated host window is shown those, which the service decides from the transport. The calls that watch
+// are allowed as the ones that subscribe are, and the service answers a caller that is not a window of the host with a refusal. A statement is allowed:
+// its plan cost is asked first and a caller that is not the person's own window runs under the guest budget, so that a remote window runs the statements whose
+// plan fits it and no other. Refreshing links also requires the host's own window because it starts plugin reads.
+func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const queries = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService."
+	reflected := make(map[string]struct{})
+	for _, fqn := range reflectedFQNs(t) {
+		reflected[fqn] = struct{}{}
+	}
+	reads := map[string]auditgate.Decision{
+		"Info": auditgate.Allow, "History": auditgate.Allow, "ActionRuns": auditgate.Allow, "Find": auditgate.Allow,
+		"Neighbourhood": auditgate.Allow, "Path": auditgate.Allow, "Explain": auditgate.Allow, "Linked": auditgate.Allow, "Dependents": auditgate.Allow,
+		"Changes": auditgate.Allow, "Diff": auditgate.Allow, "Coverage": auditgate.Allow, "Catalog": auditgate.Allow, "RefreshLinks": auditgate.Deny,
+		"Statement": auditgate.Allow,
+	}
+	for name, decision := range reads {
+		fqn := queries + name
+		_, bound := reflected[fqn]
+		require.True(t, bound, "%s is not a bound method any more: update this test", fqn)
+		rule, ok := policy.Method(fqn)
+		require.True(t, ok, fqn)
+		require.Equal(t, decision, rule.Decision, fqn)
+		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
+		require.Equal(t, decision == auditgate.Allow, verdict.Allowed, fqn)
+	}
+	for fqn := range reflected {
+		if name, ours := strings.CutPrefix(fqn, queries); ours {
+			_, pinned := reads[name]
+			require.True(t, pinned, "%s is bound and not pinned here: decide whether a remote window may call it", fqn)
+		}
+	}
+	for _, name := range []string{"ActionRuns", "Changes", "Diff"} {
+		runs, _ := policy.Method(queries + name)
+		require.Contains(t, runs.Reason, "without session labels", name)
+	}
+	statement, _ := policy.Method(queries + "Statement")
+	require.Contains(t, statement.Reason, "a plan cost that is checked before it runs, by the caller's budget")
+}
+
+// TestRecordingChoicesStayDeniedToARemoteWindow pins that how the host records connections is a person's choice in a window of the
+// TestRecordingChoicesStayDeniedToARemoteWindow pins that how the host records connections is a person's choice in a window of the
+// host: a view-only browser that reaches the host from outside reads the settings (it is told which connections are left out) and
+// never changes them, whichever of them the call names. The mode, the list of left-out connections, the list of chosen ones and the
+// memory of the notice are committed by the one settings call, so that call is what stays denied.
+func TestRecordingChoicesStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const service = "github.com/omniviewdev/omniview/backend/pkg/settings.Binding."
+	reflected := make(map[string]struct{})
+	for _, fqn := range reflectedFQNs(t) {
+		reflected[fqn] = struct{}{}
+	}
+	commit := service + "Commit"
+	read := service + "GetSnapshot"
+	for _, fqn := range []string{commit, read} {
+		_, bound := reflected[fqn]
+		require.True(t, bound, "%s is not a bound method any more: update this test", fqn)
+	}
+
+	for name, values := range map[string]string{
+		"the mode":                     `{"graphHistory.record":"all"}`,
+		"a connection left out":        `{"graphHistory.excluded":"[{\"plugin\":\"acme\",\"connection\":\"east\"}]"}`,
+		"a connection chosen":          `{"graphHistory.connections":"[{\"plugin\":\"acme\",\"connection\":\"east\"}]"}`,
+		"the memory of the notice":     `{"graphHistory.noticed":true}`,
+		"the mode and the limit":       `{"graphHistory.record":"chosen","graphHistory.maxSizeMiB":64}`,
+		"the switch of the whole kind": `{"graphHistory.enabled":false}`,
+	} {
+		body := `{"object":0,"method":0,"args":{"call-id":"c1","methodName":` + strconv.Quote(commit) + `,"args":[{"kind":"host"},` + values + `]}}`
+		verdict := policy.EvaluateRuntime(runtimeRequest(body))
+		require.False(t, verdict.Allowed, name)
+		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, name)
+		require.Equal(t, commit, verdict.FQN, name)
+		require.Empty(t, verdict.Forward, "%s: nothing is forwarded upstream", name)
+	}
+
+	rule, ok := policy.Method(read)
+	require.True(t, ok, read)
+	require.Equal(t, auditgate.Allow, rule.Decision, "the page reads the settings that say which connections are recorded")
+}
+
+// TestSignalReadsStayDeniedToARemoteWindow pins that the audit gateway serves no signals: an answer can hold log lines, the reads reach plugins, and a session's payloads are sent
+// to it as events. A method that the service binds later must be denied here as well until the owner decides otherwise.
+func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const service = "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service."
+	var pinned []string
+	for _, fqn := range reflectedFQNs(t) {
+		name, ours := strings.CutPrefix(fqn, service)
+		if !ours {
+			continue
+		}
+		pinned = append(pinned, name)
+		rule, ok := policy.Method(fqn)
+		require.True(t, ok, fqn)
+		require.Equal(t, auditgate.Deny, rule.Decision, fqn)
+		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
+		require.False(t, verdict.Allowed, fqn)
+		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
+	}
+	require.Equal(t, []string{
+		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListPreferences",
+		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "RemoveBinding", "SaveDatasource", "SetPreference", "Settings", "TestDatasource",
+		"UpdateSelection", "Watch",
+	}, pinned)
+	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")
+	require.True(t, matched, "a session's payloads must be dropped by an explicit rule")
+	require.Equal(t, auditgate.Deny, decision)
+	require.Equal(t, auditgate.Deny, rule.Decision)
+}
+
+// TestProblemsStayDeniedToARemoteWindow pins that the audit gateway reads, says and hears nothing of the list of
+// problems.
+func TestProblemsStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const service = "github.com/omniviewdev/omniview/backend/pkg/problems/desktop.Service."
+	methods := 0
+	for _, fqn := range reflectedFQNs(t) {
+		if strings.HasPrefix(fqn, service) {
+			rule, ok := policy.Method(fqn)
+			require.True(t, ok, fqn)
+			require.Equal(t, auditgate.Deny, rule.Decision, fqn)
+			methods++
+		}
+	}
+	require.Equal(t, 4, methods)
+	decision, _, matched := policy.ClassifyEvent("problems:changes")
+	require.True(t, matched)
+	require.Equal(t, auditgate.Deny, decision)
+}
+
+// TestCheckFindingsStayDeniedToARemoteWindow pins that the audit gateway reads no finding, which holds text of the objects
+// of a connection, and hears nothing of them. It does read what the checks cover and which there are.
+func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const service = "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service."
+	decisions := map[string]auditgate.Decision{}
+	for _, fqn := range reflectedFQNs(t) {
+		if name, ours := strings.CutPrefix(fqn, service); ours {
+			rule, ok := policy.Method(fqn)
+			require.True(t, ok, fqn)
+			decisions[name] = rule.Decision
+		}
+	}
+	require.Equal(t, map[string]auditgate.Decision{
+		"Coverage": auditgate.Allow, "Explain": auditgate.Deny, "Get": auditgate.Deny, "List": auditgate.Deny,
+		"ListChecks": auditgate.Allow, "Suppressions": auditgate.Deny, "ExportSuppressions": auditgate.Deny,
+	}, decisions)
+	decision, rule, matched := policy.ClassifyEvent("checks:findings")
+	require.True(t, matched, "the event must be dropped by an explicit rule")
+	require.Equal(t, auditgate.Deny, decision)
+	require.Equal(t, auditgate.Deny, rule.Decision)
+}
+
 var registeredEventPattern = regexp.MustCompile(`export const \w+ = "([^"]+)";`)
 
 // Every event the host registers by name must be classified by an explicit
@@ -350,12 +623,12 @@ func TestEventFilterReadsWailsFrames(t *testing.T) {
 			Name: "windows/changed", Data: []any{1, "a"}, Sender: "main",
 		}, true},
 		{"log lines", &application.CustomEvent{Name: "core/logs/lines/s1", Data: "line one\nline two"}, true},
+		{"log lines of contract v2", &application.CustomEvent{Name: "core/logs2/lines/s1", Data: `{"sources":[],"lines":[]}`}, true},
 		{"plugin process log", &application.CustomEvent{Name: "plugin/process/log", Data: map[string]any{"line": "x"}}, true},
 		{"ui log tail", &application.CustomEvent{Name: "internal/log/update:ui", Data: "line"}, true},
 		{"dropped terminal output", &application.CustomEvent{Name: "core/exec/stream/stdout/s1", Data: "bytes"}, false},
-		{"dropped mcp event", &application.CustomEvent{
-			Name: "mcp/confirmation/resolved", Data: map[string]any{"id": "x"},
-		}, false},
+		{"dropped action stream notification", &application.CustomEvent{Name: "action/stream/r1"}, false},
+		{"dropped MCP status", &application.CustomEvent{Name: "mcp/status"}, false},
 		{"unlisted event", &application.CustomEvent{Name: "anything/else", Data: 1}, false},
 	}
 	for _, tt := range tests {
@@ -390,7 +663,13 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		plugin + "/pluginlog.ServiceWrapper.Unsubscribe",
 		plugin + "/logs.ServiceWrapper.CreateSession",
 		plugin + "/logs.ServiceWrapper.SendCommand",
+		plugin + "/logsv2.ServiceWrapper.CreateSession",
+		plugin + "/logsv2.ServiceWrapper.UpdateSelection",
+		plugin + "/logsv2.ServiceWrapper.CloseSession",
+		plugin + "/logsv2.ServiceWrapper.AckLines",
 		plugin + "/devserver.ServiceWrapper.GetDevServerLogs",
+		plugin + "/devtools.ServiceWrapper.Logs",
+		plugin + "/devtools.ServiceWrapper.Tail",
 	}
 	for _, fqn := range methods {
 		_, bound := reflected[fqn]
@@ -401,7 +680,7 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
 		require.True(t, verdict.Allowed, "%s: %s", fqn, verdict.Reason)
 	}
-	events := []string{"plugin/process/log", "internal/log/update:ui", "core/logs/lines/s1", "plugin/devserver/log"}
+	events := []string{"plugin/process/log", "internal/log/update:ui", "core/logs/lines/s1", "core/logs2/lines/s1", "core/logs2/event/s1", "plugin/devserver/log"}
 	for _, name := range events {
 		decision, _, matched := policy.ClassifyEvent(name)
 		require.Equal(t, auditgate.Allow, decision, name)

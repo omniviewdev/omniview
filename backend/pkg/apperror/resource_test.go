@@ -35,6 +35,7 @@ func TestResourceErrorsKeepMachineMeaningAcrossJSON(t *testing.T) {
 		{"PARTIAL_RESULT", 422, TypeResourcePartial}, {"RESOURCE_LIMIT", 429, TypeResourceLimit},
 		{"RESET_REQUIRED", 409, TypeResourceResetRequired}, {"UNAVAILABLE", 503, TypeConnectionFailed},
 		{"CERTIFICATE_ERROR", 502, TypeConnectionFailed},
+		{CodeDeclined, 499, TypeActionDeclined},
 	}
 	for _, tc := range cases {
 		t.Run(tc.code, func(t *testing.T) {
@@ -63,5 +64,20 @@ func TestCancellationAndDeadlineAreNotInternalOrRawProviderFailures(t *testing.T
 	got := ForResource(errors.New("credential=private"), "host")
 	if got.Code != "PROVIDER_ERROR" || strings.Contains(got.Error(), "private") || !errors.Is(got, got.Err) {
 		t.Fatalf("raw provider failure leaked: %s", got.Error())
+	}
+}
+
+// A decline is the person's answer: it keeps its own class and never reads as a permission failure.
+func TestDeclineIsNotAPermissionFailure(t *testing.T) {
+	got := ForResource(&resource.ResourceOperationError{Code: CodeDeclined, Message: "PLUGIN-SENTENCE"}, "req-1")
+	if got.Code != CodeDeclined || got.Type != TypeActionDeclined || got.Type == TypeResourceForbidden || got.Status == 403 {
+		t.Fatalf("a decline lost its class: %s", got.Error())
+	}
+	if got.Detail != "The request was not approved." || strings.Contains(got.Error(), "PLUGIN") {
+		t.Fatalf("a decline shows words that are not the host's: %s", got.Error())
+	}
+	typed := ForResource(New(TypeActionDeclined, 499, "x", "y"), "req-2")
+	if typed.Code != CodeDeclined {
+		t.Fatalf("a decline of the type did not keep its code: %s", typed.Error())
 	}
 }

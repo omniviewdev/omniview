@@ -1,12 +1,13 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostRecord } from '@omniviewdev/runtime';
+import { exactBody, type HostRecord } from '@omniviewdev/runtime';
 import { Handler } from '@omniviewdev/runtime/models';
 import ExecAction from './ExecAction';
 
 const native = vi.hoisted(() => ({ supported: false, pending: false, open: vi.fn(), emit: vi.fn() }));
-vi.mock('@omniviewdev/runtime', () => ({
+vi.mock('@omniviewdev/runtime', async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
   useNativeExec: () => ({ isSupported: native.supported, isPending: native.pending, openNativeSession: native.open }),
 }));
 vi.mock('@/providers/BottomDrawer/events', () => ({ bottomDrawerChannel: { emit: native.emit } }));
@@ -25,7 +26,7 @@ const record: HostRecord = {
   key: 'opaque-host-key', addressKey: 'opaque-address-key', targetId: 'observed-target',
   record: {
     reference,
-    body: { kind: 'map', value: { generation: { kind: 'int64', value: '9223372036854775807' } } },
+    body: { generation: '9223372036854775807' }, bodyKinds: { generation: 'int64' },
     representation: { id: 'json', revision: '1' },
     coverage: { kind: 'complete', paths: [] },
   },
@@ -63,7 +64,7 @@ describe('resource Exec destinations', () => {
     fireEvent.click(screen.getByRole('button', { name: 'app' }));
     expect(native.emit).toHaveBeenCalledWith('onCreateSession', expect.objectContaining({
       plugin: 'kubernetes', connection: 'selected-connection', label: 'app',
-      opts: expect.objectContaining({ reference, route: record.route, resource_data: record.record.body, params: { container: 'app' } }),
+      opts: expect.objectContaining({ reference, route: record.route, resource_data: exactBody(record.record), params: { container: 'app' } }),
     }));
     expect(native.open).not.toHaveBeenCalled();
     expect(actions.handleDismiss).toHaveBeenCalledOnce();
@@ -83,7 +84,7 @@ describe('resource Exec destinations', () => {
     });
     expect(native.open).toHaveBeenCalledWith({
       connectionID: 'selected-connection',
-      opts: expect.objectContaining({ reference, route: record.route, resource_data: record.record.body, params: { container: 'sidecar' }, command: ['/bin/sh'] }),
+      opts: expect.objectContaining({ reference, route: record.route, resource_data: exactBody(record.record), params: { container: 'sidecar' }, command: ['/bin/sh'] }),
     });
     expect(native.emit).not.toHaveBeenCalled();
     expect(actions.handleDismiss).toHaveBeenCalledOnce();

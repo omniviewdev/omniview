@@ -1,5 +1,5 @@
 import { createNoticesStore, type NoticesOptions, type NoticesStore } from './store';
-import type { CommandRef, Destination, OpenOptions, OpenResult, RecordView, Route, Scheduler } from './types';
+import type { CommandRef, Destination, OpenOptions, OpenResult, PersistedRecord, RecordView, Route, Scheduler } from './types';
 
 // Test support only: nothing in the model imports this file.
 //
@@ -22,6 +22,33 @@ export type ManualClock = {
 
 /** A day in November 2023, in milliseconds since the epoch: a clock that does not start at zero, so a time of 0 can never be mistaken for a time. */
 export const START = 1_700_000_000_000;
+
+/** A legacy operation as stored in the version 1 notices document. */
+export function savedOperation(extra: Partial<PersistedRecord> = {}): PersistedRecord {
+  return {
+    id: 'n1',
+    kind: 'operation',
+    source: 'host',
+    initiator: 'user',
+    severity: 'success',
+    state: 'succeeded',
+    title: 'Working',
+    doneTitle: 'Done',
+    detail: '',
+    details: '',
+    fields: [],
+    actions: [],
+    count: 1,
+    fold: '',
+    attempt: 1,
+    createdAt: START,
+    startedAt: START,
+    finishedAt: START,
+    updatedAt: START,
+    read: false,
+    ...extra,
+  };
+}
 
 export function manualClock(start = START): ManualClock {
   let time = start;

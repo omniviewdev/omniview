@@ -1,0 +1,8 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "bool",
+    "value": true,
+    "role": "healthy"
+  }
+}

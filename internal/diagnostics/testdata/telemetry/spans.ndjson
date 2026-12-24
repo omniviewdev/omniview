@@ -1,0 +1,5 @@
+{"duration_ns":5000000,"name":"resource.list","service":"omniview","span_id":"c000000000000001","start":"2026-12-01T10:00:03Z","status":"unset","trace_id":"2122232425262728292a2b2c2d2e2f30"}
+{"duration_ns":300000000,"name":"plugin.call","service":"omniview.plugin.kubernetes","span_id":"b000000000000001","start":"2026-12-01T10:00:02Z","status":"error","trace_id":"1112131415161718191a1b1c1d1e1f20"}
+{"duration_ns":10000000,"name":"plugin.call","parent_span_id":"a000000000000002","service":"omniview.plugin.kubernetes","span_id":"a000000000000003","start":"2026-12-01T10:00:00.105Z","status":"unset","trace_id":"0102030405060708090a0b0c0d0e0f10"}
+{"duration_ns":20000000,"name":"settings.load","parent_span_id":"a000000000000001","service":"omniview","span_id":"a000000000000002","start":"2026-12-01T10:00:00.1Z","status":"unset","trace_id":"0102030405060708090a0b0c0d0e0f10"}
+{"duration_ns":900000000,"name":"app.startup","service":"omniview","span_id":"a000000000000001","start":"2026-12-01T10:00:00Z","status":"unset","trace_id":"0102030405060708090a0b0c0d0e0f10"}

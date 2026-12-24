@@ -50,6 +50,33 @@
     overflow-y: auto;
   }
 
+  /* The shortcut line of a tip, the one second line a tip has: the chord as keycaps, in the muted text colour, never split. The caps take the
+     geometry of the kit's `KeyHint` part; on the feedback surface the inline fill reads as the key's face. */
+  .root [data-ov-tip-key] {
+    display: inline-flex;
+    gap: var(--ov-spacing-2);
+    color: var(--ov-fg-muted);
+    font: inherit;
+    unicode-bidi: isolate;
+    white-space: nowrap;
+  }
+
+  .root [data-ov-tip-key] [data-ov-key-cap] {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    padding-inline: var(--ov-spacing-4);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the key's line is the box inside the 1 px edges: one line of the scale less the two edges */
+    line-height: calc(var(--ov-lh-16) - 2px);
+    white-space: nowrap;
+  }
+
   /* The bridge: the gap between the trigger and the tooltip is not empty to the pointer, which can cross it onto the tooltip (the host
      keeps the tip open while the tooltip is hovered). It is the gap of placement.ts, 8 px, and the border. */
   .root::before {

@@ -13,7 +13,7 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
   it('is drawn in the component layer, from tokens', () => {
     expect(css).toMatch(/^@layer ov\.components\s*\{/);
     expect(rules.every((rule) => rule.context[0] === '@layer ov.components')).toBe(true);
-    expect(surface['background-color']).toBe('var(--ov-bg-popup)');
+    expect(surface['background-color']).toBe('var(--ov-surface-sheet-raised)');
     expect(surface.border).toBe('1px solid var(--ov-border-popup)');
     expect(surface.color).toBe('var(--ov-fg)');
     expect(surface['border-radius']).toBe('var(--ov-radius-popup)');
@@ -83,7 +83,7 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
     expect(surface.overflow).toBe('visible');
     const clamped = rules.filter((rule) => rule.selector.includes('data-ov-clamped'));
     expect(clamped.map((rule) => rule.selector)).toEqual(['.root[data-ov-clamped=\'true\'] > .body']);
-    expect(clamped[0]?.declarations).toEqual({ 'overflow-y': 'auto' });
+    expect(clamped[0]?.declarations).toEqual({ margin: 'calc(-1 * var(--ov-spacing-4))', padding: 'var(--ov-spacing-4)', 'overflow-y': 'auto' });
     expect(rules.some((rule) => rule.selector === '.root' && 'overflow-y' in rule.declarations)).toBe(false);
   });
 
@@ -106,7 +106,7 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
     expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|color-mix)\(/);
     const spacing = [...css.matchAll(/(?:padding|gap|margin)[a-z-]*:\s*([^;]+);/g)].map((match) => match[1]);
     for (const value of spacing) {
-      expect(value, String(value)).toMatch(/^(?:var\(--ov-spacing-(?:2|4|6|8|12|16|20|24)\)|0|-1px|auto)(?: (?:var\(--ov-spacing-\d+\)|0|auto))*$/);
+      expect(value, String(value)).toMatch(/^(?:var\(--ov-spacing-(?:2|4|6|8|12|16|20|24)\)|0|-1px|auto|calc\(-1 \* var\(--ov-spacing-4\)\))(?: (?:var\(--ov-spacing-\d+\)|0|auto))*$/);
     }
   });
 });

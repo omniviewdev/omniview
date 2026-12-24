@@ -32,6 +32,8 @@ export type RovingGroupProps = {
  * and End go to the ends. An item that is unavailable for a reason (`aria-disabled`) stays reachable; one that is natively disabled
  * or hidden is skipped. It acts on the elements it holds, so any part with a button or a link can be a member. Props are closed:
  * no `className`, no `style`; `data-*` passes through.
+ * @category Behaviors
+ * @icon repeat
  */
 export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, align, children, ...rest }: RovingGroupProps) {
   // Only the two roles the type allows: a value that is neither (the part is closed to what its type does not say) is the group it was.
@@ -43,7 +45,7 @@ export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, al
   // After every render exactly one item is in the tab order. This writes only where an attribute differs.
   useLayoutEffect(() => {
     if (host.current !== null) {
-      settle(host.current, remembered.current);
+      remembered.current = settle(host.current, remembered.current);
     }
   });
 
@@ -55,7 +57,7 @@ export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, al
     }
 
     const observer = new MutationObserver(() => {
-      settle(element, remembered.current);
+      remembered.current = settle(element, remembered.current);
     });
     observer.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'aria-selected', 'aria-checked', 'disabled', 'hidden'] });
     return () => {

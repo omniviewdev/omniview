@@ -3,6 +3,7 @@ package devworkspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
+	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 // Verification labels of one SDK consumer. A declared requirement is never
@@ -53,7 +55,7 @@ type SDKStatus struct {
 	// RepositoryID is the selected SDK repository in source mode.
 	RepositoryID string `json:"repositoryID,omitempty"`
 	// Consumers lists the published mode's Go consumers: the host and every
-	// selected plugin repository with a Go module.
+	// selected non-data-only plugin repository with a Go module.
 	Consumers []SDKConsumer `json:"consumers,omitempty"`
 }
 
@@ -95,6 +97,12 @@ func worktreeModuleFiles(w Workspace) moduleFileSource {
 				return files, false, nil
 			}
 			root := filepath.Join(w.Root, repository.Directory)
+			if id != hostRepositoryID {
+				only, _, err := pluginParticipation(root)
+				if err != nil || only {
+					return files, false, err
+				}
+			}
 			data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 			if errors.Is(err, fs.ErrNotExist) {
 				return files, false, nil
@@ -128,7 +136,7 @@ func committedModuleFiles(manifest devcontract.WorkspaceManifest, sources map[st
 			if repository.ID != id || !ok {
 				continue
 			}
-			listing, err := git(ctx, source.CommonDir, "", "ls-tree", "--name-only", repository.BaseCommit, "--", "go.mod", "go.sum", "vendor")
+			listing, err := git(ctx, source.CommonDir, "", "ls-tree", "--name-only", repository.BaseCommit, "--", "go.mod", "go.sum", "vendor", "plugin.yaml")
 			if err != nil {
 				return files, false, err
 			}
@@ -138,6 +146,19 @@ func committedModuleFiles(manifest devcontract.WorkspaceManifest, sources map[st
 			}
 			if !present["go.mod"] {
 				return files, false, nil
+			}
+			if id != hostRepositoryID && present["plugin.yaml"] {
+				data, manifestErr := git(ctx, source.CommonDir, "", "show", repository.BaseCommit+":plugin.yaml")
+				if manifestErr != nil {
+					return files, false, manifestErr
+				}
+				var meta sdkconfig.PluginMeta
+				if decodeErr := meta.Load(strings.NewReader(data)); decodeErr != nil {
+					return files, false, fmt.Errorf("%s plugin.yaml: %w", id, decodeErr)
+				}
+				if meta.IsDataOnly() {
+					return files, false, nil
+				}
 			}
 			mod, err := git(ctx, source.CommonDir, "", "show", repository.BaseCommit+":go.mod")
 			if err != nil {
@@ -162,8 +183,8 @@ func committedModuleFiles(manifest devcontract.WorkspaceManifest, sources map[st
 // then each selected plugin repository once, in manifest order. Whether a plugin
 // repository has a Go module is decided where its files are read.
 func sdkConsumers(manifest devcontract.WorkspaceManifest) []string {
-	ids := []string{"omniview"}
-	seen := map[string]bool{"omniview": true}
+	ids := []string{hostRepositoryID}
+	seen := map[string]bool{hostRepositoryID: true}
 	for _, plugin := range manifest.Plugins {
 		if !seen[plugin.RepositoryID] {
 			seen[plugin.RepositoryID] = true
@@ -262,7 +283,9 @@ func refusePublishedNative(selection devsdk.Selection, options LaunchOptions) er
 
 func publishedNativeUnsupported() *devcontract.Error {
 	return devcontract.Fail(2, "sdk_published_native_unsupported",
-		"native mode is not supported with the published plugin SDK yet; launch with --mode browser, or create the workspace with --repo plugin-sdk to build natively against explicit SDK source")
+		"native mode is not supported with the published plugin SDK yet; launch with --mode browser, or create the workspace with --repo plugin-sdk to build natively against explicit SDK source. "+
+			"For an existing workspace, register trusted plugin-sdk source and ref if missing, inspect the owner, and run down only if needed and authorized. "+
+			"Before bootstrap use workspace edit --add-repo plugin-sdk without --apply, then workspace up")
 }
 
 // observeSDK records an identity that earned the "verified" label (see

@@ -7,11 +7,11 @@ export {
 };
 
 export {
-    BuildError,
     DevProcessStatus,
-    DevServerErrorPayload,
     DevServerMode,
+    DevServerProblemsPayload,
     DevServerState,
     LifecycleStage,
-    LogEntry
+    LogEntry,
+    Problem
 } from "./models.js";

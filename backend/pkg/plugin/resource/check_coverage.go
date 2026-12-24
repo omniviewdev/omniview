@@ -1,0 +1,383 @@
+package resource
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// CheckCoverageReason says why a type that checks read is not fully read.
+type CheckCoverageReason string
+
+const (
+	// CheckCoverageWaiting says the type has not been listed yet.
+	CheckCoverageWaiting CheckCoverageReason = "waiting"
+	// CheckCoverageUnsupported says the host does not follow the type for what wants it.
+	CheckCoverageUnsupported CheckCoverageReason = "unsupported"
+	// CheckCoverageDenied says the access to the type was refused.
+	CheckCoverageDenied CheckCoverageReason = "denied"
+	// CheckCoverageUnavailable says the type could not be read.
+	CheckCoverageUnavailable CheckCoverageReason = "unavailable"
+	// CheckCoverageOverLimit says the host holds no more background reads.
+	CheckCoverageOverLimit CheckCoverageReason = "over-limit"
+	// CheckCoverageIncomplete says the source listed only part of the type.
+	CheckCoverageIncomplete CheckCoverageReason = "incomplete"
+	// CheckCoverageNoBody says a check reads bodies, which are not read.
+	CheckCoverageNoBody CheckCoverageReason = "no-body"
+	// CheckCoverageWithheld says the type withholds label values, which its bodies would tell: they are not read.
+	CheckCoverageWithheld CheckCoverageReason = "withheld-labels"
+	// CheckCoverageNoProvider says the plugin of the connection serves no signals.
+	CheckCoverageNoProvider CheckCoverageReason = "no-provider"
+	// CheckCoverageNotConnected says a source that a person saved for the connection is not connected.
+	CheckCoverageNotConnected CheckCoverageReason = "not-connected"
+)
+
+// CheckTypeCoverage is a type that checks read and that is not fully read.
+type CheckTypeCoverage struct {
+	Type   string
+	Reason CheckCoverageReason
+}
+
+// CheckTypeSkip is a type that is read and that some checks do not judge: it is sensitive, and they reach it by a
+// wildcard or a prefix.
+type CheckTypeSkip struct {
+	Type   string
+	Checks []string
+}
+
+// CheckConnectionCoverage is what the checks of a connection covered. A type is covered only when the connection is
+// neither off nor unread and Types does not name it.
+//
+// Coverage is what a consumer may take as proof, within two limits. A finding that was withdrawn is never one whose
+// subject is gone: nothing was seen of it. A covered type does not say that each check has judged it: Skipped names the
+// checks that never do, and the engine's row of a check says what it has judged.
+type CheckConnectionCoverage struct {
+	// Off says no check runs on the connection.
+	Off bool
+	// Unread says why which types the checks want is not known, or none of them is read: empty once the catalog is read.
+	Unread CheckCoverageReason
+	// Types are ordered by name. While Unread is set they name what the checks that are on read, as the checks write it,
+	// a wildcard or a prefix among them, and the types known from an earlier catalog.
+	Types []CheckTypeCoverage
+	// Skipped are ordered by type, and the checks of each by id.
+	Skipped []CheckTypeSkip
+	// TurnedOff are the types of the catalog that checks target and every one of those checks is off, ordered by name.
+	TurnedOff []string
+	// Sources are the sources of signals that keep something from the checks, ordered by check, binding and reason.
+	Sources []CheckSourceCoverage
+	// Engine is what the engine counted: nothing for a connection it does not watch.
+	Engine checks.Coverage
+}
+
+// CheckWatched is a connection whose findings are served, and the id the engine knows it by.
+type CheckWatched struct{ PluginID, Connection, Provider, ID string }
+
+// CheckConnectionID is the id the engine knows a connection by. With no provider it sorts just before every id of the
+// connection, and between the same ids of other connections.
+func CheckConnectionID(pluginID, connection, provider string) string {
+	// Each part says its length, so no connection's id begins with another's.
+	return fmt.Sprintf("%d:%s%d:%s%s", len(pluginID), pluginID, len(connection), connection, provider)
+}
+
+// Watched lists the connections whose findings are served: the ones that are connected, that checks read, and that the
+// engine watches. A connection leaves the list before what narrowed it returns.
+func (h *CheckHost) Watched() []CheckWatched {
+	h.mu.Lock()
+	watched := make([]CheckWatched, 0, len(h.connections))
+	for key := range h.connections {
+		if c := h.liveLocked(key); c != nil && c.observed != nil {
+			watched = append(watched, CheckWatched{PluginID: key.pluginID, Connection: key.connection, Provider: c.observed.Provider, ID: c.observed.ID})
+		}
+	}
+	h.mu.Unlock()
+	return slices.DeleteFunc(watched, func(one CheckWatched) bool {
+		return !h.enabled(ingestConnectionKey{pluginID: one.PluginID, connection: one.Connection})
+	})
+}
+
+// servedID is the id the engine knows a connection by, while its findings are served: it is connected, checks read it,
+// and the engine watches it.
+func (h *CheckHost) servedID(key ingestConnectionKey) (string, bool) {
+	id := ""
+	h.mu.Lock()
+	if c := h.liveLocked(key); c != nil && c.observed != nil {
+		id = c.observed.ID
+	}
+	h.mu.Unlock()
+	return id, id != "" && h.enabled(key)
+}
+
+// Serves says whether the findings of a connection are served: what Watched lists, of one connection.
+func (h *CheckHost) Serves(pluginID, connection string) bool {
+	_, served := h.servedID(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	return served
+}
+
+// Findings answers the findings of a connection that the query asks for, and none for a connection that is not served.
+// The connection of the query is the host's to say.
+func (h *CheckHost) Findings(pluginID, connection string, query checks.Query) checks.Snapshot {
+	id, served := h.servedID(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	if !served {
+		return checks.Snapshot{}
+	}
+	query.Connection = id
+	return h.engine.Findings(query)
+}
+
+// TypeNames are the names the catalog of a connected connection has for a type: the display name, then the first short
+// names. They are empty for what is not known.
+func (h *CheckHost) TypeNames(pluginID, connection, typ string) [3]string {
+	var names [3]string
+	var catalog *resourcev2.Catalog
+	h.mu.Lock()
+	if c := h.liveLocked(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
+		// A catalog that is held is never written to.
+		catalog = c.state.catalog
+	}
+	h.mu.Unlock()
+	if catalog == nil {
+		return names
+	}
+	for i := range catalog.Types {
+		if descriptor := &catalog.Types[i]; descriptor.Type == typ {
+			names[0] = descriptor.DisplayName
+			copy(names[1:], descriptor.ShortNames)
+			break
+		}
+	}
+	return names
+}
+
+// CheckSettings is what holds of each of the checks on a connection. While checks do not read the connection none is
+// enabled, and each keeps the severity and the parameters a person set.
+func (h *CheckHost) CheckSettings(pluginID, connection string, infos []checks.CheckInfo) []checks.CheckSettings {
+	enabled := h.enabled(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	document := h.store.For(pluginID, connection)
+	chosen := make([]checks.CheckSettings, len(infos))
+	for i, info := range infos {
+		chosen[i] = document.Check(info, h.development)
+		chosen[i].Enabled = chosen[i].Enabled && enabled
+	}
+	return chosen
+}
+
+// said is what a follower says of the coverage of its type. f.mu is held.
+func (f *checkFollower) saidLocked() CheckCoverageReason {
+	reason := f.reason
+	if reason == "" {
+		reason = f.bodyReason
+	}
+	// A type of which every body that was asked for failed admission has none.
+	if reason == "" && f.admissions != nil && f.admissions.read.Load() == 0 && f.admissions.refused.Load() != 0 {
+		reason = CheckCoverageNoBody
+	}
+	return reason
+}
+
+// say changes what a follower holds, and announces it when what it says of its type is another.
+func (f *checkFollower) say(change func()) {
+	f.mu.Lock()
+	before := f.saidLocked()
+	change()
+	after := f.saidLocked()
+	f.mu.Unlock()
+	if before != after {
+		f.conn.host.announceCoverage(f.conn.key)
+	}
+}
+
+func (h *CheckHost) announceCoverage(key ingestConnectionKey) {
+	if h.covered != nil {
+		h.covered()
+	}
+	h.notify(key)
+}
+
+// announce tells that the coverage of the connection changed, if it did since it was last told: whether it is watched,
+// what is unread, which types are followed and why the others are not. A follower tells of its own type. Only the
+// connection's goroutine calls it.
+func (c *checkConnection) announce() {
+	h := c.host
+	enabled := h.enabled(c.key)
+	h.mu.Lock()
+	table := []string{strconv.FormatBool(enabled) + " " + strconv.FormatBool(c.observed != nil), string(c.state.unread)}
+	for typ, entry := range c.table {
+		table = append(table, fmt.Sprintf("%q %s %p", typ, entry.reason, entry.follower))
+	}
+	h.mu.Unlock()
+	slices.Sort(table[2:])
+	if told := strings.Join(table, "\n"); told != c.told {
+		c.told = told
+		h.announceCoverage(c.key)
+	}
+}
+
+// Coverage says what the checks of a connection read, computed from its table when asked.
+func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverage {
+	var coverage CheckConnectionCoverage
+	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
+	if !h.enabled(key) {
+		coverage.Off = true
+		return coverage
+	}
+	held := h.tableOf(key)
+	coverage.Unread = held.unread
+	if coverage.Unread == "" && (!held.applied || held.observed == nil) {
+		coverage.Unread = CheckCoverageWaiting
+	}
+	types := held.types
+	h.followed(types, held.followers)
+	// What the checks that are on read, whatever the engine or the table know of them yet.
+	targets, off := h.targets(key, held.observed)
+	if held.catalog != nil {
+		nameWanted(types, held.catalog, targets)
+		coverage.TurnedOff = turnedOff(held.catalog, targets, off)
+		coverage.Skipped = checkSkips(held.catalog, held.followers, targets)
+	}
+	// What the engine counted stands only beside the table it was counted under.
+	if held.applied && held.observed != nil {
+		coverage.Engine = h.engine.Coverage(held.observed.ID)
+		coverage.Sources = h.sourcesOf(held.observed.ID)
+	}
+	if coverage.Unread != "" {
+		// An empty list would read as all covered.
+		nameUnread(types, targets, coverage.Unread)
+	}
+	for typ, reason := range types {
+		if reason != "" {
+			coverage.Types = append(coverage.Types, CheckTypeCoverage{Type: typ, Reason: reason})
+		}
+	}
+	slices.SortFunc(coverage.Types, func(a, b CheckTypeCoverage) int { return cmp.Compare(a.Type, b.Type) })
+	return coverage
+}
+
+// nameWanted names as waiting what the checks want of a catalog and the table does not hold.
+func nameWanted(types map[string]CheckCoverageReason, catalog *resourcev2.Catalog, targets []checks.Target) {
+	patterns := make([]string, len(targets))
+	for i := range targets {
+		patterns[i] = targets[i].Type
+	}
+	for typ := range checkTable(*catalog, patterns, nil) {
+		if _, computed := types[typ]; !computed {
+			types[typ] = CheckCoverageWaiting
+		}
+	}
+}
+
+// nameUnread names, while a connection is unread, what each check targets, as the check writes it.
+func nameUnread(types map[string]CheckCoverageReason, targets []checks.Target, reason CheckCoverageReason) {
+	for _, target := range targets {
+		if types[target.Type] == "" {
+			types[target.Type] = reason
+		}
+	}
+}
+
+// heldTable is what a connection holds of its table at one instant.
+type heldTable struct {
+	observed  *checks.Connection
+	catalog   *resourcev2.Catalog
+	applied   bool
+	unread    CheckCoverageReason
+	types     map[string]CheckCoverageReason
+	followers map[string]*checkFollower
+}
+
+func (h *CheckHost) tableOf(key ingestConnectionKey) heldTable {
+	held := heldTable{
+		observed: nil, catalog: nil, applied: false, unread: CheckCoverageUnavailable,
+		types: make(map[string]CheckCoverageReason), followers: make(map[string]*checkFollower),
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.liveLocked(key)
+	if c == nil {
+		return held
+	}
+	held.observed, held.catalog, held.applied, held.unread = c.observed, c.state.catalog, c.state.applied, c.state.unread
+	// A revision that is known and not yet read may hold what nothing follows.
+	if held.unread == "" && held.catalog != nil && c.seen != "" && c.seen != held.catalog.Revision {
+		held.unread = CheckCoverageWaiting
+	}
+	for typ, entry := range c.table {
+		if entry.follower != nil {
+			held.followers[typ] = entry.follower
+		}
+		held.types[typ] = entry.reason
+	}
+	return held
+}
+
+// followed puts what each follower says of its type.
+func (h *CheckHost) followed(types map[string]CheckCoverageReason, followers map[string]*checkFollower) {
+	for typ, f := range followers {
+		f.mu.Lock()
+		reason := f.saidLocked()
+		f.mu.Unlock()
+		types[typ] = reason
+	}
+}
+
+// targets lists what the loaded checks read of a connection, of its provider once that is known: first what those that
+// are on read, then what those that are off would.
+func (h *CheckHost) targets(key ingestConnectionKey, observed *checks.Connection) ([]checks.Target, []checks.Target) {
+	var on, off []checks.Target
+	document := h.store.For(key.pluginID, key.connection)
+	for _, target := range h.engine.Targets(key.pluginID) {
+		switch {
+		case observed != nil && target.Provider != observed.Provider:
+		case document.Check(target.Check, h.development).Enabled:
+			on = append(on, target)
+		default:
+			off = append(off, target)
+		}
+	}
+	return on, off
+}
+
+// turnedOff names the types of a catalog that no check that is on reads and one that is off would.
+func turnedOff(catalog *resourcev2.Catalog, on, off []checks.Target) []string {
+	if len(off) == 0 {
+		return nil
+	}
+	reads := func(targets []checks.Target, typ string) bool {
+		return slices.ContainsFunc(targets, func(target checks.Target) bool { return checkPatternMatches(target.Type, typ) })
+	}
+	var types []string
+	for i := range catalog.Types {
+		if typ := catalog.Types[i].Type; !reads(on, typ) && reads(off, typ) {
+			types = append(types, typ)
+		}
+	}
+	slices.Sort(types)
+	return types
+}
+
+// checkSkips names, for each sensitive type that is read, the checks that reach it without naming it.
+func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower, targets []checks.Target) []CheckTypeSkip {
+	var skips []CheckTypeSkip
+	for i := range catalog.Types {
+		descriptor := &catalog.Types[i]
+		if followed[descriptor.Type] == nil || descriptor.History == nil || !descriptor.History.Sensitive {
+			continue
+		}
+		var ids []string
+		for _, target := range targets {
+			if target.Type != descriptor.Type && checkPatternMatches(target.Type, descriptor.Type) {
+				ids = append(ids, target.Check.ID)
+			}
+		}
+		if len(ids) != 0 {
+			slices.Sort(ids)
+			skips = append(skips, CheckTypeSkip{Type: descriptor.Type, Checks: ids})
+		}
+	}
+	slices.SortFunc(skips, func(a, b CheckTypeSkip) int { return cmp.Compare(a.Type, b.Type) })
+	return skips
+}

@@ -1,14 +1,24 @@
+import { scoreExactTextMatch, scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
+import { normaliseSubject } from '../tabs/subject';
+import type { VisualSubject } from '../tabs/types';
 import { contextOf, routeKey } from './recents';
 import { rank, type RankSource } from './rank';
-import { scoreCandidate } from './match';
 import { AVAILABLE, candidateOf, ownRow, rowFor, type Cand, type Owner } from './results';
 import type { Answer } from './runner';
 import type { SyncReport } from './status';
-import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, type Chip, type Description, type ErrorHook, type Note, type PaletteKind, type Provider, type Recent, type Route, type Row, type Section, type SearchScope, type SectionRef } from './types';
+import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, type Chip, type Description, type ErrorHook, type Note, type PaletteKind, type PalettePicker, type Provider, type Recent, type Route, type Row, type Section, type SearchScope, type SectionRef } from './types';
 
 // The list: what each provider offers, ranked, grouped, ordered and bounded (ch16 S68, S73, SE1). Static providers answer in the same call; what asynchronous providers said comes in as
 // answers. Nothing here keeps state: the store gives it the world and gets sections back, and what is expensive (ranking ten thousand candidates) is a function of the query, the kind and
 // the chips alone, so the store can keep it while only an asynchronous answer changes.
+
+/**
+ * What a recent is about now: what its place says of itself, member by member over what the recent saved. A plugin that knows only the type of a resource (a page described again without the key of the resource it shows) does not take
+ * back the resource's own key that the recent saved, which is what draws the picture a rule or a pack gave that resource.
+ */
+function aboutNow(said: VisualSubject | undefined, saved: VisualSubject | undefined): VisualSubject | undefined {
+  return said === undefined || saved === undefined ? (said ?? saved) : normaliseSubject({ visual: said.visual ?? saved.visual, type: said.type ?? saved.type, fallback: said.fallback ?? saved.fallback });
+}
 
 /** A provider as the palette registered it. */
 export type Entry = {
@@ -64,13 +74,13 @@ function capOf(id: string, kind: PaletteKind): number {
 const shows = (section: SectionRef['kind'], kind: PaletteKind): boolean => kind === 'all' || section === kind;
 
 /** A provider is asked when the palette is not narrowed to another plugin: the host's are always asked (S69). Its own `supports` may say it has nothing to say here. */
-export function participates(entry: Entry, scope: SearchScope, onError: ErrorHook): boolean {
+export function participates(entry: Entry, scope: SearchScope, onError: ErrorHook, query: string): boolean {
   if (scope.plugin !== null && entry.provider.plugin !== scope.plugin && entry.provider.plugin !== 'host') {
     return false;
   }
 
   try {
-    return entry.provider.supports?.(scope) !== false;
+    return entry.provider.supports?.(scope, query) !== false;
   } catch (error) {
     onError(error, `supports() of ${entry.provider.id}`);
     return true;
@@ -222,6 +232,8 @@ function recentSection(input: ComposeInput): Section | undefined {
         aliases: '',
         icon: said?.icon ?? recent.icon,
         tone: recent.tone,
+        brand: undefined,
+        subject: aboutNow(normaliseSubject(said?.subject), recent.subject),
         noun: recent.noun,
         route: recent.route,
         reveal: undefined,
@@ -230,6 +242,7 @@ function recentSection(input: ComposeInput): Section | undefined {
         into: undefined,
         unavailable: undefined,
         shortcut: undefined,
+        suggestion: undefined,
         order: undefined,
       };
       rows.push(rowFor(cand, { section: RECENT, words: [], availability: () => availability, inert: false, score: 0 }));
@@ -241,7 +254,7 @@ function recentSection(input: ComposeInput): Section | undefined {
 
 /** The places the plugins offer before anything is typed: the plugin homes, or when narrowed to a plugin, its own suggestions for the scope (S73). */
 function places(input: ComposeInput, id: string, reports: Map<string, SyncReport>, cap: number): Section {
-  const entries = input.entries.filter((entry) => entry.mode === 'match' && entry.ref.kind === 'goto' && participates(entry, input.scope, input.seam.onError));
+  const entries = input.entries.filter((entry) => entry.mode === 'match' && entry.ref.kind === 'goto' && participates(entry, input.scope, input.seam.onError, ''));
   const made = listed(input, id, entries, reports, { cap, homesOnly: input.scope.plugin === null });
   return { ...made, id, title: TITLES[id] ?? '', to: id === 'goto' ? 'goto' : undefined };
 }
@@ -267,8 +280,9 @@ export function composeStatic(input: ComposeInput): StaticResult {
   }
 
   const groups = new Map<string, Entry[]>();
+  const query = input.query.trim();
   for (const entry of input.entries) {
-    if (entry.mode === 'match' && shows(entry.ref.kind, input.kind) && participates(entry, input.scope, input.seam.onError)) {
+    if (entry.mode === 'match' && shows(entry.ref.kind, input.kind) && participates(entry, input.scope, input.seam.onError, query)) {
       groups.set(entry.ref.id, [...(groups.get(entry.ref.id) ?? []), entry]);
     }
   }
@@ -283,13 +297,12 @@ export function composeStatic(input: ComposeInput): StaticResult {
   return { sections, reports };
 }
 
-/** What the asynchronous providers said, as sections: a source's rows are held (pending, inert) until it answers the new query (S71). */
+/** The settled answers for one request, as sections. A pending source never supplies visible results. */
 export function composeAsync(input: ComposeInput, answers: readonly Answer[]): Section[] {
-  const entries = new Map(input.entries.map((entry) => [entry.provider.id, entry]));
-  const groups = new Map<string, { readonly entry: Entry; readonly cands: Array<{ readonly cand: Cand; readonly inert: boolean }>; readonly source: string }>();
+  const groups = new Map<string, { readonly entry: Entry; readonly cands: Cand[]; readonly source: string }>();
   for (const answer of answers) {
-    const entry = entries.get(answer.id);
-    if (entry === undefined || answer.state === 'error' || answer.state === 'timeout' || answer.state === 'idle') {
+    const entry = input.entries.find(({ provider }) => provider.id === answer.id);
+    if (entry === undefined || answer.state === 'pending' || answer.state === 'error' || answer.state === 'timeout' || answer.state === 'idle') {
       continue;
     }
 
@@ -297,7 +310,7 @@ export function composeAsync(input: ComposeInput, answers: readonly Answer[]): S
     groups.set(entry.ref.id, group);
     for (const cand of answer.rows) {
       if (input.kind !== 'commands' || cand.kind === 'command') {
-        group.cands.push({ cand, inert: answer.state === 'pending' });
+        group.cands.push(cand);
       }
     }
   }
@@ -305,7 +318,7 @@ export function composeAsync(input: ComposeInput, answers: readonly Answer[]): S
   const out: Section[] = [];
   for (const [id, group] of groups) {
     const cap = capOf(id, input.kind);
-    const rows = group.cands.slice(0, cap).map(({ cand, inert }) => rowFor(cand, { section: id, words: input.words, availability: input.seam.availability, inert, score: scoreCandidate(input.words, cand) ?? 0 }));
+    const rows = group.cands.slice(0, cap).map((cand) => rowFor(cand, { section: id, words: input.words, availability: input.seam.availability, inert: false, score: cand.rank ?? scoreCandidate(input.words, cand) ?? 0 }));
     if (rows.length > 0) {
       out.push(section(id, group.entry.ref.title, rows, group.cands.length - rows.length, input.kind === 'commands' ? 'commands' : group.entry.ref.kind, group.source));
     }
@@ -318,18 +331,109 @@ export type Arranged = { readonly sections: readonly Section[]; readonly note: N
 
 type Draft = { id: string; title: string; rows: Row[]; more: number; to: Section['to']; source: string | undefined };
 
-const best = (rows: readonly Row[]): number => rows.reduce((top, row) => (row.inert ? top : Math.max(top, row.score)), 0);
+export const canPreselect = (row: Row): boolean => !row.inert && row.availability.state !== 'unavailable';
+
+const PICKER_OWNER: Owner = { provider: 'host:picker', plugin: 'host', section: 'picker' };
+
+/** A picker only ranks its own choices, with no results or fallback suggestions from other sources. */
+export function composePicker(picker: PalettePicker, words: readonly string[], seam: Seam) {
+  const candidates = picker.choices();
+  const rows: Row[] = [];
+  let initial: Row | undefined;
+  const add = (candidate: Candidate, score: number) => {
+    const cand = candidateOf(candidate, PICKER_OWNER);
+    if (cand === undefined) {
+      return;
+    }
+
+    const row = rowFor(cand, { section: PICKER_OWNER.section, words, availability: seam.availability, inert: false, score });
+    rows.push(row);
+    if (cand.id === picker.initial && canPreselect(row)) {
+      initial = row;
+    }
+  };
+
+  if (words.length === 0) {
+    for (const candidate of candidates) {
+      add(candidate, 0);
+    }
+  } else {
+    const { hits } = rank([{ owner: PICKER_OWNER.provider, candidates }], words, candidates.length);
+    for (const { candidate, score } of hits) {
+      add(candidate, score);
+    }
+  }
+
+  return { rows: Object.freeze(rows), initial };
+}
+
+type Lane = { readonly order: number; readonly rows: readonly Row[]; at: number; next: Row | undefined };
+
+/** Merge only the displayed hits. Each source still owns the order of its own rows. */
+export function rankAllRows(input: ComposeInput, sections: readonly Section[], previous: readonly Row[] | undefined): Row[] {
+  const blocked: Row[] = [];
+  const controls: Row[] = [];
+  const advance = (lane: Lane): Row | undefined => {
+    for (let row = lane.rows[lane.at]; row !== undefined; row = lane.rows[lane.at]) {
+      lane.at += 1;
+      if (row.kind === 'more') {
+        controls.push(row);
+      } else if (canPreselect(row)) {
+        return row;
+      } else {
+        blocked.push(row);
+      }
+    }
+
+    return undefined;
+  };
+
+  const lanes = sections.map(({ id, rows }): Lane => {
+    const lane: Lane = { order: defaultOrder(id, input.entries), rows, at: 0, next: undefined };
+    lane.next = advance(lane);
+    return lane;
+  });
+  const exact = scoreExactTextMatch(input.words.length);
+  const exactResource = (row: Row): number => (row.kind === 'resource' && row.score === exact ? 1 : 0);
+  const rows: Row[] = [];
+  while (true) {
+    let lead: Lane | undefined;
+    for (const lane of lanes) {
+      const row = lane.next;
+      if (row !== undefined && (lead?.next === undefined || (
+        row.score - lead.next.score || exactResource(row) - exactResource(lead.next) || lead.order - lane.order
+      ) > 0)) {
+        lead = lane;
+      }
+    }
+
+    if (lead?.next === undefined) {
+      break;
+    }
+
+    rows.push(lead.next);
+    lead.next = advance(lead);
+  }
+
+  rows.push(...blocked, ...controls);
+  if (previous !== undefined) {
+    // The user has moved. Keep the visible rows in place and add new hits below them.
+    const position = new Map<string, number>();
+    previous.forEach((row, index) => position.set(row.id, index));
+    rows.sort((a, b) => (position.get(a.id) ?? Number.POSITIVE_INFINITY) - (position.get(b.id) ?? Number.POSITIVE_INFINITY) || 0);
+  }
+
+  return rows;
+}
 
 /**
- * The sections in their order, bounded to 50 rows, with the "N more" rows, and what an empty or a failed search shows. With a query the section that holds the best match leads (SE1); a
- * section that only holds rows of an earlier query does not lead, and equal sections keep the default order, so a source that answers late never passes one that matches as well.
+ * The sections in order, bounded to 50 rows, with the "N more" rows and any empty state. The leading usable row sets a section's rank; equal sections keep the default order (SE1).
  * `pinned` is the order the user has the list in: once they have moved to a row it is kept, and a section that is new comes after them (S71: the list does not move under the cursor).
  */
-export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic: readonly Section[], options: { readonly pending: number; readonly pinned: readonly string[] | undefined }): Arranged {
+export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic: readonly Section[], pinned: readonly string[] | undefined): Arranged {
   const groups = [...fixed, ...dynamic].filter((made) => made.rows.length > 0);
-  const lead = new Map(groups.map((made) => [made.id, input.words.length === 0 ? 0 : best(made.rows)]));
-  const { pinned } = options;
-  const compare = (a: Section, b: Section): number => (lead.get(b.id) ?? 0) - (lead.get(a.id) ?? 0) || defaultOrder(a.id, input.entries) - defaultOrder(b.id, input.entries);
+  const lead = new Map(groups.map((made) => [made, input.words.length === 0 ? 0 : made.rows.find(canPreselect)?.score ?? Number.NEGATIVE_INFINITY]));
+  const compare = (a: Section, b: Section): number => (lead.get(b) ?? 0) - (lead.get(a) ?? 0) || defaultOrder(a.id, input.entries) - defaultOrder(b.id, input.entries);
   groups.sort((a, b) => {
     const [pa, pb] = [pinned?.indexOf(a.id) ?? -1, pinned?.indexOf(b.id) ?? -1];
     return pa >= 0 || pb >= 0 ? (pa < 0 ? Number.POSITIVE_INFINITY : pa) - (pb < 0 ? Number.POSITIVE_INFINITY : pb) || compare(a, b) : compare(a, b);
@@ -366,7 +470,7 @@ export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic:
   });
 
   let summary: Note | undefined;
-  if (counted === 0 && options.pending === 0) {
+  if (counted === 0) {
     summary = input.query.trim() === '' ? { type: 'nothing' } : { type: 'no-results', query: input.query.trim() };
     if (input.chips.length > 0) {
       const everywhere = ownRow({ id: `${ACTIONS}|everywhere`, section: ACTIONS, kind: 'everywhere', title: 'Search everywhere', context: 'Remove the scope', icon: 'globe', action: { type: 'everywhere' }, availability: AVAILABLE, word: '' });

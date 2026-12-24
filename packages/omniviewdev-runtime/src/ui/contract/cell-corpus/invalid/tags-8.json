@@ -1,0 +1,30 @@
+{
+  "refusal": "cap",
+  "value": {
+    "kind": "tags",
+    "items": [
+      {
+        "text": "orders-api",
+        "to": {
+          "resource": {
+            "plugin": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+            "connection": "north",
+            "reference": {
+              "address": {
+                "provider": "orders",
+                "type": "services",
+                "scope": [
+                  {
+                    "dimension": "d0",
+                    "value": "v0"
+                  }
+                ],
+                "id": "orders-api"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

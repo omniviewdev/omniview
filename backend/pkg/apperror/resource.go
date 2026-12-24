@@ -17,6 +17,53 @@ type Location struct {
 	Unit  string `json:"unit"`
 }
 
+// CodeCredentialStoreUnreadable is the class of a connection start that the host refuses because it cannot read the
+// credential store, and so cannot tell what the connection is bound to, or serve the credentials that it is bound to. The words
+// of the class are the host's own: no provider can put its text under it.
+const CodeCredentialStoreUnreadable = "CREDENTIAL_STORE_UNREADABLE" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeCredentialRecordDamaged is the class of a connection start that the host refuses because a record that its credentials need
+// fails authentication: the record of what the connection is bound to, or a credential that it is bound to. The store can be read, and
+// what is damaged is one record, which a person removes (the credential is deleted, or the connection's choice of credential is cleared)
+// and chooses again; the plugin's other connections are not refused for it. The words of the class are the host's own.
+const CodeCredentialRecordDamaged = "CREDENTIAL_RECORD_DAMAGED" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeCredentialRemovalListUnusable is the class of a connection start that the host refuses because the list of the removals of
+// bindings that are owed cannot be used, so that it cannot tell what the connection is bound to without the risk of telling what a
+// removed connection of the same ID was bound to. The store can be read, and what cannot be used is that list. The words of the class
+// are the host's own, and the credential service tells the same condition by the same code.
+const CodeCredentialRemovalListUnusable = "CREDENTIAL_REMOVAL_LIST_UNUSABLE" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeCredentialIssuerUnavailable is the class of a connection start that the host refuses because a credential of the connection is
+// issued by a plugin that is not running, so that the host cannot ask it for a lease. The start can be made again once the plugin
+// runs. The words of the class are the host's own.
+const CodeCredentialIssuerUnavailable = "CREDENTIAL_ISSUER_UNAVAILABLE" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeCredentialTargetMismatch is the class of a connection start that fails because the host refused to send its credential to the
+// server that the connection points at: the credential was approved for another server (the one the connection pointed at when its
+// credential was first used), so the connection now points somewhere else than that, and binding the credential to the connection
+// again approves the new server. The words of the class are the host's own, and say nothing of either server.
+const CodeCredentialTargetMismatch = "CREDENTIAL_TARGET_MISMATCH" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeCredentialAudienceMismatch is the class of a connection start that fails because the host refused to send a credential that a
+// plugin issues to the server that the connection points at: the issuer attested the servers that the credential is valid for, and this
+// is not one of them (or the connection's plugin said none). Binding the credential again does not change what the issuer attested, so
+// the words of the class do not suggest it. They are the host's own, and say nothing of the servers.
+const CodeCredentialAudienceMismatch = "CREDENTIAL_AUDIENCE_MISMATCH" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeCredentialUnusable is the class of a connection start that fails because a credential of the connection cannot be served as it
+// is, and no start of the plugin ends that: the credential's issuer refused for good, an input that the credential is made from is gone
+// or was rejected, the issuer needs a person's sign-in or access of its own, no credential is configured under the id that the connection
+// is bound to, or the keychain that holds it is locked. It is told apart from a plugin's own UNAUTHORIZED, which asks the person to sign
+// in to the connection and is not the answer to any of these. The words of the class are the host's own, and name no cause: the
+// Credentials page says which it is, for the credential.
+const CodeCredentialUnusable = "CREDENTIAL_UNUSABLE" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeDeclined is the class of an action, batch or deletion that the person did not approve in the host's confirmation window. It is
+// the person's answer, not a failure, and it is not a permission failure: FORBIDDEN stays the class of a refusal that the person did
+// not make. Only the host raises it; the words of the class are the host's own.
+const CodeDeclined = "DECLINED"
+
 type resourceClass struct {
 	uri      string
 	status   int
@@ -40,6 +87,8 @@ func classifyResource(code string) (string, resourceClass) {
 		c = resourceClass{TypeNotImplemented, 501, "refreshContract", "Unsupported operation", "This operation is not supported."}
 	case "FORBIDDEN":
 		c = resourceClass{TypeResourceForbidden, 403, "none", "Access denied", "The operation is not permitted."}
+	case CodeDeclined:
+		c = resourceClass{TypeActionDeclined, statusClientClosedRequest, "none", "Declined", "The request was not approved."}
 	case "UNAUTHORIZED":
 		c = resourceClass{TypeResourceUnauthorized, 401, "none", "Authentication required", "The provider requires authentication."}
 	case "NOT_FOUND":
@@ -64,11 +113,60 @@ func classifyResource(code string) (string, resourceClass) {
 		c = resourceClass{TypeResourcePartial, 422, "none", "Incomplete result", "The operation could not establish complete coverage."}
 	case "PROVIDER_ERROR":
 		c = resourceClass{TypeResourceProvider, 502, "none", "Provider operation failed", "The provider could not complete the operation."}
+	case CodeCredentialStoreUnreadable:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credentials unavailable",
+			"The credential store cannot be read, so the credentials for this plugin are unavailable until it can.",
+		}
+	case CodeCredentialRecordDamaged:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential damaged",
+			"A stored credential for this connection, or the record of which credential it uses, is damaged and cannot be read. " +
+				"Delete the damaged credential, or clear the connection's credential, and choose a credential again.",
+		}
+	case CodeCredentialRemovalListUnusable:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential bindings unavailable",
+			"Omniview cannot use the list of removed connections whose credential bindings are still to be deleted, so the " +
+				"credentials for this connection are unavailable until it can.",
+		}
+	case CodeCredentialIssuerUnavailable:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "reconnect", "Credential issuer unavailable",
+			"The plugin that issues a credential for this connection is not running, so the credential is unavailable until it is. " +
+				"Check that the plugin is installed and enabled, then connect again.",
+		}
+	case CodeCredentialTargetMismatch:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential not approved for this server",
+			"This connection now points at a different server than the one its credential was approved for, so the credential was not " +
+				"sent. If the new server is the one you want, bind the credential to the connection again to approve it.",
+		}
+	case CodeCredentialUnusable:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential can't be used",
+			"A credential for this connection can't be used now, so the connection was not started. The Credentials page says why " +
+				"and what to do about it.",
+		}
+	case CodeCredentialAudienceMismatch:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential not valid for this server",
+			"The credential that was issued for this connection is not valid for the server that the connection points at, so it was " +
+				"not sent. Binding it again does not change that: use a credential that is valid for this server, or point the " +
+				"connection at the server that this one was issued for.",
+		}
 	default:
 		code = "INTERNAL"
 		c = resourceClass{TypeInternal, 500, "none", "Internal error", "The operation could not be completed."}
 	}
 	return code, c
+}
+
+// ResourceSentence returns only the host's fixed sentence for a resource error
+// class, without diagnostics that a provider may supply for a human reader.
+func ResourceSentence(code string) string {
+	_, class := classifyResource(code)
+	return class.detail
 }
 
 func codeFromType(e *AppError) string {
@@ -82,6 +180,8 @@ func codeFromType(e *AppError) string {
 		return "UNAUTHORIZED"
 	case TypeCancelled:
 		return "CANCELLED"
+	case TypeActionDeclined:
+		return CodeDeclined
 	case TypeValidation:
 		return "INVALID_REQUEST"
 	case TypeNotImplemented:
@@ -104,6 +204,8 @@ func codeFromType(e *AppError) string {
 		return "CONTINUATION_EXPIRED"
 	case TypeResourceProvider:
 		return "PROVIDER_ERROR"
+	case TypeCredentialStoreUnavailable:
+		return CodeCredentialStoreUnreadable
 	default:
 		return "INTERNAL"
 	}
@@ -115,8 +217,9 @@ func codeFromType(e *AppError) string {
 // The class decides the title and the sentence the user reads. For a class that may
 // show provider text the provider's own sentence replaces the class's, after
 // PublicText has cleaned it, and the class's stays when there is none or it is
-// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR and CANCELLED always
-// use the class's text.
+// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, DECLINED, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
+// CREDENTIAL_REMOVAL_LIST_UNUSABLE, CREDENTIAL_ISSUER_UNAVAILABLE, CREDENTIAL_UNUSABLE, CREDENTIAL_TARGET_MISMATCH and
+// CREDENTIAL_AUDIENCE_MISMATCH always use the class's text.
 func ForResource(err error, requestID string) *AppError {
 	if err == nil {
 		return nil
@@ -163,12 +266,18 @@ func ForResource(err error, requestID string) *AppError {
 			code = "INTERNAL"
 		}
 	}
+	class := classOfError(err, code)
 	code, c := classifyResource(code)
 	out := &AppError{Err: err, Type: c.uri, Status: c.status, Code: code, Title: c.title, Detail: c.detail, Recovery: c.recovery, RequestID: requestID}
+	out.Class = class
+	if class == ClassBusy {
+		out.Recovery = "none"
+	}
+	out.ProviderAccess = carriedDenial(err)
 	// These explicitly structured classifications may carry provider-declared
 	// public-safe diagnostics, each admitted by PublicText: a sentence it refuses
 	// leaves the class's own. Denial/internal/raw paths always use fixed text.
-	if code != "FORBIDDEN" && code != "UNAUTHORIZED" && code != "INTERNAL" && code != "PROVIDER_ERROR" && code != "CANCELLED" {
+	if !classTextOnly(code) { //nolint:nestif // the nesting is the block's own, as it was before its condition grew.
 		if text, ok := PublicText(title, 256); ok {
 			out.Title = text
 		}
@@ -213,4 +322,15 @@ func providerSentence(roe *resource.ResourceOperationError) string {
 		return ""
 	}
 	return roe.Message
+}
+
+// classTextOnly reports whether the title and the sentence of the class are the only ones that a failure of the code shows,
+// whatever a provider says.
+func classTextOnly(code string) bool {
+	switch code {
+	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
+		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable, CodeCredentialUnusable, CodeCredentialTargetMismatch, CodeCredentialAudienceMismatch:
+		return true
+	}
+	return false
 }

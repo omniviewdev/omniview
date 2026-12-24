@@ -20,11 +20,14 @@ const closed = () => null;
  * The menu enters the top layer in its trigger's theme, inside any containing dialog or popover. Mark a region with `data-ov-menu-scope`
  * to keep native events inside it. Escape closes one level at a time. Selection and Tab close the tree. Focus returns before an
  * action runs, and never returns to a virtual trigger that has changed context key.
+ * @category Overlays
+ * @icon ellipsis
  */
 export function MenuHost({ menus, children }: MenuHostProps): ReactElement {
   const id = useId();
   const [controller] = useState(() => createMenuController(`${id}-menu`));
   const view = useSyncExternalStore(controller.subscribe, controller.snapshot, closed);
+  const root = view?.levels[0];
 
   useLayoutEffect(() => {
     controller.setMenus(menus);
@@ -39,10 +42,8 @@ export function MenuHost({ menus, children }: MenuHostProps): ReactElement {
   return (
     <MenuContext.Provider value={controller}>
       {children}
-      {view === null ? null : createPortal(
-        view.levels.map((level, index) => (
-          <MenuPanel key={level.epoch} controller={controller} level={level} child={view.levels[index + 1]} view={view} />
-        )),
+      {view === null || root === undefined ? null : createPortal(
+        <MenuPanel key={root.epoch} controller={controller} level={root} view={view} />,
         view.mount,
       )}
     </MenuContext.Provider>

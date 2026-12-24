@@ -25,6 +25,21 @@ export function launch(engineName) {
 export const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1030x720': { width: 1030, height: 720 } };
 export const STATES = ['rest', 'hover', 'active', 'focus'];
 
+export const resolveColor = (page, name) => page.evaluate((token) => {
+  const probe = document.createElement('i');
+  probe.style.cssText = `color: var(${token}); position: fixed; visibility: hidden`;
+  document.body.append(probe);
+  const value = getComputedStyle(probe).color;
+  probe.remove();
+  return value;
+}, name);
+
+// A `color-mix()` computes to `color(srgb r g b)`, which is the same paint as the `rgb()` of its channels: compare paints in that one form.
+export const channels = (css) => css?.replace(/color\(srgb ([^)]*)\)/g, (_, body) => {
+  const [r, g, b, a = 1] = body.split(/[\s/]+/).map(Number);
+  const rgb = [r, g, b].map((value) => Math.round(value * 255)).join(', ');
+  return a === 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${a})`;
+});
 export const STYLE_PROPS = [
   'color', 'backgroundColor',
   'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor',

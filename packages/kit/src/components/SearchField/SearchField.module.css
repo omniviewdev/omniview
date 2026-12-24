@@ -1,12 +1,24 @@
 @layer ov.components {
   /* The field of a toolbar (the mock's `.search`): a box that takes what the lane gives it, 220 px to start with and never under 160 px, with its
-     glyph, its clear button and its count lane drawn inside it. The lane's width grows with the text size, so the widest result still fits. */
+     glyph, its clear button and its count lane drawn inside it. The lane's width grows with the text size, so the widest result still fits.
+     The flex basis is a width in a row. In a column lane the same basis would be a height, so the block size stops at the field's own height: the field is one row high in either lane. */
   .root {
     --_lane: calc(100px * var(--ov-text-scale));
 
     position: relative;
     flex: 1 1 220px;
     min-width: min(160px, 100%);
+    max-block-size: fit-content;
+  }
+
+  /* While the collection loads the field is in its place and takes text, in the unavailable colours. */
+  .root[data-ov-pending] > svg {
+    color: var(--ov-icon-disabled);
+  }
+
+  /* The draft stays readable (it is text the person types); only the edge says the field has nothing to search yet. */
+  .root[data-ov-pending] .input {
+    --_border: var(--ov-border-disabled);
   }
 
   /* The search glyph: inside the start of the field, in the icon role, out of the pointer's way. */
@@ -23,7 +35,7 @@
      16 px glyph, 4 px gap) and stops before the clear button (24 px, 2 px from the edge, 2 px of air), which is reserved whether or not the
      button is drawn, so the text never reflows when it appears. */
   .input {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-rest);
 
     display: block;
     box-sizing: border-box;
@@ -67,8 +79,8 @@
   }
 
   .input:focus-visible {
-    border-color: var(--ov-bg-island);
-    outline: 2px solid var(--ov-accent);
+    border-color: var(--ov-focus-ring-inner);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 0;
   }
 
@@ -77,6 +89,7 @@
   }
 
   .input[aria-invalid='true']:focus-visible {
+    border-color: var(--ov-bg-island);
     outline-color: var(--ov-error-control);
   }
 
@@ -105,6 +118,47 @@
     color: var(--ov-error-fg);
   }
 
+  /* The key that reaches the field, while it is empty and not focused: a keycap in the room the clear button takes once there is text, so it moves nothing. */
+  .hint {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: var(--ov-spacing-4);
+    display: inline-flex;
+    transform: translateY(-50%);
+    cursor: text;
+  }
+
+  .root:focus-within .hint {
+    display: none;
+  }
+
+  /* While the keycap shows, the text stops before it, however wide its chord is (`--_hint`, the part's own measure); the count lane moves in with it. A `/` fits the clear button's room, so
+     nothing moves. The text's start never moves. Mode toggles need none of this: there the keycap is in the row. */
+  .root:not([data-ov-modes], :focus-within):has(> .hint) .input,
+  .root:not([data-ov-modes], :focus-within):has(> .hint) .lane {
+    --_end: max(28px, calc(var(--_hint, 0px) + var(--ov-spacing-8)));
+  }
+
+  .root:not([data-ov-modes], :focus-within):has(> .hint) .input {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the keycap's measured room: a width, not a step of the spacing scale */
+    padding-inline-end: var(--_end);
+  }
+
+  .root:not([data-ov-modes], :focus-within):has(> .hint) .lane {
+    inset-inline-end: var(--_end);
+  }
+
+  .root:not([data-ov-modes], :focus-within):has(> .hint)[data-ov-counted='true'] .input {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the keycap's measured room: a width, not a step of the spacing scale */
+    padding-inline-end: calc(var(--_end) + var(--ov-spacing-4) + var(--_lane));
+  }
+
+  /* The cap is never taller than the field's inside: at a large text scale it stops growing. */
+  .hint [data-ov-key-cap] {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the cap's line, bounded by the field's inside less the two 1 px edges */
+    line-height: min(calc(var(--ov-lh-20) - 2px), calc(var(--ov-control-height) - 4px));
+  }
+
   /* The clear button: a 24 px square inside the end of the field, in the icon role. It is drawn only while the field holds text. */
   .clear {
     position: absolute;
@@ -122,7 +176,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-icon);
-    cursor: pointer;
+    cursor: default;
     transform: translateY(-50%);
   }
 
@@ -132,7 +186,159 @@
   }
 
   .clear:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 0;
+  }
+
+  /* The row size: the field of a dense lane, such as the heading of a section beside its filter. The row target high (24 px, 22 px in compact density) with the type of the standard field, a narrower start (200 px, never under 140 px), a clear
+     button that stands inside the field's edge (4 px less than the field), and a lane of less width: a short result ("3 of 12") is what a lane this size carries. */
+  .root[data-ov-size='row'] {
+    --_lane: calc(72px * var(--ov-text-scale));
+
+    flex: 0 1 200px;
+    min-width: min(140px, 100%);
+    max-block-size: fit-content;
+  }
+
+  .root[data-ov-size='row'] .input {
+    height: var(--ov-row-target);
+    min-height: var(--ov-row-target);
+    padding-block: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the room of the 20 px clear button and its 2 px edge and air: outside the spacing scale */
+    padding-inline-end: 24px;
+  }
+
+  .root[data-ov-size='row'][data-ov-counted='true'] .input {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the clear button's room, 4 px of air and the lane: a width, not a step of the spacing scale */
+    padding-inline-end: calc(24px + 4px + var(--_lane));
+  }
+
+  .root[data-ov-size='row'] .lane {
+    inset-inline-end: 24px;
+  }
+
+  .root[data-ov-size='row'] .clear {
+    width: calc(var(--ov-row-target) - 4px);
+    height: calc(var(--ov-row-target) - 4px);
+  }
+
+  .root[data-ov-size='row'] .hint {
+    inset-inline-end: var(--ov-spacing-2);
+  }
+
+  .root[data-ov-size='row'] .hint [data-ov-key-cap] {
+    min-inline-size: min(var(--ov-lh-20), calc(var(--ov-row-target) - 2px));
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the cap's line, bounded by the field's inside less the two 1 px edges */
+    line-height: min(calc(var(--ov-lh-20) - 2px), calc(var(--ov-row-target) - 4px));
+  }
+
+  .root[data-ov-size='row']:not([data-ov-modes], :focus-within):has(> .hint) .input,
+  .root[data-ov-size='row']:not([data-ov-modes], :focus-within):has(> .hint) .lane {
+    --_end: max(24px, calc(var(--_hint, 0px) + var(--ov-spacing-4)));
+  }
+
+  /* Mode toggles: the field is a flex row whose box is the root, so the input flexes between the glyph and the toggles and no padding has to reserve room for them. */
+  .root[data-ov-modes] {
+    display: flex;
+    align-items: center;
+    min-height: var(--ov-control-height);
+    border: 1px solid var(--ov-border-rest);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .root[data-ov-modes]:focus-within {
+    border-color: var(--ov-focus-ring-inner);
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 0;
+  }
+
+  .root[data-ov-modes]:has(.input[aria-invalid='true']) {
+    border-color: var(--ov-error-control-inactive);
+  }
+
+  .root[data-ov-modes]:has(.input[aria-invalid='true']):focus-within {
+    border-color: var(--ov-bg-island);
+    outline-color: var(--ov-error-control);
+  }
+
+  .root[data-ov-modes][data-ov-pending] {
+    border-color: var(--ov-border-disabled);
+  }
+
+  .root[data-ov-modes] .input {
+    flex: 1 1 0;
+    min-height: 0;
+    padding-inline-end: var(--ov-spacing-4);
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    outline: 0;
+  }
+
+  .root[data-ov-modes] .hint,
+  .root[data-ov-modes] .lane,
+  .root[data-ov-modes] .clear {
+    position: static;
+    flex: none;
+    transform: none;
+  }
+
+  /* The lane gives way before the input does: in a narrow box the count is cut, the text stays. */
+  .root[data-ov-modes] .lane {
+    --_lane: calc(48px * var(--ov-text-scale));
+
+    flex: 0 1 var(--_lane);
+    width: auto;
+    min-width: 0;
+  }
+
+  .root[data-ov-modes] .input {
+    min-width: var(--ov-row-target);
+  }
+
+  .modes {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    padding-inline: var(--ov-spacing-2);
+  }
+
+  .mode {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    width: var(--ov-row-target);
+    height: var(--ov-row-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-icon);
+    cursor: default;
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .mode:hover {
+    background-color: var(--ov-hover-toolbar);
+    color: var(--ov-fg);
+  }
+
+  /* Above the toggle after it, whose fill would paint over the ring. */
+  .mode:focus-visible {
+    position: relative;
+    z-index: 1;
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 0;
+  }
+
+  .mode[aria-pressed='true'] {
+    background-color: var(--ov-selection-inactive);
+    color: var(--ov-accent);
   }
 }

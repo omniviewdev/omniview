@@ -1,0 +1,1024 @@
+import { MenuHost } from '@omniviewdev/kit';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { PluginManager } from '@omniviewdev/runtime/api';
+import type * as Wails from '@wailsio/runtime';
+import type { ExtensionEdge, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { DetailPageV1, DetailSource, DetailTabContent, ListPageV1, ListPageViewV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useNotices, type NoticesStore } from '../../shell';
+import { memoryBindings } from '../../shell/chords/testing';
+import { provideKeymapBindings } from '../../shell/chords/windowBindings';
+import { STATE_VERSION, type TabsStore } from '../../shell/core/tabs';
+import { installPopover, teardown } from '../../shell/notices/testing';
+import { installDialog } from '../../shell/palette/testing';
+import { openSession, SESSION_VERSION } from '../../shell/session';
+import { memoryStorage } from '../../shell/session/testing';
+import { acme } from '../testing';
+import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { pluginSource, unusedVerbs } from './homeTesting';
+import { ServesGate } from './ServesGate';
+import { PluginHost } from './PluginHost';
+import type { PluginEntry } from './pluginStore';
+import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
+import { NO_ROUTE } from './route';
+
+// The host's own points of a resource, on pages and rows of a plugin that does nothing for them: no scope key, no outlet. The contributors own no type. What a contributor is told of the resource is the host's
+// reading of it, which the fixture answers as the host's Go does, and never what the page's record says.
+
+const host = vi.hoisted(() => ({
+  /** What the host holds, by address key. */
+  held: new Map<string, unknown>(),
+  asks: [] as unknown[][],
+  released: [] as unknown[][],
+  told: new Set<(event: { data: unknown }) => void>(),
+  confirm: vi.fn(),
+  /** What the host answers of each label test. */
+  label: 'yes',
+  /** The backend actions of the plugin of the page. */
+  actions: [] as unknown[],
+  /** While it is set, what the host answers waits for it. */
+  gate: undefined as Promise<void> | undefined,
+}));
+vi.mock('@wailsio/runtime', async (original) => {
+  const actual = await original<typeof Wails>();
+  return {
+    ...actual,
+    Events: {
+      ...actual.Events,
+      On: (name: string, listener: (event: { data: unknown }) => void) => {
+        if (name !== 'resource/shown/changed') {
+          return () => undefined;
+        }
+
+        host.told.add(listener);
+        return () => {
+          host.told.delete(listener);
+        };
+      },
+    },
+  };
+});
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
+  askShown: async (...args: unknown[]) => {
+    host.asks.push(args);
+    await host.gate;
+    const [, , key, , tests] = args as [string, string, string, number, unknown[]];
+    return { labels: tests.map(() => host.label), resource: host.held.get(key) ?? null };
+  },
+  releaseShown: async (...args: unknown[]) => {
+    host.released.push(args);
+  },
+}));
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Catalog: async () => ({ provider: 'acme', revision: '1', coverage: { kind: 'complete' }, types: [{ type: 'items' }] }),
+}));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
+  useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
+}));
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  GetActions: async () => host.actions,
+  GetHostActions: async () => ({ revision: 0, actions: [] }),
+  confirmExtensionCommand: host.confirm,
+}));
+
+const views = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
+  ex('face',function Face(p){return jsx('p',{children:'Face '+JSON.stringify(p.input)});});
+}};});`;
+const features = `System.register([],function(ex){return {execute:function(){
+  ex('tell',function(p){return {text:'About '+p.name+' '+p.id};});
+  ex('purge',function(){return Promise.resolve({ok:true,message:'Purged'});});
+}};});`;
+
+const readAsset = vi.fn();
+function assetRead(text: string): PromiseLike<string> & { cancel(): Promise<void> } {
+  return Object.assign(Promise.resolve(text), { cancel: async () => undefined });
+}
+
+const ITEMS = [{ provider: 'acme', type: 'items' }];
+function contributor(id: string, offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[]): ExtensionSource {
+  return { id, generation: `${id}-life`, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers, bindings }) };
+}
+
+const cogs = contributor('cogs', [
+  { id: 'face', label: 'Cog face', kind: 'view', protocol: 'host/resource-tab@1', requests: ['connection', 'id', 'name', 'plugin', 'scope', 'type', 'version'] },
+  { id: 'tell', label: 'Describe cog', kind: 'menu', protocol: 'host/resource-item@1', requests: ['id', 'name'], action: { kind: 'info' } },
+  { id: 'open', label: 'Show cog face', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'openView', point: 'host/resource-tab', offer: 'face' } },
+  { id: 'purge', label: 'Purge cog', kind: 'menu', protocol: 'host/resource-item@1', requests: ['name', 'type'], action: { kind: 'command', confirm: { title: 'Purge?', body: 'It goes.', verb: 'Purge' } } },
+], [
+  { target: 'host/resource-tab', offer: 'face', when: [{ type: ITEMS }, { label: 'app' }] },
+  { target: 'host/resource-item', offer: 'tell', when: [{ serves: ITEMS }] },
+  { target: 'host/resource-item', offer: 'open' },
+  { target: 'host/resource-item', offer: 'purge', when: [{ type: ITEMS }] },
+]);
+const bolts = contributor('bolts', [
+  { id: 'face', label: 'Bolt face', kind: 'view', protocol: 'host/resource-tab@1', requests: [] },
+  { id: 'tell', label: 'Describe bolt', kind: 'menu', protocol: 'host/resource-item@1', requests: ['id', 'name'], action: { kind: 'info' } },
+], [{ target: 'host/resource-tab', offer: 'face' }, { target: 'host/resource-item', offer: 'tell' }]);
+const tags = contributor('tags', [
+  { id: 'tagged', label: 'Tagged cog', kind: 'menu', protocol: 'host/resource-item@1', requests: ['id', 'name'], action: { kind: 'info' } },
+  { id: 'wipe', label: 'Wipe cog', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'command', confirm: { title: 'Wipe?', body: 'All goes.', verb: 'Wipe', destructive: true } } },
+], [{ target: 'host/resource-item', offer: 'tagged', when: [{ label: 'app' }] }, { target: 'host/resource-item', offer: 'wipe' }]);
+const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [], offers: [], bindings: [] }) };
+
+const NO_LANE: readonly never[] = [];
+const NO_SHELLS: readonly never[] = [];
+type Row = { readonly key: string; readonly name: string };
+function recordOf(name: string, { connection = 'west', incarnation = `uid-${name}` }: { readonly connection?: string; readonly incarnation?: string } = {}): HostRecord {
+  return {
+    key: name, addressKey: `key-${name}`, targetId: 'items', route: { connection },
+    // What the page says of the object is not what a contributor is told.
+    displayName: `Page words for ${name}`,
+    record: {
+      reference: { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: name }, ...(incarnation === '' ? {} : { incarnation }) },
+      body: {}, representation: { id: 'v1', revision: '1' }, coverage: { kind: 'complete', paths: [] },
+    },
+  };
+}
+
+function hold(name: string, called = `Held ${name}`): void {
+  host.held.set(`key-${name}`, { reference: { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: name }, incarnation: `uid-${name}` }, name: called, scope: [], version: 'v1' });
+}
+
+const changed = () => {
+  act(() => {
+    for (const listener of host.told) {
+      listener({ data: { pluginId: '', connectionId: '', key: '' } });
+    }
+  });
+};
+
+const ROWS: readonly Row[] = Array.from({ length: 100 }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
+
+type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord };
+/** The Overview of the fixture's owner as typed content, which cards of others follow: its one section says `Owner facts`. */
+const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }] };
+
+/** What a test does with a page once its record has gone silent and answered again. */
+type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
+
+async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [] }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
+  const authority = new ExtensionAuthority();
+  await authority.replaceSources([...contributors, owner]);
+  let record: HostRecord | undefined = recordOf('first');
+  const listeners = new Set<() => void>();
+  const subscribe = (notify: () => void) => {
+    listeners.add(notify);
+    return () => {
+      listeners.delete(notify);
+    };
+  };
+
+  const show = (next: HostRecord | undefined) => {
+    act(() => {
+      record = next;
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
+  // What the page says of its source, and whether its view has a `record` at all: a page leaves it out while it reads again. `record` is a function of the test's own in place of the fixture's.
+  let page: { readonly state: DetailSource['state']; readonly refreshing: boolean; readonly recorded: boolean; readonly record?: () => HostRecord | undefined } = { state: { kind: 'ready' }, refreshing: false, recorded: true };
+  const say = (next: Partial<typeof page>) => {
+    act(() => {
+      page = { ...page, ...next };
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
+  let arrived = !late;
+  const arrive = () => {
+    act(() => {
+      arrived = true;
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
+  let rows: readonly Row[] = ROWS;
+  const leave = (name: string) => {
+    act(() => {
+      rows = rows.filter((row) => row.name !== name);
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
+  let readiness = 'CONNECTED';
+  const statuses = new Set<() => void>();
+  const disconnect = () => {
+    act(() => {
+      readiness = 'DISCONNECTED';
+      for (const notify of statuses) {
+        notify();
+      }
+    });
+  };
+
+  let notices!: NoticesStore;
+  const detail: DetailPageV1 = {
+    kind: 'detail', resourceType: 'type:acme/items',
+    definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'items', label: 'Items' }, tabs: [{ id: 'main', label: 'Overview' }] },
+    usePage: ({ route }) => {
+      notices = useNotices().store;
+      const shown = useSyncExternalStore(subscribe, () => record);
+      const name = route.params.name ?? '';
+      const here = useSyncExternalStore(subscribe, () => arrived);
+      const recordNow = useCallback(() => (name === 'first' ? shown : here ? recordOf(name) : undefined), [name, shown, here]);
+      const said = useSyncExternalStore(subscribe, () => page);
+      const source = useMemo<DetailSource>(() => ({
+        state: said.state, refreshing: said.refreshing, refresh: async () => undefined,
+        view: { tabs: { main: overview ? OWNED : { kind: 'custom', content: 'Owner overview' } } },
+      }), [said]);
+      return { scope: NO_LANE, source, ...(said.recorded ? { record: said.record ?? recordNow } : {}) };
+    },
+  };
+  const list: ListPageV1<Row> = {
+    kind: 'list',
+    definition: {
+      title: 'Items', nouns: { one: 'Item', other: 'Items' }, lines: 1, getRowKey: (row) => row.key, searchText: (row) => row.name,
+      columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => <button type="button">{row.name}</button> }],
+      rowDetail: (row) => ({ page: 'item', params: { name: row.name } }),
+    },
+    usePage: (): ListPageViewV1<Row> => {
+      notices = useNotices().store;
+      const listed = useSyncExternalStore(subscribe, () => rows);
+      const source = useMemo(() => ({ state: { kind: 'ready' as const }, rows: listed, complete: true, refreshing: false, refresh: async () => undefined }), [listed]);
+      return { frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source, record: (row) => recordOfRow(row.name), typeTarget: { provider: 'acme', authority: 'saved', type: 'items', scope: [] } };
+    },
+  };
+  // The page of a connection: it names no object.
+  const summary: OverviewPageV1 = {
+    kind: 'overview', definition: { title: 'Summary', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }] },
+    usePage: () => ({ source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: { tabs: { main: OWNED } } } }),
+  };
+  const contribution = acme({ pages: { ...acme().pages, item: detail, items: list, summary }, home: 'items' });
+  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }, ...others]);
+  const here = kind === 'detail' ? { plugin: 'owner', contribution: 'item', params: { name: 'first', connection: 'west' } } : { plugin: 'owner', contribution: kind === 'list' ? 'items' : 'summary', params: { connection: 'west' } };
+  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
+  const session = openSession(memoryStorage(text).storage, text);
+  let tabs!: TabsStore;
+  // As the window's screen has them: what placements ask of connections is read beside the pages.
+  render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+    terminals={{ shells: { getSnapshot: () => NO_SHELLS, subscribe: () => () => undefined } }}
+    session={{ ...session, attach: (parts) => {
+      tabs = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } }}
+    connections={{ ...unusedVerbs, states: async () => ({ owner: [{ connection: { id: 'west', name: 'west' }, readiness }] }), start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
+      statuses.add(notify);
+      return () => {
+        statuses.delete(notify);
+      };
+    } }} />
+  </ExtensionAuthorityContext.Provider></MenuHost></QueryClientProvider>);
+  await (kind === 'list' ? screen.findByRole('button', { name: 'row-0' }) : screen.findByText(kind === 'detail' && !overview ? 'Owner overview' : 'Owner facts'));
+  // The rows have the menu that opens on them once the code of the host's points is there.
+  if (kind === 'list' && contributors.length > 0) {
+    await waitFor(() => {
+      expect(document.querySelector('[data-extension-slot~="host/resource-item"]')).not.toBeNull();
+    });
+  }
+
+  return { authority, tabs, show, say, arrive, leave, disconnect, notices: () => notices };
+}
+
+const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
+const menuNames = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
+const openHeader = async () => userEvent.click(await screen.findByRole('button', { name: /^More actions for/ }));
+const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr')!;
+const openRow = (name: string) => fireEvent.contextMenu(rowOf(name), { button: 2, clientX: 40, clientY: 60 });
+const told = (store: NoticesStore) => store.selectors.recent().map((record) => [record.source, record.text]);
+
+// jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 600 : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 1117 : 0;
+} });
+
+beforeAll(async () => {
+  installDialog();
+  installPopover();
+  await Promise.all([import('./ServesFollowers'), import('./openLinked'), import('./LinkedFollower')]);
+});
+afterAll(() => {
+  teardown();
+});
+beforeEach(async () => {
+  provideKeymapBindings(window, (await memoryBindings()).bindings);
+  host.held.clear();
+  hold('first', 'Wheel');
+  for (const row of ROWS) {
+    hold(row.name);
+  }
+
+  host.asks.length = 0;
+  host.released.length = 0;
+  host.confirm.mockReset();
+  host.label = 'yes';
+  host.actions = [];
+  host.gate = undefined;
+  // As the binding answers: a promise that can be cancelled.
+  readAsset.mockReset().mockImplementation((id: string, _generation, role) => assetRead(role === 'features' ? cardCode.get(id) ?? features : views));
+  vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
+});
+afterEach(() => {
+  provideKeymapBindings(window, undefined);
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('the host\'s points on the page of a resource', () => {
+  it('puts the tabs and items of plugins that own no type on a page that gives no scope key, in one order whatever the install order, from the host\'s reading', async () => {
+    await mount('detail');
+    await screen.findByRole('tab', { name: 'Cog face' });
+    expect(tabNames()).toEqual(['Overview', 'Bolt face', 'Cog face']);
+    await userEvent.click(screen.getByRole('tab', { name: 'Cog face' }));
+    const face = await screen.findByText(/^Face /);
+    expect(JSON.parse(face.textContent.slice(5))).toEqual({ connection: 'west', id: 'first', name: 'Wheel', plugin: 'owner', scope: [], type: 'items', version: 'v1' });
+    await openHeader();
+    expect(menuNames()).toEqual(['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    // An item of the menu opens its plugin's tab on this same page.
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await openHeader();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Show cog face' }));
+    expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+    // One call to the host for the page: its reading and its labels.
+    expect(host.asks).toHaveLength(1);
+    expect(host.asks[0].slice(0, 3)).toEqual(['owner', 'west', 'key-first']);
+  });
+
+  it('has no point for a page with no record, a record of another connection or one with no incarnation, and takes it when the record comes', async () => {
+    const { show } = await mount('detail');
+    await screen.findByRole('tab', { name: 'Cog face' });
+    for (const record of [recordOf('first', { connection: 'east' }), recordOf('first', { incarnation: '' })]) {
+      show(record);
+      await waitFor(() => {
+        expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+      });
+      expect(screen.queryByRole('tab', { name: 'Bolt face' })).toBeNull();
+    }
+
+    show(recordOf('first'));
+    expect(await screen.findByRole('tab', { name: 'Cog face' })).toBeTruthy();
+  });
+
+  async function chosen(tab = 'Cog face', contributors?: readonly ExtensionSource[]) {
+    const page = await mount('detail', contributors);
+    await userEvent.click(await screen.findByRole('tab', { name: tab }));
+    return { ...page, face: await screen.findByText(/^Face /) };
+  }
+
+  const stays = (face: HTMLElement, tab = 'Cog face') => {
+    expect(screen.getByRole('tab', { name: tab, selected: true })).toBeTruthy();
+    // The same element: the view was not mounted again.
+    expect(screen.getByText(/^Face /)).toBe(face);
+    expect(face.isConnected).toBe(true);
+    expect(host.released).toEqual([]);
+  };
+
+  it('keeps the chosen tab and its view when the object changes in what the view is not told', async () => {
+    const { face } = await chosen('Bolt face');
+    hold('first', 'Wheel turned');
+    changed();
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(2);
+    });
+    await act(async () => undefined);
+    stays(face, 'Bolt face');
+  });
+
+  it('keeps the chosen tab when the object changes in what the view is told, and tells it what the host reads now', async () => {
+    await chosen();
+    hold('first', 'Wheel turned');
+    changed();
+    expect(await screen.findByText(/^Face .*Wheel turned/)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+  });
+
+  it('keeps the chosen tab while the page has nothing current to name: its record answers nothing, or it gives none while it reads again', async () => {
+    const { face, show, say } = await chosen();
+    show(undefined);
+    await act(async () => undefined);
+    stays(face);
+    show(recordOf('first'));
+    await act(async () => undefined);
+    stays(face);
+    say({ refreshing: true, recorded: false });
+    await act(async () => undefined);
+    stays(face);
+    say({ state: { kind: 'loading' }, refreshing: false });
+    await act(async () => undefined);
+    stays(face);
+  });
+
+  /** The tab is chosen, and the page's record goes silent and then answers for the same object again: one function all the way, whose answer changes under it, as a page's does. */
+  async function answeredAgain(tab?: string, contributors?: readonly ExtensionSource[]) {
+    const page = await chosen(tab, contributors);
+    let answer: HostRecord | undefined;
+    const record = () => answer;
+    page.say({ record, refreshing: true });
+    await act(async () => undefined);
+    stays(page.face, tab);
+    const answers = async (next: HostRecord) => {
+      answer = next;
+      // The page is drawn again, and then the host's points are, for the host's next reading of the object.
+      page.say({ refreshing: false });
+      const asked = host.asks.length;
+      changed();
+      await waitFor(() => {
+        expect(host.asks.length).toBeGreaterThan(asked);
+      });
+      await act(async () => undefined);
+    };
+
+    await answers(recordOf('first'));
+    return { ...page, answers };
+  }
+
+  it('keeps the chosen tab and its view when the same record function is silent and then answers again for the same object', async () => {
+    const { face } = await answeredAgain();
+    stays(face);
+  });
+
+  it.each([
+    ['another object is shown', async ({ answers }) => answers(recordOf('first', { incarnation: 'uid-other' }))],
+    ['the object is deleted', async () => {
+      host.held.delete('key-first');
+      changed();
+    }],
+    ['its offer is turned off', async ({ authority }) => {
+      act(() => {
+        authority.setSwitches({ enabled: true, disabled: new Set(['cogs/face']) });
+      });
+    }],
+    ['the connection ends', async ({ disconnect }) => {
+      disconnect();
+    }],
+  ] satisfies Array<[string, (page: AnsweredAgain) => Promise<void>]>)('after that, takes the tab away at once when %s', async (_said, happen) => {
+    const page = await answeredAgain();
+    stays(page.face);
+    await happen(page);
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+  });
+
+  it('after that, takes the tab away at once when the label it is offered for is removed', async () => {
+    const tabbed = contributor('pins', [{ id: 'face', label: 'Pin face', kind: 'view', protocol: 'host/resource-tab@1', requests: [] }], [{ target: 'host/resource-tab', offer: 'face', when: [{ label: 'app' }] }]);
+    const { face } = await answeredAgain('Pin face', [tabbed]);
+    stays(face, 'Pin face');
+    host.label = 'no';
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Pin face' })).toBeNull();
+    });
+  });
+
+  it.each([
+    ['access to it ends', { state: { kind: 'denied', message: 'No.' } }],
+    ['it is deleted', { state: { kind: 'not-found', message: 'Gone.' } }],
+    ['the read of it fails', { state: { kind: 'failed', message: 'No answer.' } }],
+  ] as const)('takes the tab away at once when the page says that %s', async (_said, state) => {
+    const { say } = await chosen();
+    say({ ...state, recorded: false });
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+  });
+
+  it('takes the tab away when the host no longer holds the object, also while the page has nothing to name', async () => {
+    const { show } = await chosen();
+    show(undefined);
+    host.held.delete('key-first');
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+  });
+
+  it('drops the choice when another object is shown', async () => {
+    const { show } = await chosen();
+    show(recordOf('first', { incarnation: 'uid-other' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+    show(recordOf('first'));
+    expect(await screen.findByRole('tab', { name: 'Cog face', selected: false })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+  });
+
+  it('takes away a tab that no longer applies', async () => {
+    const tabbed = contributor('pins', [{ id: 'face', label: 'Pin face', kind: 'view', protocol: 'host/resource-tab@1', requests: [] }], [{ target: 'host/resource-tab', offer: 'face', when: [{ label: 'app' }] }]);
+    await mount('detail', [tabbed]);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Pin face' }));
+    host.label = 'no';
+    hold('first', 'Wheel');
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Pin face' })).toBeNull();
+    });
+  });
+
+  it('draws nothing of what the host does not hold, draws it when the host does, and takes it away when it goes', async () => {
+    host.held.delete('key-first');
+    await mount('detail');
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(1);
+    });
+    expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    hold('first', 'Wheel');
+    changed();
+    expect(await screen.findByRole('tab', { name: 'Cog face' })).toBeTruthy();
+    host.held.delete('key-first');
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+  });
+
+  it('asks nothing and shows nothing more where no plugin offers anything at the host\'s points', async () => {
+    await mount('detail', []);
+    await act(async () => undefined);
+    expect(tabNames()).toEqual(['Overview']);
+    expect(host.asks).toEqual([]);
+  });
+
+  it('asks before a command with the host\'s name for the resource, and names it by its address key', async () => {
+    host.confirm.mockResolvedValue(true);
+    const { notices } = await mount('detail');
+    await screen.findByRole('tab', { name: 'Cog face' });
+    await openHeader();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Purge cog' }));
+    await waitFor(() => {
+      expect(told(notices())).toContainEqual(['cogs', 'Purged']);
+    });
+    expect(host.confirm).toHaveBeenCalledOnce();
+    expect(host.confirm.mock.calls[0]).toEqual(['cogs', {
+      point: 'host/resource-item', offer: 'cogs/purge', ownerGeneration: expect.any(String), contributorGeneration: 'cogs-life', input: { name: 'Wheel', type: 'items' },
+      target: { subject: 'owner', scopeKey: 'uid-first', connection: 'west', label: 'Wheel', resource: { plugin: 'owner', key: 'key-first' } },
+    }]);
+    // The same request is what the host's Go is tested to take (`backend/pkg/actions/command_window_test.go`).
+    expect({ ...host.confirm.mock.calls[0][1] as Record<string, unknown>, ownerGeneration: 'build' }).toEqual(JSON.parse(sent));
+  });
+});
+
+describe('the host\'s points on the rows of a list', () => {
+  it('asks the host of one row only when a person shows intent, and its items are told that row', async () => {
+    const { notices } = await mount('list');
+    await act(async () => undefined);
+    expect(host.asks).toEqual([]);
+    fireEvent.pointerOver(rowOf('row-7'));
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(1);
+    });
+    expect(host.asks[0].slice(0, 3)).toEqual(['owner', 'west', 'key-row-7']);
+    await act(async () => undefined);
+    openRow('row-7');
+    expect(menuNames()).toEqual(['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Describe cog' }));
+    await waitFor(() => {
+      expect(told(notices())).toContainEqual(['cogs', 'About Held row-7 row-7']);
+    });
+  });
+
+  it('takes the focus of a row for intent, as the keyboard gives it', async () => {
+    await mount('list');
+    act(() => {
+      screen.getByRole('button', { name: 'row-3' }).focus();
+    });
+    await waitFor(() => {
+      expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-3']);
+    });
+    await act(async () => undefined);
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'row-3' }));
+    expect(menuNames()).toContain('Describe cog');
+  });
+
+  it('leaves the items of the host\'s points out of a menu opened before the answer, and has them in the next', async () => {
+    await mount('list');
+    host.held.delete('key-row-2');
+    fireEvent.pointerOver(rowOf('row-2'));
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(1);
+    });
+    openRow('row-2');
+    expect(screen.queryByRole('menuitem', { name: 'Describe cog' })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    hold('row-2');
+    changed();
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(2);
+    });
+    await act(async () => undefined);
+    openRow('row-2');
+    expect(menuNames()).toContain('Describe cog');
+    // What the host holds no more takes the open menu with it.
+    host.held.delete('key-row-2');
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+  });
+
+  it('opens a row\'s own page with the contributor\'s tab selected', async () => {
+    const { tabs } = await mount('list');
+    fireEvent.pointerOver(rowOf('row-5'));
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(1);
+    });
+    await act(async () => undefined);
+    openRow('row-5');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Show cog face' }));
+    expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+    expect(tabs.getSnapshot().tabs.T.location.route).toMatchObject({ contribution: 'item', params: { name: 'row-5' } });
+    expect(await screen.findByText(/"id":"row-5"/)).toBeTruthy();
+  });
+});
+
+/** Waits past the rest a pointer takes on a row before it is asked about. */
+const rest = async (name: string) => {
+  fireEvent.pointerOver(rowOf(name));
+  await waitFor(() => {
+    expect(host.asks.map((ask) => ask[2])).toContain(`key-${name}`);
+  });
+  await act(async () => undefined);
+};
+
+const item = (name: string) => screen.getByRole('menuitem', { name });
+
+describe('an item that opens a tab, on a page that is not yet complete', () => {
+  it('selects the tab when the record of the page comes after the page, and says nothing before', async () => {
+    const { arrive, notices } = await mount('list', [cogs, bolts], { late: true });
+    await rest('row-5');
+    openRow('row-5');
+    await userEvent.click(item('Show cog face'));
+    await screen.findByText('Owner overview');
+    await act(async () => undefined);
+    expect(told(notices())).toEqual([]);
+    arrive();
+    expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+    expect(told(notices())).toEqual([]);
+  });
+
+  it('selects the tab when the host answers of the record after the page is drawn, and says nothing before', async () => {
+    const { arrive, notices } = await mount('list', [cogs, bolts], { late: true });
+    await rest('row-5');
+    openRow('row-5');
+    await userEvent.click(item('Show cog face'));
+    await screen.findByText('Owner overview');
+    // The list and its row are gone: the page asks anew when its record comes, and the answer waits.
+    const { promise, resolve } = Promise.withResolvers<void>();
+    host.gate = promise;
+    arrive();
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(2);
+    });
+    expect(told(notices())).toEqual([]);
+    await act(async () => {
+      resolve();
+    });
+    expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+    expect(told(notices())).toEqual([]);
+  });
+});
+
+describe('a row menu of the host\'s points', () => {
+  it('puts the plugins\' items after the actions of the owner', async () => {
+    host.actions = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
+      { id: 'drain', label: 'Drain', description: '', icon: '', streaming: false, scope: 'instance', effect: 'destructive' }];
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Restart', 'Drain', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    });
+  });
+
+  it('draws a command that destroys as the owner\'s own are drawn', async () => {
+    await mount('list', [cogs, tags]);
+    await rest('row-1');
+    openRow('row-1');
+    expect(item('Wipe cog').hasAttribute('data-ov-destructive')).toBe(true);
+    expect(item('Purge cog').hasAttribute('data-ov-destructive')).toBe(false);
+  });
+
+  it('stays open when a label goes, with that plugin\'s item off in its place', async () => {
+    await mount('list', [cogs, tags]);
+    await rest('row-1');
+    openRow('row-1');
+    const before = menuNames();
+    expect(before).toContain('Tagged cog');
+    host.label = 'no';
+    changed();
+    await waitFor(() => {
+      expect(item('Tagged cog').getAttribute('aria-disabled')).toBe('true');
+    });
+    expect(menuNames()).toEqual(before);
+    expect(item('Describe cog').getAttribute('aria-disabled')).toBeNull();
+    host.label = 'yes';
+    changed();
+    await waitFor(() => {
+      expect(item('Tagged cog').getAttribute('aria-disabled')).toBeNull();
+    });
+  });
+
+  it('asks only of a row the pointer rests on, not of one it crosses', async () => {
+    await mount('list');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (const name of ['row-1', 'row-2', 'row-3']) {
+        fireEvent.pointerOver(rowOf(name));
+        await act(async () => vi.advanceTimersByTimeAsync(20));
+      }
+
+      await act(async () => vi.advanceTimersByTimeAsync(200));
+      expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-3']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks nothing of a row of another connection', async () => {
+    await mount('list', [cogs, bolts], { recordOfRow: (name) => recordOf(name, name === 'row-1' ? { connection: 'east' } : {}) });
+    // The focus asks at once, so that nothing of the row is still on its way when the next is asked.
+    act(() => {
+      screen.getByRole('button', { name: 'row-1' }).focus();
+    });
+    await rest('row-2');
+    expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-2']);
+  });
+
+  it('has no item for a row whose key another object stands at', async () => {
+    host.held.set('key-row-1', { reference: { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: 'row-1' }, incarnation: 'uid-other' }, name: 'Another', scope: [] });
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    expect(screen.queryByRole('menuitem', { name: 'Describe cog' })).toBeNull();
+  });
+
+  it('lets go of the row the pointer left for another', async () => {
+    await mount('list');
+    await rest('row-1');
+    expect(host.released).toEqual([]);
+    await rest('row-2');
+    await waitFor(() => {
+      expect(host.released.map((release) => release[2])).toEqual(['key-row-1']);
+    });
+  });
+
+  it('ends with its row, and with it the question of a command chosen there', async () => {
+    const cancel = vi.fn(async () => undefined);
+    host.confirm.mockReturnValue(Object.assign(new Promise<boolean>(() => undefined), { cancel }));
+    const { leave } = await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await userEvent.click(item('Purge cog'));
+    await waitFor(() => {
+      expect(host.confirm).toHaveBeenCalledOnce();
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    leave('row-1');
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe('the page\'s menu of the host\'s points', () => {
+  it('stays open when a label goes, with that plugin\'s item off in its place', async () => {
+    await mount('detail', [cogs, tags]);
+    await openHeader();
+    await screen.findByRole('menuitem', { name: 'Tagged cog' });
+    const before = menuNames();
+    host.label = 'no';
+    changed();
+    await waitFor(() => {
+      expect(item('Tagged cog').getAttribute('aria-disabled')).toBe('true');
+    });
+    expect(menuNames()).toEqual(before);
+  });
+});
+
+describe('what the page of a resource draws of an object that is not the record\'s', () => {
+  it('draws nothing where the host holds another incarnation at the key', async () => {
+    host.held.set('key-first', { reference: { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: 'first' }, incarnation: 'uid-other' }, name: 'Another', scope: [] });
+    await mount('detail');
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(1);
+    });
+    await act(async () => undefined);
+    expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+  });
+});
+
+describe('a command whose question cannot be asked', () => {
+  it('is said to the person, and one that is declined is not', async () => {
+    const { notices } = await mount('detail');
+    await screen.findByRole('tab', { name: 'Cog face' });
+    host.confirm.mockResolvedValueOnce(false);
+    await openHeader();
+    await userEvent.click(item('Purge cog'));
+    await waitFor(() => {
+      expect(host.confirm).toHaveBeenCalledOnce();
+    });
+    await act(async () => undefined);
+    expect(told(notices())).toEqual([]);
+    host.confirm.mockRejectedValueOnce(new Error('refused'));
+    await openHeader();
+    await userEvent.click(item('Purge cog'));
+    await waitFor(() => {
+      expect(told(notices())).toEqual([['cogs', 'This was not confirmed, so it did not run.']]);
+    });
+  });
+});
+
+// Cards of others in the Overview of a resource, at the host's point `resource-section`: after everything of the page's own.
+
+/** What a card's code does, by the offer's id. */
+const CARDS: Readonly<Record<string, string>> = {
+  card: 'function(p){return {label:\'Held\',value:String(p.name)};}',
+  slow: 'function(){return new Promise(function(){});}',
+  stall: 'function(){return new Promise(function(){});}',
+  broken: 'function(){throw new Error(\'Not today\');}',
+};
+/** The features of each plugin of cards: a module exports its own offers and no other. */
+const cardCode = new Map<string, string>();
+
+/** A plugin of one card or more at the host's point, each named `<Plugin> card` where it has one. */
+function carded(id: string, cards: ReadonlyArray<{ readonly label?: string; readonly run?: keyof typeof CARDS; readonly when?: ExtensionEdge['when'] }> = [{}]): ExtensionSource {
+  const offers = cards.map(({ run = 'card' }) => run);
+  cardCode.set(id, `System.register([],function(ex){return {execute:function(){${offers.map((run) => `ex('${run}',${CARDS[run]});`).join('')}}};});`);
+  return contributor(id,
+    cards.map((card, at) => ({ id: offers[at], label: card.label ?? `${id} card`, kind: 'section', protocol: 'host/resource-section@1', requests: ['name'] })),
+    cards.map((card, at) => ({ target: 'host/resource-section', offer: offers[at], ...(card.when === undefined ? {} : { when: card.when }) })));
+}
+
+/** The headings of the Overview, in the order a person reads them. */
+const headings = () => [...document.querySelectorAll('[data-detail-part="overview"] [data-ov-part="heading"]')].map((heading) => heading.textContent);
+const cardOf = (title: string) => screen.getByRole('heading', { name: title }).closest<HTMLElement>('[data-ov-part="section-card"]')!;
+const shownCards = async (...titles: readonly string[]) => {
+  await waitFor(() => {
+    expect(headings()).toEqual(['Owner facts', ...titles]);
+  });
+};
+
+describe('the host\'s cards in the Overview of a resource', () => {
+  it('draws a card after the page\'s own on a page whose owner places no outlet, with the plugin\'s name and the host\'s reading', async () => {
+    await mount('detail', [carded('gears')], { overview: true });
+    await shownCards('gears card');
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('HeldWheel');
+    });
+    expect(cardOf('gears card').querySelector('[data-ov-part="meta"]')).toHaveTextContent('gears');
+  });
+
+  it('holds each of type, label and serves alone and together, draws nothing while one is not known, keeps a drawn card, and adds a late one after the others', async () => {
+    host.label = 'unknown';
+    const { authority } = await mount('detail', [
+      carded('a-tag', [{ when: [{ label: 'app' }] }]),
+      carded('b-type', [{ when: [{ type: ITEMS }] }]),
+      carded('c-serves', [{ when: [{ serves: ITEMS }] }]),
+      carded('d-all', [{ when: [{ type: ITEMS }, { label: 'app' }, { serves: ITEMS }] }]),
+    ], { overview: true });
+    await shownCards('b-type card', 'c-serves card');
+    const read = cardOf('b-type card');
+    host.label = 'yes';
+    changed();
+    // What the person reads stays where it is: the late cards come after, though the host's order puts them before.
+    await shownCards('b-type card', 'c-serves card', 'a-tag card', 'd-all card');
+    expect(cardOf('b-type card')).toBe(read);
+    host.label = 'unknown';
+    changed();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(headings()).toEqual(['Owner facts', 'b-type card', 'c-serves card', 'a-tag card', 'd-all card']);
+    host.label = 'no';
+    changed();
+    await shownCards('b-type card', 'c-serves card');
+    expect(authority.catalogue().waiting).toEqual([]);
+  });
+
+  it.each([['as installed', false], ['the other way round', true]])('draws the same six cards in the same order %s, two of one plugin, and says the rest are over the limit', async (_case, reversed) => {
+    const plugins = [
+      carded('p1', [{ label: 'p1 first' }, { run: 'slow', label: 'p1 second' }, { run: 'broken', label: 'p1 third' }]),
+      ...['p2', 'p3', 'p4', 'p5', 'p6'].map((id) => carded(id)),
+    ];
+    const { authority } = await mount('detail', reversed ? [...plugins].reverse() : plugins, { overview: true });
+    // p1 has two places: `broken` is its third in the order of the offers' ids.
+    await shownCards('p1 third', 'p1 first', 'p2 card', 'p3 card', 'p4 card', 'p5 card');
+    const states = new Map(authority.catalogue().points.find(({ point }) => point === 'host/resource-section')!.entries.map((entry) => [entry.offer, entry.state]));
+    expect([states.get('p1/slow'), states.get('p6/card'), states.get('p5/card')]).toEqual(['over', 'over', 'active']);
+  });
+
+  it('draws the value of each card when another never answers or fails', async () => {
+    await mount('detail', [carded('a', [{ run: 'slow' }]), carded('b', [{ run: 'broken' }]), carded('c')], { overview: true });
+    await shownCards('a card', 'b card', 'c card');
+    await waitFor(() => {
+      expect(cardOf('c card')).toHaveTextContent('HeldWheel');
+      expect(cardOf('b card')).toHaveTextContent('Information unavailable.');
+    });
+    expect(within(cardOf('b card')).getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(within(cardOf('a card')).getByRole('group', { name: 'a card, a' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('Owner facts')).toBeVisible();
+  });
+
+  it('leaves a card on screen while it applies: on a full page one that comes to apply later waits, whatever its order, and the Extensions page says why', async () => {
+    host.label = 'unknown';
+    // Its id comes first, and so its place in the host's order.
+    const { authority } = await mount('detail', [carded('a-tag', [{ when: [{ label: 'app' }] }]), ...['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => carded(id))], { overview: true });
+    const six = ['p1 card', 'p2 card', 'p3 card', 'p4 card', 'p5 card', 'p6 card'];
+    await shownCards(...six);
+    host.label = 'yes';
+    const asked = host.asks.length;
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(headings()).toEqual(['Owner facts', ...six]);
+    const entry = authority.catalogue().points.find(({ point }) => point === 'host/resource-section')!.entries.find(({ offer }) => offer === 'a-tag/card');
+    expect(entry?.when).toContain('a page shows at most 6 cards, 2 of one plugin, and keeps those on screen');
+    // A card that goes makes room, after the others.
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(['p3/card']) });
+    });
+    await shownCards('p1 card', 'p2 card', 'p4 card', 'p5 card', 'p6 card', 'a-tag card');
+  });
+
+  it('keeps the focus on a card after a Retry by keyboard', async () => {
+    await mount('detail', [carded('b', [{ run: 'broken' }])], { overview: true });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' })).not.toBe(retry);
+    });
+    expect(cardOf('b card').contains(document.activeElement)).toBe(true);
+  });
+
+  it('tells a card that reads links that there is nothing to read them from, where the window reads no graph', async () => {
+    const offer: ExtensionOffer = { id: 'claim', label: 'Claim', kind: 'section', protocol: 'host/resource-section@1', requests: [], linked: { of: 'owner', kinds: ['widgets'] } };
+    cardCode.set('nuts', 'System.register([],function(ex){return {execute:function(){ex(\'claim\',function(p,linked){return {label:\'Links\',value:linked.state};});}};});');
+    await mount('detail', [contributor('nuts', [offer], [{ target: 'host/resource-section', offer: 'claim' }])], { overview: true });
+    await shownCards('Claim');
+    await waitFor(() => {
+      expect(cardOf('Claim')).toHaveTextContent('Linksunavailable');
+    });
+  });
+
+  it('shows the value of each of six cards of a page', async () => {
+    await mount('detail', ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => carded(id)), { overview: true });
+    await shownCards('p1 card', 'p2 card', 'p3 card', 'p4 card', 'p5 card', 'p6 card');
+    await waitFor(() => {
+      expect(['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((id) => cardOf(`${id} card`).textContent?.includes('HeldWheel'))).toEqual([true, true, true, true, true, true]);
+    });
+  });
+
+  it('draws the value of another plugin\'s card while both cards of one plugin never answer', async () => {
+    await mount('detail', [carded('a', [{ run: 'slow', label: 'a one' }, { run: 'stall', label: 'a two' }]), carded('c')], { overview: true });
+    await shownCards('a one', 'a two', 'c card');
+    await waitFor(() => {
+      expect(cardOf('c card')).toHaveTextContent('HeldWheel');
+    });
+  });
+
+  it('says on a card the name the inventory gives its plugin, made plain, and never the one its code gives', async () => {
+    const coded = acme();
+    await mount('detail', [carded('gears')], { overview: true, others: [{ id: 'gears', phase: 'ready', name: 'Gears\u202e  Inc', generation: 'gears-life', contribution: { ...coded, plugin: { ...coded.plugin, name: 'Omniview' } } }] });
+    await shownCards('gears card');
+    expect(cardOf('gears card').querySelector('[data-ov-part="meta"]')).toHaveTextContent('Gears Inc');
+    await waitFor(() => {
+      expect(within(cardOf('gears card')).getByRole('group', { name: 'gears card, Gears Inc' })).toHaveTextContent('HeldWheel');
+    });
+  });
+
+  it('has no card on the page of a connection, which names no resource', async () => {
+    await mount('summary', [carded('gears'), cogs], { overview: true });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(headings()).toEqual(['Owner facts']);
+    expect(host.asks).toEqual([]);
+  });
+});

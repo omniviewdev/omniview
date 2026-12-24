@@ -18,7 +18,7 @@ describe('Button', () => {
     expect(button).toHaveProperty('dataset.ovVariant', 'secondary');
     expect(button).toHaveProperty('dataset.ovTone', 'neutral');
     expect(button).toHaveProperty('dataset.ovSize', 'standard');
-    for (const attribute of ['title', 'style', 'aria-disabled', 'aria-busy', 'aria-describedby', 'disabled', 'tabindex']) {
+    for (const attribute of ['title', 'style', 'aria-disabled', 'aria-busy', 'aria-describedby', 'disabled']) {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
   });
@@ -30,6 +30,17 @@ describe('Button', () => {
 
     rerender(<Button {...menuTrigger('actions', undefined, 'context')}>Actions</Button>);
     expect(button.hasAttribute('aria-haspopup')).toBe(false);
+  });
+
+  it('distinguishes a selected command from opening its editor', () => {
+    const { rerender } = render(<Button pressed>Present</Button>);
+    const toggle = screen.getByRole('button', { name: 'Present', pressed: true });
+    expect(toggle.hasAttribute('aria-expanded')).toBe(false);
+
+    rerender(<><Button aria-expanded aria-controls="values" description="Applied">Any of</Button><div id="values">Values</div></>);
+    const editor = screen.getByRole('button', { name: 'Any of', expanded: true, description: 'Applied' });
+    expect(editor.hasAttribute('aria-pressed')).toBe(false);
+    expect(document.getElementById(editor.getAttribute('aria-controls') ?? '')?.textContent).toBe('Values');
   });
 
   it('never submits a form: it is a command, not a submitter', () => {
@@ -147,6 +158,41 @@ describe('Button', () => {
     });
   });
 
+  describe('with a chevron (a command that opens a menu)', () => {
+    it('draws a decorative 12 px chevron after the label, and the name stays the text', () => {
+      render(<Button chevron>Logs</Button>);
+      const button = screen.getByRole('button', { name: 'Logs' });
+      const glyph = button.lastElementChild;
+      expect(glyph).toBeInstanceOf(SVGElement);
+      expect(glyph?.getAttribute('aria-hidden')).toBe('true');
+      expect(glyph?.getAttribute('data-ov-glyph')).toBe('chevron-down');
+      expect(glyph?.getAttribute('data-ov-size')).toBe('12');
+      expect(button.textContent).toBe('Logs');
+      expect(button.lastChild).toBe(glyph);
+    });
+
+    it('keeps its leading icon first and the label between the two glyphs', () => {
+      render(<Button icon="box" chevron>Logs</Button>);
+      const button = screen.getByRole('button', { name: 'Logs' });
+      expect([...button.childNodes].map((node) => node instanceof Element ? node.getAttribute('data-ov-glyph') : node.textContent)).toEqual(['box', 'Logs', 'chevron-down']);
+    });
+
+    it('is drawn while the command is unavailable too, so the control keeps its shape, and the reason stays its description', () => {
+      render(<Button chevron disabledReason="No logs yet">Logs</Button>);
+      const button = screen.getByRole('button', { name: 'Logs', description: 'No logs yet' });
+      expect(button.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('chevron-down');
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it('marks only the trailing chevron: a chevron that is the leading icon is the face of another command', () => {
+      const { rerender } = render(<Button icon="chevron-down">Load more</Button>);
+      const button = screen.getByRole('button', { name: 'Load more' });
+      expect([...button.querySelectorAll('svg')].map((svg) => svg.hasAttribute('data-ov-chevron'))).toEqual([false]);
+      rerender(<Button icon="chevron-down" chevron>Load more</Button>);
+      expect([...button.querySelectorAll('svg')].map((svg) => svg.hasAttribute('data-ov-chevron'))).toEqual([false, true]);
+    });
+  });
+
   describe('busy', () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -175,6 +221,7 @@ describe('Button', () => {
       });
       expect(glyph()).toBe('loader');
       expect(button.querySelector('svg')?.getAttribute('data-ov-busy')).toBe('true');
+      expect(button.querySelector('svg')?.getAttribute('data-ov-icon-motion')).toBe('spin');
       expect(button.textContent).toBe('Refresh');
       expect(screen.getByRole('button', { name: 'Refresh' })).toBe(button);
     });
@@ -253,6 +300,8 @@ describe('Button', () => {
     expect(count(<Button icon="columns" busy>Columns</Button>)).toBe(3);
     expect(count(<Button disabledReason="Refreshing">Cancel</Button>)).toBe(2);
     expect(count(<Button icon="columns" disabledReason="Refreshing">Columns</Button>)).toBe(4);
+    expect(count(<Button chevron>Logs</Button>)).toBe(3);
+    expect(count(<Button icon="box" chevron disabledReason="Refreshing">Logs</Button>)).toBe(6);
   });
 
   it('passes data-* attributes through and nothing else', () => {
@@ -261,11 +310,12 @@ describe('Button', () => {
     render(<Loose {...loose} />);
     const button = screen.getByTestId('probe');
     expect(button.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'tabindex']) {
+    for (const attribute of ['style', 'id', 'title']) {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
 
     expect(button.getAttribute('type')).toBe('button');
+    expect(button.tabIndex).toBe(0);
   });
 
   it('has closed props: no className, no style, a label that is text, values of the scales', () => {
@@ -274,6 +324,8 @@ describe('Button', () => {
       { children: 'Go' },
       { children: 'Go', variant: 'primary', tone: 'danger', size: 'compact', icon: 'close', busy: true, disabledReason: 'Why', onClick: () => undefined },
       { children: 'Go', variant: undefined, icon: undefined, disabledReason: undefined, busy: undefined, onClick: undefined },
+      { children: 'Go', chevron: true },
+      { children: 'Go', chevron: undefined },
     ];
     // @ts-expect-error className is not a prop of a kit part
     const withClass: ButtonProps = { children: 'Go', className: 'x' };

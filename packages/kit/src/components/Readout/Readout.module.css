@@ -1,0 +1,25 @@
+@layer ov.components {
+  /* A value in a slot: at least 6, 9 or 12 characters wide, ending at its end edge, in tabular figures, so the values of a column line up by their last digit whatever their length. The text is the body type of Text and the slot sets
+     the same size, so that a character is as wide in the slot as in the text. A longer value widens its slot and is never cut. */
+  .root {
+    display: inline-block;
+    flex-shrink: 0;
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  .root[data-ov-width='short'] {
+    min-inline-size: 6ch;
+  }
+
+  .root[data-ov-width='medium'] {
+    min-inline-size: 9ch;
+  }
+
+  .root[data-ov-width='long'] {
+    min-inline-size: 12ch;
+  }
+}

@@ -1,4 +1,5 @@
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitFor } from '../../../tests/waitFor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
 
@@ -35,7 +36,10 @@ vi.mock('../useResolvedPluginId', () => ({
 
 import { useConnectionReadiness } from './useConnectionReadiness';
 import {
+  READINESS_FRESH_MS,
+  READINESS_LINGER_MS,
   requireConnectionReady,
+  resetConnectionReadinessForTests,
   startConnectionWithReadiness,
   stopConnectionWithReadiness,
   withConnectionReady,
@@ -64,7 +68,11 @@ beforeEach(() => {
   transport.start.mockReset().mockResolvedValue(status('CONNECTED'));
   transport.stop.mockReset().mockResolvedValue({ id: 'cluster' });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  resetConnectionReadinessForTests();
+  vi.useRealTimers();
+});
 
 describe('useConnectionReadiness', () => {
   it('shares checks and explicit starts across consumers without auto-connecting', async () => {
@@ -174,11 +182,53 @@ describe('useConnectionReadiness', () => {
     expect(result.current.phase).toBe('disconnected');
   });
 
-  it('releases listeners and checks again on remount without trusting stale readiness', async () => {
+  it('asks nothing for a remount within READINESS_FRESH_MS of the last answer, and keeps connected and the generation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    transport.check.mockResolvedValueOnce(status('CONNECTED'));
+    const first = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(first.result.current.phase).toBe('connected'));
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+    first.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_FRESH_MS - 1_000); });
+    const second = renderHook(() => useConnectionReadiness(options));
+    expect(second.result.current.phase).toBe('connected');
+    await act(async () => {});
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    expect(second.result.current.phase).toBe('connected');
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+  });
+
+  it('keeps connected and the generation for a remount later in the linger, and checks once in the background without showing `checking`', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    transport.check.mockResolvedValueOnce(status('CONNECTED'));
+    const first = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(first.result.current.phase).toBe('connected'));
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+    first.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS - 1_000); });
+    const pending = deferred();
+    transport.check.mockReturnValue(pending.promise);
+    const phases: string[] = [];
+    const second = renderHook(() => {
+      const readiness = useConnectionReadiness(options);
+      phases.push(readiness.phase);
+      return readiness;
+    });
+    await waitFor(() => expect(transport.check).toHaveBeenCalledTimes(2));
+    await act(async () => pending.resolve(status('CONNECTED')));
+    expect(second.result.current.phase).toBe('connected');
+    // Every render of the remount, the first one included, showed the connection connected: no `checking` in between.
+    expect(new Set(phases)).toEqual(new Set(['connected']));
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+  });
+
+  it('releases listeners once the linger ends, and checks again on remount without trusting stale readiness', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     transport.check.mockResolvedValueOnce(status('CONNECTED'));
     const first = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(first.result.current.phase).toBe('connected'));
     first.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS); });
     expect([...transport.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
     const pending = deferred();
     transport.check.mockReturnValue(pending.promise);
@@ -199,13 +249,15 @@ describe('useConnectionReadiness', () => {
     expect(transport.check).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores an abandoned mount check after a fresh mount checks the same ID', async () => {
+  it('ignores an abandoned mount check once the linger ended and a fresh mount checks the same ID', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const abandoned = deferred();
     const fresh = deferred();
     transport.check.mockReturnValueOnce(abandoned.promise).mockReturnValueOnce(fresh.promise);
     const first = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(transport.check).toHaveBeenCalledTimes(1));
     first.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS); });
     const second = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(transport.check).toHaveBeenCalledTimes(2));
     await act(async () => abandoned.resolve(status('CONNECTED')));
@@ -257,7 +309,7 @@ describe('useConnectionReadiness', () => {
     expect(transport.start).not.toHaveBeenCalled();
   });
 
-  it('checks active connections on focus, but stops listening after unsubscribe', async () => {
+  it('checks active connections on focus, but not one that nobody observes', async () => {
     const { result, unmount } = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(result.current.phase).toBe('disconnected'));
     transport.check.mockResolvedValue(status('CONNECTED'));
@@ -315,7 +367,26 @@ describe('imperative connection readiness', () => {
     expect(transport.start).not.toHaveBeenCalled();
   });
 
+  it('withdraws one blocked readiness waiter without cancelling the shared probe', async () => {
+    const checked = deferred();
+    transport.check.mockReturnValueOnce(checked.promise);
+    const origin = new AbortController();
+    const withdrawn = new Error('The caller left before dispatch.');
+    const operation = vi.fn().mockResolvedValue('remaining work');
+    const leaving = withConnectionReady('plugin', 'opaque/id', operation, { signal: origin.signal });
+    const staying = withConnectionReady('plugin', 'opaque/id', operation);
+    origin.abort(withdrawn);
+
+    await expect(leaving).rejects.toBe(withdrawn);
+    expect(operation).not.toHaveBeenCalled();
+    checked.resolve(status('CONNECTED'));
+    await expect(staying).resolves.toBe('remaining work');
+    expect(operation).toHaveBeenCalledOnce();
+    expect(transport.check).toHaveBeenCalledOnce();
+  });
+
   it.each(['connection/status', 'plugin/crash'])('rejects detached I/O invalidated by %s while retaining event listeners', async (event) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     transport.check.mockResolvedValue(status('CONNECTED'));
     const pending = deferred<string>();
     const operation = vi.fn(() => pending.promise);
@@ -327,6 +398,8 @@ describe('imperative connection readiness', () => {
     pending.resolve('stale data');
     await outcome;
     expect(transport.check).toHaveBeenCalledTimes(1);
+    // The connection lingers after its last operation, and with it the listeners, until the linger ends.
+    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS); });
     expect([...transport.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
   });
 
@@ -428,5 +501,119 @@ describe('imperative connection readiness', () => {
     expect(result.current.phase).toBe('error');
     await act(async () => result.current.retry());
     expect(result.current.phase).toBe('connected');
+  });
+});
+
+// A start that fails with an error is told twice: by its own rejection and by the host's FAILED `connection/status` event, which carries the
+// same public error. Whichever is heard first, the phase and the message are what the rejection alone gives: the class of the failure and its sentence.
+describe('a start that fails with an error', () => {
+  const failures = [
+    { code: 'UNAUTHORIZED', status: 401, type: 'omniview:resource/unauthorized', title: 'Authentication required', detail: 'The provider requires authentication.', phase: 'unauthorized' },
+    { code: 'FORBIDDEN', status: 403, type: 'omniview:resource/forbidden', title: 'Access denied', detail: 'The operation is not permitted.', phase: 'forbidden' },
+    { code: 'NOT_FOUND', status: 404, type: 'omniview:resource/not-found', title: 'Not found', detail: 'The requested resource was not found.', phase: 'not-found' },
+  ] as const;
+  type Failure = (typeof failures)[number];
+  // The error as the host builds it (`apperror.ForResource`). The event carries it as a field. The rejection carries the same error twice, as the host's answer to a failed call does
+  // (HTTP 422, read on the real host: `{ message: <the JSON of the error>, cause: <the error>, kind: 'RuntimeError' }`).
+  const envelope = (failure: Failure) => ({ type: failure.type, title: failure.title, status: failure.status, detail: failure.detail, code: failure.code, requestId: 'request-1', recovery: 'none' });
+  const rejection = (failure: Failure) => Object.assign(new Error(JSON.stringify(envelope(failure))), { cause: envelope(failure), kind: 'RuntimeError' });
+  const failedEvent = (error: unknown) => ({ ...options, status: 'FAILED', name: 'Cluster', error });
+  const shown = (result: { current: { phase: string; message?: string | undefined } }) => ({ phase: result.current.phase, message: result.current.message });
+
+  /** A window whose connection is starting: `reject` is the host answering that start with an error. */
+  async function starting() {
+    const start = deferred();
+    transport.start.mockReturnValue(start.promise);
+    const hook = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(hook.result.current.phase).toBe('disconnected'));
+    let action!: Promise<void>;
+    act(() => { action = hook.result.current.connect(); });
+    await waitFor(() => expect(transport.start).toHaveBeenCalledTimes(1));
+    return {
+      result: hook.result,
+      reject: (error: unknown) => act(async () => {
+        start.reject(error);
+        await action;
+      }),
+    };
+  }
+
+  describe.each(failures)('of the class $code', (failure) => {
+    const expected = { phase: failure.phase, message: failure.detail };
+
+    it('is its class and its sentence when only the rejection is heard', async () => {
+      const { result, reject } = await starting();
+      await reject(rejection(failure));
+      expect(shown(result)).toEqual(expected);
+    });
+
+    it('is its class and its sentence when the event is heard before the rejection', async () => {
+      const { result, reject } = await starting();
+      emit('connection/status', failedEvent(envelope(failure)));
+      await reject(rejection(failure));
+      expect(shown(result)).toEqual(expected);
+    });
+
+    it('is its class and its sentence when the event is heard after the rejection', async () => {
+      const { result, reject } = await starting();
+      await reject(rejection(failure));
+      emit('connection/status', failedEvent(envelope(failure)));
+      expect(shown(result)).toEqual(expected);
+    });
+
+    it('is its class and its sentence for a window that was only checking when the host started it', async () => {
+      const check = deferred();
+      transport.check.mockReturnValue(check.promise);
+      const { result } = renderHook(() => useConnectionReadiness(options));
+      await waitFor(() => expect(transport.check).toHaveBeenCalledTimes(1));
+      emit('connection/status', failedEvent(envelope(failure)));
+      await act(async () => check.resolve(status('DISCONNECTED')));
+      expect(shown(result)).toEqual(expected);
+    });
+  });
+
+  it.each([
+    ['a stack trace', 'Error: private diagnostic\n    at backend (server.go:42:1)'],
+    ['a payload', '{"error":"private backend payload"}'],
+    ['a number', 42],
+    ['an object that is not the host\'s error', { message: 'private diagnostic', path: '/Users/someone/.kube/config' }],
+  ])('shows nothing of an event error that is %s', async (_name, error) => {
+    const { result, reject } = await starting();
+    emit('connection/status', failedEvent(error));
+    await reject(rejection(failures[0]));
+    expect(shown(result)).toEqual({ phase: 'error', message: 'The operation could not be completed.' });
+  });
+});
+
+describe('recovery of a page that saw the server fail', () => {
+  const refused = status('ERROR', { error: 'Connection Refused', details: 'The connection was refused.' });
+
+  it.each([
+    ['the window was focused', async () => { act(() => { window.dispatchEvent(new Event('focus')); }); }],
+    ['Retry was pressed', async (result: { current: { retry: () => Promise<void> } }) => { await act(async () => { await result.current.retry(); }); }],
+  ])('shows the connection connected again when the host says it answers, whichever way %s and saw the failure first', async (_name, saw) => {
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+
+    transport.check.mockResolvedValue(refused);
+    await saw(result);
+    await waitFor(() => expect(result.current.phase).toBe('error'));
+
+    emit('connection/status', { pluginID: 'kubernetes', connectionID: 'cluster', status: 'CONNECTED' });
+    expect(result.current.phase).toBe('connected');
+    expect(result.current.message).toBeUndefined();
+  });
+
+  it('shows what the host found when it says the connection stopped answering, with its line', async () => {
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+
+    emit('connection/status', {
+      pluginID: 'kubernetes', connectionID: 'cluster', status: 'FAILED',
+      error: { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE', recovery: 'reconnect' },
+    });
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The source is unavailable.' });
   });
 });

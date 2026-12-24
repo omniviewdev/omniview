@@ -1,6 +1,6 @@
-// The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput) on the real ui-next parts page, in WebKit and
+// The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput, TextArea) and ChoiceCards on the real ui-next parts page, in WebKit and
 // Chromium, at 1440 x 900 and 1280 x 800, compared with the design mock's settings form (mock-form.json, measured by mock-form-measure.mjs from the
-// case table of form-cases.mjs) and judged by their own rules. Nine sections:
+// case table of form-cases.mjs) and judged by their own rules. Thirteen sections:
 //
 //   parity     every case of form-cases.mjs against the mock, in Void and in Light: rectangles to half a pixel in y and in height and a pixel in x
 //              and in width, every colour, border, padding, font and outline exactly; the states each case names are measured with real focus and
@@ -9,6 +9,10 @@
 //              aria-disabled, described by the reason), read-only, the words of a secret, the stepper buttons out of the tab order.
 //   secret     a secret typed with real key presses is in the live input's value and nowhere else in the page (no attribute, no text, no markup, no
 //              storage), with Show on and off, cancelled with Escape, and by Replace; a stored secret is never in the page at all.
+//   mask       the secret of several lines in the engine: a masked field is drawn as bullets (two texts of one shape look the same, and not like nothing; shown, they differ), cannot be copied
+//              from, cut from or (by the part's own handlers) dragged out of, keeps a paste of 64 KiB whole, says its size against the limit, and Enter and Escape do what they say.
+//   multiline  the text area with real key presses and a real paste of 64 KiB (copied and pasted with the keys: WebKit's own paste changes the end of the text): Enter breaks a line, Ctrl or Cmd with Enter does not, Tab leaves, the text is kept
+//              whole, the size line says the lines and bytes against the limit and the one byte past it, and the box never moves.
 //   keyboard   real key presses: Escape and Enter on a draft, the arrows and Page Up of the number field, Tab leaving the number field without
 //              stopping on its steps, Space and Enter on a switch, a read-only switch focusable and inert, a locked select, Retry.
 //   themes     the paints of the parts in the nine themes are the tokens they name (nothing is a colour of its own).
@@ -17,27 +21,32 @@
 //              (the description two lines at most), the lane's glyph in the gutter and its words where the title starts.
 //   rowstay    a message or a state change moves nothing: Retry and Reset, pressed by pointer and by keyboard, leave the boxes of the row where they were.
 //   rowtip     the whole description is the tooltip while it is cut and none while it fits (a real pointer on the real description, in each engine).
+//   richselect RichSelect (the select whose options carry marks) keeps what the native select has, with real key presses in each engine: it is a Tab stop with the plain Tab key (WebKit leaves a button that names no tabindex out of the Tab
+//              order), and typing the start of an option's words goes to the option, closed (it chooses it, the list stays shut, an option that cannot be chosen is passed over) and open (the active row moves; Enter chooses).
+//   choicecards ChoiceCards (the gallery of cards, a radiogroup) keeps the keys of one, with real key presses in each engine: ONE Tab stop (the chosen card, else the first) and Tab leaves it; the arrows move to the next and previous card across the groups, wrap, and choose
+//              the card they reach; Home and End go to the ends; Space chooses; Enter chooses and goes on; a card that cannot be chosen is aria-disabled, says why, is reached by the arrows and is never chosen; the chosen card has its ring and the focus its own;
+//              choosing moves nothing, the cards of a row are as tall as the tallest, and in a narrow box they are one column.
 //
 // Run (the kit and ui-next must be built: DIST=<dir> reuses a build of ui-next, otherwise one is made):
 //   node packages/kit/probes/form-probe.mjs
 //
 // Environment: ENGINES=webkit,chromium; VIEWPORTS=1440x900,1280x800; ONLY=<regexp on a section name>; REPORT=<dir> (writes form-probe.json);
 // SHOTS=<dir> (screenshots of the examples of the six parts in Void and Light at 1440 x 900: <engine>-<theme>-<Part>.png); AXE=<axe.min.js>;
-// FONT_DELAY_MS (serve.mjs); NEGATIVE_CONTROL=<name> runs ONE section in Chromium at 1440 x 900 twice, clean and with the fault planted, and prints
-// `detected: ...` and exits 0 when the fault is seen and the clean run is silent, or `NOT DETECTED` and exits 1; ASSERTION_OFF=<regexp> drops every
-// failure whose text matches (a control run with its own assertion off must NOT be detected: that is how a control is shown to trip only its own).
+// FONT_DELAY_MS (serve.mjs); NEGATIVE_CONTROL=<name> runs ONE section at 1440 x 900 twice, clean and with the fault planted, in Chromium, and in each engine
+// a control names (`engines`), and prints `detected: ...` and exits 0 when the fault is seen and the clean run is silent in each, or `NOT DETECTED` and exits 1;
+// ASSERTION_OFF=<regexp> drops every failure whose text matches (a control run with its own assertion off must NOT be detected: that is how a control is shown to trip only its own).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { awaitFonts, deviations, launch, measure, settle, sleep, summarize } from './probe-lib.mjs';
+import { awaitFonts, deviations, launch, measure, resolveColor, settle, sleep, summarize } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 import { CASES, ROW_ROOM, THEMES, differences, readCase } from './form-cases.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-form.json'), 'utf8'));
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
-const PARTS = ['Field', 'TextInput', 'NumberInput', 'Toggle', 'Select', 'SecretInput'];
+const PARTS = ['Field', 'TextInput', 'TextArea', 'NumberInput', 'Toggle', 'Select', 'SecretInput', 'ChoiceCards'];
 const NINE = ['void', 'dark', 'light', 'obsidian', 'carbon', 'solarized-dark', 'solarized-light', 'high-contrast-dark', 'high-contrast-light'];
 const SIZES = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
 const engines = (process.env.ENGINES ?? 'webkit,chromium').split(',');
@@ -106,6 +115,12 @@ const example = (name, inner = '') => `[data-example="${name}"] ${inner}`.trim()
 async function parity(page, where, theme, engine, ids) {
   const ref = reference.engines[engine]?.[theme];
   if (ref === undefined) return fail(where, 'parity', `no reference for ${engine} in ${theme}`);
+  // The mock used one border for all fields. Only controls with a separate affordance take the quieter edge.
+  const restBorder = `1px solid ${await resolveColor(page, '--ov-border-rest')}`;
+  const fieldBorder = `1px solid ${await resolveColor(page, '--ov-border-control')}`;
+  const expected = (paint, redundant) => paint?.border === ref['face-rest'].primary.rest.border
+    ? { ...paint, border: redundant ? restBorder : fieldBorder }
+    : paint;
   for (const c of ids === undefined ? CASES : CASES.filter((entry) => ids.includes(entry.id))) {
     const id = `parity/${c.id}`;
     const want = ref[c.id];
@@ -119,14 +134,14 @@ async function parity(page, where, theme, engine, ids) {
       if (c.states !== undefined && c.states.length > 0) {
         const got = await measure(page, page.locator(root).first(), { states: c.states });
         for (const state of c.states) {
-          for (const d of deviations(want.primary[state], summarize(got[state], { withOutline: state === 'focus' }), { tolerance: 1, withOutline: state === 'focus', skip: c.skip ?? [] })) fail(where, `${id}/${state}`, d);
+          for (const d of deviations(expected(want.primary[state], c.kitRoot === 'select'), summarize(got[state], { withOutline: state === 'focus' }), { tolerance: 1, withOutline: state === 'focus', skip: c.skip ?? [] })) fail(where, `${id}/${state}`, d);
         }
       }
 
       if (c.parts !== undefined) {
         const got = await page.evaluate(readCase, { root, parts: kitParts(c.parts) });
         for (const [name, spec] of Object.entries(c.parts)) {
-          for (const d of differences(want.parts[name], got[name], typeof spec === 'object' ? (spec.skip ?? []) : [])) fail(where, `${id}/${name}`, d);
+          for (const d of differences(expected(want.parts[name], name === 'group' && c.kit.startsWith('NumberInput/')), got[name], typeof spec === 'object' ? (spec.skip ?? []) : [])) fail(where, `${id}/${name}`, d);
         }
       }
 
@@ -146,7 +161,7 @@ function readFacts(parts) {
   for (const figure of document.querySelectorAll('[data-example]')) {
     const name = figure.getAttribute('data-example') ?? '';
     if (!parts.some((part) => name.startsWith(`${part}/`))) continue;
-    const controls = [...figure.querySelectorAll('input, select, [role="switch"]')].map((el) => ({
+    const controls = [...figure.querySelectorAll('input, textarea, select, [role="switch"]')].map((el) => ({
       tag: el.tagName.toLowerCase(),
       role: el.getAttribute('role'),
       labelled: el.id !== '' && figure.querySelector(`label[for="${el.id}"]`) !== null,
@@ -201,7 +216,7 @@ async function states(page, where) {
   }
 
   // invalid, warning, required
-  for (const name of ['Field/LaneError', 'TextInput/Invalid', 'NumberInput/Invalid', 'Select/Invalid', 'SecretInput/Invalid']) expectControl(name, { invalid: 'true' });
+  for (const name of ['Field/LaneError', 'TextInput/Invalid', 'TextArea/Invalid', 'TextArea/OverLimit', 'NumberInput/Invalid', 'Select/Invalid', 'SecretInput/Invalid']) expectControl(name, { invalid: 'true' });
   expectControl('Field/LaneWarning', { invalid: null, validation: 'warning' });
   expectControl('Field/Required', { required: true });
   described('Field/LaneError', 'Name is taken. Choose another.');
@@ -210,6 +225,7 @@ async function states(page, where) {
   // unavailable for a reason: focusable, aria-disabled, described by the reason (design P2, DR1)
   for (const [name, reason] of [
     ['TextInput/DisabledWithReason', null],
+    ['TextArea/DisabledWithReason', 'Start the plugin to change this.'],
     ['NumberInput/DisabledWithReason', null],
     ['Toggle/DisabledWithReason', 'Turn on Send telemetry to change this.'],
     ['Select/DisabledWithReason', null],
@@ -222,7 +238,7 @@ async function states(page, where) {
   }
 
   // read-only, "not supported in this version"
-  for (const name of ['TextInput/ReadOnlyNotSupported', 'NumberInput/ReadOnlyNotSupported', 'SecretInput/ReadOnlyNotSupported']) {
+  for (const name of ['TextInput/ReadOnlyNotSupported', 'TextArea/ReadOnlyNotSupported', 'NumberInput/ReadOnlyNotSupported', 'SecretInput/ReadOnlyNotSupported']) {
     expectControl(name, { readOnly: true, readonlyAria: null });
     described(name, 'Not supported in this version.');
   }
@@ -250,9 +266,15 @@ async function states(page, where) {
   expectControl('SecretInput/NotSet', { placeholder: 'Not set', value: '', valueAttr: false, readOnly: false });
   expectControl('SecretInput/Set', { placeholder: 'Saved · hidden', value: '', valueAttr: false, readOnly: true });
   expectControl('SecretInput/Dirty', { placeholder: 'Changed', value: '', valueAttr: false });
+  expectControl('SecretInput/MultilineNotSet', { tag: 'textarea', placeholder: 'Not set', value: '', valueAttr: false, readOnly: false });
+  expectControl('SecretInput/MultilineSet', { tag: 'textarea', placeholder: 'Saved · hidden', value: '', valueAttr: false, readOnly: true });
   const stored = facts['SecretInput/Set']?.buttons ?? [];
   check(stored.length === 1 && /^Replace/.test(stored[0].name), where, id('SecretInput/Set'), `a stored secret has ${JSON.stringify(stored.map((b) => b.name))}, wanted Replace and nothing that reveals it`);
   check(!stored.some((b) => /show|hide|reveal/i.test(b.name)), where, id('SecretInput/Set'), 'a stored secret offers a way to show it');
+  const storedArea = facts['SecretInput/MultilineSet']?.buttons ?? [];
+  check(storedArea.length === 1 && /^Replace/.test(storedArea[0].name), where, id('SecretInput/MultilineSet'), `a stored secret of several lines has ${JSON.stringify(storedArea.map((b) => b.name))}, wanted Replace and nothing that reveals it`);
+  const freshArea = facts['SecretInput/MultilineNotSet']?.buttons ?? [];
+  check(freshArea.some((b) => /^Show /.test(b.name) && b.disabled === 'true') && freshArea.some((b) => /^Clear /.test(b.name) && b.disabled === 'true'), where, id('SecretInput/MultilineNotSet'), `Show and Clear are not unavailable while nothing is typed: ${JSON.stringify(freshArea)}`);
   const fresh = facts['SecretInput/NotSet']?.buttons ?? [];
   check(fresh.some((b) => /^Show /.test(b.name) && b.disabled === 'true'), where, id('SecretInput/NotSet'), `Show is not unavailable while nothing is typed: ${JSON.stringify(fresh)}`);
 
@@ -335,6 +357,329 @@ async function secret(page, where) {
   await page.keyboard.press('Escape');
   check((await stored.inputValue()) === '' && (await stored.evaluate((el) => el.readOnly)), where, 'secret/replace-cancelled', 'Escape does not put the stored secret back in charge');
   await none('secret/replace-cancelled', 'replace cancelled');
+
+  // of several lines: a key pasted whole, shown, hidden, cleared, cancelled; a stored one is never in the page at all
+  const keyArea = page.locator(example('SecretInput/MultilineNotSet', 'textarea')).first();
+  const pem = `-----BEGIN PRIVATE KEY-----\n${SENTINEL}\n-----END PRIVATE KEY-----\n`;
+  const bullets = (text) => text.replace(/[^\n]/g, '•');
+  await keyArea.click();
+  await page.keyboard.insertText(pem);
+  // Covered, the textarea holds a bullet for each unit and the line breaks, and the secret is in no field of the page, this one included (no exemption).
+  check((await keyArea.inputValue()) === bullets(pem), where, 'secret/area-typed', `the textarea of a covered secret holds ${JSON.stringify((await keyArea.inputValue()).slice(0, 30))}, wanted a bullet for each unit and the line breaks`);
+  await none('secret/area-typed', 'typed');
+  const showArea = page.locator(example('SecretInput/MultilineNotSet', '[data-ov-slot="show"]')).first();
+  await showArea.click();
+  check((await keyArea.getAttribute('data-ov-masked')) === null && (await keyArea.inputValue()) === pem, where, 'secret/area-shown', 'Show does not put what is typed, exactly as it came, in the textarea');
+  await none('secret/area-shown', 'shown', '[data-example="SecretInput/MultilineNotSet"] textarea');
+  await showArea.click();
+  check((await keyArea.getAttribute('data-ov-masked')) === 'true' && (await keyArea.inputValue()) === bullets(pem), where, 'secret/area-hidden', 'Hide does not cover what is typed');
+  await none('secret/area-hidden', 'hidden again');
+  await page.locator(example('SecretInput/MultilineNotSet', 'button[aria-label^="Clear"]')).first().click();
+  check((await keyArea.inputValue()) === '' && (await keyArea.evaluate((el) => el === document.activeElement)), where, 'secret/area-cleared', 'Clear does not empty the field and leave the focus in it');
+  await none('secret/area-cleared', 'cleared');
+  await page.keyboard.insertText(pem);
+  await page.keyboard.press('Escape');
+  check((await keyArea.inputValue()) === '', where, 'secret/area-cancelled', `Escape leaves ${(await keyArea.inputValue()).length} characters in the field`);
+  await none('secret/area-cancelled', 'cancelled');
+  const storedArea = page.locator(example('SecretInput/MultilineSet', 'textarea')).first();
+  check((await storedArea.inputValue()) === '' && (await storedArea.evaluate((el) => el.textContent === '' && !el.hasAttribute('value'))), where, 'secret/area-stored', 'a stored secret of several lines has a value in the page');
+  await page.locator(example('SecretInput/MultilineSet', 'button')).first().click();
+  await page.keyboard.insertText(pem);
+  await none('secret/area-replaced', 'replacing');
+  await page.keyboard.press('Escape');
+  check((await storedArea.inputValue()) === '' && (await storedArea.evaluate((el) => el.readOnly)), where, 'secret/area-replace-cancelled', 'Escape does not put the stored secret back in charge');
+  await none('secret/area-replace-cancelled', 'replace cancelled');
+}
+
+// ---- mask ------------------------------------------------------------------------------------------------------------------
+/** Every word the accessibility tree has for an example, as one text: the browser's own tree for the whole page in Chromium, and the ARIA snapshot of the example in either engine. */
+async function accessibilityText(page, engine, name) {
+  const parts = [await page.locator(`[data-example="${name}"]`).first().ariaSnapshot()];
+  if (engine === 'chromium') {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Accessibility.enable');
+    const { nodes } = await session.send('Accessibility.getFullAXTree');
+    parts.push(JSON.stringify(nodes));
+    await session.detach();
+  }
+
+  return parts.join('\n');
+}
+
+/** A picture of the field with nothing else about it moving: the focus is taken off it, so that there is no caret and no ring. */
+async function picture(page, locator) {
+  await locator.evaluate((el) => el.blur());
+  return locator.screenshot({ animations: 'disabled', caret: 'hide' });
+}
+
+async function mask(page, where, theme, engine) {
+  const name = 'SecretInput/MultilineNotSet';
+  const area = page.locator(example(name, 'textarea')).first();
+  const show = page.locator(example(name, '[data-ov-slot="show"]')).first();
+  const typeIn = async (text) => {
+    await area.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText(text);
+  };
+  const bullets = (text) => text.replace(/[^\n]/g, '•');
+  /** The secret, read as a person can: Show, the textarea's value, Hide. */
+  const revealed = async () => {
+    await show.click();
+    const text = await area.inputValue();
+    await show.click();
+    return text;
+  };
+
+  // The engine draws the mask: two different texts of the same shape look the same while masked and not at all like nothing, and look different once shown.
+  await typeIn('AAAA AAAA\nAAAA AAAA');
+  const first = await picture(page, area);
+  // The same field with its ink taken away is what "drawn as nothing" looks like.
+  const ink = await page.addStyleTag({ content: `[data-example="${name}"] textarea { color: transparent !important; }` });
+  const none = await picture(page, area);
+  await ink.evaluate((element) => element.remove());
+  await typeIn('QWER TYUI\nOPAS DFGH');
+  const second = await picture(page, area);
+  check(first.equals(second), where, 'mask/drawn', 'two different texts are drawn differently while masked: the field draws the text and not a mask');
+  check(!first.equals(none), where, 'mask/bullets', 'a masked text is drawn as nothing: it has no bullets');
+  await show.click();
+  const shownSecond = await picture(page, area);
+  await typeIn('AAAA AAAA\nAAAA AAAA');
+  const shownFirst = await picture(page, area);
+  check(!shownFirst.equals(shownSecond), where, 'mask/shown', 'two different texts are drawn alike once shown: Show does not show them');
+  await show.click();
+
+
+  // What assistive technology and the tools of the system read: a covered field must not hold the secret, whatever it paints (a CSS mask is paint, and Chromium
+  // reports a textarea's text as its accessibility value; a password field reports none). The accessibility tree is read while the text is covered, and the same
+  // read while it is shown must see it, or the first proves nothing. Chromium: the browser's own tree (CDP `Accessibility.getFullAXTree`). WebKit: the ARIA snapshot Playwright
+  // computes from the page, which is the DOM's reading of the tree and not the platform's (`AXValue` of the macOS window is not reachable from here).
+  const secretText = `-----BEGIN PRIVATE KEY-----\n${SENTINEL}\n-----END PRIVATE KEY-----\n`;
+  await typeIn(secretText);
+  const covered = await accessibilityText(page, engine, name);
+  check(!covered.includes(SENTINEL), where, 'mask/ax', `the accessibility tree of a covered secret holds the secret (${engine})`);
+  check(covered.includes('•'), where, 'mask/ax-reads', `the accessibility tree of a covered secret holds no bullets: the read proves nothing (${engine})`);
+  await show.click();
+  const uncovered = await accessibilityText(page, engine, name);
+  check(uncovered.includes(SENTINEL), where, 'mask/ax-sees', `the accessibility tree of a shown secret does not hold it: the read of the covered field proves nothing (${engine})`);
+  await show.click();
+  check((await area.inputValue()) === bullets(secretText), where, 'mask/ax-covered', 'Hide does not cover the secret again');
+
+  // The clipboard: a masked field gives nothing to copy, cut or drag, and one that is shown does (a capture listener at the document sees the event before anything can stop it,
+  // and `defaultPrevented` is read after the press, when every handler has run).
+  await page.evaluate(() => {
+    window.__clip = [];
+    for (const type of ['copy', 'cut']) document.addEventListener(type, (event) => window.__clip.push({ type, example: event.target.closest?.('[data-example]')?.getAttribute('data-example') ?? null, event }), true);
+  });
+  const attempt = async (type) => {
+    await area.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press(`ControlOrMeta+${type === 'copy' ? 'c' : 'x'}`);
+    return page.evaluate(({ type, name }) => { const entry = window.__clip.filter((item) => item.type === type && item.example === name).at(-1); return entry === undefined ? null : entry.event.defaultPrevented; }, { type, name });
+  };
+  const text = await area.inputValue();
+  check((await attempt('copy')) === true, where, 'mask/copy', 'a masked field can be copied from');
+  check((await attempt('cut')) === true && (await area.inputValue()) === text, where, 'mask/cut', 'a masked field can be cut from');
+  await show.click();
+  check((await attempt('copy')) === false, where, 'mask/copy-shown', 'a shown field cannot be copied from: the check proves nothing');
+  await show.click();
+  await area.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+
+  // A paste of 64 KiB is kept whole, said in the size line, and does not move the box.
+  const read = () => page.evaluate(readArea, name);
+  await area.click();
+  const empty = await read();
+  await paste(page, area, FILL);
+  check((await area.inputValue()) === bullets(FILL), where, 'mask/paste', `a paste of ${FILL.length} bytes leaves a field of ${(await area.inputValue()).length}, wanted a bullet for each`);
+  check((await revealed()) === FILL, where, 'mask/paste-exact', 'a paste of 64 KiB is not the secret, exactly as it was copied');
+  const full = await read();
+  check(full.words === '1,024 lines, 65,536 of 65,536 bytes' && full.invalid === null, where, 'mask/size', `the size line says "${full.words}" and invalid is ${full.invalid}, wanted "1,024 lines, 65,536 of 65,536 bytes" and valid`);
+  check(same([empty.root.w, empty.root.h], [full.root.w, full.root.h]), where, 'mask/stay', `a paste moved the box: ${JSON.stringify(empty.root)} then ${JSON.stringify(full.root)}`);
+  await area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+  await page.keyboard.insertText('x');
+  const over = await read();
+  check(over.words === '1,025 lines, 65,537 of 65,536 bytes, 1 over' && over.invalid === 'true', where, 'mask/over', `a byte past the limit says "${over.words}" and invalid is ${over.invalid}`);
+
+  // Enter is a line break and Ctrl or Cmd with Enter is not (it is the commit); Escape drops it all.
+  await page.keyboard.press('Enter');
+  check((await revealed()).endsWith('x\n'), where, 'mask/enter', 'Enter does not break the line');
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  check((await revealed()).endsWith('x\n') && !(await revealed()).endsWith('x\n\n'), where, 'mask/commit', 'Ctrl or Cmd with Enter breaks a line');
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, TAIL);
+  check((await revealed()) === TAIL, where, 'mask/paste-tail', 'a paste ending in line breaks is not the secret, exactly as it was copied');
+  // Editing in the middle of a covered field: a caret, a deletion and an insertion act on the secret and not on the bullets.
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('abcdef');
+  await area.evaluate((el) => el.setSelectionRange(3, 3));
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('XY');
+  check((await revealed()) === 'abXYdef', where, 'mask/edit', 'a deletion and an insertion at the caret of a covered field are not the secret edited in place');
+  // A system editing command that works on what the textarea holds (Control+T transposes the two characters around the caret on macOS) writes its result from the
+  // bullets: applied, it would put bullets into the secret. Only the keyboard's text, its line breaks and the deletions the part maps are applied.
+  await area.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('abcd');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Control+t');
+  const transposed = await revealed();
+  check(transposed === 'abcd', where, 'mask/transpose', `a transposition of a covered field left the secret as ${JSON.stringify(transposed)}, wanted abcd`);
+  // No undo: the engine's undo, over text the part put in the field, would bring back what is not the secret.
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  const undone = await revealed();
+  check(undone === transposed, where, 'mask/undo', `undo changed a covered secret from ${JSON.stringify(transposed)} to ${JSON.stringify(undone)}`);
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  check((await area.inputValue()) === '', where, 'mask/clear-keys', 'select all and delete leave bullets');
+  await paste(page, area, TAIL);
+  await page.keyboard.press('Escape');
+  check((await area.inputValue()) === '' && (await read()).words === '0 lines, 0 of 65,536 bytes', where, 'mask/escape', 'Escape does not drop what is typed and its size');
+
+  // A paste that would take the secret past the limit is refused whole: nothing goes in, and the field says so. The paste that fits goes in first.
+  await area.focus();
+  await paste(page, area, FILL);
+  await area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+  await paste(page, area, 'Q');
+  const refused = await page.evaluate((figure) => document.querySelector(`[data-example="${figure}"] [data-ov-part="refusal"]`)?.textContent ?? null, name);
+  const kept = await revealed();
+  check(kept === FILL && refused === 'Paste refused: 1 byte would make 65,537 of 65,536 bytes, 1 over. Nothing was pasted.', where, 'mask/refuse', `a paste of one byte past the limit leaves ${kept.length} characters of the secret and says ${JSON.stringify(refused)}`);
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, 'A'.repeat(70000));
+  check((await revealed()) === kept, where, 'mask/refuse-whole', 'a paste of 70,000 bytes over the whole secret cut it or went in, instead of being refused whole');
+  await area.focus();
+  await page.keyboard.press('Escape');
+  check((await page.locator(example(name, '[data-ov-part="refusal"]')).count()) === 0, where, 'mask/refuse-gone', 'the words of a refused paste stay after the secret was let go');
+}
+
+
+// ---- paste -----------------------------------------------------------------------------------------------------------------
+/** A real paste, so that the engine's own clipboard and paste run as they do for a person: the text is copied with the keys from a text area made for the purpose, and pasted with the keys into `locator` (whose selection it replaces). */
+async function paste(page, locator, text) {
+  await page.evaluate((text) => {
+    const source = document.createElement('textarea');
+    source.id = 'probe-clipboard-source';
+    source.value = text;
+    document.body.append(source);
+    source.focus();
+    source.select();
+  }, text);
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.evaluate(() => document.getElementById('probe-clipboard-source')?.remove());
+  await locator.focus();
+  await page.keyboard.press('ControlOrMeta+v');
+}
+
+/** Whether the part took the paste into its own hands (the event is prevented), read after every handler has run: a capture listener at the document sees the event before anything can stop it. */
+async function watchPaste(page) {
+  await page.evaluate(() => {
+    if (window.__pastes !== undefined) return;
+    window.__pastes = [];
+    document.addEventListener('paste', (event) => window.__pastes.push({ example: event.target.closest?.('[data-example]')?.getAttribute('data-example') ?? null, event }), true);
+  });
+}
+
+const pasteTaken = (page, name) => page.evaluate((name) => { const entry = window.__pastes.filter((item) => item.example === name).at(-1); return entry === undefined ? null : entry.event.defaultPrevented; }, name);
+
+/** Texts whose ends the engines' own paste changes (WebKit drops a line break from the end of one in a plain field and adds one in a masked field). */
+const TAIL = '\n  -----BEGIN KEY-----\n\n\n';
+
+// ---- multiline ---------------------------------------------------------------------------------------------------------------
+const LINE = `${'A'.repeat(63)}\n`;
+/** Exactly 64 KiB: 1,024 lines of 63 characters and a line break, the size of a certificate chain or a key at the host's limit. */
+const FILL = LINE.repeat(1024);
+
+/** Page side: the boxes of a text area example and its words. */
+function readArea(name) {
+  const figure = document.querySelector(`[data-example="${name}"]`);
+  const root = figure?.querySelector('[data-ov-part="textarea"], [data-ov-part="secret"]');
+  const area = root?.querySelector('textarea');
+  const size = root?.querySelector('[data-ov-part="size"]');
+  const box = (el) => (el ? (({ left, top, width, height }) => ({ x: left, y: top, w: width, h: height }))(el.getBoundingClientRect()) : null);
+  return { root: box(root), area: box(area), size: box(size), words: size?.textContent ?? null, invalid: area?.getAttribute('aria-invalid') ?? null, focused: area === document.activeElement, value: area?.value.length ?? null };
+}
+
+async function multiline(page, where) {
+  const at = (name) => page.locator(example(name, 'textarea')).first();
+  const read = (name) => page.evaluate(readArea, name);
+  const name = 'TextArea/Idle';
+  const area = at(name);
+
+  // Enter is a line break; Ctrl+Enter and Cmd+Enter are not (they are the field's commit); Tab leaves the field.
+  await area.click();
+  const toEnd = () => area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+  await toEnd();
+  const before = await area.inputValue();
+  await page.keyboard.press('Enter');
+  check((await area.inputValue()) === `${before}\n`, where, 'multiline/enter', `Enter leaves ${JSON.stringify((await area.inputValue()).slice(before.length))} after the text, wanted one line break`);
+  if ((await area.inputValue()) !== before) await page.keyboard.press('Backspace');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  check((await area.inputValue()) === before, where, 'multiline/commit', 'Ctrl or Cmd with Enter changed the text');
+  await page.keyboard.press('Tab');
+  check(!(await read(name)).focused, where, 'multiline/tab', 'Tab does not leave the text area');
+
+  // A paste of 64 KiB (the limit of a credential's field) is kept whole and does not move the box; one byte more is said to be past the limit.
+  const empty = await read(name);
+  await watchPaste(page);
+  await area.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, FILL);
+  check((await pasteTaken(page, name)) === true, where, 'multiline/paste-taken', 'the paste is left to the engine, which changes the end of what is pasted');
+  check((await area.inputValue()) === FILL, where, 'multiline/paste', `a paste of ${FILL.length} bytes leaves ${(await area.inputValue()).length}`);
+  const full = await read(name);
+  check(full.words === '1,024 lines, 65,536 of 65,536 bytes', where, 'multiline/size', `the size line says "${full.words}", wanted "1,024 lines, 65,536 of 65,536 bytes"`);
+  check(full.invalid === null, where, 'multiline/limit', 'a text at the limit is invalid');
+  check(full.size !== null && full.size.h > 0 && full.size.y >= full.area.y + full.area.h - 0.5 && Math.abs(full.size.x - full.area.x) < 1, where, 'multiline/size-place', `the size line is not under the field: ${JSON.stringify(full.size)} against ${JSON.stringify(full.area)}`);
+  check(same([empty.root.w, empty.root.h], [full.root.w, full.root.h]) && same([empty.area.h], [full.area.h]), where, 'multiline/stay', `a paste moved the box: ${JSON.stringify(empty.root)} then ${JSON.stringify(full.root)}`);
+  await toEnd();
+  await page.keyboard.insertText('€');
+  const over = await read(name);
+  check(over.words === '1,025 lines, 65,539 of 65,536 bytes, 3 over', where, 'multiline/over', `one character of 3 bytes past the limit says "${over.words}"`);
+  check(over.invalid === 'true', where, 'multiline/over-invalid', 'a text past the limit is not invalid');
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, TAIL);
+  check((await area.inputValue()) === TAIL, where, 'multiline/paste-tail', `a paste ending in line breaks leaves ${JSON.stringify((await area.inputValue()).slice(-4))}, wanted ${JSON.stringify(TAIL.slice(-4))}`);
+  // No undo and no redo: the engine's own undo, after a paste, brings back text that was deleted before it, beside the paste (`XYZ` pasted over a deleted
+  // text and undone left `XYZ` and the old text in Chromium). For this field no undo is the safe answer, and it must never produce a mix of two texts.
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await paste(page, area, 'XYZ');
+  await page.keyboard.press('ControlOrMeta+z');
+  check((await area.inputValue()) === 'XYZ', where, 'multiline/undo', `undo after a paste leaves ${JSON.stringify((await area.inputValue()).slice(0, 40))}, wanted the paste to stay and nothing else`);
+  // A click, not `focus()`: after the secret's section WebKit takes no typed character into a field the page focused itself.
+  await area.click();
+  await toEnd();
+  await page.keyboard.type('Q');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  check((await area.inputValue()) === 'XYZQ', where, 'multiline/undo', `undo and redo after typing leave ${JSON.stringify((await area.inputValue()).slice(0, 40))}, wanted XYZQ`);
+  await area.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  const none = await read(name);
+  check(none.words === '0 lines, 0 of 65,536 bytes' && none.invalid === null, where, 'multiline/cleared', `an emptied field says "${none.words}"`);
+
+  // A paste that would take the text past the limit is refused whole: nothing goes in and the field says so; a text at the limit is never cut. The paste that fits goes in first.
+  await paste(page, area, FILL);
+  await area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+  await paste(page, area, 'Q');
+  const refused = await page.evaluate((figure) => document.querySelector(`[data-example="${figure}"] [data-ov-part="refusal"]`)?.textContent ?? null, name);
+  check((await area.inputValue()) === FILL && refused === 'Paste refused: 1 byte would make 65,537 of 65,536 bytes, 1 over. Nothing was pasted.', where, 'multiline/refuse', `a paste of one byte past the limit leaves ${(await area.inputValue()).length} characters and says ${JSON.stringify(refused)}`);
+  const kept = await area.inputValue();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, 'A'.repeat(70000));
+  check((await area.inputValue()) === kept, where, 'multiline/refuse-whole', 'a paste of 70,000 bytes over the whole text cut the text or went in, instead of being refused whole');
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Backspace');
+  check((await page.locator(example(name, '[data-ov-part="refusal"]')).count()) === 0, where, 'multiline/refuse-gone', 'the words of a refused paste stay after the text changed');
 }
 
 // ---- keyboard ----------------------------------------------------------------------------------------------------------------
@@ -417,6 +762,210 @@ async function keyboard(page, where, theme, engine) {
 
   const writes = await page.evaluate(() => window.__writes);
   check(writes.length === 0, where, 'keyboard/root', `a part wrote to the root: ${writes.join(', ')}`);
+}
+
+// ---- richselect --------------------------------------------------------------------------------------------------------------
+/**
+ * RichSelect, the select whose options carry marks, keeps what the native select has: it is a Tab stop with the plain key, in every engine (WebKit leaves a button that names no tabindex out of the Tab order, and the first required
+ * field of a form must not drop out of it), and typing the start of an option's words goes to the option, closed (it chooses it and the list stays shut) and open (the active row moves, and Enter chooses).
+ */
+async function richSelect(page, where, theme, engine) {
+  const trigger = (name) => page.locator(example(`RichSelect/${name}`, '[role="combobox"]')).first();
+  const said = async (name) => ((await trigger(name).textContent()) ?? '').trim();
+  // The popup of the select is in the top layer; other parts of the page have lists of their own, which are not it.
+  const POPUP = '[data-ov-part="popup"] [role="listbox"]';
+  const listed = async () => page.locator(POPUP).count();
+  /** The words of the active row of the open list. */
+  const active = async () =>
+    page.evaluate((selector) => {
+      const box = document.querySelector(selector);
+      return document.getElementById(box?.getAttribute('aria-activedescendant') ?? '')?.querySelector('[data-ov-part="option-label"]')?.textContent ?? null;
+    }, POPUP);
+  // Half a second without a key ends what was typed: the next key starts a new text.
+  const pause = async () => page.waitForTimeout(600);
+
+  // Tab, the plain key, from one select to the next.
+  await trigger('Placeholder').focus();
+  let reached = null;
+  for (let press = 1; press <= 4 && reached === null; press += 1) {
+    await page.keyboard.press('Tab');
+    const name = await page.evaluate(() => (document.activeElement?.getAttribute('role') === 'combobox' ? (document.activeElement.closest('[data-example]')?.getAttribute('data-example') ?? null) : null));
+    if (name?.startsWith('RichSelect/') === true) reached = { press, name };
+  }
+
+  check(reached !== null && reached.name !== 'RichSelect/Placeholder', where, 'richselect/tab', `Tab from a RichSelect reaches ${reached === null ? 'no other RichSelect in four presses' : `${reached.name} after ${reached.press}`}, wanted the next one`);
+
+  // Typing, closed: a letter chooses the option that starts with it, as a closed select does, and the list stays shut; what cannot be chosen is passed over.
+  await trigger('WithChoice').focus();
+  await page.keyboard.press('d');
+  const afterD = await said('WithChoice');
+  const shut = (await listed()) === 0;
+  check(afterD === 'Delta Vault' && shut, where, 'richselect/closed', `typing d on a closed RichSelect gives "${afterD}"${shut ? '' : ' and opens the list'}, wanted "Delta Vault" with the list shut`);
+  await pause();
+  await page.keyboard.press('Shift+A');
+  const afterA = await said('WithChoice');
+  check(afterA === 'Atlas Deploy', where, 'richselect/closed', `typing A (a capital) gives "${afterA}", wanted "Atlas Deploy"`);
+  await trigger('OptionUnavailable').focus();
+  await page.keyboard.press('c');
+  const afterC = await said('OptionUnavailable');
+  check(afterC === 'Choose a service', where, 'richselect/closed', `typing c chose "${afterC}", which cannot be chosen`);
+
+  // Typing, open: the active row moves to the option that starts with it, and nothing is chosen until Enter.
+  const start = await said('WithChoice');
+  await trigger('WithChoice').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector(POPUP, { timeout: 3000 }).catch(() => undefined);
+  await page.keyboard.press('d');
+  const movedTo = await active();
+  const still = await said('WithChoice');
+  check(movedTo === 'Delta Vault' && still === start, where, 'richselect/open', `typing d in the open list moves to "${movedTo}" and the select says "${still}", wanted "Delta Vault" and "${start}" (nothing is chosen yet)`);
+  await pause();
+  await page.keyboard.press('b');
+  const movedOn = await active();
+  check(movedOn === 'Borealis Registry', where, 'richselect/open', `typing b moves to "${movedOn}", wanted "Borealis Registry"`);
+  await page.keyboard.press('Enter');
+  const chosen = await said('WithChoice');
+  const closed = (await listed()) === 0;
+  check(chosen === 'Borealis Registry' && closed, where, 'richselect/open', `Enter after typing b leaves "${chosen}"${closed ? '' : ' with the list open'}, wanted "Borealis Registry" and the list shut`);
+  if (!closed) await page.keyboard.press('Escape');
+}
+
+/** What a real pointer on `locator` gets: the text of the tooltip a pointer opens after 500 ms, or null when none is open. */
+async function tipShown(page, locator) {
+  await locator.hover();
+  await sleep(650);
+  const shown = await page.evaluate(() => {
+    const host = document.querySelector('[role="tooltip"][popover]');
+    return host?.matches(':popover-open') ? (host.textContent ?? '').replace(/\s+/g, ' ').trim() : null;
+  });
+  await page.mouse.move(1, 1);
+  await sleep(100);
+  return shown;
+}
+
+// ---- choicecards -------------------------------------------------------------------------------------------------------------
+/**
+ * ChoiceCards, the gallery of cards, keeps the keys of the radiogroup it is: it is ONE Tab stop (the chosen card, else the first) and Tab leaves it; the arrows move to the next and the previous card in the order of the page, across the groups, wrap, and choose
+ * the card they reach; Home and End go to the ends; Space chooses; Enter chooses and goes on. Choosing a card moves nothing, the chosen card has a ring of its own and the focus a ring of its own, the cards of a row are as tall as the tallest, the check is
+ * inside its card, and in a box of 240 px the cards are one column. A card that cannot be chosen is aria-disabled, says why in place of its line, is reached by the arrows and is never chosen (it is the last thing read: it needs a card to be there).
+ */
+async function choiceCards(page, where, theme, engine) {
+  const NONE = 'NoneChosen';
+  const LOCKED = 'OneUnavailable';
+  const group = (name) => example(`ChoiceCards/${name}`, '[role="radiogroup"]');
+  const radios = (name) => `${group(name)} [role="radio"]`;
+  const said = async (name) => ((await page.locator(example(`ChoiceCards/${name}`, '[role="status"]')).first().textContent()) ?? '').trim();
+  /** What each card of a gallery is and where it is. */
+  const read = async (name) =>
+    page.evaluate((selector) => {
+      const round = (n) => Math.round(n * 100) / 100;
+      return [...document.querySelectorAll(selector)].map((card) => {
+        const box = card.getBoundingClientRect();
+        const check = card.querySelector('[data-ov-part="check"]')?.getBoundingClientRect();
+        const style = getComputedStyle(card);
+        return {
+          title: card.querySelector('[data-ov-clip]')?.textContent ?? '',
+          line: card.querySelector('[data-ov-part="line"]')?.textContent ?? '',
+          checked: card.getAttribute('aria-checked'),
+          tab: card.tabIndex,
+          disabled: card.getAttribute('aria-disabled'),
+          tip: card.getAttribute('data-ov-tip'),
+          focused: card === document.activeElement,
+          box: { x: round(box.x + window.scrollX), y: round(box.y + window.scrollY), w: round(box.width), h: round(box.height) },
+          inside: check === undefined ? null : check.left >= box.left - 0.5 && check.right <= box.right + 0.5 && check.top >= box.top - 0.5 && check.bottom <= box.bottom + 0.5,
+          edge: style.borderTopColor,
+          ring: style.boxShadow,
+          outline: `${style.outlineStyle} ${style.outlineWidth}`,
+        };
+      });
+    }, radios(name));
+  const at = async (name) => (await read(name)).findIndex((card) => card.focused);
+  const stops = (cards) => cards.flatMap((card, index) => (card.tab === 0 ? [index] : []));
+  const first = page.locator(radios(NONE)).first();
+  const titles = (await read(NONE)).map((card) => card.title);
+
+  // One Tab stop: the first card when none is chosen, and the chosen one when one is.
+  const fresh = await read(NONE);
+  check(same([0], stops(fresh)), where, 'choicecards/stop', `${NONE}: the Tab stops are cards ${JSON.stringify(stops(fresh))}, wanted only the first`);
+  const kept = await read('OneChosen');
+  const chosen = kept.findIndex((card) => card.checked === 'true');
+  check(chosen >= 0 && same([chosen], stops(kept)), where, 'choicecards/stop', `OneChosen: the Tab stops are cards ${JSON.stringify(stops(kept))}, wanted only the chosen one (${chosen})`);
+
+  // Tab leaves the group, and Shift+Tab comes back to its stop.
+  await first.focus();
+  await page.keyboard.press('Tab');
+  const outside = await page.evaluate((selector) => !document.activeElement?.closest(selector), group(NONE));
+  check(outside, where, 'choicecards/tab', 'Tab from a card stays in the group of cards');
+  await page.keyboard.press('Shift+Tab');
+  const back = await at(NONE);
+  check(back === 0, where, 'choicecards/tab', `Shift+Tab comes back to card ${back}, wanted the Tab stop, the first`);
+
+  // The arrows choose the card they move to, in the order of the page, across the groups, and wrap; Home and End go to the ends.
+  await first.focus();
+  for (const [key, want] of [['ArrowRight', 1], ['ArrowDown', 2], ['ArrowDown', 3], ['End', 4], ['ArrowRight', 0], ['ArrowLeft', 4], ['ArrowUp', 3], ['Home', 0]]) {
+    await page.keyboard.press(key);
+    const now = await at(NONE);
+    const line = await said(NONE);
+    check(now === want && line.startsWith(`Chosen: ${titles[want]}.`), where, 'choicecards/arrows', `${key} goes to card ${now} and the line says "${line}", wanted card ${want} chosen ("${titles[want]}")`);
+  }
+
+  // The focus has a ring of its own, after the keys.
+  const ringOfFocus = ((await read(NONE)).find((card) => card.focused) ?? {}).outline;
+  check(ringOfFocus === 'solid 2px', where, 'choicecards/focus', `the card the keys moved to has outline "${ringOfFocus}", wanted "solid 2px"`);
+
+  // Space chooses, and Enter chooses and goes on; neither needs the arrows.
+  await page.locator(radios(NONE)).nth(2).focus();
+  await page.keyboard.press('Space');
+  const afterSpace = await said(NONE);
+  check(afterSpace.startsWith(`Chosen: ${titles[2]}.`), where, 'choicecards/space', `Space on card 2 leaves "${afterSpace}", wanted "${titles[2]}" chosen`);
+  await page.locator(radios(NONE)).nth(1).focus();
+  await page.keyboard.press('Enter');
+  const afterEnter = await said(NONE);
+  check(afterEnter === `Chosen: ${titles[1]}. Opened: ${titles[1]}.`, where, 'choicecards/enter', `Enter on card 1 leaves "${afterEnter}", wanted it chosen and opened ("${titles[1]}")`);
+
+  // Choosing moves nothing; the chosen card has a ring of its own; the check is inside its card; the cards of a row are as tall as the tallest; two cards of a group stand in a row.
+  const before = await read(NONE);
+  await page.locator(radios(NONE)).nth(3).click();
+  const after = await read(NONE);
+  const moved = before.flatMap((card, index) => (same(card.box, after[index]?.box) ? [] : [index]));
+  check(moved.length === 0, where, 'choicecards/stay', `choosing card 3 moved or resized cards ${JSON.stringify(moved)}`);
+  const heights = new Map();
+  for (const card of after) heights.set(Math.round(card.box.y), [...(heights.get(Math.round(card.box.y)) ?? []), card.box.h]);
+  const uneven = [...heights.values()].filter((row) => Math.max(...row) - Math.min(...row) > 0.5).length;
+  check(uneven === 0, where, 'choicecards/row', `${uneven} rows have cards that are not as tall as the tallest of the row`);
+  check(after.every((card) => card.inside !== false), where, 'choicecards/check', 'the check mark of the chosen card is outside its box');
+  check(Math.abs((after[0]?.box.y ?? 0) - (after[1]?.box.y ?? 1)) < 1 && (after[1]?.box.x ?? 0) > (after[0]?.box.x ?? 0), where, 'choicecards/columns', 'the two cards of the first group do not stand side by side in a wide box');
+  const ringed = after.find((card) => card.checked === 'true');
+  const plain = after.find((card) => card.checked === 'false' && card.disabled === null);
+  check(ringed !== undefined && plain !== undefined && ringed.edge !== plain.edge && ringed.ring !== 'none', where, 'choicecards/ring', `the chosen card has edge ${ringed?.edge} and ring ${ringed?.ring}, an unchosen one edge ${plain?.edge}: wanted a ring of its own`);
+  const narrow = await read('NarrowContainer');
+  const columns = new Set(narrow.map((card) => Math.round(card.box.x))).size;
+  check(narrow.length > 1 && columns === 1, where, 'choicecards/narrow', `in a box of 240 px the cards are in ${columns} columns, wanted one`);
+
+  // A card that cannot be chosen: it is aria-disabled and says why in its line and its tip; the arrows reach it, and nothing chooses it.
+  const locked = await read(LOCKED);
+  const card = locked.findIndex((entry) => entry.disabled === 'true');
+  check(card >= 0, where, 'choicecards/unavailable-exposed', `${LOCKED}: no card is aria-disabled`);
+  if (card < 0) return;
+  const REASON = 'No running plugin takes this.';
+  check(locked[card]?.line === REASON && locked[card]?.tip === REASON, where, 'choicecards/unavailable-reason', `the card that cannot be chosen says "${locked[card]?.line}" and has the tip "${locked[card]?.tip}", wanted "${REASON}" in both`);
+  // The pointer on the text of that card, where the text fits, gets the card's tip all the same: the text is no clipping trigger of its own to take the pointer and say nothing.
+  const onLine = await tipShown(page, page.locator(radios(LOCKED)).nth(card).locator('[data-ov-part="line"]'));
+  const onTitle = await tipShown(page, page.locator(radios(LOCKED)).nth(card).locator('[id$="-title"]'));
+  check(onLine === REASON && onTitle === REASON, where, 'choicecards/unavailable-tip', `the pointer on the line of the card that cannot be chosen shows "${onLine}" and on its title "${onTitle}", wanted "${REASON}" for both`);
+  const holds = (await said(LOCKED)).split('.')[0];
+  await page.locator(radios(LOCKED)).nth(card - 1).focus();
+  await page.keyboard.press('ArrowRight');
+  const reached = await at(LOCKED);
+  check(reached === card, where, 'choicecards/arrows-unavailable', `ArrowRight onto the card that cannot be chosen focuses card ${reached}, wanted ${card}`);
+  // The rest does not need the arrows: the card is focused as it is, and then pressed.
+  await page.locator(radios(LOCKED)).nth(card).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  // Playwright takes an aria-disabled button for one that cannot be pressed and refuses to click it: the click is forced, because a person's would not be refused.
+  await page.locator(radios(LOCKED)).nth(card).click({ force: true });
+  const stays = await said(LOCKED);
+  check(stays.startsWith(holds) && stays.endsWith('Opened: none.') && (await read(LOCKED))[card]?.checked === 'false', where, 'choicecards/unavailable-chosen', `after Space, Enter and a click on the card that cannot be chosen the line says "${stays}", wanted it as it was ("${holds}", nothing opened)`);
 }
 
 // ---- row ---------------------------------------------------------------------------------------------------------------------
@@ -563,9 +1112,9 @@ const PAINTS = [
   ['Toggle/Idle', '[data-ov-part="track"]', 'backgroundColor', '--ov-border-control'],
   ['Toggle/On', '[data-ov-part="track"]', 'backgroundColor', '--ov-accent'],
   ['Toggle/DisabledWithReason', '[data-ov-part="track"]', 'backgroundColor', '--ov-border-disabled'],
-  ['Select/Idle', 'select', 'borderTopColor', '--ov-border-control'],
+  ['Select/Idle', 'select', 'borderTopColor', '--ov-border-rest'],
   ['Select/Idle', 'select', 'color', '--ov-fg'],
-  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-border-control'],
+  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-border-rest'],
   ['NumberInput/Idle', '[data-ov-part="stepper"]', 'backgroundColor', '--ov-bg-island'],
   ['NumberInput/Invalid', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-error-control-inactive'],
   ['SecretInput/NotSet', 'input', 'backgroundColor', '--ov-bg-island'],
@@ -658,7 +1207,9 @@ async function shots(page, engine, theme) {
 
 // ---- controls (each plants one fault; the section it belongs to must see it) --------------------------------------------------
 const style = (rule) => (page) => page.addStyleTag({ content: rule });
+const BOTH = ['chromium', 'webkit'];
 const CONTROLS = {
+  'cards-unavailable-tip': { section: 'choicecards', engines: BOTH, says: /choicecards\/unavailable-tip\b/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example="ChoiceCards/OneUnavailable"] [aria-disabled="true"] [id$="-title"], [data-example="ChoiceCards/OneUnavailable"] [aria-disabled="true"] [data-ov-part="line"]').forEach((text) => text.setAttribute('data-ov-clip', ''))), fault: 'the text of a card that cannot be chosen a clipping trigger of its own: the pointer on it shows no reason where the text fits' },
   'face-height': { section: 'parity', cases: ['face-mono'], says: /parity\/face-mono\/rest: height/, plant: style('[data-example="TextInput/Mono"] input:not(:focus) { min-height: 32px; }'), fault: 'a text field at rest 4 px taller than the mock\'s' },
   'lane-offset': { section: 'parity', cases: ['lane-error'], says: /parity\/lane-error\/text: y/, plant: style('[data-example="Field/LaneError"] [data-ov-part="message"] { position: relative; inset-block-start: 6px; }'), fault: 'a lane message 6 px lower than the mock\'s' },
   'track-width': { section: 'parity', cases: ['switch-on'], says: /parity\/switch-on\/track: w/, plant: style('[data-example="Toggle/On"] [data-ov-part="track"] { width: 30px; margin-inline-end: -4px; }'), fault: 'a switch track 4 px wider than the mock\'s, at the same place' },
@@ -667,6 +1218,17 @@ const CONTROLS = {
   'switch-pressable': { section: 'states', says: /states\/Toggle\/ReadOnlyNotSupported: disabled is null/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="Toggle/ReadOnlyNotSupported"] [role="switch"]')?.removeAttribute('aria-disabled')), fault: 'a read-only switch that is not exposed as unavailable (looks pressable)' },
   'step-tab-stop': { section: 'keyboard', says: /keyboard\/number: .*tab stop/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="NumberInput/Idle"] [data-ov-part="stepper"] button')?.setAttribute('tabindex', '0')), fault: 'a stepper button that is a tab stop' },
   'select-unblocked': { section: 'keyboard', says: /keyboard\/select: the key of a locked select is not prevented/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="Select/DisabledWithReason"] select')?.addEventListener('keydown', (event) => event.stopImmediatePropagation(), true)), fault: 'a locked select whose keydown is not refused' },
+  'rich-tab-stop': { section: 'richselect', says: /richselect\/tab:/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example^="RichSelect/"] [role="combobox"]').forEach((select) => select.setAttribute('tabindex', '-1'))), fault: 'a RichSelect that is no Tab stop' },
+  'rich-closed-typing': { section: 'richselect', says: /richselect\/closed:/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key.length === 1 && event.target instanceof Element && event.target.closest('[role="combobox"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'a closed RichSelect that takes no typing' },
+  'rich-open-typing': { section: 'richselect', says: /richselect\/open:/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key.length === 1 && event.target instanceof Element && event.target.closest('[role="listbox"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'an open list of one choice that takes no typing' },
+  'cards-tab-stop': { section: 'choicecards', engines: BOTH, says: /choicecards\/(?:stop|tab)\b/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example^="ChoiceCards/"] [role="radio"]').forEach((card) => card.setAttribute('tabindex', '0'))), fault: 'a gallery whose every card is a Tab stop' },
+  'cards-arrows': { section: 'choicecards', engines: BOTH, says: /choicecards\/arrows\b/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key.startsWith('Arrow') && event.target instanceof Element && event.target.closest('[role="radiogroup"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'a gallery whose arrows move nothing' },
+  'cards-enter': { section: 'choicecards', engines: BOTH, says: /choicecards\/enter\b/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('[role="radiogroup"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'a gallery whose Enter goes on with nothing' },
+  'cards-ring': { section: 'choicecards', engines: BOTH, says: /choicecards\/ring\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"][aria-checked="true"] { box-shadow: none; border-color: var(--ov-border-subtle); }'), fault: 'a chosen card with no ring of its own: only its fill and a check mark say it is chosen' },
+  'cards-focus': { section: 'choicecards', engines: BOTH, says: /choicecards\/focus\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"]:focus-visible { outline: none; }'), fault: 'a card the keys moved to with no focus ring' },
+  'cards-stay': { section: 'choicecards', engines: BOTH, says: /choicecards\/stay\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"][aria-checked="true"] { padding-block: var(--ov-spacing-24); }'), fault: 'a chosen card that grows: choosing it moves the cards under it' },
+  'cards-row': { section: 'choicecards', engines: BOTH, says: /choicecards\/row\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"] { align-self: start; }'), fault: 'cards that are not as tall as the tallest of their row' },
+  'cards-unavailable': { section: 'choicecards', engines: BOTH, says: /choicecards\/unavailable-exposed\b/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example="ChoiceCards/OneUnavailable"] [aria-disabled="true"]').forEach((card) => card.removeAttribute('aria-disabled'))), fault: 'a card that cannot be chosen and is not exposed as unavailable' },
   'mono-font': { section: 'parity', cases: ['face-mono'], says: /parity\/face-mono\/face: font/, plant: style('[data-example="TextInput/Mono"] input { font-family: var(--ov-font-ui); }'), fault: 'a code-face field drawn in the interface face' },
   'secret-attribute': {
     section: 'secret',
@@ -679,6 +1241,108 @@ const CONTROLS = {
         document.addEventListener('click', (event) => event.target instanceof Element && event.target.closest(`${fresh} [data-ov-slot="show"]`) !== null && document.querySelectorAll('[data-copy]').forEach((el) => el.removeAttribute('data-copy')), true);
       }),
     fault: 'the typed secret copied into an attribute of its input',
+  },
+  'area-enter': {
+    section: 'multiline',
+    says: /multiline\/enter: Enter leaves/,
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="TextArea/Idle"] textarea')?.addEventListener('keydown', (event) => event.key === 'Enter' && !event.ctrlKey && !event.metaKey && event.preventDefault())),
+    fault: 'a text area whose Enter is taken for a commit and breaks no line',
+  },
+  'area-size': {
+    section: 'multiline',
+    says: /multiline\/size-place: the size line is not under the field/,
+    plant: style('[data-example="TextArea/Idle"] [data-ov-part="size"] { display: none; }'),
+    fault: 'a size line that is not drawn: the person cannot see that a paste landed',
+  },
+  'area-paste': {
+    section: 'multiline',
+    // A paste left to the engine is not refused for its size either, so the checks of that refusal say it too: they follow from the same fault.
+    says: /multiline\/(?:paste-taken|refuse|refuse-whole)\b/,
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="TextArea/Idle"] textarea')?.addEventListener('paste', (event) => event.stopPropagation())),
+    fault: 'a text area that leaves a paste to the engine, which changes the end of what is pasted',
+  },
+  'area-undo': {
+    section: 'multiline',
+    says: /multiline\/undo/,
+    plant: (page) => page.evaluate(() => { const area = document.querySelector('[data-example="TextArea/Idle"] textarea'); area?.addEventListener('beforeinput', (event) => event.stopImmediatePropagation(), true); }),
+    fault: 'a text area whose beforeinput never reaches the part, so the engine\'s undo runs after a paste and splices deleted text back in',
+  },
+  'area-refuse': {
+    section: 'multiline',
+    says: /multiline\/refuse:/,
+    // The paste that is meant to be refused goes to the engine, which puts it in: the part never sees it.
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="TextArea/Idle"] textarea')?.addEventListener('paste', (event) => { if (event.clipboardData?.getData('text/plain') === 'Q') event.stopPropagation(); })),
+    fault: 'a text area that lets the engine paste a byte past its limit',
+  },
+  'area-grows': {
+    section: 'multiline',
+    says: /multiline\/stay: a paste moved the box/,
+    plant: style('[data-example="TextArea/Idle"] textarea { field-sizing: content; }'),
+    fault: 'a text area that grows with its text: a paste of 64 KiB pushes the rest of the form away',
+  },
+  'secret-area-attribute': {
+    section: 'secret',
+    says: /secret\/area-typed: the typed secret is in the page .*attribute textarea\[data-copy\]/,
+    plant: (page) =>
+      page.evaluate(() => {
+        // Only the field of several lines that was never saved, and only until Show is pressed: the fault trips the check of what was typed and no other.
+        const fresh = '[data-example="SecretInput/MultilineNotSet"]';
+        // The part takes every edit of a covered field itself and fires no `input` event, so the fault copies what `beforeinput` brings.
+        let text = '';
+        let armed = true;
+        document.addEventListener('beforeinput', (event) => {
+          if (armed && event.target instanceof HTMLTextAreaElement && event.target.closest(fresh) !== null && event.data) {
+            text += event.data;
+            event.target.setAttribute('data-copy', text);
+          }
+        }, true);
+        document.addEventListener('click', (event) => {
+          if (event.target instanceof Element && event.target.closest(`${fresh} [data-ov-slot="show"]`) !== null) {
+            armed = false;
+            document.querySelectorAll('[data-copy]').forEach((el) => el.removeAttribute('data-copy'));
+          }
+        }, true);
+      }),
+    fault: 'the typed secret of several lines copied into an attribute of its textarea',
+  },
+  'secret-ax-leak': {
+    section: 'mask',
+    says: /mask\/ax: the accessibility tree of a covered secret holds the secret/,
+    // The secret reaches the accessibility tree and not the paint (a description of the textarea), so that no other assertion of the section sees it.
+    plant: (page) =>
+      page.evaluate(() => {
+        let text = '';
+        const field = () => document.querySelector('[data-example="SecretInput/MultilineNotSet"] textarea');
+        document.addEventListener('beforeinput', (event) => { if (event.target === field() && event.data) { text += event.data; field().setAttribute('aria-roledescription', text); } }, true);
+      }),
+    fault: 'the typed secret of several lines copied into the accessibility role description of its textarea, which paints nothing',
+  },
+  'secret-refuse': {
+    section: 'mask',
+    says: /mask\/refuse:/,
+    // The paste that is meant to be refused goes to the engine, which puts it in the field: the part never sees it.
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="SecretInput/MultilineNotSet"] textarea')?.addEventListener('paste', (event) => { if (event.clipboardData?.getData('text/plain') === 'Q') event.stopPropagation(); })),
+    fault: 'a secret of several lines that lets the engine paste a byte past its limit',
+  },
+  'secret-transpose': {
+    section: 'mask',
+    says: /mask\/transpose:/,
+    // WebKit reports the transposition as an insertion of the bullets it computed. The fault is the part not knowing that a command's key was down: the same insertion arrives
+    // after the key is up (a document listener runs after the part's own, which has forgotten the command by then), and is applied as typing.
+    plant: (page) =>
+      page.evaluate(() => {
+        const field = document.querySelector('[data-example="SecretInput/MultilineNotSet"] textarea');
+        document.addEventListener('keyup', (event) => {
+          if (event.ctrlKey && event.key === 't') field?.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: '••', bubbles: true, cancelable: true }));
+        });
+      }),
+    fault: 'a covered secret that applies the bullets of a transposition as typed text',
+  },
+  'secret-copyable': {
+    section: 'mask',
+    says: /mask\/copy: a masked field can be copied from/,
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="SecretInput/MultilineNotSet"] textarea')?.addEventListener('copy', (event) => event.stopPropagation())),
+    fault: 'a masked secret of several lines that can be copied from: a copy handler that stops the part\'s own',
   },
   // The row (design 16 S126, S127): each plants one fault that one assertion of the row's own sections, or one line of its parity, says.
   'row-glyph-gutter': {
@@ -741,7 +1405,7 @@ const CONTROLS = {
 };
 
 // ---- the run ---------------------------------------------------------------------------------------------------------------
-const SECTIONS = { parity, states, secret, keyboard, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
+const SECTIONS = { parity, states, secret, mask, multiline, keyboard, richselect: richSelect, choicecards: choiceCards, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
 const wants = (section) => only === null || only.test(section);
 const seconds = {};
 const timed = async (section, run) => {
@@ -765,7 +1429,7 @@ async function runAll(partsUrl) {
 
       await setTheme(page, 'void');
       const where = `${engine}@${viewport}/void`;
-      for (const name of ['states', 'themes', 'secret', 'keyboard', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
+      for (const name of ['states', 'themes', 'secret', 'mask', 'multiline', 'keyboard', 'richselect', 'choicecards', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
       for (const message of errors) fail(`${engine}@${viewport}`, 'page', `error: ${message}`);
       await context.close();
     }
@@ -778,39 +1442,46 @@ async function runControl(partsUrl) {
   const control = CONTROLS[CONTROL];
   if (control === undefined) throw new Error(`no control named ${CONTROL}; the controls are ${Object.keys(CONTROLS).join(', ')}`);
   if (process.env.ASSERTION_OFF === 'says') OFF = control.says;
-  const browser = await launch('chromium');
-  const run = async (plant) => {
-    failures.length = 0;
-    const { page, context } = await open(browser, SIZES['1440x900'], partsUrl);
-    await setTheme(page, 'void');
-    if (plant) await control.plant(page);
-    await SECTIONS[control.section](page, 'chromium@1440x900/void', 'void', 'chromium', control.cases);
-    await context.close();
-    return [...failures];
-  };
-  const clean = await run(false);
-  const planted = await run(true);
-  await browser.close();
-  if (clean.length > 0) {
-    console.log(`INVALID: ${CONTROL}: the clean run is not silent, so the control proves nothing:\n  ${clean.join('\n  ')}`);
-    return 3;
+  let code = 0;
+  for (const engine of control.engines ?? ['chromium']) {
+    const browser = await launch(engine);
+    const run = async (plant) => {
+      failures.length = 0;
+      const { page, context } = await open(browser, SIZES['1440x900'], partsUrl);
+      await setTheme(page, 'void');
+      if (plant) await control.plant(page);
+      await SECTIONS[control.section](page, `${engine}@1440x900/void`, 'void', engine, control.cases);
+      await context.close();
+      return [...failures];
+    };
+    const clean = await run(false);
+    const planted = await run(true);
+    await browser.close();
+    if (clean.length > 0) {
+      console.log(`INVALID: ${CONTROL} [${engine}]: the clean run is not silent, so the control proves nothing:\n  ${clean.join('\n  ')}`);
+      code = Math.max(code, 3);
+      continue;
+    }
+
+    // A control is valid when its fault trips the assertion it is named for and no other (exit 2 otherwise, which is not the 1 of NOT DETECTED). With that
+    // assertion removed (ASSERTION_OFF=says) nothing at all may be left: the same fault passes undetected.
+    const strays = planted.filter((text) => !control.says.test(text));
+    if (strays.length > 0) {
+      console.log(`INVALID: ${CONTROL} [${engine}] (${control.fault}) trips assertions it is not named for: ${strays.join(' | ')}`);
+      code = Math.max(code, 2);
+      continue;
+    }
+
+    if (planted.length === 0) {
+      console.log(`NOT DETECTED: ${CONTROL} [${engine}] (${control.fault}); ${control.section} said: nothing`);
+      code = Math.max(code, 1);
+      continue;
+    }
+
+    console.log(`detected: ${CONTROL} [${engine}] (${control.fault}): ${planted[0]}`);
   }
 
-  // A control is valid when its fault trips the assertion it is named for and no other (exit 2 otherwise, which is not the 1 of NOT DETECTED). With that
-  // assertion removed (ASSERTION_OFF=says) nothing at all may be left: the same fault passes undetected.
-  const strays = planted.filter((text) => !control.says.test(text));
-  if (strays.length > 0) {
-    console.log(`INVALID: ${CONTROL} (${control.fault}) trips assertions it is not named for: ${strays.join(' | ')}`);
-    return 2;
-  }
-
-  if (planted.length === 0) {
-    console.log(`NOT DETECTED: ${CONTROL} (${control.fault}); ${control.section} said: nothing`);
-    return 1;
-  }
-
-  console.log(`detected: ${CONTROL} (${control.fault}): ${planted[0]}`);
-  return 0;
+  return code;
 }
 
 const started = Date.now();

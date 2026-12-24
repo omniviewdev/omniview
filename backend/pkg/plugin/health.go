@@ -2,22 +2,26 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 const (
 	healthCheckInterval = 30 * time.Second
+	maxProbeFailures    = 3
 	maxCrashRetries     = 3
 	initialCrashBackoff = 2 * time.Second
 	maxCrashBackoff     = 30 * time.Second
@@ -46,6 +50,12 @@ type HealthChecker struct {
 	recoveryStates  map[string]*CrashRecoveryState
 	recoveryCancels map[string]context.CancelFunc
 	crashBudgets    map[string]*crashBudget
+	probeFailures   map[string]probeStreak
+}
+
+type probeStreak struct {
+	probedCrash
+	count int
 }
 
 // NewHealthChecker creates a new HealthChecker.
@@ -57,6 +67,7 @@ func NewHealthChecker(logger logging.Logger, pm *pluginManager) *HealthChecker {
 		recoveryStates:  make(map[string]*CrashRecoveryState),
 		recoveryCancels: make(map[string]context.CancelFunc),
 		crashBudgets:    make(map[string]*crashBudget),
+		probeFailures:   make(map[string]probeStreak),
 	}
 }
 
@@ -68,6 +79,8 @@ func (hc *HealthChecker) Start(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-hc.pm.quit.processContext().Done():
 			return
 		case <-ticker.C:
 			hc.checkAll()
@@ -94,6 +107,9 @@ func (hc *HealthChecker) checkAll() {
 	hc.pm.recordsMu.RUnlock()
 
 	for _, id := range probes {
+		if hc.pm.quit.started.Load() {
+			return
+		}
 		// Skip if recovery is already in progress for this plugin.
 		hc.mu.Lock()
 		_, recovering := hc.recoveryStates[id]
@@ -122,10 +138,11 @@ func (hc *HealthChecker) checkAll() {
 }
 
 // checkPlugin checks the health of a single running plugin using its Backend.
-// Returns true if healthy, false if recovery should be triggered.
+// Returns false only when recovery should be triggered.
 func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.PluginRecord, backend plugintypes.PluginBackend) bool {
 	started := time.Now()
-	healthy, reason, probeErr := hc.probePlugin(id, source, record, backend)
+	generation := hc.pm.managedRuntimeGeneration(id, source)
+	healthy, reason, probeErr := probePlugin(id, generation, backend)
 	elapsed := time.Since(started)
 	ctx := hc.pm.ctx
 	if ctx == nil {
@@ -136,7 +153,11 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 		outcome = lifecycleFailure
 	}
 	telemetry.RecordPluginHealthProbe(ctx, id, outcome, elapsed)
+	external, isExternal := backend.(*plugintypes.ExternalBackend)
 	if healthy {
+		if isExternal {
+			hc.recordProbe(id, record, external, true)
+		}
 		return true
 	}
 	_, span := tracer.Start(ctx, "plugin.HealthCheck",
@@ -152,28 +173,57 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 	span.End()
 	hc.logger.Debugw(ctx, "plugin health probe failed", "pluginID", id, "reason", reason,
 		"errorClass", telemetryutil.ErrorClass(probeErr), "durationMs", elapsed.Milliseconds())
+	if probeErr != nil {
+		// Managed verification also checks identity, protocol and serving
+		// status. Do not defer a definitive rejection.
+		code := status.Code(probeErr)
+		retryable := generation == "" || code == codes.DeadlineExceeded || code == codes.Unavailable
+		if isExternal && retryable && !external.ProcessExited() && !hc.recordProbe(id, record, external, false) {
+			return true
+		}
+		if generation != "" {
+			unlock := hc.pm.lockProbedCrash(id, &probedCrash{record: record, backend: backend}, lifecycle.PhaseRunning)
+			if unlock != nil {
+				hc.pm.observeManagedLifecycle(id, source, generation, false, false, probeErr)
+				unlock()
+			}
+		}
+	}
 	return false
+}
+
+// Only periodic probes count. A late failure must not displace the streak of
+// a replacement, even when the manager reused the record.
+func (hc *HealthChecker) recordProbe(id string, record *plugintypes.PluginRecord, backend *plugintypes.ExternalBackend, healthy bool) bool {
+	hc.mu.Lock()
+	defer hc.mu.Unlock()
+	hc.pm.recordsMu.RLock()
+	defer hc.pm.recordsMu.RUnlock()
+	if hc.pm.records[id] != record || record.Backend != backend || record.Phase != lifecycle.PhaseRunning {
+		return false
+	}
+	if healthy {
+		delete(hc.probeFailures, id)
+		return false
+	}
+	pair := probedCrash{record: record, backend: backend}
+	streak := hc.probeFailures[id]
+	if streak.probedCrash != pair {
+		streak = probeStreak{probedCrash: pair, count: 0}
+	}
+	streak.count++
+	hc.probeFailures[id] = streak
+	return streak.count == maxProbeFailures
 }
 
 // probePlugin runs the health probe. On failure, reason is one of no_backend,
 // lifecycle_rpc or unhealthy.
-func (hc *HealthChecker) probePlugin(
-	id, source string, record *plugintypes.PluginRecord, backend plugintypes.PluginBackend,
-) (bool, string, error) {
-	if record != nil {
-		generation := hc.pm.managedRuntimeGeneration(id, source)
-		if generation != "" && backend != nil {
-			err := verifyLifecycleRPC(backend, id)
-			if err != nil {
-				unlock := hc.pm.lockProbedCrash(id, &probedCrash{record: record, backend: backend}, lifecycle.PhaseRunning)
-				if unlock != nil {
-					hc.pm.observeManagedLifecycle(id, source, generation, false, false, err)
-					unlock()
-				}
-				return false, "lifecycle_rpc", err
-			}
-			return true, "", nil
+func probePlugin(id, generation string, backend plugintypes.PluginBackend) (bool, string, error) {
+	if generation != "" && backend != nil {
+		if err := verifyLifecycleRPC(backend, id); err != nil {
+			return false, "lifecycle_rpc", err
 		}
+		return true, "", nil
 	}
 
 	if backend == nil {
@@ -181,6 +231,16 @@ func (hc *HealthChecker) probePlugin(
 		return false, "no_backend", nil
 	}
 
+	if external, ok := backend.(*plugintypes.ExternalBackend); ok {
+		healthy, err := external.ProbeHealth()
+		if err != nil {
+			return false, "lifecycle_rpc", err
+		}
+		if !healthy {
+			return false, "unhealthy", nil
+		}
+		return true, "", nil
+	}
 	if !backend.Healthy() {
 		return false, "unhealthy", nil
 	}
@@ -207,6 +267,7 @@ func (hc *HealthChecker) CancelRecovery(pluginID string) {
 	}
 	delete(hc.recoveryStates, pluginID)
 	delete(hc.crashBudgets, pluginID)
+	delete(hc.probeFailures, pluginID)
 }
 
 // ResetBudget clears the crash budget and recovery state for a plugin.
@@ -218,6 +279,7 @@ func (hc *HealthChecker) ResetBudget(pluginID string) {
 	defer hc.mu.Unlock()
 
 	delete(hc.crashBudgets, pluginID)
+	delete(hc.probeFailures, pluginID)
 	delete(hc.recoveryStates, pluginID)
 }
 
@@ -239,26 +301,21 @@ func (hc *HealthChecker) IsInCrashCycle(pluginID string) bool {
 
 // beginRecoveryAttempt records a new recovery attempt in state and returns the
 // backoff to wait and the attempt number. When the maximum number of attempts
-// has been reached it marks the plugin as failed, emits EventCrashRecoveryFailed
-// and reports false.
+// has been reached it marks the plugin as failed and returns the notice to
+// deliver after the caller releases the lifecycle lock.
 func (hc *HealthChecker) beginRecoveryAttempt(
 	pluginID string,
 	state *CrashRecoveryState,
-) (time.Duration, int, bool) {
+) (time.Duration, int, bool, lifecycle.TransitionNotice) {
 	hc.mu.Lock()
 	if state.Attempts >= maxCrashRetries {
 		hc.logger.Errorw(hc.pm.ctx, "max crash recovery attempts reached",
 			"pluginID", pluginID, "attempts", state.Attempts)
 
 		// Mark the plugin record as failed if we have one.
-		hc.markFailedLocked(pluginID, "max crash recovery attempts reached", "max retries exhausted")
-
+		notice := hc.markFailedLocked(pluginID, "max crash recovery attempts reached", "max retries exhausted")
 		hc.mu.Unlock()
-		hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
-			PluginID: pluginID,
-			Error:    "max crash recovery attempts reached",
-		})
-		return 0, 0, false
+		return 0, 0, false, notice
 	}
 
 	backoff := state.NextBackoff
@@ -270,12 +327,11 @@ func (hc *HealthChecker) beginRecoveryAttempt(
 	}
 	attempt := state.Attempts
 	hc.mu.Unlock()
-	return backoff, attempt, true
+	return backoff, attempt, true, lifecycle.TransitionNotice{}
 }
 
 // consumeCrashBudgetLocked counts a crash against the plugin's crash budget and
-// reports whether the budget is now exhausted, in which case the plugin record
-// is marked as failed. Must be called with hc.mu held.
+// reports whether the budget is now exhausted. Must be called with hc.mu held.
 func (hc *HealthChecker) consumeCrashBudgetLocked(pluginID string) bool {
 	cb := hc.crashBudgets[pluginID]
 	if cb == nil {
@@ -294,14 +350,13 @@ func (hc *HealthChecker) consumeCrashBudgetLocked(pluginID string) bool {
 	}
 	hc.logger.Errorw(hc.pm.ctx, "crash budget exhausted — plugin keeps crashing, giving up",
 		"pluginID", pluginID, "totalCrashes", cb.count, "window", crashBudgetWindow)
-	hc.markFailedLocked(pluginID, "plugin keeps crashing (crash budget exhausted)", "crash budget exhausted")
 	return true
 }
 
 // markFailedLocked marks the plugin record (if any) as failed with lastError,
 // forcing its state machine to PhaseFailed with reason. Must be called with hc.mu
 // held; it takes pm.recordsMu itself (lock order: hc.mu, then pm.recordsMu).
-func (hc *HealthChecker) markFailedLocked(pluginID, lastError, reason string) {
+func (hc *HealthChecker) markFailedLocked(pluginID, lastError, reason string) lifecycle.TransitionNotice {
 	hc.pm.recordsMu.Lock()
 	defer hc.pm.recordsMu.Unlock()
 	if record, ok := hc.pm.records[pluginID]; ok {
@@ -317,44 +372,44 @@ func (hc *HealthChecker) markFailedLocked(pluginID, lastError, reason string) {
 		record.Phase = lifecycle.PhaseFailed
 		record.LastError = lastError
 		if record.StateMachine != nil {
-			record.StateMachine.ForcePhase(lifecycle.PhaseFailed, reason)
+			return record.StateMachine.CollectForcedPhase(lifecycle.PhaseFailed, reason)
 		}
 	}
+	return lifecycle.TransitionNotice{}
 }
 
-// HandleCrashWithBackoff handles a plugin crash with exponential backoff.
+// handleCrashWithBackoff recovers the generation that crashed, with exponential backoff.
 // Uses an iterative loop instead of recursion to avoid stack growth.
-func (hc *HealthChecker) HandleCrashWithBackoff(pluginID string) {
-	hc.handleCrashWithBackoff(pluginID, nil)
-}
-
 func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probedCrash) {
-	var unlock func()
-	var recoveryOptions *LoadPluginOptions
-	if expected != nil {
-		unlock = hc.pm.lockProbedCrash(pluginID, expected, lifecycle.PhaseRecovering)
-		if unlock == nil {
-			return
-		}
-		hc.pm.recordsMu.RLock()
-		record := expected.record
-		recoveryOptions = &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{
-			ID: record.ID, Enabled: record.Enabled, DevMode: record.DevMode, DevPath: record.DevPath,
-			ReleaseChannel: record.ReleaseChannel,
-		}}
-		hc.pm.recordsMu.RUnlock()
+	unlock := hc.pm.lockProbedCrash(pluginID, expected, lifecycle.PhaseRecovering)
+	if unlock == nil {
+		return
 	}
+	hc.pm.recordsMu.RLock()
+	record := expected.record
+	recoveryOptions := new(LoadPluginOptions)
+	recoveryOptions.ExistingState = &plugintypes.PluginStateRecord{ //nolint:exhaustruct // The load reads the rest from the plugin's files.
+		ID: record.ID, Enabled: record.Enabled, DevMode: record.DevMode, DevPath: record.DevPath,
+		ReleaseChannel: record.ReleaseChannel, InstalledAt: record.InstalledAt,
+		ArchiveProvenance: record.ArchiveProvenance,
+	}
+	hc.pm.recordsMu.RUnlock()
 	hc.mu.Lock()
+	if hc.pm.quit.started.Load() {
+		hc.mu.Unlock()
+		unlock()
+		return
+	}
 
 	// Enforce a global crash budget to prevent infinite recovery cycles.
 	// If a plugin keeps crashing immediately after recovery, the per-cycle
 	// maxCrashRetries would reset each time. The budget tracks total crashes
 	// across all cycles within a time window.
 	if hc.consumeCrashBudgetLocked(pluginID) {
+		notice := hc.markFailedLocked(pluginID, "plugin keeps crashing (crash budget exhausted)", "crash budget exhausted")
 		hc.mu.Unlock()
-		if unlock != nil {
-			unlock()
-		}
+		unlock()
+		notice.Notify()
 		hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
 			PluginID: pluginID,
 			Error:    "crash budget exhausted — too many crashes in a short time",
@@ -377,9 +432,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		hc.logger.Errorw(context.Background(), "cannot start crash recovery: manager context is nil", "pluginID", pluginID)
 		delete(hc.recoveryStates, pluginID)
 		hc.mu.Unlock()
-		if unlock != nil {
-			unlock()
-		}
+		unlock()
 		return
 	}
 
@@ -393,9 +446,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 	state.owner = ctx
 	hc.recoveryCancels[pluginID] = cancel
 	hc.mu.Unlock()
-	if unlock != nil {
-		unlock()
-	}
+	unlock()
 
 	defer func() {
 		hc.mu.Lock()
@@ -409,10 +460,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 	}()
 	// After each failed reload, ownership moves to the record published by
 	// that reload. Capture it while holding the lifecycle lock.
-	var owned *recoveryRecord
-	if expected != nil {
-		owned = &recoveryRecord{record: expected.record, backend: expected.backend, phase: lifecycle.PhaseRecovering}
-	}
+	owned := &recoveryRecord{record: expected.record, backend: expected.backend, phase: lifecycle.PhaseRecovering}
 
 	for {
 		// Check if cancelled (plugin uninstalled).
@@ -423,21 +471,22 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		default:
 		}
 
-		if expected != nil {
-			unlock = hc.lockRecoveryRecord(pluginID, owned)
-			if unlock == nil {
-				return
-			}
-			if ctx.Err() != nil {
-				unlock()
-				return
-			}
+		unlock = hc.lockRecoveryRecord(pluginID, owned)
+		if unlock == nil {
+			return
 		}
-		backoff, attempt, proceed := hc.beginRecoveryAttempt(pluginID, state)
-		if expected != nil {
+		if ctx.Err() != nil {
 			unlock()
+			return
 		}
+		backoff, attempt, proceed, notice := hc.beginRecoveryAttempt(pluginID, state)
+		unlock()
 		if !proceed {
+			notice.Notify()
+			hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
+				PluginID: pluginID,
+				Error:    "max crash recovery attempts reached",
+			})
 			return
 		}
 
@@ -473,47 +522,43 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 
 		unbindAttempt := hc.pm.lifecycleBind(attemptCtx, pluginID)
 		var err error
-		if expected == nil {
-			_, err = hc.pm.ReloadPlugin(pluginID)
-		} else {
-			unlock = hc.lockRecoveryRecord(pluginID, owned)
-			if unlock == nil {
-				attemptSpan.AddEvent("recovery.superseded")
-				unbindAttempt()
-				endAttempt(context.Canceled)
-				return
-			}
-			if ctx.Err() != nil {
-				unlock()
-				unbindAttempt()
-				endAttempt(ctx.Err())
-				return
-			}
-			if owned.record == nil {
-				if err = hc.pm.guardArchiveRecovery(pluginID); err == nil {
-					_, err = hc.pm.loadPluginLocked(pluginID, recoveryOptions)
-				}
-			} else {
-				_, err = hc.pm.reloadPluginLocked(pluginID)
-			}
-			if err != nil {
-				hc.pm.recordsMu.RLock()
-				record := hc.pm.records[pluginID]
-				owned = &recoveryRecord{record: record}
-				if record != nil {
-					owned.backend = record.Backend
-					owned.phase = record.Phase
-				}
-				hc.pm.recordsMu.RUnlock()
-			}
-			unlock()
+		unlock = hc.lockRecoveryRecord(pluginID, owned)
+		if unlock == nil {
+			attemptSpan.AddEvent("recovery.superseded")
+			unbindAttempt()
+			endAttempt(context.Canceled)
+			return
 		}
+		if ctx.Err() != nil {
+			unlock()
+			unbindAttempt()
+			endAttempt(ctx.Err())
+			return
+		}
+		if owned.record == nil {
+			if err = hc.pm.guardArchiveRecovery(pluginID); err == nil {
+				_, err = hc.pm.loadPluginLocked(pluginID, recoveryOptions)
+			}
+		} else {
+			_, err = hc.pm.recoveryReload(pluginID, expected)
+		}
+		if err != nil {
+			hc.pm.recordsMu.RLock()
+			owned = new(recoveryRecord)
+			owned.record = hc.pm.records[pluginID]
+			if owned.record != nil {
+				owned.backend = owned.record.Backend
+				owned.phase = owned.record.Phase
+			}
+			hc.pm.recordsMu.RUnlock()
+		}
+		unlock()
 		unbindAttempt()
 		endAttempt(err)
 		if err != nil {
-			hc.logger.Errorw(hc.pm.ctx, "crash recovery attempt failed",
-				"pluginID", pluginID, "attempt", attempt, "error", err,
-				"errorClass", telemetryutil.ErrorClass(err))
+			telemetryutil.LogError(hc.pm.ctx, hc.logger, logging.LevelError, "crash recovery attempt failed", err,
+				"pluginID", pluginID, "attempt", attempt, "errorClass", telemetryutil.ErrorClass(err))
+			hc.pm.loadWaiting() // The attempt may have started an owner on its way.
 			if hc.refusedForGood(pluginID, err) {
 				return
 			}
@@ -525,14 +570,30 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 			"pluginID", pluginID, "attempts", attempt)
 
 		hc.pm.emitter.Emit(EventRecovered, PluginErrorPayload{PluginID: pluginID})
+		hc.pm.loadWaiting(pluginID)
 		return
 	}
+}
+
+// recovering reports whether a recovery loop owns the plugin now.
+func (hc *HealthChecker) recovering(pluginID string) bool {
+	hc.mu.Lock()
+	defer hc.mu.Unlock()
+	_, running := hc.recoveryCancels[pluginID]
+	return running
 }
 
 // refusedForGood reports whether a failed recovery attempt ends the recovery, and says so: a plugin the host refused by protocol number (a typed IncompatibleError) speaks a protocol this host does not run, and the next
 // attempt would read the same number from the same process, so no attempt, backoff or timer follows. The plugin keeps the failed record the refused load stored, with its facts; EventCrashRecoveryFailed carries the host's
 // own sentence for the refusal, which is composed from two numbers and holds no word of the plugin's or go-plugin's.
 func (hc *HealthChecker) refusedForGood(pluginID string, err error) bool {
+	if errors.Is(err, errUnknownDetectedCapability) {
+		// The process will report the same name again. The plugin keeps the failed record the refused load stored, with its reason.
+		hc.logger.Errorw(hc.pm.ctx, "crash recovery stopped: the plugin reports a capability this host does not know",
+			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+		hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{PluginID: pluginID, Error: errUnknownDetectedCapability.Error()})
+		return true
+	}
 	facts, refused := plugintypes.IncompatibilityOf(err)
 	if !refused {
 		return false
@@ -559,7 +620,8 @@ func (hc *HealthChecker) lockRecoveryRecord(id string, expected *recoveryRecord)
 	lock.Lock()
 	hc.pm.recordsMu.RLock()
 	record := hc.pm.records[id]
-	current := record == expected.record
+	// A record that a failed reload removed stays removed; one that is there is matched by its load.
+	current := record == expected.record || sameLoad(record, expected.record)
 	if current && record != nil {
 		current = record.Backend == expected.backend && record.Phase == expected.phase
 	}

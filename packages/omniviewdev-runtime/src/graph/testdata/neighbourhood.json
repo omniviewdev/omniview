@@ -1,0 +1,34 @@
+{
+  "coverage": {
+    "partial": false,
+    "unobserved": [{ "connection": "north", "type": "gadgets", "scope": "" }],
+    "unobservedTotal": 1,
+    "historyStart": "1000",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": { "truncated": false, "causes": [] },
+  "settled": "9000000",
+  "next": "",
+  "nodes": [
+    { "resource": { "pluginID": "acme", "route": { "connection": "north" }, "reference": { "address": { "provider": "acme", "authority": "north", "type": "widgets", "scope": [{ "dimension": "region", "value": "checkout" }], "id": "w1" } }, "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w1\"]" }, "depth": 0, "state": "live", "unresolved": false },
+    { "resource": { "pluginID": "acme", "route": { "connection": "north" }, "reference": { "address": { "provider": "acme", "authority": "north", "type": "assemblies", "scope": [], "id": "line-1" } }, "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"assemblies\",[],\"line-1\"]" }, "depth": -1, "state": "live", "unresolved": false },
+    { "resource": { "pluginID": "acme", "route": { "connection": "north" }, "reference": { "address": { "provider": "acme", "authority": "north", "type": "sprockets", "scope": [{ "dimension": "region", "value": "checkout" }], "id": "s-live" } }, "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-live\"]" }, "depth": 1, "state": "live", "unresolved": false },
+    { "resource": { "pluginID": "acme", "route": { "connection": "north" }, "reference": { "address": { "provider": "acme", "authority": "north", "type": "sprockets", "scope": [{ "dimension": "region", "value": "checkout" }], "id": "s-gone" } }, "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[[\"region\",\"checkout\"]],\"s-gone\"]" }, "depth": 1, "state": "removed", "unresolved": false },
+    { "resource": { "pluginID": "acme", "route": { "connection": "north" }, "reference": { "address": { "provider": "acme", "authority": "north", "type": "sprockets", "scope": [], "id": "s-replaced" } }, "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-replaced\"]" }, "depth": 1, "state": "historical", "unresolved": false },
+    { "resource": { "pluginID": "acme", "route": { "connection": "north" }, "reference": { "address": { "provider": "acme", "authority": "north", "type": "gadgets", "scope": [], "id": "g1" } }, "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"gadgets\",[],\"g1\"]" }, "depth": 1, "state": "live", "unresolved": false },
+    { "resource": { "pluginID": "acme", "route": { "connection": "north" }, "reference": { "address": { "provider": "acme", "authority": "north", "type": "sprockets", "scope": [], "id": "s-far" } }, "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"sprockets\",[],\"s-far\"]" }, "depth": 2, "state": "live", "unresolved": false },
+    { "resource": { "pluginID": "acme", "route": { "connection": "north" }, "reference": { "address": { "provider": "acme", "authority": "north", "type": "widgets", "scope": [{ "dimension": "region", "value": "checkout" }], "id": "w-referred" } }, "addressKey": "[\"omniview.address.v1\",\"acme\",\"north\",\"widgets\",[[\"region\",\"checkout\"]],\"w-referred\"]" }, "depth": 1, "state": "removed", "unresolved": true }
+  ],
+  "edges": [
+    { "source": 1, "target": 0, "type": "owns", "label": "", "from": "1000", "to": "", "sense": "forward", "origin": "stored" },
+    { "source": 0, "target": 2, "type": "owns", "label": "", "from": "1000", "to": "", "sense": "forward", "origin": "stored" },
+    { "source": 0, "target": 3, "type": "owns", "label": "", "from": "1000", "to": "5000", "sense": "forward", "origin": "stored" },
+    { "source": 0, "target": 4, "type": "owns", "label": "", "from": "1000", "to": "", "sense": "forward", "origin": "stored" },
+    { "source": 0, "target": 5, "type": "uses", "label": "", "from": "1000", "to": "", "sense": "forward", "origin": "stored" },
+    { "source": 2, "target": 6, "type": "owns", "label": "", "from": "1000", "to": "", "sense": "forward", "origin": "stored" },
+    { "source": 0, "target": 7, "type": "runs_on", "label": "", "from": "1000", "to": "", "sense": "forward", "origin": "stored" },
+    { "source": 0, "target": 2, "type": "owns", "label": "", "from": "1000", "to": "", "sense": "forward", "origin": "stored" },
+    { "source": 0, "target": 99, "type": "owns", "label": "", "from": "1000", "to": "", "sense": "forward", "origin": "stored" }
+  ]
+}

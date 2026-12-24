@@ -1,5 +1,4 @@
-/* The status bar (ch16 §F R10; S90): one 32 px row on the window plane, 12/16 muted text, 12 px of padding and between its parts, no top border. It holds the panel's toggle and the path:
-   the status items and the bell have no function to carry yet. */
+/* The status bar (ch16 §F R10; S90): one 32 px row for the panel toggle, the active tab's path, host items, background activity and the notification bell. */
 @layer ov.shell {
   .statusBar {
     grid-column: 1 / -1;
@@ -11,7 +10,6 @@
     min-inline-size: 0;
     block-size: 32px;
     padding-inline: var(--ov-spacing-12);
-    background-color: var(--ov-bg-window);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
@@ -47,13 +45,88 @@
     min-inline-size: 0;
   }
 
-  .text {
+  .text,
+  .crumbLink {
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  /* The status items: the toggle is the only one. */
+  .crumbLink {
+    margin: 0;
+    padding: var(--ov-spacing-4) 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: none;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  .crumbLink:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .crumbLink:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .activity {
+    display: flex;
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .activity > [data-ov-part='popover-trigger'] {
+    max-inline-size: min(44ch, 30vw);
+    block-size: 24px;
+    font: inherit;
+  }
+
+  .activityCaption,
+  .activityStep {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .activityStep {
+    color: var(--ov-fg-muted);
+  }
+
+  /* Keep the popover itself as the keyboard scroll target, leaving the page visible above it. */
+  .activity > [data-ov-part='popover'] {
+    max-block-size: 50vh;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+  }
+
+  .tasks {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .task {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    padding-block: var(--ov-spacing-8);
+  }
+
+  .taskHeading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ov-spacing-12);
+  }
+
+  .taskHeading > :last-child {
+    flex-shrink: 0;
+  }
+
+  /* The panel's toolbar: the toggle is the only control in it. The host's contributed items are a toolbar of their own (`chrome/`). */
   .items {
     display: flex;
     flex: 0 0 auto;
@@ -104,7 +177,7 @@
   }
 
   .toggle:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 }

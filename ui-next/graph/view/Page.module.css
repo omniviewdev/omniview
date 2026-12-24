@@ -1,0 +1,648 @@
+/* The Graph page's frame: the pane to find and filter, the graph with its time axis, and the details, side by side, each an island over the window's colour (`layout: 'split'`: the shell paints no island of its own). The shell insets every page 12 px
+   inside its island; this page takes the inset back, as the Plugins page does (`PluginsPage.module.css`), so each pane keeps its own padding and the details run to the frame. The 5 px gutters are tracks, as the shell's own gutters are. With
+   no graph to draw (the history is off, nothing is recorded, a connection is to be chosen) the page is two panes: the connection beside the state. */
+@layer ov.shell {
+  .page {
+    position: relative;
+    inset-block-start: calc(-1 * var(--ov-spacing-12));
+    inset-inline-start: calc(-1 * var(--ov-spacing-12));
+    display: grid;
+    flex: none;
+    /* The side panes give way to the graph on a narrow page, and are their full width from 1280 px. */
+    --_explorer: clamp(200px, 25%, 320px);
+    grid-template-columns: var(--_explorer) 5px minmax(0, 1fr);
+    box-sizing: border-box;
+    inline-size: calc(100% + 2 * var(--ov-spacing-12));
+    block-size: calc(100% + var(--ov-spacing-12));
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  .page[data-panes='three'] {
+    grid-template-columns: var(--_explorer) 5px minmax(0, 1fr) 5px clamp(240px, 30%, 360px);
+  }
+
+  .page > :first-child {
+    grid-column: 1;
+  }
+
+  .page > :nth-child(2) {
+    grid-column: 3;
+  }
+
+  .page > :nth-child(3) {
+    grid-column: 5;
+  }
+
+  /* A pane is an island: the window's content colour, the island's radius, and its own scroll. */
+  .explorer,
+  .centre,
+  .details {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    min-block-size: 0;
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-content);
+    color: var(--ov-fg);
+  }
+
+  /* On a page too low for the toolbar, the graph at its least height and the axis, the pane scrolls rather than cut them off. */
+  .centre {
+    overflow-y: auto;
+  }
+
+  /* The left pane: the connection stays where it is, and the finder, the filters and what is recorded scroll under it. */
+  .head {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-12);
+  }
+
+  .scroll {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    min-block-size: 0;
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) var(--ov-spacing-12);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* The kit's search field is a field of a row: it takes the width its row gives it (`flex: 1 1 220px`). In a column that basis is a height, and the field is 220 px tall with its text at the top of it, so the field has a row of its own here. */
+  .field {
+    display: flex;
+    min-inline-size: 0;
+  }
+
+  .note {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The centre: the toolbar, the notices, the graph (which takes what is left), the axis and the status line. */
+  .toolbar {
+    flex: none;
+    padding: var(--ov-spacing-12) var(--ov-spacing-12) var(--ov-spacing-8);
+  }
+
+  .banners {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+  }
+
+  /* The least height leaves the drawing, under the canvas's tools and over its footer, room for the Key beside the middle of it. */
+  .canvas {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 360px;
+    padding: 0 var(--ov-spacing-12);
+  }
+
+  .canvas > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* A comparison: the pane keeps the changes between the two times, with their counts, in the height it has; the list scrolls inside it. */
+  .changes {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-block-size: 0;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  .counts {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  .changesList {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  .changesList > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* The switch of the toolbar: its label and the switch on one line as high as the toolbar's other controls. */
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-height: var(--ov-control-height);
+    font: inherit;
+    cursor: default;
+  }
+
+  .failure {
+    flex: none;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
+  }
+
+  .axis {
+    flex: none;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
+  }
+
+  .status {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-4) var(--ov-spacing-16);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  /* The footer of the result, as the footer of a grid is: the count with its marks, the statement's own LIMIT, the page size and Load more at one end, the time and how long it took at the other. */
+  .footerStart {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .pageSize {
+    flex: none;
+    inline-size: 148px;
+  }
+
+  /* A state of the page: the history is off, nothing is recorded, a connection is to be chosen. Centred in the pane, with the way out under it. */
+  .screen {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-16);
+    min-block-size: 0;
+    padding: var(--ov-spacing-24);
+    overflow: auto;
+  }
+
+  .screen > * {
+    max-inline-size: 560px;
+  }
+
+  .screenCompact {
+    display: flex;
+    justify-content: center;
+    padding-block: var(--ov-spacing-12);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    justify-content: center;
+  }
+
+  /* The right pane: the details of what is selected, or the sentence that says nothing is. */
+  .details > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* The strip that chooses the view, over the panel it switches: the panel takes what the pane has left and lays its content out as the pane does. */
+  .views {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) 0;
+  }
+
+  .centre > [data-graph-panel] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  /* The History view's list: the kit's list scrolls inside the box it is given. */
+  .versions {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 280px;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  .versions > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .versions:has(+ .historyActions) {
+    min-block-size: 0;
+  }
+
+  .historyActions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    box-sizing: border-box;
+    min-block-size: 0;
+    max-block-size: 40%;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  .actionRows {
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .actionFacts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+  }
+
+  /* The comparison in the pane of a version takes the height its rows need: the pane's body scrolls, and the part (which scrolls inside the box it is given) must not be squeezed to fit into it. */
+  .diff {
+    flex: none;
+    min-inline-size: 0;
+  }
+
+  .relations {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .relation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .relationWord {
+    flex: none;
+    min-inline-size: 84px;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* The card of a resource or a relationship that the window's hover host draws over the canvas: what it is, and then the facts that the inspector says of it. */
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 240px;
+    max-inline-size: 360px;
+  }
+
+  .cardHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* A row of marks: glyphs and counts with names, which wrap when the pane is narrow. */
+  .marks {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* A heading with a mark after it: "Relationships" and the glyph for the kinds that are not recorded. */
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* The labels recorded by name only: the lock first, then the names. */
+  .withheld {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .more {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* Recording in the rail: the dot and its word on one line. */
+  .recording {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* The Legend: its sections, one above the other, each a heading over its rows. */
+  .legend {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    min-inline-size: 0;
+  }
+
+  /* The mark of a row of the Legend: one width for every mark, so that the names of every section start at the same place. */
+  .legendMark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 40px;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* The cards of the first open: the chips of the resources centred earlier and of the label keys of a kind wrap, 8 px across and 4 px down, and a chip gives way to the line. */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chips > li {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* How many there are of a relationship of the chosen kind: muted, at the end of the line. */
+  .joinCount {
+    margin-inline-start: auto;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* Legend samples for time coverage and for the graph canvas. */
+  .swatch {
+    display: inline-block;
+    box-sizing: border-box;
+    inline-size: 16px;
+    block-size: 12px;
+    border: 1px solid var(--ov-graph-edge);
+  }
+
+  .swatch[data-graph-swatch='hatch'] {
+    border-color: var(--ov-fg-muted);
+    background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
+  }
+
+  .swatch[data-graph-swatch='ring'] {
+    border-radius: 50%;
+    background-image: repeating-linear-gradient(135deg, var(--ov-graph-edge) 0 1px, transparent 1px 4px);
+  }
+
+  /* The hatched band round the canvas of a time nobody observed: the hatch is the border, the inside is plain. */
+  .swatch[data-graph-swatch='frame'] {
+    border: 3px solid transparent;
+    background:
+      linear-gradient(var(--ov-graph-canvas-past), var(--ov-graph-canvas-past)) padding-box,
+      repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 4px) border-box;
+    outline: 1px solid var(--ov-status-attention);
+    outline-offset: -1px;
+  }
+
+  .swatch[data-graph-swatch='dashed'] {
+    border-style: dashed;
+    border-radius: 50%;
+  }
+
+  .swatch[data-graph-swatch='dotted'] {
+    border-style: dotted;
+    border-radius: 50%;
+  }
+
+  /* The line of a relationship whose sense is not known: a plain line, where every other line has its head. */
+  .swatch[data-graph-swatch='line'] {
+    block-size: 0;
+    border: 0;
+    border-block-start: 1px solid var(--ov-graph-edge);
+    align-self: center;
+  }
+
+  /* The pill of a kind joined to itself, as the canvas draws it: a plus and the number, in a small rounded box. */
+  .pill {
+    display: inline-block;
+    padding: 0 var(--ov-spacing-4);
+    border: 1px solid var(--ov-graph-edge-weak);
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* The Query view's statement tabs: the strip takes the width the commands beside it leave, and the panel under it lays its content out as the pane does. */
+  .statementTabs {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) 0;
+  }
+
+  .statementTabs > :first-child {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .centre [data-graph-panel] > [data-graph-statements] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  /* The Query view: the editor has the height of a few lines of a statement, the notes and the result take what is left, and the line under the result is the status line. The result is the answer's table, or the state that is not one. */
+  .editor {
+    flex: none;
+    box-sizing: border-box;
+    block-size: 208px;
+    margin: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+    overflow: hidden;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .problems {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+    overflow: auto;
+  }
+
+  .problems > * {
+    flex: none;
+  }
+
+  /* Values stay below the editor, with their own scroll when a statement names many. */
+  .parameters {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8) var(--ov-spacing-16);
+    max-block-size: 96px;
+    margin: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+    overflow: auto;
+  }
+
+  .parameter {
+    display: flex;
+    flex: 0 1 280px;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .parameter > :first-child {
+    flex: none;
+    max-inline-size: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .results {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 160px;
+    padding: 0 var(--ov-spacing-12);
+  }
+
+  .results > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .results > .answerMarks {
+    flex: none;
+    padding-block-end: var(--ov-spacing-8);
+  }
+
+  /* The answer of an earlier statement, while the text in the editor is another: dimmed to the opacity the kit gives what is not current (a dimmed edge of the graph is .35, a disabled band of the time axis about .45), so that the rows read as past in every theme, and marked in the toolbar. */
+  .results[data-graph-stale='true'] {
+    opacity: 0.4;
+  }
+
+  .catalogueMarks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    align-items: center;
+    padding-block-end: var(--ov-spacing-8);
+  }
+
+  /* A page too narrow for two panes side by side (`STACK_ROOM`; a secondary or a zoomed window): they stand one above the other in the order of the keyboard. The page is the one scroller of the centre and the details, and each part that
+     takes what a pane has left is given a height of its own. */
+  .page[data-stacked] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    overflow-y: auto;
+  }
+
+  /* The pane scrolls whole: a list that scrolled alone would have no height under the connection. */
+  .page[data-stacked] .explorer {
+    flex: none;
+    max-block-size: 40%;
+    overflow-y: auto;
+  }
+
+  .page[data-stacked] .explorer .scroll {
+    flex: none;
+    overflow: visible;
+  }
+
+  /* The changes of a comparison scroll inside their list, which needs a height of its own here. */
+  .page[data-stacked] .explorer .changes {
+    flex: none;
+    block-size: 320px;
+  }
+
+  .page[data-stacked] .centre,
+  .page[data-stacked] > .details {
+    flex: none;
+    overflow: visible;
+  }
+
+  .page[data-stacked] .centre > [data-graph-panel] {
+    flex: none;
+  }
+
+  /* The inspector's body scrolls, and keeps a wheel to itself even with nothing to scroll: here it grows with its content, and the page scrolls. */
+  .page[data-stacked] > .details [data-ov-part='body'] {
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+
+  /* The room beside the canvas, whose wheel zooms, is where a wheel scrolls the page past it. */
+  .page[data-stacked] .canvas {
+    flex: none;
+    block-size: 360px;
+    padding-inline: var(--ov-spacing-24);
+  }
+
+  .page[data-stacked] .versions,
+  .page[data-stacked] .results {
+    flex: none;
+    block-size: 320px;
+  }
+}

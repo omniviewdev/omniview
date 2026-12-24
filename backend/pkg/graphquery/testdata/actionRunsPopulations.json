@@ -1,0 +1,47 @@
+{
+  "runs": [
+    {
+      "runID": "run-1",
+      "actionID": "restart",
+      "actorKind": "agent",
+      "sessionLabel": "a1b2c3d4",
+      "started": "1700000004000010",
+      "finished": "1700000004000010",
+      "outcome": "succeeded",
+      "role": "",
+      "disposition": "",
+      "incomplete": false,
+      "links": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority:c1",
+                "type": "pods",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "default"
+                  }
+                ],
+                "id": "web-0"
+              },
+              "incarnation": "uid-web-0"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+          },
+          "role": "target",
+          "disposition": ""
+        }
+      ]
+    }
+  ],
+  "next": "",
+  "settled": "1700000004000011",
+  "skipped": []
+}

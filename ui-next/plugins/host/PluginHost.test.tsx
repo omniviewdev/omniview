@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ContextV1, SidebarContextV1, SidebarNodeV1 } from '../contract/v1';
+import type { ContextV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE, type HostRoute } from './route';
+import { NO_ROUTE, type PageLink } from './route';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -28,7 +29,7 @@ const failed = (kind: 'missing' | 'incompatible', id = 'broken'): PluginEntry =>
   failure: { kind, message: kind === 'missing' ? 'The plugin\'s interface could not be read.' : 'This plugin was built for another version of the app. Update it.', detail: 'SECRET detail for the log' },
 });
 
-const link = (plugin: string, page?: string, connection?: string): HostRoute => ({ plugin, page, connection, params: {} });
+const link = (plugin: string, page?: string, connection?: string): PageLink => ({ plugin, page, connection, params: {} });
 const nav = (nodes: readonly SidebarNodeV1[]) => ({ label: 'Acme navigation', title: 'Acme', nodes });
 
 /** The plugins the host reads: the entries now, and `set` to change them, which tells the host as the plugin store does. */
@@ -49,7 +50,9 @@ function mount(initial: readonly PluginEntry[] = [ready()], over: Partial<Plugin
   // A window that was opened on a link has no session of its own to start from: the link opens its first tab. Any other starts from a session with one tab (`startedOn`), and `session: undefined`
   // is the window with none, which is the empty window.
   const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry, onRetryInventory, session: over.link === undefined ? startedOn(initial) : undefined, ...over };
-  const view = render(<PluginHost {...props} />);
+  // The window mounts the query client over the host: the Plugins page reads the registries through it.
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(<PluginHost {...props} />, { wrapper: ({ children }) => <QueryClientProvider client={queries}>{children}</QueryClientProvider> });
   return {
     ...view,
     onRetry,
@@ -244,7 +247,7 @@ describe('a ready plugin', () => {
     mount([ready(contribution, 'acme-installed')], { link: link('acme-installed', undefined, 'north') });
 
     expect(seen.at(-1)).toMatchObject({ plugin: 'acme-installed', route: { page: 'widgets', connection: 'north', params: {} } });
-    // The handle is the plugin's own: one object for the plugin, whatever the page or the render (a hook may list it among its dependencies).
+    // The handle is the plugin's own, in the connection the page is read in (`panelHost.ts`): one object for the plugin and the connection, whatever the page or the render (a hook may list it among its dependencies).
     expect(seen.at(-1)?.panel?.logs.open).toBeTypeOf('function');
     expect(new Set(seen.map((context) => context.panel)).size).toBe(1);
   });
@@ -484,13 +487,13 @@ describe('the sidebar\'s hook', () => {
     mount([ready(contribution)]);
     expect(entry('Widgets')).toBeInTheDocument();
 
-    expect(await screen.findByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
   });
 
   it('draws no entry that opens no page of the contribution', () => {
     mount([ready(withHook(() => [...counted, { id: 'ghost', label: 'Ghost', icon: 'box' }]))]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
     expect(screen.queryByRole('treeitem', { name: 'Ghost' })).toBeNull();
   });
 
@@ -501,7 +504,7 @@ describe('the sidebar\'s hook', () => {
 
     expect(screen.getByRole('treeitem', { name: 'Widgets', selected: true })).toBeInTheDocument();
     expect(screen.getByText('alpha')).toBeInTheDocument();
-    expect(console.error).toHaveBeenCalledWith('[plugins] acme sidebar failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).toHaveBeenCalledWith('[placements] acme sidebar failed to render', expect.any(Error), expect.any(String));
   });
 
   it('runs for the plugin on screen: another plugin\'s tab does not run this one\'s hook', async () => {
@@ -596,16 +599,16 @@ describe('the sidebar hook is told which groups are open, and what an entry may 
     );
     mount([ready(contribution)]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
-    expect(screen.getByRole('treeitem', { name: 'Gadgets about 1,234' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Gadgets, 1,234 approximately' })).toBeInTheDocument();
   });
 
   it('holds the slot of an entry whose count is null, and draws nothing in it', () => {
     const { contribution } = recording(() => group([{ id: 'widgets', label: 'Widgets', icon: 'box', count: null }, { id: 'gadgets', label: 'Gadgets', icon: 'box' }]));
     mount([ready(contribution)]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets' }).querySelector('[data-shell-part="count"]')).toBeEmptyDOMElement();
-    expect(screen.getByRole('treeitem', { name: 'Gadgets' }).querySelector('[data-shell-part="count"]')).toBeNull();
+    expect(screen.getByRole('treeitem', { name: 'Widgets' }).querySelector('[data-ov-part="count"]')).toBeEmptyDOMElement();
+    expect(screen.getByRole('treeitem', { name: 'Gadgets' }).querySelector('[data-ov-part="count"]')).toBeNull();
   });
 
   it('still loads a plugin written before there were open groups and approximate counts: its hook ignores the new member and its plain numbers draw as they did', () => {
@@ -613,7 +616,7 @@ describe('the sidebar hook is told which groups are open, and what an entry may 
     const older = (context: ContextV1): readonly SidebarNodeV1[] | undefined => (context.plugin === 'acme' ? group([{ id: 'widgets', label: 'Widgets', icon: 'box', count: 12 }]) : undefined);
     mount([ready(acme({ sidebar: { ...base, useNodes: older } }))]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 12' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 12' })).toBeInTheDocument();
     expect(screen.getByText('alpha')).toBeInTheDocument();
   });
 });
@@ -645,7 +648,7 @@ describe('a page that fails', () => {
     expect(screen.getByRole('navigation', { name: 'Acme navigation' })).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Open tabs' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(console.error).toHaveBeenCalledWith('[plugins] acme page widgets failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).toHaveBeenCalledWith('[placements] acme page widgets failed to render', expect.any(Error), expect.any(String));
   });
 
   it('tries the page again on Retry, and shows it when the hook works this time', async () => {
@@ -746,21 +749,18 @@ describe('a plugin that is not ready', () => {
   it('draws the regions of a frame that is on its way, empty, and the real ones replace them in the same sidebar element', () => {
     const { set, container } = mount([loading('acme', 'Acme plugin')], { link: link('acme') });
     const sidebar = container.querySelector('[data-shell-region="sidebar"]');
-    const lane = container.querySelector('[data-shell-part="lane"]');
 
     expect(container.querySelector('[data-shell-part="rail"]')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getByRole('navigation', { name: 'Loading navigation' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByRole('tree')).toBeNull();
-    expect(lane).toHaveAttribute('aria-hidden', 'true');
-    expect(lane).toBeEmptyDOMElement();
+    expect(container.querySelector('[data-shell-part="lane"]')).toBeNull();
 
     set([ready()]);
 
     expect(container.querySelector('[data-shell-region="sidebar"]')).toBe(sidebar);
     expect(screen.getByRole('navigation', { name: 'Acme navigation' })).not.toHaveAttribute('aria-busy');
     expect(screen.getByRole('tree', { name: 'Acme navigation' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent('Scope: none');
-    expect(container.querySelector('[data-shell-part="lane"]')).not.toHaveAttribute('aria-hidden');
+    expect(within(screen.getByRole('banner', { name: 'Window' })).getByRole('group', { name: 'Acme scope' })).toHaveTextContent('Scope: none');
   });
 
   it('draws the frame of a plugin that failed with no sidebar: there is nothing to show of its own, and its rail entry is the way back to its page', () => {
@@ -780,11 +780,16 @@ describe('with no plugin to show', () => {
     expect(container.querySelector('[data-shell-part="rail"]')).not.toBeNull();
   });
 
-  it('says there are none when the list is empty', () => {
-    mount([], { inventory: 'ready' });
+  it('leads to the first plugin when the list is empty', async () => {
+    const { user } = mount([], { inventory: 'ready' });
 
-    expect(screen.getByText('No Plugins')).toBeInTheDocument();
+    expect(await screen.findByText('No plugins yet')).toBeInTheDocument();
     expect(tabs()).toHaveLength(0);
+    await act(async () => user.click(screen.getByRole('button', { name: 'Browse plugins' })));
+
+    expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Plugins')]);
+    // What there is to get, not the list of what is installed, which is empty.
+    expect(await screen.findByRole('radio', { name: /^Registry/ })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('says the list could not be read, with a Retry that asks for it again', async () => {

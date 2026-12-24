@@ -2,7 +2,7 @@ package devoutputs
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -30,6 +30,27 @@ type publicationInspection struct {
 	current, backup snapshot
 }
 
+// Dependency removals publish no source. An unrelated commit cannot invalidate
+// their exact before image, but a newly tracked or staged path must fence them.
+func checkPublicationHead(ctx context.Context, entry *outputEntry, state publicationState) error {
+	revision, err := specHead(ctx, entry.Spec)
+	if err != nil {
+		return err
+	}
+	p := entry.Pending
+	if revision == p.Head {
+		return nil
+	}
+	if state.operation() == produceOutput {
+		return errors.New("source commit changed before producer publication")
+	}
+	if state.operation() == removeOutput && dependencyBoundary(entry.Spec.Kind) &&
+		p.Head != "" && len(p.After) == 0 && len(p.Container) == 0 && sameSnapshot(p.Before, entry.Expected) {
+		return checkUntrackedDependency(ctx, entry.Spec, revision)
+	}
+	return errors.New("committed source advanced during pending restoration; refusing historical source publication")
+}
+
 func inspectPublication(ctx context.Context, entry *outputEntry) (result publicationInspection, resultErr error) {
 	defer func() {
 		if resultErr != nil {
@@ -45,29 +66,25 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 	}
 	inspection := publicationInspection{state: state}
 	if state.operation() != produceOutput {
-		revision, err := specHead(ctx, entry.Spec)
-		if err != nil {
+		if err = checkPublicationHead(ctx, entry, state); err != nil {
 			return inspection, err
-		}
-		if revision != p.Head {
-			return inspection, fmt.Errorf("committed source advanced during pending restoration; refusing historical source publication")
 		}
 	}
 	switch state {
 	case producerWriting:
-		return inspection, fmt.Errorf("repository producer was interrupted before authenticated completion")
+		return inspection, errors.New("repository producer was interrupted before authenticated completion")
 	case producerAllocating, restoreAllocating:
 		if _, err := os.Lstat(p.Directory); err == nil {
-			return inspection, fmt.Errorf("interrupted allocation has no authenticated directory identity")
+			return inspection, errors.New("interrupted allocation has no authenticated directory identity")
 		} else if !os.IsNotExist(err) {
 			return inspection, err
 		}
-		inspection.current, err = snapshotPath(entry.Spec, entry.Exclude)
+		inspection.current, err = snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 		if err != nil {
 			return inspection, err
 		}
 		if !sameSnapshot(inspection.current, p.Before) {
-			return inspection, fmt.Errorf("allocation destination changed")
+			return inspection, errors.New("allocation destination changed")
 		}
 		inspection.action = discardAllocation
 		if state == restoreAllocating {
@@ -79,33 +96,33 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		return inspection, validateRestoringStage(ctx, entry)
 	case producerAborting:
 		spec := entry.Spec
-		spec.Mode = "tree"
+		spec.Mode = treeMode
 		spec.Target = p.Directory
-		actual, err := snapshotPath(spec, nil)
-		if err != nil {
-			return inspection, err
+		actual, snapshotErr := snapshotPathContext(ctx, spec, nil)
+		if snapshotErr != nil {
+			return inspection, snapshotErr
 		}
 		for path, value := range actual {
 			if p.After[path] != value {
-				return inspection, fmt.Errorf("interrupted stage cleanup has foreign bytes")
+				return inspection, errors.New("interrupted stage cleanup has foreign bytes")
 			}
 		}
 		inspection.action = discardAbortedStage
 		return inspection, nil
 	}
-	inspection.current, err = snapshotPath(entry.Spec, entry.Exclude)
+	inspection.current, err = snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 	if err != nil {
 		return inspection, err
 	}
 	backupSpec := entry.Spec
 	backupSpec.Target = p.Backup
-	inspection.backup, err = snapshotPath(backupSpec, nil)
+	inspection.backup, err = snapshotPathContext(ctx, backupSpec, nil)
 	if err != nil {
 		return inspection, err
 	}
 	for path, value := range inspection.backup {
 		if p.Before[path] != value {
-			return inspection, fmt.Errorf("publication backup contains foreign bytes")
+			return inspection, errors.New("publication backup contains foreign bytes")
 		}
 	}
 	removed := state.operation() == removeOutput
@@ -116,39 +133,35 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		if !removed && state != state.operation().published() {
 			inspection.action = recordPublication
 		}
-		return inspection, validateRetiredStage(entry)
+		return inspection, validateRetiredStage(ctx, entry)
 	}
-	sourceHead, err := specHead(ctx, entry.Spec)
-	if err != nil {
+	if err = checkPublicationHead(ctx, entry, state); err != nil {
 		return inspection, err
-	}
-	if sourceHead != p.Head {
-		return inspection, fmt.Errorf("source commit changed before producer publication")
 	}
 	parent, err := directoryIdentity(filepath.Dir(entry.Spec.Target))
 	if err != nil {
 		return inspection, err
 	}
 	if parent != p.ParentIdentity {
-		return inspection, fmt.Errorf("publication destination parent was replaced")
+		return inspection, errors.New("publication destination parent was replaced")
 	}
 	if removed {
-		err = validateRetiredStage(entry)
+		err = validateRetiredStage(ctx, entry)
 	} else {
-		err = validateCapturedStage(entry)
+		err = validateCapturedStage(ctx, entry)
 	}
 	if err != nil {
 		return inspection, err
 	}
 	if len(inspection.current) > 0 {
 		if !sameSnapshot(inspection.current, p.Before) || len(inspection.backup) > 0 {
-			return inspection, fmt.Errorf("publication destination contains foreign changes or an occupied backup")
+			return inspection, errors.New("publication destination contains foreign changes or an occupied backup")
 		}
 		inspection.action = backupDestination
 		return inspection, nil
 	}
 	if len(p.Before) > 0 && !sameSnapshot(inspection.backup, p.Before) {
-		return inspection, fmt.Errorf("publication lost its exact original backup")
+		return inspection, errors.New("publication lost its exact original backup")
 	}
 	inspection.action = publishCapturedStage
 	return inspection, nil

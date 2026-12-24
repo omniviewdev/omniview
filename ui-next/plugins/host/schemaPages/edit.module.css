@@ -1,0 +1,15 @@
+@layer ov.shell {
+  .editor {
+    height: min(55vh, 560px);
+  }
+
+  .conflicts {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .value {
+    overflow-wrap: anywhere;
+  }
+}

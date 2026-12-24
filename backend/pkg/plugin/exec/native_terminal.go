@@ -14,7 +14,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/nativeapps"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -140,8 +140,14 @@ func nativeLaunchFailed(ctx context.Context, stage string, err error) {
 		attribute.String("stage", stage),
 		attribute.String("error_class", class),
 	))
-	logging.Default().Named("ExecNativeTerminal").Debugw(ctx, "native terminal launch stage failed",
-		"stage", stage, "errorClass", class)
+	// The default logger can be replaced at any time, so it is read here; it is named
+	// only once Debug is known to be enabled.
+	logger := logging.Default()
+	if !logger.Enabled(ctx, logging.LevelDebug) {
+		return
+	}
+	logger = logger.Named("ExecNativeTerminal")
+	logger.Debugw(ctx, "native terminal launch stage failed", "stage", stage, "errorClass", class)
 }
 
 func posixQuote(value string) string {

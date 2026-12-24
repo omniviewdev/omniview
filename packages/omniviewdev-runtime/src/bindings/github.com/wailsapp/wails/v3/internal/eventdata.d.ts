@@ -7,10 +7,22 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as main$0 from "../../../../omniviewdev/omniview/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as derived$0 from "../../../../omniviewdev/omniview/backend/pkg/derived/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as graphquery$0 from "../../../../omniviewdev/omniview/backend/pkg/graphquery/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as plugin$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as devserver$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/devserver/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as devtools$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/devtools/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as pluginlog$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/pluginlog/models.js";
@@ -22,10 +34,19 @@ import type * as resource$0 from "../../../../omniviewdev/omniview/backend/pkg/p
 import type * as settings$0 from "../../../../omniviewdev/omniview/backend/pkg/settings/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as viewdata$0 from "../../../../omniviewdev/omniview/backend/pkg/viewdata/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as window$0 from "../../../../omniviewdev/omniview/backend/window/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as mcprelay$0 from "../../../../omniviewdev/omniview/internal/mcprelay/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as telemetry$0 from "../../../../omniviewdev/omniview/internal/telemetry/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as crashsend$0 from "../../../../omniviewdev/omniview/internal/telemetry/crashsend/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as config$0 from "../../../../omniviewdev/plugin-sdk/pkg/config/models.js";
@@ -36,19 +57,23 @@ import type * as networker$0 from "../../../../omniviewdev/plugin-sdk/pkg/v1/net
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "action/host-catalog/changed": void;
+            "appearance/changed": number;
             "connection/status": resource$0.ConnectionStatusPayload;
             "core/networker/portforward/closed": networker$0.PortForwardSession | null;
             "core/networker/portforward/created": networker$0.PortForwardSession | null;
+            "crash/notice": crashsend$0.Notice;
+            "credential/binding_changed": plugin$0.CredentialBindingChangedPayload;
+            "credential/changed": plugin$0.CredentialChangedPayload;
+            "credential/lease_changed": plugin$0.CredentialLeaseChangedPayload;
+            "credential/revocation_changed": plugin$0.CredentialRevocationChangedPayload;
+            "credential/store_reset": void;
+            "credential/store_status_changed": plugin$0.CredentialStoreStatus;
             "mcp/config_changed": string;
-            "mcp/confirmation/requested": mcprelay$0.PendingConfirmation;
-            "mcp/confirmation/resolved": mcprelay$0.ConfirmationResolved;
             "mcp/status": mcprelay$0.Status;
             "mcp/tools_changed": string;
-            "menu/context/drawer-tab/close": string;
-            "menu/context/drawer-tab/close-others": string;
-            "menu/view/bottomdrawer/fullscreen": void;
+            "menu/command": string;
             "menu/view/bottomdrawer/minimize": void;
-            "menu/view/sidebar/minimize": void;
             "menu/view/terminal/create": void;
             "menu/view/zoom/in": void;
             "menu/view/zoom/out": void;
@@ -62,15 +87,17 @@ declare module "@wailsio/runtime" {
             "plugin/dev_reload_complete": config$0.PluginMeta | null;
             "plugin/dev_reload_error": any[];
             "plugin/dev_reload_start": config$0.PluginMeta | null;
-            "plugin/devserver/error": devserver$0.DevServerErrorPayload;
             "plugin/devserver/log": devserver$0.LogEntry[];
+            "plugin/devserver/problems": devserver$0.DevServerProblemsPayload;
             "plugin/devserver/status": devserver$0.DevServerState;
+            "plugin/devtools/changed": devtools$0.Snapshot;
             "plugin/init_complete": void;
             "plugin/install_error": config$0.PluginMeta | null;
             "plugin/install_finished": config$0.PluginMeta | null;
             "plugin/install_started": config$0.PluginMeta | null;
-            "plugin/inventory_changed": void;
+            "plugin/inventory_changed": plugin$0.InventoryChangedPayload;
             "plugin/process/log": pluginlog$0.LogEntry;
+            "plugin/rail_changed": void;
             "plugin/recovered": plugin$0.PluginErrorPayload;
             "plugin/state_change": plugin$0.StateChangePayload;
             "plugin/state_write_error": plugin$0.StateWriteErrorPayload;
@@ -78,10 +105,27 @@ declare module "@wailsio/runtime" {
             "plugin/update_complete": plugin$0.UpdatePayload;
             "plugin/update_error": plugin$0.UpdateErrorPayload;
             "plugin/update_started": plugin$0.UpdatePayload;
+            "plugin/updates_changed": void;
+            "report/launch": window$0.ReportLaunch;
+            "resource-visuals": derived$0.VisualsEvent;
+            "resource/catalog/presentation": resource$0.CatalogPresentationChange;
+            "resource/catalog/revision": resource$0.CatalogRevisionChange;
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
-            "settings/changed": settings$0.Scope;
+            "resource/estate-inventory/changed": void;
+            "resource/graph-watch/changed": graphquery$0.Nudge;
+            "resource/linked/changed": resource$0.LinkedChangedPayload;
+            "resource/scope-values/changed": resource$0.ScopeValuesChangedPayload;
+            "resource/shown/changed": resource$0.ShownChange;
+            "settings/changed": settings$0.Change;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;
+            "telemetry/level": telemetry$0.LevelState;
+            "telemetry/ping": telemetry$0.Ping;
+            "themes/changed": string;
+            "update/open": main$0.UpdateOpenRequest;
+            "update/status_changed": main$0.UpdateStatus;
+            "viewdata/batch": viewdata$0.Batch;
+            "webview/notice": telemetry$0.WebviewNotice;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
             "windows/drag/begin": window$0.DragBeginEvent;

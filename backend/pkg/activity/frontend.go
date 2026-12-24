@@ -6,10 +6,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
-	"github.com/wailsapp/wails/v3/pkg/application"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
@@ -18,15 +21,55 @@ const (
 	maxFrontendSessions   = 128
 )
 
+// Actor is the host's attribution for an action. The session label is display
+// text only; activity views do not expose the full session or grant ID.
+type Actor struct {
+	Kind         string `json:"kind"`
+	SessionLabel string `json:"sessionLabel,omitempty"`
+}
+
+// Record is the activity view. Producers only report and receive SDK records.
+type Record struct {
+	sdk.Record
+	Actor           *Actor                       `json:"actor,omitempty"`
+	Origin          *access.Origin               `json:"origin,omitempty"`
+	RetryRootID     string                       `json:"retryRootId,omitempty"`
+	Attempt         uint32                       `json:"attempt,omitempty"`
+	RetryEligible   bool                         `json:"retryEligible,omitempty"`
+	RetrySuperseded bool                         `json:"retrySuperseded,omitempty"`
+	TypeTarget      *resourcev2.TypeActionTarget `json:"typeTarget,omitempty"`
+	BatchSize       int                          `json:"batchSize,omitempty"`
+	BatchChild      bool                         `json:"batchChild,omitempty"`
+	BatchSkipped    bool                         `json:"batchSkipped,omitempty"`
+}
+
+type Snapshot struct {
+	Revision uint64   `json:"revision"`
+	Records  []Record `json:"records"`
+}
+
+type Subscription struct {
+	ID       string   `json:"id"`
+	Snapshot Snapshot `json:"snapshot"`
+}
+
+type Change struct {
+	Revision   uint64   `json:"revision"`
+	Records    []Record `json:"records,omitempty"`
+	RemovedIDs []string `json:"removedIds,omitempty"`
+}
+
 type frontendSession struct {
-	window        invocation.WindowIdentity
+	caller        invocation.WindowIdentity
 	viewOwner     string
 	producerOwner string
 	lastHeartbeat time.Time
 }
 
 // FrontendService admits only native host-window calls. A subscription ID is also
-// an unguessable producer-session capability, bound to its issuing native window.
+// an unguessable producer-session capability, bound to its issuing caller: the native window,
+// or in server mode the browser document (invocation.CallerOf), which keeps its identity when its
+// events socket drops and returns and Wails makes it another window.
 // This keeps document reloads and different webviews from renewing each other's
 // report-only work. The capability never grants plugin producer authority.
 type FrontendService struct {
@@ -74,7 +117,7 @@ func (f *FrontendService) expireProducerSessions(at time.Time) {
 		}
 		// Keep the expired session for retry if durable retirement fails. Its
 		// producer is already fenced, so no late report can claim an outcome.
-		if err := f.Service.retire(session.producerOwner, "producer-lost"); err != nil {
+		if err := f.Service.retire(session.producerOwner); err != nil {
 			continue
 		}
 		f.Service.DropSubscriptions(session.viewOwner)
@@ -93,6 +136,39 @@ func (f *FrontendService) caller(ctx context.Context) (application.Window, error
 	return window, nil
 }
 
+// A report-only session survives an events reconnect; permission to cancel an
+// aggregate does not. Bind view controls to the actual current window scope.
+func (f *FrontendService) viewPrincipal(ctx context.Context) invocation.Principal {
+	_, principal := f.authenticatedWindow(ctx)
+	return principal
+}
+
+func (f *FrontendService) authenticatedWindow(ctx context.Context) (invocation.AuthenticatedWindows, invocation.Principal) {
+	var windows invocation.AuthenticatedWindows
+	switch realm := f.Realm.(type) {
+	case *invocation.WindowRealm:
+		windows = invocation.NewAuthenticatedWindows(realm)
+	case invocation.AuthenticatedWindows:
+		windows = realm
+	case *invocation.AuthenticatedWindows:
+		windows = *realm
+	default:
+		return windows, invocation.Principal{}
+	}
+	_, scope, err := windows.AdmitCaller(ctx)
+	if err != nil {
+		return windows, invocation.Principal{}
+	}
+	return windows, scope.Principal()
+}
+
+func currentObserverWindow(ctx context.Context, windows invocation.AuthenticatedWindows, principal invocation.Principal) func() bool {
+	if principal.Owner() == "" {
+		return nil
+	}
+	return func() bool { return windows.CallerCurrent(ctx, principal) }
+}
+
 func (f *FrontendService) session(ctx context.Context, id string, renew bool) (frontendSession, error) {
 	window, err := f.caller(ctx)
 	if err != nil {
@@ -101,7 +177,7 @@ func (f *FrontendService) session(ctx context.Context, id string, renew bool) (f
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	session, ok := f.sessions[id]
-	if !ok || session.window != invocation.IdentityOf(window) {
+	if !ok || session.caller != invocation.CallerOf(ctx, window) {
 		return frontendSession{}, errors.New("activity session unavailable")
 	}
 	if time.Since(session.lastHeartbeat) > frontendProducerLease {
@@ -114,40 +190,66 @@ func (f *FrontendService) session(ctx context.Context, id string, renew bool) (f
 	return session, nil
 }
 
-// Heartbeat renews only the specified document's report-only producer lease.
+// Heartbeat renews only the specified document's report-only producer lease
+// and refreshes its projection if the document reconnected.
 func (f *FrontendService) Heartbeat(ctx context.Context, id string) error {
-	_, err := f.session(ctx, id, true)
-	return err
-}
-
-func (f *FrontendService) Snapshot(ctx context.Context) (sdk.Snapshot, error) {
-	if _, err := f.caller(ctx); err != nil {
-		return sdk.Snapshot{}, err
+	session, err := f.session(ctx, id, true)
+	if err != nil {
+		return err
 	}
-	return f.Service.Snapshot(), nil
+	windows, principal := f.authenticatedWindow(ctx)
+	if current := currentObserverWindow(ctx, windows, principal); current != nil {
+		f.Service.rebindView(session.viewOwner, id, principal, current)
+	}
+	return nil
 }
 
-func (f *FrontendService) Subscribe(ctx context.Context) (sdk.Subscription, error) {
+func (f *FrontendService) Snapshot(ctx context.Context) (Snapshot, error) {
 	window, err := f.caller(ctx)
 	if err != nil {
-		return sdk.Subscription{}, err
+		return Snapshot{}, err
+	}
+	windows, principal := f.authenticatedWindow(ctx)
+	// The browser reads a snapshot after reconnecting. Rebind its existing
+	// listeners before publishing again, not the batches' cancellation owners.
+	if current := currentObserverWindow(ctx, windows, principal); current != nil {
+		f.rebindViews(invocation.CallerOf(ctx, window), principal, current)
+	}
+	return f.Service.snapshotFor(principal), nil
+}
+
+func (f *FrontendService) rebindViews(caller invocation.WindowIdentity, principal invocation.Principal, current func() bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	at := time.Now()
+	for id, session := range f.sessions {
+		if session.caller == caller && at.Sub(session.lastHeartbeat) <= frontendProducerLease {
+			f.Service.rebindView(session.viewOwner, id, principal, current)
+		}
+	}
+}
+
+func (f *FrontendService) Subscribe(ctx context.Context) (Subscription, error) {
+	window, err := f.caller(ctx)
+	if err != nil {
+		return Subscription{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.sessions) >= maxFrontendSessions {
-		return sdk.Subscription{}, errors.New("activity session limit reached")
+		return Subscription{}, errors.New("activity session limit reached")
 	}
 	owner := "view:" + newID()
-	subscription, err := f.Service.Subscribe(owner)
+	subscription, err := f.Service.subscribeFor(owner, f.viewPrincipal(ctx))
 	if err != nil {
-		return sdk.Subscription{}, err
+		return Subscription{}, err
 	}
 	if f.sessions == nil {
 		f.sessions = make(map[string]frontendSession)
 	}
 	producerOwner := "ui:" + newID()
 	f.sessions[subscription.ID] = frontendSession{
-		window:        invocation.IdentityOf(window),
+		caller:        invocation.CallerOf(ctx, window),
 		viewOwner:     owner,
 		producerOwner: producerOwner,
 		lastHeartbeat: time.Now(),
@@ -155,19 +257,20 @@ func (f *FrontendService) Subscribe(ctx context.Context) (sdk.Subscription, erro
 	if err := f.Service.ActivateProducer(producerOwner); err != nil {
 		delete(f.sessions, subscription.ID)
 		_ = f.Service.Unsubscribe(owner, subscription.ID)
-		return sdk.Subscription{}, err
+		return Subscription{}, err
 	}
 	return subscription, nil
 }
 
 // Attach arms publication under the same lock used to capture the snapshot.
 // Clients install their subscription listener before calling this barrier.
-func (f *FrontendService) Attach(ctx context.Context, id string) (sdk.Snapshot, error) {
+func (f *FrontendService) Attach(ctx context.Context, id string) (Snapshot, error) {
 	session, err := f.session(ctx, id, false)
 	if err != nil {
-		return sdk.Snapshot{}, err
+		return Snapshot{}, err
 	}
-	return f.Service.Attach(session.viewOwner, id)
+	windows, principal := f.authenticatedWindow(ctx)
+	return f.Service.attachFor(session.viewOwner, id, principal, currentObserverWindow(ctx, windows, principal))
 }
 
 // Unsubscribe removes a view, never cancels work or immediately retires producers.
@@ -187,18 +290,21 @@ func validateFrontendSource(spec sdk.Spec) error {
 }
 
 func (f *FrontendService) BeginTask(ctx context.Context, sessionID, encoded string) (sdk.Record, error) {
-	session, err := f.session(ctx, sessionID, true)
-	if err != nil {
-		return sdk.Record{}, err
+	session, sessionErr := f.session(ctx, sessionID, true)
+	if sessionErr != nil {
+		return sdk.Record{}, sessionErr
 	}
-	var request sdk.Spec
+	var request sdk.BeginTaskRequest
 	if err := transportjson.Decode(encoded, &request); err != nil {
 		return sdk.Record{}, err
 	}
-	if err := validateFrontendSource(request); err != nil {
+	if err := validateReportOnlyBeginTask(request); err != nil {
 		return sdk.Record{}, err
 	}
-	return f.Service.BeginOwnedTask(session.producerOwner, request, nil)
+	if err := validateFrontendSource(request.Spec); err != nil {
+		return sdk.Record{}, err
+	}
+	return f.Service.BeginOwnedTask(session.producerOwner, request.Spec, nil)
 }
 
 func (f *FrontendService) ReportTask(ctx context.Context, sessionID, encoded string) (sdk.Record, error) {
@@ -263,11 +369,11 @@ func (f *FrontendService) ResolveAlert(ctx context.Context, sessionID string, re
 	return f.Service.resolveAlert(session.producerOwner, request)
 }
 
-func (f *FrontendService) SetPresentation(ctx context.Context, request sdk.SetPresentationRequest) (sdk.Record, error) {
+func (f *FrontendService) SetPresentation(ctx context.Context, request sdk.SetPresentationRequest) (Record, error) {
 	if _, err := f.caller(ctx); err != nil {
-		return sdk.Record{}, err
+		return Record{}, err
 	}
-	return f.Service.SetPresentation(request)
+	return f.Service.setPresentationFor(request, f.viewPrincipal(ctx))
 }
 
 func (f *FrontendService) ClearHistory(ctx context.Context) error {
@@ -277,20 +383,12 @@ func (f *FrontendService) ClearHistory(ctx context.Context) error {
 	return f.Service.ClearHistory()
 }
 
-func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (sdk.Record, error) {
+func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (Record, error) {
 	if _, err := f.caller(ctx); err != nil {
-		return sdk.Record{}, err
+		return Record{}, err
 	}
-	return f.Service.RequestCancellation(id)
-}
-
-func (f *FrontendService) StartResourceAction(ctx context.Context, encoded string) (sdk.Record, error) {
-	if _, err := f.caller(ctx); err != nil {
-		return sdk.Record{}, err
-	}
-	var request sdk.StartResourceActionRequest
-	if err := transportjson.Decode(encoded, &request); err != nil {
-		return sdk.Record{}, err
-	}
-	return f.Service.StartResourceAction(f.Realm.Context(ctx), request)
+	windows, principal := f.authenticatedWindow(ctx)
+	return f.Service.requestCancellation(id, principal, func() bool {
+		return windows.CallerCurrent(ctx, principal)
+	})
 }

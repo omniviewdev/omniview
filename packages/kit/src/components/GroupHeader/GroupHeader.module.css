@@ -1,0 +1,105 @@
+@layer ov.components {
+  /* A titled separator: a 28 px lane of the title (a trigger with its chevron in the disclosure slot when the group folds) and a one-pixel line that fills to the
+     end of the lane, which bleeds past the container's `--ov-page-pad` to the pane's edge. The lane and the body start `depth` steps of the indentation scale in. */
+  .root {
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    min-height: var(--ov-control-height);
+  }
+
+  .heading {
+    flex: 0 0 auto;
+    min-width: max-content;
+    margin: 0;
+    font: inherit;
+  }
+
+  .label,
+  .title {
+    min-width: max-content;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .trigger {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-indent-gap);
+    min-height: var(--ov-control-height);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-fg);
+    font-family: inherit;
+    font-feature-settings: inherit;
+    font-size: inherit;
+    font-synthesis: none;
+    font-weight: 600;
+    letter-spacing: normal;
+    line-height: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  .trigger:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* The chevron is centred in the disclosure slot and turns 90 degrees when open; its geometry never animates. */
+  .slot {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: var(--ov-disclosure-size);
+    height: var(--ov-disclosure-size);
+    color: var(--ov-fg-muted);
+  }
+
+  .trigger[aria-expanded='true'] .slot {
+    transform: rotate(90deg);
+  }
+
+  .aside {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .line {
+    flex: 1 1 auto;
+    min-width: var(--ov-spacing-8);
+    height: 1px;
+    background: var(--ov-border-subtle);
+  }
+
+  .line[data-ov-bleed='end'] {
+    margin-inline-end: calc(-1 * var(--ov-page-pad));
+  }
+
+  .body {
+    min-width: 0;
+    padding-inline-start: var(--ov-indent-step);
+  }
+}

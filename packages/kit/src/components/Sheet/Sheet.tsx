@@ -1,34 +1,65 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { IconButton } from '../IconButton';
-import { opener, restoreFocus, tabStops, wrapTarget } from './focus';
+import { focusSearch, tryFocus } from '../../shared/entry';
+import { restoreFocus } from '../../shared/restoreFocus';
+import type { IconName } from '../Icon';
+import { opener, tabStops, wrapTarget } from './focus';
+import { SheetFrame, type SheetSize } from './SheetFrame';
 import styles from './Sheet.module.css';
+
+// Form entry excludes actions, toggles, locked controls and the editor's internal textareas.
+const EDITABLE = ':is(textarea, select, [role="combobox"], input:not([type]), input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="tel"], input[type="search"])'
+  + ':not([readonly], [aria-readonly="true"], [aria-disabled="true"], [tabindex="-1"], [data-ov-editor-input] *)';
+
+/** Who the sheet that is closing gives the focus back to, until it has: a sheet that opens in its place inherits it. */
+const owed = new WeakMap<Document, HTMLElement>();
 
 export type SheetProps = {
   /** The visible title of the sheet and its accessible name. */
   readonly title: string;
   /** The user asks to close: Escape, or the Close control. The sheet never closes itself: mounting is opening, so the caller stops rendering it. */
   readonly onClose: () => void;
-  /** The body: it fills the sheet under the header and clips; whatever scrolls inside it scrolls itself. */
+  /** Keep Close in the tab order but refuse Close and Escape until the operation can be dismissed. */
+  readonly closeDisabledReason?: string | undefined;
+  /** The body, under the header. In a dialog size it is padded 12 px, takes the caller's content as it flows and is the one thing that scrolls; in `settings` it fills the frame and clips, and whatever scrolls inside it scrolls itself. */
   readonly children: ReactNode;
+  /** The frame: `narrow` (440 px), `standard` (640 px, the default) or `wide` (900 px), each as high as its content up to the window; or `settings`, up to 1280 x 800 px with space around it. */
+  readonly size?: SheetSize | undefined;
+  /** A glyph in a 20 px tile before the title. Decoration: the title names the dialog. */
+  readonly icon?: IconName | undefined;
+  /** A muted line under the title: what the dialog is about, in a few words. */
+  readonly meta?: string | undefined;
+  /** The actions of the dialog, a `FormActions`: under the body and outside it, so that they stay where they are while the body scrolls. */
+  readonly footer?: ReactNode;
+  /** The id of the element of the body that says what the dialog is for. It becomes `aria-describedby`: a screen reader reads it after the title when the dialog opens. */
+  readonly describedBy?: string | undefined;
 } & DataAttributes;
 
 /**
- * A modal surface in the window, over the page: a header (the title, and Close at its end) and a body the caller lays out. It is the browser's own modal, a native `dialog` opened with `showModal()`: in the top
- * layer, so nothing needs a z-index, and the rest of the window inert. The dialog is itself the scrim and covers the whole window, drawing nothing of its own; the frame inside it is one size so far, 1060 x 640 px,
- * the size of the old Settings window and the one screen that needs it. The next screen that needs another size adds a `size` prop; there is none now, so no option is dead.
+ * A modal dialog in the window, over the page: a header (an icon when there is one, the title, a meta line when there is one, and Close at its end), a body the caller lays out, and a footer for the actions when there
+ * is one. It is the browser's own modal, a native `dialog` opened with `showModal()`: in the top layer, so nothing needs a z-index, and the rest of the window inert. The dialog is itself the scrim and covers the whole
+ * window, drawing nothing of its own; the frame inside it has a `size`: a `narrow`, `standard` (the default) or `wide` dialog as high as its content up to the window, whose body is the one scroller, or `settings`, the
+ * preferred size of the Settings window, whose caller lays out its own scrollers.
+ *
+ * Naming: a `Sheet` is the modal dialog, and it keeps the name. The mock's `.sheet` is something else, the drawer at the right-hand side of the window; that is `InspectorPanel`, a separate part and never a variant of this one.
+ *
+ * Two layers: the content (the header, the body and the footer, `SheetFrame`) knows nothing of how it is presented, and the modal (the dialog element, Escape, Tab and the focus) is a thin layer around it. What goes in
+ * the body and the footer must not lean on the modal either: no reliance on a dialog ancestor, a backdrop or the top layer, and a control that wants the focus takes it in its own effect.
  *
  * Mounting is opening and unmounting is closing, so the caller owns whether it is open and the sheet never closes itself: Escape and the Close control only ask (`onClose`). A press on the scrim asks nothing: a form
  * must not lose its draft to an accidental click, so only Escape and Close close it. Escape is the browser's `cancel` event on the dialog, never a key of the part's own, so a control that handled Escape itself (a field
  * with a draft, a select's open popup) never reaches the dialog. Tab wraps from the last control to the first and from the first to the last, found when the key is pressed.
  *
  * The control that opened the sheet gets the focus back when it closes, if it is still in the document and the focus is lost; the caller decides where it goes otherwise. It must hold the focus when it opens the
- * sheet (a Mac browser does not focus a button that was pressed, so the opener takes it itself). The part picks no field to focus: when nothing in the body takes the focus (a search field that focuses itself in
- * its own effect wins), the first control, Close, has it. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
+ * sheet (a Mac browser does not focus a button that was pressed, so the opener takes it itself). A search field takes focus on open. A form can instead name its current step with `data-ov-form` to enter its
+ * first editable field. Explicit `autoFocus` still wins; otherwise Close is the fallback. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
+ * @category Overlays
  */
-export function Sheet({ title, onClose, children, ...rest }: SheetProps) {
+export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, footer, describedBy, ...rest }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const step = rest['data-ov-form'];
+  const provisionalClose = useRef(true);
   /** The element that had the focus when the sheet opened, kept once: React runs the effect again in StrictMode, and by then the dialog holds the focus. */
   const memory = useRef<{ readonly element: HTMLElement | null } | null>(null);
 
@@ -42,8 +73,11 @@ export function Sheet({ title, onClose, children, ...rest }: SheetProps) {
     }
 
     const doc = element.ownerDocument;
-    memory.current ??= { element: opener(doc) };
-    const { element: remembered } = memory.current;
+    // A sheet that takes another's place in one commit opens while nothing holds the focus, or while a field of its own does: it is owed to who the one that left owed it to.
+    const found = opener(doc);
+    const kept = memory.current ?? { element: found !== null && !element.contains(found) ? found : (owed.get(doc) ?? null) };
+    memory.current = kept;
+    const { element: remembered } = kept;
     if (!element.open) {
       element.showModal();
     }
@@ -53,11 +87,43 @@ export function Sheet({ title, onClose, children, ...rest }: SheetProps) {
     }
 
     return () => {
+      if (remembered !== null) {
+        owed.set(doc, remembered);
+      }
+
       queueMicrotask(() => {
+        owed.delete(doc);
         restoreFocus(doc, remembered);
       });
     };
   }, []);
+
+  // A step that replaces the focused field may enter the next one. Never redirect focus from a surviving control.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) {
+      return;
+    }
+
+    const doc = element.ownerDocument;
+    const active = doc.activeElement;
+    const initialClose = provisionalClose.current && active === element.querySelector('[data-ov-part="close"]');
+    if (active && active !== doc.body && active !== element && active !== memory.current?.element && !initialClose) {
+      return;
+    }
+
+    const body = element.querySelector<HTMLElement>('[data-ov-part="body"]');
+    if (!body) {
+      return;
+    }
+
+    if (step === undefined) {
+      focusSearch(body);
+      return;
+    }
+
+    tryFocus(body, EDITABLE);
+  }, [step]);
 
   return (
     <dialog
@@ -65,11 +131,21 @@ export function Sheet({ title, onClose, children, ...rest }: SheetProps) {
       ref={dialog}
       className={styles.scrim}
       aria-labelledby={titleId}
+      aria-describedby={describedBy}
       data-ov-part="sheet"
+      onBlurCapture={() => {
+        provisionalClose.current = false;
+      }}
+      onPointerDownCapture={() => {
+        provisionalClose.current = false;
+      }}
       onCancel={(event) => {
-        // Escape is the browser's close request, and it is the caller's to answer: the browser does not close the dialog behind it.
+        // React bubbles cancel. Only the dialog that received Escape may answer the request.
+        event.stopPropagation();
         event.preventDefault();
-        onClose();
+        if (closeDisabledReason === undefined) {
+          onClose();
+        }
       }}
       onKeyDown={(event) => {
         // The browser makes the rest of the window inert, but an engine may still let Tab go to its own chrome or to the document: the ends wrap. Option+Tab is the Mac's Tab through every control. A chord (Control or
@@ -85,26 +161,9 @@ export function Sheet({ title, onClose, children, ...rest }: SheetProps) {
         }
       }}
     >
-      <div className={styles.frame} data-ov-part="frame">
-        <div className={styles.header} data-ov-part="header">
-          <h2 id={titleId} className={styles.title} data-ov-part="title">
-            {title}
-          </h2>
-          <IconButton
-            icon="close"
-            label="Close"
-            variant="ghost"
-            size="row"
-            data-ov-part="close"
-            onClick={() => {
-              onClose();
-            }}
-          />
-        </div>
-        <div className={styles.body} data-ov-part="body">
-          {children}
-        </div>
-      </div>
+      <SheetFrame titleId={titleId} title={title} size={size} icon={icon} meta={meta} footer={footer} onClose={onClose} closeDisabledReason={closeDisabledReason}>
+        {children}
+      </SheetFrame>
     </dialog>
   );
 }

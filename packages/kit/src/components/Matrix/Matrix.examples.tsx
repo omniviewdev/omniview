@@ -1,0 +1,307 @@
+import { Checkbox, LinkProvider, Matrix, SegmentedControl, type LinkHandler, type PageLinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import { useState } from 'react';
+import styles from './Matrix.examples.module.css';
+
+const hrefOf = (target: PageLinkTarget) => `#/${target.page}/${target.params?.name ?? ''}`;
+
+// A handler that goes nowhere: the examples are about the look of the matrix.
+const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
+
+const UNITS: readonly MatrixHeader[] = [
+  { id: 'api', label: 'api', visual: { fallback: 'server' } },
+  { id: 'worker', label: 'worker', visual: { fallback: 'server' } },
+  { id: 'cache', label: 'cache', visual: { fallback: 'server' } },
+];
+
+const SOURCES: readonly MatrixHeader[] = [
+  { id: 'settings', label: 'settings' },
+  { id: 'tls', label: 'tls' },
+  { id: 'queue', label: 'queue' },
+];
+
+const TABLES: readonly MatrixHeader[] = [
+  { id: 'prod', label: 'prod-rt', hue: 'blue' },
+  { id: 'nonprod', label: 'nonprod-rt', hue: 'amber' },
+  { id: 'shared', label: 'shared-rt', hue: 'purple' },
+  { id: 'egress', label: 'egress-rt', hue: 'green' },
+];
+const ASSOCIATED: MatrixMark = { label: 'Associated', text: 'A', tone: 'info' };
+const PROPAGATES: MatrixMark = { label: 'Propagates its routes', icon: 'arrow-right', tone: 'muted' };
+const ROUTING: Readonly<Record<string, Readonly<Record<string, MatrixMark>>>> = {
+  'prod-main': { prod: ASSOCIATED, shared: PROPAGATES },
+  'data-platform': { prod: ASSOCIATED, shared: PROPAGATES },
+  'staging-main': { nonprod: ASSOCIATED },
+  'shared-services': { prod: PROPAGATES, shared: ASSOCIATED },
+  'corp-hq-vpn': { prod: PROPAGATES, nonprod: PROPAGATES, shared: ASSOCIATED },
+};
+
+/** Which table each member is associated with and which it propagates its routes to: each column carries the hue its table has on the map beside it. */
+export const Propagation = () => (
+  <Matrix label="Association and propagation" corner="Attachments" rows={Object.keys(ROUTING).map((id) => ({ id, label: id }))} columns={TABLES} cell={(row, column) => ROUTING[row]?.[column] ?? null} />
+);
+
+const VARIABLE: MatrixMark = { label: 'Read as a variable', icon: 'code' };
+const FILE: MatrixMark = { label: 'Read as a file', icon: 'file-cog' };
+const PULL: MatrixMark = { label: 'Used to pull an image', icon: 'download' };
+
+const RELATIONS: Readonly<Record<string, MatrixMark | readonly MatrixMark[]>> = {
+  'api/settings': [VARIABLE, FILE],
+  'api/tls': FILE,
+  'worker/settings': VARIABLE,
+  'worker/queue': { label: 'Read as a variable, 4 times', icon: 'code', text: '4' },
+  'cache/tls': PULL,
+};
+
+const relation = (row: string, column: string) => RELATIONS[`${row}/${column}`] ?? null;
+
+/** Rows and columns are things, and a cell is one mark of how a row relates to a column: a glyph with a short text, or several marks in one cell, or a dash for none. Every mark has its words as its tip. */
+export const Default = () => (
+  <div className={styles.frame}>
+    <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={SOURCES} cell={relation} />
+  </div>
+);
+
+const CHECKS: readonly MatrixHeader[] = [
+  { id: 'escalation', label: 'Escalation' },
+  { id: 'root', label: 'Root' },
+  { id: 'caps', label: 'Capabilities' },
+  { id: 'profile', label: 'Profile' },
+];
+
+const PASS = (what: string): MatrixMark => ({ label: `${what} passes`, icon: 'check', tone: 'success' });
+const WARN = (what: string): MatrixMark => ({ label: `${what} needs attention`, icon: 'triangle-alert', tone: 'warning' });
+const FAIL = (what: string): MatrixMark => ({ label: `${what} fails`, icon: 'status-error', tone: 'error' });
+
+const RESULTS: Readonly<Record<string, MatrixMark>> = {
+  'api/escalation': PASS('Escalation'),
+  'api/root': PASS('Root'),
+  'api/caps': PASS('Capabilities'),
+  'worker/escalation': WARN('Escalation'),
+  'worker/root': PASS('Root'),
+  'worker/caps': WARN('Capabilities'),
+  'cache/escalation': FAIL('Escalation'),
+  'cache/root': FAIL('Root'),
+};
+
+/** A mark in a state: the glyph is the state's, and its colour is the role's, so that the state is never colour alone; the words are the tip. */
+export const States = () => (
+  <div className={styles.frame}>
+    <Matrix label="Checks by unit" corner="Units" rows={UNITS} columns={CHECKS} cell={(row, column) => RESULTS[`${row}/${column}`] ?? null} />
+  </div>
+);
+
+const MANY: readonly MatrixMark[] = ['One', 'Two', 'Three', 'Four', 'Five'].map((name) => ({ label: `Used by ${name}`, text: name.slice(0, 1) }));
+
+/** A cell with more than three marks draws three and counts the rest, whose words are the tip of the count. */
+export const ManyMarks = () => (
+  <div className={styles.frame}>
+    <Matrix label="Uses" corner="Units" rows={UNITS.slice(0, 2)} columns={SOURCES.slice(0, 2)} cell={(row, column) => (row === 'api' && column === 'settings' ? MANY : null)} />
+  </div>
+);
+
+const LONG: readonly MatrixHeader[] = [
+  { id: 'settings', label: 'database-settings', visual: { fallback: 'database' } },
+  { id: 'tls', label: 'certificate-bundle', visual: { fallback: 'key-round' } },
+  { id: 'queue', label: 'queue' },
+];
+
+/** A column name longer than twelve characters turns every column name upright, so that the columns are as narrow as their marks; a glyph stays upright over its name, a name that does not fit its 160 px is cut in the middle, and the whole name is the tip. */
+export const UprightNames = () => (
+  <div className={styles.frame}>
+    <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={LONG} cell={relation} />
+  </div>
+);
+
+const GROUPED: readonly MatrixHeader[] = [
+  { id: 'api', label: 'api', visual: { fallback: 'server' }, group: { id: 'run', label: 'Runtime' } },
+  { id: 'worker', label: 'worker', visual: { fallback: 'server' }, group: { id: 'run', label: 'Runtime' } },
+  { id: 'cache', label: 'cache', visual: { fallback: 'database' }, group: { id: 'store', label: 'Storage' } },
+];
+
+const NAMED_SOURCES: readonly MatrixHeader[] = [
+  { id: 'queue', label: 'Queue' },
+  { id: 'settings', label: 'Settings' },
+  { id: 'tls', label: 'Credential bundle' },
+];
+
+const PROFILE_READ: MatrixMark = { label: 'Read for two profiles', icon: 'key-round', text: '2', tone: 'info', details: { label: 'Profiles', values: ['nightly-reporting', 'on-demand'] } };
+const RUNNING = GROUPED.slice(0, 2);
+const SCOPES = [{ value: 'declared', label: 'Declared' }, { value: 'discovered', label: 'Discovered' }] as const;
+
+function profileUsage(row: string, column: string) {
+  if (row === 'api' && column === 'settings') {
+    return PROFILE_READ;
+  }
+
+  return row === 'worker' && column === 'tls' ? Matrix.notApplicable : relation(row, column);
+}
+
+/** Change the scope right in the corner. An unavailable source is shaded; a source that could be used but isn't has a dash. */
+export function Expanded() {
+  const [scope, setScope] = useState<'declared' | 'discovered'>('discovered');
+  return (
+    <div className={styles.frame}>
+      <Matrix
+        layout="expanded"
+        label="Sources used by profile"
+        corner=""
+        cornerControl={<SegmentedControl label="Unit scope" options={SCOPES} value={scope} onValueChange={setScope} />}
+        rows={scope === 'discovered' ? GROUPED : RUNNING}
+        columns={NAMED_SOURCES}
+        cell={profileUsage}
+      />
+    </div>
+  );
+}
+
+const ACTIONS: readonly MatrixHeader[] = ['get', 'list', 'open', 'add', 'copy', 'move', 'rename', 'archive', 'restore', 'delete', 'deletecollection'].map((label) => ({ id: label, label }));
+const SUPPORTED: MatrixMark = { label: 'Supported', icon: 'check', tone: 'success' };
+const INVENTORY: readonly MatrixHeader[] = Array.from({ length: 180 }, (_, i) => {
+  const section = String(Math.floor(i / 30) + 1);
+  const label = i === 65 ? 'Archive-aware telemetry source with a deliberately long display name' : `Source ${String(i + 1)}`;
+  return { id: String(i), label, group: { id: section, label: section === '3' ? 'Collection with retained diagnostic sources' : `Collection ${section}` } };
+});
+const ACTIVE_SOURCES = INVENTORY.slice(0, 90);
+const SOURCE_SCOPES = [{ value: 'all', label: 'All' }, { value: 'active', label: 'Active' }] as const;
+const ACTIVITY_CHOICES = [{ value: 'none', label: 'None' }, { value: 'header', label: 'Header' }, { value: 'tail', label: 'Tail' }] as const;
+const WINDOW_COLUMNS: readonly MatrixHeader[] = [{ id: 'queue', label: 'Queue', markSample: [{ icon: true, text: '999' }, { icon: true }] }, ...NAMED_SOURCES.slice(1)];
+const BUSY_MARKS: readonly MatrixMark[] = [{ label: '256 deliveries', icon: 'key-round', text: '256' }, SUPPORTED];
+const UNHINTED_MARKS: readonly MatrixMark[] = [SUPPORTED, { label: 'Archived deliveries', text: '10240' }, { label: 'Retryable', icon: 'check' }];
+function sourceUse(row: string, column: string) {
+  const index = Number(row);
+  if (index >= 60 && index < 90) {
+    if (column === 'queue') {
+      return BUSY_MARKS;
+    }
+
+    if (column === 'settings') {
+      return UNHINTED_MARKS;
+    }
+  }
+
+  return SUPPORTED;
+}
+
+/** A bounded scrolling inventory. Fold a collection with its name; the retained group id also survives a new set of rows. */
+export function ScrollableGroups() {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [scope, setScope] = useState<'all' | 'active'>('all');
+  const [cue, setCue] = useState<'none' | 'header' | 'tail'>('none');
+  const toggle = (id: string) => {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+
+      return next;
+    });
+  };
+
+  return (
+    <div className={styles.fluid}>
+      <SegmentedControl label="Activity preview" options={ACTIVITY_CHOICES} value={cue} onValueChange={setCue} />
+      <Matrix layout="expanded" columnSizing="content" label="Operations by source" corner="Source" rows={scope === 'all' ? INVENTORY : ACTIVE_SOURCES} columns={WINDOW_COLUMNS}
+        activity={cue === 'none' ? undefined : { placement: cue, label: cue === 'header' ? 'Updating sources' : 'Loading more sources' }}
+        cornerControl={<SegmentedControl label="Source scope" options={SOURCE_SCOPES} value={scope} onValueChange={setScope} />}
+        viewport={{ maxRows: 8, resetKey: scope }} groupDisclosure={{ collapsed, onToggle: toggle }} cell={sourceUse} />
+      <Matrix label="Recent source usage" corner="Units" rows={UNITS} columns={SOURCES} cell={relation} />
+    </div>
+  );
+}
+
+const FEW_SOURCES = INVENTORY.slice(0, 2);
+const WINDOW_CHOICES = [{ value: 'all', label: 'All sources' }, { value: 'few', label: 'Two sources' }] as const;
+
+/** An allocated pane, not a row-count limit. Resize the window: more rows become visible. Short data stays aligned to the header. */
+export function FillViewport() {
+  const [scope, setScope] = useState<'all' | 'few'>('all');
+  return <div className={styles.pane}>
+    <div className={styles.paneTools}><SegmentedControl label="Fill inventory" options={WINDOW_CHOICES} value={scope} onValueChange={setScope} /></div>
+    <Matrix label="Inventory in the available space" corner="Source" rows={scope === 'all' ? INVENTORY : FEW_SOURCES} columns={ACTIONS}
+      layout="expanded" columnSizing="content" viewport={{ height: 'fill', resetKey: scope }} cell={() => SUPPORTED} />
+  </div>;
+}
+
+/** The quiet first-load state keeps the actual headings in place, without inventing rows or marks. */
+export const Pending = () => (
+  <div className={styles.frame}>
+    <Matrix layout="expanded" columnSizing="content" label="Sources used by profile" corner="Units" rows={[]} columns={NAMED_SOURCES} pending cell={profileUsage} />
+  </div>
+);
+
+/** Operations gain a little room as the pane grows, up to a cap. The group and unit names share the remaining width. */
+export function ContentColumns() {
+  const [grouped, setGrouped] = useState(true);
+  return (
+    <div className={styles.fluid}>
+      <Matrix layout="expanded" columnSizing="content" label="Supported operations by unit" corner="Units"
+        cornerControl={<Checkbox label="Group units" checked={grouped} onCheckedChange={setGrouped} />}
+        rows={grouped ? GROUPED : UNITS} columns={ACTIONS}
+        cell={(row, column) => row === 'cache' && column !== 'get' && column !== 'list' ? null : SUPPORTED} />
+    </div>
+  );
+}
+
+const SIBLINGS: readonly MatrixHeader[] = [
+  { id: 'templates', label: 'nightly-report-templates', visual: { fallback: 'file-cog' } },
+  { id: 'datasets', label: 'nightly-report-datasets', visual: { fallback: 'database' } },
+  { id: 'schedule', label: 'nightly-report-schedule', visual: { fallback: 'key-round' } },
+];
+
+const SIBLING_RELATIONS: Readonly<Record<string, MatrixMark>> = { 'api/templates': FILE, 'worker/datasets': VARIABLE, 'cache/schedule': PULL };
+
+/** Names that begin alike are cut in their middle, so that the end that tells them apart stays whole: a name cut at its end would draw the same start for all three. */
+export const UprightSiblings = () => (
+  <div className={styles.frame}>
+    <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={SIBLINGS} cell={(row, column) => SIBLING_RELATIONS[`${row}/${column}`] ?? null} />
+  </div>
+);
+
+/** Upright names that go somewhere are links, cut in the middle inside the link; the glyph is no part of it. */
+export const UprightLinks = () => (
+  <LinkProvider handler={QUIET}>
+    <div className={styles.frame}>
+      <Matrix
+        label="Sources used by each unit"
+        corner="Units"
+        rows={UNITS}
+        columns={SIBLINGS.map((source) => ({ ...source, to: { page: 'sources', params: { name: source.id } } }))}
+        cell={(row, column) => SIBLING_RELATIONS[`${row}/${column}`] ?? null}
+      />
+    </div>
+  </LinkProvider>
+);
+
+/** Row and column names that go somewhere are links, through the window's link handler. */
+export const Links = () => (
+  <LinkProvider handler={QUIET}>
+    <div className={styles.frame}>
+      <Matrix
+        label="Sources used by each unit"
+        corner="Units"
+        rows={UNITS.map((unit) => ({ ...unit, to: { page: 'units', params: { name: unit.id } } }))}
+        columns={SOURCES.map((source) => ({ ...source, to: { page: 'sources', params: { name: source.id } } }))}
+        cell={relation}
+      />
+    </div>
+  </LinkProvider>
+);
+
+const WIDE: readonly MatrixHeader[] = Array.from({ length: 14 }, (_, index) => ({ id: `s${String(index)}`, label: `source ${String(index + 1)}` }));
+
+/** A matrix wider than its place is as wide as its content and scrolls, with the row names kept at the start edge; its region is a Tab stop, so that a keyboard can scroll it. */
+export const Wide = () => (
+  <div className={styles.narrow}>
+    <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={WIDE} cell={(row, column) => (row.length + column.length) % 3 === 0 ? VARIABLE : null} />
+  </div>
+);
+
+/** In a narrow pane the expanded matrix scrolls its columns, not its row names. */
+export const ExpandedWide = () => (
+  <div className={styles.narrow}>
+    <Matrix layout="expanded" label="Sources used by each unit" corner="Units" rows={UNITS} columns={WIDE} cell={(row, column) => (row.length + column.length) % 3 === 0 ? VARIABLE : null} />
+  </div>
+);

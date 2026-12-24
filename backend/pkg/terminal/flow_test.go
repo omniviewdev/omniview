@@ -6,8 +6,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -60,7 +62,7 @@ func newTransportManager(t *testing.T) (*Manager, *transportSink) {
 	t.Setenv("HOME", t.TempDir())
 	sink := &transportSink{}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := NewManager(ctx, logging.NewNop(), sink)
+	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 	sink.m = m
 	t.Cleanup(func() {
 		for _, id := range m.running() {
@@ -83,12 +85,17 @@ func (d *deliveringSink) ReportsDelivery() {}
 
 func (d *deliveringSink) Output(id string, data []byte) {
 	d.chunkSink.Output(id, data)
-	go d.m.Delivered(id, len(data))
+	credit := d.m.DeliveryCredit(id)
+	go credit.Delivered(len(data))
 }
 
 // The credit has two sources, one at a time: what the transport took, until the client acknowledges for the
 // first time, and what the client acknowledges from then on.
 func TestCreditComesFromTheTransportUntilTheClientAcknowledgesOnceAndFromTheClientAfterThat(t *testing.T) {
+	synctest.Test(t, creditSources)
+}
+
+func creditSources(t *testing.T) {
 	paused := func(f *flowControl) bool {
 		done := make(chan struct{})
 		stop := make(chan struct{})
@@ -131,6 +138,9 @@ func TestCreditComesFromTheTransportUntilTheClientAcknowledgesOnceAndFromTheClie
 // Ten mebibytes arrive complete and in order whatever the sink does about credit: a sink that returns when
 // the transport took the output, a transport that reports it, a client that acknowledges.
 func TestTenMebibytesOfOutputArriveCompleteAndInOrderWhoeverGivesTheCredit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: 3 x 10 MiB through a real pty")
+	}
 	const lines = 1 << 20 // each is eight digits, a carriage return and a line feed: ten bytes, 10 MiB in all
 	expected := sha256.New()
 	for i := range lines {
@@ -149,14 +159,15 @@ func TestTenMebibytesOfOutputArriveCompleteAndInOrderWhoeverGivesTheCredit(t *te
 			case "a transport that reports its deliveries":
 				reporting := &deliveringSink{chunkSink: chunks}
 				sink = reporting
-				m = NewManager(ctx, logging.NewNop(), sink)
+				m = liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 				reporting.m = m
 			case "a client that acknowledges":
-				m = NewManager(ctx, logging.NewNop(), sink)
+				m = liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 				chunks.onOutput = func(id string, n int) { _ = m.Ack(id, n) }
 			default:
-				m = NewManager(ctx, logging.NewNop(), sink)
+				m = liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
 			}
+			tee := teePty(m) // what the kernel gives the host: the oracle (pty_cr_test.go)
 			info, err := m.Start(Options{Command: []string{sh(t), "-c", script}}, nil)
 			require.NoError(t, err)
 			end := chunks.waitEnd(t, info.ID, 120*time.Second)
@@ -164,8 +175,11 @@ func TestTenMebibytesOfOutputArriveCompleteAndInOrderWhoeverGivesTheCredit(t *te
 			require.NotNil(t, end.ExitCode)
 			require.Equal(t, 0, *end.ExitCode)
 			got := chunks.output(info.ID)
-			require.Len(t, got, lines*10)
-			sum := sha256.Sum256(got)
+			raw := tee.stream(info.ID)
+			requireSame(t, raw, got, "what the sink was given, against the bytes the pty gave the host")
+			printed, _ := withoutTheCRsOfMacOS(raw, tee.readEnds(info.ID))
+			require.Len(t, printed, lines*10, "what the program printed, from the bytes the pty gave the host")
+			sum := sha256.Sum256(printed)
 			assert.Equal(t, expected.Sum(nil), sum[:], "every byte arrived, in order")
 		})
 	}
@@ -186,7 +200,7 @@ func TestTheHostStopsReadingAtTheHighMarkWhenTheTransportTakesNothingAndGoesOnWh
 	time.Sleep(500 * time.Millisecond)
 	assert.Equal(t, stalled, sink.size(), "nothing is read while the transport takes nothing")
 
-	m.Delivered(info.ID, stalled)
+	m.DeliveryCredit(info.ID).Delivered(stalled)
 	require.Eventually(t, func() bool { return sink.size() > stalled }, 20*time.Second, 5*time.Millisecond, "reading resumed")
 
 	// A client that stopped taking its output still can close the session, and gets its CLOSE.
@@ -194,26 +208,40 @@ func TestTheHostStopsReadingAtTheHighMarkWhenTheTransportTakesNothingAndGoesOnWh
 	assert.Equal(t, EndClosed, sink.waitEnd(t, 20*time.Second).Reason)
 }
 
+// Observe the reader's own decision to pause. Calling check here would
+// change the state before the reader actually waited for credit.
+func waitForCreditPause(t *testing.T, f *flowControl) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.paused
+	}, 30*time.Second, time.Millisecond, "the reader never paused for credit")
+}
+
 // B1. Closing a session that is paused for credit used to hang on macOS: the dying shell cannot finish
 // exiting while the pty holds output that nobody reads, the host read nothing because it was paused, and it
 // closed the master only after the shell had exited. CloseSession gave up after five seconds with the shell
 // alive and no CLOSE (14 of 40 closes in the review). Closing releases the pacing.
 func TestClosingASessionThatIsPausedForCreditEndsItAndDeliversItsClose(t *testing.T) {
+	// Fill the pty with long lines so that tty newline processing does
+	// not dominate the time it takes to reach the credit limit.
+	script := "yes " + strings.Repeat("flood-and-close", 256)
 	for i := range 15 {
 		t.Run(fmt.Sprintf("run %d", i), func(t *testing.T) {
 			m, sink := newTransportManager(t)
-			info, err := m.Start(Options{Command: []string{sh(t), "-c", "yes flood-and-close"}}, nil)
+			info, err := m.Start(Options{Command: []string{sh(t), "-c", script}}, nil)
 			require.NoError(t, err)
 			require.Eventually(t, func() bool { return sink.size() >= FlowHighBytes }, 30*time.Second, 2*time.Millisecond, "the session never paused")
-			time.Sleep(20 * time.Millisecond)
-
-			begin := time.Now()
+			flow := m.session(t, info.ID).flow
+			waitForCreditPause(t, flow)
 			require.NoError(t, m.CloseSession(info.ID))
-			assert.Less(t, time.Since(begin), 3*time.Second, "CloseSession waited for a shell that could not exit")
+			assert.Empty(t, m.running(), "CloseSession returned with the session gone, not because closeWait passed")
+			released, _, _ := flow.check()
+			assert.True(t, released, "closing releases the pacing: a shell that is dying has to be read to finish exiting")
 			end := sink.waitEnd(t, 5*time.Second)
 			assert.Equal(t, EndClosed, end.Reason)
 			assert.Equal(t, ClosedByRequest, end.ClosedBy)
-			assert.Empty(t, m.running(), "the session is gone")
 			assert.True(t, ended(info.PID), "the shell is gone")
 		})
 	}
@@ -230,7 +258,7 @@ func TestTheFirstAcknowledgementMakesTheClientsAcknowledgementsTheOnlyCredit(t *
 	before := len(rec.text(info.ID))
 
 	require.Eventually(t, func() bool { return len(rec.text(info.ID)) >= before+FlowHighBytes }, 30*time.Second, 5*time.Millisecond)
-	time.Sleep(300 * time.Millisecond)
+	waitForCreditPause(t, m.session(t, info.ID).flow)
 	stalled := len(rec.text(info.ID))
 	assert.LessOrEqual(t, stalled-before, FlowHighBytes+16*DefaultReadBufferSize, "the sink returned every time, and the host still stopped at the credit")
 	time.Sleep(500 * time.Millisecond)
@@ -249,13 +277,14 @@ func TestAnAttachForgetsTheDebtOfOutputNobodyTook(t *testing.T) {
 	info, err := m.Start(Options{Command: []string{sh(t), "-c", "yes flow-control-flood"}}, nil)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return sink.size() >= FlowHighBytes }, 30*time.Second, 5*time.Millisecond)
-	time.Sleep(300 * time.Millisecond)
+	flow := m.session(t, info.ID).flow
+	waitForCreditPause(t, flow)
 	stalled := sink.size()
 
 	_, _, err = m.AttachSession(info.ID)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return sink.size() >= stalled+FlowHighBytes/2 }, 20*time.Second, 5*time.Millisecond, "the attach did not release the shell")
-	time.Sleep(300 * time.Millisecond)
+	waitForCreditPause(t, flow)
 	assert.LessOrEqual(t, sink.size(), stalled+FlowHighBytes+2*DefaultReadBufferSize, "and it is paced again")
 }
 
@@ -271,9 +300,8 @@ func TestShutdownEndsEverySessionAndRefusesNewOnes(t *testing.T) {
 		ids = append(ids, info.ID)
 	}
 
-	begin := time.Now()
 	m.Shutdown()
-	assert.Less(t, time.Since(begin), closeWait)
+	assert.Empty(t, m.running(), "Shutdown returned with the sessions gone, not because closeWait passed")
 	for _, id := range ids {
 		end := sink.waitEnd(t, id, 5*time.Second)
 		assert.Equal(t, EndClosed, end.Reason)
@@ -288,14 +316,18 @@ func TestShutdownEndsEverySessionAndRefusesNewOnes(t *testing.T) {
 
 func TestACreditReportAfterTheSessionEndedChangesNothing(t *testing.T) {
 	m, _ := newTestManager(t)
-	m.Delivered("no-such-session", 1<<20)
-	m.Delivered("", -5)
+	m.DeliveryCredit("no-such-session").Delivered(1 << 20)
+	m.DeliveryCredit("").Delivered(-5)
 }
 
 // The watchdog keeps a terminal alive when the transport's credit does not come, within a ceiling: it
 // steps a paused reader after a stall, at most FlowStallCeilingBytes in all until real credit comes again,
 // and never for a client that acknowledges (its pause is its own).
 func TestTheWatchdogStepsAPausedReaderUpToTheCeilingAndNeverForAClientThatAcknowledges(t *testing.T) {
+	synctest.Test(t, watchdogSteps)
+}
+
+func watchdogSteps(t *testing.T) {
 	returns := func(f *flowControl, within time.Duration) bool {
 		done := make(chan struct{})
 		stop := make(chan struct{})
@@ -364,6 +396,6 @@ func TestATransportThatNeverCreditsTricklesAndIsBoundedByTheCeiling(t *testing.T
 	assert.LessOrEqual(t, plateau, bound, "the high mark plus the ceiling, and one read")
 	assert.Greater(t, plateau, FlowHighBytes+FlowStallCeilingBytes-2*FlowStepBytes, "it used the ceiling")
 
-	m.Delivered(info.ID, plateau)
+	m.DeliveryCredit(info.ID).Delivered(plateau)
 	require.Eventually(t, func() bool { return sink.size() > plateau }, 20*time.Second, 5*time.Millisecond, "real credit set it going again")
 }

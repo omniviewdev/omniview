@@ -1,0 +1,438 @@
+package resource
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The secrets a stored object and its edited copy hold. Neither is ever logged, recorded, shown or put in a question.
+const (
+	applySecret    = "private-apply-credential"
+	applySecretNew = "private-apply-replacement"
+)
+
+type applyFixture struct {
+	ctrl      *controller
+	provider  *mockProvider
+	activity  *hostactivity.Service
+	history   *deleteHistoryProbe
+	logs      *logtest.RecordingSink
+	stored    resourcev2.Record
+	mutations []resourcev2.MutationRequest
+	gets      int
+	asked     []access.Confirmation
+	approve   bool
+	// onAsk runs while the person is asked, before the answer.
+	onAsk func()
+}
+
+func newApplyFixture(t *testing.T) *applyFixture {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	f := &applyFixture{ctrl: ctrl, provider: finiteTestProvider("native"), approve: true, logs: &logtest.RecordingSink{}}
+	ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(f.logs), Level: logging.NewLevelController(logging.LevelDebug)})
+	ctrl.SetChangeListConsent(true)
+	f.activity = newTestActionRecorder(t, ctrl)
+	f.history = observeDeleteHistory(ctrl, f.activity)
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
+		f.asked = append(f.asked, confirmation)
+		if f.onAsk != nil {
+			f.onAsk()
+		}
+		return f.approve, nil
+	})))
+	f.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+		f.gets++
+		record := f.stored
+		record.Reference.Address = request.Reference.Address
+		return record, nil
+	}
+	f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+		f.mutations = append(f.mutations, request)
+		if request.ExpectedRevision != nil && *request.ExpectedRevision != *f.stored.SourceRevision {
+			// A provider's sentence may echo what it was sent. The host never shows it.
+			return resourcev2.Record{}, resourcev2.NewError("CONFLICT", "token "+applySecretNew+" is stale")
+		}
+		record := f.stored
+		record.Reference = request.Reference
+		record.Body = request.Input
+		return record, nil
+	}
+	registerMockPlugin(ctrl, "p1", f.provider)
+	address := admittedGetRequest(t, ctrl, "p1", "conn-1", "pods", "pod-1").Request.Reference.Address
+	f.stored = canonicalTestRecord(address.Provider, address.Authority, address.Type, address.ID)
+	f.stored.Reference.Incarnation = new("uid-1")
+	f.stored.SourceRevision = new("r1")
+	f.stored.Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"name":     {Kind: "string", String: "pod-1"},
+		"replicas": {Kind: "int64", Int: "1"},
+		"token":    {Kind: "string", String: applySecret},
+	}}
+	return f
+}
+
+func (f *applyFixture) request(t *testing.T, revision string, body map[string]resourcev2.Value) actions.ApplyRequest {
+	t.Helper()
+	get := admittedGetRequest(t, f.ctrl, "p1", "conn-1", "pods", "pod-1")
+	reference := get.Request.Reference
+	reference.Incarnation = new("uid-1")
+	object := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"name":     {Kind: "string", String: "pod-1"},
+		"replicas": {Kind: "int64", Int: "3"},
+		"token":    {Kind: "string", String: applySecret},
+	}}
+	for key, value := range body {
+		object.Map[key] = value
+	}
+	return actions.ApplyRequest{Route: get.Request.Route, Reference: reference, Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"object": object, "expectedRevision": {Kind: "string", String: revision},
+	}}}
+}
+
+func (f *applyFixture) preview(t *testing.T, input actions.ApplyRequest) (sdkaction.Preview, error) {
+	t.Helper()
+	preview, err := f.previewApply(t, input)
+	return preview.Preview, err
+}
+
+func (f *applyFixture) previewApply(t *testing.T, input actions.ApplyRequest) (actions.ApplyPreview, error) {
+	t.Helper()
+	return f.ctrl.PreviewApply(applyWindow(t), "p1", resourcev2.ActionRequest{
+		Route: input.Route, Reference: input.Reference, Action: actions.ApplyActionID, Input: input.Input,
+	})
+}
+
+func applyWindow(t *testing.T) context.Context {
+	t.Helper()
+	return invocation.NewScope(invocation.KindWindow).Context(t.Context())
+}
+
+// requireNoSecret scans everything an apply leaves behind or answers with.
+func requireNoSecret(t *testing.T, f *applyFixture, parts ...any) {
+	t.Helper()
+	parts = append(parts, f.asked, f.activity.Snapshot(), f.logs.Records())
+	for len(f.history.starts) > 0 {
+		// A recorded start holds no input value, which has no JSON form: it is read as text.
+		parts = append(parts, fmt.Sprintf("%+v", <-f.history.starts))
+	}
+	for _, part := range parts {
+		encoded, err := json.Marshal(part)
+		require.NoError(t, err)
+		for _, secret := range []string{applySecret, applySecretNew} {
+			require.NotContains(t, string(encoded), secret)
+			require.NotContains(t, fmt.Sprintf("%+v", part), secret)
+		}
+	}
+}
+
+// The run asks with the change list, writes once with the fence, and leaves one activity operation and one ActionRun under the apply digest.
+func TestApplyAsksWithTheChangeListAndWritesOnce(t *testing.T) {
+	f := newApplyFixture(t)
+	input := f.request(t, "r1", nil)
+	record, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+
+	require.Len(t, f.asked, 1)
+	question := f.asked[0]
+	require.Equal(t, "exact", question.Stage)
+	require.Equal(t, string(sdkaction.EffectWrite), question.Effect)
+	require.NotNil(t, question.Context)
+	require.True(t, question.Context.Unchecked)
+	require.NotNil(t, question.Context.PreviewedAt)
+	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace", Before: "1", After: "3"}}, question.Context.Changes)
+	require.Zero(t, question.Context.OmittedChanges)
+	require.Contains(t, question.ArgumentsJSON, `"sha256":"`)
+
+	require.Len(t, f.mutations, 1)
+	write := f.mutations[0]
+	require.Equal(t, "update", write.Operation)
+	require.Equal(t, new("r1"), write.ExpectedRevision)
+	require.Equal(t, input.Input.Map["object"], write.Input)
+
+	require.Equal(t, "Apply resource", record.Presentation.Title)
+	records := f.activity.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
+	require.Len(t, f.history.starts, 1)
+	require.Equal(t, actions.ApplyActionID, (<-f.history.starts).Request.Action)
+	require.Len(t, f.history.outcomes, 1)
+	require.Equal(t, sdkaction.OutcomeSucceeded, (<-f.history.outcomes).outcome)
+	requireNoSecret(t, f, record)
+}
+
+// Changing a credential lists the change with both values withheld, in the preview and the question; nothing an apply leaves behind holds either value.
+func TestApplyOfACredentialShowsNeitherValue(t *testing.T) {
+	f := newApplyFixture(t)
+	input := f.request(t, "r1", map[string]resourcev2.Value{"token": {Kind: "string", String: applySecretNew}})
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/token", Op: sdkaction.ChangeReplace})
+	record, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Contains(t, f.asked[0].Context.Changes, access.Change{Path: "/token", Op: "replace"})
+	requireNoSecret(t, f, preview, record)
+}
+
+// A field the type's schema marks write-only or sensitive is withheld like a credential-named one.
+func TestApplyWithholdsWhatTheSchemaMarksPrivate(t *testing.T) {
+	f := newApplyFixture(t)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{` +
+			`"apiKey":{"type":"string","writeOnly":true},"note":{"type":"object","x-sensitive":true},"replicas":{"type":"integer"}}}`), nil
+	}
+	f.stored.Body.Map["apiKey"] = resourcev2.Value{Kind: "string", String: applySecret}
+	f.stored.Body.Map["note"] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"text": {Kind: "string", String: applySecret}}}
+	input := f.request(t, "r1", map[string]resourcev2.Value{
+		"apiKey": {Kind: "string", String: applySecretNew},
+		"note":   {Kind: "map", Map: map[string]resourcev2.Value{"text": {Kind: "string", String: applySecretNew}}},
+	})
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Equal(t, []sdkaction.Change{
+		{Path: "/apiKey", Op: sdkaction.ChangeReplace},
+		{Path: "/note", Op: sdkaction.ChangeReplace},
+		{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"},
+	}, preview.Changes)
+	requireNoSecret(t, f, preview)
+}
+
+// A write-only value is as withheld inside a list item or a map's value as it is as a field of its own: in the preview,
+// in the question, and in what an apply leaves behind.
+func TestApplyWithholdsWriteOnlyValuesInsideListsAndMaps(t *testing.T) {
+	f := newApplyFixture(t)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"replicas":{"type":"integer"},` +
+			`"accounts":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"code":{"type":"string","writeOnly":true}}}},` +
+			`"byName":{"type":"object","additionalProperties":{"type":"object","properties":{"phrase":{"type":"string","writeOnly":true}}}}}}`), nil
+	}
+	body := func(code, name string) (resourcev2.Value, resourcev2.Value) {
+		text := func(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
+		account := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": text(name), "code": text(code)}}
+		entry := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"phrase": text(code)}}
+		return resourcev2.Value{Kind: "list", List: []resourcev2.Value{account}}, resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"ops": entry}}
+	}
+	f.stored.Body.Map["accounts"], f.stored.Body.Map["byName"] = body(applySecret, "before")
+	accounts, byName := body(applySecretNew, "after")
+	input := f.request(t, "r1", map[string]resourcev2.Value{"accounts": accounts, "byName": byName})
+
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/byName/ops/phrase", Op: sdkaction.ChangeReplace})
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/accounts/0/code", Op: sdkaction.ChangeReplace})
+	requireNoSecret(t, f, preview)
+}
+
+// A credential the host's name rules know is withheld with no schema to say so: both rules, the projections' and the logs', apply to every member.
+func TestApplyWithholdsCredentialNamesWithNoSchema(t *testing.T) {
+	f := newApplyFixture(t)
+	for _, name := range []string{"apiKey", "accessKey"} {
+		f.stored.Body.Map[name] = resourcev2.Value{Kind: "string", String: applySecret}
+	}
+	input := f.request(t, "r1", map[string]resourcev2.Value{
+		"apiKey":    {Kind: "string", String: applySecretNew},
+		"accessKey": {Kind: "string", String: applySecretNew},
+	})
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Equal(t, []sdkaction.Change{
+		{Path: "/accessKey", Op: sdkaction.ChangeReplace},
+		{Path: "/apiKey", Op: sdkaction.ChangeReplace},
+		{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"},
+	}, preview.Changes)
+	requireNoSecret(t, f, preview)
+}
+
+// The schema's privacy is the catalog's scope: a pattern property marked write-only is withheld, and a document whose keywords the scope does not
+// model shows no value at all, while its rows still say what changed.
+func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
+	for name, tc := range map[string]struct {
+		document string
+		want     []sdkaction.Change
+	}{
+		"pattern property": {
+			`{"type":"object","properties":{"replicas":{"type":"integer"}},"patternProperties":{"^pin$":{"type":"string","writeOnly":true}}}`,
+			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}},
+		},
+		"unmodelled keyword": {
+			`{"type":"object","properties":{"replicas":{"type":"integer"},"pin":{"not":{"type":"integer"}}}}`,
+			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+				return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema",` + tc.document[1:]), nil
+			}
+			f.stored.Body.Map["pin"] = resourcev2.Value{Kind: "string", String: applySecret}
+			preview, err := f.preview(t, f.request(t, "r1", map[string]resourcev2.Value{"pin": {Kind: "string", String: applySecretNew}}))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, preview.Changes)
+			requireNoSecret(t, f, preview)
+		})
+	}
+}
+
+// The update is fenced on the revision the person saw. An object that changes while the question is open is not read again and not written over: the
+// write carries the old revision and the provider's conflict is the answer, in the host's own words.
+func TestApplyIsFencedOnTheRevisionThePersonSaw(t *testing.T) {
+	f := newApplyFixture(t)
+	f.onAsk = func() {
+		f.stored.SourceRevision = new("r2")
+		f.stored.Body.Map["replicas"] = resourcev2.Value{Kind: "int64", Int: "7"}
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	problem := requireAppError(t, err)
+	require.Equal(t, "CONFLICT", problem.Code)
+	require.Equal(t, 1, f.gets)
+	require.Len(t, f.mutations, 1)
+	require.Equal(t, new("r1"), f.mutations[0].ExpectedRevision)
+	requireNoSecret(t, f, problem.Error(), problem)
+}
+
+// A stale revision is refused before the person is asked, and nothing is written.
+func TestApplyRefusesAStaleRevisionAndWritesNothing(t *testing.T) {
+	f := newApplyFixture(t)
+	f.stored.SourceRevision = new("r2")
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	problem := requireAppError(t, err)
+	require.Equal(t, "CONFLICT", problem.Code)
+	require.True(t, problem.NotDispatched)
+	require.Empty(t, f.mutations)
+	require.Empty(t, f.asked)
+	requireNoSecret(t, f, problem.Error())
+}
+
+// The base of an apply is the whole stored record of the object the person saw. A projection of it, one with no revision to fence the write, and an
+// object re-created under the same name are refused before anyone is asked.
+func TestApplyRefusesABaseItCannotFence(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*resourcev2.Record)
+		code   string
+	}{
+		"projected": {func(record *resourcev2.Record) {
+			record.Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{}, Reason: "projection"}
+		}, "UNSUPPORTED"},
+		"no revision": {func(record *resourcev2.Record) { record.SourceRevision = nil }, "UNSUPPORTED"},
+		"re-created":  {func(record *resourcev2.Record) { record.Reference.Incarnation = new("uid-2") }, "RESET_REQUIRED"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			tc.change(&f.stored)
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			problem := requireAppError(t, err)
+			require.Equal(t, tc.code, problem.Code)
+			require.True(t, problem.NotDispatched)
+			require.Empty(t, f.mutations)
+			require.Empty(t, f.asked)
+		})
+	}
+}
+
+// A provider's refusal of the write reaches the window and the logs as the host's own sentence for its class, never as the provider's.
+func TestApplyAnswersAProviderRefusalInTheHostsWords(t *testing.T) {
+	f := newApplyFixture(t)
+	f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+		f.mutations = append(f.mutations, request)
+		return resourcev2.Record{}, resourcev2.NewError("INVALID_REQUEST", "field token="+applySecret+" is invalid")
+	}
+	record, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	problem := requireAppError(t, err)
+	require.Equal(t, "INVALID_REQUEST", problem.Code)
+	require.Len(t, f.mutations, 1)
+	requireNoSecret(t, f, problem.Error(), problem, record)
+}
+
+// A connection retired while the host reads the catalog for the last time, after the person said yes, stops the write.
+func TestApplyStopsWhenTheConnectionRetiresDuringTheFinalCatalogRead(t *testing.T) {
+	f := newApplyFixture(t)
+	approved, retired := false, false
+	f.onAsk = func() { approved = true }
+	catalog := f.provider.currentCatalog()
+	f.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		if approved && !retired {
+			retired = true
+			require.NoError(t, f.ctrl.invalidateProfileRoutes("p1", []string{"conn-1"}))
+		}
+		return catalog(ctx, request)
+	})
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.True(t, retired)
+	problem := requireAppError(t, err)
+	require.True(t, problem.NotDispatched)
+	require.Empty(t, f.mutations)
+}
+
+func TestDeclinedApplyWritesNothingAndRecordsTheDecline(t *testing.T) {
+	f := newApplyFixture(t)
+	f.approve = false
+	record, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	problem := requireAppError(t, err)
+	require.Equal(t, "DECLINED", problem.Code)
+	require.True(t, problem.NotDispatched)
+	require.Len(t, f.asked, 1)
+	require.Empty(t, f.mutations)
+	require.NotEmpty(t, record.ID)
+	records := f.activity.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, string(sdkaction.OutcomeDenied), records[0].Task.State)
+}
+
+// An edit says which representation it was made in. The stored object read in another one, at the same revision, is refused before anything is compared,
+// asked or written: the edit would mean something else there.
+func TestApplyRefusesAnObjectReadInAnotherRepresentation(t *testing.T) {
+	f := newApplyFixture(t)
+	pinned := func(revision string) actions.ApplyRequest {
+		input := f.request(t, "r1", nil)
+		input.Input.Map["representation"] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+			"id":       {Kind: "string", String: f.stored.Representation.ID},
+			"revision": {Kind: "string", String: revision},
+		}}
+		return input
+	}
+	other := pinned(f.stored.Representation.Revision + "-before")
+
+	_, err := f.preview(t, other)
+	require.Equal(t, "CONFLICT", requireAppError(t, err).Code)
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", other)
+	problem := requireAppError(t, err)
+	require.Equal(t, "CONFLICT", problem.Code)
+	require.Equal(t, "The resource is now read in another form than the one this edit was made in.", problem.Detail)
+	require.True(t, problem.NotDispatched)
+	require.Empty(t, f.asked)
+	require.Empty(t, f.mutations)
+
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", pinned(f.stored.Representation.Revision))
+	require.NoError(t, err)
+	require.Len(t, f.mutations, 1)
+}
+
+// The preview of an apply to a plugin with no dry run is the host's own diff, marked unchecked. It asks no one, records nothing and writes nothing.
+func TestApplyPreviewIsTheLocalDiffAndWritesNothing(t *testing.T) {
+	f := newApplyFixture(t)
+	input := f.request(t, "r1", nil)
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Equal(t, []sdkaction.Change{{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}}, preview.Changes)
+	require.Equal(t, []string{actions.ApplyNoPreviewWarning, actions.ApplyUncheckedWarning}, preview.Warnings)
+	require.Empty(t, preview.Blockers)
+	require.Empty(t, f.mutations)
+	require.Empty(t, f.asked)
+	require.Empty(t, f.activity.Snapshot().Records)
+
+	f.stored.SourceRevision = new("r2")
+	_, err = f.preview(t, input)
+	require.Equal(t, "CONFLICT", requireAppError(t, err).Code)
+}

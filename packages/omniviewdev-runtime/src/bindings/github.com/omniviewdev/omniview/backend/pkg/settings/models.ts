@@ -9,6 +9,198 @@ import { Create as $Create } from "@wailsio/runtime";
 // @ts-ignore: Unused imports
 import * as settings$0 from "../../../../plugin-sdk/settings/models.js";
 
+/**
+ * AppearanceMaterial describes what this window can actually render. Capabilities
+ * do not replace the user's portable preferences when a platform falls back.
+ */
+export class AppearanceMaterial {
+    "effective": string;
+    "glass": boolean;
+    "translucent": boolean;
+    "forcedOpaque": boolean;
+    "reason": string;
+
+    /** Creates a new AppearanceMaterial instance. */
+    constructor($$source: Partial<AppearanceMaterial> = {}) {
+        if (!("effective" in $$source)) {
+            this["effective"] = "";
+        }
+        if (!("glass" in $$source)) {
+            this["glass"] = false;
+        }
+        if (!("translucent" in $$source)) {
+            this["translucent"] = false;
+        }
+        if (!("forcedOpaque" in $$source)) {
+            this["forcedOpaque"] = false;
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AppearanceMaterial instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AppearanceMaterial {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AppearanceMaterial($$parsedSource as Partial<AppearanceMaterial>);
+    }
+}
+
+export class AppearancePreferences {
+    "windowMaterial": string;
+    "glassStyle": string;
+    "chromeOpacity": number;
+    "contentOpacity": number;
+    "menuOpacity": number;
+    "sheetOpacity": number;
+    "theme": string;
+    "themeMode": string;
+    "themeDark": string;
+    "themeLight": string;
+    "density": string;
+    "textSize": string;
+    "motion": string;
+    "tabLabels": string;
+
+    /**
+     * ReduceTransparency asks for solid surfaces whatever material and opacities are chosen. The choices are kept.
+     */
+    "reduceTransparency": boolean;
+
+    /** Creates a new AppearancePreferences instance. */
+    constructor($$source: Partial<AppearancePreferences> = {}) {
+        if (!("windowMaterial" in $$source)) {
+            this["windowMaterial"] = "";
+        }
+        if (!("glassStyle" in $$source)) {
+            this["glassStyle"] = "";
+        }
+        if (!("chromeOpacity" in $$source)) {
+            this["chromeOpacity"] = 0;
+        }
+        if (!("contentOpacity" in $$source)) {
+            this["contentOpacity"] = 0;
+        }
+        if (!("menuOpacity" in $$source)) {
+            this["menuOpacity"] = 0;
+        }
+        if (!("sheetOpacity" in $$source)) {
+            this["sheetOpacity"] = 0;
+        }
+        if (!("theme" in $$source)) {
+            this["theme"] = "";
+        }
+        if (!("themeMode" in $$source)) {
+            this["themeMode"] = "";
+        }
+        if (!("themeDark" in $$source)) {
+            this["themeDark"] = "";
+        }
+        if (!("themeLight" in $$source)) {
+            this["themeLight"] = "";
+        }
+        if (!("density" in $$source)) {
+            this["density"] = "";
+        }
+        if (!("textSize" in $$source)) {
+            this["textSize"] = "";
+        }
+        if (!("motion" in $$source)) {
+            this["motion"] = "";
+        }
+        if (!("tabLabels" in $$source)) {
+            this["tabLabels"] = "";
+        }
+        if (!("reduceTransparency" in $$source)) {
+            this["reduceTransparency"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AppearancePreferences instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AppearancePreferences {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AppearancePreferences($$parsedSource as Partial<AppearancePreferences>);
+    }
+}
+
+export class AppearanceSnapshot {
+    "revision": number;
+    "preferences": AppearancePreferences;
+    "material": AppearanceMaterial;
+
+    /** Creates a new AppearanceSnapshot instance. */
+    constructor($$source: Partial<AppearanceSnapshot> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("preferences" in $$source)) {
+            this["preferences"] = (new AppearancePreferences());
+        }
+        if (!("material" in $$source)) {
+            this["material"] = (new AppearanceMaterial());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AppearanceSnapshot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AppearanceSnapshot {
+        const $$createField1_0 = $$createType0;
+        const $$createField2_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("preferences" in $$parsedSource) {
+            $$parsedSource["preferences"] = $$createField1_0($$parsedSource["preferences"]);
+        }
+        if ("material" in $$parsedSource) {
+            $$parsedSource["material"] = $$createField2_0($$parsedSource["material"]);
+        }
+        return new AppearanceSnapshot($$parsedSource as Partial<AppearanceSnapshot>);
+    }
+}
+
+/**
+ * Change is the payload of the settings/changed event: whose settings changed and, for the host's, the ids of the
+ * categories the commit changed, so that a window asks again only for the categories it reads. It carries no value:
+ * setting values can contain credentials. A plugin's setting ids are its own, not a host category's: a change of a
+ * plugin's settings, or of a connection's, names no category.
+ */
+export class Change {
+    "kind": string;
+    "pluginId"?: string;
+    "categories"?: string[];
+
+    /** Creates a new Change instance. */
+    constructor($$source: Partial<Change> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Change instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Change {
+        const $$createField2_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("categories" in $$parsedSource) {
+            $$parsedSource["categories"] = $$createField2_0($$parsedSource["categories"]);
+        }
+        return new Change($$parsedSource as Partial<Change>);
+    }
+}
+
 export class CommitResult {
     "snapshot": Snapshot;
     "applied": boolean;
@@ -37,12 +229,96 @@ export class CommitResult {
      * Creates a new CommitResult instance from a string or object.
      */
     static createFrom($$source: any = {}): CommitResult {
-        const $$createField0_0 = $$createType0;
+        const $$createField0_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField0_0($$parsedSource["snapshot"]);
         }
         return new CommitResult($$parsedSource as Partial<CommitResult>);
+    }
+}
+
+/**
+ * ConnectionResult answers a read or a write of one connection's settings: what is stored (a Value is in effect only while Running and InSync; Withheld counts the stored values the plugin does not use),
+ * or Refusal: invalid (Fields has the plugin's own words for each value), notRunning, unsupported, corrupt or failed. An integer or a float is its digits, a string: a page's JSON.parse rounds 9007199254740993. A reset of every connection's settings answers Refusal alone.
+ */
+export class ConnectionResult {
+    "settings": ConnectionSetting[];
+    "running": boolean;
+    "inSync": boolean;
+    "withheld": number;
+    "refusal"?: string;
+    "fields"?: { [_ in string]?: string };
+
+    /** Creates a new ConnectionResult instance. */
+    constructor($$source: Partial<ConnectionResult> = {}) {
+        if (!("settings" in $$source)) {
+            this["settings"] = [];
+        }
+        if (!("running" in $$source)) {
+            this["running"] = false;
+        }
+        if (!("inSync" in $$source)) {
+            this["inSync"] = false;
+        }
+        if (!("withheld" in $$source)) {
+            this["withheld"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionResult {
+        const $$createField0_0 = $$createType5;
+        const $$createField5_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("settings" in $$parsedSource) {
+            $$parsedSource["settings"] = $$createField0_0($$parsedSource["settings"]);
+        }
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField5_0($$parsedSource["fields"]);
+        }
+        return new ConnectionResult($$parsedSource as Partial<ConnectionResult>);
+    }
+}
+
+/**
+ * ConnectionSetting is a setting that each connection of a plugin may hold its own value of: Inherited is what a connection without one uses, Value its own (nil when none). A number is a json.Number until ConnectionResult says it.
+ */
+export class ConnectionSetting {
+    "id": string;
+    "label": string;
+    "type": settings$0.SettingType;
+    "inherited": any;
+    "value"?: any;
+
+    /** Creates a new ConnectionSetting instance. */
+    constructor($$source: Partial<ConnectionSetting> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = settings$0.SettingType.$zero;
+        }
+        if (!("inherited" in $$source)) {
+            this["inherited"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionSetting instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionSetting {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConnectionSetting($$parsedSource as Partial<ConnectionSetting>);
     }
 }
 
@@ -95,9 +371,9 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField0_0 = $$createType1;
-        const $$createField1_0 = $$createType2;
-        const $$createField2_0 = $$createType5;
+        const $$createField0_0 = $$createType7;
+        const $$createField1_0 = $$createType8;
+        const $$createField2_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField0_0($$parsedSource["scope"]);
@@ -112,15 +388,63 @@ export class Snapshot {
     }
 }
 
-// Private type creation functions
-const $$createType0 = Snapshot.createFrom;
-const $$createType1 = Scope.createFrom;
-var $$createType2 = (function $$initCreateType2(...args: any[]): any {
-    if ($$createType2 === $$initCreateType2) {
-        $$createType2 = $$createType4;
+/**
+ * ThemeSelection identifies a window's committed slot and the media conditions
+ * under which it resolved that slot. Fixed selections have an empty scheme.
+ * Epoch and generation order reports from a single window, not its peers.
+ */
+export class ThemeSelection {
+    "id": string;
+    "scheme": string;
+    "highContrast": boolean;
+    "epoch": number;
+    "generation": number;
+
+    /** Creates a new ThemeSelection instance. */
+    constructor($$source: Partial<ThemeSelection> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("scheme" in $$source)) {
+            this["scheme"] = "";
+        }
+        if (!("highContrast" in $$source)) {
+            this["highContrast"] = false;
+        }
+        if (!("epoch" in $$source)) {
+            this["epoch"] = 0;
+        }
+        if (!("generation" in $$source)) {
+            this["generation"] = 0;
+        }
+
+        Object.assign(this, $$source);
     }
-    return $$createType2(...args);
+
+    /**
+     * Creates a new ThemeSelection instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeSelection {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ThemeSelection($$parsedSource as Partial<ThemeSelection>);
+    }
+}
+
+// Private type creation functions
+const $$createType0 = AppearancePreferences.createFrom;
+const $$createType1 = AppearanceMaterial.createFrom;
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = Snapshot.createFrom;
+const $$createType4 = ConnectionSetting.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Map($Create.Any, $Create.Any);
+const $$createType7 = Scope.createFrom;
+var $$createType8 = (function $$initCreateType8(...args: any[]): any {
+    if ($$createType8 === $$initCreateType8) {
+        $$createType8 = $$createType10;
+    }
+    return $$createType8(...args);
 });
-const $$createType3 = settings$0.Category.createFrom;
-const $$createType4 = $Create.Map($Create.Any, $$createType3);
-const $$createType5 = $Create.Map($Create.Any, $Create.Any);
+const $$createType9 = settings$0.Category.createFrom;
+const $$createType10 = $Create.Map($Create.Any, $$createType9);
+const $$createType11 = $Create.Map($Create.Any, $Create.Any);

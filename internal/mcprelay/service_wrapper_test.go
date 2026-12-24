@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -8,7 +9,64 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
+
+type settingsTestWindow struct {
+	application.Window
+
+	onClose func(*application.WindowEvent)
+}
+
+func (*settingsTestWindow) ID() uint { return 1 }
+
+func (w *settingsTestWindow) OnWindowEvent(_ events.WindowEventType, fn func(*application.WindowEvent)) func() {
+	w.onClose = fn
+	return func() {}
+}
+
+func newSettingsTestWindow(t testing.TB) (invocation.AuthenticatedWindows, context.Context, func()) {
+	t.Helper()
+	var onCreate func(application.Window)
+	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) { onCreate = register }))
+	window := &settingsTestWindow{Window: nil, onClose: nil}
+	onCreate(window)
+	closeWindow := func() { window.onClose(nil) }
+	t.Cleanup(closeWindow)
+	ctx := context.WithValue(t.Context(), application.WindowKey, window)
+	return invocation.NewAuthenticatedWindows(realm), invocation.WithNativeWindowID(ctx, window.ID()), closeWindow
+}
+
+func testSettingsService(t testing.TB, relay *Relay) (*ServiceWrapper, context.Context) {
+	t.Helper()
+	windows, ctx, _ := newSettingsTestWindow(t)
+	notifierOf(relay) // a window is the person's: the settings page's relay has an application
+	return &ServiceWrapper{Relay: relay, Windows: windows}, ctx
+}
+
+type settingsApproverFunc func(context.Context, access.Confirmation) (bool, error)
+
+func (f settingsApproverFunc) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
+	return f(ctx, req)
+}
+
+// Settings approvals are independent of any agent approval a fixture presents.
+func withSettingsApproval(p access.Approver) access.Approver {
+	return settingsApproverFunc(func(ctx context.Context, req access.Confirmation) (bool, error) {
+		if (req.Stage == "settings" && strings.HasPrefix(req.MCPName, settingsConfirmationPrefix)) ||
+			(req.Stage == "credential" && req.MCPName == settingsConfirmationPrefix+"copy-credential") {
+			return true, nil
+		}
+		if p == nil {
+			return false, nil
+		}
+		return p.Approve(ctx, req)
+	})
+}
 
 // GetConfig is bound to every page of the window, plugin code included, and
 // Wails sends its result to JavaScript as JSON. The bearer token is the relay's
@@ -20,7 +78,7 @@ func TestGetConfigDoesNotHandTheBearerTokenToJavaScript(t *testing.T) {
 	h.relay.mu.Unlock()
 	require.NotEmpty(t, token)
 
-	view := h.service.GetConfig()
+	view := h.service.configView()
 	wire, err := json.Marshal(view)
 	require.NoError(t, err)
 	require.NotContains(t, string(wire), token)
@@ -34,14 +92,14 @@ func TestCopyClientSetupPutsTheSetupOnTheClipboard(t *testing.T) {
 	h := newHarness(t)
 	token := relayToken(h.relay)
 	var copied []string
-	h.relay.clipboard = func(text string) bool {
+	notifierOf(h.relay).setClipboard(func(text string) bool {
 		copied = append(copied, text)
 		return true
-	}
+	})
 	copyOf := func(kind string) string {
 		t.Helper()
 		copied = nil
-		require.NoError(t, h.service.CopyClientSetup(kind), kind)
+		require.NoError(t, h.service.CopyClientSetup(h.settingsCtx, kind), kind)
 		require.Len(t, copied, 1, kind)
 		return copied[0]
 	}
@@ -68,7 +126,7 @@ func TestCopyClientSetupPutsTheSetupOnTheClipboard(t *testing.T) {
 	require.Equal(t, h.url, document["mcpServers"]["omniview"]["url"])
 
 	// A rotated token is what is copied next.
-	require.NoError(t, h.service.RotateToken())
+	require.NoError(t, h.service.RotateToken(h.settingsCtx))
 	rotated := copyOf(ClientSetupToken)
 	require.Equal(t, relayToken(h.relay), rotated)
 	require.NotEqual(t, token, rotated)
@@ -77,30 +135,39 @@ func TestCopyClientSetupPutsTheSetupOnTheClipboard(t *testing.T) {
 func TestCopyClientSetupRefusesWhatItCannotCopy(t *testing.T) {
 	h := newHarness(t)
 	var copied []string
-	h.relay.clipboard = func(text string) bool {
+	notifier := notifierOf(h.relay)
+	notifier.setClipboard(func(text string) bool {
 		copied = append(copied, text)
 		return true
-	}
+	})
 
-	require.ErrorContains(t, h.service.CopyClientSetup("everything"), `unknown client setup "everything"`)
+	require.ErrorContains(t, h.service.CopyClientSetup(t.Context(), "everything"), `unknown client setup "everything"`)
 	require.Empty(t, copied)
 
-	h.relay.clipboard = func(string) bool { return false }
-	require.ErrorContains(t, h.service.CopyClientSetup(ClientSetupToken), "clipboard")
+	notifier.setClipboard(func(string) bool { return false })
+	require.ErrorContains(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupToken), "clipboard")
 
-	// With no application the Wails clipboard is not there either.
-	h.relay.clipboard = nil
-	require.ErrorContains(t, h.service.CopyClientSetup(ClientSetupToken), "clipboard")
+	// With no application there is no clipboard either.
+	notifier.setClipboard(nil)
+	require.ErrorContains(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupToken), "clipboard")
+
+	// The real Wails adapter with no application: nothing is copied, the caller gets the clipboard sentence, and an
+	// event goes nowhere.
+	h.relay.notifier = wailsNotifier{}
+	require.EqualError(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupToken), "could not write to the system clipboard")
+	require.False(t, wailsNotifier{}.CopyText("x"))
+	require.NotPanics(t, func() { wailsNotifier{}.Emit(EventToolsChanged, "") })
+	h.relay.notifier = notifier
 
 	// Before the document is loaded there is no token to copy.
-	h.relay.clipboard = func(text string) bool {
+	notifier.setClipboard(func(text string) bool {
 		copied = append(copied, text)
 		return true
-	}
+	})
 	h.relay.mu.Lock()
 	h.relay.loaded = false
 	h.relay.mu.Unlock()
-	require.ErrorContains(t, h.service.CopyClientSetup(ClientSetupToken), "not initialised")
+	require.ErrorContains(t, h.service.CopyClientSetup(t.Context(), ClientSetupToken), "not initialised")
 	require.Empty(t, copied)
 }
 
@@ -148,7 +215,12 @@ func TestNoBoundMethodReturnsTheBearerToken(t *testing.T) {
 
 			arguments := []reflect.Value{reflect.ValueOf(h.service)}
 			for in := 1; in < method.Type.NumIn(); in++ { // 0 is the receiver
-				arguments = append(arguments, reflect.Zero(method.Type.In(in)))
+				typ := method.Type.In(in)
+				if typ == reflect.TypeFor[context.Context]() {
+					arguments = append(arguments, reflect.ValueOf(h.settingsCtx))
+					continue
+				}
+				arguments = append(arguments, reflect.Zero(typ))
 			}
 			var wire strings.Builder
 			for _, result := range method.Func.Call(arguments) {

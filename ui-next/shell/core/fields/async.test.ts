@@ -126,12 +126,12 @@ describe('a check that cannot be made is not a check that failed', () => {
   });
 
   it('a check that says it could not run (the host\'s `retry`) is the same, and keeps the host\'s sentence as detail', async () => {
-    const check = checker(() => ({ valid: false, retry: true, message: 'Could not reach the marketplace.' }));
+    const check = checker(() => ({ valid: false, retry: true, message: 'Could not reach the registry.' }));
     const { store, clock } = makeForm(schemaOf(GO), { validators: check.make });
     store.setValue('go', '/x');
     void store.blur('go');
     await clock.advance(300);
-    expect(field(store.getSnapshot(), 'go')).toMatchObject({ validation: 'unreachable', message: { kind: 'retry', retry: true, detail: 'Could not reach the marketplace.' } });
+    expect(field(store.getSnapshot(), 'go')).toMatchObject({ validation: 'unreachable', message: { kind: 'retry', retry: true, detail: 'Could not reach the registry.' } });
   });
 
   it('a field whose check is not registered is "couldn\'t check", never a crash', async () => {

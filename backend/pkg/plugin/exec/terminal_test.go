@@ -72,16 +72,16 @@ func (w *terminalNativeWindow) closes() {
 // terminalPages stands for Wails' registry of connected pages.
 type terminalPages struct {
 	mu   sync.Mutex
-	open map[string]bool
+	open map[string]application.Window
 }
 
-func (p *terminalPages) set(client string, connected bool) {
+func (p *terminalPages) set(client string, window application.Window) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.open[client] = connected
+	p.open[client] = window
 }
 
-func (p *terminalPages) connected(client string) bool {
+func (p *terminalPages) window(client string) application.Window {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.open[client]
@@ -102,11 +102,16 @@ type terminalFixture struct {
 
 func newTerminalFixture(t *testing.T) *terminalFixture {
 	t.Helper()
+	return newTerminalFixtureLogged(t, logging.NewNop())
+}
+
+// newTerminalFixtureLogged is newTerminalFixture with a logger of the test's choice: a test that reads what the host logs.
+func newTerminalFixtureLogged(t *testing.T, logger logging.Logger) *terminalFixture {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	ctx, cancel := context.WithCancel(context.Background())
-	pages := &terminalPages{open: map[string]bool{}}
-	realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(pages.connected, 5*time.Millisecond))
-	ctrl, ok := NewController(logging.NewNop(), nil, nil).(*controller)
+	pages := &terminalPages{open: make(map[string]application.Window)}
+	realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(pages.window, 5*time.Millisecond))
+	ctrl, ok := NewController(logger, nil, nil).(*controller)
 	require.True(t, ok)
 	fx := &terminalFixture{t: t, ctrl: ctrl, pages: pages, realm: realm, wrapper: &ServiceWrapper{Ctrl: ctrl, Realm: realm}}
 	ctrl.events = execTestEmitter(func(name string, data ...any) bool {
@@ -115,20 +120,15 @@ func newTerminalFixture(t *testing.T) *terminalFixture {
 		fx.events = append(fx.events, execTestEvent{name: name, data: data[0]})
 		return true
 	})
-	ctrl.startTerminals(ctx)
-	t.Cleanup(func() {
-		for _, session := range ctrl.terminalManager.ListSessions() {
-			_ = ctrl.CloseSession(session.ID)
-		}
-		cancel()
-	})
+	ctrl.startTerminals(t.Context())
+	t.Cleanup(ctrl.terminalManager.Shutdown)
 	return fx
 }
 
 func (fx *terminalFixture) page(id uint) *terminalPage {
 	fx.t.Helper()
 	page := &terminalPage{id: id, client: "page-" + strconv.FormatUint(uint64(id), 10)}
-	fx.pages.set(page.client, true)
+	fx.pages.set(page.client, page)
 	return page
 }
 
@@ -294,12 +294,38 @@ func TestCreateTerminalRefusesACallThatComesFromNoWindow(t *testing.T) {
 func TestCreateTerminalRefusesAWindowThatIsAlreadyRetired(t *testing.T) {
 	fx := newTerminalFixture(t)
 	page := fx.page(3)
-	fx.open(page, terminal.Options{})
-	fx.pages.set(page.client, false)
+	info := fx.open(page, terminal.Options{})
+	fx.pages.set(page.client, nil)
 	require.Eventually(t, func() bool { return len(fx.ctrl.terminalManager.ListSessions()) == 0 }, 20*time.Second, 5*time.Millisecond)
+	// The list leaves a session out as soon as it is ending, not when its shell is reaped: the test ends with no shell of its own left alive,
+	// so the next test counts the children of the process on a clean table.
+	require.Eventually(t, func() bool { return gone(info.PID) }, 20*time.Second, 5*time.Millisecond, "the shell of the retired page is gone")
 	_, err := fx.openAs(page, terminal.Options{Command: shell(t)})
 	require.ErrorIs(t, err, invocation.ErrWindowUnavailable, "a closed page is refused, not served a shell nobody can reach")
 	assert.Empty(t, fx.ctrl.terminalManager.ListSessions())
+}
+
+func TestLocalTerminalRetiresWhileResourceShellProviderIsBlocked(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	s := newShellTest(t)
+	t.Cleanup(s.ctrl.terminalManager.Shutdown)
+	s.launch()
+	local, err := s.w.CreateTerminal(s.ctx, execsdk.SessionOptions{Command: append(shell(t), "-c", "read value")}, terminal.Launch{})
+	require.NoError(t, err)
+
+	closing, allowClose := make(chan struct{}), make(chan struct{})
+	s.p.getHook = func() { close(closing); <-allowClose }
+	retired := make(chan struct{})
+	go func() { defer close(retired); s.page.retire(nil) }()
+	t.Cleanup(func() { close(allowClose); <-retired })
+
+	select {
+	case <-closing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("window retirement did not reach the resource shell provider")
+	}
+	require.Eventually(t, func() bool { return s.window.told(localCloseEvent + local.ID) }, 5*time.Second, 5*time.Millisecond,
+		"the local terminal must close without waiting for the provider")
 }
 
 // What the page sends is checked before anything starts: a local terminal runs no resource request (it
@@ -355,7 +381,7 @@ func TestHundredTerminalsAcrossTwentyRetiredPagesLeaveNoShellAlive(t *testing.T)
 	require.Len(t, fx.ctrl.terminalManager.ListSessions(), 102)
 
 	for _, page := range pages {
-		fx.pages.set(page.client, false)
+		fx.pages.set(page.client, nil)
 	}
 	require.Eventually(t, func() bool { return allGone(pids) }, 60*time.Second, 10*time.Millisecond,
 		"%d of the 100 shells are still alive", aliveOf(pids))
@@ -427,7 +453,7 @@ func TestAWindowRetiredWhileItsTerminalStartsLeavesNoShell(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			time.Sleep(time.Duration(rand.IntN(25)) * time.Millisecond)
-			fx.pages.set(page.client, false)
+			fx.pages.set(page.client, nil)
 		}()
 		wg.Wait()
 	}
@@ -440,7 +466,9 @@ func TestAWindowRetiredWhileItsTerminalStartsLeavesNoShell(t *testing.T) {
 		left, ok := children(t)
 		return !ok || len(left) == 0
 	}, 30*time.Second, 20*time.Millisecond, "the system lists no child of this process: no shell was left behind by a race")
-	assert.Zero(t, fx.indexed())
+	// The CLOSE of a session follows the reaping of its shell (a listing leaves out a session that is ending): the index is empty once the
+	// last CLOSE has been delivered, which is waited for and not assumed.
+	require.Eventually(t, func() bool { return fx.indexed() == 0 }, 30*time.Second, 10*time.Millisecond, "every CLOSE was delivered, so no session is left in the index")
 }
 
 // The local terminal is the exec lane's, and only CreateTerminal makes one: a shell cannot be started

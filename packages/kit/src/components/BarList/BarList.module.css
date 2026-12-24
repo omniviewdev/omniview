@@ -1,0 +1,155 @@
+@layer ov.components {
+  /* The mock's `.hbar` rows (H.hbars), in 12/16: a label, a track and a figure, 12 px apart, in columns the rows share. The labels are as wide as the
+     longest of them, 40 % of the list at most; the track takes the rest, 60 px at least; the figures are as wide as the longest figure. So every track
+     starts and ends at one place, whatever each row says. */
+  .root {
+    display: grid;
+    grid-template-columns: fit-content(40%) minmax(60px, 1fr) auto;
+    column-gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* A row: its cells in the list's columns, 4 px above and below its line (the mock's `padding: 4px 0`). */
+  .row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-width: 0;
+    padding-block: var(--ov-spacing-4);
+  }
+
+  /* A row that is a link: the anchor is the whole row, in the same columns and the plain text colour, with the hover fill of a row and the ring of a control. */
+  .row:has(> [data-ov-action]) {
+    padding-block: 0;
+  }
+
+  .row > [data-ov-action] {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-width: 0;
+    padding-block: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    color: inherit;
+    text-decoration: none;
+    cursor: default;
+  }
+
+  .row > [data-ov-action]:hover {
+    background-color: var(--ov-hover-row);
+    text-decoration: none;
+  }
+
+  .row > [data-ov-action]:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* One line, cut at its end; the tip holds the whole text. */
+  .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .root[data-ov-mono='true'] .label {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+
+  /* The track: 8 px of the progress track, with the corners of a mark; the fill is the row's share of the scale (a data parameter, in percent). */
+  .track {
+    position: relative;
+    display: block;
+    block-size: 8px;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .fill {
+    --_fill: var(--ov-accent);
+
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--_start, 0) * 1%);
+    inline-size: calc(var(--_size, 0) * 1%);
+    background-color: var(--_fill);
+  }
+
+  .fill[data-ov-tone='success'] {
+    --_fill: var(--ov-success-fg);
+  }
+
+  .fill[data-ov-tone='warning'] {
+    --_fill: var(--ov-warning-fg);
+  }
+
+  .fill[data-ov-tone='error'] {
+    --_fill: var(--ov-error-fg);
+  }
+
+  .fill[data-ov-tone='info'] {
+    --_fill: var(--ov-link);
+  }
+
+  .fill[data-ov-tone='muted'] {
+    --_fill: var(--ov-fg-secondary);
+  }
+
+  .fill[data-ov-tone='neutral'] {
+    --_fill: var(--ov-fg-muted);
+  }
+
+  .fill[data-ov-tone='blue'] {
+    --_fill: var(--ov-data-blue);
+  }
+
+  .fill[data-ov-tone='green'] {
+    --_fill: var(--ov-data-green);
+  }
+
+  .fill[data-ov-tone='amber'] {
+    --_fill: var(--ov-data-amber);
+  }
+
+  .fill[data-ov-tone='red'] {
+    --_fill: var(--ov-data-red);
+  }
+
+  .fill[data-ov-tone='purple'] {
+    --_fill: var(--ov-data-purple);
+  }
+
+  .fill[data-ov-tone='cyan'] {
+    --_fill: var(--ov-data-cyan);
+  }
+
+  .fill[data-ov-tone='gray'] {
+    --_fill: var(--ov-data-gray);
+  }
+
+  /* The figure: muted, in the figures of a table, at the end edge of its column, whole. */
+  .value {
+    color: var(--ov-fg-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    white-space: nowrap;
+  }
+}

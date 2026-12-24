@@ -6,7 +6,7 @@ import { UNLOAD_CAUSES, readIncompatibility, type Incompatibility, type UnloadCa
 // Running), the event every consumer of a plugin's availability already reads. The window drops what it drew from the plugin at the first and loads it again from its files at the second.
 //
 // Everything is read here as the host's values and nothing else: an id, one of seven words, a phase name, and for `incompatible` the two protocol numbers the host decided on (`incompatibility`: a protocol and a range of
-// protocols, numbers and nothing else). The rest of what the two events carry is never read (a state change's `reason` is the host's own text and holds the error of a failure), so no word of a plugin or of its
+// protocols, numbers, and the mark of a refused resource wire). The rest of what the two events carry is never read (a state change's `reason` is the host's own text and holds the error of a failure), so no word of a plugin or of its
 // process reaches a page by this way.
 
 export const UNLOADED_EVENT = 'plugin/unloaded';
@@ -53,14 +53,19 @@ export function readUnloaded(data: unknown): Unloaded | undefined {
   return incompatibility === undefined ? undefined : { id, cause, incompatibility };
 }
 
-/** The plugin that runs, from the payload of `plugin/state_change`: its id when the phase it entered is Running, else `undefined`. The reason is never read. */
-export function readRunning(data: unknown): string | undefined {
+/** The plugin that changed phase, from the payload of `plugin/state_change`: its id, whatever phase it entered (`readRunning` is for the one that runs), else `undefined`. The reason is never read. */
+export function readStateChanged(data: unknown): string | undefined {
   if (typeof data !== 'object' || data === null) {
     return undefined;
   }
 
   const id: unknown = Reflect.get(data, 'pluginID');
-  return typeof id === 'string' && id !== '' && Reflect.get(data, 'to') === 'Running' ? id : undefined;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+}
+
+/** The plugin that runs, from the payload of `plugin/state_change`: its id when the phase it entered is Running, else `undefined`. The reason is never read. */
+export function readRunning(data: unknown): string | undefined {
+  return typeof data === 'object' && data !== null && Reflect.get(data, 'to') === 'Running' ? readStateChanged(data) : undefined;
 }
 
 /**

@@ -1,22 +1,13 @@
 @omniviewdev/kit
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-The glyph registry of this package (src/components/Icon/glyphs.ts) carries third-party artwork. Each glyph's own entry names its
-source; the notices and licences it requires are below. The artwork was changed for this package: neutral paints bind to
-currentColor, shapes are converted to path data and merged into one path per paint, coordinates are rounded to three decimals.
+The glyph registry of this package (src/components/Icon/glyphs.ts) carries third-party artwork, all of it from Lucide; the notices and
+licences it requires are below. The artwork was changed for this package: paints bind to currentColor or a theme role, shapes are
+converted to path data and merged into one path per paint.
 
-1. JetBrains Int UI icons
-   Copyright 2000-2025 JetBrains s.r.o. and contributors. Licensed under the Apache License, Version 2.0 (see LICENSE).
-   Source: https://github.com/JetBrains/intellij-community, platform/icons/src/expui, at commit c91871ae2864649d952825cff72569e3db0e7ac6.
-   The upstream NOTICE reads:
-     This software includes code from IntelliJ IDEA
-     Copyright (C) JetBrains s.r.o.
-     https://www.jetbrains.com/idea/
-   Apache 2.0 grants no trademark rights: no JetBrains logo or product branding is included, and the package implies no affiliation with,
-   or endorsement by, JetBrains.
-
-2. Lucide
-   Source: https://lucide.dev/license
+1. Lucide
+   Source: https://github.com/lucide-icons/lucide, release 1.95.0 (commit b13ca521ef61ef05e1ec08b9535d45e082168c6d) for new glyphs;
+   the older ones are the design mock's copy of Lucide. https://lucide.dev/license
    ISC License
 
    Copyright (c) 2026 Lucide Icons and Contributors
@@ -33,7 +24,7 @@ currentColor, shapes are converted to path data and merged into one path per pai
    ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
    OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-3. Feather (for the Lucide glyphs that derive from it)
+2. Feather (for the Lucide glyphs that derive from it)
    The MIT License (MIT)
 
    Copyright (c) 2013-present Cole Bemis
@@ -61,7 +52,7 @@ characters of its unicode-range, in src/styles/fonts.css) converted to WOFF2; hi
 copyright and the licence, are kept (scripts/subset-fonts.ts, fonts/manifest.json). Both licences allow this change and reserve no font name,
 so the faces keep their names. Each licence below is copied verbatim and applies to the files named above it.
 
-4. Inter 3.019 (git 0a5106e0b), Regular and SemiBold, licensed under the SIL Open Font License, Version 1.1.
+3. Inter 3.019 (git 0a5106e0b), Regular and SemiBold, licensed under the SIL Open Font License, Version 1.1.
    Source files, in the private repository omniviewdev/design-lab at tag spec-baseline-2026-11-16 (commit 108d7049536e52d8d2f48c9a9b8d8cd94886fe81):
      app/OmniviewNativeLab/frontend/mock/assets/fonts/inter/Inter-Regular.otf   sha256 a7e791e8f5a0fb02b65663f7fca73e1d1ca9543f772ad480cbd76f4e3fe3f8cc
      app/OmniviewNativeLab/frontend/mock/assets/fonts/inter/Inter-SemiBold.otf  sha256 8c1990b6012254ea2b487161697d107357dd0ee55811cfd91c8c11227bbef457
@@ -162,7 +153,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
-5. JetBrains Mono 2.304, Regular, licensed under the SIL Open Font License, Version 1.1.
+4. JetBrains Mono 2.304, Regular, licensed under the SIL Open Font License, Version 1.1.
    Source file, in the same repository, tag and commit:
      app/OmniviewNativeLab/frontend/mock/assets/fonts/mono/JetBrainsMono-Regular.ttf  sha256 a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f
    Upstream: https://github.com/JetBrains/JetBrainsMono
@@ -260,3 +251,98 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+The brand marks of this package (src/components/BrandMark/artwork/) are of two kinds. The Kubernetes and PostgreSQL files (entries 5 and 6) are the owners' own artwork, unaltered. The files of entry 7 are NOT
+the owners' artwork: they are the Simple Icons drawings of the brands (third-party drawings, CC0 1.0), with the brand's colour (or its one-colour black or white) added as a fill; the MySQL file is the dolphin
+only, cut from the wordmark's drawing. All are drawn at the size of a glyph. They are trademarks of their owners, shown to say that a kind of credential, or a plugin, is for that brand's product;
+docs/ui-next/brand-marks/ has the note of each, with the guideline of the brand and the rules followed. No copyright licence for the artwork is granted to anyone by this package, and the package implies no
+affiliation with, or endorsement by, any owner.
+
+5. PostgreSQL elephant logo (Slonik), the one-colour blue and the one-colour white versions, unaltered.
+   Source: https://wiki.postgresql.org/wiki/Logo
+     PostgreSQL_logo.1color_blue.svg   sha256 ecb961c8aa4a3c70a1ebdcc538992c13c3874aec00baa5598e0421f3d632f6c0
+     PostgreSQL_logo.1color_white.svg  sha256 485f67262d0ed5938878e84fa36b55d2a8683b7acdd0344f9211d71f8e0b7eff
+   Guideline: https://www.postgresql.org/about/policies/trademarks/ (Trademark Policy, last updated November 20, 2024).
+   Postgres, PostgreSQL and the Slonik Logo are trademarks or registered trademarks of the PostgreSQL Community Association of Canada, and used with their permission.
+
+6. Kubernetes icon, the colour version, unaltered.
+   Source: https://github.com/cncf/artwork/tree/main/projects/kubernetes
+     kubernetes-icon-color.svg   sha256 ff5427cfeeff39e82834ab1b4fe3ed61fc08596225a17eed56adc04f7cc1f712
+   Guideline: https://github.com/kubernetes/kubernetes/blob/master/logo/usage_guidelines.md, under the Linux Foundation trademark usage guidelines (https://www.linuxfoundation.org/legal/trademark-usage).
+   Kubernetes is a registered trademark of The Linux Foundation. The mark is shown to say that a kind of credential is for Kubernetes; it does not imply that The Linux Foundation or the Kubernetes project sponsors or endorses Omniview.
+
+7. Brand marks drawn from Simple Icons (https://simpleicons.org, CC0 1.0), third-party drawings and not the owners' files: the path of each is as published (the MySQL file keeps the dolphin's subpaths only), filled with the brand's colour (see docs/ui-next/brand-marks/simple-icons.md for the colours). The trademarks belong to their owners; showing a mark says that a credential or a plugin is for the brand's product and does not imply that the owner sponsors or endorses Omniview.
+   Amazon Web Services
+   Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/amazonwebservices.svg
+     amazonwebservices-light.svg   sha256 adf19eba121ba32cafffe6d9363182c5b8e9361dce1f0e9b25ed5affe4bfa287
+     amazonwebservices-dark.svg   sha256 996cc70ee6126dcc8cc83aea82185741132d4329e4c5e6dda41c2d45c24ead5d
+   Guideline: https://aws.amazon.com/trademark-guidelines/
+   Bitbucket
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/bitbucket.svg
+     bitbucket-light.svg   sha256 b9cce8ed464148f079ead3c009722cb29a8493405201db32432e6b9882311936
+     bitbucket-dark.svg   sha256 ce80a0ba7b843617ce0996fe9951148c1ea454c331d2909bdccb9bdcd88525f0
+   Guideline: https://www.atlassian.com/legal/trademark
+   Cloudflare
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/cloudflare.svg
+     cloudflare.svg   sha256 696470e1f30270f8ee10020f31325cfe0b47b99e0ec725c30253d2d80d3b607b
+   Guideline: https://www.cloudflare.com/trademark/
+   DigitalOcean
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/digitalocean.svg
+     digitalocean.svg   sha256 cb54407c10ecd32ba8455bd3c49a2fed4576618cd1cbf348d7258819a5721f04
+   Guideline: https://www.digitalocean.com/legal/trademark-usage-guidelines
+   Docker
+   Source: https://github.com/simple-icons/simple-icons/blob/15.0.0/icons/docker.svg
+     docker.svg   sha256 1a0c7118737297f3e4e9fe2cedde4651aa7be358b53f0a72d58d3cdada4854a7
+   Guideline: https://www.docker.com/legal/trademark-guidelines/
+   Git
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/git.svg
+     git.svg   sha256 ff9dd7003a5f06c7122871bbdb0c64a2f8a0778cc77258156c3b9cf243318e8b
+   Guideline: https://git-scm.com/about/trademark
+   GitHub
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/github.svg
+     github-light.svg   sha256 d9faea51afcd8fcea4c4ce6cedad47ed3cd28ee2a80b80d88083b27dd4ef7f83
+     github-dark.svg   sha256 343cf3c4b8029304c267eb3d90025e739abffd6c4fbeca83c559bb9bb5abbd5d
+   Guideline: https://brand.github.com/foundations/logo
+   GitLab
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/gitlab.svg
+     gitlab.svg   sha256 c0c1c49b2525cc0496f9343300dbb3e2abd3ae0bb2ef66504e59f55a432a5646
+   Guideline: https://handbook.gitlab.com/handbook/marketing/brand-experience/trademark-guidelines/
+   Google Cloud
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/googlecloud.svg
+     googlecloud.svg   sha256 870de3026e13979bba41f47193dd0e58f81f47a9981f8b2923c729f5dbb60759
+   Guideline: https://services.google.com/fh/files/misc/external_customer_co_branding_eligibility.pdf
+   Heroku
+   Source: https://github.com/simple-icons/simple-icons/blob/15.0.0/icons/heroku.svg
+     heroku-light.svg   sha256 1d2f3321a74557e65beb421b55b5f1c56b91fea32acacbcb545d114c782cdf6a
+     heroku-dark.svg   sha256 14a3fe88028fb9cf5efb714431fbe46efe674974c1f0fc29c3576eec5106f786
+   Guideline: https://www.heroku.com/policy/trademark/
+   Linode
+   Source: https://github.com/simple-icons/simple-icons/blob/8.15.0/icons/linode.svg
+     linode.svg   sha256 4e84b818ae55d7ef875a87e80f4b9b6c9086b73d42c6eacd8b5dd20b36791d75
+   Guideline: https://www.akamai.com/newsroom/media-resources
+   Microsoft Azure
+   Source: https://github.com/simple-icons/simple-icons/blob/9.21.0/icons/microsoftazure.svg
+     microsoftazure.svg   sha256 7f4366691cd1a09c10245dbe908aa53ecd92ae8b4d56d01555ed7efc87451b15
+   Guideline: https://www.microsoft.com/legal/intellectualproperty/Trademarks
+   Microsoft SQL Server
+   Source: https://github.com/simple-icons/simple-icons/blob/9.21.0/icons/microsoftsqlserver.svg
+     microsoftsqlserver-light.svg   sha256 225c743328cba1049bf579acafd017b7b17073953df8b112b25e2213b9bc5dde
+     microsoftsqlserver-dark.svg   sha256 686b259fa6176a81c01672f251927fe5822af6750c99d4238ed075dcd39592a2
+   Guideline: https://www.microsoft.com/legal/intellectualproperty/Trademarks
+   MongoDB
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/mongodb.svg
+     mongodb.svg   sha256 e2d8dea13d78a744a862ca27e210754ebe9424ba30788f4c19ea6623f63c9d52
+   Guideline: https://www.mongodb.com/legal/trademark-usage-guidelines
+   MySQL
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/mysql.svg
+     mysql.svg   sha256 27b60ef74ac7888416e13ec43eff283130eab2cffb2ff830a30b5f979022fa0e
+   Guideline: https://www.mysql.com/about/legal/logos.html
+   Redis
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/redis.svg
+     redis.svg   sha256 ed4d09fdf98f4eb16da8f3f8ec3ecf52474185fd9278e57fb9d8e5fcc22991cb
+   Guideline: https://redis.io/legal/trademark-policy/
+   HashiCorp Vault
+   Source: https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/vault.svg
+     vault-light.svg   sha256 7d49e12288f774e94b3557e2c52829b79360e19717868b5a5453806b71bb7174
+     vault-dark.svg   sha256 a610d1e25a5d6ff4a373d079a93f8501aa968bfc4a7e72201811ff8dd13c0b7d
+   Guideline: https://www.hashicorp.com/trademark-policy

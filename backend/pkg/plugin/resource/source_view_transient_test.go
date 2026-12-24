@@ -3,10 +3,13 @@ package resource
 import (
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 type blockingSourceViewEmitter struct {
@@ -16,7 +19,7 @@ type blockingSourceViewEmitter struct {
 }
 
 func (e *blockingSourceViewEmitter) Emit(_ string, data ...any) {
-	event, ok := data[0].(HostSourceViewEvent)
+	event, ok := data[0].(viewdata.Event)
 	if !ok {
 		return
 	}
@@ -37,6 +40,61 @@ func waitSourceViewTransient(t *testing.T, ch <-chan struct{}) {
 	}
 }
 
+func TestSourceViewBacklogCannotConsumeAnotherWindowsScratch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		a, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		d := newDeliveryUnderTest()
+		rig.ctrl.sources.delivery = d.Delivery
+		window := newDeliveredWindow()
+		d.windows.reach(a.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
+		d.windows.reach(b.Principal().Owner(), window)
+		viewA, viewB := rig.open(actx, t), rig.open(bctx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "row")
+		synctest.Wait()
+		d.run(t, viewdata.BatchInterval)
+		s := rig.sessionOf(viewA)
+		// A does not pull and B keeps up. Model the scratch that A's backlog and each change take without allocating the corresponding bodies.
+		change := func(views ...viewdata.Opened) {
+			t.Helper()
+			require.True(t, s.lockAdmitted(true, false))
+			defer s.unlockAdmitted()
+			for _, member := range s.members {
+				member.transient = 100 << 20
+				for _, view := range views {
+					s.views[view.ViewID].changesLocked([]sourceMember{member}, nil)
+				}
+			}
+		}
+		held := func() int {
+			s.viewTransientLedger.mu.Lock()
+			defer s.viewTransientLedger.mu.Unlock()
+			return s.viewTransientLedger.used
+		}
+		change(viewA)
+		synctest.Wait()
+		d.run(t, viewdata.BatchInterval)
+		require.Positive(t, held(), "what waits for A's page still counts against the session cap")
+		require.Less(t, held(), 1<<20, "and is charged as what it is, once it is encoded")
+		backlog := s.views[viewA.ViewID].transientLedger
+		require.True(t, backlog.reserve(100<<20))
+		defer backlog.release(100 << 20)
+		before := len(window.batches)
+		change(viewA, viewB)
+		synctest.Wait()
+		d.run(t, viewdata.BatchInterval)
+		require.Len(t, window.batches, before+1)
+		require.Len(t, window.batches[before], 1)
+		got := window.batches[before][0]
+		require.Equal(t, viewdata.KindChanges, got.Kind, "the backlogged window, not its neighbor, must absorb the overflow")
+		require.Len(t, got.Upserts, 1)
+	})
+}
+
 func TestSourceViewTransientReservationReleasedAfterSizing(t *testing.T) {
 	v := boundedSourceViewFixture(t, 0, 1)
 	v.syncLocked("")
@@ -51,6 +109,7 @@ func TestSourceViewTransientContentionAndRelease(t *testing.T) {
 	v := boundedSourceViewFixture(t, 0, 1)
 	emitter := &blockingSourceViewEmitter{entered: make(chan struct{}), release: make(chan struct{}), ended: make(chan struct{})}
 	v.ctrl.emitter = emitter
+	tellViewsTo(v.session.coordinator, emitter)
 	v.syncLocked("")
 	require.True(t, v.synced)
 	var release sync.Once
@@ -161,7 +220,7 @@ type blockingChangeEmitter struct {
 }
 
 func (e *blockingChangeEmitter) Emit(_ string, data ...any) {
-	event, ok := data[0].(HostSourceViewEvent)
+	event, ok := data[0].(viewdata.Event)
 	if !ok {
 		return
 	}
@@ -178,6 +237,7 @@ func TestSourceViewChangeEmissionReservationReleased(t *testing.T) {
 	v := boundedSourceViewFixture(t, 0, 1)
 	emitter := &blockingChangeEmitter{entered: make(chan struct{}), release: make(chan struct{}), status: make(chan struct{})}
 	v.ctrl.emitter = emitter
+	tellViewsTo(v.session.coordinator, emitter)
 	v.syncLocked("")
 	v.changesLocked([]sourceMember{v.session.members["0"]}, nil)
 	require.Len(t, v.queue, 1)

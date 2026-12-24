@@ -1,7 +1,6 @@
-import type { MenuTriggerMode } from './menuTrigger';
-import { buildMenu, type MenuDefinition, type MenuModel, type MenuRegistry, type MenuRow } from './items';
+import { menuHosts, type MenuTriggerMode } from './menuTrigger';
+import { type MenuSubmenu, buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
 
-const hosts = new WeakSet<Document>();
 const MENU = 'data-ov-menu';
 const MODE = 'data-ov-menu-mode';
 const KEY = 'data-ov-menu-key';
@@ -11,9 +10,14 @@ const OVERLAY = 'dialog[open], [popover]';
 const NATIVE_EDIT = 'input, textarea, select, [contenteditable]';
 const ROW = 'tr, li, [role="row"], [role="option"], [role="listitem"]';
 const HOVER_DELAY = 250;
+/** How long a flyout the pointer opened stays after the pointer left its trigger and its menu: the time to cross the gap between them. */
+const FLYOUT_CLOSE_DELAY = 300;
 const NATIVE_BUTTON_INPUTS: Readonly<Record<string, true>> = { button: true, submit: true, reset: true, image: true };
 const TYPE_TIMEOUT = 700;
 const SCOPE_TOKENS = ['data-ov-theme', 'data-ov-density'] as const;
+
+/** Where a box is: its four edges. */
+type Edges = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
 
 type Trigger = {
   readonly element: HTMLElement;
@@ -55,10 +59,12 @@ export type MenuController = {
   readonly register: (id: string, definition: MenuDefinition) => () => void;
   readonly invalidate: (id: string) => void;
   readonly attachPanel: (level: MenuLevel, element: HTMLDivElement) => () => void;
-  readonly focusInitial: (level: MenuLevel) => void;
+  /** Where the root level's trigger is while the menu is laid out against it: the box the panel measured, or, for a menu that opens at a point, the one the controller reads. A scroll that leaves it there does not dismiss the menu. */
+  readonly anchor: (level: MenuLevel, edges: Edges | undefined) => void;
+  readonly panelReady: (level: MenuLevel) => void;
   readonly panelBlur: (level: MenuLevel) => void;
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
-  readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined) => void;
+  readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
   readonly pointerLeave: (level: MenuLevel) => void;
   readonly select: (level: MenuLevel, row: MenuRow) => void;
 };
@@ -71,9 +77,18 @@ type Session = {
   view: MenuView;
   contextKeyTime: number | undefined;
   disconnect: () => void;
+  pendingSource: MenuSource | undefined;
+  anchored: Edges | undefined;
+  focusBeforeUpdate?: HTMLElement;
+  dismiss?: (selected?: MenuRow) => void;
+  /** A flyout the pointer opened and nothing else has claimed: it closes when the pointer leaves its trigger and its menu. A click on the trigger or a key keeps it. */
+  hovered?: boolean;
+  /** What had the focus when the menu opened, or null for none: where a flyout the pointer opened gives the focus back, for the pointer put it on a row. */
+  readonly origin: HTMLElement | null;
 };
 
 type Panel = {
+  readonly level: MenuLevel;
   readonly element: HTMLDivElement;
   readonly buttons: NodeListOf<HTMLButtonElement>;
   prefix: string;
@@ -121,7 +136,7 @@ function labelOf({ element, mode }: Trigger): string {
   const doc = element.ownerDocument;
   const references = element.getAttribute('aria-labelledby');
   const label = references?.trim().split(/\s+/).map((id) => doc.getElementById(id)?.textContent ?? '').join(' ').trim();
-  const name = [element.getAttribute('data-ov-menu-label'), label, element.getAttribute('aria-label'), mode === 'dropdown' ? element.textContent : null]
+  const name = [element.getAttribute('data-ov-menu-label'), label, element.getAttribute('aria-label'), mode === 'context' ? null : element.textContent]
     .find((candidate) => !!candidate?.trim())?.trim();
   return name ?? (mode === 'context' ? 'Context menu' : 'Menu');
 }
@@ -135,6 +150,49 @@ function tryFocus(element: HTMLElement | null): boolean {
   return element.ownerDocument.activeElement === element;
 }
 
+/** Recover just the open branch's path. IDs are unique among siblings, not across groups in navigation order. */
+function rowPath(nodes: MenuModel['nodes'], index: number): string[] | undefined {
+  for (const node of nodes) {
+    if (node.kind === 'row' && node.row.index === index) {
+      return [node.row.entry.id];
+    }
+
+    if (node.kind === 'group') {
+      const path = rowPath(node.children, index);
+      if (path !== undefined) {
+        path.push(node.id);
+        return path;
+      }
+    }
+  }
+
+  return undefined;
+}
+
+function matchingRow(previous: MenuModel, next: MenuModel, index: number): MenuRow | undefined {
+  if (previous === next) {
+    return next.rows[index];
+  }
+
+  const path = rowPath(previous.nodes, index);
+  if (path === undefined) {
+    return undefined;
+  }
+
+  let siblings = next.nodes;
+  for (let depth = path.length - 1; depth > 0; depth--) {
+    const group = siblings.find((node) => node.kind === 'group' && node.id === path[depth]);
+    if (group?.kind !== 'group') {
+      return undefined;
+    }
+
+    siblings = group.children;
+  }
+
+  const node = siblings.find((sibling) => sibling.kind === 'row' && sibling.row.entry.id === path[0]);
+  return node?.kind === 'row' ? node.row : undefined;
+}
+
 export function createMenuController(rootId: string): MenuController {
   const listeners = new Set<() => void>();
   const local = new Map<string, MenuDefinition>();
@@ -143,8 +201,15 @@ export function createMenuController(rootId: string): MenuController {
   let menus: MenuRegistry | undefined;
   let session: Session | undefined;
   let epoch = 0;
-  let hover: { readonly level: MenuLevel; readonly row: MenuRow } | undefined;
+  let hover: { readonly level: MenuLevel; readonly row: MenuRow; x: number; y: number } | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  // The pointer over a column of flyout triggers: what is scheduled (opening a trigger's menu, `null` closing the one the pointer opened), where the pointer last was on the open flyout's trigger,
+  // the trigger it is over, and the trigger whose menu closed under it (it does not open again until the pointer leaves it).
+  let flyoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let flyoutPending: Trigger | null | undefined;
+  let flyoutFrom: { x: number; y: number } | undefined;
+  let flyoutOver: HTMLElement | undefined;
+  let flyoutRest: HTMLElement | undefined;
 
   const publish = () => {
     for (const listener of listeners) {
@@ -158,6 +223,18 @@ export function createMenuController(rootId: string): MenuController {
     clearTimeout(hoverTimer);
     hoverTimer = undefined;
     hover = undefined;
+  }
+
+  function clearFlyout() {
+    clearTimeout(flyoutTimer);
+    flyoutTimer = undefined;
+    flyoutPending = undefined;
+  }
+
+  /** A click or a key on a flyout the pointer opened makes it the person's: the pointer no longer closes it. */
+  function claim(open: Session) {
+    open.hovered = false;
+    clearFlyout();
   }
 
   function inMenu(open: Session, target: Node): boolean {
@@ -184,33 +261,46 @@ export function createMenuController(rootId: string): MenuController {
     }
   }
 
-  function finish(restore: boolean): boolean {
+  function finish(restore: boolean): Session | undefined {
     const open = session;
     if (open === undefined) {
-      return false;
+      return undefined;
     }
 
     session = undefined;
     open.disconnect();
     clearHover();
+    clearFlyout();
+    flyoutRest = flyoutOver;
 
     const { element, mode } = open.trigger;
-    if (mode === 'dropdown') {
+    if (mode !== 'context') {
       element.removeAttribute('aria-expanded');
       element.removeAttribute('aria-controls');
     }
 
+    // Read before the menu goes: removing it moves the focus to the body.
+    const active = element.ownerDocument.activeElement;
+    const borrowed = !restore && open.hovered === true && active !== null && inMenu(open, active);
     open.view.mount.remove();
-    if (restore) {
+    if (borrowed) {
+      tryFocus(open.origin);
+    } else if (restore) {
       restoreFocus(open);
     }
 
-    return true;
+    return open;
   }
 
-  function close(restore = true) {
-    if (finish(restore)) {
+  function close(restore = true, selected?: MenuRow) {
+    const open = finish(restore);
+    if (open !== undefined) {
       publish();
+      if (open.dismiss === undefined) {
+        selected?.select?.();
+      } else {
+        open.dismiss(selected);
+      }
     }
   }
 
@@ -260,7 +350,7 @@ export function createMenuController(rootId: string): MenuController {
           return;
         }
 
-        if (open.trigger.mode === 'dropdown' && element.contains(target)) {
+        if (open.trigger.mode !== 'context' && element.contains(target)) {
           // Safari can move focus to the surrounding region on the press before the toggle click.
           if (event.button === 0) {
             event.preventDefault();
@@ -273,6 +363,14 @@ export function createMenuController(rootId: string): MenuController {
       close();
     };
 
+    // A flyout the pointer opened covers what is below it and the focus is usually elsewhere, so Escape dismisses it from anywhere (WCAG 1.4.13), ahead of the page's own routes.
+    const dismissHovered = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && open.hovered === true && !event.defaultPrevented && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        close(false);
+      }
+    };
+
     const dismissForLayout = () => {
       if (open.trigger.key === null || win === null) {
         close();
@@ -283,7 +381,7 @@ export function createMenuController(rootId: string): MenuController {
       const at = epoch;
       close(false);
       win.requestAnimationFrame(() => {
-        if (epoch === at && session === undefined && hosts.has(doc)) {
+        if (epoch === at && session === undefined && menuHosts.has(doc)) {
           restoreFocus(open);
         }
       });
@@ -305,6 +403,14 @@ export function createMenuController(rootId: string): MenuController {
         if (!target.contains(element)) {
           return;
         }
+      }
+
+      // A scroll event is delivered a frame after the scroll it reports, so it can arrive after a menu that was opened once the scroll was over: a script or a person brings the trigger into view and presses it within that frame. The menu was laid out where the trigger is now.
+      const { anchored } = open;
+      const now = element.getBoundingClientRect();
+      // A trigger that is itself what scrolls contains itself and keeps its box while its content moves: that scroll dismisses, as it did.
+      if (target !== element && anchored?.left === now.left && anchored.top === now.top && anchored.right === now.right && anchored.bottom === now.bottom) {
+        return;
       }
 
       dismissForLayout();
@@ -336,6 +442,10 @@ export function createMenuController(rootId: string): MenuController {
     win?.addEventListener('pointerdown', press, true);
     win?.addEventListener('scroll', scroll, true);
     win?.addEventListener('resize', resize);
+    if (open.trigger.mode === 'flyout') {
+      win?.addEventListener('keydown', dismissHovered, true);
+    }
+
     doc.addEventListener('focusin', focus);
     open.overlay?.addEventListener('toggle', ownerToggle);
     open.overlay?.addEventListener('close', ownerClose);
@@ -344,6 +454,7 @@ export function createMenuController(rootId: string): MenuController {
       win?.removeEventListener('pointerdown', press, true);
       win?.removeEventListener('scroll', scroll, true);
       win?.removeEventListener('resize', resize);
+      win?.removeEventListener('keydown', dismissHovered, true);
       doc.removeEventListener('focusin', focus);
       open.overlay?.removeEventListener('toggle', ownerToggle);
       open.overlay?.removeEventListener('close', ownerClose);
@@ -351,7 +462,19 @@ export function createMenuController(rootId: string): MenuController {
   }
 
   function openMenu(trigger: Trigger, focus: Focus, position: Position): boolean {
-    if (trigger.mode === 'dropdown' && session !== undefined && sameTrigger(session.trigger, trigger)) {
+    const shown = session;
+    if (trigger.mode !== 'context' && shown !== undefined && sameTrigger(shown.trigger, trigger)) {
+      // A click or a key on a flyout the pointer opened keeps it open: the person chose it. Any other second press closes the menu.
+      if (shown.hovered === true) {
+        claim(shown);
+        const root = shown.view.levels[0];
+        if (root !== undefined) {
+          focusInitial(shown, root, focus);
+        }
+
+        return true;
+      }
+
       close();
       return true;
     }
@@ -361,7 +484,13 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     const definition = definitionFor(trigger.id);
-    const items = typeof definition === 'function' ? definition(trigger.key ?? undefined) : definition;
+    let items = typeof definition === 'function' ? definition(trigger.key ?? undefined) : definition;
+    let source: MenuSource | undefined;
+    if (items != null && 'subscribe' in items) {
+      source = items;
+      items = source.items;
+    }
+
     if (items === null || items === undefined || items.length === 0 || !isLive(trigger)) {
       return false;
     }
@@ -371,7 +500,15 @@ export function createMenuController(rootId: string): MenuController {
       return false;
     }
 
-    finish(false);
+    const previous = finish(false);
+    if (previous?.dismiss !== undefined) {
+      previous.dismiss();
+      if (session !== undefined || portal === undefined || !isLive(trigger)) {
+        publish();
+        return false;
+      }
+    }
+
     const { element } = trigger;
     const doc = element.ownerDocument;
     const overlay = element.closest<HTMLElement>(OVERLAY);
@@ -402,11 +539,14 @@ export function createMenuController(rootId: string): MenuController {
       overlay,
       view: { mount: portal, ownerId: trigger.id, rtl: dir === 'rtl', mode: trigger.mode, levels: [level] },
       contextKeyTime: undefined,
+      origin: active instanceof HTMLElement && active !== doc.body ? active : null,
       disconnect: () => undefined,
+      anchored: undefined,
+      pendingSource: source,
     };
     session = open;
     open.disconnect = observe(open);
-    if (trigger.mode === 'dropdown') {
+    if (trigger.mode !== 'context') {
       element.setAttribute('aria-expanded', 'true');
       element.setAttribute('aria-controls', rootId);
     }
@@ -418,6 +558,61 @@ export function createMenuController(rootId: string): MenuController {
   function setLevels(open: Session, levels: readonly MenuLevel[]) {
     open.view = { ...open.view, levels };
     publish();
+  }
+
+  function update(open: Session, items: readonly MenuItem[] | null) {
+    const previous = open.view.levels;
+    const root = previous[0];
+    if (session !== open || root === undefined || live(root) !== open) {
+      return;
+    }
+
+    if (items === null) {
+      close();
+      return;
+    }
+
+    const active = open.view.mount.ownerDocument.activeElement;
+    if (active instanceof HTMLElement && open.view.mount.contains(active)) {
+      open.focusBeforeUpdate = active;
+    }
+
+    if (hoverTimer === undefined) {
+      hover = undefined;
+    }
+
+    const levels: MenuLevel[] = [];
+    let model = buildMenu(items);
+    let parent: MenuLevel | undefined;
+    for (const level of previous) {
+      let position = level.position;
+      let label = level.label;
+      if (position.kind === 'branch') {
+        const index = position.parentIndex;
+        const row = parent && matchingRow(parent.model, model, index);
+        if (row?.submenu === undefined || row.disabled) {
+          break;
+        }
+
+        model = row.submenu === parent?.model.rows[index]?.submenu ? level.model : buildMenu(row.submenu);
+        label = row.entry.label;
+        if (row.index !== index) {
+          position = { ...position, parentIndex: row.index };
+        }
+      }
+
+      // Keep the panel's React key, but retire its event handlers immediately, even before React commits the new rows.
+      const next: MenuLevel = { ...level, label, model, position, focus: 'none' };
+      const panel = panels.get(level);
+      if (panel !== undefined) {
+        panels.set(next, panel);
+      }
+
+      levels.push(next);
+      parent = level;
+    }
+
+    setLevels(open, levels);
   }
 
   function closeBranch(open: Session, level: MenuLevel) {
@@ -445,7 +640,7 @@ export function createMenuController(rootId: string): MenuController {
     const current = open.view.levels[depth];
     if (current?.position.kind === 'branch' && current.position.row === button) {
       if (focus === 'first') {
-        focusInitial(current, focus);
+        focusInitial(open, current, focus);
       }
 
       return;
@@ -461,6 +656,7 @@ export function createMenuController(rootId: string): MenuController {
       label: row.entry.label,
     };
     setLevels(open, [...open.view.levels.slice(0, depth), next]);
+    (row.entry as Partial<MenuSubmenu>).onOpen?.();
   }
 
   function focusRow(open: Session, level: MenuLevel, index: number, reveal: boolean) {
@@ -480,9 +676,8 @@ export function createMenuController(rootId: string): MenuController {
     }
   }
 
-  function focusInitial(level: MenuLevel, focus = level.focus) {
-    const open = live(level);
-    if (open === undefined || focus === 'none') {
+  function focusInitial(open: Session, level: MenuLevel, focus = level.focus) {
+    if (focus === 'none') {
       return;
     }
 
@@ -498,9 +693,51 @@ export function createMenuController(rootId: string): MenuController {
     panels.get(level)?.element.focus({ preventScroll: true });
   }
 
+  function panelReady(level: MenuLevel) {
+    const open = live(level);
+    if (open === undefined) {
+      return;
+    }
+
+    focusInitial(open, level);
+    const focused = open.focusBeforeUpdate;
+    if (focused !== undefined) {
+      delete open.focusBeforeUpdate;
+      const doc = focused.ownerDocument;
+      if ((doc.activeElement === doc.body || doc.activeElement === null) && !(open.view.mount.contains(focused) && tryFocus(focused))) {
+        const deepest = open.view.levels.at(-1);
+        if (deepest !== undefined) {
+          panels.get(deepest)?.element.focus({ preventScroll: true });
+        }
+      }
+    }
+
+    const source = open.pendingSource;
+    if (source !== undefined && level.depth === 0 && session === open) {
+      open.pendingSource = undefined;
+      // A synchronous first notification (or a reentrant selection) can close before subscribe returns its cleanup.
+      let selected: MenuRow | undefined;
+      open.dismiss = (row) => {
+        selected = row;
+      };
+
+      const unsubscribe = source.subscribe((items) => {
+        update(open, items);
+      });
+      open.dismiss = (row) => {
+        unsubscribe(row?.entry.id);
+        row?.select?.();
+      };
+
+      if (session !== open) {
+        open.dismiss(selected);
+      }
+    }
+  }
+
   function select(level: MenuLevel, row: MenuRow) {
     const open = live(level);
-    if (open === undefined || row.disabled) {
+    if (open === undefined || panels.get(level)?.level !== level || row.disabled || level.model.rows[row.index] !== row) {
       return;
     }
 
@@ -508,61 +745,187 @@ export function createMenuController(rootId: string): MenuController {
     if (row.select === undefined) {
       openBranch(open, level, row, 'first');
     } else {
-      close();
-      row.select();
+      close(true, row);
     }
   }
 
-  function pointerMove(level: MenuLevel, row: MenuRow | undefined) {
+  // Only protect motion inside the triangle from the previous pointer sample to the near edge of the menu the pointer is heading for.
+  function approaching(child: MenuLevel, from: { readonly x: number; readonly y: number } | undefined, x: number, y: number): boolean {
+    if (!from || x === from.x) {
+      return false;
+    }
+
+    const box = panels.get(child)?.element.getBoundingClientRect();
+    if (!box) {
+      return false;
+    }
+
+    const edge = x > from.x ? box.left : box.right;
+    const progress = (x - from.x) / (edge - from.x);
+    return progress > 0 && progress <= 1 &&
+      y >= from.y + progress * (box.top - from.y) &&
+      y <= from.y + progress * (box.bottom - from.y);
+  }
+
+  /**
+   * The pointer over a column of flyout triggers. Resting on a trigger opens its menu after `HOVER_DELAY`, with the focus left where it is; moving to another trigger while one is open switches at once,
+   * unless the pointer is heading for the open menu (the triangle from where it was on its trigger to the menu's near edge), when it waits the same delay so that a diagonal path keeps the menu. Leaving
+   * the triggers closes a menu the pointer opened after `FLYOUT_CLOSE_DELAY`, unless the pointer reaches the menu first. A menu opened by a click or a key is never closed by the pointer.
+   */
+  function hoverFlyout(target: EventTarget | null, x: number, y: number) {
+    const trigger = target === null ? null : triggerAt(target, 'flyout');
+    const over = trigger?.element;
+    if (over !== flyoutRest) {
+      flyoutRest = undefined;
+    }
+
+    flyoutOver = over;
+    const open = session;
+    const shown = open?.trigger.mode === 'flyout' ? open : undefined;
+    if (trigger !== null && shown !== undefined && sameTrigger(shown.trigger, trigger)) {
+      clearFlyout();
+      flyoutFrom = { x, y };
+      return;
+    }
+
+    if (trigger === null) {
+      if (flyoutPending !== null) {
+        clearFlyout();
+        if (shown?.hovered === true) {
+          flyoutPending = null;
+          flyoutTimer = setTimeout(() => {
+            flyoutTimer = undefined;
+            flyoutPending = undefined;
+            if (session === shown && shown.hovered === true) {
+              close(false);
+            }
+          }, FLYOUT_CLOSE_DELAY);
+        }
+      }
+
+      return;
+    }
+
+    // A trigger whose menu just closed under the pointer stays closed until the pointer leaves it; a menu the person opened is theirs.
+    if (over === flyoutRest || (flyoutPending != null && sameTrigger(flyoutPending, trigger)) || (open !== undefined && open.hovered !== true)) {
+      return;
+    }
+
+    clearFlyout();
+    const root = shown?.view.levels[0];
+    const run = () => {
+      flyoutTimer = undefined;
+      flyoutPending = undefined;
+      const now = session;
+      if ((now !== undefined && (now.hovered !== true || sameTrigger(now.trigger, trigger))) || !openMenu(trigger, 'none', { kind: 'trigger', element: trigger.element })) {
+        return;
+      }
+
+      if (session !== undefined) {
+        session.hovered = true;
+        flyoutFrom = { x, y };
+      }
+    };
+
+    // An open flyout with no root level has no menu to head for: the switch is at once.
+    if (shown !== undefined && (root === undefined || !approaching(root, flyoutFrom, x, y))) {
+      run();
+      return;
+    }
+
+    flyoutPending = trigger;
+    flyoutTimer = setTimeout(run, HOVER_DELAY);
+  }
+
+  function pointerMove(level: MenuLevel, row: MenuRow | undefined, x: number, y: number) {
     const open = live(level);
-    if (open === undefined || (row !== undefined && hover?.level === level && hover.row === row)) {
+    if (open === undefined) {
+      return;
+    }
+
+    if (open.trigger.mode === 'flyout') {
+      // The pointer reached the flyout: whatever its trip across the triggers scheduled is dropped.
+      clearFlyout();
+    }
+
+    if (row === undefined) {
+      clearHover();
+      return;
+    }
+
+    const child = open.view.levels[level.depth + 1];
+    const otherBranch = child?.position.kind === 'branch' && child.position.parentIndex !== row.index;
+    const crossing = otherBranch && hover?.level === level && approaching(child, hover, x, y);
+    if (hover?.level === level && hover.row === row && (!otherBranch || crossing)) {
+      hover.x = x;
+      hover.y = y;
       return;
     }
 
     clearHover();
-    if (row === undefined) {
-      return;
-    }
-
-    const parent = panels.get(level);
-    const button = parent?.buttons.item(row.index);
-    const child = open.view.levels[level.depth + 1];
-    const otherBranch = child?.position.kind === 'branch' && child.position.row !== button;
-    hover = { level, row };
-    if (!otherBranch && !row.disabled) {
-      focusRow(open, level, row.index, false);
-    }
-
-    if (!otherBranch && (row.disabled || row.submenu === undefined || child !== undefined)) {
-      return;
-    }
-
-    // Delay a switch while crossing the parent on the way to its child; leaving the panel cancels it.
-    hoverTimer = setTimeout(() => {
-      hoverTimer = undefined;
-      if (live(level) !== open) {
-        return;
-      }
-
+    hover = { level, row, x, y };
+    if (!crossing) {
       if (row.disabled) {
-        if (child !== undefined) {
+        if (otherBranch) {
           closeBranch(open, child);
         }
 
         return;
       }
 
-      if (otherBranch) {
-        focusRow(open, level, row.index, false);
+      focusRow(open, level, row.index, false);
+      if (row.submenu === undefined || (child !== undefined && !otherBranch)) {
+        return;
+      }
+    }
+
+    const button = panels.get(level)?.buttons.item(row.index);
+    hoverTimer = setTimeout(() => {
+      hoverTimer = undefined;
+      const pointer = hover;
+      hover = undefined;
+      const latest = open.view.levels[level.depth];
+      if (button == null || latest?.epoch !== level.epoch || live(latest) !== open) {
+        return;
       }
 
-      if (row.submenu !== undefined) {
-        openBranch(open, level, row, 'none');
+      // A source can publish during the delay. Follow the same committed button, never the row now at its old index.
+      const panel = panels.get(latest);
+      const target = latest === level ? row : rowAt(latest, button);
+      if (panel?.level !== latest || target === undefined || panel.buttons.item(target.index) !== button) {
+        return;
+      }
+
+      hover = { level: latest, row: target, x: pointer?.x ?? x, y: pointer?.y ?? y };
+      const branch = open.view.levels[latest.depth + 1];
+      if (target.disabled) {
+        if (branch !== undefined) {
+          closeBranch(open, branch);
+        }
+
+        return;
+      }
+
+      if (branch?.position.kind === 'branch' && branch.position.row !== button) {
+        focusRow(open, latest, target.index, false);
+      }
+
+      if (target.submenu !== undefined) {
+        openBranch(open, latest, target, 'none');
       }
     }, HOVER_DELAY);
   }
 
   function keyDown(level: MenuLevel, event: KeyboardEvent): boolean {
+    const handled = menuKey(level, event);
+    if (handled && session?.hovered === true) {
+      claim(session);
+    }
+
+    return handled;
+  }
+
+  function menuKey(level: MenuLevel, event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey) {
       return false;
     }
@@ -600,6 +963,12 @@ export function createMenuController(rootId: string): MenuController {
       const deepest = open.view.levels.at(-1);
       if (deepest?.position.kind === 'branch') {
         closeBranch(open, deepest);
+        return true;
+      }
+
+      // The arrow back toward the column closes a flyout and gives the focus back to its trigger, as Escape does.
+      if (open.view.mode === 'flyout') {
+        close();
         return true;
       }
     }
@@ -680,11 +1049,11 @@ export function createMenuController(rootId: string): MenuController {
 
   function attach(container: HTMLDivElement): () => void {
     const doc = container.ownerDocument;
-    if (hosts.has(doc)) {
+    if (menuHosts.has(doc)) {
       throw new Error('Mount only one MenuHost per document');
     }
 
-    hosts.add(doc);
+    menuHosts.set(doc, hoverFlyout);
     portal = container;
 
     const click = (event: MouseEvent) => {
@@ -692,7 +1061,7 @@ export function createMenuController(rootId: string): MenuController {
         return;
       }
 
-      const trigger = triggerAt(event.target, 'dropdown');
+      const trigger = triggerAt(event.target, 'dropdown') ?? triggerAt(event.target, 'flyout');
       if (trigger === null) {
         return;
       }
@@ -748,6 +1117,17 @@ export function createMenuController(rootId: string): MenuController {
       const contextKey = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
       const dropdownKey = !event.shiftKey && (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown' || event.key === 'ArrowUp');
       if (!contextKey && !dropdownKey) {
+        // A flyout opens with the arrow that points away from its column (Enter and Space click it). The vertical arrows are the column's.
+        const flyout = !event.shiftKey && (event.key === 'ArrowRight' || event.key === 'ArrowLeft') ? triggerAt(event.target, 'flyout') : null;
+        if (flyout === null || flyout.element !== event.target) {
+          return;
+        }
+
+        const rtl = doc.defaultView?.getComputedStyle(flyout.element).direction === 'rtl';
+        if (event.key === (rtl ? 'ArrowLeft' : 'ArrowRight') && !event.repeat && openMenu(flyout, 'first', { kind: 'trigger', element: flyout.element })) {
+          event.preventDefault();
+        }
+
         return;
       }
 
@@ -790,7 +1170,7 @@ export function createMenuController(rootId: string): MenuController {
       doc.removeEventListener('click', click);
       doc.removeEventListener('contextmenu', context);
       doc.removeEventListener('keydown', key);
-      hosts.delete(doc);
+      menuHosts.delete(doc);
     };
   }
 
@@ -831,12 +1211,22 @@ export function createMenuController(rootId: string): MenuController {
       }
     },
     attachPanel(level: MenuLevel, element: HTMLDivElement): () => void {
-      panels.set(level, { element, buttons: element.querySelectorAll<HTMLButtonElement>(ITEM), prefix: '', typedAt: 0 });
+      const previous = panels.get(level);
+      panels.set(level, {
+        level, element, buttons: element.querySelectorAll<HTMLButtonElement>(ITEM),
+        prefix: previous?.prefix ?? '', typedAt: previous?.typedAt ?? 0,
+      });
       return () => {
         panels.delete(level);
       };
     },
-    focusInitial,
+    anchor(level, edges) {
+      const open = session;
+      if (open?.view.levels[level.depth] === level) {
+        open.anchored = edges ?? open.trigger.element.getBoundingClientRect();
+      }
+    },
+    panelReady,
     panelBlur(level: MenuLevel) {
       if (session?.view.levels[level.depth] === level) {
         close(false);
@@ -845,8 +1235,13 @@ export function createMenuController(rootId: string): MenuController {
     keyDown,
     pointerMove,
     pointerLeave(level: MenuLevel) {
-      if (hover?.level === level) {
+      if (hover?.level.epoch === level.epoch) {
         clearHover();
+      }
+
+      // Leaving a flyout the pointer opened is leaving the triggers: it closes unless the pointer comes back to it or its trigger.
+      if (session?.view.levels[level.depth] === level && session.trigger.mode === 'flyout') {
+        hoverFlyout(null, 0, 0);
       }
     },
     select,

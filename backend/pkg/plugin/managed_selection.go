@@ -36,6 +36,7 @@ func (manager *pluginManager) validateManagedSource(id, source string, archive *
 // source without the canonical install transaction or delete its user data.
 func (manager *pluginManager) retainStoppedDevInventory(state plugintypes.PluginStateRecord, reason string) {
 	record := plugintypes.NewPluginRecord(state.ID, state.Metadata, lifecycle.PhaseStopped)
+	manager.restoreStoppedThemeMetadata(record)
 	record.Enabled, record.DevMode, record.DevPath = state.Enabled, true, state.DevPath
 	record.InstalledAt, record.ErrorCount = state.InstalledAt, state.ErrorCount
 	record.ReleaseChannel = state.ReleaseChannel
@@ -49,17 +50,14 @@ func (manager *pluginManager) retainStoppedDevInventory(state plugintypes.Plugin
 }
 
 func (manager *pluginManager) requireManagedArtifactStage(id, source string, metadata config.PluginMeta) error {
-	states, ok := manager.devServerMgr.(interface {
-		GetDevServerState(string) devserver.DevServerState
-	})
-	if !ok {
+	if manager.devServerMgr == nil {
 		return fmt.Errorf("workspace plugin %s requires the canonical managed start/link lifecycle", id)
 	}
 	canonical, err := devcontract.CanonicalPath(source)
 	if err != nil {
 		return err
 	}
-	state := states.GetDevServerState(id)
+	state := manager.devServerMgr.GetDevServerState(id)
 	if state.Mode != devserver.DevServerModeManaged || state.Generation == "" || state.DevPath != canonical {
 		return fmt.Errorf("workspace plugin %s has no matching managed source build; start or relink the selected source", id)
 	}

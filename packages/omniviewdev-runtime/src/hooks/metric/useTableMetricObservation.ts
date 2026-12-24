@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { HostRecord } from '../../resource/v2/host';
-import { useMetricObservation, type PreparedMetricResult, type ResourceMetricTarget, type UseMetricObservationOptions } from './useMetricObservation';
-import { targetIdentity } from './targetIdentity';
-
-/** Cell demand publishes once it has been still for this long... */
-const QUIET_MS = 120;
-/** ...and never later than this after its first unpublished change, so continuous scrolling still publishes. */
-const MAX_WAIT_MS = 250;
+import { useMetricObservation, type PreparedMetricResult, type UseMetricObservationOptions } from './useMetricObservation';
+import {
+  answersAny, DemandRegistry, isAwaiting, NO_DEMAND, resolveTargets, sameTargets, sampleOf, tokenOf,
+  type AnsweredRequest, type CellInputs,
+} from '../../signals/demand';
 
 export interface UseTableMetricObservationOptions extends Pick<UseMetricObservationOptions,
   'ownerPluginID' | 'ownerConnectionID' | 'resourceKey' | 'bindingID' | 'source' | 'metricIDs' | 'intervalMs' | 'enabled'> {
+  /**
+   * `current` (the default) asks for each cell's latest value; `range` for its trend over a moving window of `durationMs` that the host ends at a
+   * whole `stepMs` and resolves again at every collection.
+   */
+  shape?: 'current' | 'range';
+  durationMs?: number;
+  stepMs?: number;
   /**
    * Current admitted membership, indexed by presentation body. Replace this map when records or
    * membership change, never mutate it in place. Demand published before a replacement keeps
@@ -77,251 +82,9 @@ function subscribeVisibility(listener: () => void) {
   };
 }
 
-const targetsByRecord = new WeakMap<HostRecord, ResourceMetricTarget>();
-/** The target an admitted record asks the host for: its host token, reference and route, never anything reconstructed from a body. */
-function targetOf(record: HostRecord): ResourceMetricTarget {
-  let target = targetsByRecord.get(record);
-  if (!target) {
-    target = { token: record.key, reference: record.record.reference, route: record.route };
-    targetsByRecord.set(record, target);
-  }
-  return target;
-}
-/** Admitted resource identity, incarnation included. A recreated resource keeps its host token, never its samples. */
-const identityOf = (record: HostRecord): string => targetIdentity(targetOf(record));
-
-/** Mounted bodies at one publication, each with the admitted record the table held for it then. */
-interface PublishedDemand {
-  readonly members: ReadonlyMap<object, HostRecord | undefined>;
-  /** Plugin, connection and resource type that admitted those records. */
-  readonly owner: string;
-}
-const NO_DEMAND: PublishedDemand = Object.freeze({ members: new Map<object, HostRecord | undefined>(), owner: '' });
-const NO_RECORDS = new WeakMap<object, HostRecord>();
-
-function samePublished(a: PublishedDemand, b: PublishedDemand): boolean {
-  if (!a.members.size || !b.members.size) return a.members.size === b.members.size;
-  if (a.owner !== b.owner || a.members.size !== b.members.size) return false;
-  for (const [body, record] of b.members) {
-    if (!a.members.has(body)) return false;
-    const held = a.members.get(body);
-    if (held === record) continue;
-    // A refreshed record object for the same membership and incarnation changes nothing.
-    if (!held || !record || held.key !== record.key || identityOf(held) !== identityOf(record)) return false;
-  }
-  return true;
-}
-
-const now = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now());
-
 /**
- * Mounted-cell registry and its bounded publication. Timers exist only while the owning
- * hook is attached. React cleans a parent up before its cells, so a cell that cleans up
- * after its owner must not arm one; a StrictMode replay re-arms the demand that was still
- * unpublished when the owner attaches again.
- */
-class DemandRegistry {
-  private readonly mounted = new Map<object, number>();
-  private readonly publish: (demand: PublishedDemand) => void;
-  private latest: { records: WeakMap<object, HostRecord>; owner: string } | undefined;
-  private published = NO_DEMAND;
-  private attached = false;
-  private pending = false;
-  private quiet: number | undefined;
-  private deadline: number | undefined;
-  private lastTouch = 0;
-
-  constructor(publish: (demand: PublishedDemand) => void) {
-    this.publish = publish;
-  }
-
-  register = (body: object): (() => void) => {
-    const count = this.mounted.get(body) ?? 0;
-    this.mounted.set(body, count + 1);
-    if (!count) this.touch();
-    let registered = true;
-    return () => {
-      if (!registered) return;
-      registered = false;
-      const remaining = (this.mounted.get(body) ?? 1) - 1;
-      if (remaining > 0) this.mounted.set(body, remaining);
-      else {
-        this.mounted.delete(body);
-        this.touch();
-      }
-    };
-  };
-
-  /** The table's current admitted membership. Published demand keeps its own records until the next publication. */
-  retarget(records: WeakMap<object, HostRecord>, owner: string) {
-    this.latest = { records, owner };
-    if (!samePublished(this.published, this.snapshot())) this.touch();
-  }
-
-  attach(): () => void {
-    this.attached = true;
-    if (this.pending) this.arm();
-    return () => {
-      this.attached = false;
-      this.disarm();
-    };
-  }
-
-  private snapshot(): PublishedDemand {
-    if (!this.mounted.size) return NO_DEMAND;
-    const { records, owner } = this.latest ?? { records: NO_RECORDS, owner: '' };
-    const members = new Map<object, HostRecord | undefined>();
-    for (const body of this.mounted.keys()) members.set(body, records.get(body));
-    return { members, owner };
-  }
-
-  private touch() {
-    this.pending = true;
-    this.arm();
-  }
-
-  private arm() {
-    if (!this.attached) return;
-    // A burst costs one timer, not a clear and a set per touch: the quiet timer is left running and
-    // re-checks the last touch when it fires.
-    this.lastTouch = now();
-    this.quiet ??= window.setTimeout(this.settle, QUIET_MS);
-    this.deadline ??= window.setTimeout(this.flush, MAX_WAIT_MS);
-  }
-
-  /** Quiet timer: publishes once QUIET_MS have passed since the last touch, else waits out the remainder. */
-  private settle = () => {
-    const remaining = QUIET_MS - (now() - this.lastTouch);
-    if (remaining <= 0) {
-      this.flush();
-      return;
-    }
-    this.quiet = window.setTimeout(this.settle, remaining);
-  };
-
-  private disarm() {
-    window.clearTimeout(this.quiet);
-    window.clearTimeout(this.deadline);
-    this.quiet = this.deadline = undefined;
-  }
-
-  private flush = () => {
-    this.disarm();
-    this.pending = false;
-    const next = this.snapshot();
-    if (samePublished(this.published, next)) return;
-    this.published = next;
-    this.publish(next);
-  };
-}
-
-/** What the host is asked for: each admitted record once, under its host token. */
-interface AdmittedTargets {
-  readonly targets: readonly ResourceMetricTarget[];
-  /** Host token to the admitted identity it is requested under. */
-  readonly requested: ReadonlyMap<string, string>;
-}
-
-/**
- * The current map answers first. A body it has dropped keeps the record it was published with
- * until the next publication, but never for another owner's table.
- */
-function resolveTargets(published: PublishedDemand, records: WeakMap<object, HostRecord>, owner: string): AdmittedTargets {
-  const resolved: ResourceMetricTarget[] = [];
-  const requested = new Map<string, string>();
-  for (const [body, retained] of published.members) {
-    const record = records.get(body) ?? (published.owner === owner ? retained : undefined);
-    if (!record || requested.has(record.key)) continue;
-    const target = targetOf(record);
-    resolved.push(target);
-    requested.set(record.key, targetIdentity(target));
-  }
-  return { targets: resolved, requested };
-}
-
-/** Equal when the host would be asked for the same tokens and identities, whichever record objects carry them. */
-function sameTargets(a: AdmittedTargets, b: AdmittedTargets): boolean {
-  if (a === b) return true;
-  if (a.targets.length !== b.targets.length) return false;
-  return a.targets.every((target, index) => target === b.targets[index]
-    || (target.token === b.targets[index].token && targetIdentity(target) === targetIdentity(b.targets[index])));
-}
-
-/**
- * The request whose answer completed last, kept as the cells it covered: each admitted target, by host
- * token and admitted identity, under each metric it selected. Requests for other targets or metrics leave
- * those cells answered, so a cell answered without a sample does not load again because its neighbours
- * changed. The next request to complete replaces it, so only one request's cells are ever held and a
- * target that left the table is forgotten.
- */
-interface AnsweredRequest {
-  /** The request in canonical form: its scope, metric selection and requested targets. */
-  readonly key: string;
-  /** Plugin, connection, resource type, binding and source it was made under. Nothing answered carries across another. */
-  readonly scope: string;
-  readonly requested: ReadonlyMap<string, string>;
-  readonly selected: ReadonlySet<string>;
-}
-
-/** Everything a cell's answer derives from; replaced as a whole when any part changes. */
-interface CellInputs {
-  readonly recordsByBody: WeakMap<object, HostRecord>;
-  readonly requested: ReadonlyMap<string, string>;
-  readonly metrics: ReadonlyMap<string, ReadonlyMap<string, PreparedMetricResult>>;
-  readonly selected: ReadonlySet<string>;
-  readonly allowed: boolean;
-  readonly loading: boolean;
-  /** The last completed request, when it was made under the table's current scope. */
-  readonly answered: AnsweredRequest | null;
-  readonly error: unknown;
-}
-
-/**
- * The host token a body's samples are read under. A recreated resource keeps its token, so it is
- * withheld while the only samples held under it belong to the previous incarnation.
- */
-function tokenOf(record: HostRecord, requested: ReadonlyMap<string, string>, metrics: CellInputs['metrics']): string | undefined {
-  const held = requested.get(record.key);
-  return held !== undefined && held !== identityOf(record) && metrics.has(record.key) ? undefined : record.key;
-}
-
-/** The sample held for one admitted record and metric, unless its token is withheld. */
-function sampleOf(inputs: CellInputs, record: HostRecord, metricID: string): PreparedMetricResult | undefined {
-  const token = tokenOf(record, inputs.requested, inputs.metrics);
-  return token === undefined ? undefined : inputs.metrics.get(token)?.get(metricID);
-}
-
-/** Whether a completed request answered any cell the table currently asks for. */
-function answersAny(answered: AnsweredRequest | null, requested: ReadonlyMap<string, string>, selected: ReadonlySet<string>): boolean {
-  if (answered === null) return false;
-  let metric = false;
-  for (const metricID of selected) {
-    if (answered.selected.has(metricID)) { metric = true; break; }
-  }
-  if (!metric) return false;
-  for (const [token, identity] of requested) {
-    if (answered.requested.get(token) === identity) return true;
-  }
-  return false;
-}
-
-/**
- * Whether the cell of one admitted record still awaits its first answer for a metric. A completed
- * request answers it when it asked for this host token under this admitted identity, and this metric.
- */
-function isAwaiting(inputs: CellInputs, record: HostRecord, hasSample: boolean, metricID: string): boolean {
-  if (inputs.error || !inputs.selected.has(metricID) || hasSample) return false;
-  if (inputs.loading) return true;
-  if (!inputs.allowed) return false;
-  const identity = identityOf(record);
-  const { answered } = inputs;
-  const isAnswered = answered !== null && answered.selected.has(metricID) && answered.requested.get(record.key) === identity;
-  return inputs.requested.get(record.key) !== identity || !isAnswered;
-}
-
-
-/**
- * Headless current-metric observation for any resource table. Cells register presentation
+ * Headless metric observation for any resource table: each cell's latest value, or its trend
+ * over a moving window (`shape: 'range'`). Cells register presentation
  * bodies; only admitted HostRecords supply references and routes. Demand publishes after
  * 120 ms without change, and at the latest 250 ms after its first unpublished change, so
  * continuous scrolling still publishes. Published demand outlives a replaced `recordsByBody`
@@ -343,7 +106,7 @@ function isAwaiting(inputs: CellInputs, record: HostRecord, hasSample: boolean, 
  * prepared results.
  */
 export function useTableMetricObservation(options: UseTableMetricObservationOptions): TableMetricObservation {
-  const { ownerPluginID, ownerConnectionID, resourceKey, bindingID, source, recordsByBody, metricIDs, loading } = options;
+  const { ownerPluginID, ownerConnectionID, resourceKey, bindingID, source, recordsByBody, metricIDs, loading, shape = 'current', durationMs, stepMs } = options;
   const visible = useSyncExternalStore(subscribeVisibility, readVisibility, serverVisibility);
   const owner = JSON.stringify([ownerPluginID, ownerConnectionID, resourceKey]);
   const [published, setPublished] = useState(NO_DEMAND);
@@ -362,7 +125,7 @@ export function useTableMetricObservation(options: UseTableMetricObservationOpti
   const allowed = options.enabled !== false && !!ownerConnectionID && metricIDs.length > 0;
   const enabled = allowed && visible && !options.error && admittedTargets.length > 0;
   const observation = useMetricObservation({ ownerPluginID, ownerConnectionID, resourceKey, bindingID, source,
-    targets: admittedTargets, metricIDs, shape: 'current', intervalMs: options.intervalMs ?? 30_000, enabled });
+    targets: admittedTargets, metricIDs, shape, durationMs, stepMs, intervalMs: options.intervalMs ?? 30_000, enabled });
   const metrics = useMemo(() => {
     const map = new Map<string, Map<string, PreparedMetricResult>>();
     for (const result of observation.results) {
@@ -377,8 +140,8 @@ export function useTableMetricObservation(options: UseTableMetricObservationOpti
   const selected = useMemo(() => new Set<string>(JSON.parse(selectedKey) as string[]), [selectedKey]);
   const error = options.error ?? observation.error;
   const isFetching = observation.isFetching;
-  // Plugin, connection, resource type, binding and source. Nothing answered carries across a change of any.
-  const scope = useMemo(() => JSON.stringify([owner, bindingID ?? null, source ?? null]), [owner, bindingID, source]);
+  // Plugin, connection, resource type, binding, source and what is asked of each cell (its latest value, or its trend over which window). Nothing answered carries across a change of any.
+  const scope = useMemo(() => JSON.stringify([owner, bindingID ?? null, source ?? null, shape, durationMs ?? null, stepMs ?? null]), [owner, bindingID, source, shape, durationMs, stepMs]);
   const requestKey = useMemo(() => JSON.stringify([scope, selectedKey,
     [...requested].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]), [scope, selectedKey, requested]);
   // A request is answered once, when its first answer arrives with collection idle, and that answer is
@@ -388,7 +151,7 @@ export function useTableMetricObservation(options: UseTableMetricObservationOpti
   const [answered, setAnswered] = useState<AnsweredRequest | null>(null);
   if (enabled && !isFetching && answered?.key !== requestKey) setAnswered({ key: requestKey, scope, requested, selected });
   const covering = answered?.scope === scope ? answered : null;
-  const inputs = useMemo<CellInputs>(() => ({ recordsByBody, requested, metrics, selected, allowed, loading: !!loading, answered: covering, error }),
+  const inputs = useMemo<CellInputs<PreparedMetricResult>>(() => ({ recordsByBody, requested, metrics, selected, allowed, loading: !!loading, answered: covering, error }),
     [recordsByBody, requested, metrics, selected, allowed, loading, covering, error]);
   // Replace accessors only when an answer they expose can change.
   const tokenFor = useCallback((body: object) => {

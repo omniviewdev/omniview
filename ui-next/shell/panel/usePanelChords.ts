@@ -1,49 +1,54 @@
-import { useEffect } from 'react';
-import { panelChordOf, platformOf } from '../core/chords';
+import { useChordRoute } from '../chords/router';
 import type { PanelStore } from '../core/panel';
-import { focusTab, inPanel, togglePanel } from './focus';
+import { focusTab, inPanel, moveToPane, togglePanel, togglePanelMaximized } from './focus';
 
-/**
- * The panel's chords, on the document for as long as the shell is mounted (ch16 S106, S118): Command or Control J toggles the panel from anywhere, and while the focus is in the panel
- * Close session is Command W on a Mac and Control Shift W elsewhere. `core/chords.ts` holds the rules. The listener is in the capture phase so that it sees the key before the tab chords
- * do: the page's Close tab (Command W) must not also close the page when the user meant the session. With no session on screen the chord is the panel's and does nothing, rather than closing
- * a page the user was not looking at.
- */
+/** The panel owns Close Session even when no session is shown, not Close Tab. */
 export function usePanelChords(store: PanelStore | undefined): void {
-  useEffect(() => {
+  useChordRoute('panel', (event, { keymap }) => {
     if (store === undefined) {
-      return undefined;
+      return;
     }
 
-    const platform = platformOf(navigator);
-    const listener = (event: KeyboardEvent) => {
-      const chord = panelChordOf(event, platform, inPanel(event.target));
-      if (chord === undefined) {
-        return;
+    const hit = keymap.route('panel', event, { inPanel: inPanel(event.target) });
+    if (hit === undefined) {
+      return;
+    }
+
+    const pane = hit.command.startsWith('host.panel.pane.') ? hit.command.slice('host.panel.pane.'.length) : undefined;
+    if (pane === 'next' || pane === 'previous' || pane === 'left' || pane === 'right' || pane === 'up' || pane === 'down') {
+      if (moveToPane(store, pane)) {
+        event.preventDefault();
       }
 
-      event.preventDefault();
-      if (chord.action === 'toggle') {
-        togglePanel(store);
-        return;
-      }
+      return;
+    }
 
+    event.preventDefault();
+    if (hit.command === 'host.panel.maximize') {
+      if (!event.repeat) {
+        togglePanelMaximized(store);
+      }
+    } else if (hit.command === 'host.panel.toggle') {
+      togglePanel(store);
+    } else if (hit.command === 'host.sidebar.toggle') {
+      // The window's layout model holds the sidebar's collapse with the panel's size (`PanelState.sidebar`).
+      store.toggleSidebar();
+    } else {
       const shown = store.selectors.shown(store.getSnapshot());
-      if (shown?.session !== null && shown?.session !== undefined) {
-        const closed = store.closeSession(shown.session);
-        if (closed.status === 'done') {
-          if (closed.active === null) {
-            focusTab('panelTools', shown.tool);
-          } else {
-            focusTab('sessionTabs', closed.active);
-          }
-        }
+      if (shown?.session === null || shown?.session === undefined) {
+        return;
       }
-    };
 
-    document.addEventListener('keydown', listener, true);
-    return () => {
-      document.removeEventListener('keydown', listener, true);
-    };
-  }, [store]);
+      const closed = store.closeSession(shown.session);
+      if (closed.status !== 'done') {
+        return;
+      }
+
+      if (closed.active === null) {
+        focusTab('panelTools', shown.tool);
+      } else {
+        focusTab('sessionTabs', closed.active);
+      }
+    }
+  }, { enabled: store !== undefined });
 }

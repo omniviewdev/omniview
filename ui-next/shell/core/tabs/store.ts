@@ -1,5 +1,5 @@
 import { activate, activateOffset, canGo, consumeReveal, goto, historyList, keep, last, markAttention, pin, refresh, reload, reorder, setKeepAlive, setPageState, setUnsaved, step } from './arrange';
-import { canReopen, close, closeMany, closePlugin, duplicate, reopen } from './close';
+import { adopt, canReopen, close, closeMany, closePlugin, detach, duplicate, reopen } from './close';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, navigate, open, replace } from './open';
 import { serialise } from './persist';
@@ -12,12 +12,13 @@ import type {
   CloseResult,
   CloseScope,
   Contributions,
-  Destination,
+  TabDestination,
   Guard,
   HistoryDirection,
   HistoryItem,
   KeepAlive,
   NavigateOptions,
+  NavigationGuard,
   OpenOptions,
   OpenResult,
   PersistedTabs,
@@ -29,6 +30,7 @@ import type {
   TabId,
   TabResult,
   TabsState,
+  TabWindows,
 } from './types';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows
@@ -58,9 +60,9 @@ export type TabsStore = {
   readonly selectors: Selectors;
 
   /** Where a destination lands (ch16 S64); see `OpenResult`. */
-  readonly open: (destination: Destination, options?: OpenOptions) => OpenResult;
+  readonly open: (destination: TabDestination, options?: OpenOptions) => OpenResult;
   /** Moves a tab to a destination: pushes history (or replaces the current entry), clears the page. */
-  readonly navigate: (id: TabId, destination: Destination, options?: NavigateOptions) => TabResult;
+  readonly navigate: (id: TabId, destination: TabDestination, options?: NavigateOptions) => TabResult;
   /** A change inside the page that is part of its route: replaces the current history entry and keeps the page. */
   readonly replace: (id: TabId, route: RouteInput) => TabResult;
 
@@ -73,6 +75,10 @@ export type TabsStore = {
 
   /** Defaults to the tab on screen. */
   readonly close: (id?: TabId, guard?: Guard) => CloseResult;
+  /** Takes a tab out of the strip because it now lives in another window: like `close`, but it is not offered under Recently closed. */
+  readonly detach: (id: TabId, guard?: Guard) => CloseResult;
+  /** Shows a tab that arrives from another window, as `serialise` saved it there: with its id, route, history and pin. */
+  readonly adopt: (tab: unknown) => TabResult;
   readonly closeMany: (scope: CloseScope, id?: TabId, guard?: Guard) => CloseResult;
   readonly closePlugin: (plugin: string, guard?: Guard) => CloseResult;
   readonly reopen: (options?: ReopenOptions) => TabResult;
@@ -84,13 +90,13 @@ export type TabsStore = {
   /** Makes a preview tab permanent. */
   readonly keep: (id?: TabId) => TabResult;
 
-  readonly back: (id?: TabId, guard?: Guard) => TabResult;
-  readonly forward: (id?: TabId, guard?: Guard) => TabResult;
+  readonly back: (id?: TabId, guard?: NavigationGuard) => TabResult;
+  readonly forward: (id?: TabId, guard?: NavigationGuard) => TabResult;
   readonly canBack: (id?: TabId) => boolean;
   readonly canForward: (id?: TabId) => boolean;
   /** The titles in a direction, nearest first, at most 10. */
   readonly historyList: (id?: TabId, direction?: HistoryDirection) => readonly HistoryItem[];
-  readonly reload: (id?: TabId, guard?: Guard) => TabResult;
+  readonly reload: (id?: TabId, guard?: NavigationGuard) => TabResult;
 
   /** What a page reports about its tab. Each answers whether anything changed. */
   readonly setPageState: (id: TabId, state: unknown) => boolean;
@@ -103,6 +109,8 @@ export type TabsStore = {
   readonly setKeepAlive: (change: Partial<KeepAlive>) => boolean;
   /** What the session saves; see `restoreTabs` for the way back and `createSaver` for the writing. */
   readonly serialise: () => PersistedTabs;
+  /** What a tab can do about the other windows of the app. Absent where the app has one window (a browser tab). */
+  readonly windows?: TabWindows | undefined;
   /** Stops listening to the plugins and drops the listeners. */
   readonly dispose: () => void;
 };
@@ -111,7 +119,7 @@ const DEFAULT_PREFERENCES: Preferences = Object.freeze({ openResults: 'smart', r
 
 /** A random id from the platform; without one the clock and a counter stand in, which is unique within a run. */
 let fallbackCounter = 0;
-function newUuid(): TabId {
+export function newUuid(): TabId {
   const crypto: Crypto | undefined = (globalThis as { crypto?: Crypto }).crypto;
   if (typeof crypto?.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -202,6 +210,8 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     last: () => run(last(state)),
 
     close: (id, guard) => run(close(state, target(id), guard)),
+    detach: (id, guard) => run(detach(state, id, guard)),
+    adopt: (saved) => run(adopt(state, ctx, saved)),
     closeMany: (scope, id, guard) => run(closeMany(state, scope, target(id), guard)),
     closePlugin: (plugin, guard) => run(closePlugin(state, plugin, guard)),
     reopen: (reopenOptions) => run(reopen(state, ctx, reopenOptions)),

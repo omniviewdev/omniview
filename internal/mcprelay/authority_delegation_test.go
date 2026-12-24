@@ -4,13 +4,15 @@ import (
 	"context"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/stretchr/testify/require"
 )
 
 func TestDelegatedAuthorityKeepsConcurrentReadAndWriteSeparate(t *testing.T) {
-	a, _, _, parent := authorityFixture(t)
+	a, cfg, _, parent := authorityFixture(t)
+	allowBorrowedInAuthority(t, a, cfg, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "cluster"})
 	read := ToolInfo{MCPName: "flux_status", PluginID: "flux", Name: "status", Scope: ScopeConnection, ConnectionOwner: "kubernetes", ReadOnly: true, Status: StatusOK}
 	write := ToolInfo{MCPName: "flux_suspend", PluginID: "flux", Name: "suspend", Scope: ScopeConnection, ConnectionOwner: "kubernetes", Status: StatusOK}
 	a.UpdateCatalog([]ToolInfo{read, write})
@@ -86,10 +88,10 @@ func TestDelegatedSchemaAuthorityRequiresGrantedResourceType(t *testing.T) {
 	delegation := &invocation.Delegation{Consumer: "flux", Owner: "kubernetes", Connection: "cluster", ReadOnly: true, Grant: grant}
 	for _, operation := range []string{"resource.ResolveSchema", "resource.GetSchemaDocument"} {
 		target := invocation.Target{Provider: "kubernetes", Connection: "cluster", ResourceType: "flux/items"}
-		require.True(t, delegatedAllowed(delegation, operation, target))
+		require.True(t, actions.DelegatedResourceAllowed(delegation, operation, target))
 		target.ResourceType = ""
-		require.False(t, delegatedAllowed(delegation, operation, target), "schema document identity cannot act as connection-wide catalog access")
+		require.False(t, actions.DelegatedResourceAllowed(delegation, operation, target), "schema document identity cannot act as connection-wide catalog access")
 		target.ResourceType = "secret/items"
-		require.False(t, delegatedAllowed(delegation, operation, target), "shared group/version content does not grant another target")
+		require.False(t, actions.DelegatedResourceAllowed(delegation, operation, target), "shared group/version content does not grant another target")
 	}
 }

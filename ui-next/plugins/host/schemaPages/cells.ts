@@ -1,0 +1,125 @@
+import { isStatusRole, type Cell } from '@omniviewdev/kit';
+import type { ColumnHint, FieldPath, HostRecord, TypePresentation } from '@omniviewdev/runtime/ui/v2';
+import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { clipText } from '../../../page/sectionClip';
+
+// What the host's schema pages draw of a record. What a record holds is plugin data. A path is walked over own data members alone (no getter is run, no member of a prototype is found), a value that is no scalar of the kind asked for is nothing, which
+// the page draws as a dash, a long text is cut by the host's rules, and every text is drawn as text.
+
+/** A member that is the value's own data: `undefined` for a member of a prototype, for an accessor, which is not run, and for a value that holds none. */
+export const own = (value: unknown, name: string): unknown => (typeof value === 'object' && value !== null ? Object.getOwnPropertyDescriptor(value, name)?.value : undefined);
+
+/** The value at a path of an exact body. A row of a list is read with `exactAt`, which builds that value alone. */
+export function valueAt(body: unknown, path: FieldPath): unknown {
+  let at = body;
+  for (const name of path) {
+    if (own(at, 'kind') !== 'map') {
+      return undefined;
+    }
+
+    at = own(own(at, 'value'), name);
+  }
+
+  return at;
+}
+
+/** A scalar of the record as text; nothing for a list, a map, a null, an absent member and an empty text. */
+function scalarText(value: unknown): string | undefined {
+  const scalar = own(value, 'value');
+  switch (own(value, 'kind')) {
+    case 'string': case 'int64': case 'uint64': case 'timestamp': return typeof scalar === 'string' && scalar !== '' ? scalar : undefined;
+    case 'bool': return typeof scalar === 'boolean' ? String(scalar) : undefined;
+    case 'double': return typeof scalar === 'number' && Number.isFinite(scalar) ? String(scalar) : undefined;
+    default: return undefined;
+  }
+}
+
+/** A date and a time of day, as RFC 3339 writes them. `Date.parse` alone reads far more, such as a bare number, as an instant. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T/;
+
+export function cellAt(value: unknown, cell: ColumnHint['cell'], roles?: TypePresentation['statusRoles']): Cell | undefined {
+  const text = scalarText(value);
+  if (text === undefined) {
+    return undefined;
+  }
+
+  const kind = own(value, 'kind');
+  switch (cell) {
+    case 'text': return { kind: 'text', text: clipText(text, CELL_LIMITS.text) };
+    case 'number': {
+      if (kind !== 'int64' && kind !== 'uint64' && kind !== 'double') {
+        return undefined;
+      }
+
+      // An integer a number cannot hold exactly is said by its digits.
+      const amount = Number(text);
+      return kind === 'double' || Number.isSafeInteger(amount) ? { kind: 'number', value: amount } : { kind: 'text', text, mono: true };
+    }
+
+    case 'bool': return kind === 'bool' ? { kind: 'bool', value: text === 'true' } : undefined;
+    case 'age': case 'time': {
+      const at = (kind === 'timestamp' || kind === 'string') && INSTANT.test(text) ? Date.parse(text) : Number.NaN;
+      return Number.isFinite(at) ? { kind: cell, at } : undefined;
+    }
+
+    case 'status': {
+      const role = own(roles, text);
+      return { kind: 'status', label: clipText(text, CELL_LIMITS.word), role: typeof role === 'string' && isStatusRole(role) ? role : 'info' };
+    }
+  }
+}
+
+/** Whether the type says where the status of a record is. */
+export const hasStatus = (presentation: TypePresentation | undefined): boolean =>
+  presentation?.statusField !== undefined || (presentation?.conditionsField !== undefined && (presentation.statusConditions?.length ?? 0) > 0);
+
+/** Reads a value of a record by its path. */
+export type ReadAt = (path: FieldPath) => unknown;
+
+/**
+ * The word the record's conditions give: the first listed type that the record has decides, by the word for its status, `True` or `False` in any case of letters. With no such word there is none, and no later type is tried.
+ */
+export function conditionWord(read: ReadAt, presentation: TypePresentation | undefined): string | undefined {
+  const listed = presentation?.statusConditions;
+  const hint = presentation?.conditionsField;
+  if (listed === undefined || hint === undefined) {
+    return undefined;
+  }
+
+  const conditions = read(hint.path);
+  const items = own(conditions, 'kind') === 'list' ? own(conditions, 'value') : undefined;
+  if (!Array.isArray(items)) {
+    return undefined;
+  }
+
+  let first = listed.length;
+  let status: string | undefined;
+  for (const item of items as readonly unknown[]) {
+    const type = scalarText(valueAt(item, [hint.type]));
+    const at = listed.findIndex((entry) => entry.type === type);
+    if (at !== -1 && at < first) {
+      first = at;
+      status = scalarText(valueAt(item, [hint.status]))?.toLowerCase();
+      if (at === 0) {
+        break;
+      }
+    }
+  }
+
+  const word = status === 'true' ? listed[first]?.true : status === 'false' ? listed[first]?.false : undefined;
+  return word === '' ? undefined : word;
+}
+
+/** The status of a record: the word of a condition, or of the status field. */
+export function statusCell(read: ReadAt, presentation: TypePresentation | undefined): Cell | undefined {
+  const roles = presentation?.statusRoles;
+  const word = conditionWord(read, presentation);
+  if (word !== undefined) {
+    return cellAt({ kind: 'string', value: word }, 'status', roles);
+  }
+
+  return presentation?.statusField === undefined ? undefined : cellAt(read(presentation.statusField), 'status', roles);
+}
+
+/** Whether the source read the whole of a record; a cut that a reader's projection made is beside the point. */
+export const readWhole = ({ record }: HostRecord): boolean => (record.coverage.projectedFrom ?? record.coverage.kind) === 'complete';

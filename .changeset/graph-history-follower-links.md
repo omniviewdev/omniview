@@ -1,0 +1,7 @@
+---
+'@omniviewdev/runtime': minor
+---
+
+The follower of a window can follow the connections that the links of a page reach. `GraphHistoryFollower.onChange` takes `links` in its options, the other connections whose keys decide what the page shows, and answers a function to stop with that also has `links(connections)`, to say them again when the page has read another graph. The host's watch of the connection names them as well, the connection the page follows first, and is taken again once when the set changes (`GRAPH_WATCH_MAX_TARGETS`, 32, is the most connections one watch names, all the pages of the connection together). A page is told that the data changed when one of them does, and when it gains one. The set is the page's to say: a link that opens to a connection that no link the page has read reaches is found by the next read.
+
+`GraphHistoryFollower.onLive` tells its listener a second argument, `complete`: false while the watch leaves out a connection that a page's links reach, because they are more than a watch names or because the host refused the watch that names them (it refuses the whole watch with `FORBIDDEN` when the window may not read one of the connections, and the follower follows the connection alone). A page that is not complete is told of the rest, and may be out of date for what it shows through the others. The handle that a plugin gets from `ctx.history` is unchanged.

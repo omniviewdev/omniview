@@ -8,6 +8,38 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
+// A request carried onto another context is of its call: once the call has ended it admits nothing, while the context it was carried to lives on for others.
+func TestACarriedRequestAdmitsNothingOnceItsCallEnds(t *testing.T) {
+	boundary := NewBoundary(AuthorizeFunc(func(Principal, string, Target) error { return nil }))
+	call, end := context.WithCancel(ForAgent("session").Context(t.Context()))
+	defer end()
+	admitted, err := boundary.Admit(call, "read", Target{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	carried, ok := Carry(t.Context(), admitted)
+	if !ok {
+		t.Fatal("the admitted request was not carried")
+	}
+	if _, err = boundary.Admit(carried, "read", Target{}); err != nil {
+		t.Fatalf("a live call's request: %v", err)
+	}
+
+	end()
+	if _, err = boundary.Admit(carried, "read", Target{}); err == nil {
+		t.Fatal("an ended call's request was admitted")
+	}
+	if Recheck(carried) == nil {
+		t.Fatal("an ended call's request passed a recheck")
+	}
+	if request, _ := FromContext(carried); request.OwnedBy(carried) {
+		t.Fatal("an ended call's request is still owned")
+	}
+	if _, err = boundary.Admit(ForAgent("session").Context(carried), "read", Target{}); err != nil {
+		t.Fatalf("a principal that replaces the carried one is asked for itself: %v", err)
+	}
+}
+
 func TestAdmissionRejectsUnissuedContextBeforeAuthorizer(t *testing.T) {
 	called := false
 	boundary := NewBoundary(AuthorizeFunc(func(Principal, string, Target) error { called = true; return nil }))
@@ -19,8 +51,8 @@ func TestAdmissionRejectsUnissuedContextBeforeAuthorizer(t *testing.T) {
 
 func TestTargetIDsNeverChangeIssuedOwner(t *testing.T) {
 	boundary := NewBoundary(nil)
-	owner := NewScope(TrustedUI)
-	other := NewScope(Host)
+	owner := NewScope(KindWindow)
+	other := NewScope(KindHost)
 	ctx, err := boundary.Admit(owner.Context(context.Background()), "resource.get", Target{Provider: other.Principal().Owner(), Connection: "root"})
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +68,7 @@ func TestTargetIDsNeverChangeIssuedOwner(t *testing.T) {
 
 func TestAdmissionCopiesTargetAndPreservesCancellation(t *testing.T) {
 	boundary := NewBoundary(nil)
-	scope := NewScope(TrustedUI)
+	scope := NewScope(KindWindow)
 	base, cancel := context.WithCancel(context.Background())
 	target := Target{Provider: "hypervisor", Scope: map[string]string{"pool": "exact"}}
 	ctx, err := boundary.Admit(scope.Context(base), "resource.get", target)
@@ -62,7 +94,7 @@ func TestAdmissionCopiesTargetAndPreservesCancellation(t *testing.T) {
 func TestAuthorizerDenialDoesNotIssueRequest(t *testing.T) {
 	deny := errors.New("private policy")
 	boundary := NewBoundary(AuthorizeFunc(func(Principal, string, Target) error { return deny }))
-	ctx, err := boundary.Admit(NewScope(TrustedUI).Context(context.Background()), "action.open", Target{Provider: "container"})
+	ctx, err := boundary.Admit(NewScope(KindWindow).Context(context.Background()), "action.open", Target{Provider: "container"})
 	if err == nil {
 		t.Fatal("denial became success")
 	}
@@ -73,7 +105,7 @@ func TestAuthorizerDenialDoesNotIssueRequest(t *testing.T) {
 
 func TestReauthorizePreservesRequestOwnershipAndContext(t *testing.T) {
 	type generationKey struct{}
-	owner := NewScope(TrustedUI)
+	owner := NewScope(KindWindow)
 	base, cancel := context.WithCancel(owner.Context(context.Background()))
 	defer cancel()
 	base = context.WithValue(base, generationKey{}, "captured-source-epoch")
@@ -126,7 +158,7 @@ func TestReauthorizeCurrentPolicyDenialKeepsCorrelation(t *testing.T) {
 		}
 		return nil
 	}))
-	ctx, err := boundary.Admit(NewScope(TrustedUI).Context(context.Background()), "resource.Get",
+	ctx, err := boundary.Admit(NewScope(KindWindow).Context(context.Background()), "resource.Get",
 		Target{Provider: "provider", ResourceType: "type", Object: "id", Scope: map[string]string{"resource-scope": "exact"}})
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +180,7 @@ func TestReauthorizeCurrentPolicyDenialKeepsCorrelation(t *testing.T) {
 
 func TestReauthorizeRejectsForgedForeignAndRetargetedRequests(t *testing.T) {
 	boundary := NewBoundary(nil)
-	owner := NewScope(TrustedUI)
+	owner := NewScope(KindWindow)
 	ctx, err := boundary.Admit(owner.Context(context.Background()), "resource.Get",
 		Target{Provider: "provider", Connection: "route", ResourceType: "type", Object: "id", Scope: map[string]string{"resource-scope": "exact", "authority": "host-issued"}})
 	if err != nil {
@@ -159,7 +191,7 @@ func TestReauthorizeRejectsForgedForeignAndRetargetedRequests(t *testing.T) {
 		context.Background(),
 		owner.Context(context.Background()),
 		context.WithValue(owner.Context(context.Background()), requestKey{}, Request{id: "caller-supplied"}),
-		NewScope(TrustedUI).Context(ctx),
+		NewScope(KindWindow).Context(ctx),
 	} {
 		_, err := boundary.Reauthorize(candidate, request.Target())
 		var app *apperror.AppError

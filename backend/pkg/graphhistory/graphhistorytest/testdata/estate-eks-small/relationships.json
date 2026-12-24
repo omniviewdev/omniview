@@ -1,0 +1,28 @@
+{
+  "resources": [
+    "kubernetes/k8s:/nodes/ip-10-0-1-11.eu-west-1.compute.internal",
+    "kubernetes/k8s:/persistentvolumes/pvc-0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+    "kubernetes/k8s:networking.k8s.io/ingresses/web",
+    "kubernetes/k8s:/serviceaccounts/web",
+    "aws/eks::v1::Cluster/estate-eks-small"
+  ],
+  "modes": [
+    {
+      "name": "aws-live-only",
+      "recorded": [
+        "kubernetes"
+      ],
+      "awsEnd": "not recorded",
+      "note": "Nothing of AWS is listed to the seam. The hub joins the AWS ends from the live key index, and Changes says that the AWS end is not recorded."
+    },
+    {
+      "name": "aws-recorded",
+      "recorded": [
+        "kubernetes",
+        "aws"
+      ],
+      "awsEnd": "recorded",
+      "note": "Every AWS population of the estate is listed to the seam beside the Kubernetes ones, so the store joins both ends."
+    }
+  ]
+}

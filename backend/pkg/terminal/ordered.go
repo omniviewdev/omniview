@@ -28,17 +28,24 @@ type op struct {
 	rows uint16
 	cols uint16
 	kind opKind
-	once sync.Once
+	// applied, when set, is told how many bytes of a write the device took out of how many it was given, the moment the write returns
+	// and before the call is answered: a channel terminal counts the input of a writer by it (docs/ui-next/terminal-channel-protocol.md
+	// section 5). A write the queue never made (it was closed first) is not told.
+	applied func(took, given int)
+	once    sync.Once
 	// done receives the one answer; it has room for it, so answering never blocks.
 	done chan error
 }
 
 func newOp(kind opKind, seq uint64) *op {
-	return &op{data: nil, seq: seq, rows: 0, cols: 0, kind: kind, once: sync.Once{}, done: make(chan error, 1)}
+	return &op{data: nil, seq: seq, rows: 0, cols: 0, kind: kind, applied: nil, once: sync.Once{}, done: make(chan error, 1)}
 }
 
 // finish answers the caller, once: whoever ends the operation first decides the answer.
 func (o *op) finish(err error) { o.once.Do(func() { o.done <- err }) }
+
+// gapTimer is what the queue needs of the timer it arms.
+type gapTimer interface{ Stop() bool }
 
 // queueLimits are the bounds of one queue.
 type queueLimits struct {
@@ -78,24 +85,42 @@ type inputQueue struct {
 	quit    chan struct{}
 	stopped chan struct{}
 
-	mu      sync.Mutex
-	err     error // set when the queue is closed: what every pending and later operation fails with
-	next    uint64
-	held    map[uint64]*op // sequenced operations that arrived ahead of next
-	gap     *time.Timer    // runs while held is not empty
-	pending int            // operations held, ready or running
-	bytes   int            // their bytes
-	running *op
+	mu     sync.Mutex
+	err    error // set when the queue is closed: what every pending and later operation fails with
+	next   uint64
+	held   map[uint64]*op // sequenced operations that arrived ahead of next
+	gap    gapTimer       // runs while held is not empty
+	gapGen uint64         // the generation of the timer in gap: a firing of an older one is stale
+	// afterFunc makes the gap timer; a test replaces it to decide when a timer fires.
+	afterFunc func(d time.Duration, f func()) gapTimer
+	pending   int // operations held, ready or running
+	bytes     int // their bytes
+	running   *op
+	// changed is closed, and set to nil, when room in the queue may have grown or the queue is closed, for a caller that waits for
+	// room (admitOrWait). It is made when one waits: an operation that finishes with nobody waiting allocates nothing.
+	changed chan struct{}
 }
 
 func newInputQueue(dev device, limit queueLimits) *inputQueue {
 	q := &inputQueue{
 		dev: dev, limit: limit,
 		ready: make(chan *op, limit.ops), quit: make(chan struct{}), stopped: make(chan struct{}),
-		mu: sync.Mutex{}, err: nil, next: 1, held: make(map[uint64]*op), gap: nil, pending: 0, bytes: 0, running: nil,
+		mu: sync.Mutex{}, err: nil, next: 1, held: make(map[uint64]*op), gap: nil, gapGen: 0,
+		afterFunc: func(d time.Duration, f func()) gapTimer { return time.AfterFunc(d, f) }, pending: 0, bytes: 0, running: nil, changed: nil,
 	}
 	go q.run()
 	return q
+}
+
+// expects is the sequence number the queue takes next: the lowest not yet taken (a call ahead of it that waits
+// has not been taken). It is 0 once the queue is closed: nothing more is taken.
+func (q *inputQueue) expects() uint64 {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.err != nil {
+		return 0
+	}
+	return q.next
 }
 
 // write applies data to the device. It returns when the write has been applied or refused.
@@ -123,10 +148,50 @@ func (q *inputQueue) submit(o *op) error {
 func (q *inputQueue) admit(o *op) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	return q.admitLocked(o)
+}
+
+// admitOrWait is admit for a caller that can wait for room. A queue with no room says so, as admit does, and returns as well the
+// channel that is closed when room may have grown or the queue is closed: the caller waits on it and asks again.
+func (q *inputQueue) admitOrWait(o *op) (<-chan struct{}, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.err == nil && q.fullFor(o) {
+		if q.changed == nil {
+			q.changed = make(chan struct{})
+		}
+		return q.changed, backlogError()
+	}
+	return nil, q.admitLocked(o)
+}
+
+// full says the queue has no room for the operation: too many operations pending, or, for a call that carries bytes, too many bytes.
+func (q *inputQueue) full(o *op) bool {
+	return q.pending >= q.limit.ops || (len(o.data) > 0 && q.bytes >= q.limit.bytes)
+}
+
+// fullFor is full for a caller that waits for room: an input that does not fit the room that is left waits for it, so that the bytes
+// pending never pass the bound. (full lets an input in whenever less than the bound is pending, which is the rule of the queue of the
+// events lane, whose calls are refused and sent again, and lets a queue hold nearly twice its bound.) A queue that holds no bytes takes
+// any input: it never waits for room it cannot have.
+func (q *inputQueue) fullFor(o *op) bool {
+	return q.pending >= q.limit.ops || (len(o.data) > 0 && q.bytes > 0 && q.bytes+len(o.data) > q.limit.bytes)
+}
+
+// roomLocked tells whoever waits for room that it may have grown, or that the queue is closed. The caller holds q.mu.
+func (q *inputQueue) roomLocked() {
+	if q.changed != nil {
+		close(q.changed)
+		q.changed = nil
+	}
+}
+
+// admitLocked is admit with q.mu held.
+func (q *inputQueue) admitLocked(o *op) error {
 	if q.err != nil {
 		return q.err
 	}
-	if q.pending >= q.limit.ops || (len(o.data) > 0 && q.bytes >= q.limit.bytes) {
+	if q.full(o) {
 		return backlogError()
 	}
 	switch {
@@ -186,7 +251,9 @@ func (q *inputQueue) releaseHeld() {
 
 func (q *inputQueue) armGap() {
 	if q.gap == nil {
-		q.gap = time.AfterFunc(q.limit.gapWait, q.giveUp)
+		q.gapGen++
+		gen := q.gapGen
+		q.gap = q.afterFunc(q.limit.gapWait, func() { q.giveUp(gen) })
 	}
 }
 
@@ -199,9 +266,16 @@ func (q *inputQueue) disarmGap() {
 
 // giveUp is the gap timer's function: the operation the held ones wait for did not come, so the
 // numbers up to the first held one are given up and the held ones go on.
-func (q *inputQueue) giveUp() {
+//
+// gen is the generation of the timer that fired. A timer that expired while a call held q.mu has been stopped and replaced
+// by the time it gets the lock, and Stop does not recall a function that already runs: the older firing does nothing, for the
+// newer timer waits for numbers it must not give up.
+func (q *inputQueue) giveUp(gen uint64) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if gen != q.gapGen || q.gap == nil {
+		return
+	}
 	q.gap = nil
 	if q.err != nil || len(q.held) == 0 {
 		return
@@ -238,6 +312,7 @@ func (q *inputQueue) run() {
 			q.running = nil
 			q.pending--
 			q.bytes -= len(o.data)
+			q.roomLocked()
 			q.mu.Unlock()
 			o.finish(err)
 		}
@@ -250,7 +325,10 @@ func (q *inputQueue) apply(o *op) error {
 		if len(o.data) == 0 {
 			return nil
 		}
-		_, err := q.dev.Write(o.data)
+		n, err := q.dev.Write(o.data)
+		if o.applied != nil {
+			o.applied(n, len(o.data))
+		}
 		return err
 	case opResize:
 		return q.dev.Resize(o.rows, o.cols)
@@ -261,6 +339,13 @@ func (q *inputQueue) apply(o *op) error {
 // close ends the queue: every operation that is held, waiting or running is answered with cause at
 // once, and so is every later one. It does not wait for the executor, which may be inside a write the
 // device has not returned from; the executor ends when that write does.
+//
+// The answer to a write that ends the shell is therefore decided by who comes first: the executor, once the
+// thread that wrote the line is scheduled again, or this close, which the end of the shell brings about: on a
+// busy machine the shell can read its line, end, and close the queue before the thread that handed the line to the
+// kernel has run again, and the call is answered with the cause although the bytes were delivered. No flag the
+// executor sets can close that window, because it is the executor waiting for a CPU. A caller whose line ends the
+// shell does not rely on the answer.
 func (q *inputQueue) close(cause error) {
 	q.mu.Lock()
 	if q.err != nil {
@@ -268,6 +353,7 @@ func (q *inputQueue) close(cause error) {
 		return
 	}
 	q.err = cause
+	q.roomLocked()
 	q.disarmGap()
 	held := q.held
 	q.held = nil

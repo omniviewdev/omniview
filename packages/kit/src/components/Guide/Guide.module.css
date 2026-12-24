@@ -1,0 +1,50 @@
+@layer ov.components {
+  /* The panel's content: headings, rows and notes in one column, set 4 px apart, at the size of the key of a graph (12/16). The panel's own padding and edge are the popover's. */
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .heading {
+    margin: 0;
+    padding-top: var(--ov-spacing-4);
+    font-weight: 600;
+  }
+
+  .heading:first-child {
+    padding-top: 0;
+  }
+
+  /* A row: the mark in a column as wide as a sample of the key (26 px), centred on the first line of the sentence, and the sentence beside it. */
+  .row {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--ov-spacing-6);
+    color: var(--ov-fg-muted);
+  }
+
+  .mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--ov-lh-16);
+  }
+
+  .text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .note {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,5 +1,6 @@
+import assert from 'node:assert/strict';
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, createPanelStore, HOST, restorePanel, type PanelState, type PanelStore } from './index';
+import { checkInvariants, createPanelStore, HOST, restorePanel, type PanelState, type PanelStore, type Tool } from './index';
 import { generator, tabProblems, tool } from './testing';
 
 // Thousands of random operations against the store, with the invariants of `checkInvariants` checked after each, and the saved session checked to come back whole. Deterministic: a seeded
@@ -35,7 +36,7 @@ function step(store: PanelStore, next: () => number, tick: () => void, tally: Ta
     return drawn;
   };
 
-  const roll = next() % 19;
+  const roll = next() % 20;
   tick();
   let name: string;
   switch (roll) {
@@ -164,6 +165,17 @@ function step(store: PanelStore, next: () => number, tick: () => void, tally: Ta
 
       break;
 
+    case 19:
+      // A session moves to an index of its strip, sometimes past either end.
+      if (ids.length > 0) {
+        store.reorderSession(pick(ids), (next() % 6) - 1);
+        name = 'reorderSession';
+      } else {
+        name = 'reorderSession (no session)';
+      }
+
+      break;
+
     default:
       store.toggle();
       name = 'toggle';
@@ -174,10 +186,45 @@ function step(store: PanelStore, next: () => number, tick: () => void, tally: Ta
 }
 
 /** Every operation the generator can draw, as `step` names it when it acted. */
-const OPERATIONS = ['show', 'hide', 'resize', 'resetHeight', 'activateTool', 'openSession', 'setSessionState', 'closeSession', 'activateSession', 'syncPlugins', 'registerTool', 'unregisterTool', 'fitHeight', 'toggle', 'pluginLeaves', 'pluginReturns', 'openFromPlugin', 'retitleSession'];
+const OPERATIONS = ['show', 'hide', 'resize', 'resetHeight', 'activateTool', 'openSession', 'setSessionState', 'closeSession', 'activateSession', 'syncPlugins', 'registerTool', 'unregisterTool', 'fitHeight', 'toggle', 'pluginLeaves', 'pluginReturns', 'openFromPlugin', 'retitleSession', 'reorderSession'];
 
 /** The sessions of a state that are held. */
 const heldOf = (state: PanelState): Array<PanelState['sessions'][string]> => Object.values(state.sessions).filter((session) => session.held === true);
+
+/**
+ * A window that starts from a restored panel, the way the host starts one: its own tools are registered first, and then the plugins that are ready bring theirs one at a time, in whatever order they happen to be ready in (`next` draws it; the
+ * list a plugin is given in is always the saved one's, the order of the rail). The tools and the plugins are the ones `like` had. `checked` hears the store after every step.
+ */
+function startFrom(initial: PanelState, like: PanelState, next: () => number, checked: (store: PanelStore, step: string) => void): PanelStore {
+  const store = createPanelStore({ initial });
+  checked(store, 'the restore');
+  const byOrderMade = (a: Tool, b: Tool): number => a.seq - b.seq;
+  for (const one of Object.values(like.tools).filter((candidate) => candidate.owner === HOST).sort(byOrderMade)) {
+    store.registerTool({ id: one.id, label: one.label, icon: one.icon, order: one.order });
+    checked(store, `the host's tool ${one.id}`);
+  }
+
+  const waiting = [...like.live];
+  const ready = new Set<string>();
+  while (waiting.length > 0) {
+    const [plugin] = waiting.splice(next() % waiting.length, 1);
+    ready.add(plugin);
+    store.syncPlugins(
+      like.live
+        .filter((id) => ready.has(id))
+        .map((id) => ({
+          id,
+          tools: Object.values(like.tools)
+            .filter((candidate) => candidate.owner === id)
+            .sort(byOrderMade)
+            .map((one) => ({ id: one.id.slice(id.length + 1), label: one.label, icon: one.icon, order: one.order })),
+        })),
+    );
+    checked(store, `the plugin ${plugin}`);
+  }
+
+  return store;
+}
 
 describe('the panel under random operations', () => {
   it('keeps every invariant after every operation, and what it saves comes back whole', () => {
@@ -200,20 +247,23 @@ describe('the panel under random operations', () => {
         const before = store.getSnapshot();
         const name = step(store, next, tick, tally);
         const state = store.getSnapshot();
-        expect(checkInvariants(state), `seed ${String(seed)}, operation ${String(operation)} (${name})`).toEqual([]);
+        // The inner loop runs 18,000 times. Keep full diagnostics without allocating
+        // a Vitest matcher chain for each successful check.
+        const at = `seed ${String(seed)}, operation ${String(operation)} (${name})`;
+        assert.deepEqual(checkInvariants(state), [], at);
         // The strip never shows a session that is hidden, and a tool on screen is always a tool that is visible.
         const tools = store.selectors.toolIds(state);
         const active = store.selectors.activeTool(state);
-        expect(active === null || tools.includes(active), `seed ${String(seed)}, operation ${String(operation)}: the tool on screen is visible`).toBe(true);
+        assert.ok(active === null || tools.includes(active), `${at}: the tool on screen is visible`);
         for (const id of tools) {
           const strip = store.selectors.sessionIds(state, id);
-          expect(strip.every((one) => store.selectors.session(state, one) !== undefined)).toBe(true);
+          assert.ok(strip.every((one) => store.selectors.session(state, one) !== undefined), `${at}: ${id} has a missing session`);
           const on = store.selectors.activeSession(state, id);
-          expect(on === null || strip.includes(on)).toBe(true);
+          assert.ok(on === null || strip.includes(on), `${at}: active session is not in ${id}`);
         }
 
         // The tabs of every strip, from the words of the rule (SCT1, TI1): the scope a tab draws only for a twin of another scope, the ordinal of a twin of its own scope, and a name of its own for every tab.
-        expect(tabProblems(state, store.selectors), `seed ${String(seed)}, operation ${String(operation)} (${name}): the tabs`).toEqual([]);
+        assert.deepEqual(tabProblems(state, store.selectors), [], `${at}: the tabs`);
         for (const id of tools) {
           const strip = store.selectors.sessionIds(state, id);
           for (const one of strip) {
@@ -241,7 +291,7 @@ describe('the panel under random operations', () => {
         const listed = new Set(tools.flatMap((id) => store.selectors.sessionIds(state, id)));
         for (const [id, one] of Object.entries(state.sessions)) {
           const shouldList = tools.includes(one.tool) && (one.plugin === 'host' || state.live.includes(one.plugin) || one.held === true);
-          expect(listed.has(id), `seed ${String(seed)}, operation ${String(operation)} (${name}): ${id} of ${one.plugin} is ${shouldList ? '' : 'not '}to be listed`).toBe(shouldList);
+          assert.equal(listed.has(id), shouldList, `${at}: ${id} of ${one.plugin} is ${shouldList ? '' : 'not '}to be listed`);
         }
 
         // A held session never changes, whatever is done, until its tab closes: the very same record, or none. It is held by an unload and by nothing else.
@@ -249,7 +299,7 @@ describe('the panel under random operations', () => {
         for (const one of heldBefore) {
           // An own lookup: `constructor` is an id as legal as `s1`, and `sessions['constructor']` is a function when there is no such session.
           const now = Object.hasOwn(state.sessions, one.id) ? state.sessions[one.id] : undefined;
-          expect([one, undefined], `seed ${String(seed)}, operation ${String(operation)} (${name}): the held session ${one.id} changed`).toContain(now);
+          assert.ok(now === undefined || now === one, `${at}: the held session ${one.id} changed`);
           if (now === undefined) {
             count(tally, 'held:closed');
           }
@@ -275,16 +325,43 @@ describe('the panel under random operations', () => {
       }
 
       const document = store.serialise();
-      expect(JSON.parse(JSON.stringify(document))).toEqual(document);
+      const saved = JSON.stringify(document);
+      const decoded = JSON.parse(saved);
+      expect(decoded).toEqual(document);
       // A held session is saved as every session is, by its identity: the flag is never written, and a session that comes back is never held.
-      expect(JSON.stringify(document), `seed ${String(seed)}: a held session is saved as identity only`).not.toContain('held');
-      const restored = restorePanel(JSON.parse(JSON.stringify(document)), { now: clock.time });
+      expect(saved, `seed ${String(seed)}: a held session is saved as identity only`).not.toContain('held');
+      const restored = restorePanel(decoded, { now: clock.time });
       expect(restored.ok, `seed ${String(seed)}: what it saved is readable`).toBe(true);
       if (restored.ok) {
         expect(checkInvariants(restored.state)).toEqual([]);
         expect(restored.repaired, `seed ${String(seed)}: nothing needed repair`).toBe(false);
         expect(restored.state.order).toEqual(document.sessions.map((one) => one.id));
         expect(heldOf(restored.state), `seed ${String(seed)}: a restored session is never held`).toEqual([]);
+        // T2d: the panel comes back as it was left, whatever it holds: open or closed, at its height, on its tool, with the session each tool had.
+        expect(
+          { open: restored.state.open, height: restored.state.height, tool: restored.state.tool, active: restored.state.active },
+          `seed ${String(seed)}: the choices come back as they were left`,
+        ).toEqual({ open: document.open, height: document.height, tool: document.tool, active: document.active });
+
+        // And a window that starts from it shows what the saved one showed. Whatever order its tools and plugins arrive in, no body is ever mounted that is not listed, and when they are all back the tool on screen is the one that was.
+        const final = store.getSnapshot();
+        const reborn = startFrom(restored.state, final, next, (started, step) => {
+          expect(checkInvariants(started.getSnapshot()), `seed ${String(seed)}: after ${step}`).toEqual([]);
+        });
+        const was = store.selectors.shown(final);
+        const is = reborn.selectors.shown(reborn.getSnapshot());
+        expect(is?.tool ?? null, `seed ${String(seed)}: the tool on screen comes back`).toBe(was?.tool ?? null);
+        const shownId = was?.session ?? undefined;
+        const onScreen = shownId === undefined ? undefined : final.sessions[shownId];
+        // The one session a restored panel cannot bring back is one that was listed only because its plugin's unload held it: the plugin is off, and a restored session is never held.
+        if (onScreen?.held === true && !final.live.includes(onScreen.plugin)) {
+          count(tally, 'restore:held on screen');
+        } else {
+          expect(is?.session ?? null, `seed ${String(seed)}: the session on screen comes back`).toBe(was?.session ?? null);
+          count(tally, was === null ? 'restore:nothing on screen' : was.session === null ? 'restore:a tool and no session' : 'restore:a session');
+        }
+
+        count(tally, document.open ? (document.sessions.length > 0 ? 'restore:open with sessions' : 'restore:open without') : 'restore:closed');
       }
     }
 
@@ -300,6 +377,11 @@ describe('the panel under random operations', () => {
     // The held sessions are what this is for: a run that never made one, never saw its plugin come back while it was held, or never closed one, proves nothing about them.
     for (const event of ['held:made', 'held:returned', 'held:closed']) {
       expect(tally.get(event) ?? 0, `event ${event}`).toBeGreaterThan(100);
+    }
+
+    // A restored panel is what this part is for: a run in which no panel was ever left open with sessions or closed, or in which no session was ever on screen to come back, proves nothing about the way back.
+    for (const event of ['restore:open with sessions', 'restore:closed', 'restore:a session']) {
+      expect(tally.get(event) ?? 0, `event ${event}`).toBeGreaterThan(20);
     }
 
     // A retitle that changes a title, one that changes nothing (the title it has) and one that is refused (a held session) must all have been drawn: a run that only ever renamed, or never met a held session, proves nothing about the others.

@@ -10,12 +10,11 @@ export type McpToolOverride = mcprelay.ToolOverride;
 export type McpToolView = mcprelay.ToolView;
 export type McpConnectionPolicyView = mcprelay.ConnectionPolicyView;
 export type McpPresetView = mcprelay.PresetView;
-export type McpPendingConfirmation = mcprelay.PendingConfirmation;
 
 /** What the host copies for the user. Go builds and copies the text, so it never reaches this window. */
 export type McpClientSetup = 'token' | 'claude' | 'json';
 
-export const GLOBAL_SCOPE: McpScope = { pluginID: '', connectionID: '' };
+export const GLOBAL_SCOPE: McpScope = { pluginID: '', ownerID: '', connectionID: '' };
 
 const ROOT_KEY = ['mcp'];
 
@@ -61,7 +60,7 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
   });
 
   const tools = useQuery({
-    queryKey: [...ROOT_KEY, 'tools', scope.pluginID, scope.connectionID],
+    queryKey: [...ROOT_KEY, 'tools', scope.pluginID, scope.ownerID, scope.connectionID],
     queryFn: async () => McpRelayClient.ListTools(scope),
   });
 
@@ -92,6 +91,11 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     ...mutationOptions('Failed to change the MCP server state'),
   });
 
+  const setGraphReads = useMutation({
+    mutationFn: async (enabled: boolean) => McpRelayClient.SetGraphReads(enabled),
+    ...mutationOptions('Failed to change graph reads'),
+  });
+
   const setPort = useMutation({
     mutationFn: async (port: number) => McpRelayClient.SetPort(port),
     ...mutationOptions('Failed to change the MCP server port'),
@@ -100,6 +104,11 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
   const rotateToken = useMutation({
     mutationFn: async () => McpRelayClient.RotateToken(),
     ...mutationOptions('Failed to rotate the token'),
+  });
+
+  const clearQuarantine = useMutation({
+    mutationFn: async () => McpRelayClient.ClearQuarantine(),
+    ...mutationOptions('Failed to remove the saved tool choices'),
   });
 
   const setBlockConnectionsByDefault = useMutation({
@@ -136,9 +145,15 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
   });
 
   const setConnectionAccess = useMutation({
-    mutationFn: async (input: { pluginID: string; connectionID: string; access: string }) =>
-      McpRelayClient.SetConnectionAccess(input.pluginID, input.connectionID, input.access),
+    mutationFn: async (input: { pluginID: string; ownerID: string; connectionID: string; access: string }) =>
+      McpRelayClient.SetConnectionAccess(input.pluginID, input.ownerID, input.connectionID, input.access),
     ...mutationOptions('Failed to change the connection access'),
+  });
+
+  const removeConnectionRule = useMutation({
+    mutationFn: async (input: { pluginID: string; connectionID: string }) =>
+      McpRelayClient.RemoveConnectionRule(input.pluginID, input.connectionID),
+    ...mutationOptions('Failed to remove the saved rule'),
   });
 
   const copyClientSetup = async (kind: McpClientSetup) => McpRelayClient.CopyClientSetup(kind);
@@ -150,8 +165,10 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     presets,
     connections,
     setEnabled,
+    setGraphReads,
     setPort,
     rotateToken,
+    clearQuarantine,
     setBlockConnectionsByDefault,
     setPluginEnabled,
     setToolOverride,
@@ -159,6 +176,7 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     saveUserPreset,
     deleteUserPreset,
     setConnectionAccess,
+    removeConnectionRule,
     copyClientSetup,
   };
 };

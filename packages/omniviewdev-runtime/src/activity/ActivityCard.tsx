@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, Card, Code, IconButton, Progress, StatusDot, Text } from '@omniviewdev/base-ui';
+import { Button, Card, Chip, Code, IconButton, Progress, StatusDot, Text } from '@omniviewdev/base-ui';
 import type { ActivityAction, ActivityProgress, ActivityRecord } from './types';
 import { useActivityContext } from './context';
 import { styles } from './styles';
@@ -11,6 +11,7 @@ const taskStatuses = {
   paused: 'warning',
   succeeded: 'success',
   failed: 'danger',
+  denied: 'warning',
   cancelled: 'neutral',
   unknown: 'warning',
 } as const;
@@ -60,7 +61,10 @@ export function ActivityCard({
       : selectedDetailsID === record.id;
   const [copyStatus, setCopyStatus] = React.useState('');
   const [presentationError, setPresentationError] = React.useState('');
-  const { presentation, visibility } = record;
+  const { actor, presentation, visibility } = record;
+  const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
+    : actor?.kind === 'automation' ? (actor.sessionLabel ? `Automation · Grant ${actor.sessionLabel}` : 'Automation')
+      : actor?.kind === 'you' ? 'You' : undefined;
   const canAnimateProgress = record.task
     ? record.task.state === 'starting' || record.task.state === 'running'
     : record.alert
@@ -83,7 +87,7 @@ export function ActivityCard({
     record.source.connectionID ||
     record.alert
   );
-  const needsAttention = state === 'failed' || state === 'unknown' || state === 'paused';
+  const needsAttention = state === 'failed' || state === 'denied' || state === 'unknown' || state === 'paused';
   const detailID = React.useId();
   const localActions = store.getDiagnosticActions(record.id);
   const actions: ActivityAction[] = [...(presentation.actions ?? [])];
@@ -146,6 +150,11 @@ export function ActivityCard({
             .filter(Boolean)
             .join('\n')}
         />
+        {actorLabel !== undefined && (
+          <Chip size="xs" variant="soft" color="neutral" role="note" aria-label={`Started by ${actorLabel}`}>
+            {actorLabel}
+          </Chip>
+        )}
         <Text size="sm" weight="semibold" style={styles.titleText} title={presentation.title}>
           {presentation.title}
         </Text>

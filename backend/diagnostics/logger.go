@@ -28,9 +28,10 @@ const (
 	// LogUpdateFmt is the event name format used to stream new lines of a tailed log.
 	LogUpdateFmt = "internal/log/update:%s"
 
-	logMaxSizeMB   = 1024
-	logMaxBackups  = 30
-	logMaxAgeDays  = 90
+	// ui.log rotation: 20 MiB x 3 backups, kept 14 days (plan 09 item 3.2).
+	logMaxSizeMB   = 20
+	logMaxBackups  = 3
+	logMaxAgeDays  = 14
 	zapFieldsPerKV = 2
 
 	// maxReadLogBytes caps the bytes ReadLog returns (from the end of the file).
@@ -90,14 +91,7 @@ func NewBackendLogger(name string, dev bool, logDir string) (*BackendLogger, err
 
 	// file rotate
 	logFile := filepath.Join(baseDir, name+".log")
-	lj := &lumberjack.Logger{
-		Filename:   logFile,
-		MaxSize:    logMaxSizeMB,
-		MaxBackups: logMaxBackups,
-		MaxAge:     logMaxAgeDays,
-		Compress:   true,
-		LocalTime:  false,
-	}
+	lj := newRotator(logFile)
 
 	writer := zapcore.AddSync(lj)
 
@@ -147,6 +141,31 @@ func NewBackendLogger(name string, dev bool, logDir string) (*BackendLogger, err
 	}, nil
 }
 
+// newRotator returns the rotating writer of a log file under the ui.log caps.
+func newRotator(logFile string) *lumberjack.Logger {
+	return &lumberjack.Logger{
+		Filename:   logFile,
+		MaxSize:    logMaxSizeMB,
+		MaxBackups: logMaxBackups,
+		MaxAge:     logMaxAgeDays,
+		Compress:   true,
+		LocalTime:  false,
+	}
+}
+
+// newDiscardBackendLogger returns a logger that drops every entry. The client
+// uses it when the log file cannot be opened, so the app starts without a UI log.
+func newDiscardBackendLogger(logDir string) *BackendLogger {
+	return &BackendLogger{
+		Sugared:   zap.NewNop().Sugar(),
+		app:       nil,
+		logDir:    logDir,
+		watchers:  make(map[string]*runningTail),
+		watchLock: sync.Mutex{},
+		emitLine:  nil,
+	}
+}
+
 // zapFields converts a map into a slice of alternating key, value.
 func zapFields(fields map[string]any) []any {
 	kv := make([]any, 0, len(fields)*zapFieldsPerKV)
@@ -156,38 +175,23 @@ func zapFields(fields map[string]any) []any {
 	return kv
 }
 
-// Convenience methods
+// Convenience methods. The fields are the entry's own (Debugw and the like), not
+// bound with With first, which would clone the core before the level check.
 
 func (b *BackendLogger) Debug(_ context.Context, msg string, fields map[string]any) {
-	if len(fields) > 0 {
-		b.Sugared.With(zapFields(fields)...).Debug(msg)
-	} else {
-		b.Sugared.Debug(msg)
-	}
+	b.Sugared.Debugw(msg, zapFields(fields)...)
 }
 
 func (b *BackendLogger) Info(_ context.Context, msg string, fields map[string]any) {
-	if len(fields) > 0 {
-		b.Sugared.With(zapFields(fields)...).Info(msg)
-	} else {
-		b.Sugared.Info(msg)
-	}
+	b.Sugared.Infow(msg, zapFields(fields)...)
 }
 
 func (b *BackendLogger) Warn(_ context.Context, msg string, fields map[string]any) {
-	if len(fields) > 0 {
-		b.Sugared.With(zapFields(fields)...).Warn(msg)
-	} else {
-		b.Sugared.Warn(msg)
-	}
+	b.Sugared.Warnw(msg, zapFields(fields)...)
 }
 
 func (b *BackendLogger) Error(_ context.Context, msg string, fields map[string]any) {
-	if len(fields) > 0 {
-		b.Sugared.With(zapFields(fields)...).Error(msg)
-	} else {
-		b.Sugared.Error(msg)
-	}
+	b.Sugared.Errorw(msg, zapFields(fields)...)
 }
 
 func (b *BackendLogger) Log(ctx context.Context, level, msg string, fields map[string]any) {

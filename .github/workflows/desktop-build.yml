@@ -25,6 +25,14 @@ on:
         description: "Frontend to build: current (ui/) or next (ui-next/). Only the feature-ui-next channel passes next."
         type: string
         default: current
+      ui_sha:
+        description: "Verified Base UI revision for this feature build only."
+        type: string
+        default: ''
+      sdk_sha:
+        description: "Verified plugin SDK revision for this feature build only."
+        type: string
+        default: ''
 
 env:
   NODE_OPTIONS: "--max-old-space-size=4096"
@@ -37,14 +45,22 @@ env:
   WAILS_MCP: ""
   EXTRA_TAGS: ""
   RELEASE: "true"
+  CHANNEL: ${{ inputs.channel }}
+  BUILD_VERSION: ${{ inputs.version }}
+  BUILD_DEVELOPMENT: ${{ inputs.development }}
+  STATE_DIR_LDFLAGS: ${{ inputs.state-dir != '' && format('-X github.com/omniviewdev/omniview/internal/appstate.buildStateDir={0}', inputs.state-dir) || '' }}
   OMNIVIEW_UI: ${{ inputs.ui }}
+  HOST_BUILD_TAGS: ${{ inputs.ui == 'next' && 'production,ui_next' || 'production' }}
+  FIELD_LDFLAGS: ${{ inputs.ui == 'next' && inputs.channel == 'feature-ui-next' && '-X main.fieldGateway=https://ingest.omniview.dev' || '' }}
+  REPORT_LDFLAGS: ${{ inputs.ui == 'next' && inputs.channel == 'feature-ui-next' && vars.PRIVATE_REPORTS_ENABLED == 'true' && '-X main.reportGateway=https://ingest.omniview.dev' || '' }}
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   # macOS (darwin/universal) — sign, notarize, DMG
   # ─────────────────────────────────────────────────────────────────────────────
   build-macos:
-    runs-on: macos-15-intel
+    environment: desktop-history
+    runs-on: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -52,6 +68,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -65,16 +82,60 @@ jobs:
           node-version-file: "false"
           install: false
 
-      - name: Install dependencies
+      # All targets consume the same snapshot, even if a branch advances mid-build.
+      - &checkout-sdk
+        name: Checkout pinned SDK
+        if: inputs.sdk_sha != ''
+        uses: actions/checkout@v4
+        with:
+          repository: omniviewdev/plugin-sdk
+          ref: ${{ inputs.sdk_sha }}
+          path: .build-inputs/sdk
+          persist-credentials: false
+
+      - &download-ui-graph
+        name: Download shared desktop workspace lock and manifests
+        if: inputs.ui_sha != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: feature-base-ui-graph-${{ inputs.ui_sha }}
+          path: .
+
+      - &download-ui
+        name: Download pinned base-ui
+        if: inputs.ui_sha != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: feature-base-ui-${{ inputs.ui_sha }}
+          path: packages/base-ui/dist
+
+      - &install-dependencies
+        name: Install dependencies
+        shell: bash
+        env:
+          SDK_SHA: ${{ inputs.sdk_sha }}
+          UI_SHA: ${{ inputs.ui_sha }}
         run: |
-          pnpm install --frozen-lockfile
+          if [[ -n "$SDK_SHA" ]]; then
+            test "$(git -C .build-inputs/sdk rev-parse HEAD)" = "$SDK_SHA"
+            printf 'SDK_SOURCE=%s\n' "$GITHUB_WORKSPACE/.build-inputs/sdk" >> "$GITHUB_ENV"
+          fi
+          if [[ -n "$UI_SHA" ]]; then
+            test "$OMNIVIEW_UI" = current
+            pnpm install --frozen-lockfile --ignore-scripts
+            node build/desktop-inputs.mjs verify-ui
+            # The frontend task repeats the install using this same frozen lock.
+            echo "PNPM_CONFIG_IGNORE_SCRIPTS=true" >> "$GITHUB_ENV"
+          else
+            pnpm install --frozen-lockfile
+          fi
 
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: "go.sum"
+          # Do not save private provider objects in a public Actions cache.
+          cache: false
 
       - name: Install Task
         uses: arduino/setup-task@v2
@@ -82,20 +143,64 @@ jobs:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Prepare stock host module
+      - &prepare-host
+        name: Prepare effective host module
         shell: bash
         run: |
           set -eu
-          HOST_MODFILE="$(GOWORK=off GOFLAGS= go run ./scripts/hostmod/main.go --root "$PWD")"
+          HOST_MODFILE="$(GOWORK=off GOFLAGS= go run ./scripts/hostmod/main.go --root "$PWD" --sdk-source "$SDK_SOURCE")"
           printf 'GO_MODFILE=%s\n' "$HOST_MODFILE" >> "$GITHUB_ENV"
 
-      - name: Install Wails v3
-        shell: bash
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
-
+      # Task runs the Wails version from go.mod. Share setup-go's cache with that invocation.
       - name: Build frontend
         shell: bash
-        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production'
+        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production' GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
+
+      # Keep frontend tooling and binding generation on the public module.
+      - &history-input
+        name: Require a pinned history provider
+        shell: bash
+        env:
+          REPOSITORY: ${{ vars.HISTORY_REPOSITORY }}
+          COMMIT: ${{ vars.HISTORY_COMMIT }}
+          ADAPTER: ${{ vars.HISTORY_ADAPTER }}
+        run: |
+          set -eu
+          [[ "$REPOSITORY" =~ ^omniviewdev/[A-Za-z0-9_.-]+$ ]]
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ADAPTER" =~ ^[A-Za-z0-9_-]+$ ]]
+          if [[ "$RUNNER_OS" == Linux ]] && ! command -v ssh >/dev/null; then
+            apt-get update
+            apt-get install -y --no-install-recommends openssh-client
+          fi
+      - &history-checkout
+        name: Checkout pinned history provider
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ vars.HISTORY_REPOSITORY }}
+          ref: ${{ vars.HISTORY_COMMIT }}
+          path: .build-inputs/history
+          ssh-key: ${{ secrets.HISTORY_CHECKOUT_KEY }}
+          persist-credentials: false
+      - &history-link
+        name: Prepare required history overlay
+        shell: bash
+        env:
+          COMMIT: ${{ vars.HISTORY_COMMIT }}
+          ADAPTER: ${{ vars.HISTORY_ADAPTER }}
+        run: |
+          set -eu
+          test "$(git -C .build-inputs/history rev-parse HEAD)" = "$COMMIT"
+          export OMNIVIEW_HISTORY_PROVIDER_DIR="$GITHUB_WORKSPACE/.build-inputs/history/$ADAPTER"
+          test -f "$OMNIVIEW_HISTORY_PROVIDER_DIR/go.mod"
+          module=$(go run ./scripts/hostmod/main.go --root "$PWD" --sdk-source "$SDK_SOURCE" --link-history-provider)
+          overlay="${module%.mod}.overlay.json"
+          test -s "$overlay"
+          {
+            echo "OMNIVIEW_HISTORY_PROVIDER_DIR=$OMNIVIEW_HISTORY_PROVIDER_DIR"
+            echo "HISTORY_MODFILE=$module"
+            echo "HISTORY_OVERLAY=$overlay"
+          } >> "$GITHUB_ENV"
 
       - name: Prepare updater public keys
         shell: bash
@@ -113,17 +218,26 @@ jobs:
           CGO_LDFLAGS: "-mmacosx-version-min=13.0"
           MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
-          bash build/darwin/build-universal.sh bin/Omniview -modfile="$GO_MODFILE" -tags production -trimpath -buildvcs=false \
+          bash build/darwin/build-universal.sh bin/Omniview -mod=readonly -modfile="$HISTORY_MODFILE" -overlay="$HISTORY_OVERLAY" -tags "$HOST_BUILD_TAGS" -trimpath -buildvcs=false \
             -ldflags "-w -s \
-              -X github.com/omniviewdev/omniview/internal/version.Version=${{ inputs.version }} \
+              -X github.com/omniviewdev/omniview/internal/version.Version=${BUILD_VERSION} \
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-              -X github.com/omniviewdev/omniview/internal/version.Development=${{ inputs.development }} \
-              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${{ inputs.channel }} \
+              -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
+              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
-              ${{ inputs.state-dir != '' && format('-X github.com/omniviewdev/omniview/internal/appstate.buildStateDir={0}', inputs.state-dir) || '' }} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}"
+              ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}"
+
+      - name: Verify history in both desktop slices before signing
+        shell: bash
+        run: |
+          set -eu
+          for arch in arm64 x86_64; do
+            slice="$RUNNER_TEMP/Omniview-$arch"
+            xcrun lipo bin/Omniview -thin "$arch" -output "$slice"
+            chmod +x "$slice"
+            go run ./scripts/hostmod/main.go --verify-binary "$slice"
+          done
 
       - name: Build universal developer CLI
         shell: bash
@@ -131,28 +245,37 @@ jobs:
           BUILD_PACKAGE: ./cmd/omniview-dev
           CGO_ENABLED: "0"
         run: |
-          bash build/darwin/build-universal.sh bin/omniview-dev -modfile="$GO_MODFILE" -tags server -trimpath -buildvcs=false \
+          bash build/darwin/build-universal.sh bin/omniview-dev -modfile="$GO_MODFILE" -tags "server,$HOST_BUILD_TAGS" -trimpath -buildvcs=false \
             -ldflags "-w -s \
-              -X github.com/omniviewdev/omniview/internal/version.Version=${{ inputs.version }} \
+              -X github.com/omniviewdev/omniview/internal/version.Version=${BUILD_VERSION} \
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }}"
 
       - name: Create macOS .app bundle
         run: |
-          task common:generate:icons
+          task common:generate:icons GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
           mkdir -p bin/Omniview.app/Contents/MacOS
           mkdir -p bin/Omniview.app/Contents/Resources
           cp build/darwin/icons.icns bin/Omniview.app/Contents/Resources/
           cp bin/Omniview bin/Omniview.app/Contents/MacOS/
           cp bin/omniview-dev bin/Omniview.app/Contents/MacOS/
           cp build/darwin/Info.plist bin/Omniview.app/Contents/
-          version="${{ inputs.version }}"
+          version="$BUILD_VERSION"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${version%%[-+]*}" bin/Omniview.app/Contents/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" bin/Omniview.app/Contents/Info.plist
+
+      - name: Stage signing certificate
+        shell: bash
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_P12_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$CERTIFICATE" | base64 -D > "$RUNNER_TEMP/desktop.p12"
 
       - name: Import Code-Signing Certificates
         uses: Apple-Actions/import-codesign-certs@v3
         with:
-          p12-file-base64: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_P12_BASE64 }}
+          keychain: desktop_signing
+          p12-filepath: ${{ runner.temp }}/desktop.p12
           p12-password: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_PASSWORD }}
 
       - name: Sign and Notarize
@@ -181,18 +304,26 @@ jobs:
 
           xcrun stapler staple bin/Omniview.app
 
+      # Package verification invokes the CLI, which links the selected SDK.
+      - name: Remove signing material before package verification
+        shell: bash
+        run: |
+          rm "$RUNNER_TEMP/desktop.p12"
+          security delete-keychain desktop_signing.keychain
+
       - name: Checkout create-dmg
         uses: actions/checkout@v4
         with:
           repository: create-dmg/create-dmg
           path: ./build/create-dmg
           ref: master
+          persist-credentials: false
 
       - name: Create DMG
         shell: bash
         working-directory: ./build
         run: |
-          VERSION="${{ inputs.version }}"
+          VERSION="$BUILD_VERSION"
           mkdir -p ../bin/dmg-root
           mv ../bin/Omniview.app ../bin/dmg-root/
           ../build/create-dmg/create-dmg \
@@ -209,12 +340,12 @@ jobs:
             "../bin/dmg-root"
 
       - name: Verify signed universal release archive
-        run: bash build/darwin/verify-release-package.sh bin/Omniview_${{ inputs.version }}_darwin_universal.dmg
+        run: bash build/darwin/verify-release-package.sh "bin/Omniview_${BUILD_VERSION}_darwin_universal.dmg"
 
       - name: Create and verify macOS update ZIP
         shell: bash
         run: |
-          version="${{ inputs.version }}"
+          version="$BUILD_VERSION"
           zip="bin/Omniview_${version}_darwin_universal.zip"
           ditto -c -k --sequesterRsrc --keepParent bin/dmg-root/Omniview.app "$zip"
           temp_dir=$(mktemp -d)
@@ -242,6 +373,7 @@ jobs:
   # Linux (linux/amd64)
   # ─────────────────────────────────────────────────────────────────────────────
   build-linux:
+    environment: desktop-history
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/omniviewdev/omniview-ci:ubuntu24-v1
@@ -260,6 +392,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -273,16 +406,17 @@ jobs:
           node-version-file: "false"
           install: false
 
-      - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile
+      - *checkout-sdk
+      - *download-ui-graph
+      - *download-ui
+      - *install-dependencies
 
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: "go.sum"
+          # Do not save private provider objects in a public Actions cache.
+          cache: false
 
       - name: Install Task
         uses: arduino/setup-task@v2
@@ -290,18 +424,14 @@ jobs:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Prepare stock host module
-        shell: bash
-        run: |
-          set -eu
-          HOST_MODFILE="$(GOWORK=off GOFLAGS= go run ./scripts/hostmod/main.go --root "$PWD")"
-          printf 'GO_MODFILE=%s\n' "$HOST_MODFILE" >> "$GITHUB_ENV"
-
-      - name: Install Wails v3
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
+      - *prepare-host
 
       - name: Build frontend
-        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production'
+        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production' GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
+
+      - *history-input
+      - *history-checkout
+      - *history-link
 
       - name: Prepare updater public keys
         shell: bash
@@ -313,22 +443,21 @@ jobs:
 
       - name: Build Omniview
         run: |
-          go build -modfile="$GO_MODFILE" -tags production -trimpath -buildvcs=false \
+          go build -mod=readonly -modfile="$HISTORY_MODFILE" -overlay="$HISTORY_OVERLAY" -tags "$HOST_BUILD_TAGS" -trimpath -buildvcs=false \
             -ldflags "-w -s \
-              -X github.com/omniviewdev/omniview/internal/version.Version=${{ inputs.version }} \
+              -X github.com/omniviewdev/omniview/internal/version.Version=${BUILD_VERSION} \
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-              -X github.com/omniviewdev/omniview/internal/version.Development=${{ inputs.development }} \
-              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${{ inputs.channel }} \
+              -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
+              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
-              ${{ inputs.state-dir != '' && format('-X github.com/omniviewdev/omniview/internal/appstate.buildStateDir={0}', inputs.state-dir) || '' }} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
+              ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview .
+          go run ./scripts/hostmod/main.go --verify-binary bin/Omniview
 
       - name: Rename executable
         working-directory: ./bin
-        run: mv Omniview "Omniview_${{ inputs.version }}_linux_amd64"
+        run: mv Omniview "Omniview_${BUILD_VERSION}_linux_amd64"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -342,12 +471,14 @@ jobs:
   # Windows (windows/amd64)
   # ─────────────────────────────────────────────────────────────────────────────
   build-windows:
+    environment: desktop-history
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -361,16 +492,17 @@ jobs:
           node-version-file: "false"
           install: false
 
-      - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile
+      - *checkout-sdk
+      - *download-ui-graph
+      - *download-ui
+      - *install-dependencies
 
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: "go.sum"
+          # Do not save private provider objects in a public Actions cache.
+          cache: false
 
       - name: Install Task
         uses: arduino/setup-task@v2
@@ -378,20 +510,16 @@ jobs:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Prepare stock host module
-        shell: bash
-        run: |
-          set -eu
-          HOST_MODFILE="$(GOWORK=off GOFLAGS= go run ./scripts/hostmod/main.go --root "$PWD")"
-          printf 'GO_MODFILE=%s\n' "$HOST_MODFILE" >> "$GITHUB_ENV"
+      - *prepare-host
 
-      - name: Install Wails v3
-        shell: bash
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
-
+      # Task runs the Wails version from go.mod. Share setup-go's cache with that invocation.
       - name: Build frontend
         shell: bash
-        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production'
+        run: task common:build:frontend RELEASE=true DEV=false BUILD_FLAGS='-tags production' GO_BUILD_CACHE_DIRECTORY="$(go env GOCACHE)"
+
+      - *history-input
+      - *history-checkout
+      - *history-link
 
       - name: Prepare updater public keys
         shell: bash
@@ -404,27 +532,41 @@ jobs:
       - name: Build Omniview
         shell: bash
         run: |
-          go build -modfile="$GO_MODFILE" -tags production -trimpath -buildvcs=false \
+          go build -mod=readonly -modfile="$HISTORY_MODFILE" -overlay="$HISTORY_OVERLAY" -tags "$HOST_BUILD_TAGS" -trimpath -buildvcs=false \
             -ldflags "-w -s -H windowsgui \
-              -X github.com/omniviewdev/omniview/internal/version.Version=${{ inputs.version }} \
+              -X github.com/omniviewdev/omniview/internal/version.Version=${BUILD_VERSION} \
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }} \
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-              -X github.com/omniviewdev/omniview/internal/version.Development=${{ inputs.development }} \
-              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${{ inputs.channel }} \
+              -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
+              -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildOTLPEndpoint=${{ secrets.TELEMETRY_OTLP_ENDPOINT }} \
-              -X github.com/omniviewdev/omniview/internal/telemetry.buildPyroscopeEndpoint=${{ secrets.TELEMETRY_PYROSCOPE_ENDPOINT }} \
-              ${{ inputs.state-dir != '' && format('-X github.com/omniviewdev/omniview/internal/appstate.buildStateDir={0}', inputs.state-dir) || '' }} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
+              ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview.exe .
+          go run ./scripts/hostmod/main.go --verify-binary bin/Omniview.exe
 
       - name: Rename executable
         working-directory: ./bin
-        run: Rename-Item -Path "Omniview.exe" -NewName "Omniview_${{ inputs.version }}_windows_amd64.exe"
+        run: Rename-Item -Path "Omniview.exe" -NewName "Omniview_${env:BUILD_VERSION}_windows_amd64.exe"
 
+      - name: Install NSIS
+        run: |
+          choco install nsis --no-progress -y
+          Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\NSIS"
+
+      - name: Build setup
+        shell: bash
+        run: bash build/windows/installer/build-installer.sh "bin/Omniview_${{ inputs.version }}_windows_amd64.exe" "${{ inputs.version }}" bin
+
+      - name: Smoke-test setup
+        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe" -ExpectedExe "bin/Omniview_${{ inputs.version }}_windows_amd64.exe"
+
+      # The updater installs the bare .exe; the setup is published for download, to the update service and GitHub Releases.
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}windows-binary
-          path: bin/Omniview_${{ inputs.version }}_windows_amd64.exe
+          path: |
+            bin/Omniview_${{ inputs.version }}_windows_amd64.exe
+            bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe
           if-no-files-found: error
           retention-days: 1

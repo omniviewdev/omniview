@@ -17,7 +17,11 @@ const entry = {
     pages: {
       items: { kind: 'list', definition: { title: 'Items' } },
       jobs: { kind: 'list', definition: { title: 'Jobs' } },
+      overview: { kind: 'overview', definition: { title: 'Overview' } },
+      landing: { kind: 'custom', scope: 'plugin', title: 'Landing' },
+      settings: { kind: 'custom', scope: 'connection', title: 'Settings' },
       item: { kind: 'detail', definition: { list: { page: 'items', label: 'Items' } } },
+      sheet: { kind: 'custom', scope: 'connection', title: 'Item', definition: { list: { page: 'items', label: 'Items' } } },
       orphan: { kind: 'detail', definition: {} },
     },
   },
@@ -31,7 +35,7 @@ type World = {
   readonly move: (to: Route | undefined) => void;
 };
 
-function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | ConnectOutcome = { status: 'connected' }): World {
+function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | ConnectOutcome = { status: 'connected' }, windowed = false): World {
   let current = first;
   const connect = vi.fn(async () => outcome);
   const navigate = vi.fn(() => ({ status: 'done', id: 't1' }));
@@ -40,6 +44,8 @@ function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | Conn
     getSnapshot: () => ({ active: current === undefined ? null : 't1', tabs: current === undefined ? {} : { t1: { location: { route: current } } } }),
     navigate,
     open,
+    // Where the app has windows its tab store says so; a browser's has none (`withWindows`).
+    windows: windowed ? {} : undefined,
   } as unknown as TabsStore;
   const plugins = { getSnapshot: () => [entry], subscribe: () => () => undefined };
   const actions = createConnectionActions({ tabs, plugins, connections: { connect } as unknown as ConnectionsStore });
@@ -55,14 +61,40 @@ function world(first: Route | undefined, outcome: Promise<ConnectOutcome> | Conn
 }
 
 describe('switching the tab on screen to another connection', () => {
-  it('starts the connection first and then replaces the tab\'s history entry with the same list page in the new connection', async () => {
+  it('starts the connection first and then replaces the tab\'s history entry with the same list page in the new connection, unless another tab already shows it (reuse)', async () => {
     const w = world(route('jobs', 'north'));
 
     await expect(w.actions.switchTab('t1', 'south')).resolves.toEqual({ ok: true });
 
     expect(w.connect).toHaveBeenCalledWith('acme', 'south');
-    expect(w.navigate).toHaveBeenCalledWith('t1', { route: route('jobs', 'south') }, { history: 'replace', source: 'connection' });
+    expect(w.navigate).toHaveBeenCalledWith('t1', { route: route('jobs', 'south') }, { history: 'replace', source: 'connection', reuse: true });
     expect(w.connect.mock.invocationCallOrder[0]).toBeLessThan(w.navigate.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('leaves the page of one object that the plugin draws itself for the list, as it leaves a detail page: the object is the old connection\'s', async () => {
+    const w = world({ ...route('sheet', 'north'), params: { connection: 'north', name: 'a' } });
+
+    await expect(w.actions.switchTab('t1', 'south')).resolves.toEqual({ ok: true });
+
+    expect(w.navigate).toHaveBeenCalledWith('t1', { route: route('items', 'south') }, { history: 'replace', source: 'connection', reuse: true });
+  });
+
+  it('keeps an overview page when the connection changes: it is the page of a scope, not of an object, so the new connection has its own and the tab does not go to a list', async () => {
+    const w = world(route('overview', 'north'));
+
+    await expect(w.actions.switchTab('t1', 'south')).resolves.toEqual({ ok: true });
+
+    expect(w.navigate).toHaveBeenCalledWith('t1', { route: route('overview', 'south') }, { history: 'replace', source: 'connection', reuse: true });
+  });
+
+  it('goes from a page that is read in no connection to the plugin\'s first page in the connection: the page has no connection to change, and a page of a connection that is a custom page is kept like a list', async () => {
+    const landing = world(route('landing'));
+    await expect(landing.actions.switchTab('t1', 'south')).resolves.toEqual({ ok: true });
+    expect(landing.navigate).toHaveBeenCalledWith('t1', { route: route('items', 'south') }, { history: 'replace', source: 'connection', reuse: true });
+
+    const settings = world(route('settings', 'north'));
+    await settings.actions.switchTab('t1', 'south');
+    expect(settings.navigate).toHaveBeenCalledWith('t1', { route: route('settings', 'south') }, expect.anything());
   });
 
   it('takes an object\'s page to the list it belongs to, since the object is the old connection\'s, and to the plugin\'s first page when it has none', async () => {
@@ -175,5 +207,59 @@ describe('going to a connection from anywhere', () => {
     await other.actions.goOrSwitch('acme', 'south');
     expect(other.open).toHaveBeenCalledWith({ route: route('items', 'south') }, { how: 'smart', source: 'palette' });
     expect(other.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('going to a connection in a window of its own', () => {
+  it('is refused before the connection is started where the app has no window to open, in the sentence a person reads: nothing starts and nothing opens', async () => {
+    const w = world(undefined);
+
+    await expect(w.actions.go('acme', 'north', { how: 'window', source: 'landing' })).resolves.toEqual({ ok: false, reason: 'A new window opens in the desktop app.' });
+    expect(w.connect).not.toHaveBeenCalled();
+    expect(w.open).not.toHaveBeenCalled();
+  });
+
+  it('starts the connection and asks the open model for the window where the app has windows', async () => {
+    const w = world(undefined, undefined, true);
+
+    await expect(w.actions.go('acme', 'north', { how: 'window', source: 'home' })).resolves.toEqual({ ok: true });
+    expect(w.connect).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+    expect(w.open).toHaveBeenCalledExactlyOnceWith({ route: { plugin: 'acme', contribution: 'items', params: { connection: 'north' } } }, { how: 'window', source: 'home' });
+  });
+});
+
+describe('a plugin that is put elsewhere on the rail while the window asks whether to discard a draft', () => {
+  // The store gives a plugin another entry object when the host's rail puts it elsewhere, and the load is the same: the open that was confirmed goes through. A plugin that was loaded again in the meantime is another load, and it does not.
+  function asking(replacement: PluginEntry) {
+    let entries: readonly PluginEntry[] = [entry];
+    const open = vi.fn().mockReturnValueOnce({ status: 'confirm' }).mockReturnValue({ status: 'done', id: 't2', focused: true });
+    const tabs = { getSnapshot: () => ({ active: null, tabs: {} }), open } as unknown as TabsStore;
+    const connections = {
+      connect: vi.fn(async () => ({ status: 'connected' })),
+      getSnapshot: () => ({ loaded: true, failed: false, connections: [{ plugin: 'acme', key: 'north', state: 'connected' }] }),
+    } as unknown as ConnectionsStore;
+    const actions = createConnectionActions({
+      tabs,
+      plugins: { getSnapshot: () => entries, subscribe: () => () => undefined },
+      connections,
+      askDiscard: (_result, confirm) => {
+        entries = [replacement];
+        confirm();
+      },
+    });
+    return { go: async () => actions.go('acme', 'north', { how: 'smart', source: 'palette' }), open };
+  }
+
+  it('opens the page: it is the same load', async () => {
+    const w = asking({ ...entry, place: 0 });
+    await expect(w.go()).resolves.toEqual({ ok: true });
+    expect(w.open).toHaveBeenCalledTimes(2);
+    expect(w.open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ confirmed: true }));
+  });
+
+  it('does not open it for a plugin that was loaded again: the answer is that the plugin is not available', async () => {
+    const w = asking({ ...entry, contribution: { ...(entry as Extract<PluginEntry, { readonly phase: 'ready' }>).contribution } } as PluginEntry);
+    await expect(w.go()).resolves.toEqual({ ok: false, reason: 'This plugin is not available.' });
+    expect(w.open).toHaveBeenCalledTimes(1);
   });
 });

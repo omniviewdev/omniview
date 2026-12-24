@@ -1,0 +1,21 @@
+{
+  "engine": "webkit",
+  "version": "27.2",
+  "boundCheck": {
+    "text": {
+      "worstOver": 1.015625,
+      "worstRatio": 0.027496133356246778,
+      "strings": 4000
+    },
+    "small": {
+      "worstOver": 0.64453125,
+      "worstRatio": 0.004939084622983207,
+      "strings": 4000
+    },
+    "mono": {
+      "worstOver": 0,
+      "worstRatio": 0,
+      "strings": 4000
+    }
+  }
+}

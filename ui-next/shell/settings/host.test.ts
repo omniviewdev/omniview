@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { deferred } from '../core/fields/testing';
-import { createSettingsControl, type SurfaceModule } from './host';
+import { createSettingsControl, type SettingsControl, type SurfaceModule } from './host';
 import { fakeHost, fakeSession } from './model/testing';
+import { KEYMAP_SETTINGS_TARGET } from './model/target';
 import type { SettingsClient } from './model/types';
 
 // The control is the part of Settings that is always loaded: whether the sheet is open, the page it was last on, and the loading of everything else. A closed sheet is a store that holds nothing, so that the
@@ -58,16 +59,52 @@ describe('where there are native windows', () => {
     expect(openWindow).toHaveBeenCalledTimes(2);
   });
 
-  it('leaves the person with the sheet when the host cannot show its window, and says why', async () => {
+  it('asks the host\'s window for the page a target names, whole, and for none when it is asked for none', async () => {
+    const { module } = moduleOf();
+    const openWindow = vi.fn(async (_target?: string) => undefined);
+    const control = createSettingsControl({ load: async () => module, openWindow });
+    control.open('/settings?section=plugins&plugin=acme');
+    control.open();
+    await flush();
+    expect(openWindow).toHaveBeenNthCalledWith(1, '/settings?section=plugins&plugin=acme');
+    expect(openWindow).toHaveBeenNthCalledWith(2, undefined);
+  });
+
+  it('opens action shortcuts alongside the live action context, not in the native settings window', async () => {
+    const { module } = moduleOf();
+    const openWindow = vi.fn(async () => undefined);
+    const control = createSettingsControl({ load: async () => module, openWindow });
+
+    control.open(KEYMAP_SETTINGS_TARGET);
+    control.open();
+    await flush();
+
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(control.getSnapshot().open).toBe(true);
+    expect(control.page.get()).toBe('keymap');
+
+    control.open();
+    await flush();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(control.getSnapshot().open).toBe(true);
+
+    control.close();
+    control.open();
+    await flush();
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it('leaves the person with the sheet, on the page that was asked for, when the host cannot show its window, and says why', async () => {
     const { module } = moduleOf();
     const load = vi.fn(async () => module);
     const failure = new Error('no window');
     const onError = vi.fn();
     const control = createSettingsControl({ load, openWindow: async () => Promise.reject(failure), onError });
-    control.open();
+    control.open('/settings?section=plugins&plugin=acme');
     await flush();
     expect(onError).toHaveBeenCalledWith(failure);
     expect(control.getSnapshot().open).toBe(true);
+    expect(control.page.get()).toBe('plugin/acme');
   });
 
   it('is a sheet where there is no window to ask', () => {
@@ -177,6 +214,26 @@ describe('the page it was last on', () => {
     control.page.set('terminal');
     control.close();
     control.open();
+    await flush();
+    expect(control.page.get()).toBe('terminal');
+  });
+
+  it('is the page a target names when there is no window to ask, set before the sheet is loaded so that it opens there, and it is left alone when the target names none', async () => {
+    const { module } = moduleOf();
+    const seen: Array<string | undefined> = [];
+    const control: SettingsControl = createSettingsControl({
+      load: async () => {
+        seen.push(control.page.get());
+        return module;
+      },
+    });
+    control.page.set('terminal');
+    control.open('/settings?section=plugins&plugin=acme');
+    await flush();
+    expect(seen).toEqual(['plugin/acme']);
+    control.close();
+    control.page.set('terminal');
+    control.open('/settings');
     await flush();
     expect(control.page.get()).toBe('terminal');
   });

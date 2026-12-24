@@ -1,5 +1,5 @@
 @layer ov.components {
-  /* The mock's `.tabs` (base.css): a row of faces 4 px apart, 6 px of air above and below, 40 px at least. It never wraps; when the
+  /* A row of faces 4 px apart, 6 px of air above and below, 40 px at least. It never wraps; when the
      tabs do not fit it scrolls sideways. Whole faces of a narrow window are the scroller's to show, so the focus ring sits inside them. */
   .root {
     display: flex;
@@ -17,8 +17,8 @@
     color: var(--ov-fg);
   }
 
-  /* A face: the control height, a 1 px transparent edge that the selected face paints, the tab radius, 13/16 type on one line. The
-     button's own type is reset to the interface's, so a face reads as the mock's does. */
+  /* A face: the control height, a 1 px transparent edge, the tab radius, 13/16 type on one line. The
+     button's own type is reset to the interface's. */
   .tab {
     display: flex;
     flex-shrink: 0;
@@ -42,16 +42,31 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   .tab:not([data-ov-selected]):hover {
     background-color: var(--ov-hover-toolbar);
   }
 
-  .tab[data-ov-selected='true'] {
-    border-color: var(--ov-tab-border);
-    background-color: var(--ov-tab-bg);
+  /* The plain strip's selection is the underline of an editor's tool tabs: no fill and no edge, muted text on the others, and a 2 px accent bar across the face's width on the
+     strip's bottom edge. */
+  .root:not([data-ov-variant='segmented']) > .tab {
+    position: relative;
+  }
+
+  .root:not([data-ov-variant='segmented']) > .tab:not([data-ov-selected]) {
+    color: var(--ov-fg-muted);
+  }
+
+  /* The face is centred in a strip of 40 px, more where the face and its air are taller: the offset reaches the strip's edge in both (the containing block is the face less its 1 px edges). A border, not a fill, so that forced colours keep the bar. */
+  .root:not([data-ov-variant='segmented']) > .tab[data-ov-selected='true']::after {
+    content: '';
+    position: absolute;
+    inset-inline: -1px;
+    bottom: min(calc(50% - 20px), calc(-1px - var(--ov-spacing-6)));
+    border-block-end: 2px solid var(--ov-accent);
+    pointer-events: none;
   }
 
   /* The glyph takes the icon role on a face that is not selected; the selected face's glyph is the text colour. */
@@ -60,20 +75,66 @@
   }
 
   .tab:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
-  /* The count: the mock's `.count` on a tab, in the face's own type, muted, in tabular figures. Its leading space is collapsed by the
-     face (a flex container), so the gap is the only space. */
-  .count {
-    color: var(--ov-fg-muted);
-    font-variant-numeric: tabular-nums;
+  /* The segmented strip: the faces closed in one well, so the strip reads as one control. Outside it is the control height, as tall as
+     a button or a segmented control beside it; the well and its edge are the tab roles of a tab that is not selected, and the thumb
+     is the segment roles, as a segmented control's chosen face is. The radii nest: the well's tab radius around the faces'
+     control radius, 2 px in. It is as wide as its faces, and still scrolls sideways in a box narrower than that. */
+  .root[data-ov-variant='segmented'] {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    gap: 0;
+    min-height: var(--ov-control-height);
+    padding: var(--ov-spacing-2);
+    border: 1px solid var(--ov-tab-inactive-border);
+    border-radius: var(--ov-radius-tab);
+    background-color: var(--ov-tab-inactive-bg);
+    scroll-padding: 0;
   }
 
-  /* The panel is a tab stop (the tabs pattern asks it of a panel that may start with text): its focus is drawn inside it, as the face's and the page region's are. */
-  .panel:focus-visible {
-    outline: 2px solid var(--ov-accent);
-    outline-offset: -2px;
+  /* A face fills the well: the control height less the edge and the inset on each side. It is positioned so that it paints over the
+     thumb, which comes first. */
+  [data-ov-variant='segmented'] > .tab {
+    position: relative;
+    min-height: calc(var(--ov-control-height) - 6px);
+    padding: 0 var(--ov-spacing-8);
+    border-radius: var(--ov-radius-control);
   }
+
+  [data-ov-variant='segmented'] > .tab[data-ov-selected='true'] {
+    border-color: var(--ov-segment-border);
+    background-color: var(--ov-segment-bg);
+  }
+
+  /* Once the thumb is drawn it carries the selection; the selected face paints nothing of its own. */
+  [data-ov-thumb='true'] > .tab[data-ov-selected='true'] {
+    border-color: transparent;
+    background-color: transparent;
+  }
+
+  /* The thumb: the selected tab's fill and edge, placed under the selected face by its offset and width (written on it as private
+     properties). Moving it is a transform and a width on one positioned box, timed by the motion tokens, which are 0 ms under reduced
+     motion. */
+  .thumb {
+    position: absolute;
+    inset-block: var(--ov-spacing-2);
+    left: 0;
+    box-sizing: border-box;
+    width: var(--_thumb-w, 0);
+    border: 1px solid;
+    border-color: var(--ov-segment-border);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-segment-bg);
+    transform: translateX(var(--_thumb-x, 0));
+    transition-property: transform, width;
+    transition-duration: var(--ov-duration-short);
+    transition-timing-function: var(--ov-easing-standard);
+    pointer-events: none;
+  }
+
+  /* A count after the label is the kit's count box (a `Count`), which paints itself: the face holds it as a flex item 4 px from the label (the space between them is collapsed by the face), so a count is one box everywhere. */
 }

@@ -1,4 +1,4 @@
-import { Button, PageHeader, Stack, type PageHeaderCommands, type PageOperation } from '@omniviewdev/kit';
+import { Button, PageHeader, Stack, type MenuItem, type PageHeaderCommands, type PageOperation } from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
 
 const noop = () => undefined;
@@ -44,7 +44,7 @@ export const ListWithCreate = () => (
   />
 );
 
-/** A resource page: breadcrumb, the tile of its kind, the one h1, the state first and then four facts, and the whole lane. The header is 84 px. */
+/** A resource page: breadcrumb, the tile of its kind beside the title and the identity line, the one h1, the state first and then four facts, and the whole lane. The header is 80 px. */
 export const Detail = () => (
   <PageHeader
     path={path}
@@ -82,6 +82,114 @@ export const DisabledReason = () => (
     state={{ role: 'running', label: 'Running' }}
     facts={facts}
     commands={{ ...detailCommands, primary: { id: 'scale', label: 'Scale', icon: 'layers', onSelect: noop, disabledReason: 'Another change is running' } }}
+  />
+);
+
+/** Overflow entries as a menu draws them: a 16 px glyph, a separator that sets a group apart, an entry disabled with its reason (the tip, still focusable), and the destructive entry last. */
+export const OverflowEntries = () => (
+  <PageHeader
+    title="Items"
+    commands={{
+      utility: { id: 'refresh', label: 'Refresh items', onSelect: noop },
+      menu: [
+        { id: 'add-group', label: 'Create group\u2026', icon: 'plus', onSelect: noop },
+        { id: 'copy', label: 'Copy list link', icon: 'copy', onSelect: noop },
+        { id: 'order', label: 'Change group order\u2026', icon: 'layers', separatorBefore: true, disabled: 'Create a group to change the order.', onSelect: noop },
+        { id: 'open', label: 'Open in a window', icon: 'external-link', onSelect: noop },
+        { id: 'clear', label: 'Clear list\u2026', icon: 'trash', destructive: true, onSelect: noop },
+      ],
+    }}
+  />
+);
+
+/** A caller that adds to the overflow menu: its items come after every item of the header's own, behind one separator, and `present` makes a header with no item of its own (this one) draw the trigger for them alone. */
+export const OverflowExtended = () => (
+  <PageHeader
+    title="Connection"
+    extendMenu={{ present: true, items: () => [{ kind: 'action', id: 'check', label: 'Check health', metadata: 'Exporter', onSelect: noop }] }}
+  />
+);
+
+// The targets of a command that acts on one of several, as the kit Menu's items (invented): in groups under a label, each with its glyph and its state as text, and the one that cannot be used with the reason that is its tip.
+const targets: readonly MenuItem[] = [
+  {
+    kind: 'group',
+    id: 'replicas',
+    label: 'Replicas',
+    items: [
+      { kind: 'action', id: 'replica-a', label: 'replica a', icon: 'server', metadata: 'Running', onSelect: noop },
+      { kind: 'action', id: 'replica-b', label: 'replica b', icon: 'server', metadata: 'Running', onSelect: noop },
+    ],
+  },
+  {
+    kind: 'group',
+    id: 'workers',
+    label: 'Workers',
+    items: [
+      { kind: 'action', id: 'worker-1', label: 'worker 1', icon: 'server', metadata: 'Waiting', disabled: 'worker 1 is not running yet', onSelect: noop },
+      { kind: 'action', id: 'worker-2', label: 'worker 2', icon: 'server', metadata: 'Running', onSelect: noop },
+    ],
+  },
+];
+
+/**
+ * A command that acts on one of several targets is a menu button: its label, a chevron after it, and the targets as a dropdown. Pressing it opens the menu and does not run the command; the chosen target's own `onSelect` runs. Here the primary and a
+ * secondary are, each filled or bordered as its place says, and Restart is the plain button it was. Open a menu to see the groups, the glyphs, the state text and the target that cannot be used.
+ */
+export const TargetMenu = () => (
+  <PageHeader
+    path={path}
+    tile={{ icon: 'layers', tone: 'blue' }}
+    title="orders-api"
+    state={{ role: 'running', label: 'Running' }}
+    facts={facts}
+    commands={{
+      ...detailCommands,
+      primary: { id: 'attach', label: 'Attach', icon: 'plug', onSelect: noop, menu: targets },
+      secondary: [{ id: 'watch', label: 'Watch', icon: 'eye', onSelect: noop, menu: targets }, { id: 'restart', label: 'Restart', onSelect: noop }],
+    }}
+  />
+);
+
+/** A command with targets that cannot be used keeps its chevron, so the control does not change shape, and opens nothing: it is the button that cannot be used, with its reason in the identity line (design 14 P2). */
+export const TargetMenuDisabled = () => (
+  <PageHeader
+    path={path}
+    tile={{ icon: 'layers', tone: 'blue' }}
+    title="orders-api"
+    state={{ role: 'running', label: 'Running' }}
+    facts={facts}
+    commands={{
+      ...detailCommands,
+      primary: { id: 'attach', label: 'Attach', icon: 'plug', onSelect: noop, menu: targets, disabledReason: 'No replica is running' },
+    }}
+  />
+);
+
+/** The overflow menu with submenus: an entry with `items` opens the caller's own items, and a third secondary command that has targets goes in the same way, so it is still reachable when the lane has no room for its button. */
+export const OverflowSubmenu = () => (
+  <PageHeader
+    title="Items"
+    commands={{
+      secondary: [
+        { id: 'edit', label: 'Edit', onSelect: noop },
+        { id: 'restart', label: 'Restart', onSelect: noop },
+        { id: 'attach', label: 'Attach', icon: 'plug', onSelect: noop, menu: targets },
+      ],
+      utility: { id: 'refresh', label: 'Refresh items', onSelect: noop },
+      menu: [
+        { id: 'copy', label: 'Copy list link', icon: 'copy', onSelect: noop },
+        {
+          id: 'send',
+          label: 'Send to',
+          icon: 'external-link',
+          items: [
+            { kind: 'action', id: 'send-a', label: 'replica a', icon: 'server', metadata: 'Running', onSelect: noop },
+            { kind: 'action', id: 'send-b', label: 'worker 1', icon: 'server', metadata: 'Waiting', disabled: 'worker 1 is not running yet', onSelect: noop },
+          ],
+        },
+      ],
+    }}
   />
 );
 
@@ -237,3 +345,45 @@ export const OperationLive = () => {
     </Stack>
   );
 };
+
+const STALE_LABEL = 'Items may be out of date. Showing the last results received. Refresh to update.';
+
+/** Rows that may be out of date: the page keeps them and the header says so with the warning glyph alone, beside Refresh, which asks again. It is drawn at once here (`graceMs: 0`). The labelled command stays where it is, unavailable for the mark's label, and no line is written for it. */
+export const Stale = () => (
+  <PageHeader
+    title="Items"
+    stale={{ label: STALE_LABEL, graceMs: 0 }}
+    commands={{ primary: { id: 'create', label: 'Create item', onSelect: noop }, utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }}
+  />
+);
+
+/** The grace, live: mark the data out of date and the glyph appears 3 s later (a page uses `STALE_GRACE_MS`, 10 s); mark it current again before that and it never shows. The command is unavailable from the moment the data is marked, and available again with it. */
+export const StaleLive = () => {
+  const [stale, setStale] = useState(false);
+  return (
+    <Stack gap={12}>
+      <PageHeader
+        title="Items"
+        stale={stale ? { label: STALE_LABEL, graceMs: 3000 } : undefined}
+        commands={{ primary: { id: 'create', label: 'Create item', onSelect: noop }, utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }}
+      />
+      <Stack direction="row" gap={8}>
+        <Button
+          onClick={() => {
+            setStale(true);
+          }}
+        >
+          Mark out of date
+        </Button>
+        <Button
+          onClick={() => {
+            setStale(false);
+          }}
+        >
+          Mark current
+        </Button>
+      </Stack>
+    </Stack>
+  );
+};
+

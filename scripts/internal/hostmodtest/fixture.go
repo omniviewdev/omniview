@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -19,7 +20,8 @@ const WailsModule = "github.com/wailsapp/wails/v3"
 const WailsVersion = "v3.1.0"
 
 // Root supplies a checksum-trusted stock module through a private file proxy.
-// The fixture module is intentionally tiny; cmd/go still performs real module
+// The fixture module is intentionally tiny, with one package a host can import
+// so that `go mod tidy` keeps the requirement; cmd/go still performs real module
 // graph selection, downloads and checksum verification.
 func Root(t testing.TB, root string) (requirement, sums string) {
 	t.Helper()
@@ -51,7 +53,10 @@ func Root(t testing.TB, root string) (requirement, sums string) {
 			t.Errorf("private module cache cleanup: %v", err)
 		}
 	})
-	sum, modSum := Module(t, proxy, WailsModule, WailsVersion, "module "+WailsModule+"\n\ngo 1.20\n")
+	sum, modSum := ModuleFiles(t, proxy, WailsModule, WailsVersion, map[string]string{
+		goModFile:                        "module " + WailsModule + "\n\ngo 1.20\n",
+		"pkg/application/application.go": "package application\n",
+	})
 	requirement = "require " + WailsModule + " " + WailsVersion + "\n"
 	sums = fmt.Sprintf("%s %s %s\n%s %s/go.mod %s\n", WailsModule, WailsVersion, sum, WailsModule, WailsVersion, modSum)
 	Write(t, filepath.Join(root, "go.mod"), "module github.com/omniviewdev/omniview\n\ngo 1.20\n"+requirement)
@@ -62,14 +67,34 @@ func Root(t testing.TB, root string) (requirement, sums string) {
 // Module publishes a real module archive and returns cmd/go-compatible hashes.
 func Module(t testing.TB, proxy, module, version, mod string) (sum, modSum string) {
 	t.Helper()
+	return ModuleFiles(t, proxy, module, version, map[string]string{goModFile: mod})
+}
+
+// goModFile is the name of the module file in a module archive.
+const goModFile = "go.mod"
+
+// ModuleFiles publishes a real module archive of the given files, a go.mod among them, and returns cmd/go-compatible hashes.
+func ModuleFiles(t testing.TB, proxy, module, version string, files map[string]string) (string, string) {
+	t.Helper()
+	mod, ok := files[goModFile]
+	if !ok {
+		t.Fatal("a module needs a go.mod")
+	}
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	var archive bytes.Buffer
 	writer := zip.NewWriter(&archive)
-	entry, err := writer.Create(module + "@" + version + "/go.mod")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.WriteString(entry, mod); err != nil {
-		t.Fatal(err)
+	for _, name := range names {
+		entry, err := writer.Create(module + "@" + version + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.WriteString(entry, files[name]); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
@@ -78,11 +103,11 @@ func Module(t testing.TB, proxy, module, version, mod string) (sum, modSum strin
 	Write(t, base+".mod", mod)
 	Write(t, base+".info", fmt.Sprintf("{\"Version\":%q,\"Time\":\"2026-10-22T00:00:00Z\"}\n", version))
 	Write(t, base+".zip", archive.String())
-	sum, err = dirhash.HashZip(base+".zip", dirhash.Hash1)
+	sum, err := dirhash.HashZip(base+".zip", dirhash.Hash1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	modSum, err = dirhash.Hash1([]string{"go.mod"}, func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewBufferString(mod)), nil })
+	modSum, err := dirhash.Hash1([]string{goModFile}, func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewBufferString(mod)), nil })
 	if err != nil {
 		t.Fatal(err)
 	}

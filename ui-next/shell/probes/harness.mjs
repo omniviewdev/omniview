@@ -1,6 +1,7 @@
 // What the shell's probes share: the fixtures' build, a static server for it (the kit's, so FONT_DELAY_MS applies), a page that is opened the way every check opens it, and the sampler
 // that watches the regions at every frame.
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +28,11 @@ export const NATIVE_VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '128
  */
 export function buildFixtures(mode = 'production') {
   const existing = mode === 'development' ? process.env.FIXTURE_DIST_DEV : process.env.FIXTURE_DIST;
-  if (existing !== undefined && existing !== '') return existing;
+  if (existing !== undefined && existing !== '') {
+    // A directory that is gone, or holds another build, serves 404 for every page, which reads as a window that never draws.
+    if (!existsSync(path.join(existing, 'shell/probes/host-fixture.html'))) throw new Error(`${mode === 'development' ? 'FIXTURE_DIST_DEV' : 'FIXTURE_DIST'}=${existing} holds no build of the shell's fixtures: unset it to build them`);
+    return existing;
+  }
   // React's development build is chosen by NODE_ENV, which `vite build` sets to production unless it is set.
   return sharedBuild({ kind: 'shell-fixtures', mode, build: (out, env) => execFileSync('node', [path.join(here, 'build-fixture.mjs'), out, mode], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: mode }, stdio: 'pipe' }) });
 }
@@ -95,9 +100,13 @@ export const SAMPLER = `
 })();
 `;
 
+/** The two bridges a desktop web view gives the page (`core/native.ts`): the window draws its safe area for the window controls only where they are there, as in the app, and the mock's references have it. */
+export const NATIVE_BRIDGE = 'window.chrome = { ...window.chrome, webview: { postMessage() {} } }; window.webkit = { ...window.webkit, messageHandlers: { external: { postMessage() {} } } };';
+
 /** Opens a page in a fresh context at `viewport`: errors collected, the mock's words injected where the case asks (`?case=injected`), the first frame waited for. */
-export async function open(browser, url, viewport, { init, waitFor = '[data-shell-part="window"]' } = {}) {
-  const context = await browser.newContext({ viewport });
+export async function open(browser, url, viewport, { init, native = false, waitFor = '[data-shell-part="window"]' } = {}) {
+  // The native window's screen is larger than its page: a page as large as its screen is a fullscreen window, which has no window controls and so no safe area for them.
+  const context = await browser.newContext({ viewport, ...(native ? { screen: { width: viewport.width + 200, height: viewport.height + 200 } } : {}) });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
@@ -105,6 +114,7 @@ export async function open(browser, url, viewport, { init, waitFor = '[data-shel
     // The Go host serves /wails/*; the static server of this probe does not, and the screen does not need it for its frame.
     if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
   });
+  if (native) await page.addInitScript(NATIVE_BRIDGE);
   if (init) await page.addInitScript(init);
   if (url.includes('case=injected')) await page.addInitScript((value) => { window.__registration = value; }, MOCK_REGISTRATION);
   await page.goto(url, { waitUntil: 'load' });

@@ -19,7 +19,7 @@
 //
 // What each assertion says (the name starts each line of a failure: `<assertion> <engine> <viewport> <scene>: <what>`). Compared with the mock INSIDE each pane: the mock draws no rail on this page and the list in the shell's sidebar
 // slot; here the 40 px rail is the window's and both panes are in the island (docs/ui-next/status/PL1.md, "Visual gap"), so a rectangle is taken relative to its pane, never by its x. Where the slice draws less than the mock (no
-// search, filter, sort, segmented control, row switch, tabs bar, readme, facts of a marketplace plugin, secondary action of a failed plugin: PL1.md, "What this slice draws") only what is drawn is compared.
+// search, filter, sort, segmented control, row switch, tabs bar, readme, facts of a registry plugin, secondary action of a failed plugin: PL1.md, "What this slice draws") only what is drawn is compared.
 //
 //   geometry.list     the list pane: 340 wide, as high as the island, 5 px from the detail; the count footer (33 px, at the pane's foot, its text 12 and 9 px in); the 41 px head (the shell sidebar's header, mock-shell.json) and the rows from the scroller's top
 //   geometry.row      each of the six rows: 330 wide, 5 px in, 40 high, 40 apart; the tile (24 px, 12 in, 8 down), the glyph in it; the text column 44 in, its two 16 px lines; the name's and the version's width and place; the width of the second line's
@@ -282,8 +282,9 @@ const ROLES = [
   { key: 'listFoot', selector: '[data-pl-part="list-foot"]', paint: [...TYPE, 'border', 'padding'] },
   { key: 'footCount', selector: '[data-pl-part="list-foot"] [role="status"] > span', ink: true, text: true, paint: TYPE },
   { key: 'rows', selector: '[data-pl-part="row"]', which: 'all', limit: 6, text: true, paint: ['background-color', 'border-radius', 'outline', 'cursor'] },
-  { key: 'rowTile', selector: '[data-pl-part="row-tile"]', within: 'rows', attrs: ['data-accent'], paint: BOX },
-  { key: 'rowGlyph', selector: 'svg', within: 'rowTile', paint: ['color'] },
+  { key: 'rowTile', selector: '[data-pl-part="row-tile"]', within: 'rows', attrs: ['data-ov-tone'] },
+  { key: 'rowFace', selector: '[data-ov-face]', within: 'rowTile', paint: BOX },
+  { key: 'rowGlyph', selector: '[data-ov-face="glyph"] svg', within: 'rowTile', paint: ['color'] },
   { key: 'rowLine1', selector: '[data-ov-clip]:has(> [data-pl-part="row-name"])', within: 'rows', paint: TYPE },
   { key: 'rowName', selector: '[data-pl-part="row-name"]', within: 'rows', text: true, paint: TYPE },
   { key: 'rowVersion', selector: '[data-pl-part="row-version"]', within: 'rows', text: true, paint: TYPE },
@@ -294,8 +295,9 @@ const ROLES = [
   { key: 'detail', selector: '[data-pl-part="detail"]', paint: [...BOX, 'padding'] },
   { key: 'head', selector: '[data-pl-part="head"]' },
   { key: 'headTile', selector: '[data-pl-part="head-tile"]' },
-  { key: 'headKind', selector: '[data-pl-part="head-tile"] > *', attrs: ['data-accent'], paint: BOX },
-  { key: 'headGlyph', selector: '[data-pl-part="head-tile"] svg', paint: ['color'] },
+  { key: 'headKind', selector: '[data-pl-part="head-tile"] > *', attrs: ['data-ov-tone'] },
+  { key: 'headFace', selector: '[data-pl-part="head-tile"] [data-ov-face]', paint: BOX },
+  { key: 'headGlyph', selector: '[data-pl-part="head-tile"] [data-ov-face="glyph"] svg', paint: ['color'] },
   { key: 'title', selector: '[data-pl-part="head-title"]', ink: true, text: true, paint: TYPE },
   { key: 'actions', selector: '[data-pl-part="head-actions"]' },
   { key: 'slotPrimary', selector: '[data-pl-part="slot-primary"]' },
@@ -310,7 +312,7 @@ const ROLES = [
   { key: 'prog', selector: '[data-pl-part="head-progress"]', paint: ['border-radius'] },
   { key: 'progLabel', selector: '[data-pl-part="head-progress"] > span', ink: true, text: true, paint: TYPE },
   { key: 'progBar', selector: '[data-pl-part="head-progress"] > [role="progressbar"]', paint: BOX },
-  { key: 'progFill', selector: '[data-pl-part="head-progress"] > [role="progressbar"] > span', paint: BOX },
+  { key: 'progFill', selector: '[data-pl-part="head-progress"] > [role="progressbar"] > [data-ov-part="fill"]', paint: BOX },
   { key: 'meta', selector: '[data-pl-part="head-meta"]' },
   { key: 'chipVersion', selector: '[data-pl-part="head-version"]', ink: true, text: true, paint: [...TYPE, ...BOX, 'padding'] },
   { key: 'chipOrigin', selector: '[data-pl-part="head-origin"]' },
@@ -470,9 +472,7 @@ function geometryList(where, M, O) {
     near(A, where, 'count text width', M.text.footCount.ink?.[2] ?? m.footCount[2], O.footCount?.ink?.[2]);
   }
 
-  // The list's head is the shell sidebar's header (41 px, mock-shell.json `sidebarHeader`): the mock's Plugins page has a search column there instead, which this slice does not draw (PL1.md). What both sides share is where the rows begin:
-  // at the top of the scroller, and the scroller ends where the foot begins.
-  if (O.listHead !== null) near(A, where, 'head height (the shell sidebar header, mock-shell.json)', 41, O.listHead.rect[3]);
+  near(A, where, 'source controls fill the space before the rows', m.scroll[1] - m.sidebar[1], O.listHead?.rect[3]);
   if (O.rows.length > 0 && O.rows[0] !== null && O.listScroll !== null) {
     near(A, where, 'first row at the top of the scroller', m.rows[0][1] - m.scroll[1], O.rows[0].rect[1] - O.listScroll.rect[1]);
     near(A, where, 'scroller ends where the foot begins', m.foot[1] - (m.scroll[1] + m.scroll[3]), O.listFoot.rect[1] - (O.listScroll.rect[1] + O.listScroll.rect[3]));
@@ -533,6 +533,13 @@ function geometryHeader(where, M, C, O) {
   const c = C.rects;
   const detail = rectOf(O.detail);
   const head = rectOf(O.head);
+  // WebKit's original mock ran the slots outside their box. Use Chromium's occupied slot dimensions in both engines.
+  const actions = rectOf(O.actions);
+  const primary = O.primaryButton !== null || O.prog !== null;
+  const secondary = O.secondaryButton !== null;
+  const more = O.more !== null;
+  const slots = [primary, secondary, more].filter(Boolean).length;
+  const actionsWidth = (primary ? c.slotPrimary[2] : 0) + (secondary ? c.slotSecondary[2] : 0) + (more ? c.more[2] : 0) + 8 * Math.max(0, slots - 1);
   insides(H, where, 'header in the pane', m.head, m.pane, head, detail, [0, 1, 3]);
   near(H, where, 'header right inset in the pane', m.pane[0] + m.pane[2] - (m.head[0] + m.head[2]), detail === null || head === null ? null : detail[0] + detail[2] - (head[0] + head[2]));
   insides(H, where, 'tile box', m.art, m.head, rectOf(O.headTile), head);
@@ -540,8 +547,8 @@ function geometryHeader(where, M, C, O) {
   insides(H, where, 'tile glyph', m.artGlyph, m.artTile, rectOf(O.headGlyph), rectOf(O.headKind));
   insides(H, where, 'name', m.title, m.head, rectOf(O.title), head, [0, 1, 3]);
   near(H, where, 'name width (the words are the same)', M.text.title?.ink?.[2], O.title?.ink?.[2]);
-  // The room the cluster leaves the name is the design's, and the mock's WebKit does not lay the cluster out (its note 3: the slots run out of it): both engines are held to Chromium's boxes.
-  near(H, where, 'name leaves the cluster its room (header width less the name)', c.head[2] - c.title[2], head === null || O.title === null ? null : head[2] - O.title.rect[2]);
+  const nameInset = c.head[2] - c.title[2] - c.actions[2] - (slots === 0 ? 8 : 0);
+  near(H, where, 'name leaves room only for the occupied controls', nameInset + actionsWidth, head === null || O.title === null ? null : head[2] - O.title.rect[2]);
   insides(H, where, 'chips row', m.meta, m.head, rectOf(O.meta), head, [0, 1, 3]);
   near(H, where, 'chips row width (header less the tile column)', m.head[2] - m.meta[2], head === null || O.meta === null ? null : head[2] - O.meta.rect[2]);
   insides(H, where, 'version chip', m.chipVersion, m.meta, rectOf(O.chipVersion), rectOf(O.meta));
@@ -558,14 +565,14 @@ function geometryHeader(where, M, C, O) {
   insides(H, where, 'facts line', m.facts, m.head, rectOf(O.facts), head, [0, 1, 3]);
   insides(H, where, 'summary', m.summary, m.head, rectOf(O.summary), head, [0, 1, 3]);
 
-  // The action cluster: three slots that never change size, whatever the state shows inside them.
-  const actions = rectOf(O.actions);
-  near(S, where, 'cluster flush with the header\'s right edge', c.head[0] + c.head[2] - (c.actions[0] + c.actions[2]), head === null || actions === null ? null : head[0] + head[2] - (actions[0] + actions[2]));
-  near(S, where, 'cluster width (176 + 8 + 176 + 8 + 28)', c.actions[2], actions?.[2]);
-  insides(S, where, 'cluster top and height', c.actions, c.head, actions, head, [1, 3]);
-  insides(S, where, 'primary slot', c.slotPrimary, c.actions, rectOf(O.slotPrimary), actions);
-  insides(S, where, 'secondary slot', c.slotSecondary, c.actions, rectOf(O.slotSecondary), actions);
-  insides(S, where, 'more slot', c.more, c.actions, rectOf(O.slotMore), actions);
+  near(S, where, 'cluster width is only the occupied controls and gaps', actionsWidth, actions?.[2] ?? 0);
+  if (slots > 0) {
+    near(S, where, 'cluster flush with the header\'s right edge', 0, head === null || actions === null ? null : head[0] + head[2] - (actions[0] + actions[2]));
+    insides(S, where, 'cluster top and height', c.actions, c.head, actions, head, [1, 3]);
+  }
+  for (const [drawn, part, reference] of [[primary, O.slotPrimary, c.slotPrimary], [secondary, O.slotSecondary, c.slotSecondary], [more, O.slotMore, c.more]]) {
+    near(S, where, 'only an occupied slot has a box', drawn ? reference[2] : 0, rectOf(part)?.[2] ?? 0);
+  }
   // A button fills its slot (the mock's buttons are the slot's width); the ink of its words (glyph and label) stands where the mock's does where the label has the same length.
   for (const [slot, button, key] of [['slotPrimary', 'primaryButton', 'primary'], ['slotSecondary', 'secondaryButton', 'secondary']]) {
     if (c[button] === null || c[button] === undefined || O[button] === null) continue;
@@ -615,7 +622,7 @@ function geometryLane(where, M, O) {
   }
 }
 
-/** geometry.card: the details card, inside itself (it stands at the pane's start under the lane here; the mock's is the overview's second column, under a tabs bar this slice does not draw). */
+/** geometry.card: the details card, measured inside itself. */
 function geometryCard(where, M, O) {
   const A = 'geometry.card';
   const m = M.rects;
@@ -675,11 +682,13 @@ function geometryEmpty(where, M, O) {
 // page's one button; padding, margin and gap sit in different boxes) is compared as geometry above and not here.
 const mockOf = (M, role, index) => paintAt(M, role, index);
 
-// THE TILE'S HUE, a documented difference. The mock's avatar takes its tone from a hash of the plugin's name over a chart palette, which a host cannot reproduce: its teal is rgb(106, 174, 166) (`--ov-chart-teal`), the fill 24% of it over
+// THE TILE'S HUE, a documented difference. The mock's avatar takes its tone from a hash of the plugin's name over a chart palette, which a host cannot reproduce: its teal is rgb(106, 174, 166) (the kit's `--ov-data-cyan` in the default theme), the fill 24% of it over
 // the island. The page's tile takes the accent a plugin's contribution names and maps it to the kit's brand hue (`--ov-brand-<accent>`, rgb(1, 168, 141) for teal), as the kit's `KindTile`, the shell's tree and the rail do, so the rail and the list
 // show one plugin in one colour. A tile with no accent is the mock's neutral tile (`--ov-fg-muted`) and is compared with the mock's own numbers; a tile with an accent is compared with the token's, through the same 24% rule.
+// The kit's `PluginIcon` says its hue as `data-ov-tone` on its root (`neutral` for a plugin that names none, the mock's neutral tile, which the tones table keys by '') and paints the tile on its `[data-ov-face]` child.
+const accentOf = (el) => { const tone = el?.attrs?.['data-ov-tone']; return tone === undefined || tone === null || tone === 'neutral' ? '' : tone; };
 const toned = (mock, tones, accent, key) => (mock === null || accent === null || accent === undefined || accent === '' ? mock : { ...mock, [key]: tones[accent][key === 'color' ? 'glyph' : 'fill'] });
-const tonesOf = (page, O) => page.evaluate(tileColours, [...new Set([...O.rowTile.map((tile) => tile?.attrs?.['data-accent']), O.headKind?.attrs?.['data-accent']].filter((accent) => accent !== null && accent !== undefined && accent !== ''))]);
+const tonesOf = (page, O) => page.evaluate(tileColours, [...new Set([...O.rowTile.map(accentOf), accentOf(O.headKind)].filter((accent) => accent !== ''))]);
 
 function paintList(where, M, O) {
   const A = 'paint.list';
@@ -697,8 +706,8 @@ function paintRows(where, M, O, tones) {
     if (row === null) continue;
     const label = (what) => `row ${i + 1} (${row.text.split(' ')[0]}) ${what}`;
     samePaint(A, where, label('row'), mockOf(M, 'rows', i), row.paint, ['background-color', 'border-radius']);
-    samePaint(A, where, label('tile'), toned(mockOf(M, 'rowTile', i), tones, O.rowTile?.[i]?.attrs?.['data-accent'], 'background-color'), O.rowTile?.[i]?.paint, BOX);
-    samePaint(A, where, label('glyph'), toned(mockOf(M, 'rowGlyph', i), tones, O.rowTile?.[i]?.attrs?.['data-accent'], 'color'), O.rowGlyph?.[i]?.paint, ['color']);
+    samePaint(A, where, label('tile'), toned(mockOf(M, 'rowTile', i), tones, accentOf(O.rowTile?.[i]), 'background-color'), O.rowFace?.[i]?.paint, BOX);
+    samePaint(A, where, label('glyph'), toned(mockOf(M, 'rowGlyph', i), tones, accentOf(O.rowTile?.[i]), 'color'), O.rowGlyph?.[i]?.paint, ['color']);
     samePaint(A, where, label('first line'), mockOf(M, 'rowLine1', i), O.rowLine1?.[i]?.paint, TYPE);
     samePaint(A, where, label('name'), mockOf(M, 'rowName', i), O.rowName?.[i]?.paint, TYPE);
     samePaint(A, where, label('version'), mockOf(M, 'rowVersion', i), O.rowVersion?.[i]?.paint, TYPE);
@@ -711,8 +720,8 @@ function paintRows(where, M, O, tones) {
 function paintHeader(where, M, O, tones) {
   if (M.rects.head === null || M.rects.head === undefined) return;
   const A = 'paint.header';
-  samePaint(A, where, 'tile', toned(mockOf(M, 'artTile'), tones, O.headKind?.attrs?.['data-accent'], 'background-color'), O.headKind?.paint, BOX);
-  samePaint(A, where, 'tile glyph', toned(mockOf(M, 'artGlyph'), tones, O.headKind?.attrs?.['data-accent'], 'color'), O.headGlyph?.paint, ['color']);
+  samePaint(A, where, 'tile', toned(mockOf(M, 'artTile'), tones, accentOf(O.headKind), 'background-color'), O.headFace?.paint, BOX);
+  samePaint(A, where, 'tile glyph', toned(mockOf(M, 'artGlyph'), tones, accentOf(O.headKind), 'color'), O.headGlyph?.paint, ['color']);
   samePaint(A, where, 'name', mockOf(M, 'title'), O.title?.paint, TYPE);
   samePaint(A, where, 'version chip', mockOf(M, 'chipVersion'), O.chipVersion?.paint, [...TYPE, ...BOX, 'padding']);
   if (M.rects.chipState !== null) {
@@ -815,7 +824,7 @@ async function rowStates(browser, engine, viewportName, viewport, origin) {
   const opened = await scenePage(browser, origin, viewport, 'rowStates');
   const { page } = opened;
   const where = `${engine} ${viewportName} rowStates`;
-  const READ = [...ROLES.filter((role) => ['rows', 'rowTile', 'rowName', 'rowVersion', 'rowClip'].includes(role.key))];
+  const READ = [...ROLES.filter((role) => ['rows', 'rowTile', 'rowFace', 'rowName', 'rowVersion', 'rowClip'].includes(role.key))];
   const read = () => page.evaluate(measure, READ);
   const matches = (index) => page.evaluate((i) => {
     const row = document.querySelectorAll('[data-pl-part="row"]')[i];
@@ -857,7 +866,7 @@ async function rowStates(browser, engine, viewportName, viewport, origin) {
     samePaint(A, where, `${state}: fill`, paint('row'), row?.paint, ['background-color', 'border-radius']);
     samePaint(A, where, `${state}: focus ring`, paint('main'), row?.paint, ['outline']);
     samePaint(A, where, `${state}: pointer`, { cursor: paint('main').cursor }, row?.paint, ['cursor']);
-    samePaint(A, where, `${state}: tile`, toned(paint('avatar'), tones, O.rowTile?.[index]?.attrs?.['data-accent'], 'background-color'), O.rowTile?.[index]?.paint, ['background-color', 'border-radius']);
+    samePaint(A, where, `${state}: tile`, toned(paint('avatar'), tones, accentOf(O.rowTile?.[index]), 'background-color'), O.rowFace?.[index]?.paint, ['background-color', 'border-radius']);
     samePaint(A, where, `${state}: name`, paint('name'), O.rowName?.[index]?.paint, TYPE);
     samePaint(A, where, `${state}: version`, paint('version'), O.rowVersion?.[index]?.paint, TYPE);
     samePaint(A, where, `${state}: second line`, paint('line2'), O.rowClip?.[index]?.paint, TYPE);
@@ -958,10 +967,10 @@ function colours() {
   for (const el of document.querySelectorAll('[data-pl-page], [data-pl-page] *, [data-pl-part="confirm"] *')) {
     if (el.getClientRects().length === 0) continue;
     const cs = getComputedStyle(el);
-    const tile = el.matches('[data-pl-part="row-tile"], [data-pl-part="head-tile"] > *');
+    const tile = el.matches('[data-pl-part="row-tile"] > [data-ov-face], [data-pl-part="head-tile"] > * > [data-ov-face]');
     // A transparent edge (the ghost buttons' 1 px) paints nothing and is no colour.
     const add = (prop, value) => {
-      if (value !== 'rgba(0, 0, 0, 0)') out.push({ part: name(el), prop, value, tile, accent: el.getAttribute('data-accent') ?? '' });
+      if (value !== 'rgba(0, 0, 0, 0)') out.push({ part: name(el), prop, value, tile, accent: tile ? (el.parentElement.getAttribute('data-ov-tone') === 'neutral' ? '' : el.parentElement.getAttribute('data-ov-tone')) : '' });
     };
     const text = el instanceof SVGElement || [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== '');
     if (text) add('color', cs.color);
@@ -1109,21 +1118,22 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await sleep(300);
   if (perturb?.page !== undefined) await page.evaluate(perturb.page);
 
-  // Tab from the tab on screen, through the window: the list is ONE stop (the selected row), the detail's buttons and the More button follow it in order, and the next stop is outside the page.
+  // Start on the shell tab and follow the sidebar controls, selected row and detail.
   await page.evaluate(() => document.querySelector('[data-shell-part="tab"] [role="tab"]').focus());
   const stops = [];
-  for (let press = 0; press < 12; press += 1) {
+  for (let press = 0; press < 18; press += 1) {
     await page.keyboard.press(next);
     stops.push(await focused());
+    if (!stops.at(-1)?.inPage && stops.some((stop) => stop?.inPage)) break;
   }
 
   const inPage = stops.filter((stop) => stop?.inPage);
-  // The list is ONE stop: of everything Tab reached in the list pane, one element, and it is the selected row.
   const stopsInList = inPage.filter((stop) => stop.inList);
-  check('keyboard.stop', stopsInList.length === 1 && stopsInList[0].part === 'row' && stopsInList[0].current === 'true', `Tab reached ${String(stopsInList.length)} stops in the list (${stopsInList.map((stop) => stop.id ?? stop.text).join(', ')}), wanted ONE: the selected row`);
+  const [source, search, filter, row] = stopsInList;
+  check('keyboard.stop', stopsInList.length === 4 && source?.role === 'radio' && search?.tag === 'INPUT' && filter?.text === 'Filter' && row?.part === 'row' && row.current === 'true', `Tab reached ${JSON.stringify(stopsInList.map((stop) => stop.id ?? stop.text))}, wanted the source switch, search, toolbar and selected row`);
   const rowAt = stops.findIndex((stop) => stop?.part === 'row');
-  const controls = inPage.filter((stop) => !stop.inList).map((stop) => stop.part ?? stop.text);
-  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Reload', 'head-more']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && stop.part !== 'row'), `the page's stops after the list are ${JSON.stringify(controls)}, wanted Reload then the More button, after the list`);
+  const controls = inPage.filter((stop) => !stop.inList).map((stop) => stop.role ?? stop.part ?? stop.text);
+  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Reload', 'head-more', 'tab', 'tabpanel']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && !stop.inList), `the detail’s stops after the selected row are ${JSON.stringify(controls)}`);
   const last = stops.reduce((at, stop, index) => (stop?.inPage ? index : at), -1);
   check('keyboard.free', last >= 0 && last < stops.length - 1 && stops[last + 1]?.inPage === false, 'the next Tab after the last stop of the page did not leave the page: the page holds the focus');
   // And back: Shift+Tab from the More button goes to Reload and then to the selected row, and leaves.
@@ -1196,9 +1206,8 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await page.locator('[data-pl-part="head-more"]').focus();
   await page.keyboard.press('Enter');
   await until(page, () => document.activeElement?.getAttribute('role') === 'menuitem');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('[data-pl-part="confirm"][open]');
+  await page.getByRole('menuitem', { name: 'Uninstall…' }).press('Enter', { timeout: WAIT });
+  await page.waitForSelector('[data-pl-part="confirm"][open]', { timeout: WAIT });
   await settleFrames(page);
   check('keyboard.confirm', (await focused())?.part === 'confirm-cancel', `the confirm opened with the focus on ${JSON.stringify((await focused())?.part ?? (await focused())?.text)}, wanted Cancel`);
   check('keyboard.confirm', await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]').matches(':modal')), 'the confirm is not the browser\'s modal dialog');

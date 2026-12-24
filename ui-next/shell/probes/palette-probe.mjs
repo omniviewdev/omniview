@@ -13,7 +13,7 @@
 //                             see it, and exit 0 when it did and 1 when it did not (Chromium at 1440 x 900 unless ENGINES and VIEWPORTS say otherwise)
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: a control is shown to depend on its assertion by running it with its own pattern
 //                             (PERTURBATIONS[<name>].expected) here, and it must then print NOT DETECTED (the rule for a negative control)
-//   PARTS=<a,b>               (section plugins) runs only those parts of it (timeline, typing, focus, commits, shift, closed, states, aliases, connection, names): a developer's shortcut, never a CI step
+//   PARTS=<a,b>               (section plugins) runs only those parts of it (timeline, typing, focus, retry, commits, shift, closed, states, aliases, connection, names): a developer's shortcut, never a CI step
 //
 // What it checks, per engine and viewport:
 //   geometry   the seven scenes of the mock (the closed field; open with nothing typed; narrowed to the tab's place, with its two chips; a query that matches in two sections; one that matches
@@ -24,6 +24,7 @@
 //              (an axis follows the TEXT OF A KEY: the Search control, its glyph and its hint, and the footer's keys). A key is written for the platform (the Command sign and K on a Mac, Ctrl+K on Linux and Windows)
 //              and the mock was measured on a Mac, so the widths of those boxes are not compared on any platform: their heights, edges and gaps are. `keyWidths` keeps both widths (a Linux page here gives the
 //              runner's widths exactly) and `keyFonts` (Chromium) the fonts that draw the keys, as the evidence of why
+//              The observed search adds a scene with colliding names, catalog glyphs, and long text, also at a narrow 540 px browser viewport.
 //   paint      the fill, edge, colour, radius and weight of the frame, the input, the kinds, the heading, the active row and another, the context, the glyph, the band, the footer, its keys and the Search
 //              control, exactly
 //   keyboard   with real key presses: the chord opens it and the focus is in the input; Down, Up, PageDown, PageUp, Home, End; Enter opens and Command or Control Enter opens in the background; Escape
@@ -33,11 +34,11 @@
 //   a11y       axe-core on the open palette in each of those
 //   perf       (palette-perf.mjs) open to first paint, keystroke to rows painted with 1,000 host rows registered, one commit per keystroke at most, no layout shift outside the palette, and a closed
 //              palette that holds one listener and no timer
-//   plugins    (palette-plugins.mjs, over palette-plugins-fixture.tsx: the host's own wiring of the fixture plugin's providers) what a plugin's providers do to the palette: the order things happen in with a slow provider
-//              present (typing never waits, the fast providers' rows paint first, the 5,000-row answer comes to 20), a key pressed while the slow provider works, the row the user moved to when a late section arrives, one
-//              commit per key and per answer, no layout shift outside the palette, a closed palette that does no provider work, and the states with axe: a provider that rejects, answers what is not a list, never
-//              answers, is deaf to its signal or has a row that is not valid, and a plugin that leaves while the palette is open; and (C1e) a page found by the keyword its sidebar entry carries: first in the list, ahead of a loose
-//              match in a title, nothing of the keyword drawn, and a plain Enter opens it
+//   plugins    (palette-plugins.mjs, over palette-plugins-fixture.tsx: the host's own wiring of the fixture plugin's providers) typed text never waits; the result rows, footer and status band
+//              keep their previous paint until one complete response replaces it (and the 5,000-row answer comes to 20). Real keys and clicks cannot use the previous frame;
+//              clearing resets it, and a retry for the same query preserves the selection. Also checks one result commit per settled query, no layout shift outside the palette, a closed palette
+//              that does no provider work, and states with axe: a provider that rejects, returns invalid data, times out or ignores its signal, and a plugin that leaves while the palette is open.
+//              Also checks that a keyword ranks its sidebar page above a loose title match without appearing in the result.
 // Exit code 1 when anything differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -144,9 +145,9 @@ function compareScene(where, scene, mock, shell) {
   };
   const first = (side, name, index = 0) => side[name]?.[index] ?? null;
 
-  // The Search control is there in every scene. Its width, its hint's and the footer keys' follow the text of a key, which is written for the platform: the mock was measured on a Mac (the Command sign and K),
-  // a Linux runner writes Ctrl+K, and the first runner run was off by up to 157 px at the fifth key with every other box at 0 px. So for these the probe compares what the text does not decide: the heights,
-  // where each part ends or starts, and the gaps between the parts.
+  // The Search control is there in every scene. The owner ruled on 2026-12-19 (`status/KEYCAP.md`) that the row's tools draw no chord: the control is the square of its neighbours and the key is said by the
+  // tip. The mock still draws `kbd` in `#topbar-search`; the probe checks the shell does not, that the control keeps the mock's place by its right edge, and that the glyph stands where it stood. The footer
+  // keys' widths follow the text of a key, which is written for the platform and cannot be the mock's on a runner: their heights, edges and gaps stay compared at 1 px, their widths are reported.
   const rightEdge = (rect) => (rect === null ? null : [round(rect[0] + rect[2]), rect[1], 0, rect[3]]);
   const inside = (outer, part) => (outer === null || part === null ? null : [round(part[0] - outer[0]), round(part[1] - outer[1]), part[2], part[3]]);
   const gapAfter = (a, b) => (a === null || b === null ? null : [round(b[0] - (a[0] + a[2])), 0, 0, 0]);
@@ -155,13 +156,12 @@ function compareScene(where, scene, mock, shell) {
   };
   const [mockSearch, shellSearch] = [first(mock, 'search'), first(shell, 'search')];
   const [mockGlyph, shellGlyph] = [first(mock, 'searchGlyph'), first(shell, 'searchGlyph')];
-  const [mockHint, shellHint] = [first(mock, 'searchHint'), first(shell, 'searchHint')];
   near('search right edge', rightEdge(mockSearch), rightEdge(shellSearch), [0, 1, 3], 1, 'keys');
-  near('search glyph from the control\'s left edge', inside(mockSearch, mockGlyph), inside(shellSearch, shellGlyph), [0, 1, 2, 3], 1, 'keys');
-  near('search hint right edge', rightEdge(mockHint), rightEdge(shellHint), [0, 1, 3], 1, 'keys');
-  near('search hint gap after the glyph', gapAfter(mockGlyph, mockHint), gapAfter(shellGlyph, shellHint), [0], 1, 'keys');
+  near('search glyph from the control\'s left edge', inside(mockSearch, mockGlyph), inside(shellSearch, shellGlyph), [0, 1, 3], 1, 'keys');
   keyWidth('search control', mockSearch, shellSearch);
-  keyWidth('search hint', mockHint, shellHint);
+  if (shell.searchHint.length > 0) {
+    problems.push('the Search control draws a chord: the row of tools draws none (owner ruling, status/KEYCAP.md)');
+  }
   if (scene === 'closed') {
     if (shell.frame.length > 0) problems.push('the palette is drawn while it is closed');
     return { problems, worst, classes, widths };
@@ -207,16 +207,42 @@ function compareScene(where, scene, mock, shell) {
   if (mock.note.length > 0) near('note', first(mock, 'note'), first(shell, 'note'));
   else if (shell.note.length > 0) problems.push('the shell draws a note the mock does not');
 
-  // The first group: its heading, and its first row with the columns the rows of a group share.
-  near('group 1', first(mock, 'group'), first(shell, 'group'), [0, 1, 2]);
-  near('heading 1', first(mock, 'label'), first(shell, 'label'));
-  near('row 1', first(mock, 'row'), first(shell, 'row'));
-  near('row 1 glyph', first(mock, 'rowIcon'), first(shell, 'rowIcon'));
-  // The name's width and the context column's x follow the widest chord of the trailing column: the fixture's is plain ASCII of the mock's width (palette-fixture.tsx), so both are compared in full in every scene.
-  near('row 1 name', first(mock, 'rowText'), first(shell, 'rowText'));
+  // Search merges typed All results into a single list. Its rows start where the mock's first heading starts.
+  const ranked = scene === 'query';
+  const group = first(mock, 'group');
+  const label = first(mock, 'label');
+  const queryRect = (name) => {
+    const rect = first(mock, name);
+    return ranked && rect !== null ? [rect[0], rect[1] - label[3], rect[2], rect[3]] : rect;
+  };
+  near('group 1', group, first(shell, 'group'), [0, 1, 2]);
+  if (ranked) {
+    if (shell.group.length !== 1 || shell.label.length !== 0) problems.push('typed All results must form one list without headings');
+    const firstRow = queryRect('row');
+    for (const [index, row] of shell.row.entries()) {
+      near(`ranked row ${index + 1}`, [firstRow[0], firstRow[1] + index * firstRow[3], firstRow[2], firstRow[3]], row);
+    }
+  } else {
+    near('heading 1', label, first(shell, 'label'));
+    near('row 1', first(mock, 'row'), first(shell, 'row'));
+  }
+  near('row 1 glyph', queryRect('rowIcon'), first(shell, 'rowIcon'));
+  // The mock's second group has the trailing column. In the ranked list those column widths apply to every row.
+  const column = (name) => {
+    const rect = queryRect(name);
+    if (!ranked || rect === null) return rect;
+    const withTrailing = first(mock, name, 1);
+    return [withTrailing[0], rect[1], withTrailing[2], rect[3]];
+  };
+  // The name column ends where the trailing column begins, and the trailing column sizes itself to the keys, which the shell draws as caps and the mock drew as plain text (owner ruling, status/KEYCAP.md): the widths follow the caps. Where the name starts and how tall it stands are compared.
+  near('row 1 name', column('rowText'), first(shell, 'rowText'), [0, 1, 3]);
+  keyWidth('row 1 name', column('rowText'), first(shell, 'rowText'));
   // The context and the trailing column are on some rows only. The context column starts where the group's columns put it. The trailing cells end at one edge, the column's, whatever they hold (a
   // chevron, a chord, a word); where one starts depends on the first row that has one.
-  if (mock.rowBody.length > 0) near('context column', first(mock, 'rowBody'), first(shell, 'rowBody'), [0, 2, 3]);
+  if (mock.rowBody.length > 0) {
+    near('context column', column('rowBody'), first(shell, 'rowBody'), [2, 3]);
+    keyWidth('context column', column('rowBody'), first(shell, 'rowBody'));
+  }
   else if (shell.rowBody.length > 0) problems.push('the shell draws a context column the mock does not');
   const edge = (rect) => (rect === null ? null : [round(rect[0] + rect[2]), rect[3]]);
   if (mock.rowMeta.length > 0) near('trailing column right edge', edge(first(mock, 'rowMeta')), edge(first(shell, 'rowMeta')), [0, 1]);
@@ -234,10 +260,13 @@ function compareScene(where, scene, mock, shell) {
   return { problems, worst, classes, widths };
 }
 
-/** The paint of one scene: every entry of STYLES that both sides have, compared exactly. Entries the scene has no part for are left out on both sides. */
-function compareStyles(mock, shell) {
+/** The paint of one scene, excluding the mock's heading in the unified query list. */
+function compareStyles(mock, shell, scene) {
   const problems = [];
   for (const [name, wanted] of Object.entries(mock)) {
+    if (scene === 'query' && name === 'label#0') continue;
+    // The mock's Search control carries a chord; the shell's draws none (owner ruling, status/KEYCAP.md). The geometry step checks the shell stays empty.
+    if (name === 'searchHint') continue;
     const got = shell[name];
     if (got === undefined) {
       problems.push(`${name}: the shell does not draw it`);
@@ -250,8 +279,8 @@ function compareStyles(mock, shell) {
   return problems;
 }
 
-/** The nodes whose text is a key: the Search control's hint, a key of the footer, and a chord in the trailing cell of a row. The commands scene has all three. */
-const KEY_NODES = { 'search hint': '[data-shell-part="search"] kbd', 'footer key': '[data-palette-part="hint"] kbd', 'chord in a row': '[data-palette-part="meta"] kbd' };
+/** The nodes whose text is a key: a key of the footer and a chord in the trailing cell of a row. The commands scene has both. */
+const KEY_NODES = { 'footer key': '[data-palette-part="hint"] kbd', 'chord in a row': '[data-palette-part="meta"] kbd' };
 
 /** The fonts the engine really drew those nodes' text with, from the DevTools protocol (Chromium only: WebKit does not say): the kit's own faces are `bundled`, any other is `system`. */
 async function platformFontsOf(page) {
@@ -278,6 +307,19 @@ async function platformFontsOf(page) {
   }
 }
 
+/** The palette has 112 px more room for identities; its vertical tracks and within-frame offsets are unchanged. */
+function resizedReference(parts) {
+  const adjusted = { ...parts };
+  for (const [names, offset, added] of [
+    [['frame', 'input', 'kinds', 'results', 'note', 'group', 'label', 'row', 'rowText', 'band', 'foot'], -56, 112],
+    [['glyph', 'glyphSvg', 'chips', 'chip', 'kind', 'rowIcon', 'hint'], -56, 0],
+    [['rowBody', 'rowMeta'], 56, 0],
+  ]) {
+    for (const name of names) adjusted[name] = parts[name].map(([x, y, width, height]) => [x + offset, y, width + added, height]);
+  }
+  return adjusted;
+}
+
 async function geometry(browser, engine, viewportName, viewport, origin, only) {
   const rows = reference.data[engine][viewportName];
   for (const scene of only ?? Object.keys(SCENES)) {
@@ -285,9 +327,15 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
     const { page, context, errors } = await scenePage(browser, origin, viewport, scene);
     const shellParts = await readParts(page, ALL, 'shell');
     const shellStyles = await readStyles(page, ALL, 'shell');
-    const result = compareScene(where, scene, rows[scene].parts, shellParts);
+    if (scene === 'query') {
+      const names = await page.getByRole('option').evaluateAll((options) => options.map((option) => option.getAttribute('aria-label')));
+      for (const wanted of ['Tab: Widgets', 'Page: Widgets']) {
+        if (!names.some((name) => name?.startsWith(wanted))) fail(`geometry ${where}`, `ranked list does not contain ${wanted}: ${JSON.stringify(names)}`);
+      }
+    }
+    const result = compareScene(where, scene, resizedReference(rows[scene].parts), shellParts);
     for (const problem of result.problems) fail(`geometry ${where}`, problem);
-    const paint = compareStyles(rows[scene].styles, shellStyles);
+    const paint = compareStyles(rows[scene].styles, shellStyles, scene);
     for (const problem of paint) fail(`paint ${where}`, problem);
     report.geometry[where] = { worst: result.worst, problems: result.problems.length };
     report.geometryClasses[where] = Object.fromEntries(Object.entries(result.classes).map(([kind, names]) => [kind, names.length]));
@@ -308,6 +356,111 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
     for (const error of errors) fail(`errors ${where}`, error);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `palette-${scene}-${engine}-${viewportName}.png`) });
     await context.close();
+  }
+}
+
+/** Compare resource metadata in a mixed list. Unlike the mock, these rows use catalog visuals and can run in a narrow browser window. */
+async function observedGeometry(browser, engine, viewportName, viewport, origin) {
+  for (const scoped of [false, true]) {
+    const scene = scoped ? 'resources-scoped' : 'resources';
+    const where = `${engine} ${viewportName} ${scene}`;
+    const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=resources'), viewport);
+    try {
+      if (scoped) await page.evaluate(() => { window.__scoped = true; });
+      await openPalette(page);
+      await page.keyboard.insertText('widget');
+      const resources = page.locator('[data-palette-part="row"][data-kind="resource"]');
+      await resources.first().waitFor({ timeout: 2_500 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `palette-${scene}-${engine}-${viewportName}.png`) });
+      const field = page.getByRole('combobox');
+      const readRows = () => resources.evaluateAll((rows) => rows.map((row) => {
+        const part = (name) => row.querySelector(`[data-palette-part="${name}"]`);
+        const identity = part('identity');
+        const instance = part('icon');
+        const glyph = part('type-glyph');
+        const kind = part('resource-kind');
+        const scope = part('resource-scope');
+        const connection = part('resource-connection');
+        const text = part('text');
+        const glyphName = (cell) => cell?.querySelector('svg')?.getAttribute('data-ov-glyph');
+        const rowBox = row.getBoundingClientRect();
+        const cells = [instance, text, glyph, kind, scope, connection].filter(Boolean);
+        const boxes = cells.map((cell) => cell.getBoundingClientRect());
+        return {
+          label: row.getAttribute('aria-label'),
+          metadata: [kind?.textContent, scope?.textContent ?? '', connection?.textContent ?? '', glyphName(glyph), glyphName(instance)],
+          grouped: [glyph, kind, scope].every((cell) => cell === null || identity?.contains(cell)) && (connection === null || !identity?.contains(connection)),
+          fits: boxes.every((box, index) => box.width > 0 && box.left >= rowBox.left && box.right <= rowBox.right && (index === 0 || boxes[index - 1].right <= box.left)),
+          clipped: cells.filter((cell) => cell.scrollWidth > cell.clientWidth)
+            .map((cell) => [cell.getAttribute('data-palette-part'), getComputedStyle(cell).textOverflow]),
+          titleWidth: [text.clientWidth, text.scrollWidth],
+        };
+      }));
+      const sets = await readRows();
+      const expectations = [
+        ['Control Assembly', 'east', scoped ? '' : 'Northern lab', 'layers', 'rocket'],
+        ['Signal Relay', 'east', scoped ? '' : 'Northern lab', 'network', 'box'],
+        ['Control Assembly', 'west', scoped ? '' : 'Northern lab', 'layers', 'box'],
+        ...(scoped ? [] : [
+          ['Control Assembly', 'east', 'Southern lab', 'layers', 'database'],
+          ['example/undocumented', '', 'unlisted', 'box', 'box'],
+        ]),
+      ];
+      for (const [kind, scope, connection, glyph, instance] of expectations) {
+        const label = ['Resource: widget', kind, scope, connection].filter(Boolean).join(', ');
+        const found = sets.filter((row) => row.label === label && row.metadata.every((value, index) => value === [kind, scope, connection, glyph, instance][index]));
+        if (found.length !== 1 || !found[0].grouped) fail(`geometry ${where}`, `expected ${label} with ${instance} beside its name and ${glyph} beside its kind; saw ${JSON.stringify(sets)}`);
+      }
+      if (!sets.every((row) => row.fits)) fail(`geometry ${where}`, 'resource metadata overlaps or escapes its row');
+      if (sets.some((row) => row.clipped.length !== 0)) fail(`geometry ${where}`, 'ordinary resource metadata should fit without clipping');
+      const sharedColumns = () => page.locator('[data-palette-part="row"]').evaluateAll((rows) =>
+        ['icon', 'text', 'body', 'resource-connection'].every((name) => {
+          const cells = rows.map((row) => row.querySelector(`[data-palette-part="${name}"]`)).filter(Boolean);
+          return new Set(cells.map((cell) => cell.getBoundingClientRect().left)).size <= 1;
+        }),
+      );
+      if (!await sharedColumns()) fail(`geometry ${where}`, 'icons, names, metadata and connection columns must align across rows');
+
+      await field.fill('archive');
+      const archive = /^Resource: archive-index-compaction-controller-/;
+      await page.getByRole('option', { name: archive }).waitFor({ timeout: 2_500 });
+      const named = (await readRows()).find((row) => archive.test(row.label));
+      if (named === undefined || !named.fits || named.clipped.length !== 0) {
+        fail(`geometry ${where}`, `long name and short metadata must fit together: ${JSON.stringify(named)}`);
+      }
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `palette-${scene}-long-name-${engine}-${viewportName}.png`) });
+
+      await field.fill('oversized');
+      const oversized = scoped ? /^Resource: oversized-north-/ : /^Resource: oversized-remote-/;
+      await page.getByRole('option', { name: oversized }).waitFor({ timeout: 2_500 });
+      const oversizedRows = await readRows();
+      const long = oversizedRows.find((row) => oversized.test(row.label));
+      const clipped = ['text', 'resource-kind', 'resource-scope', ...(scoped ? [] : ['resource-connection'])];
+      if (long === undefined || !long.fits || clipped.some((part) => !long.clipped.some(([name, mode]) => name === part && mode === 'ellipsis'))) {
+        fail(`geometry ${where}`, `long resource metadata must ellipsize without overlapping its name: ${JSON.stringify(long)}`);
+      }
+      const mixed = oversizedRows.find((row) => row.label.startsWith('Resource: oversized-kind,'));
+      if (mixed === undefined || !mixed.fits || mixed.clipped.length !== 1 || !mixed.clipped.some(([part, mode]) => part === 'resource-kind' && mode === 'ellipsis')) {
+        fail(`geometry ${where}`, `an oversized kind must not hide its short scope: ${JSON.stringify(mixed)}`);
+      }
+
+      await page.getByRole('tab', { name: 'Go to' }).click();
+      await field.fill('widget');
+      await page.locator('[data-palette-part="group"]').nth(1).waitFor({ timeout: 2_500 });
+      if (!await sharedColumns()) fail(`geometry ${where}`, 'metadata must also align across result groups');
+
+      if (viewport.width < 752) {
+        const frame = await page.locator('[data-palette-part="frame"]').boundingBox();
+        const inputBox = await field.boundingBox();
+        if (frame.x !== 16 || frame.width !== viewport.width - 32 || inputBox.x + inputBox.width > frame.x + frame.width) {
+          fail(`geometry ${where}`, 'narrow palette needs working input and an inset on both edges');
+        }
+      }
+      for (const error of errors) fail(`errors ${where}`, error);
+    } finally {
+      await context.close();
+    }
   }
 }
 
@@ -358,6 +511,27 @@ async function keyboard(browser, engine, viewportName, viewport, origin, control
 
   const back = await page.evaluate(() => ({ open: document.querySelector('dialog[open]') !== null, tag: document.activeElement?.tagName ?? null, text: document.activeElement?.textContent ?? '' }));
   if (back.open || back.text !== 'A control in the page') fail(`keyboard ${where}`, `Escape did not give the focus back to the control that had it: ${JSON.stringify(back)}`);
+
+  // Choosing the current tab from its panel returns to that panel quietly. Reaching it by Tab still paints its ring.
+  const hostedPage = page.locator('main [data-shell-part="page"]');
+  const panelFocus = () => hostedPage.evaluate((element) => {
+    const { outlineStyle, outlineWidth } = getComputedStyle(element);
+    return { focused: document.activeElement === element, outlined: outlineStyle !== 'none' && parseFloat(outlineWidth) > 0 };
+  });
+  await hostedPage.click({ position: { x: 24, y: 80 } });
+  await page.keyboard.press(`${mod}+k`);
+  await page.getByRole('combobox').waitFor();
+  await page.keyboard.insertText('@Widgets');
+  await page.getByRole('option', { name: /^Tab: Widgets/ }).waitFor();
+  await page.keyboard.press('Enter');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  const arrival = await panelFocus();
+  if (!arrival.focused || arrival.outlined) fail(`keyboard ${where}`, `reusing a tab did not focus its panel quietly: ${JSON.stringify(arrival)}`);
+  await page.keyboard.press(TAB);
+  if (!(await pageControl.evaluate((element) => document.activeElement === element))) fail(`keyboard ${where}`, 'Tab after reusing a tab did not reach the page control');
+  await page.keyboard.press(`Shift+${TAB}`);
+  const deliberate = await panelFocus();
+  if (!deliberate.focused || !deliberate.outlined) fail(`keyboard ${where}`, `Tab back to the panel did not paint its focus ring: ${JSON.stringify(deliberate)}`);
 
   // Opens from the Search control with a click: Escape gives the focus back to it, whatever the engine does with a press on a button.
   await page.locator('[data-shell-part="search"]').click();
@@ -531,6 +705,63 @@ async function keyboard(browser, engine, viewportName, viewport, origin, control
   await context.close();
 }
 
+/** Sample each visible frame while a real key waits for the resolver and the tab model replaces the current route. */
+async function activationPaint(browser, engine, viewportName, viewport, origin) {
+  const where = `activation ${engine} ${viewportName}`;
+  const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=activation'), viewport);
+  try {
+    await page.keyboard.press(await chordOf(page));
+    await page.getByRole('combobox').fill('valve');
+    const rows = page.locator('dialog [data-palette-row]');
+    await rows.nth(1).waitFor({ timeout: 3000 });
+    const before = await page.evaluate(() => {
+      const sample = () => ({
+        active: document.querySelector('dialog[open] [role=combobox]')?.getAttribute('aria-activedescendant') ?? null,
+        rows: [...document.querySelectorAll('dialog[open] [data-palette-row]')].map((row) => ({
+          id: row.id,
+          selected: row.getAttribute('aria-selected'),
+          fill: getComputedStyle(row).backgroundColor,
+          top: row.getBoundingClientRect().top,
+        })),
+      });
+      const frames = [];
+      window.__activationPaint = frames;
+      requestAnimationFrame(function tick() {
+        if (document.querySelector('dialog[open]') !== null) {
+          frames.push(sample());
+          requestAnimationFrame(tick);
+        }
+      });
+      return sample();
+    });
+    if (before.rows.length !== 2 || before.active !== before.rows[0].id || before.rows[0].fill === before.rows[1].fill) {
+      fail(where, `expected the first of two rows selected and painted before Enter: ${JSON.stringify(before)}`);
+      return;
+    }
+
+    await page.keyboard.press('Enter');
+    await rows.nth(1).hover({ timeout: 3000 });
+    await page.keyboard.press('ArrowDown');
+    // Wait for an actual browser frame with the resolver still held, then let native navigation dismiss the modal.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => window.__releaseActivation());
+    await page.locator('dialog[open]').waitFor({ state: 'hidden', timeout: 3000 });
+    await page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { selected: true }).filter({ hasText: 'Gadgets' }).waitFor({ timeout: 3000 });
+
+    const frames = await page.evaluate(() => window.__activationPaint);
+    const expected = JSON.stringify(before);
+    const changed = frames.find((frame) => JSON.stringify(frame) !== expected);
+    if (frames.length === 0 || changed !== undefined) {
+      fail(where, `selection or paint changed before dismissal: expected ${expected}, got ${JSON.stringify(changed ?? [])}`);
+    }
+
+    console.log(`${where}: ${frames.length} sampled frames through dismissal`);
+    for (const error of errors) fail(where, error);
+  } finally {
+    await context.close();
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // The states a user can be in, and what each says to a screen reader.
 /** axe over the document, or over the part of it a selector names (the closed window has findings of the page that are the shell's, not the palette's: its top row is what this step adds to it). */
@@ -614,7 +845,7 @@ async function states(browser, engine, viewportName, viewport, origin, axe) {
 // The negative controls: one perturbation of one measured value, made in the page after it loaded (or, for the keys, in what is pressed). The probe must see it. With NEGATIVE_CONTROL the exit
 // code is 0 when it did.
 const PERTURBATIONS = {
-  'frame-width': { css: '[data-palette-part="frame"] { inline-size: 643px !important; }', sections: ['geometry'], scenes: ['empty'], expected: /^geometry .* empty: frame\[w\]/ },
+  'frame-width': { css: '[data-palette-part="frame"] { inline-size: 755px !important; }', sections: ['geometry'], scenes: ['empty'], expected: /^geometry .* empty: frame\[w\]/ },
   'row-height': { css: '[data-palette-part="row"] { block-size: 26px !important; min-block-size: 26px !important; }', sections: ['geometry'], scenes: ['empty'], expected: /^geometry .* empty: row 1\[h\]/ },
   'foot-height': { css: '[data-palette-part="foot"] { block-size: 36px !important; }', sections: ['geometry'], scenes: ['empty'], expected: /^geometry .* empty: foot\[h\]/ },
   'search-place': { css: '[data-shell-part="search"] { transform: translateX(-4px) !important; }', sections: ['geometry'], scenes: ['closed'], expected: /^geometry .* closed: search right edge\[x\]/ },
@@ -624,9 +855,9 @@ const PERTURBATIONS = {
   'no-restore': { sections: ['keyboard'], expected: /^keyboard .*: Escape did not give the focus back/ },
   // The plugins' providers (palette-plugins.mjs): each perturbation makes the page do what the assertion named is there to see, and runs only the part (`parts`) it perturbs.
   'slow-blocks': { sections: ['plugins'], parts: ['typing'], expected: /^[^:]+: plugins typing: a key pressed while the slow provider worked waited/ },
-  'quick-late': { sections: ['plugins'], parts: ['timeline'], expected: /^[^:]+: plugins timeline: the fast provider's rows did not paint before the slow one's/ },
-  'focus-moves': { sections: ['plugins'], parts: ['focus'], expected: /^[^:]+: plugins focus: the active row moved when a late section arrived/ },
-  'extra-commit': { sections: ['plugins'], parts: ['commits'], development: true, expected: /^[^:]+: plugins commits: .* made 2 commits/ },
+  'quick-late': { sections: ['plugins'], parts: ['timeline'], expected: /^[^:]+: plugins timeline: results, footer and status did not paint atomically/ },
+  'focus-moves': { sections: ['plugins'], parts: ['focus'], expected: /^[^:]+: plugins focus: the active row moved when Retry answered/ },
+  'extra-commit': { sections: ['plugins'], parts: ['commits'], expected: /^[^:]+: plugins commits: .* made 2 commits/ },
   'plugin-shift': { sections: ['plugins'], parts: ['shift'], expected: /^[^:]+: plugins shift: \d+ moves outside the palette/ },
   'closed-work': { sections: ['plugins'], parts: ['closed'], expected: /^[^:]+: plugins closed: a provider was asked before the palette had been opened/ },
   'stale-shown': { sections: ['plugins'], parts: ['states'], expected: /^[^:]+: plugins states: \d+ rows of an answer that came after the provider was told to stop are on screen/ },
@@ -642,12 +873,13 @@ const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
 
 // ---------------------------------------------------------------------------------------------------------------------------
-/** SECTIONS=geometry,keyboard,states,perf,plugins runs some of them: the default is the first four. The plugins' section is palette-plugins-probe.mjs (the same code, a script of its own so that CI runs it in a shard of its own). */
+/** SECTIONS selects checks. `resources` and `activation` isolate observed-result geometry or deferred-open paint. */
 const SECTIONS = (process.env.SECTIONS ?? 'geometry,keyboard,states,perf').split(',');
+const pluginParts = CONTROL === '' ? process.env.PARTS?.split(',') : PERTURBATIONS[CONTROL].parts;
 const wants = (section) => (CONTROL === '' ? SECTIONS.includes(section) : PERTURBATIONS[CONTROL].sections.includes(section));
 const production = await serveFixtures(buildFixtures('production'));
-// React's development build is for the commit counts: the perf section's, and the plugins section's (not one of its negative controls that does not count commits).
-const needsDevelopment = wants('perf') || (wants('plugins') && (CONTROL === '' || PERTURBATIONS[CONTROL].development === true));
+// React's development build is needed only by sections that count commits.
+const needsDevelopment = wants('perf') || (wants('plugins') && (pluginParts?.includes('commits') ?? true));
 const development = needsDevelopment ? await serveFixtures(buildFixtures('development')) : null;
 const axe = readFileSync(AXE, 'utf8');
 const css = CONTROL === '' ? undefined : PERTURBATIONS[CONTROL].css;
@@ -685,7 +917,14 @@ for (const engineName of CONTROL === '' ? engineNames : [process.env.ENGINES ===
       }
       await geometry(browser, engineName, viewportName, viewport, production.origin, CONTROL === '' ? undefined : PERTURBATIONS[CONTROL].scenes);
     }
+    if (CONTROL === '' && (wants('geometry') || wants('resources'))) {
+      await observedGeometry(browser, engineName, viewportName, viewport, production.origin);
+      if (viewportName === viewportNames[0]) await observedGeometry(browser, engineName, '540x720', { width: 540, height: 720 }, production.origin);
+    }
     if (wants('keyboard')) await keyboard(browser, engineName, viewportName, viewport, production.origin, CONTROL);
+    if (CONTROL === '' && (wants('keyboard') || wants('activation'))) {
+      await activationPaint(browser, engineName, viewportName, viewport, production.origin);
+    }
     if (wants('states')) await states(browser, engineName, viewportName, viewport, production.origin, axe);
     if (wants('perf')) {
       const { perf } = await import('./palette-perf.mjs');
@@ -693,7 +932,7 @@ for (const engineName of CONTROL === '' ? engineNames : [process.env.ENGINES ===
     }
     if (wants('plugins')) {
       const { plugins } = await import('./palette-plugins.mjs');
-      await plugins({ browser, engine: engineName, viewportName, viewport, production, development, report, fail, control: CONTROL, only: CONTROL === '' ? process.env.PARTS?.split(',') : PERTURBATIONS[CONTROL].parts, axe, shots: SHOTS });
+      await plugins({ browser, engine: engineName, viewportName, viewport, production, development, report, fail, control: CONTROL, only: pluginParts, axe, shots: SHOTS });
     }
     console.log(engineName, viewportName, 'done');
   }

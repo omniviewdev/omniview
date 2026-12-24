@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { Incompatibility } from '../loader/failure';
 import { acme } from '../testing';
 import { MAX_CONCURRENT_LOADS, PluginStore, type HostRetry, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';
@@ -93,6 +93,16 @@ describe('a plugin the host refused for the protocol it speaks', () => {
     store.unload('acme', 'reloaded');
 
     expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'reloaded', message: STARTING } });
+  });
+
+  it('gives way to a refusal that says another thing: a plugin that waited for another now answers for itself', async () => {
+    const { store } = await ready();
+    store.unload('acme', 'incompatible', { ...FACTS, waitsFor: 'other' });
+    expect(entry(store, 'acme')).toMatchObject({ failure: { message: 'Waits for other, which needs an update.' } });
+
+    store.unload('acme', 'incompatible', FACTS);
+
+    expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'incompatible', message: SAYS, incompatibility: FACTS } });
   });
 
   it('is not replaced by a crash it cannot have had, and not changed by what the host says twice', async () => {

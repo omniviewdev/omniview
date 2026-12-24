@@ -1,3 +1,4 @@
+import type { VisualRef } from '../../shared/visualRef';
 import type { IconName } from '../Icon';
 
 export type MenuMetadata = {
@@ -18,12 +19,22 @@ export type MenuEntry = {
   readonly id: string;
   readonly label: string;
   readonly icon?: IconName | undefined;
+  /** The visual of the thing the item stands for (a resource or one of its parts), drawn in place of `icon`, which stays its fallback. */
+  readonly visual?: VisualRef | undefined;
+  /** The id of the brand the item stands for (`BRAND_MARK_IDS`): its mark is drawn in place of `icon` and `visual`. An id the kit has no mark for is no brand. */
+  readonly brand?: string | undefined;
   /** Display text for a shortcut already owned by the application. */
   readonly shortcut?: string | undefined;
   readonly metadata?: string | MenuMetadata | undefined;
+  /** How many the entry stands for (the choices of a filter, with how many things each holds): the kit's count box, after the metadata in the same place, and said in the entry's description. Zero is a count. */
+  readonly count?: number | undefined;
   /** Unavailable items never activate. Arrow and page keys skip them; typeahead can focus them. A reason is also shown as a tip. */
   readonly disabled?: boolean | string | undefined;
+  /** A tip for an item whose label cannot say all of it; a disabled item's reason takes its place. */
+  readonly tip?: string | undefined;
   readonly destructive?: boolean | undefined;
+  /** The pointer rests on the item (a mouse or a pen) or the focus is on it (`on`), or no longer (`off`), for work to begin before it is chosen. An item that goes away says `off` for what it said `on` to. */
+  readonly onIntent?: ((phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
   /** Key hints shown below the items while this item has focus. */
   readonly hints?: readonly MenuKeyHint[] | undefined;
 };
@@ -55,6 +66,8 @@ export type MenuRadioGroup = {
 export type MenuSubmenu = MenuEntry & {
   readonly kind: 'submenu';
   readonly items: readonly MenuItem[];
+  /** Its submenu opens, for items that are only worth making then. A menu from a source publishes them as they come. */
+  readonly onOpen?: (() => void) | undefined;
 };
 
 export type MenuGroup = {
@@ -71,8 +84,15 @@ export type MenuSeparator = {
 
 export type MenuItem = MenuAction | MenuCheckbox | MenuRadioGroup | MenuSubmenu | MenuGroup | MenuSeparator;
 
-/** A list or a resolver called only on invocation. The open menu keeps that opening's item snapshot. */
-export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined) => readonly MenuItem[] | null | undefined);
+/** A single menu opening. Subscribe after the initial items are visible; publish replacement items or null to dismiss. */
+export type MenuSource = {
+  readonly items: readonly MenuItem[];
+  /** Cleanup runs on every dismissal, before the selected row's callback. Only selection supplies an entry ID. */
+  readonly subscribe: (update: (items: readonly MenuItem[] | null) => void) => (selected?: string) => void;
+};
+
+/** A list or a resolver called only on invocation. An array is a snapshot; a source can update only its own opening. */
+export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined) => readonly MenuItem[] | MenuSource | null | undefined);
 
 export type MenuRegistry = Readonly<Record<string, MenuDefinition>>;
 
@@ -148,7 +168,7 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
     }
 
     mark ||= checked !== undefined;
-    icon ||= entry.icon !== undefined;
+    icon ||= entry.icon !== undefined || entry.visual !== undefined || entry.brand !== undefined;
     arrow ||= typeof action !== 'function';
     metadataIcon ||= typeof entry.metadata === 'object' && entry.metadata.icon !== undefined;
     return { kind: 'row', row: item };

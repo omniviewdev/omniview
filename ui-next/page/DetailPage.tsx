@@ -1,44 +1,114 @@
 import {
   Button,
   DataTable,
+  Donut,
   EmptyBody,
   ErrorBody,
   KeyValue,
+  LineChart,
   ListRows,
-  LoadingBody,
+  LoadingRegion,
   PageHeader,
   SectionCard,
+  SectionGrid,
   Stack,
-  StatusSummary,
+  StackBar,
+  StatStrip,
   TabPanel,
   Tabs,
   TagList,
+  Text,
+  type DataTableProps,
+  type FormAction,
   type PageHeaderCommands,
-  type PageHeaderCrumb,
+  type PageHeaderProps,
   type PageOperation,
+  type TabsProps,
+  usePendingVisible,
+  ViewFrame,
 } from '@omniviewdev/kit';
-import { useId, useState } from 'react';
+import { useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { StagedPageContext } from '../shell/tabs/settle';
+import { FailureTrace } from './FailureTrace';
 import styles from './DetailPage.module.css';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from './detailDefinition';
+import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
-import { deriveDetailModel, overviewColumns, type DetailBody } from './detailView';
+import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
+import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
+import { limitSections, own, type Cut } from './sectionLimits';
+import { keepDetailTab, keptDetailTab } from './kept';
+import type { PageMemory } from './memory';
+import { PlacementBoundary } from './PlacementBoundary';
 import { refreshReason } from './refresh';
+import { keyValueRows, listRows, tableColumns } from './sectionCells';
 import { useRefreshFeedback } from './useRefreshFeedback';
+import { useScrollMemory } from './useScrollMemory';
+
+/** The host can add admitted choices to one detail strip. The owner keeps its own selection and panel. */
+export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'selected' | 'onSelect'> & {
+  readonly overview: Extract<DetailTabContent, { kind: 'overview' }> | undefined;
+  readonly fill: boolean;
+  /** The name of the frame's scroll region (not the tablist's). */
+  readonly region: string;
+  /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
+  readonly header: ReactNode;
+  readonly panel: (afterMainSections?: ReactNode) => ReactNode;
+};
 
 export type DetailPageProps = {
   readonly definition: DetailPageDefinition;
   /** The route's parameters: the object's identity. The page reads the name from them, as the definition says. */
   readonly params: RouteParams;
   readonly source: DetailSource;
-  /** The back path above the heading, built by the host from the route (design 12 PH3): its parents are links, its last part is the object. */
-  readonly path?: readonly PageHeaderCrumb[] | undefined;
+  /** The owner's selected subtab, in the current in-window history entry. Never persist page data. */
+  readonly memory?: PageMemory | undefined;
+  /** Host-only drawing and error handling, not members of the plugin's detail definition. */
+  readonly renderStrip?: ((strip: OwnerDetailStrip) => ReactNode) | undefined;
+  /** Host-only, as `renderStrip` is: what the header's overflow menu is extended with when it opens, after the owner's own items. */
+  readonly extendMenu?: PageHeaderProps['extendMenu'];
+  readonly guardedCommands?: Omit<PageHeaderCommands, 'utility'> | undefined;
+  /** Host-only: where the person's order and hiding of this page's tabs and sections are kept (`columnLayout/`): its owner's view of the window's store and the scope the page is filed under. Absent: the page draws what its owner declares. */
+  readonly layout?: DetailLayoutBinding | undefined;
+  /** Retires open command menus when the host withdraws or replaces the displayed action target. */
+  readonly menuRevision?: PageHeaderProps['menuRevision'];
+  /** Host-only return action after a confirmed deletion is observed. */
+  readonly notFoundAction?: FormAction | undefined;
+  /**
+   * Host-only: the host's own Relationships section, drawn in the Overview after the plugin's sections and before what contributors add. The page reads no data layer and knows no plugin, so it is given the section, in a boundary of its own, and draws it
+   * where the Overview says; a plugin that gives no extension generation has the section all the same. Absent: the page draws none.
+   */
+  readonly relationships?: ReactNode;
+  /** Host-only: sections the host draws itself, of a kind no view holds, in the Overview after the view's sections and before Relationships. */
+  readonly hostSections?: ReactNode;
+  /** Host progress follows the plugin's native operation and the detail's own read feedback. */
+  readonly operationFallback?: PageOperation | undefined;
 };
 
-/** The columns of a loading skeleton: a detail body has no table, so this is only how many bars each row of it holds. */
-const SKELETON_COLUMNS = 3;
+/** The bars of a detail body that is loading: it has no table, so the region draws lines where the content will be, under the header and the tabs, which are already there. */
+const SKELETON_LINES = 8;
 
-/** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). */
-function SectionView({ section }: { readonly section: DetailSection }) {
+type InitialFit = DataTableProps<unknown>['initialFit'];
+type SectionProps = { readonly section: DetailSection; readonly cut: Cut | undefined; readonly initialFit: InitialFit };
+
+/** The table of a table section. The kit's columns are built once for the columns the plugin gave: a table keeps the identity of its columns across renders. */
+function SectionTable({ section, initialFit }: { readonly section: Extract<DetailSection, { readonly kind: 'table' }>; readonly initialFit: InitialFit }) {
+  const given: readonly unknown[] = section.columns;
+  const columns = useMemo(() => tableColumns(given), [given]);
+  return <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
+}
+
+/** The fixed lines of a section the limits cut: how many rows and how many columns it left out, and no more. */
+function More({ cut }: { readonly cut: Cut | undefined }) {
+  return cut === undefined ? null : (
+    <div className={styles.more}>
+      {cut.hiddenRows === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenRows)} more not shown`}</Text>}
+      {cut.hiddenColumns === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenColumns)} more columns not shown`}</Text>}
+    </div>
+  );
+}
+
+/** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). `cut` is what the limits cut of it. */
+function SectionView({ section, cut, initialFit }: SectionProps) {
   const { action } = section;
   const actions =
     action === undefined ? undefined : (
@@ -46,30 +116,66 @@ function SectionView({ section }: { readonly section: DetailSection }) {
         {action.label}
       </Button>
     );
-  const meta = section.count === undefined ? undefined : String(section.count);
+  const { count } = section;
   switch (section.kind) {
     case 'kv':
       return (
-        <SectionCard title={section.title} meta={meta} actions={actions} pad data-detail-section={section.id}>
-          <KeyValue rows={section.rows} columns={section.columns} labelWidth={section.labelWidth} />
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <KeyValue rows={keyValueRows(section.rows)} columns={section.columns} labelWidth={section.labelWidth} />
+          <More cut={cut} />
         </SectionCard>
       );
     case 'table':
       return (
-        <SectionCard title={section.title} meta={meta} actions={actions} data-detail-section={section.id}>
-          <DataTable label={section.title} rows={section.rows} getRowKey={section.getRowKey} columns={section.columns} lines={section.lines} rowsAreImmutable />
+        <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
+          <SectionTable section={section} initialFit={initialFit} />
+          <More cut={cut} />
         </SectionCard>
       );
     case 'tags':
       return (
-        <SectionCard title={section.title} meta={meta} actions={actions} pad data-detail-section={section.id}>
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
           <TagList label={section.title} items={section.items} visible={section.visible} />
         </SectionCard>
       );
     case 'list':
       return (
-        <SectionCard title={section.title} meta={meta} actions={actions} data-detail-section={section.id}>
-          <ListRows label={section.title} rows={section.rows} />
+        <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
+          <ListRows label={section.title} rows={listRows(section.rows)} />
+          <More cut={cut} />
+        </SectionCard>
+      );
+    case 'stats':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <StatStrip label={section.title} items={section.items} columns={section.columns} />
+        </SectionCard>
+      );
+    case 'bar':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <StackBar label={section.label ?? section.title} parts={section.parts} max={section.max} legend={section.legend ?? 'row'} />
+        </SectionCard>
+      );
+    case 'chart':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <LineChart
+            label={section.label ?? section.title}
+            series={section.series}
+            range={section.range}
+            format={section.format}
+            min={section.min}
+            max={section.max}
+            thresholds={section.thresholds}
+            height={section.height}
+          />
+        </SectionCard>
+      );
+    case 'donut':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <Donut label={section.label ?? section.title} parts={section.parts} center={section.center} centerNote={section.centerNote} legend={section.legend ?? 'column'} />
         </SectionCard>
       );
   }
@@ -78,25 +184,59 @@ function SectionView({ section }: { readonly section: DetailSection }) {
   return null;
 }
 
+/**
+ * A section of the Overview in a boundary of its own (S2): what one section's data or cells do while they draw is that section's failure, said in its card (`<title> failed to display.`, with the kit's failure notice and its Retry), and every other
+ * section and the header stay. A section the plugin gives anew is another try: a failure belongs to the data that caused it. Overviews and detail pages share it.
+ */
+function Section({ section, cut, initialFit }: SectionProps) {
+  // The plugin's own words for the section, when they are text: the fallback is drawn when the section is NOT what its type says, so it reads nothing else of it.
+  const id = typeof section.id === 'string' && section.id.trim() !== '' ? section.id : undefined;
+  const title = typeof section.title === 'string' && section.title.trim() !== '' ? section.title : undefined;
+  return (
+    <PlacementBoundary placement={`section ${id ?? 'with no id'}`} resetKey={section} fallback={(retry) => (
+      <SectionCard title={title ?? 'Section'} pad data-detail-section={id}>
+        <ErrorBody title={`${title ?? 'This section'} failed to display.`} onRetry={retry} />
+      </SectionCard>
+    )}>
+      <SectionView section={section} cut={cut} initialFit={initialFit} />
+    </PlacementBoundary>
+  );
+}
+
+type Slots = { single: InitialFit; main: InitialFit; aside: InitialFit };
 type OverviewProps = {
+  readonly slots: Slots | undefined;
   readonly content: Extract<DetailTabContent, { readonly kind: 'overview' }>;
-  /** The object's name, for the names of the summary and the aside. */
-  readonly name: string;
+  /** The host's own sections and then its Relationships section: after the main column's sections, before `afterMainSections`. */
+  readonly hostSections?: ReactNode;
+  readonly relationships?: ReactNode;
+  readonly afterMainSections?: ReactNode;
+  /** The order and hiding of the sections the person arranged, inside their columns. */
+  readonly arranged?: readonly ArrangedItem[] | undefined;
 };
 
+/** The kinds that take a whole row of the main column: their columns or their axis read across. The others (facts, tags, a list, a bar, a ring) share a row with their neighbours where the width holds two. */
+const WIDE: ReadonlySet<DetailSection['kind']> = new Set(['table', 'stats', 'chart']);
+
 /**
- * The Overview (design 13 OVW1): the one-line summary, then the sections with something to say, the main column's under it and the aside's beside it from 992 px of page width, under
- * it below. A page with no aside is the main column alone.
+ * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip
+ * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
  */
-function Overview({ content, name }: OverviewProps) {
-  const { main, aside } = overviewColumns(content.sections);
-  const summary = content.summary === undefined || content.summary.length === 0 ? null : <StatusSummary label={`${name} status`} items={content.summary} />;
+function Overview({ content, hostSections, relationships, afterMainSections, arranged, slots }: OverviewProps) {
+  // The view's sections are read once, as own data, and what the page draws is its own value of them (`limitSections`): nothing after this reads the plugin's objects.
+  const given = own(content, 'sections');
+  const limited = useMemo(() => limitSections(given), [given]);
+  const { main, aside } = overviewColumns(limited.sections, arranged);
   const column = (
     <Stack gap={12}>
-      {summary}
-      {main.map((section) => (
-        <SectionView key={section.id} section={section} />
-      ))}
+      <SectionGrid sections={main.map((section) => ({
+        id: section.id,
+        span: WIDE.has(section.kind) ? 'full' : undefined,
+        content: <Section section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />,
+      }))} />
+      {hostSections}
+      {relationships}
+      {afterMainSections}
     </Stack>
   );
   if (aside.length === 0) {
@@ -115,7 +255,7 @@ function Overview({ content, name }: OverviewProps) {
       <div className={styles.aside} data-detail-part="aside" role="group" aria-label="Side sections">
         <Stack gap={12}>
           {aside.map((section) => (
-            <SectionView key={section.id} section={section} />
+            <Section key={section.id} section={section} cut={limited.cuts.get(section)} initialFit={slots?.aside} />
           ))}
         </Stack>
       </div>
@@ -124,12 +264,46 @@ function Overview({ content, name }: OverviewProps) {
 }
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
-function Body({ body, name }: { readonly body: DetailBody; readonly name: string }) {
+function Body({ body, hostSections, relationships, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly hostSections?: ReactNode; readonly relationships?: ReactNode; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
+  // While loading, let CSS resolve the actual pane width, including wrapping
+  // and the scrollbar. Never force layout or wait for a measurement to arrive.
+  const [slots, setSlots] = useState<Slots>();
+  const sizeSlots = useCallback((node: HTMLDivElement | null) => {
+    if (!node || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(() => {
+      const width = node.clientWidth;
+      if (!width) {
+        return;
+      }
+
+      const style = getComputedStyle(node);
+      const fontFamily = style.fontFamily;
+      const fontSize = Number.parseFloat(style.fontSize);
+      // A table is inside the panel's two edges.
+      const fit = (pixels: number): InitialFit => ({ width: pixels - 2, fontFamily, fontSize });
+      setSlots({ single: fit(width), main: fit(node.children[0].clientWidth), aside: fit(node.children[1].clientWidth) });
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
   switch (body.kind) {
     case 'loading':
-      return <LoadingBody label={body.label} columns={SKELETON_COLUMNS} />;
+      return <>
+        <div className={styles.sizing} aria-hidden="true">
+          <div className={styles.pair} ref={sizeSlots}>
+            <div className={styles.main} />
+            <div className={styles.aside} />
+          </div>
+        </div>
+        <LoadingRegion label={body.label} lines={SKELETON_LINES} />
+      </>;
     case 'not-found':
-      return <EmptyBody title={body.title} hint={body.hint} />;
+      return <EmptyBody title={body.title} hint={body.hint} action={notFoundAction} />;
     case 'denied':
       return <ErrorBody title={body.title} message={body.message} />;
     case 'failed':
@@ -140,10 +314,21 @@ function Body({ body, name }: { readonly body: DetailBody; readonly name: string
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <Overview content={body.content} name={name} /> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /> : <>{body.content.content}</>;
   }
 
   return null;
+}
+
+/** What a page's hook mounts beside it for its sheets and dialogs: in a box that takes no room of its own and a boundary of its own, so that a layer that cannot be drawn is not drawn and the page stays. */
+export function PageLayer({ name, layer, ...rest }: { readonly name: string; readonly layer: ReactNode } & Readonly<Record<`data-${string}`, string>>) {
+  return (
+    <div {...rest} className={styles.layer}>
+      <PlacementBoundary placement={name} resetKey={layer} fallback={() => null}>
+        {layer}
+      </PlacementBoundary>
+    </div>
+  );
 }
 
 /**
@@ -155,13 +340,27 @@ function Body({ body, name }: { readonly body: DetailBody; readonly name: string
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, path }: DetailPageProps) {
-  const [chosen, setChosen] = useState<string | undefined>(undefined);
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, relationships, hostSections, operationFallback, layout }: DetailPageProps) {
+  const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
-  const model = deriveDetailModel(definition, params, source, { tab: chosen });
+  const root = useRef<HTMLDivElement>(null);
+  const [opened] = useState(() => memory?.read());
+  // What the person arranged for this kind of page: the order and hiding of the owner's tabs and sections, from the first frame (the store holds it before any page is drawn).
+  const { arrangement } = useDetailLayout(layout);
+  // The host settles from the live source. Keep the route chrome and loading
+  // timer in place until reveal: changing either before the focused list
+  // leaves forces layout on removal, then again for the incoming tables.
+  const staged = useContext(StagedPageContext);
+  const presented = staged && source.view !== undefined ? { ...source, view: undefined } : source;
+  const model = deriveDetailModel(definition, params, presented, { tab: chosen }, arrangement);
+  // The progress word waits for the pending delay, so an object that is read quickly never flashes it; the object's own state replaces it, so it has no minimum to stay.
+  const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
+  const regionLabel = `${definition.kind} content`;
+  const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: staged ? 'suspended' : undefined });
+  const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
 
   // A read that failed while the object stays on screen is said in the header's slot, where the page's other acknowledgements go, with the plugin's Retry; it moves nothing below it. It is put
   // away with Dismiss until the failure is another one or has gone: state adjusted while rendering, as React documents for state that follows what it is given.
@@ -185,7 +384,7 @@ export function DetailPage({ definition, params, source, path }: DetailPageProps
       };
 
   const commands: PageHeaderCommands = {
-    ...model.commands,
+    ...(model.shown ? guardedCommands ?? model.commands : undefined),
     utility: {
       id: 'refresh',
       label: `Refresh ${model.heading}`,
@@ -194,28 +393,47 @@ export function DetailPage({ definition, params, source, path }: DetailPageProps
       disabledReason: refreshReason(feedback.felt || source.refreshing, waiting),
     },
   };
+  const strip = {
+    id, label: `${definition.kind} sections`, tabs: model.tabs, selected: model.selected,
+    onSelect: (tab: string) => {
+      setChosen(tab);
+      memory?.write(keepDetailTab(memory.read(), tab));
+    },
+  };
 
+  const header = (
+    <div className={styles.top} data-detail-part="header">
+      <PageHeader
+        title={model.heading}
+        tile={model.visual === undefined ? definition.tile : { ...definition.tile, visual: model.visual }}
+        state={model.loading && loadingWord ? LOADING_STATE : model.state}
+        facts={model.facts}
+        commands={commands}
+        menuRevision={menuRevision}
+        extendMenu={extendMenu}
+        operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
+      />
+      {(source.state.kind === 'failed' || source.state.kind === 'denied') && source.state.traceId !== undefined
+        ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} />
+        : null}
+    </div>
+  );
+
+  // The header and the strip are the frame's fixed chrome; the tab's panel is its one scroll region (or, for a tab that owns its scrolling, its whole body).
   return (
-    <>
-      <div className={styles.top} data-detail-part="header">
-        <PageHeader
-          title={model.heading}
-          path={path}
-          tile={definition.tile}
-          state={model.state}
-          facts={model.facts}
-          commands={commands}
-          operation={model.operation ?? feedback.operation ?? reported}
-        />
-      </div>
-      <Tabs id={id} label={`${definition.kind} sections`} tabs={model.tabs} selected={model.selected} onSelect={setChosen} />
-      <TabPanel id={id} selected={model.selected}>
-        <Body body={model.body} name={model.heading} />
-      </TabPanel>
-      {/* Always in the page, empty at rest: a live region that appears together with its text is not announced. */}
+    <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
+      {renderStrip ? renderStrip({
+        ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        panel: afterMainSections => <Body body={model.body} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
+      }) : (
+        <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
+          <TabPanel id={id} selected={model.selected}><Body body={model.body} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
+        </ViewFrame>
+      )}
       <span className={styles.live} role="status">
         {feedback.announcement}
       </span>
-    </>
+      {model.layer === undefined ? null : <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />}
+    </div>
   );
 }

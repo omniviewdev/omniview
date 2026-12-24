@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 func authorityTestCatalog(provider string, hints map[string]*resourcev2.NativeAuthorityHint) resourcev2.Catalog {
@@ -42,8 +42,8 @@ func TestAuthorityCoherentHintsShareBackingOnlyWithinRouteAndPersist(t *testing.
 		require.False(t, resolution.Changed)
 	}
 	for _, route := range [][2]string{{"plugin/雪", "alias"}, {"other", "connection/a"}} {
-		alias, err := resolver.ObserveCatalog(route[0], route[1], catalog)
-		require.NoError(t, err)
+		alias, observeErr := resolver.ObserveCatalog(route[0], route[1], catalog)
+		require.NoError(t, observeErr)
 		require.NotEqual(t, backing, alias["k8s:/pods"].Authority)
 	}
 	restarted, err := NewAuthorityResolver(store)
@@ -105,7 +105,8 @@ func TestAuthorityMissingTypesAndProviderReplacementRetireAssignments(t *testing
 	require.False(t, resolver.Matches("p", "c", "one", "two", returned["two"].Authority))
 	_, err = resolver.ObserveCatalog("p", "c", authorityTestCatalog("two", nil))
 	require.NoError(t, err)
-	require.Empty(t, resolver.bindings)
+	_, err = store.Stat(authorityRoutePath(authorityConnection{"p", "c"}))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestAuthorityExplicitRetargetAndPersistenceFailure(t *testing.T) {
@@ -128,8 +129,9 @@ func TestAuthorityExplicitRetargetAndPersistenceFailure(t *testing.T) {
 	next, err := restarted.ObserveCatalog("p", "c", catalog)
 	require.NoError(t, err)
 	require.NotEqual(t, first["one"].Authority, next["one"].Authority)
-	require.NoError(t, store.Remove(authorityStoreName))
-	require.NoError(t, store.MkdirAll(authorityStoreName, 0o700))
+	file := authorityRoutePath(authorityConnection{"p", "c"})
+	require.NoError(t, store.Remove(file))
+	require.NoError(t, store.MkdirAll(file, 0o700))
 	require.Error(t, restarted.InvalidateConnection("p", "c"))
 	require.True(t, restarted.Matches("p", "c", "native", "one", next["one"].Authority))
 	_, err = restarted.ObserveCatalog("p", "c", authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"replacement": nil}))
@@ -149,37 +151,14 @@ func TestAuthorityRejectsMalformedHintsAndRoutesWithoutMutation(t *testing.T) {
 	for _, hint := range []*resourcev2.NativeAuthorityHint{
 		{}, {Scheme: "s", ID: "i", Continuity: "unknown"}, {Scheme: "s", ID: string([]byte{0xff}), Continuity: resourcev2.ContinuityConnectionLocal},
 	} {
-		_, err := resolver.ObserveCatalog("p", "c", authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"type": hint}))
-		require.Error(t, err, "malformed nonnil hints must never become isolated success")
+		_, observeErr := resolver.ObserveCatalog("p", "c", authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"type": hint}))
+		require.Error(t, observeErr, "malformed nonnil hints must never become isolated success")
 		require.True(t, resolver.Matches("p", "c", "native", "type", first["type"].Authority))
 	}
 	_, err = resolver.ObserveCatalog("", "c", valid)
 	require.Error(t, err)
 	_, err = resolver.ObserveCatalog("p", string([]byte{0xff}), valid)
 	require.Error(t, err)
-}
-
-func TestAuthorityCanonicalAddressOpaqueTuple(t *testing.T) {
-	address := resourcev2.ResourceAddress{Provider: "p/雪", Authority: "a/b", Type: "group/type", ID: "opaque/id<>&\u2028\u2029\"\\\n", Scope: []resourcev2.ScopeEntry{{Dimension: "雪", Value: "x/y"}, {Dimension: "a", Value: "é"}}}
-	key, err := registry.CanonicalAddressKey(address)
-	require.NoError(t, err)
-	require.Equal(t, `["omniview.address.v1","p/雪","a/b","group/type",[["a","é"],["雪","x/y"]],"opaque/id<>&\u2028\u2029\"\\\n"]`, key)
-	require.Equal(t, "雪", address.Scope[0].Dimension)
-	address.Scope[0], address.Scope[1] = address.Scope[1], address.Scope[0]
-	reordered, err := registry.CanonicalAddressKey(address)
-	require.NoError(t, err)
-	require.Equal(t, key, reordered)
-	address.ID = strings.ReplaceAll(address.ID, "/", "//")
-	different, err := registry.CanonicalAddressKey(address)
-	require.NoError(t, err)
-	require.NotEqual(t, key, different)
-	address.Scope = append(address.Scope, address.Scope[0])
-	_, err = registry.CanonicalAddressKey(address)
-	require.Error(t, err)
-	address.Scope = nil
-	empty, err := registry.CanonicalAddressKey(address)
-	require.NoError(t, err)
-	require.Contains(t, empty, `,[],`)
 }
 
 func TestAuthorityStoreRejectsUntrustedDiskState(t *testing.T) {
@@ -278,23 +257,30 @@ func TestAuthorityFullyRetiredHintCohortsNeverResurrect(t *testing.T) {
 	require.Equal(t, afterAbsent["pods"].Authority, afterAbsent["deployments"].Authority)
 }
 
-func TestAuthorityRestartProofRequiresMoreThanPersistedHints(t *testing.T) {
+func TestAuthorityMembershipQueriesDoNotAdmitRestartBindings(t *testing.T) {
 	store, err := appstate.NewTestService(t).PluginStore("restart-proof")
 	require.NoError(t, err)
 	resolver, err := NewAuthorityResolver(store)
 	require.NoError(t, err)
-	require.False(t, resolver.hasUnprovenRestartBindings("p", "route"))
 	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{
 		"unknown":        nil,
 		"claimed-stable": {Scheme: "cluster", ID: "same", Continuity: resourcev2.ContinuityStableNative},
 	})
-	_, err = resolver.ObserveCatalog("p", "route", catalog)
+	observed, err := resolver.ObserveCatalog("p", "route", catalog)
 	require.NoError(t, err)
 	restarted, err := NewAuthorityResolver(store)
 	require.NoError(t, err)
-	require.True(t, restarted.hasUnprovenRestartBindings("p", "route"))
-	require.False(t, restarted.hasUnprovenRestartBindings("other-plugin", "route"))
-	require.False(t, restarted.hasUnprovenRestartBindings("p", "other-route"))
+	for typ, resolution := range observed {
+		_, admitted := restarted.Bound("p", "route", catalog.Provider, typ)
+		require.False(t, admitted)
+		require.True(t, restarted.Matches("p", "route", catalog.Provider, typ, resolution.Authority))
+		_, admitted = restarted.Bound("p", "route", catalog.Provider, typ)
+		require.False(t, admitted, "durable membership cannot admit restart bindings")
+		require.False(t, restarted.Matches("other-plugin", "route", catalog.Provider, typ, resolution.Authority))
+		require.False(t, restarted.Matches("p", "other-route", catalog.Provider, typ, resolution.Authority))
+	}
 	require.NoError(t, restarted.InvalidateConnection("p", "route"))
-	require.False(t, restarted.hasUnprovenRestartBindings("p", "route"))
+	for typ, resolution := range observed {
+		require.False(t, restarted.Matches("p", "route", catalog.Provider, typ, resolution.Authority))
+	}
 }

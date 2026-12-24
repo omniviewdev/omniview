@@ -1,8 +1,7 @@
 /** Deterministic Kubernetes fixtures shaped like what the plugin backend returns. */
 import { emit, handleAll } from '../harness/backend';
-import { jsonToValue } from '@omniviewdev/runtime';
 import type {
-  EditorSchemaResult, HostEnumerateRequest, HostSourceViewRequest, Representation, ResolveTargetRequest,
+  EditorSchemaResult, HostEnumerateRequest, ViewDataEvent, HostSourceViewRequest, Representation, ResolveTargetRequest,
   SchemaBinding, SchemaDocumentRequest, SchemaFieldsRequest, SchemaFieldsResult, SchemaRequest,
 } from '@omniviewdev/runtime';
 import { BENCH_CONNECTION_ID } from './defaults';
@@ -195,6 +194,8 @@ export function servePods(initial: Pod[]): PodsFixture {
   };
   interface ViewState extends Omit<SourceViewStats, 'viewId'> { request: HostSourceViewRequest }
   const views = new Map<string, ViewState>();
+  /** What the host tells the window of a view: one batch of one event, on the one topic of the window's views. */
+  const tell = (event: ViewDataEvent) => emit('viewdata/batch', { events: [event] });
   const selects = (target: HostSourceViewRequest['target'], pod: Pod) => target.scope.every((entry) =>
     entry.match === 'any' || (entry.dimension === 'namespace' && entry.values.includes(pod.metadata.namespace)));
   const select = (target: HostSourceViewRequest['target']) => corpus.filter((pod) => selects(target, pod));
@@ -202,17 +203,16 @@ export function servePods(initial: Pod[]): PodsFixture {
     const address = { provider, authority, type, scope: [{ dimension: 'namespace', value: pod.metadata.namespace }], id: pod.metadata.name };
     return {
       key: JSON.stringify([address, pod.metadata.uid]), addressKey: JSON.stringify(address), targetId: request.targetId, route: request.target.route,
-      record: { reference: { address, incarnation: pod.metadata.uid }, body: jsonToValue(pod), representation, coverage, sourceRevision: pod.metadata.resourceVersion },
+      record: { reference: { address, incarnation: pod.metadata.uid }, body: pod, representation, coverage, sourceRevision: pod.metadata.resourceVersion },
     };
   };
   const records = (request: HostSourceViewRequest, selected: Pod[]) => selected.map((pod) => record(request, pod));
   const sync = (viewId: string) => {
     const view = views.get(viewId);
     if (!view) throw new Error(`Unknown benchmark source view: ${viewId}`);
-    const topic = `resource/source-view/${viewId}`;
     if (view.generation) {
       view.resets++;
-      emit(topic, { viewId, viewGeneration: String(view.generation), sequence: String(++view.sequence), kind: 'reset', reset: { reason: 'resync', message: '' } });
+      tell({ viewId, viewGeneration: String(view.generation), sequence: String(++view.sequence), kind: 'reset', reset: { reason: 'resync', message: '' } });
     }
     view.complete = false;
     view.following = false;
@@ -223,12 +223,12 @@ export function servePods(initial: Pod[]): PodsFixture {
       const batch = selected.slice(i, i + 256);
       view.snapshotBatches++;
       view.snapshotRecords += batch.length;
-      emit(topic, { viewId, viewGeneration: generation, sequence: String(++view.sequence), kind: 'snapshot', records: batch });
+      tell({ viewId, viewGeneration: generation, sequence: String(++view.sequence), kind: 'snapshot', records: batch });
     }
     view.snapshotEnds++;
     view.complete = true;
     view.following = view.mode === 'snapshotAndUpdates';
-    emit(topic, {
+    tell({
       viewId, viewGeneration: generation, sequence: String(++view.sequence), kind: 'snapshotEnd',
       status: { state: view.mode === 'snapshot' ? 'finished' : 'following', mode: view.mode,
         continuity: view.mode === 'snapshot' ? 'notApplicable' : 'bestEffort',
@@ -265,14 +265,14 @@ export function servePods(initial: Pod[]): PodsFixture {
       result.events++;
       result.upserts += upserts.length;
       result.removes += removes.length;
-      emit(`resource/source-view/${viewId}`, {
+      tell({
         viewId, viewGeneration: String(view.generation), sequence: String(++view.sequence), kind: 'changes', upserts, removes,
       });
     }
     return result;
   };
   handleAll({
-    'resource/servicewrapper.Catalog': () => ({
+    'resource/servicewrapper.Catalog': () => ({ catalog: {
       provider, revision: 'bench-1', coverage,
       types: [{
         type, displayName: 'Pods',
@@ -284,7 +284,7 @@ export function servePods(initial: Pod[]): PodsFixture {
           { operation: 'sourceUpdates', scope: [{ dimension: 'namespace', match: 'any' }] },
         ],
       }],
-    }),
+    } }),
     'resource/servicewrapper.ResolveTarget': (_plugin: string, request: ResolveTargetRequest) => {
       if (request.type !== type) throw new Error(`Unsupported benchmark resource type: ${request.type}`);
       return {
@@ -351,24 +351,30 @@ export function servePods(initial: Pod[]): PodsFixture {
     'resource/servicewrapper.GetSourceStates': (_plugin: string, route: unknown) => ({
       route, types: { [type]: { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count } },
     }),
-    'resource/servicewrapper.OpenSourceView': (_plugin: string, request: HostSourceViewRequest) => {
-      if (request.target.type !== type) throw new Error(`Unsupported benchmark resource type: ${request.target.type}`);
+    // The runtime's client of the data service is hand-written (`Call.ByName`), so its handlers are named by the end of the Go method, as `actions.Service.Run` is.
+    'viewdata.Service.Open': ({ binding, targetId }: { binding: string; targetId?: string }) => {
+      const bound = JSON.parse(binding) as Pick<HostSourceViewRequest, 'updates'> & { connection: string; type: string; scope: HostSourceViewRequest['target']['scope']; representation: string };
+      if (bound.type !== type) throw new Error(`Unsupported benchmark resource type: ${bound.type}`);
       const viewId = `bench-${++nextView}`;
-      const mode = request.updates === 'none' ? 'snapshot' : 'snapshotAndUpdates';
+      const mode = bound.updates === 'none' ? 'snapshot' : 'snapshotAndUpdates';
+      const request: HostSourceViewRequest = {
+        targetId: targetId ?? viewId, updates: bound.updates,
+        target: { route: { connection: bound.connection }, provider, authority, type: bound.type, scope: bound.scope ?? [], representation: bound.representation },
+      };
       views.set(viewId, {
         request, mode, generation: 0, sequence: 0, complete: false, following: false,
         snapshotBatches: 0, snapshotRecords: 0, snapshotEnds: 0, changeEvents: 0, upserts: 0, removes: 0, resets: 0,
       });
-      return { viewId, topic: `resource/source-view/${viewId}`, mode };
+      return { viewId, mode, target: request.target };
     },
-    'resource/servicewrapper.SyncSourceView': (_plugin: string, viewId: string) => sync(viewId),
-    'resource/servicewrapper.RefreshSourceView': (_plugin: string, viewId: string) => sync(viewId),
-    'resource/servicewrapper.CloseSourceView': (_plugin: string, viewId: string) => {
+    'viewdata.Service.Sync': (viewId: string) => sync(viewId),
+    'viewdata.Service.Refresh': (viewId: string) => sync(viewId),
+    'viewdata.Service.Close': (viewId: string) => {
       const view = views.get(viewId);
       if (view) {
         view.following = false;
         view.resets++;
-        emit(`resource/source-view/${viewId}`, { viewId, viewGeneration: String(view.generation || 1),
+        tell({ viewId, viewGeneration: String(view.generation || 1),
           sequence: String(++view.sequence), kind: 'reset', reset: { reason: 'closed', message: '' } });
         views.delete(viewId);
       }

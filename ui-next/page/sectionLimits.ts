@@ -1,0 +1,149 @@
+import type { DetailSection } from '@omniviewdev/runtime/ui/pages/v1';
+
+// What a view may draw of the sections that hold rows. A plugin's rows are data from outside, so what the page mounts is bounded here, before a row is mapped or a node is made: a section over its limit shows its first rows and a fixed line says how many
+// it left out. The numbers are four times what the first-party pages produce (a Details card of about 25 pairs, a list of at most 50 rows, a table of about 100 rows of 7 columns), and the same for every plugin.
+
+export const SECTION_LIMITS = Object.freeze({
+  /** The sections of one view. */
+  sections: 64,
+  /** The pairs of a key-value section. */
+  pairs: 128,
+  /** The rows of a list section. */
+  listRows: 200,
+  /** The rows of a table section. */
+  tableRows: 500,
+  /** The columns of a table section. */
+  columns: 24,
+  /** The cells of every section of a view together (a pair is one, a list row is three, a table row is its columns): a view that asks for more has its first sections drawn whole and its later ones cut. */
+  cells: 10_000,
+});
+
+/** What the limits cut of one section: how many rows and columns were left out. */
+export type Cut = {
+  readonly hiddenRows: number;
+  readonly hiddenColumns: number;
+};
+
+export type LimitedSections = {
+  /** The page's own value of each section, the first `SECTION_LIMITS.sections` of them, without the ones that have no cell left to draw. A section of a kind that holds no rows is the plugin's own object. */
+  readonly sections: readonly DetailSection[];
+  /** For a section the limits cut, by the page's own value of it. */
+  readonly cuts: ReadonlyMap<DetailSection, Cut>;
+};
+
+/** A member of an object, only when it is an own data property: a getter is not run and a member that is not enumerable is not there. */
+export function own(object: unknown, name: string): unknown {
+  if (typeof object !== 'object' || object === null) {
+    return undefined;
+  }
+
+  const found = Object.getOwnPropertyDescriptor(object, name);
+  return found?.enumerable === true && 'value' in found ? found.value : undefined;
+}
+
+/** How many cells one row of a section can mount: a pair is one, a list row its state, its title and its trailing value, a table row one for each column. */
+const CELLS_OF_LIST_ROW = 3;
+
+/** What every section has. */
+const COMMON = ['id', 'title', 'count', 'action', 'priority', 'placement'] as const;
+
+/**
+ * The members the page reads of each kind of section, besides its kind, and, for a kind that holds rows, its rows and its columns. The page's own value of a section holds these and no other member: it is what every later reader (`hasContent`, the
+ * columns, the card) reads, so nothing after `limitSections` touches the plugin's object. A kind that is not here is not a kind of this contract, and the section is left out.
+ */
+const MEMBERS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  kv: [...COMMON, 'columns', 'labelWidth'],
+  list: COMMON,
+  table: [...COMMON, 'getRowKey', 'lines', 'groupStart'],
+  tags: [...COMMON, 'items', 'visible'],
+  stats: [...COMMON, 'items', 'columns'],
+  bar: [...COMMON, 'label', 'parts', 'max', 'legend'],
+  chart: [...COMMON, 'label', 'series', 'range', 'format', 'min', 'max', 'thresholds', 'height'],
+  donut: [...COMMON, 'label', 'parts', 'center', 'centerNote', 'legend'],
+});
+
+/** The words of a section whose kind cannot be read, already told of: one line however many a plugin gives. */
+let toldOfKind = false;
+
+/** Forgets what was told of, so that a test starts from nothing. */
+export function forgetKindRefusal(): void {
+  toldOfKind = false;
+}
+
+/** The lists already taken, by the plugin's array: a table keeps its rows and its columns while the plugin gives the same arrays, so the page hands it the same lists. */
+const taken = new WeakMap<readonly unknown[], { readonly limit: number; readonly length: number; readonly list: readonly unknown[] }>();
+
+/** The first `limit` members of a list, taken with the language's own `slice` (the plugin's array may say another): nothing when it is not a list or cannot be read. */
+function firstOf(value: unknown, limit: number): readonly unknown[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const kept = taken.get(value);
+  if (kept?.limit === limit && kept.length === value.length) {
+    return kept.list;
+  }
+
+  try {
+    const list = Array.prototype.slice.call<readonly unknown[], [number, number], unknown[]>(value, 0, limit);
+    taken.set(value, { limit, length: value.length, list });
+    return list;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The sections of a view as the page draws them. The view's `sections` is read once, as own data (a getter, or a value that is no list, is no sections); the first `SECTION_LIMITS.sections` are taken with the language's own `slice`. Each section is
+ * read once, member by member, as own data (a getter is never run, an inherited member is not there, and the plugin's object is never spread: a spread runs every getter it has, used or not) into the page's OWN value, which is all that is read after.
+ * A section whose kind is not an own data member naming a kind of the contract is left out (a kind that cannot be read is told of once, with its code). A section that holds rows (key-value, list, table) is cut to its own limit and to what is left of the
+ * view's cells, with its rows and columns as the bounded lists the page took; rows or columns that are not a list, or cannot be read or sliced, are none, and the section is then drawn as a section whose rows are not there, which its own card says.
+ */
+export function limitSections(view: unknown): LimitedSections {
+  const cuts = new Map<DetailSection, Cut>();
+  let budget = SECTION_LIMITS.cells;
+  const kept: DetailSection[] = [];
+  for (const section of firstOf(view, SECTION_LIMITS.sections) ?? []) {
+    const kind = own(section, 'kind');
+    if (typeof section !== 'object' || section === null || typeof kind !== 'string' || !Object.hasOwn(MEMBERS, kind)) {
+      if (typeof section === 'object' && section !== null && kind === undefined && 'kind' in section && !toldOfKind) {
+        toldOfKind = true;
+        console.warn('[detail] a section of a view was refused: kind');
+      }
+
+      continue;
+    }
+
+    const names = MEMBERS[kind] ?? [];
+    if (kind !== 'kv' && kind !== 'list' && kind !== 'table') {
+      // A kind that holds no rows: the page's own value of it, member by member.
+      kept.push(Object.fromEntries([...names.map((name) => [name, own(section, name)]), ['kind', kind]].filter(([, member]) => member !== undefined)));
+      continue;
+    }
+
+    const given: unknown = own(section, 'rows');
+    const cap = kind === 'kv' ? SECTION_LIMITS.pairs : kind === 'list' ? SECTION_LIMITS.listRows : SECTION_LIMITS.tableRows;
+    const columnsGiven: unknown = kind === 'table' ? own(section, 'columns') : undefined;
+    const columns = firstOf(columnsGiven, SECTION_LIMITS.columns);
+    const perRow = kind === 'list' ? CELLS_OF_LIST_ROW : kind === 'table' ? Math.max(1, columns?.length ?? 0) : 1;
+    const total = Array.isArray(given) ? (given as readonly unknown[]).length : 0;
+    const shown = Math.min(total, cap, Math.floor(budget / perRow));
+    if (shown === 0 && total > 0) {
+      continue;
+    }
+
+    const rows = firstOf(given, shown);
+    budget -= (rows?.length ?? 0) * perRow;
+    // The page's own value of the section: a plain object of the members it reads, no more. One cast, for what `Object.fromEntries` cannot type.
+    const mine = Object.fromEntries([...names.map((name) => [name, own(section, name)]), ['kind', kind], ['rows', rows], ...(kind === 'table' ? [['columns', columns]] : [])].filter(([, member]) => member !== undefined)) as unknown as DetailSection;
+    const hiddenRows = rows === undefined ? 0 : total - rows.length;
+    const hiddenColumns = columns === undefined || !Array.isArray(columnsGiven) ? 0 : (columnsGiven as readonly unknown[]).length - columns.length;
+    if (hiddenRows > 0 || hiddenColumns > 0) {
+      cuts.set(mine, { hiddenRows, hiddenColumns });
+    }
+
+    kept.push(mine);
+  }
+
+  return { sections: kept, cuts };
+}

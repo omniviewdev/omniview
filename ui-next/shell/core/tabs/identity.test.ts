@@ -73,7 +73,7 @@ describe('the facets the host adds to a plugin\'s own: scope, the parent crumb, 
 });
 
 describe('what every surface reads from a tab (ch16 TI1)', () => {
-  it('appends the qualifier to the label, the accessible name, the tooltip and the path leaf, and nothing builds its own', () => {
+  it('appends the qualifier to the label, the accessible name, the tooltip\'s place and the path leaf, and nothing builds its own', () => {
     const h = boot({ home: false });
     const a = h.open(service('api', 'checkout', 'one'));
     const b = h.open(service('api', 'payments', 'one'), { how: 'new' });
@@ -84,11 +84,11 @@ describe('what every surface reads from a tab (ch16 TI1)', () => {
     expect(ia.qualifier).toBe('checkout');
     expect(ia.label).toBe('api · Service · checkout');
     expect(ia.name).toBe('api · Service, one, checkout');
-    expect(ia.tip).toBe('Stack › one › Services › api · checkout');
+    expect(ia.place).toEqual(['Services', 'api · checkout']);
     expect(ia.path.map((crumb) => crumb.label)).toEqual(['Stack', 'one', 'Services', 'api · checkout']);
     expect(identity(h, b).label).toBe('api · Service · payments');
     // A tab that reads differently from every other carries no qualifier.
-    expect(identity(h, c)).toMatchObject({ qualifier: '', label: 'worker · Service', tip: 'Stack › one › Services › worker' });
+    expect(identity(h, c)).toMatchObject({ qualifier: '', label: 'worker · Service', place: ['Services', 'worker'] });
   });
 
   it('tells two objects of one name in two connections apart, by the connection', () => {
@@ -99,7 +99,7 @@ describe('what every surface reads from a tab (ch16 TI1)', () => {
     expect(identity(h, b).label).toBe('api · Service · two');
     // The path already names the connection, so the leaf does not repeat it.
     expect(identity(h, a).path.map((crumb) => crumb.label)).toEqual(['Stack', 'one', 'Services', 'api']);
-    expect(identity(h, a).tip).toBe('Stack › one › Services › api');
+    expect(identity(h, a).place).toEqual(['Services', 'api']);
   });
 
   it('gives two pages of one title the plugin\'s own section crumb, and drops the qualifier again when the twin closes', () => {
@@ -119,19 +119,19 @@ describe('what every surface reads from a tab (ch16 TI1)', () => {
     const a = h.open(cloudPage('instances', { region: 'us-east-1' }));
     const b = h.open(cloudPage('instances', { region: 'us-east-1' }), { how: 'new' });
     expect([identity(h, a).qualifier, identity(h, b).qualifier]).toEqual(['', '']);
-    expect(identity(h, s)).toMatchObject({ label: 'Settings', tip: '', name: 'Settings', qualifier: '' });
+    expect(identity(h, s)).toMatchObject({ label: 'Settings', place: [], name: 'Settings', qualifier: '' });
     expect(identity(h, home).label).toBe('Home');
   });
 
-  it('does not repeat the plugin name in the tooltip when the path starts with it, and puts the scope first when the path leaves it out', () => {
+  it('leaves the plugin\'s name and the crumb that says the connection out of the tooltip\'s place, which the card has a line for each of, and touches no other crumb', () => {
     const h = boot({ home: false });
     const a = h.open(cloudPage('instances', { region: 'eu-1' }));
-    expect(identity(h, a).tip).toBe('Cloud › eu-1 › Compute › Instances');
+    expect(identity(h, a).place).toEqual(['Compute', 'Instances']);
     // A path that does not start with the plugin's name is untouched.
     const database = h.store.open(dest('database', 'instances'), { how: 'new' });
     expect(database.status).toBe('done');
     const id = database.status === 'done' ? database.id : '';
-    expect(identity(h, id).tip).toBe('Cloud › DATABASE › Instances');
+    expect(identity(h, id).place).toEqual(['DATABASE', 'Instances']);
   });
 
   it('says what a tab\'s accessible name holds: the title, the scope, and the qualifier unless the scope already is it', () => {
@@ -147,9 +147,9 @@ describe('what every surface reads from a tab (ch16 TI1)', () => {
     const a = h.open(cloudPage('instances', { region: 'us-east-1' }));
     const b = h.open(cloudPage('instances', { region: 'eu-west-1' }), { how: 'new' });
     for (const id of [a, b]) {
-      const { label, name, tip, qualifier, path } = identity(h, id);
+      const { label, name, place, qualifier, path } = identity(h, id);
       // The harness's scope has the id `acme/<region>` and the label `<region>`.
-      expect(JSON.stringify([label, name, tip, qualifier, path.map((crumb) => crumb.label)])).not.toContain('acme/');
+      expect(JSON.stringify([label, name, place, qualifier, path.map((crumb) => crumb.label)])).not.toContain('acme/');
     }
   });
 

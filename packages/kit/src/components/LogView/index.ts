@@ -1,16 +1,23 @@
 export { LogView } from './LogView';
 export type { LogViewProps } from './LogView';
 export { createLogViewControls } from './LogViewControls';
-export type { LogViewControls, LogViewCopy, LogViewState } from './LogViewControls';
+export { createPushLogFeed } from '../../log/pushFeed';
+export type { PushLogFeed, PushLogFeedOptions } from '../../log/pushFeed';
+export type { LogSourceCounts, LogViewControls, LogViewCopy, LogViewRow, LogViewRows, LogViewState } from './LogViewControls';
 export type {
   LogFeed,
   LogFeedBatch,
   LogFeedCause,
+  LogFeedDimension,
   LogFeedLevel,
   LogFeedLine,
+  LogFeedOrigin,
   LogFeedSnapshot,
   LogFeedSource,
+  LogFeedSourceReplay,
+  LogFeedSourceState,
   LogFeedState,
   LogFeedStats,
+  LogLevel,
   LogTimestamps,
 } from '../../log/types';

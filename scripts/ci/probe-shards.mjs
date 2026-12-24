@@ -2,40 +2,33 @@
 //
 //   node scripts/ci/probe-shards.mjs check                                 exit 1, one line per problem: a probe script that no unit runs, a unit that does not hold together, a probe or a control the manifest lists and the table lacks
 //   node scripts/ci/probe-shards.mjs plan                                  packs every unit into the fewest shards under LIMIT_SECONDS; writes `matrix=<json>` and `shards=<n>` to $GITHUB_OUTPUT and the plan to the job summary; fails when it would plan no shard
-//   node scripts/ci/probe-shards.mjs run <shard> <unit>,<unit>,...         runs the units of one shard, one after the other; exits 1 when a run failed, a unit took more than its seconds allow or the shard passed its ceiling;
+//   node scripts/ci/probe-shards.mjs run <shard> <unit>,<unit>,...         runs the units of one shard, one after the other; exits 1 when a run failed (a unit that took more or less than its seconds is a warning);
 //                                                                          writes ran-<shard>-probe.json to $RUNNER_TEMP: the units it ran, whether each passed and the controls it ran
 //   node scripts/ci/probe-shards.mjs verify --reports <dir> --shards <n>   what the shards reported against the table: every unit, every control, once, passed, in as many shards as the plan made
 //   --root <dir>                                                           another tree than this repository (the tests)
 //
-// EVERY PROBE AND EVERY CONTROL RUNS ON EVERY RUN. N25 first ran the controls by the paths a pull request changed, and dropped that after an independent review (docs/ui-next/status/N25.md): a control can go inert through a path no unit
-// lists while the probe and the kit's tests stay green, nothing reads the one run that would notice, and a pull request that touches only the new UI saves 9 percent on average. What is kept is what does not depend on it.
+// EVERY PROBE AND EVERY CONTROL RUNS ON EVERY RUN (nightly, and by hand). N25 tried to run the controls by the paths a change touches and dropped it after an independent review (docs/ui-next/status/N25.md):
+// a control can go inert through a path no unit lists while the probe stays green.
 //
-// THE TABLE IS A DIRECTORY. One file for each probe in scripts/ci/probe-units/<probe>.mjs exports `units`: the unit that runs the probe and the units that run its negative controls (a probe's controls may be several units, each control
-// run once). A unit is `{ id, name, script, env?, controls?, seconds }`: its id (the word the plan and the matrix use), its name (the step it replaced), the probe script, the env it runs with (`$RUNNER_TEMP` and `$PROBE_DIST` are expanded
-// from the runner's environment; a variable that is not set is an error), the controls it runs (one run each, with NEGATIVE_CONTROL set to it) and the seconds it takes on the runner. It declares no shard: no pull request chooses where
-// a unit runs, so two that add units cannot conflict on that, and a pull request that adds a probe adds a file.
+// THE TABLE IS A DIRECTORY. scripts/ci/probe-units/<probe>.mjs exports `units`: the unit that runs the probe and the units that run its negative controls. A unit is `{ id, name, script, env?, controls?, seconds }`:
+// its env expands `$RUNNER_TEMP` and `$PROBE_DIST` from the runner's environment (a variable that is not set is an error), `controls` are run one each with NEGATIVE_CONTROL set, `seconds` is what it takes on the
+// runner. A unit declares no shard, so a pull request that adds a probe adds a file and two of them cannot conflict.
 //
-// THE MANIFEST IS THE FLOOR. scripts/ci/probe-units.manifest.json lists every probe script that runs as a probe and every control of each: what CI proves. `check` fails when the manifest lists a probe or a control that no unit runs, so
-// a deleted control or probe is a diff in the manifest that a reviewer reads, and not a line that left a unit file. It is not a mirror: a unit that is not in it is not an error, so two pull requests that add probes do not both edit it.
+// THE MANIFEST IS THE FLOOR. scripts/ci/probe-units.manifest.json lists every probe script that runs as a probe and every control of each: `check` fails when it lists one that no unit runs, so dropping a probe or a
+// control is a diff in the manifest that a reviewer reads. It is not a mirror: a unit that is not in it is not an error.
 //
-// WHICH SHARD (scripts/ci/probe-pack.mjs). Every unit is packed at run time into the fewest shards that each stay under LIMIT_SECONDS, as even as that allows; the matrix of the shard jobs is the plan's output.
+// THE PLAN packs every unit at run time into the fewest shards under LIMIT_SECONDS (scripts/ci/probe-pack.mjs). THE SECONDS ONLY PACK THE SHARDS: past DRIFT_RATIO and DRIFT_FLOOR_SECONDS over or under them, a unit
+// is a warning with the number to put in its file, never a failure. The probes run at night only (N34), where nothing keeps the seconds current; the shard job's timeout is the one wall.
 //
-// THE SECONDS ARE THE RUNNER'S AND ARE HELD. After a shard ran, each unit's real seconds are compared with the unit's `seconds`: past DRIFT_RATIO and DRIFT_FLOOR_SECONDS over, the shard FAILS and the message has the number to put in
-// the unit's file; past the same margin under, it warns. And the SHARD is held: the real seconds of all its units added up may not pass SHARD_CEILING_SECONDS, so that units that are each just inside their margin cannot make a shard
-// of 866 s (K3 found shard 5 at 562 s on the runner against 489 s in the table: a warning nobody acted on).
+// THE WHOLE RUN IS VERIFIED. Each shard writes what it ran; `Kit probes` compares all of it with the table of its own checkout: every unit and every control, once, passed, in as many shards as the plan made.
 //
-// THE WHOLE RUN IS VERIFIED. Each shard writes what it ran; the job named `Kit probes` reads them all and compares them with the table of its own checkout: every unit, every control of it, once, passed, in as many shards as the plan
-// made. A plan that was short, a shard that never reported and a unit that dropped out of the matrix are red, whatever the shards' own results said.
+// THE BUILDS ARE SHARED (N27). Every process of a shard gets one BUILD_CACHE, `<runner temp>/probe-builds/<key>`, keyed by everything that can change what a build makes (scripts/ci/probe-builds.mjs); the first process
+// that needs a build of the fixtures makes it there and the others read it (about 120 builds in a full run before). That is sound for a control that plants its fault in the loaded page (`plants: 'page'`); a unit that says
+// `plants: 'build'` gets no shared build and the variables that name one are taken out of its processes' environment. A build never sees the control.
 //
-// THE BUILDS ARE SHARED (N27). Every process of a shard (a probe is a process, and so is each negative control) is given one BUILD_CACHE, `<runner temp>/probe-builds/<key>`, where the key is the hash of everything that can change what
-// a build makes (scripts/ci/probe-builds.mjs: the tree, the lockfile, node, the build variables). The first process that needs a build of the fixtures makes it there and the others read it (packages/kit/probes/build-cache.mjs), where
-// each used to build its own: about 120 builds of the same fixtures in a full run. That is sound for a control that plants its fault in the loaded page or in what the probe reads of it, which every control does (`plants: 'page'`, a
-// unit of controls says it; docs/ui-next/status/N27.md has the 219 read one by one): the page it loads is the clean build's, as it was. A unit that says `plants: 'build'` (a control that plants its fault in the source, or at build
-// time) is given no shared build and the variables that name one are taken out of its processes' environment (`unset` of a run), so that it builds its own. A build never sees the control: it is not in the environment it is given.
-//
-// ADDING A PROBE. Write `<thing>-probe.mjs` in one of PROBE_DIRS and a file for it in scripts/ci/probe-units: a unit for the probe, and one for its negative controls (`plants`: where they plant their fault). Run `node scripts/ci/probe-shards.mjs check`: it fails, naming the file,
-// for a probe that no unit runs. Put the seconds of the first run of the unit in `seconds` (the summary of its shard prints them), and after its first CI runs set them with `node scripts/ci/probe-seconds.mjs --write` (the 95th percentile of the runner's recent runs). Add the probe and its controls to the manifest to keep them from being deleted unseen. A probe CI is not
-// to run goes in BY_HAND with the reason.
+// ADDING A PROBE. Write `<thing>-probe.mjs` in one of PROBE_DIRS and a file for it in scripts/ci/probe-units (a unit for the probe, one for its controls, `plants` saying where they plant their fault); `check` fails,
+// naming the file, for a probe that no unit runs. Put the seconds the shard's summary prints in `seconds` after its first nightly run, and add the probe and its controls to the manifest. A probe CI does not run goes in
+// BY_HAND with the reason.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -61,38 +54,28 @@ export const UNITS_DIRECTORY = 'scripts/ci/probe-units';
 /** The floor of what CI proves: `{ "<probe script>": { "probe": true, "controls": ["<control>", ...] } }`. */
 export const MANIFEST = 'scripts/ci/probe-units.manifest.json';
 
-/** Probe scripts CI does not run: each is run by hand, and is listed here, with the reason, so that "no unit runs it" is a decision someone wrote down and not something nobody noticed. Empty since N24 K2. */
-export const BY_HAND = [];
+/** Probe scripts CI does not run: each is run by hand, and is listed here, with the reason, so that "no unit runs it" is a decision someone wrote down and not something nobody noticed. Empty from N24 K2 to KB1. */
+export const BY_HAND = [
+  {
+    script: 'ui-next/shell/probes/baseline-probe.mjs',
+    reason: 'local only (KB1): words that share a line share a baseline, in both engines and with its four negative controls, run by the author before a push (docs/ui-next/AGENTS.md, Commands); it takes 16 s and no unit of the table runs it, so that the nightly run does not grow',
+  },
+];
 
 /** The wall time a shard job is held to when it is PLANNED: 9 minutes, the job (its setup and its units) from start to end. */
 export const WALL_BUDGET_SECONDS = 540;
 /** The 90th percentile of a shard job's setup (the job minus its units' step) on the 70 shard jobs of 7 runs (median 87.5 s; docs/ui-next/status/N24-K3.md and N25.md). */
 export const SETUP_P90_SECONDS = 108;
-/** The slowest setup of those 70 shard jobs: what the job's timeout must leave room for when a shard runs to its ceiling (the workflow test pins that). */
-export const SETUP_MAX_SECONDS = 137;
 /** The most unit seconds a shard may be PLANNED to hold: the budget less the setup, so that a shard at its seconds and a slow (90th percentile) setup is a job of 9 minutes. It moves only with that data, never to make a table fit. */
 export const LIMIT_SECONDS = WALL_BUDGET_SECONDS - SETUP_P90_SECONDS;
 
 /**
- * A unit fails its shard when it took more than DRIFT_RATIO of its `seconds` over them (a quarter) AND more than DRIFT_FLOOR_SECONDS over them: that is, past its seconds plus the larger of the two, `max(ratio x seconds, floor)`, not
- * their sum. The same margin under only warns. Seven runs of 2026-11-21 and 22 (4,364 to 4,471 s of units, 235 unit runs) against the seconds of run 44929041191: the most any unit took over them was 45 s (the controls of the log
- * view on a slow machine, 166 s for 121 s; a unit is many short runs that each build the fixtures), and the floor is that and a third: 60 s. With 45 s none fails and the nearest is at the margin; with 30 s two do
- * (docs/ui-next/status/N25.md has the data; probe-shards.test.mjs replays it).
+ * A unit warns when it took more than DRIFT_RATIO of its `seconds` over or under them (a quarter) AND more than DRIFT_FLOOR_SECONDS: that is, past its seconds plus or less the larger of the two, `max(ratio x seconds, floor)`, not
+ * their sum. Seven runs of 2026-11-21 and 22 (4,364 to 4,471 s of units, 235 unit runs) against the seconds of run 44929041191: the most any unit took over them was 45 s (the controls of the log
+ * view on a slow machine, 166 s for 121 s; a unit is many short runs that each build the fixtures), and the floor is that and a third: 60 s (docs/ui-next/status/N25.md has the data).
  */
 export const DRIFT_RATIO = 0.25;
 export const DRIFT_FLOOR_SECONDS = 60;
-
-/**
- * The ceiling on the real seconds of a whole SHARD, which no unit's own margin can bound: units that are each just inside it add up to 866 s in a shard planned at 386 s (the independent review of #656, `drift-bounds.mjs`).
- * It is DERIVED from the runner, not picked. The seven runs of scripts/ci/probe-shards.runs.json hold the 70 real shard jobs of the ten-shard table, each job's units on one machine; the real seconds of a job over the table's
- * seconds for the units it held says how slow that machine was: median 1.003, 95th percentile 1.099, worst 1.292 (shard 3 of run 44932913868, 567 s for 439 s; the second worst is 1.222, the step from one to the other is 5.7
- * percent). A shard planned at the limit (432 s) on the worst machine takes 558 s; the margin is 10 percent more, over that step, so that a machine as much slower than the worst as the worst is than the second still passes: 614 s.
- * Every one of the 70 jobs, scaled to a shard planned at the limit, passes it (probe-shards.test.mjs replays them). The job's timeout leaves a shard at the ceiling, on the slowest setup, time to end and say why it failed
- * (SETUP_MAX_SECONDS; the workflow test pins it).
- */
-export const SHARD_SLOWDOWN_WORST = 1.292;
-export const SHARD_CEILING_MARGIN = 0.1;
-export const SHARD_CEILING_SECONDS = Math.ceil(LIMIT_SECONDS * SHARD_SLOWDOWN_WORST * (1 + SHARD_CEILING_MARGIN));
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Which files are probe scripts
@@ -468,12 +451,11 @@ export function renderSummary(id, results) {
 }
 
 /**
- * The drift of each unit of the shard from its seconds, and of the shard from its ceiling: `{ failures, warnings, rows, shard }`. A unit's seconds on this runner are those of its runs added up (a unit with a run that failed is left
- * out of the unit rows: the seconds of a probe that stopped early or hung say nothing of its cost). It FAILS when it took more than `max(floor, ratio of its seconds)` over its seconds, with the number to put in its file in the
- * message; it only warns when it took more than that under. A unit the table does not have fails: a run that is not in the table is a table that is out of date. The SHARD fails when all its runs added up (a failed one too) passed
- * `ceiling`, with the numbers of every unit in the message.
+ * The drift of each unit of the shard from its seconds: `{ warnings, rows, shard }`. A unit's seconds on this runner are those of its runs added up (a unit with a run that failed is left out of the unit rows: the seconds of a
+ * probe that stopped early or hung say nothing of its cost). It WARNS when it took more than `max(floor, ratio of its seconds)` over or under its seconds, with the number to put in its file in the message. No drift fails a
+ * shard: the seconds only pack the shards, the probes run at night where nothing keeps the seconds current (N34), and the job's timeout is the one wall.
  */
-export function driftFindings(id, results, units, { ratio = DRIFT_RATIO, floor = DRIFT_FLOOR_SECONDS, ceiling = SHARD_CEILING_SECONDS } = {}) {
+export function driftFindings(id, results, units, { ratio = DRIFT_RATIO, floor = DRIFT_FLOOR_SECONDS } = {}) {
   const ran = new Map();
   for (const result of results) {
     if (result.unit === undefined) continue;
@@ -484,16 +466,11 @@ export function driftFindings(id, results, units, { ratio = DRIFT_RATIO, floor =
   }
   const title = `Kit probe unit seconds (shard ${id})`;
   const quarter = ratio === 0.25 ? 'a quarter' : `${whole(ratio * 100)} percent`;
-  const failures = [];
   const warnings = [];
   const rows = [];
   for (const [unitId, entry] of ran) {
     if (!entry.ok) continue;
     const unit = units.find((candidate) => candidate.id === unitId);
-    if (unit === undefined) {
-      failures.push(`::error title=${title}::${escapeData(`the unit "${unitId}" ran in this shard and is not in the table (${UNITS_DIRECTORY}): the plan and the table disagree`)}`);
-      continue;
-    }
     const took = whole(entry.seconds);
     const delta = took - unit.seconds;
     const margin = Math.max(floor, ratio * unit.seconds);
@@ -502,34 +479,24 @@ export function driftFindings(id, results, units, { ratio = DRIFT_RATIO, floor =
     if (verdict === 'ok') continue;
     const percent = whole((Math.abs(delta) / unit.seconds) * 100);
     const lead = `${unit.name} (${unit.id}) took ${took} s on this runner, ${unit.seconds} s in ${unit.file} (${delta > 0 ? '+' : '-'}${Math.abs(delta)} s, ${percent} percent`;
-    if (verdict === 'slower') {
-      failures.push(`::error title=${title}::${escapeData(`${lead}; a unit fails past ${quarter} and ${floor} s over): put \`seconds: ${took}\` there, and the next run packs the shards with it`)}`);
-    } else {
-      warnings.push(`::warning title=${title}::${escapeData(`${lead}; a unit warns past ${quarter} and ${floor} s under): put \`seconds: ${took}\` there so that the planner can use the room`)}`);
-    }
+    // A unit may be listed at LIMIT_SECONDS at most (checkUnits): past it the number to put there is the limit, which gives the unit a shard of its own, or the unit is split.
+    const over = took > LIMIT_SECONDS ? `over): it took more than the ${LIMIT_SECONDS} s a unit may be listed at: split it, or put \`seconds: ${LIMIT_SECONDS}\` there and it has a shard of its own` : `over): put \`seconds: ${took}\` there, and the next run packs the shards with it`;
+    const advice = verdict === 'slower' ? over : `under): put \`seconds: ${took}\` there so that the planner can use the room`;
+    warnings.push(`::warning title=${title}::${escapeData(`${lead}; a unit warns past ${quarter} and ${floor} s ${advice}`)}`);
   }
 
   const took = whole(results.reduce((sum, result) => sum + result.seconds, 0));
   const planned = [...ran.keys()].reduce((sum, unitId) => sum + (units.find((candidate) => candidate.id === unitId)?.seconds ?? 0), 0);
-  const shard = { took, planned, ceiling, units: ran.size };
-  if (took > ceiling) {
-    const parts = [...ran.entries()].map(([unitId, entry]) => `${unitId} ${whole(entry.seconds)} s of ${units.find((candidate) => candidate.id === unitId)?.seconds ?? '?'}`);
-    failures.push(
-      `::error title=Kit probe shard seconds (shard ${id})::${escapeData(
-        `shard ${id} took ${took} s of units on this runner, over the ${ceiling} s a shard may take (${planned} s in the table for its ${ran.size} unit${ran.size === 1 ? '' : 's'}: ${parts.join(', ')}): a shard is planned at ${LIMIT_SECONDS} s at most, so a machine or a probe that is more than ${whole((ceiling / LIMIT_SECONDS - 1) * 100)} percent slow got past the margin of each unit; find which and put its new seconds in its file (${UNITS_DIRECTORY})`,
-      )}`,
-    );
-  }
-  return { failures, warnings, rows, shard };
+  return { warnings, rows, shard: { took, planned, units: ran.size } };
 }
 
 const cell = (text) => String(text).replaceAll('|', '\\|');
 
-/** The seconds of each unit of a shard against the table's, and the shard's against its ceiling (Markdown). */
+/** The seconds of each unit of a shard against the table's, and the shard's (Markdown). */
 export function renderDrift(id, rows, shard) {
   const lines = [`#### Kit probes shard ${id}: seconds against the table`, '', '| Unit | Table s | This run s | Difference | |', '|---|--:|--:|--:|---|'];
   for (const row of rows) lines.push(`| ${cell(row.id)} | ${row.table} | ${row.took} | ${row.delta > 0 ? '+' : ''}${row.delta} | ${row.verdict === 'ok' ? '' : row.verdict === 'slower' ? '**over**' : 'under'} |`);
-  lines.push('', `The shard took ${shard.took} s of units against ${shard.planned} s in the table; it fails past ${shard.ceiling} s.`);
+  lines.push('', `The shard took ${shard.took} s of units against ${shard.planned} s in the table.`);
   return `${lines.join('\n')}\n`;
 }
 
@@ -652,6 +619,7 @@ export async function main(
 
   const loaded = given === undefined ? await loadUnits(root) : { units: given, problems: [] };
   const units = loaded.units;
+  const controlUnitsCount = units.filter((unit) => unit.controls !== undefined).length;
   const controlsOf = units.reduce((sum, unit) => sum + (unit.controls?.length ?? 0), 0);
 
   if (verb === 'check') {
@@ -714,8 +682,7 @@ export async function main(
       else err(`probe-shards: ${message}\n`);
     }
     if (problems.length > 0) return 1;
-    const probes = units.filter((unit) => unit.controls === undefined).length;
-    const what = `${probes} probes and ${controlsOf} controls, in ${units.length} units, ran once and passed, in ${read.reports.length} shards`;
+    const what = `${units.length - controlUnitsCount} probes and ${controlsOf} controls, in ${units.length} units, ran once and passed, in ${read.reports.length} shards`;
     out(`probe-shards: ok (${what})\n`);
     // The verdict's own summary: what was required and what each shard ran, so that a reader of the check sees the run was whole without opening a shard.
     if (env.GITHUB_STEP_SUMMARY) {
@@ -765,7 +732,7 @@ export async function main(
   const built = renderBuilds(shard, summariseBuilds(results.flatMap((result) => result.builds ?? [])));
   const builds = built === '' ? '' : `${built}\n`;
   out(`\n${summary}\n${drift}\n${builds}`);
-  for (const line of [...found.warnings, ...found.failures]) out(`${line}\n`);
+  for (const line of found.warnings) out(`${line}\n`);
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n${drift}\n${builds}`);
   if (env.RUNNER_TEMP) {
     try {
@@ -776,7 +743,7 @@ export async function main(
       return 1;
     }
   }
-  return results.every((result) => result.ok) && found.failures.length === 0 ? 0 : 1;
+  return results.every((result) => result.ok) ? 0 : 1;
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

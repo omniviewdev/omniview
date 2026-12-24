@@ -86,7 +86,15 @@ func verifyLifecycleClient(client *lc.Client, id string, protocol int) error {
 
 // ReloadManagedPlugin revalidates cancellation and exact managed source after
 // acquiring the lifecycle lock; a queued old watcher cannot reload a rebound ID.
-func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, generation string) error {
+func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, generation string) (resultErr error) {
+	// Deferred before the lock is taken, so it runs after the lock is released.
+	defer func() {
+		if resultErr == nil {
+			pm.loadWaiting(id)
+		} else {
+			pm.loadWaiting()
+		}
+	}()
 	lock := pm.pluginOpsLock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -102,6 +110,7 @@ func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, ge
 	if record != nil && record.DevPath != source {
 		return fmt.Errorf("installed plugin source changed")
 	}
+	pm.endWaitingRecovery(id)
 	_, err := pm.reloadPluginLocked(id)
 	return err
 }
@@ -118,6 +127,10 @@ func (pm *pluginManager) StopDevPlugin(id string) error {
 	}
 	if !expected.DevMode {
 		return fmt.Errorf("plugin %q is not a development plugin", id)
+	}
+	if expected.IDRefused != nil {
+		// A plugin that the ID rule refuses never ran: there is nothing to stop, and it stays failed with the rule's sentence.
+		return nil
 	}
 	if pm.devServerMgr != nil && pm.devServerMgr.IsManaged(id) {
 		if err := pm.devServerMgr.StopDevServer(id); err != nil {
@@ -154,6 +167,7 @@ func (pm *pluginManager) StopDevPlugin(id string) error {
 	stopped := *record
 	stopped.Backend = nil
 	stopped.Capabilities = nil
+	stopped.UndeclaredCapabilities = nil
 	stopped.ProtocolVersion = 0
 	stopped.Phase = lifecycle.PhaseStopped
 	stopped.LastError = ""
@@ -164,6 +178,17 @@ func (pm *pluginManager) StopDevPlugin(id string) error {
 		stopped.StateMachine.ForcePhase(lifecycle.PhaseStopped, "development plugin stopped")
 	}
 	return nil
+}
+
+// processMayRun says why a process of the plugin may still run, before anything of an interrupted installation is moved or erased (PIDTracker.MayRun).
+func (pm *pluginManager) processMayRun(id string) error {
+	if _, builtin := pm.builtin(id); builtin {
+		return nil
+	}
+	if pm.pidTracker == nil {
+		return errors.New("backend process ownership tracker unavailable")
+	}
+	return pm.pidTracker.MayRun(id)
 }
 
 func (pm *pluginManager) checkBackendRecovery(id string) error {

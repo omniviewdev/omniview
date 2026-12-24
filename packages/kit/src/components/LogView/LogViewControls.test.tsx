@@ -88,6 +88,7 @@ describe('a control object that no view is bound to', () => {
       controls.clear();
     }).not.toThrow();
     expect(controls.copy()).toBeUndefined();
+    expect(controls.rows()).toBeUndefined();
     expect(told).not.toHaveBeenCalled();
   });
 
@@ -326,5 +327,75 @@ describe('Copy', () => {
   it('is nothing for a view that draws nothing', () => {
     const { controls } = mount({ lines: 0 });
     expect(controls.copy()).toBeUndefined();
+  });
+
+  it('says rows for a file, fixed when they are asked for, in the words of Copy: a view that draws lines gives them, a view that draws none gives nothing', () => {
+    const { controls, feed } = mount({ lines: 12 });
+    const rows = controls.rows();
+    expect(rows?.length).toBe(12);
+    expect(rows?.lines).toBe(12);
+    expect(rows?.text(0, 12)).toBe(controls.copy()?.text);
+    feed.emit(5);
+    frame(2);
+    expect(rows?.length).toBe(12);
+    expect(controls.rows()?.length).toBe(17);
+    expect(mount({ lines: 0 }).controls.rows()).toBeUndefined();
+  });
+});
+
+describe('the counts of each source', () => {
+  // What the picker and the strip say of each source: held, evicted, dropped before they were read, and whether that last is the feed's word. They are read through the controls, as of the strip's last tell: at most every 250 ms.
+  const PAIR = [{ id: 'item/a', label: 'a' }, { id: 'item/b', label: 'b' }] as const;
+
+  function mountSources() {
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.emit(20);
+    const controls = createLogViewControls();
+    const view = render(<LogView label="app" feed={feed} controls={controls} />);
+    // The lines of several sources are held for 150 ms by the view, and the first that are drawn are told at once.
+    frame(14);
+    return { feed, controls, view };
+  }
+
+  it('say what the view holds of each source, and nothing of a source it has not heard of', () => {
+    const { controls } = mountSources();
+    expect(controls.sourceCounts('item/a')).toEqual({ retained: 10, evicted: 0, dropped: 0, exact: true });
+    expect(controls.sourceCounts('item/b')).toEqual({ retained: 10, evicted: 0, dropped: 0, exact: true });
+    expect(controls.sourceCounts('item/c')).toBeUndefined();
+  });
+
+  it('are told when a count moves, at the strip\'s pace and not once a frame', () => {
+    const { controls, feed } = mountSources();
+    const told = vi.fn();
+    controls.subscribeCounts(told);
+    for (let step = 0; step < 40; step += 1) {
+      act(() => {
+        feed.emit(1);
+      });
+      frame(1);
+    }
+
+    // 40 frames are 640 ms: with a tell at most every 250 ms, three at the most.
+    expect(told.mock.calls.length).toBeGreaterThan(0);
+    expect(told.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(controls.sourceCounts('item/a')?.retained).toBeGreaterThan(10);
+  });
+
+  it('stop saying anything when the view goes: unbound, the object knows no source, and what listens is told once', () => {
+    const { controls, view } = mountSources();
+    const told = vi.fn();
+    controls.subscribeCounts(told);
+    view.unmount();
+    expect(controls.sourceCounts('item/a')).toBeUndefined();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it('say nothing of a source before a view is bound', () => {
+    const controls = createLogViewControls();
+    expect(controls.sourceCounts('item/a')).toBeUndefined();
+    const told = vi.fn();
+    const stop = controls.subscribeCounts(told);
+    stop();
+    expect(told).not.toHaveBeenCalled();
   });
 });

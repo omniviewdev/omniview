@@ -1,0 +1,22 @@
+/* The frame of the examples: a name before each meter, on a column of 80 px, in a box that is as wide as a detail pane. */
+@layer ov.components {
+  .frame {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    width: 100%;
+    max-width: 420px;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take 2 cells. */
+  [data-example^='Meter/'] {
+    grid-column: span 2;
+  }
+}

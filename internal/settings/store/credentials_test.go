@@ -165,10 +165,14 @@ func TestWithoutTheOptionNoCoreValueIsScrubbed(t *testing.T) {
 	assert.NotEmpty(t, filesContaining(t, dir, scrubPlanted))
 }
 
-func TestTheHostsOwnDefinitionsNameThreeCredentials(t *testing.T) {
-	// main hands the store these definitions. When a core setting becomes a Password
-	// or Sensitive, the store learns it from here, and this test says so.
-	cfg := newConfig([]Option{WithCredentialSettings(coresettings.Definitions(false))})
+func TestTheHostsOwnDefinitionsNameTheirCredentials(t *testing.T) {
+	// main hands the store these definitions and the retired credentials. When a core
+	// setting becomes a Password or Sensitive, or stops being defined, the store learns it
+	// from here, and this test says so.
+	cfg := newConfig([]Option{
+		WithCredentialSettings(coresettings.Definitions(false)),
+		WithRetiredCredentials(coresettings.RetiredCredentials()),
+	})
 
 	var credentials []string
 	for category, ids := range cfg.credentials {
@@ -178,6 +182,29 @@ func TestTheHostsOwnDefinitionsNameThreeCredentials(t *testing.T) {
 	}
 
 	assert.ElementsMatch(t, []string{
+		"telemetry.endpoint_header",
 		"telemetry.auth_value", "telemetry.loki_auth_value", "telemetry.otlp_logs_auth_value",
 	}, credentials)
+}
+
+func TestARetiredCredentialThatAMigrationDropsLeavesNoCopy(t *testing.T) {
+	// The telemetry migration saves the category without the old secret, which no
+	// definition names any more. Named as retired, its bytes are scrubbed all the same.
+	const planted = "retired-sentinel-7d21c0e94b3a"
+	dir := t.TempDir()
+	s, err := Open(filepath.Join(dir, "settings.db"),
+		WithCredentialSettings(coresettings.Definitions(false)),
+		WithRetiredCredentials(coresettings.RetiredCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	require.NoError(t, s.SaveCategory("telemetry", map[string]any{"enabled": true, "loki_auth_value": planted}))
+	require.NotEmpty(t, filesContaining(t, dir, planted))
+
+	values, err := s.LoadCategory("telemetry")
+	require.NoError(t, err)
+	migrated, changed := coresettings.MigrateTelemetryValues(values)
+	require.True(t, changed)
+	require.NoError(t, s.SaveCategory("telemetry", migrated))
+
+	assert.Empty(t, filesContaining(t, dir, planted))
 }

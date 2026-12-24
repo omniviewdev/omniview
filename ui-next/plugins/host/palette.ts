@@ -1,53 +1,110 @@
+import type { ThemeCatalogTheme } from '@omniviewdev/kit';
+import type { Intent, Updates } from '../../shell/updates/store';
+import type { ThemePreview } from '../../appearance';
+import type { ChromeBindings } from '../../shell/chrome/types';
 import {
+  ACCESSIBLE_VIEW_CHORD,
+  ACCESSIBLE_VIEW_COMMAND,
   createAnnouncer,
   createPaletteStore,
+  NEW_TERMINAL,
   normaliseRoute,
   SCREEN_READER_COMMAND,
   screenReaderSaid,
   seedChips,
-  settingsChordText,
+  TAB_PALETTE_COMMANDS,
+  tabCommands,
   TERMINAL_TOOL,
-  toggleChordText,
+  TERMINAL_TOOL_ID,
   togglePanel,
+  togglePanelMaximized,
+  equaliseTool,
+  focusSashOfActivePane,
+  moveToPane,
   type Contributions,
   type Description,
   type OpenPalette,
   type PaletteBindings,
   type PaletteCandidate,
+  type PaletteSeam,
   type PaletteCommandOutcome,
+  type PaletteCommandRef,
   type PaletteScope,
   type PaletteSource,
   type PanelStore,
   type Route,
   type TabsStore,
-  WEB_SETTINGS_CHORD,
 } from '../../shell';
-import { openable } from '../contract/admit';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
+import type { AcceptedAction, KeymapBindings } from '../../shell/chords/bindings';
+import { chordGlyphs } from '@omniviewdev/kit';
+import { shortcutText } from '../../shell/core/keymap/shortcuts';
+import { defaultKeymap, PAGE_SEARCH_KEY, type Keymap } from '../../shell/core/keymap/keymap';
+import { activePageIn } from '../../shell/core/context';
+import type { TabRoute } from '../../shell/core/tabs';
+import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
+import { openable } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
+import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { readKeywords } from '../contract/sidebarKeywords';
-import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
-import { laneNameOf } from './connectionName';
+import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ActionHost } from './actions/host';
+import { actionChordKey, KEYMAP_PROBLEMS, projectChords } from './actions/project/chords';
+import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
+import { triggerAction } from './actions/run';
+import type { ActionItemV1 } from './actions/types';
+import { laneNameOf, type ConnectionNames } from './connectionName';
 import type { HostConnections } from './connections';
+import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
-import { allHostPages, HOST_PLUGIN } from './hostPages';
+import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
+import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
+import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
-import { DEFAULT_RAIL_ICON, failedOf, inRailOrder, railOf } from './rail';
+import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from './rail';
+import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
+import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
+import type { TabNavigation } from './useViewNavigation';
+
+/** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */
+export type ReportCategory = 'bug' | 'slow';
 
 type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
+
+function lostConnection(previous: readonly HostConnection[], next: readonly HostConnection[]): boolean {
+  if (previous === next) {
+    return false;
+  }
+
+  const connected = new Map<string, Set<string>>();
+  for (const row of next) {
+    if (row.state !== 'connected') {
+      continue;
+    }
+
+    const keys = connected.get(row.plugin);
+    if (keys === undefined) {
+      connected.set(row.plugin, new Set([row.key]));
+    } else {
+      keys.add(row.key);
+    }
+  }
+
+  return previous.some(row => row.state === 'connected' && !connected.get(row.plugin)?.has(row.key));
+}
 
 // The host's side of the command palette (ui-next/shell/core/palette is the model, ui-next/shell/palette draws it): the sources the host registers, the commands it can run, what the palette opens
 // with, and what it keeps up to date while the window lives. The model is plugin-agnostic and so is this: what a plugin is called, where its pages are and whether a route can open all come from
 // what the host already answers (`Contributions`, the plugin source, the sidebar nodes a plugin's hook published), and the host's own words are the only ones written here.
 //
-// There are three sources, all of the host's, and each answers synchronously from what the host holds at the moment it is asked: nothing is kept between one question and the next, so there is
-// nothing to go stale. The model scores, filters and ranks what a source returns; a source returns the candidates that could answer and does not look at the query. While the palette is narrowed
-// to a plugin (ch16 S69) the places of the others are not offered, and the host's commands still are.
+// The host's sources answer synchronously from current window state. A source returns candidates without looking at the query; the model scores, filters and ranks them.
+// While the palette is narrowed to a plugin (ch16 S69), it offers that plugin's places and actions alongside the host's own commands.
 //   Pages     the home of each plugin, whatever state it is in, and a row for each page of a plugin that is ready that its sidebar opens (section Go to). A page's row says where it is as the design lab's kind rows do
 //             ("Workloads", the connection first when the palette is not narrowed to it) and is found by the keywords its sidebar entry gives it (`contract/sidebarKeywords.ts`), which the palette ranks as names.
 //   Tabs      the open tabs, in the strip's order (section Tabs).
-//   Commands  what the host can do from here, each with the reason it cannot when it cannot (section Commands).
+//   Commands  what the host can do from here, including actions for the foreground, each with the reason it cannot when it cannot (section Commands).
 // And one more for each provider a plugin that is ready declares (contract/v1.ts, `palette`; `paletteProviders.ts` makes them): registered when the plugin is ready and taken away, with its pending requests and its rows,
 // when it is not (PO1). A plugin's rows open through the tab model exactly as the host's own do, and a command a row names runs the plugin's own function, looked up again immediately before it runs.
 
@@ -55,6 +112,7 @@ type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
 export type HostPaletteDeps = {
   /** The tab model: places open through it, its tabs are listed, and the tab commands run on it. */
   readonly tabs: TabsStore;
+  readonly tabNavigation?: Pick<TabNavigation, 'answered'> | undefined;
   /** The installed plugins and the state each is in. */
   readonly plugins: PluginSource;
   /** What the tab model asks the host: a route's words and whether it can open, and a plugin's home. */
@@ -67,12 +125,29 @@ export type HostPaletteDeps = {
   /** Closes the window, where the app has one of its own. */
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
-  readonly openSettings?: (() => void) | undefined;
+  readonly openSettings?: ((target?: string) => void) | undefined;
+  /** The window's updates (`shell/updates`). Absent: the commands are not offered. */
+  readonly updates?: Pick<Updates, 'getSnapshot' | 'request'> | undefined;
+  /** Opens the Report a problem window for a category (`shell/report`). Absent: the window has none, and the two commands are not offered. */
+  readonly openReport?: ((category: ReportCategory) => void) | undefined;
+  /** The window's temporary theme paint and its committed theme selection. */
+  readonly themePreview?: ThemePreview | undefined;
+  /** The Add filter control of the active, readable and visible list. */
+  readonly filterButton?: (() => HTMLButtonElement | undefined) | undefined;
   /**
    * The Terminal tool's screen reader mode: `toggle` flips the window's one choice and answers what it is now, and `say` tells a person who cannot see the screen what it came to, through the window's live region.
    * Absent: the window has no Terminal tool, and the command is not offered.
    */
   readonly terminalScreenReader?: { readonly toggle: () => boolean; readonly say: (text: string) => void } | undefined;
+  /** Opens the accessible scrollback view of the terminal on screen (`Terminals.openAccessibleView`; says whether there was one). Absent: the window has no Terminal tool, and the command is not offered. */
+  readonly terminalAccessibleView?: (() => boolean) | undefined;
+  /** Starts a session in the Terminal tool, as its `+` does. Absent: the window has no Terminal tool, and the command is not offered. */
+  readonly newTerminal?: (() => void) | undefined;
+  /**
+   * The Terminal's pane commands: focus the next and the previous pane, resize a pane (the keyboard goes to a sash) and equalise the panes. A terminal takes Tab and every Control chord and F6 leaves it, so these are the way to the other panes and to a
+   * sash on every platform, also where the pane chords are the browser's. Absent: the window has no Terminal tool, and they are not offered.
+   */
+  readonly terminalPanes?: boolean | undefined;
   /** Where each plugin was last shown. A page of a plugin that is not on screen opens at the connection that plugin was last used in, as the entries of its own sidebar do. Absent: no connection is carried. */
   readonly remembered?: ((plugin: string) => Route | undefined) | undefined;
   /**
@@ -80,12 +155,26 @@ export type HostPaletteDeps = {
    * reading; the palette says the text of the lane's face marked as the connection, or labelled Connection in a plugin built before the marker (`connectionName.ts`), and no connection when none is known. Absent: no name is known, so no row says a connection.
    */
   readonly frames?: Published<FrameV1> | undefined;
+  /** The names this window has for its connections (LH3b): the name the host gave a connection (its list's, which a rename changes at once, else the last it gave) comes before what a page's lane says. Absent: the rows say what the lanes of the pages say. */
+  readonly names?: Pick<ConnectionNames, 'named' | 'get'> | undefined;
   /** What each plugin may ask of the bottom panel: handed to the plugin's commands as `context.panel`. Absent: the commands are given none. */
   readonly panelHosts?: ((plugin: string) => PanelHostV1) | undefined;
   /** Hears the rows a plugin's provider answered that were left out, and why: a problem for its author, said once for each. Default: the console. */
   readonly report?: ((problem: PaletteProblem) => void) | undefined;
   /** What the window knows of the connections of its plugins and what choosing one does (HM1). Absent: the window has none, and no row offers one. */
   readonly connections?: HostConnections | undefined;
+  /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
+  readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
+  readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
+  /**
+   * The window's identifier search: a text the person pastes is read by the hub as an identifier (a security group ID, an ARN, a DNS name) and the resources that hold it are listed, in every plugin. `find` and `offered` are the window's reads, `recorded` is which connections the person records, `active` is the connection the page on screen is read in, and `open` opens a row of it. The connection the
+   * read is made through, and the names the rows say, are the window's own (`connections`, `names`). Absent: the window has no graph history, and the palette has no such source.
+   */
+  readonly identifiers?: (Pick<GraphIdentifierHost, 'find' | 'offered' | 'recorded' | 'active'> & { readonly open: NonNullable<PaletteSeam['openDeferred']> }) | undefined;
+  /** The window's single catalog and runner for actions eligible in the foreground. */
+  readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
+  /** What a person chose for the keys (the host commands and the actions they accepted a chord for). Absent: the defaults, and no suggestion is offered. */
+  readonly bindings?: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'> | undefined;
 };
 
 /** A thing a plugin's provider did that the palette did not take: which provider (`<plugin>:<its own id>`), and a sentence for the plugin's author. */
@@ -99,21 +188,23 @@ export type HostPalette = PaletteBindings & {
    * but those subscriptions.
    */
   readonly attach: () => () => void;
+  /**
+   * Runs a command of the host by its id, as the palette does when a row is chosen: looked up again, and checked against what is true now, immediately before it runs. The app menu's items run through it,
+   * and so does `host.search`, which opens the palette and is the one command it never lists.
+   */
+  readonly run: (command: PaletteCommandRef) => PaletteCommandOutcome | Promise<PaletteCommandOutcome>;
+  /** The commands of the host a person can bind a chord to: every command the palette registers now, as the Keyboard page lists them. Commands a plugin contributes are not among them. */
+  readonly commands: () => ReadonlyArray<{ readonly id: string; readonly title: string }>;
+  /** Tells the palette which bars the window draws once the code that draws them is read (`placements/chrome.ts`), and none when it goes: Customize layout is listed for each bar that has something to arrange, and for none before. */
+  readonly seat: (bars: ChromeBindings | undefined) => void;
 };
 
 /** What the model calls the host's own sources, and the plugin it says owns them. */
 const OWN = { plugin: 'host', pluginName: 'Omniview' } as const;
 
-const NO_TAB = 'There is no tab to close.';
-const NO_OTHER_TAB = 'There is no other tab.';
 const UNSAVED = 'This tab has unsaved changes.';
-/** Command W on a Mac and Control W elsewhere, as the panel's toggle chord is written (`toggleChordText`). */
-const CLOSE_TAB_CHORD = { mac: '⌘W', other: 'Ctrl+W' } as const;
-/** The app menu's Close Window. Only a Mac has it, and only a Mac is offered the command. */
-const CLOSE_WINDOW_CHORD = '⌘⇧W';
-/** A browser tab keeps Command or Control W and J for itself, so the shell also binds Control Option (Control Alt): that is the chord that works where the window is not the app's own, and the one said there. */
-const WEB_CLOSE_TAB_CHORD = { mac: '⌃⌥W', other: 'Ctrl+Alt+W' } as const;
-const WEB_TOGGLE_CHORD = { mac: '⌃⌥J', other: 'Ctrl+Alt+J' } as const;
+const CHANGE_THEME = 'Change theme';
+const APPLY_THEME = 'host.appearance.applyTheme';
 /** The most distinct things the host says of one plugin's sidebar, whatever the plugin does next (`tell`). */
 const MAX_SAID = 8;
 
@@ -222,13 +313,16 @@ function tellApart(rows: PaletteCandidate[], owners: ReadonlyMap<number, string>
  * of a page is a row of the tabs source besides, and not this one's business. The keywords of an entry are the other names its page is known by (`contract/sidebarKeywords.ts`): the row's aliases, which the model
  * ranks as names and never draws.
  */
-function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: HostPaletteDeps, scope: PaletteScope, tell: Tell): PaletteCandidate[] {
+function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembered }: HostPaletteDeps, scope: PaletteScope, tell: Tell): PaletteCandidate[] {
   const only = scope.plugin;
   const entries = plugins.getSnapshot();
   const rail = railOf(entries);
-  const glyphs = new Map([...rail, ...failedOf(entries)].map((entry) => [entry.id, entry.icon]));
+  // The palette draws a plugin's home by one glyph, with no room for the badge of a state: a plugin that did not load has the fault glyph, as it always had; the rail and the page of plugins draw its own icon with the badge on it.
+  const glyphs = new Map([...rail, ...failedOf(entries)].map((entry) => [entry.id, entry.status === 'error' ? 'status-error' : entry.icon]));
+  // A plugin that is the product of a brand is drawn by the brand's mark, as the rail draws it, unless it did not load: the fault glyph says that.
+  const brands = new Map([...rail, ...failedOf(entries)].flatMap((entry) => (entry.brand === undefined || entry.status === 'error' ? [] : [[entry.id, entry.brand] as const])));
   const wanted = inRailOrder(entries).filter((entry) => only === null || entry.id === only);
-  const active = activeRoute(tabs);
+  const active = paletteRoute(activePageIn(tabs)?.location.route);
   const onScreen = active?.plugin;
   const rows: PaletteCandidate[] = [];
   const owners = new Map<number, string>();
@@ -241,7 +335,7 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: Ho
     // so a chip of another connection does not say it); a page that sits in no group says it whatever the chip says, as there is nothing else for it to say.
     const from = onScreen === entry.id ? active : last;
     const opensIn = from === undefined ? undefined : connectionOf(from);
-    const opensAs = connectionNameOf(frames, from);
+    const opensAs = connectionNameOf(frames, names, from);
     const said = scope.scope !== null && scope.scope.id === opensIn ? undefined : opensAs;
     const name = entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
     const input = contributions.home?.(entry.id);
@@ -253,8 +347,14 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: Ho
     const pages = new Map<string, { readonly node: SidebarNodeV1; groups: readonly string[]; readonly route: Route; readonly words: string[]; readonly places: string[] }>();
     const leaves = entry.phase === 'ready' ? leavesOf(openable(nodes.get(entry.id) ?? entry.contribution.sidebar.nodes, entry.contribution.pages)) : [];
     for (const { node, groups } of leaves) {
-      const plain: Route = { plugin: entry.id, contribution: node.id, params: {} };
-      const route: Route = connection === undefined ? plain : { ...plain, params: { connection } };
+      // What an entry opens (KL5): a page with the parameters it opens with is that place, one row for each place; an entry that opens a connection is no page (the palette lists the plugin's connections itself).
+      const opens = readTarget(node);
+      const plain = 'target' in opens && opens.target.kind === 'page' ? normaliseRoute({ plugin: entry.id, contribution: opens.target.page, params: opens.target.params }) : undefined;
+      if (plain === undefined) {
+        continue;
+      }
+
+      const route: Route = connection === undefined ? plain : { ...plain, params: { ...plain.params, connection } };
       const read = readKeywords(node);
       for (const problem of read.problems) {
         tell(entry, problem);
@@ -265,9 +365,9 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: Ho
         homeWords.push(...read.words);
         context = context === '' && node.label.toLowerCase() !== name.toLowerCase() ? node.label : context;
       } else {
-        const same = pages.get(node.id);
+        const same = pages.get(routeKey(plain));
         if (same === undefined) {
-          pages.set(node.id, { node, groups, route, words: [...read.words], places: [...groups] });
+          pages.set(routeKey(plain), { node, groups, route, words: [...read.words], places: [...groups] });
         } else {
           // The row keeps what either entry gave: the words of both, the groups of both as words it is found by, and the first group there was to say (a page named at the top and again in a group is in the group).
           same.words.push(...read.words);
@@ -280,7 +380,7 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: Ho
     }
 
     if (home !== undefined) {
-      rows.push({ id: `home:${entry.id}`, kind: 'home', noun: 'Plugin home', title: name, icon: glyphs.get(entry.id) ?? DEFAULT_RAIL_ICON, tone: 'neutral', route: home, context, keywords: wordsOf(found), aliases: wordsOf(homeWords), order: rows.length });
+      rows.push({ id: `home:${entry.id}`, kind: 'home', noun: 'Plugin home', title: name, icon: glyphs.get(entry.id) ?? fallbackGlyphOf(entry), tone: 'neutral', ...(brands.has(entry.id) ? { brand: brands.get(entry.id) } : {}), route: home, context, keywords: wordsOf(found), aliases: wordsOf(homeWords), order: rows.length });
     }
 
     for (const { node, groups, route, words, places } of pages.values()) {
@@ -291,6 +391,7 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: Ho
         noun: 'Page',
         title: node.label,
         icon: node.icon,
+        ...(node.visual === undefined ? {} : { subject: { visual: node.visual, fallback: node.icon } }),
         tone: 'neutral',
         route,
         context: groups.length === 0 ? (opensAs ?? name) : placesOf([said ?? '', groups.join(' › ')]) || name,
@@ -305,12 +406,28 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, remembered }: Ho
 }
 
 /**
- * The name the scope lane the page at `route` published says for its connection (`connectionName.ts`: the face marked as the connection, else the one labelled Connection). A route that names a connection has its face made by
- * `contributions.describe`, which says the name and never the key; this reads the lane for a route that names none (the plugin reads its own connection, and its page says which), and for a row of a page that was not drawn.
- * `undefined` when none is known: a row then says no connection.
+ * The name the connection a route names has now: the one the host gave it (`ConnectionNames.named`), else the one the scope lane the page at `route` published says (`connectionName.ts`: the face marked as the connection, else the one labelled Connection). A route that names a connection
+ * has its face made by `contributions.describe`; this reads the names for a route that names none (the plugin reads its own connection, and its page says which), and for a row of a page that was not drawn. `undefined` when none is known: a row then says no connection.
  */
-function connectionNameOf(frames: Published<FrameV1> | undefined, route: Route | undefined): string | undefined {
-  return route === undefined ? undefined : (laneNameOf(frames?.get(routeKey(route))?.scope) ?? undefined);
+function connectionNameOf(frames: Published<FrameV1> | undefined, names: HostPaletteDeps['names'], route: Route | undefined): string | undefined {
+  if (route === undefined) {
+    return undefined;
+  }
+
+  const key = connectionOf(route);
+  const named = key === undefined ? undefined : names?.named(route.plugin, key);
+  if (named !== undefined) {
+    return named;
+  }
+
+  // A frame stays only while a tab is at its route. For a page whose last tab closed, a route that names its connection has the name the window learned for that connection from the page's lane. A route that names none goes to the connection the
+  // plugin has when the row opens, which a lane that was published earlier does not say: it has no name.
+  const lane = laneNameOf(frames?.get(routeKey(route))?.scope);
+  if (lane !== undefined) {
+    return lane ?? undefined;
+  }
+
+  return key === undefined ? undefined : names?.get(route.plugin, key);
 }
 
 /**
@@ -318,7 +435,7 @@ function connectionNameOf(frames: Published<FrameV1> | undefined, route: Route |
  * reads as the design lab's does: the crumbs of its path between the plugin's name and the page's own title, then its scope, and the tab on screen is marked. The mark is drawn and never
  * matched, so a search for those words does not find the one tab that holds them.
  */
-function tabsOf({ tabs, plugins, frames }: HostPaletteDeps, only: string | null): PaletteCandidate[] {
+function tabsOf({ tabs, plugins, frames, names }: HostPaletteDeps, only: string | null): PaletteCandidate[] {
   const state = tabs.getSnapshot();
   const rows: PaletteCandidate[] = [];
   const installed = new Set(plugins.getSnapshot().map((entry) => entry.id));
@@ -338,19 +455,21 @@ function tabsOf({ tabs, plugins, frames }: HostPaletteDeps, only: string | null)
       above.shift();
     }
 
-    const where = placesOf([above.join(' › '), connectionNameOf(frames, route) ?? tab.face.scope?.label ?? '']);
+    const page = paletteRoute(route);
+    const where = placesOf([above.join(' › '), connectionNameOf(frames, names, page) ?? tab.face.scope?.label ?? '']);
     rows.push({
       id,
       kind: 'tab',
       noun: 'Tab',
       title: identity.title,
       icon: tab.face.icon,
+      ...(tab.face.subject === undefined ? {} : { subject: tab.face.subject }),
       tab: id,
       // A tab whose plugin is gone can still be switched to (the strip does, and its page says what happened): its row names no destination, so it is not refused as one.
-      route: installed.has(route.plugin) ? route : undefined,
+      route: installed.has(route.plugin) ? page : undefined,
       context: state.active === id ? placesOf([where, 'Current tab']) : where,
       matchContext: where,
-      keywords: wordsOf([pluginName === '' ? route.plugin : pluginName, route.contribution]),
+      keywords: wordsOf([pluginName === '' ? route.plugin : pluginName, page?.contribution ?? identity.title]),
     });
   }
 
@@ -358,12 +477,9 @@ function tabsOf({ tabs, plugins, frames }: HostPaletteDeps, only: string | null)
 }
 
 /** What a tab operation answers, as far as a command reads it. */
-type TabAnswer = { readonly status: 'done' | 'noop' } | { readonly status: 'confirm' } | { readonly status: 'refused'; readonly message: string };
+type TabAnswer = { readonly status: 'done' | 'noop' | 'window' } | { readonly status: 'confirm' } | { readonly status: 'refused'; readonly message: string };
 
-/**
- * What a tab operation came to, as a command says it. A refusal is a refusal with the reason the tab model gave. `confirm` is one too: the model asks to be told the user chose to discard
- * what is unsaved, and the palette has no way to ask, so the tab stays and the user is told why.
- */
+/** A refusal is reported with the tab model's reason. Without a UI question, a dirty tab is left alone. */
 function outcomeOf(answer: TabAnswer): PaletteCommandOutcome {
   if (answer.status === 'refused') {
     return { ok: false, reason: answer.message };
@@ -382,42 +498,152 @@ type HostCommand = {
   readonly shortcut?: string;
   /** Why it cannot run now. Absent: it can. */
   readonly unavailable?: string;
-  readonly run: () => PaletteCommandOutcome;
+  readonly run: () => PaletteCommandOutcome | Promise<PaletteCommandOutcome>;
 };
 
+/** The host pages the top row draws a button for, in its order. */
+const WINDOW_PAGES: readonly string[] = [HOME_PAGE_ID, 'plugins'];
+
+const PAGE_SEARCH = 'host.page.search';
+
 /**
- * The commands the host can run from here, made from what is true now: Close tab, Toggle panel (when there is a panel), the Terminal's screen reader switch (when the window has the Terminal tool), Settings (when the window has them),
- * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17), and Next tab and Previous tab. The palette lists them and the runner looks them
+ * The commands the host can run from here, made from what is true now: the tab commands (`shell/tabs/commands.ts`, the tab context menu's too), Toggle panel (when there is a panel), New terminal and the Terminal's screen reader switch (when the window has the Terminal tool), Settings (when the window has them),
+ * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, terminalScreenReader }: HostPaletteDeps): HostCommand[] {
-  const state = tabs.getSnapshot();
-  const others = state.order.length > 1 ? undefined : NO_OTHER_TAB;
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
-  const commands: HostCommand[] = [
-    {
-      id: 'host.tab.close',
-      title: 'Close tab',
-      context: 'Tabs',
-      icon: 'close',
-      shortcut: native ? CLOSE_TAB_CHORD[platform] : WEB_CLOSE_TAB_CHORD[platform],
-      unavailable: state.active === null ? NO_TAB : undefined,
-      run: () => outcomeOf(tabs.close()),
+  const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
+  const tabRows = tabCommands({ tabs, platform, native, keymap }, tabs.getSnapshot().active);
+  const commands: HostCommand[] = TAB_PALETTE_COMMANDS.map((id) => ({
+    id: `host.tab.${id}`,
+    title: tabRows[id].title,
+    context: 'Tabs',
+    icon: tabRows[id].icon,
+    shortcut: tabRows[id].shortcut,
+    unavailable: tabRows[id].unavailable,
+    run: (): PaletteCommandOutcome | Promise<PaletteCommandOutcome> => {
+      const result = tabRows[id].run();
+      const answered = result.status === 'confirm' ? tabNavigation?.answered(result) : undefined;
+      return answered ? answered.then(applied => applied === undefined ? { keepOpen: true } : outcomeOf(applied)) : outcomeOf(result);
     },
-  ];
+  }));
+  const add = filterButton?.();
+  if (add !== undefined) {
+    commands.push({
+      id: 'host.list.addFilter', title: 'Add filter', context: 'List', icon: 'list-filter',
+      run: () => {
+        // The modal returns focus on close. Open the native control afterwards, only if it still belongs to this list.
+        setTimeout(() => {
+          if (filterButton?.() === add) {
+            add.focus({ preventScroll: true });
+            add.click();
+          }
+        }, 0);
+        return true;
+      },
+    });
+  }
+
+  // The page's search key (`PAGE_SEARCH_KEY`) runs this on the page on screen, and the palette lists it where that page has a search field to go to. From the palette it runs one task later, when the palette has given the focus back, as Settings does.
+  if (hasPageSearch()) {
+    commands.push({
+      id: PAGE_SEARCH,
+      title: 'Search this page',
+      context: 'Window',
+      icon: 'search',
+      shortcut: chordGlyphs(PAGE_SEARCH_KEY, platform),
+      run: () => {
+        setTimeout(focusPageSearch, 0);
+        return true;
+      },
+    });
+  }
+
   if (panel !== undefined) {
+    commands.push({
+      id: 'host.panel.maximize',
+      title: 'Toggle maximized panel',
+      context: 'Panel',
+      icon: 'external-link',
+      run: () => {
+        togglePanelMaximized(panel);
+        return true;
+      },
+    });
     commands.push({
       id: 'host.panel.toggle',
       title: 'Toggle panel',
       context: 'Panel',
       icon: 'panel-bottom',
-      shortcut: native ? toggleChordText(platform) : WEB_TOGGLE_CHORD[platform],
       run: () => {
         togglePanel(panel);
         return true;
       },
     });
+    commands.push({
+      id: 'host.sidebar.toggle',
+      title: 'Toggle sidebar',
+      context: 'Sidebar',
+      icon: 'panel-left',
+      run: () => {
+        panel.toggleSidebar();
+        return true;
+      },
+    });
+    commands.push({
+      id: 'host.sidebar.resetWidth',
+      title: 'Reset sidebar width',
+      context: 'Sidebar',
+      icon: 'panel-left',
+      run: () => {
+        panel.resetSidebar();
+        return true;
+      },
+    });
+  }
+
+  if (newTerminal !== undefined) {
+    commands.push({
+      id: 'host.terminal.new',
+      title: NEW_TERMINAL,
+      context: 'Panel',
+      icon: TERMINAL_TOOL.icon,
+      run: () => {
+        newTerminal();
+        return true;
+      },
+    });
+  }
+
+  if (panel !== undefined && terminalPanes === true) {
+    // Made from what is true now (the palette asks when it opens): a Terminal that shows one terminal has no pane to go to and no sash, and the commands are not listed.
+    const layout = panel.selectors.paneLayout(panel.getSnapshot(), TERMINAL_TOOL_ID);
+    const several = layout !== null && layout.panes.length > 1;
+    // The palette gives the keyboard back to where it was when it closes, so what moves it runs one task later, when the palette is gone (as Settings does).
+    const later = (act: () => void): boolean => {
+      panel.show({ tool: TERMINAL_TOOL_ID });
+      setTimeout(act, 0);
+      return true;
+    };
+
+    if (several) {
+      commands.push(
+        { id: 'host.terminal.focusNextPane', title: 'Terminal: Focus Next Pane', context: 'Panel', icon: TERMINAL_TOOL.icon, run: () => later(() => {
+          moveToPane(panel, 'next', TERMINAL_TOOL_ID);
+        }) },
+        { id: 'host.terminal.focusPreviousPane', title: 'Terminal: Focus Previous Pane', context: 'Panel', icon: TERMINAL_TOOL.icon, run: () => later(() => {
+          moveToPane(panel, 'previous', TERMINAL_TOOL_ID);
+        }) },
+        { id: 'host.terminal.resizePane', title: 'Terminal: Resize Pane…', context: 'Panel', icon: TERMINAL_TOOL.icon, run: () => later(() => {
+          focusSashOfActivePane(panel, TERMINAL_TOOL_ID);
+        }) },
+        { id: 'host.terminal.equalisePanes', title: 'Terminal: Equalise Panes', context: 'Panel', icon: TERMINAL_TOOL.icon, run: () => later(() => {
+          equaliseTool(panel, TERMINAL_TOOL_ID);
+        }) },
+      );
+    }
   }
 
   if (terminalScreenReader !== undefined) {
@@ -438,17 +664,107 @@ function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, termin
     });
   }
 
+  if (terminalAccessibleView !== undefined) {
+    commands.push({
+      id: 'host.terminal.accessibleView',
+      title: ACCESSIBLE_VIEW_COMMAND,
+      context: 'Panel',
+      icon: TERMINAL_TOOL.icon,
+      shortcut: chordGlyphs(ACCESSIBLE_VIEW_CHORD, platform),
+      // The palette gives the keyboard back to where it was when it closes, so the view that takes the keyboard opens one task later, when the palette is gone (as Settings and the pane commands do).
+      run: () => {
+        setTimeout(terminalAccessibleView, 0);
+        return true;
+      },
+    });
+  }
+
+  if (updates !== undefined) {
+    // The dialog opens one task later, when the palette is gone and the focus is back where the person was.
+    const ask = (intent: Intent) => (): boolean => {
+      setTimeout(updates.request, 0, intent);
+      return true;
+    };
+
+    commands.push({ id: 'host.updates.check', title: 'Check for updates', context: 'Window', icon: 'download', run: ask({ check: true }) });
+    // Only the main window can ask before it restarts.
+    const { main, status } = updates.getSnapshot();
+    if (main === true && status?.state === 'ready') {
+      commands.push({ id: 'host.updates.restart', title: 'Restart to update', context: 'Window', icon: 'rotate-cw', run: ask({ restart: true }) });
+    }
+  }
+
   if (openSettings !== undefined) {
     commands.push({
       id: 'host.settings.open',
       title: 'Settings',
       context: 'Window',
-      icon: 'settings-2',
-      shortcut: native ? settingsChordText(platform) : WEB_SETTINGS_CHORD[platform],
+      icon: 'settings',
       // The palette gives the focus back to where it was when it closes, and the sheet gives it back to what had it when it opened: opened now, that would be the palette's input. One task later the palette
       // is gone and the focus is where the person was, so the sheet remembers that.
       run: () => {
         setTimeout(openSettings, 0);
+        return true;
+      },
+    });
+    if (bindings !== undefined) {
+      commands.push({
+        id: 'host.settings.keymap',
+        title: 'Keymap',
+        context: 'Window',
+        icon: 'settings',
+        run: () => {
+          setTimeout(openSettings, 0, KEYMAP_SETTINGS_TARGET);
+          return true;
+        },
+      });
+    }
+  }
+
+  if (openReport !== undefined) {
+    // As Settings does: the palette gives the focus back when it closes, so the window is asked for one task later.
+    for (const [id, title, category] of [['host.report.problem', 'Report a Problem…', 'bug'], ['host.report.slowness', 'Report Slowness…', 'slow']] as const) {
+      commands.push({
+        id,
+        title,
+        context: 'Window',
+        icon: 'bug',
+        run: () => {
+          setTimeout(openReport, 0, category);
+          return true;
+        },
+      });
+    }
+  }
+
+  if (changeTheme !== undefined) {
+    commands.push({ id: 'host.appearance.changeTheme', title: CHANGE_THEME, context: 'Window', icon: 'paintbrush', run: changeTheme });
+  }
+
+  // The list of Customize layout of each bar that has something to arrange, an item the person hid included: a person who hid every item has none to press, and the keyboard has the menu key only on a control of the bar. The palette gives the focus back to where it was when
+  // it closes, so the list opens one task later, when the palette is gone, and remembers that control (as Settings does).
+  for (const [id, title, seat] of [['host.statusBar.customize', 'Status bar: Customize layout', bars?.statusBar], ['host.topBar.customize', 'Top bar: Customize layout', bars?.topBar]] as const) {
+    if (seat?.bar.arrangeable()) {
+      commands.push({ id, title, context: 'Window', icon: 'sliders-horizontal', run: () => {
+        setTimeout(seat.bar.customize.open, 0);
+        return true;
+      } });
+    }
+  }
+
+  if (slots !== undefined) {
+    commands.push({
+      id: 'host.extensions.slots',
+      // Made when the palette opens: it says what it will do now.
+      title: slots.overlay.on ? HIDE_SLOTS : SHOW_SLOTS,
+      context: 'Window',
+      icon: 'layers',
+      // The palette is a modal dialog while this runs: the window's live region is outside the accessibility tree until the palette is gone, so what the choice came to is said one task later (as the Terminal's screen reader command does).
+      run: () => {
+        const on = slots.overlay.toggle();
+        setTimeout(() => {
+          slots.say(slotsAnnouncement(on));
+        }, 0);
         return true;
       },
     });
@@ -460,7 +776,6 @@ function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, termin
       title: 'Close window',
       context: 'Window',
       icon: 'close',
-      shortcut: CLOSE_WINDOW_CHORD,
       run: () => {
         onCloseWindow();
         return true;
@@ -468,37 +783,42 @@ function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, termin
     });
   }
 
-  // No chord is bound to either of these today, so none is shown.
-  commands.push(
-    { id: 'host.tab.next', title: 'Next tab', context: 'Tabs', icon: 'arrow-right', unavailable: others, run: () => outcomeOf(tabs.next()) },
-    { id: 'host.tab.previous', title: 'Previous tab', context: 'Tabs', icon: 'arrow-left', unavailable: others, run: () => outcomeOf(tabs.previous()) },
-  );
-  // The host's own pages (Plugins, Home): Plugins opens in its singleton tab wherever the person is (ch16 S9, S26) and is shown, as any other tab, if it is already open; Home is an ordinary tab and the command opens a new one every
-  // time, as the design lab's does (`openHostPage`, `plain: 'new'`, shell-regions.js).
-  for (const page of allHostPages()) {
+  // The host's own pages. Home and Plugins (`WINDOW_PAGES`, the top row's buttons too) show the page's own tab where it is open and else open one of their own (`openHostPage`, `'new'`): they never replace another page's tab.
+  // A page the window does not offer (`HostPageDefinition.unavailable`) is left out.
+  for (const page of allHostPages().filter((candidate) => candidate.unavailable?.() === undefined)) {
     commands.push({
       id: `host.${page.id}`,
       title: page.title,
       context: 'Window',
       icon: page.icon,
       run: () => {
-        const opened = tabs.open({ route: { plugin: HOST_PLUGIN, contribution: page.id } }, { how: page.singleton === false ? 'new' : 'smart', source: 'command' });
+        const opened = openHostPage(tabs, page, 'command', WINDOW_PAGES.includes(page.id) ? 'new' : undefined);
         return opened.status === 'refused' ? { ok: false, reason: opened.message } : true;
       },
     });
   }
 
-  return commands;
+  // What each command says of its chord is the keymap's: the default's and what a person chose. A command with none says none.
+  return commands.map((command) => {
+    if (command.shortcut !== undefined) {
+      return command;
+    }
+
+    const shortcut = shortcutText(keymap, command.id, platform, native, command.id === 'host.window.close');
+    return shortcut === undefined ? command : { ...command, shortcut };
+  });
 }
 
-/** The route of the tab on screen: the same object until the tab moves. */
-function activeRoute(tabs: TabsStore): Route | undefined {
-  const state = tabs.getSnapshot();
-  return state.active === null ? undefined : state.tabs[state.active]?.location.route;
+/** Extension views can be switched to, but never offered as destinations. */
+function paletteRoute(route: TabRoute | undefined): Route | undefined {
+  return route === undefined || route.kind === 'extension-view' ? undefined : route;
 }
 
 /** The command a connection's row runs: the plugin and the connection's key are its argument. */
 const GO_CONNECTION = 'host.connection.go';
+
+const ACTION_UNAVAILABLE: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'This action is no longer available for the current target.' });
+const ACTION_BUSY: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'Another action is already running in this window.' });
 
 /**
  * A row for each connection of each plugin that is ready (HM1): found by its NAME, saying the plugin and the state it is in, and by the words "connection" and "switch". Choosing one runs `host.connection.go`: the tab on screen goes to it when
@@ -525,6 +845,7 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
         title: connection.name,
         context: placesOf([entry.label, faceOf(connection.state).word]),
         icon: 'server',
+        subject: { visual: connectionVisualKey(connection.plugin, connection.key), fallback: 'server' },
         tone: 'neutral',
         keywords: wordsOf([entry.label, 'connection', 'switch connection', 'go to connection']),
         command: { id: GO_CONNECTION, arg: { plugin: connection.plugin, connection: connection.key } },
@@ -539,68 +860,181 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
  * calls `attach` once it is on screen.
  */
 export function createHostPalette(deps: HostPaletteDeps): HostPalette {
-  const { tabs, plugins, contributions, nodes, frames, platform } = deps;
+  const { tabs, plugins, contributions, nodes, frames, names, platform, themePreview, actions, bindings } = deps;
   /**
    * What the model is told of a place when it lists Recent: the plugin's description, which says a connection by its name or not at all (`contributions.describe`). A route that carries no key has no scope, but its page's lane
    * still says which connection it is read in, as Go to and Tabs say it: Recent says it too, in a scope that has no key to give.
    */
   const described = (route: Route): Description | undefined => {
     const description = contributions.describe(route);
-    const named = description === undefined || connectionOf(route) !== undefined ? undefined : connectionNameOf(frames, route);
+    const named = description === undefined || connectionOf(route) !== undefined ? undefined : connectionNameOf(frames, names, route);
     return description === undefined || named === undefined ? description : { ...description, scope: { id: '', label: named } };
   };
 
   const announcer = createAnnouncer();
+  let lastThemes: readonly ThemeCatalogTheme[] | undefined;
+  let themeChoices: readonly PaletteCandidate[] = [];
+  const changeTheme = themePreview && (() => store.open({
+    picker: {
+      title: CHANGE_THEME,
+      placeholder: 'Search themes',
+      initial: themePreview.committed(),
+      choices: () => {
+        const themes = themePreview.catalog.getSnapshot();
+        if (lastThemes !== themes) {
+          lastThemes = themes;
+          themeChoices = themes.map(({ id, name, family, scheme, contrast, ownerKind }) => ({
+            id, kind: 'command', noun: 'Theme', icon: 'paintbrush',
+            title: family === undefined || name === family.name || name.startsWith(`${family.name} `) ? name : `${family.name}: ${name}`,
+            context: `${family === undefined ? 'Built in' : ownerKind === 'user' ? 'Yours' : 'Installed'} · ${contrast === 'high' ? `High contrast ${scheme}` : scheme === 'dark' ? 'Dark' : 'Light'}`,
+            command: { id: APPLY_THEME, arg: id },
+          }));
+        }
+
+        return themeChoices;
+      },
+    },
+  }));
+  let bars: ChromeBindings | undefined;
+  let actionLaunchPending = false;
+  let lastActionReceipt = 0;
+  const actionReceipts = new WeakMap<ActionItemV1, number>();
+  // The command is looked up again, and checked against what is true now, immediately before it runs: the palette may have listed it a moment ago, and the host answers for the rest. The app menu runs its items through it too.
+  const run = (command: PaletteCommandRef): PaletteCommandOutcome | Promise<PaletteCommandOutcome> => {
+    // The app menu's Search opens the palette, as its chord does. The palette never lists it: it is open when a person could choose it.
+    if (command.id === 'host.search') {
+      store.open(opening());
+      return true;
+    }
+
+    if (command.id === APPLY_THEME) {
+      if (themePreview === undefined || store.getSnapshot().picker === undefined || typeof command.arg !== 'string') {
+        return false;
+      }
+
+      return themePreview.commit(command.arg).then((applied): PaletteCommandOutcome =>
+        applied ? true : { ok: false, reason: 'Could not save this theme.' });
+    }
+
+    const found = commandsOf(deps, changeTheme, bars).find((candidate) => candidate.id === command.id);
+    if (found !== undefined) {
+      return found.unavailable === undefined ? found.run() : { ok: false, reason: found.unavailable };
+    }
+
+    // A connection's row: the host starts the connection when it is not connected and goes to it, and the palette says why when it could not (the row is inert while it runs; a failure leaves the palette open for another choice).
+    if (command.id === GO_CONNECTION) {
+      // The argument is the row's own: `{ plugin, connection }`, copied and frozen by the model, and read here as data again because the plugin that was listed may have left.
+      const given: Readonly<Record<string, unknown>> | undefined = typeof command.arg === 'object' && command.arg !== null && !Array.isArray(command.arg) ? (command.arg as Readonly<Record<string, unknown>>) : undefined;
+      const target = given?.plugin;
+      const connection = given?.connection;
+      if (deps.connections === undefined || typeof target !== 'string' || typeof connection !== 'string') {
+        return { ok: false, reason: 'This command is not available.' };
+      }
+
+      return deps.connections.actions.goOrSwitch(target, connection).then((result): PaletteCommandOutcome =>
+        result.ok ? true : result.cancelled ? { keepOpen: true } : { ok: false, reason: result.reason });
+    }
+
+    if (command.id === ACCEPT_PALETTE_ACTION) {
+      const { arg } = command;
+      const state = store.getSnapshot();
+      if (actions === undefined || bindings === undefined || !state.open || !state.frameCurrent || state.picker !== undefined ||
+          !Array.isArray(arg) || arg.length !== 2 || typeof arg[0] !== 'string' || typeof arg[1] !== 'number') {
+        return ACTION_UNAVAILABLE;
+      }
+
+      const [plugin, ...chips] = state.chips;
+      const item = findPaletteAction(actions.active(), { plugin: plugin?.plugin ?? null, chips, scope: chips[0] ?? null, kind: state.kind }, arg[0]);
+      const suggestion = item?.descriptor.keybinding;
+      if (item === undefined || suggestion === undefined || suggestion === '' || actionReceipts.get(item) !== arg[1] || !actions.current(item)) {
+        return ACTION_UNAVAILABLE;
+      }
+
+      // An accepted chord is one click, and the palette stays open: the row then shows the chord it runs with.
+      return bindings.setAction(actionChordKey(item), suggestion, undefined).then((problem): PaletteCommandOutcome =>
+        problem === undefined ? { keepOpen: true } : { ok: false, reason: KEYMAP_PROBLEMS[problem] });
+    }
+
+    if (command.id === RUN_PALETTE_ACTION || command.id === PREVIEW_PALETTE_ACTION) {
+      const preview = command.id === PREVIEW_PALETTE_ACTION;
+      const { arg } = command;
+      const state = store.getSnapshot();
+      if (actions === undefined || !state.open || !state.frameCurrent || state.picker !== undefined ||
+          !Array.isArray(arg) || arg.length !== 2 || typeof arg[0] !== 'string' || typeof arg[1] !== 'number') {
+        return ACTION_UNAVAILABLE;
+      }
+
+      const [plugin, ...chips] = state.chips;
+      const item = findPaletteAction(actions.active(), { plugin: plugin?.plugin ?? null, chips, scope: chips[0] ?? null, kind: state.kind }, arg[0]);
+      if (item === undefined || actionReceipts.get(item) !== arg[1] || !actions.current(item)) {
+        return ACTION_UNAVAILABLE;
+      }
+
+      if (item.disabledReason !== undefined) {
+        return { ok: false, reason: item.disabledReason };
+      }
+
+      const runner = actions.runner;
+      if (actionLaunchPending || runner.busy()) {
+        return ACTION_BUSY;
+      }
+
+      // The palette returns focus when it closes. Let it close before the runner can open a parameter sheet.
+      actionLaunchPending = true;
+      setTimeout(() => {
+        actionLaunchPending = false;
+        // The receipt fences the pick; the exact catalog item and foreground visit fence the draft.
+        triggerAction(runner, item, { current: () => actions.current(item), watch: changed => actions.subscribe(changed), preview });
+      }, 0);
+      return true;
+    }
+
+    // A command a plugin's row names, by the id the plugin and the command make together: the plugin may have left since the row was listed.
+    const plugin = commandOf(plugins.getSnapshot(), command.id);
+    if (plugin === undefined) {
+      return { ok: false, reason: 'This command is not available.' };
+    }
+
+    return runCommand(plugin, command.arg, deps.panelHosts?.(plugin.plugin), (error) => {
+      console.error(`[palette] ${plugin.plugin}:${plugin.local} failed`, error);
+    });
+  };
+
   const store = createPaletteStore({
     // What the tab model made of the open (the route with the connection the tab was given) is what is remembered, whichever tab it opened, so a place is remembered as it was reached and not as its row named it.
     open: (destination, options) => {
-      const result = tabs.open(destination, options);
-      if (result.status === 'done') {
-        const route = tabs.getSnapshot().tabs[result.id]?.location.route;
+      const remember = (id: string) => {
+        const route = paletteRoute(tabs.getSnapshot().tabs[id]?.location.route);
         if (route !== undefined) {
           store.record({ route, kind: 'page' });
         }
+      };
+
+      const result = tabs.open(destination, options);
+      if (result.status === 'done') {
+        remember(result.id);
+      }
+
+      if (result.status === 'confirm') {
+        void deps.tabNavigation?.answered(result)?.then(applied => {
+          if (applied?.status === 'done' && 'id' in applied) {
+            remember(applied.id);
+          }
+        });
       }
 
       return result;
     },
+    // A row that is a resource of the observed index and one that holds a pasted identifier are opened by their own openers: the text of an identifier row's reference says which.
+    openDeferred: deps.resources === undefined && deps.identifiers === undefined ? undefined : async (ref, options, signal) => (ref.startsWith(IDENTIFIER_REF) ? deps.identifiers : deps.resources)?.open(ref, options, signal),
     recordOpens: false,
     activate: tabs.activate,
     availability: contributions.availability,
     describe: described,
     announce: announcer.announce,
     platform,
-    // `windows` is not passed: the shell has no second window, so the footer does not say New window and Shift+Enter is refused with the reason, until a step builds one.
-    // The command is looked up again, and checked against what is true now, immediately before it runs: the palette may have listed it a moment ago, and the host answers for the rest.
-    run: (command): PaletteCommandOutcome | Promise<PaletteCommandOutcome> => {
-      const found = commandsOf(deps).find((candidate) => candidate.id === command.id);
-      if (found !== undefined) {
-        return found.unavailable === undefined ? found.run() : { ok: false, reason: found.unavailable };
-      }
-
-      // A connection's row: the host starts the connection when it is not connected and goes to it, and the palette says why when it could not (the row is inert while it runs; a failure leaves the palette open for another choice).
-      if (command.id === GO_CONNECTION) {
-        // The argument is the row's own: `{ plugin, connection }`, copied and frozen by the model, and read here as data again because the plugin that was listed may have left.
-        const given: Readonly<Record<string, unknown>> | undefined = typeof command.arg === 'object' && command.arg !== null && !Array.isArray(command.arg) ? (command.arg as Readonly<Record<string, unknown>>) : undefined;
-        const target = given?.plugin;
-        const connection = given?.connection;
-        if (deps.connections === undefined || typeof target !== 'string' || typeof connection !== 'string') {
-          return { ok: false, reason: 'This command is not available.' };
-        }
-
-        return deps.connections.actions.goOrSwitch(target, connection).then((result): PaletteCommandOutcome => (result.ok ? true : { ok: false, reason: result.reason }));
-      }
-
-      // A command a plugin's row names, by the id the plugin and the command make together: the plugin may have left since the row was listed.
-      const plugin = commandOf(plugins.getSnapshot(), command.id);
-      if (plugin === undefined) {
-        return { ok: false, reason: 'This command is not available.' };
-      }
-
-      return runCommand(plugin, command.arg, deps.panelHosts?.(plugin.plugin), (error) => {
-        console.error(`[palette] ${plugin.plugin}:${plugin.local} failed`, error);
-      });
-    },
+    windows: tabs.windows !== undefined,
+    run,
   });
 
   const report = deps.report ?? ((problem: PaletteProblem): void => {
@@ -619,6 +1053,15 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     }
   };
 
+  // A receipt names one live item, not the window-wide snapshot. Unrelated loads do not rewrite a pressed row.
+  let actionRows: {
+    revision: number;
+    readonly items: readonly ActionItemV1[];
+    readonly bindings: readonly AcceptedAction[] | undefined;
+    readonly shortcuts: ReadonlyMap<ActionItemV1, string> | undefined;
+    readonly scope: PaletteScope;
+    readonly rows: readonly PaletteCandidate[];
+  } | undefined;
   const sources: readonly PaletteSource[] = [
     { id: 'host:pages', ...OWN, title: 'Pages', section: 'goto', match: (_query, scope) => pagesOf(deps, scope, tell) },
     { id: 'host:tabs', ...OWN, title: 'Tabs', section: 'tabs', match: (_query, scope) => tabsOf(deps, scope.plugin) },
@@ -628,9 +1071,66 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       ...OWN,
       title: 'Commands',
       section: 'commands',
-      match: () =>
-        commandsOf(deps).map(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } })),
+      match: (_query, scope) => {
+        const rows = commandsOf(deps, changeTheme, bars).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
+        if (actions === undefined) {
+          return rows;
+        }
+
+        const revision = actions.snapshot();
+        const previous = actionRows;
+        const items = previous?.revision === revision ? previous.items : actions.active();
+        const accepted = bindings?.getSnapshot().actions;
+        const bindingsChanged = previous?.items !== items || previous?.bindings !== accepted;
+        let currentRows: readonly PaletteCandidate[];
+        if (previous === undefined || bindingsChanged || previous.scope.kind !== scope.kind ||
+            previous.scope.plugin !== scope.plugin || previous.scope.chips.length !== scope.chips.length ||
+            scope.chips.some((chip, index) => chip.kind !== previous.scope.chips[index]?.kind || chip.id !== previous.scope.chips[index]?.id)) {
+          for (const item of items) {
+            if (!actionReceipts.has(item)) {
+              actionReceipts.set(item, ++lastActionReceipt);
+            }
+          }
+
+          let shortcuts = previous?.shortcuts;
+          if (bindingsChanged) {
+            const held = accepted === undefined ? undefined : projectChords(items, accepted, platform);
+            shortcuts = held?.length
+              ? new Map(held.map(({ item, chord }) => [item, chordGlyphs(chord, platform)] as const))
+              : undefined;
+          }
+
+          // A suggestion that the person has not accepted and that they could accept now is offered with Accept; it does nothing before that.
+          const suggestions = new Map<ActionItemV1, string>();
+          for (const item of bindings === undefined ? [] : items) {
+            const suggested = item.descriptor.keybinding;
+            if (suggested !== undefined && suggested !== '' && shortcuts?.has(item) !== true &&
+                accepted?.some((one) => actionChordKey(item).action === one.action && actionChordKey(item).pluginID === one.pluginID) !== true &&
+                bindings?.validateAction(actionChordKey(item), suggested) === undefined) {
+              suggestions.set(item, suggested);
+            }
+          }
+
+          currentRows = projectPalette(items, scope, actionReceipts, shortcuts, suggestions);
+          actionRows = { revision, items, bindings: accepted, shortcuts, scope, rows: currentRows };
+        } else {
+          previous.revision = revision;
+          currentRows = previous.rows;
+        }
+
+        for (const row of currentRows) {
+          rows.push(row);
+        }
+
+        return rows;
+      },
     },
+    ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, deps.resources.context, names?.named.bind(names))]),
+    ...(deps.identifiers === undefined ? [] : [{ ...OWN, ...graphIdentifierSource({
+      ...deps.identifiers,
+      connections: () => deps.connections?.store.getSnapshot().connections ?? [],
+      connectionName: names?.named.bind(names),
+    }) }]),
   ];
   for (const source of sources) {
     const registration = store.registerProvider(source);
@@ -649,8 +1149,8 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
   const withdraw = (plugin: string): void => {
     // The host's own sources are registered under this id too, and no plugin's leaving may take them.
-    if (registered.delete(plugin) && plugin !== OWN.plugin) {
-      store.removePlugin(plugin);
+    if (registered.delete(plugin) && plugin !== OWN.plugin && !store.removePlugin(plugin)) {
+      store.invalidate();
     }
   };
 
@@ -707,12 +1207,13 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     }
 
     for (const entry of wanted.slice(kept)) {
-      const icon = rail.find((candidate) => candidate.id === entry.id)?.icon;
+      const marked = rail.find((candidate) => candidate.id === entry.id);
+      const icon = marked?.icon;
       const tell = (provider: string, message: string): void => {
         report({ provider, message });
       };
 
-      for (const source of providersOf(entry, { icon, report: tell })) {
+      for (const source of providersOf(entry, { icon, brand: marked?.brand, report: tell })) {
         const registration = store.registerProvider(source);
         if (!registration.ok) {
           report({ provider: source.id, message: registration.reason });
@@ -725,24 +1226,25 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
   /** The route on screen, and the chips that narrow the search to the tab's own plugin and scope when that plugin is ready (ch16 S69). */
   const opening = (): OpenPalette => {
-    const state = tabs.getSnapshot();
-    const tab = state.active === null ? undefined : state.tabs[state.active];
+    const tab = activePageIn(tabs)?.tab;
     if (tab === undefined) {
       return { current: undefined, scope: [] };
     }
 
     const entries = plugins.getSnapshot();
+    const current = paletteRoute(tab.location.route);
     const entry = entries.find((candidate) => candidate.id === tab.location.route.plugin);
     if (entry?.phase !== 'ready') {
-      return { current: tab.location.route, scope: [] };
+      return { current, scope: [] };
     }
 
-    const pluginIcon = railOf(entries).find((candidate) => candidate.id === entry.id)?.icon;
+    const marked = railOf(entries).find((candidate) => candidate.id === entry.id);
+    const pluginIcon = marked?.icon;
     const { scope } = tab.face;
     // The chips say the connection by its name; its key stays the chip's id, which is what a plugin's provider is asked with. With no name known the palette is narrowed to the plugin alone: a chip would have to say the key.
-    const named = connectionNameOf(frames, tab.location.route) ?? (scope === undefined || scope.label === '' ? undefined : scope.label);
-    const chips = seedChips({ plugin: entry.id, pluginName: entry.contribution.plugin.name, pluginIcon, scope: scope === undefined ? undefined : { id: scope.id, label: named ?? scope.label } });
-    return { current: tab.location.route, scope: named === undefined ? chips.slice(0, 1) : chips };
+    const named = connectionNameOf(frames, names, current) ?? (scope === undefined || scope.label === '' ? undefined : scope.label);
+    const chips = seedChips({ plugin: entry.id, pluginName: entry.contribution.plugin.name, pluginIcon, pluginBrand: marked?.brand, scope: scope === undefined ? undefined : { id: scope.id, label: named ?? scope.label } });
+    return { current, scope: named === undefined ? chips.slice(0, 1) : chips };
   };
 
   const attach = (): (() => void) => {
@@ -760,31 +1262,75 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
     attached += 1;
     syncProviders();
-    let shown = activeRoute(tabs);
+    let shown = paletteRoute(activePageIn(tabs)?.location.route);
+    let inventory = plugins.getSnapshot();
+    const connections = deps.connections?.store;
+    let roster = connections?.getSnapshot().connections ?? [];
     remember(shown);
     const stops = [
+      // Invalidate context-dependent evidence before tab or connection listeners publish their new state.
+      ...(deps.resources === undefined ? [] : [refreshObservedResources(store, deps.resources.context, deps.resources.transport)]),
       tabs.subscribe(() => {
-        const route = activeRoute(tabs);
+        const route = paletteRoute(activePageIn(tabs)?.location.route);
         const moved = route !== shown;
         if (moved) {
           shown = route;
+          refresh({ route });
           remember(route);
+        } else {
+          refresh();
         }
-
-        refresh(moved ? { route } : undefined);
       }),
       // A place the plugins could not describe when it was remembered (a window restored before they had loaded) is remembered again once they do.
       plugins.subscribe(() => {
+        const previous = inventory;
+        inventory = plugins.getSnapshot();
+        // Host-owned results can belong to plugins with no palette provider of their own.
+        if (store.getSnapshot().open && previous.some(entry => entry.phase === 'ready' && !registered.has(entry.id) &&
+          !inventory.some(next => next.id === entry.id && next.phase === 'ready' && next.contribution === entry.contribution))) {
+          store.invalidate();
+        }
+
         syncProviders();
-        remember(activeRoute(tabs));
+        remember(paletteRoute(activePageIn(tabs)?.location.route));
         refresh();
       }),
       nodes.subscribe(refresh),
+      ...(actions === undefined ? [] : [actions.subscribe(refresh)]),
+      ...(bindings === undefined ? [] : [bindings.subscribe(refresh)]),
+      ...(deps.panel === undefined || deps.filterButton === undefined ? [] : [deps.panel.subscribeTo(state => state.maximized, () => {
+        refresh(); 
+      })]),
       // A connection that connects, fails or appears while the palette is open changes its rows: the state each says.
-      ...(deps.connections === undefined ? [] : [deps.connections.store.subscribe(refresh)]),
+      ...(connections === undefined ? [] : [connections.subscribe(() => {
+        const previous = roster;
+        roster = connections.getSnapshot().connections;
+        if (store.getSnapshot().open && lostConnection(previous, roster)) {
+          store.invalidate();
+        } else {
+          refresh();
+        }
+      })]),
       ...(frames === undefined ? [] : [frames.subscribe(refresh)]),
+      ...(themePreview === undefined ? [] : [
+        themePreview.catalog.subscribe(() => {
+          if (store.getSnapshot().picker !== undefined) {
+            store.refresh();
+          }
+        }),
+        store.subscribeTo(({ picker, frameCurrent, rows, activeIndex }) => {
+          if (picker === undefined || !frameCurrent) {
+            return undefined;
+          }
+
+          const action = rows[activeIndex]?.action;
+          return action?.type === 'run' && action.command.id === APPLY_THEME && typeof action.command.arg === 'string' ? action.command.arg : undefined;
+        }, themePreview.preview),
+      ]),
     ];
     return () => {
+      // Close before dropping the preview listener so an unmounted palette cannot keep painting.
+      store.close();
       for (const stop of stops) {
         stop();
       }
@@ -795,11 +1341,29 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
           withdraw(plugin);
         }
       }
-
-      // A palette that is open when the window goes is closed with it: nothing of it outlives the subscriptions that kept it current.
-      store.close();
     };
   };
 
-  return { store, announcer, opening, attach };
+  // The top row's Home and Plugins buttons run these two commands through `run`, as the palette's rows do: one path. A page the window does not offer has no button.
+  const windowCommands = WINDOW_PAGES.flatMap((id) => {
+    const page = allHostPages().find((candidate) => candidate.id === id && candidate.unavailable?.() === undefined);
+    return page === undefined ? [] : [{ id: `host.${id}`, title: page.title, icon: page.icon }];
+  });
+  return {
+    store, announcer, opening, attach, run,
+    windowCommands: {
+      items: windowCommands,
+      run: (id) => {
+        const outcome = run({ id });
+        if (typeof outcome === 'object' && 'reason' in outcome && outcome.reason !== undefined) {
+          announcer.announce(outcome.reason);
+        }
+      },
+    },
+    // What Keyboard settings lists: every command but the page search, whose key is fixed (`isPageSearchKey`).
+    commands: () => commandsOf(deps, changeTheme, bars).filter(({ id }) => id !== PAGE_SEARCH).map(({ id, title }) => ({ id, title })),
+    seat: (next) => {
+      bars = next;
+    },
+  };
 }

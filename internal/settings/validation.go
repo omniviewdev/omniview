@@ -16,6 +16,12 @@ import (
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
+// The code and message of a value a validator accepts as it is.
+const (
+	validValueCode    = "valid"
+	validValueMessage = "Value is valid."
+)
+
 var goVersionOutput = regexp.MustCompile(`^go version (go[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[a-z]+[0-9]+)?) [a-z0-9]+/[a-z0-9]+\s*$`)
 
 // cappedOutput drains output without retaining unbounded or potentially sensitive bytes.
@@ -39,6 +45,11 @@ func (w *cappedOutput) Write(p []byte) (int, error) {
 }
 
 func validateGoExecutable(value any) settings.ValidationResult {
+	const probeTimeout = 5 * time.Second
+	return validateGoExecutableWithTimeout(value, probeTimeout)
+}
+
+func validateGoExecutableWithTimeout(value any, timeout time.Duration) settings.ValidationResult {
 	fail := func(code, message string) settings.ValidationResult {
 		return settings.ValidationResult{Code: code, Message: message}
 	}
@@ -62,7 +73,7 @@ func validateGoExecutable(value any) settings.ValidationResult {
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0 {
 		return fail("not_executable", "Selected file is not executable. Select the Go binary or fix its permissions.")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "version")
 	cmd.WaitDelay = 100 * time.Millisecond
@@ -103,4 +114,38 @@ func validatePprofPort(value any) settings.ValidationResult {
 		}
 	}
 	return settings.ValidationResult{Valid: true, Code: "port", Message: "Port is valid."}
+}
+
+// validateUpdateMode accepts only the three update modes.
+func validateUpdateMode(value any) settings.ValidationResult {
+	switch value {
+	case UpdateModeAutomatic, UpdateModeCheckOnly, UpdateModeManual:
+		return settings.ValidationResult{Valid: true, Code: "valid_update_mode", Message: "Update mode is valid."}
+	}
+	return settings.ValidationResult{
+		Valid: false, Code: "unknown_update_mode", Message: "Choose Automatic, Check only, or Manual.",
+	}
+}
+
+// validateCheckInterval accepts a whole number of hours from one to a week.
+func validateCheckInterval(value any) settings.ValidationResult {
+	hours, ok := wholeNumber(value)
+	if ok && hours >= 1 && hours <= MaxCheckIntervalHours {
+		return settings.ValidationResult{Valid: true, Code: "valid_check_interval", Message: "Interval is valid."}
+	}
+	return settings.ValidationResult{Valid: false, Code: "check_interval", Message: "Enter a whole number of hours from 1 to 168."}
+}
+
+func wholeNumber(value any) (int, bool) {
+	switch v := value.(type) {
+	case int:
+		return v, true
+	case int64:
+		return int(v), true
+	case float64:
+		if v == math.Trunc(v) && !math.IsInf(v, 0) && math.Abs(v) < 1<<31 {
+			return int(v), true
+		}
+	}
+	return 0, false
 }

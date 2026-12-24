@@ -18,6 +18,7 @@ export type RowProps = {
   readonly onToggle: (id: string) => void;
   /** The row's Dismiss: it leaves the history (it can be brought back for ten seconds). */
   readonly onRemove: (id: string) => void;
+  readonly onReport?: (() => void) | undefined;
   /** One of the row's actions was pressed. */
   readonly onRun: (id: string, action: string, event: MouseEvent<HTMLButtonElement>) => void;
 };
@@ -25,7 +26,7 @@ export type RowProps = {
 /** The colour of the dot of an unread row: the worst of its severities, as the bell's (S81). */
 const toneOf = (record: RecordView): 'error' | 'warning' | 'info' => (record.severity === 'error' ? 'error' : record.severity === 'warning' ? 'warning' : 'info');
 
-export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowProps) {
+export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onReport }: RowProps) {
   const detail = useId();
   const at = timeOf(record);
   const label = useAge(at, compactAge);
@@ -80,7 +81,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowPr
       </button>
       <div id={detail} className={styles.detail} data-notices-part="rowDetail" hidden={!expanded}>
         {expanded && record.reason !== '' ? (
-          <p className={styles.reason} data-notices-part="rowReason" dir="auto">
+          <p className={styles.reason} data-notices-part="rowReason" dir="auto" data-ov-selectable>
             {record.reason}
           </p>
         ) : null}
@@ -100,6 +101,9 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowPr
             </Button>
           ))
           : null}
+        {expanded && record.severity === 'error' && onReport !== undefined ? (
+          <Button tone="neutral" onClick={onReport}>Report…</Button>
+        ) : null}
         <IconButton
           data-notices-part="rowDismiss"
           icon="close"

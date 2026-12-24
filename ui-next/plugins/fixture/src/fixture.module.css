@@ -3,7 +3,7 @@
 .theme {
   display: inline-flex;
   padding-inline: var(--ov-spacing-4);
-  outline: 1px dotted currentcolor;
+  outline: 1px dotted var(--_theme-outline, currentcolor);
 }
 
 /* A run of code in a cell: the code face at the table's size. */
@@ -21,4 +21,38 @@
   justify-content: center;
   gap: var(--ov-spacing-4);
   min-inline-size: 0;
+}
+
+/* The settings views of the fixture: a row of colour swatches (the colour of one is the `--_swatch` it is given) and the board page's column and button row. */
+.swatches {
+  display: flex;
+  gap: var(--ov-spacing-8);
+}
+
+.swatch {
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1px solid var(--ov-border-subtle);
+  border-radius: 50%;
+  background: var(--_swatch, transparent);
+}
+
+.swatch[aria-checked='true'] {
+  border: 2px solid currentcolor;
+}
+
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ov-spacing-8);
+}
+
+.boardActions {
+  display: flex;
+  gap: var(--ov-spacing-8);
+}
+
+/* The box of a view that scrolls on its own (a log, a list of events): its height is the page's to give. */
+.pane {
+  height: 240px;
 }

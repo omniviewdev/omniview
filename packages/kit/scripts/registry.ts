@@ -2,7 +2,7 @@
  * The two registries of the kit, generated from the part directories so that adding a part never edits a shared file.
  *
  *   - the public entry `src/index.ts`: one `export *` per part directory (`src/components/<Part>/index.ts`, the part's own public
- *     exports) and per foundation directory (`src/theme`, `src/shared`), in a stable sorted order;
+ *     exports) and per foundation directory (`src/theme`, `src/shared`, `src/signals`), in a stable sorted order;
  *   - the examples registry `src/generated/examples.ts`: one import per `<Part>.examples.tsx` found in a part directory, in a stable
  *     sorted order, keyed by the file's name (`DataTable.parity.examples.tsx` is `DataTableParity`).
  *
@@ -15,7 +15,7 @@ import path from 'node:path';
  * Directories outside `src/components` that hold public exports of their own, each with an `index.ts`; the value says whether the
  * directory exports types only (`export type *`, which the lint rule on type-only exports asks for). A new part never goes here.
  */
-export const FOUNDATION_DIRECTORIES: Readonly<Record<string, 'types' | 'values'>> = { shared: 'types', theme: 'values' };
+export const FOUNDATION_DIRECTORIES: Readonly<Record<string, 'types' | 'values'>> = { shared: 'values', signals: 'values', theme: 'values' };
 
 const EXAMPLES_SUFFIX = '.examples.tsx';
 

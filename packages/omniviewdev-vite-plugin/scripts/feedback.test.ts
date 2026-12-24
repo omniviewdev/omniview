@@ -45,13 +45,7 @@ const frameworks = [
       return createVite({ ...options, plugins: [omniviewExternals(), ...options.plugins] });
     },
   },
-  {
-    name: 'Host Vite feedback', major: Number(viteVersion.split('.')[0]),
-    createServer(root: string, hotUpdates: EventEmitter) {
-      const options = serverOptions(root, hotUpdates);
-      return createVite({ ...options, plugins: [managedViteFeedback(), ...options.plugins] });
-    },
-  },
+  hostFramework(),
 ];
 type Framework = typeof frameworks[number];
 type FixtureServer = ViteDevServer;
@@ -218,6 +212,76 @@ async function eventually(predicate: () => boolean, description: string) {
     await delay(10);
   }
 }
+
+function hostFramework(hooks?: Parameters<typeof managedViteFeedback>[0]) {
+  return {
+    name: 'Host Vite feedback', major: Number(viteVersion.split('.')[0]),
+    createServer(root: string, hotUpdates: EventEmitter) {
+      const options = serverOptions(root, hotUpdates);
+      return createVite({ ...options, plugins: [managedViteFeedback(hooks), ...options.plugins] });
+    },
+  };
+}
+
+test('host release replaces one reload, reports suppressed navigation and drains held pings', async t => {
+  let isHeld!: () => boolean;
+  const events: string[] = [];
+  const f = await fixture(t, hostFramework({
+    onReady(check) { isHeld = check; },
+    onHold() { events.push('hold'); },
+    onNavigation(payload) { events.push((payload as NavigationPayload).type); },
+    onRelease() {
+      events.push('release');
+      f.server.ws.send({ type: 'update', updates: [
+        { type: 'js-update', path: '/main.js', acceptedPath: '/value.js', timestamp: Date.now() },
+      ] });
+      return true;
+    },
+  }), true, false);
+
+  assert.equal(isHeld(), false);
+  f.publish(true);
+  assert.equal(isHeld(), true, 'prepare can observe a hold before the watcher');
+  f.server.ws.send({ type: 'prune', paths: ['/old.js'] });
+  const ping = f.httpPing();
+  await f.read('main.js');
+  assert.equal(ping.fulfilled(), false);
+  f.publish(false);
+  assert.equal(isHeld(), false);
+  assert.deepEqual(events, ['hold', 'prune'], 'checking the file never authorizes release');
+  f.server.ws.send({ type: 'full-reload', path: '*' });
+  await eventually(() => ping.fulfilled() && f.navigation().length > 0, 'handled release');
+  assert.deepEqual(events, ['hold', 'prune', 'full-reload', 'release']);
+  assert.deepEqual(f.navigation().map(m => m.type), ['update']);
+});
+
+test('only explicit owned holds qualify for custom release; declined and uncertain releases reload', async t => {
+  let isHeld!: () => boolean;
+  let releases = 0;
+  let resets = 0;
+  const f = await fixture(t, hostFramework({
+    onReady(check) { isHeld = check; },
+    onHold() { resets++; },
+    onRelease() { releases++; return false; },
+  }));
+  assert.equal(isHeld(), true);
+  f.publish(false);
+  await eventually(() => f.navigation().length === 1, 'declined release reload');
+  assert.equal(releases, 1);
+  f.publish(true);
+  assert.equal(isHeld(), true);
+  f.publishRaw('{');
+  assert.equal(isHeld(), false);
+  assert.equal(resets, 3, 'initial hold, new hold, then loss of authority');
+  f.publishRaw(JSON.stringify({ ...f.context, generation: 'foreign', held: true }));
+  assert.equal(isHeld(), false);
+  f.publish(false);
+  await eventually(() => f.navigation().length === 2, 'repaired authority reload');
+  assert.equal(releases, 1);
+  renameSync(f.file, `${f.file}.owned`);
+  writeFileSync(f.file, JSON.stringify({ ...f.context, held: true }), { mode: 0o600 });
+  assert.equal(isHeld(), false);
+});
 
 const authorityExecutable = process.env.OMNIVIEW_TEST_VITE_FEEDBACK_EXECUTABLE;
 test('real supervisor authority subprocess rereads state and refuses foreign or replaced ownership', {

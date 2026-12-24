@@ -3,10 +3,9 @@ import { isPlainObject, sameItems } from '../tabs/json';
 import { declareActions, resolveActions, type Declared } from './actions';
 import { noticeFromHostError } from './error';
 import { pageOperationOf } from './inline';
-import { normFields, normInitiator, normOrigin, normSeverity, normSource, normTarget } from './normalise';
+import { normInitiator, normOrigin, normSeverity, normSource, normTarget } from './normalise';
 import { serialiseNotices } from './persist';
-import { announcement, deriveSeverity, finishText, isActive, maxSeverity, quiet, toastPolicy, type Change } from './policy';
-import { a11yOf, mergeProgress, normProgress, restartProgress, stepProgress } from './progress';
+import { deriveSeverity, finishText, isActive, maxSeverity, toastPolicy, urgent } from './policy';
 import { createRate } from './rate';
 import { equalPlain, factsOf, viewOf, type Handlers, type Rec, type ViewContext } from './record';
 import { activityOf, bellOf, countsOf } from './summary';
@@ -16,7 +15,6 @@ import {
   FOREVER,
   LIMITS,
   NOTICES_VERSION,
-  SEVERITIES,
   TIMING,
   type ActionCall,
   type Availability,
@@ -31,11 +29,7 @@ import {
   type NoticesState,
   type NoticeStats,
   type OpenHow,
-  type OperationHandle,
-  type OperationInput,
-  type OperationPatch,
   type PageOperationView,
-  type PatchInput,
   type PersistedAction,
   type PersistedNotices,
   type PersistedRecord,
@@ -45,16 +39,12 @@ import {
   type RunResult,
   type Scheduler,
   type Severity,
-  type State,
   type ToastItem,
   type ToastStack,
 } from './types';
 import type { Activity, Bell, Counts } from './types';
 
-// The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows React. The tab and
-// palette models' stores are the pattern. The snapshot is the whole of notifications and operations as data (the toasts, the bell, the status area's summary, the active work and the history);
-// a view draws it and calls the operations. Every decision about a record (its words, its actions, whether it has a toast and for how long, whether it is unread, what the live region is told)
-// is made here, when the record changes state and never on a tick.
+// One immutable snapshot and subscription for notices and their history. Durable activity supplies live operations separately.
 //
 // Work is bounded by what changed: a record's view is made once for a change of it, the parts of the snapshot that did not change are the same objects, and the listeners are told at most
 // once a frame (`TIMING.frame`): the first change of a quiet moment at once, the rest together at its end. `getSnapshot` is always current, before anybody is told.
@@ -73,6 +63,8 @@ export type NoticesOptions = NoticesSeam & {
   readonly onError?: ErrorHook | undefined;
   /** The bounds of the history: how many finished records, and how old (milliseconds). Defaults: 500 and seven days (S74; the lead's ruling of 2026-11-20 for the owner's decision B7). */
   readonly history?: { readonly max?: number | undefined; readonly age?: number | undefined } | undefined;
+  /** How long a toast that closes by itself stays, in milliseconds, read each time a toast appears (the person's notification duration). Default: `TIMING.toast`. A value that is not a positive finite number is the default. */
+  readonly toastMs?: (() => number) | undefined;
 };
 
 /** One selector for each consumer; each answers the same object while its part of the snapshot is the same. */
@@ -97,16 +89,14 @@ export type NoticesStore = {
 
   /** A message from the host itself (`source` names it; default `host`). A plugin gets `forSource`. */
   readonly notify: (spec: NoticeInput) => NoticeHandle;
-  /** Work the host itself started. */
-  readonly begin: (spec: OperationInput) => OperationHandle;
   /** The producer a plugin is handed: its source is baked in. After the plugin leaves, a producer made before is inert. */
   readonly forSource: (source: string) => Producer;
-  /** A plugin left (S88, PO1): its operations end as unknown, its notices' actions are marked unavailable, and what its producers post is refused. */
+  /** Marks a departing plugin's notice callbacks unavailable and fences its producers (S88, PO1). */
   readonly removePlugin: (plugin: string) => boolean;
   /** What the host says changed (a plugin loaded or left, the tab on screen moved): every record is asked again what its actions can do. */
   readonly refresh: () => void;
 
-  /** What a click on an action does: open a route, run a command, call the producer's code, or ask for a cancel. Acting on a record marks it read (S81). */
+  /** Opens a route, runs a command or calls a notice callback. Acting on a record marks it read (S81). */
   readonly run: (id: string, action: string, how?: ModifierEvent | OpenHow) => RunResult;
   /** Hides a toast and marks the record read. Never deletes (ch05 162). */
   readonly dismiss: (id: string) => boolean;
@@ -142,19 +132,6 @@ export type NoticesStore = {
 type ToastState = { readonly id: string; sticky: boolean; remaining: number | null; since: number; timer: unknown };
 type Stash = { readonly items: ReadonlyArray<{ readonly rec: Rec; readonly handlers: Handlers | undefined; readonly at: number }>; readonly until: number };
 
-/** The edges of an operation's state (S74): a finished record only starts over, through `restart`. */
-const NEXT: Readonly<Record<State, readonly State[]>> = {
-  queued: ['running', 'paused', 'succeeded', 'failed', 'cancelled', 'unknown'],
-  running: ['paused', 'succeeded', 'failed', 'cancelled', 'unknown'],
-  paused: ['running', 'succeeded', 'failed', 'cancelled', 'unknown'],
-  succeeded: [],
-  failed: [],
-  cancelled: [],
-  unknown: [],
-};
-
-const ENDS: readonly State[] = ['succeeded', 'failed', 'cancelled', 'unknown'];
-const RESTARTS: readonly State[] = ['failed', 'unknown', 'cancelled'];
 const RESTART = 'Not available after restart';
 
 /** What stands in for the code of a plugin that left: it keeps an action visible and never runs (the action is disabled, with its reason, before it could be). */
@@ -184,19 +161,6 @@ const stamp = (time: number): string => new Date(time).toISOString().slice(0, 19
 /** What an error says of itself, for the diagnostics and never the words of a notice. */
 const errorText = (error: unknown): string => (error instanceof Error ? (error.stack ?? error.message) : typeof error === 'string' ? error : '');
 
-/** The patch a producer gave: a sentence, an `Error` (its text is diagnostics, never chrome) or a patch. */
-function patchOf(input: PatchInput | undefined): OperationPatch {
-  if (typeof input === 'string') {
-    return { message: input };
-  }
-
-  if (input instanceof Error) {
-    return { details: errorText(input) };
-  }
-
-  return isPlainObject(input) ? (input) : {};
-}
-
 export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   const scheduler = options.scheduler ?? platformScheduler;
   const onError = options.onError ?? logError;
@@ -204,11 +168,13 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   const historyMax = Math.max(1, Math.floor(options.history?.max ?? LIMITS.history));
   const historyAge = options.history?.age ?? LIMITS.age;
   const now = (): number => scheduler.now();
+  const toastMs = (): number => {
+    const wanted = options.toastMs?.();
+    return wanted !== undefined && Number.isFinite(wanted) && wanted > 0 ? wanted : TIMING.toast;
+  };
 
   const recs = new Map<string, Rec>();
   let order: string[] = [];
-  const activeIds = new Set<string>();
-  const activeBySource = new Map<string, number>();
   const handlers = new Map<string, Handlers>();
   const keyIndex = new Map<string, string>();
   const rateRows = new Map<string, string>();
@@ -219,7 +185,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   const generations = new Map<string, number>();
   const holds: Record<HoldReason, boolean> = { pointer: false, focus: false, modal: false, center: false, yield: false };
   const rate = createRate({ perSecond: LIMITS.perSecond, perMinute: LIMITS.perMinute });
-  const a11yPending = new Set<Rec>();
   const slots = new Map<string, { readonly view: RecordView; readonly value: PageOperationView }>();
   const selects = new Map<string, () => void>();
   const dismissers = new Map<string, () => void>();
@@ -240,7 +205,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   let flushTimer: unknown;
   let undoTimer: unknown;
   let muteTimer: unknown;
-  let a11yTimer: unknown;
   let stash: Stash | undefined;
   let state: NoticesState | undefined;
   let notified: NoticesState | undefined;
@@ -291,7 +255,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   const handlersOf = (rec: Rec): Handlers => {
     let own = handlers.get(rec.id);
     if (own === undefined) {
-      own = { cancel: undefined, retry: undefined, actions: new Map() };
+      own = { retry: undefined, actions: new Map() };
       handlers.set(rec.id, own);
     }
 
@@ -300,7 +264,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
   const handlerView = (rec: Rec): { readonly cancel: boolean; readonly retry: boolean; readonly has: (id: string) => boolean } => {
     const own = handlers.get(rec.id);
-    return { cancel: own?.cancel !== undefined, retry: own?.retry !== undefined, has: (id) => own?.actions.has(id) === true };
+    return { cancel: false, retry: own?.retry !== undefined, has: (id) => own?.actions.has(id) === true };
   };
 
   const context: ViewContext = {
@@ -320,7 +284,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
   /** Whether the record carries an action the user can use now (a Retry, a command, the producer's own code, an Open): S77's "a warning with an action". Asked without making a view. */
   const actionOf = (rec: Rec): boolean =>
-    resolveActions({ kind: rec.kind, state: rec.state, cancellation: rec.cancellation, target: rec.target, decls: rec.decls, handlers: handlerView(rec), dead: deadReason(rec), availability: context.availability, commandAvailability: context.commandAvailability, current: context.current })
+    resolveActions({ kind: rec.kind, state: rec.state, cancellation: 'unsupported', target: rec.target, decls: rec.decls, handlers: handlerView(rec), dead: deadReason(rec), availability: context.availability, commandAvailability: context.commandAvailability, current: context.current })
       .some((action) => action.disabled === '');
 
   const mark = (): void => {
@@ -480,61 +444,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     }
   }
 
-  // ---------------------------------------------------------------- what a screen reader is told of a bar: at most once a second
-
-  const quantise = (time: number): number => Math.ceil(time / 250) * 250;
-
-  function publish(rec: Rec): void {
-    a11yPending.delete(rec);
-    rec.pub = rec.progress === null || !isActive(rec.state) ? undefined : a11yOf(rec.progress, rec.state);
-    rec.pubAt = now();
-    touch(rec);
-  }
-
-  function armA11y(): void {
-    if (a11yTimer !== undefined || a11yPending.size === 0 || disposed) {
-      return;
-    }
-
-    let due = Number.POSITIVE_INFINITY;
-    for (const rec of a11yPending) {
-      due = Math.min(due, quantise(rec.pubAt + TIMING.a11y));
-    }
-
-    a11yTimer = scheduler.setTimeout(() => {
-      a11yTimer = undefined;
-      act(() => {
-        const at = now();
-        for (const rec of [...a11yPending]) {
-          if (quantise(rec.pubAt + TIMING.a11y) <= at) {
-            publish(rec);
-          }
-        }
-
-        armA11y();
-      });
-    }, Math.max(0, due - now()));
-  }
-
-  /** A change of the bar: the state or the kind is said at once, a tick waits for its second. */
-  function noteProgress(rec: Rec, discrete: boolean): void {
-    if (!isActive(rec.state) || rec.progress === null) {
-      a11yPending.delete(rec);
-      rec.pub = undefined;
-      return;
-    }
-
-    const want = a11yOf(rec.progress, rec.state);
-    if (rec.pub === undefined || discrete || (rec.pub.now === null) !== (want.now === null)) {
-      publish(rec);
-    } else if (rec.pub.text !== want.text || rec.pub.now !== want.now) {
-      a11yPending.add(rec);
-      armA11y();
-    } else {
-      a11yPending.delete(rec);
-    }
-  }
-
   // ---------------------------------------------------------------- toasts
 
   function dropToast(id: string): void {
@@ -568,14 +477,14 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       act(() => {
         expire(toast.id);
       });
-    }, toast.remaining ?? TIMING.toast);
+    }, toast.remaining ?? toastMs());
   }
 
   function retime(toast: ToastState, sticky: boolean): void {
     scheduler.clearTimeout(toast.timer);
     toast.timer = undefined;
     toast.sticky = sticky;
-    toast.remaining = sticky ? null : TIMING.toast;
+    toast.remaining = sticky ? null : toastMs();
     if (!sticky && !paused()) {
       startClock(toast);
     }
@@ -613,55 +522,32 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     mark();
   }
 
-  /** Says what a record that raises no toast is worth to a screen reader (S86). */
-  function say(rec: Rec, change: Change, inline: boolean): void {
-    const facts = factsOf(rec, false);
-    const told = announcement(facts, change, { muted: isMuted(rec.source), quiet: quiet(facts, inline) });
-    if (told === null) {
-      return;
-    }
-
-    if (told.kind === 'start') {
-      announce(rec.title, told.urgent);
-    } else if (told.kind === 'retry') {
-      announce(`Retrying: ${rec.title}`, told.urgent);
-    } else {
-      const words = view(rec);
-      announce(finishText({ kind: rec.kind, state: rec.state, severity: rec.severity, title: words.title, doneTitle: rec.doneTitle, failedHeadline: rec.state === 'failed' && words.title !== rec.title, detail: rec.detail, targetLabel: rec.target?.label ?? '' }), told.urgent);
-    }
-  }
-
-  /**
-   * What to do about a record that is new, changed state, started over or repeated: raise its toast, change it in place, drop it, or say it (S76 to S78, S86). ONE PRESENTER (the lead's ruling of 2026-11-21): while the centre is open
-   * its list presents every record, so no toast is raised or kept for one that arrives or changes then; it is said once, as a record without a toast is (S86). A toast that was there before the centre opened is not touched by
-   * this: it waits with the rest of the stack (`holds.center`, `toastStack`) and comes back with what it had left.
-   */
-  function decide(rec: Rec, change: Change & { readonly repeated?: boolean }): void {
+  /** A notice is presented once: the centre lists it, or a toast can show it (S76–S78, S86). */
+  function decide(rec: Rec, repeated = false): void {
     const inline = inlineVisible(rec.origin);
-    const failed = rec.state === 'failed' || rec.state === 'unknown';
-    if (rec.toastDismissed && (change.repeated === true || (change.changed && failed))) {
+    const muted = isMuted(rec.source);
+    if (rec.toastDismissed && repeated) {
       rec.toastDismissed = false;
       touch(rec);
     }
 
-    const policy = rec.toastDismissed || rec.limited || holds.center ? null : toastPolicy(factsOf(rec, actionOf(rec)), { muted: isMuted(rec.source), inline });
-    const had = toastById.get(rec.id);
+    const policy = rec.toastDismissed || holds.center ? null : toastPolicy(factsOf(rec, actionOf(rec)), { muted, inline });
     if (policy === null) {
       dropToast(rec.id);
-      say(rec, change, inline);
-      return;
-    }
-
-    if (had !== undefined) {
-      retime(had, policy.sticky);
-      if (change.restarted) {
-        say(rec, { first: false, changed: false, restarted: true }, inline);
+      if (!repeated && !muted) {
+        const words = view(rec);
+        announce(finishText({ kind: rec.kind, state: rec.state, severity: rec.severity, title: words.title, doneTitle: rec.doneTitle, failedHeadline: false, detail: rec.detail, targetLabel: rec.target?.label ?? '' }), urgent(factsOf(rec, false)));
       }
 
       return;
     }
 
-    raise(rec, policy.sticky);
+    const existing = toastById.get(rec.id);
+    if (existing === undefined) {
+      raise(rec, policy.sticky);
+    } else {
+      retime(existing, policy.sticky);
+    }
   }
 
   // ---------------------------------------------------------------- records
@@ -675,7 +561,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     recs.delete(rec.id);
     handlers.delete(rec.id);
     dropToast(rec.id);
-    a11yPending.delete(rec);
     slots.delete(rec.id);
     dismissers.delete(rec.id);
     for (const key of [...selects.keys()]) {
@@ -692,15 +577,11 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       rateRows.delete(rec.source);
     }
 
-    if (activeIds.delete(rec.id)) {
-      activeBySource.set(rec.source, Math.max(0, (activeBySource.get(rec.source) ?? 1) - 1));
-    }
-
     shape();
   }
 
   function trim(): void {
-    let finished = order.length - activeIds.size;
+    let finished = order.length;
     for (let index = order.length - 1; index >= 0 && finished > historyMax; index -= 1) {
       const rec = recs.get(order[index] ?? '');
       if (rec !== undefined && !isActive(rec.state)) {
@@ -725,11 +606,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   function insert(rec: Rec): void {
     recs.set(rec.id, rec);
     order.unshift(rec.id);
-    if (isActive(rec.state)) {
-      activeIds.add(rec.id);
-      activeBySource.set(rec.source, (activeBySource.get(rec.source) ?? 0) + 1);
-    }
-
     if (rec.foldKey !== '' && rec.kind === 'message') {
       keyIndex.set(rec.foldKey, rec.id);
     }
@@ -759,10 +635,8 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       target: undefined,
       raised: undefined,
       severity: 'info',
-      progress: null,
       fields: Object.freeze([]),
       decls: Object.freeze([]),
-      cancellation: 'unsupported',
       foldKind: '',
       foldKey: '',
       count: 1,
@@ -774,11 +648,8 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       read: false,
       toasted: false,
       toastDismissed: false,
-      limited: false,
       inlineDismissed: false,
       dead: false,
-      pub: undefined,
-      pubAt: at,
       view: undefined,
       prior: undefined,
       ...init,
@@ -790,25 +661,13 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     own.actions.clear();
     for (const [id, run] of declared.runs) {
       const decl = declared.decls.find((candidate) => candidate.id === id);
-      const call: ActionCall = { id: rec.id, action: id, event: undefined };
-      if (decl?.kind === 'cancel') {
-        own.cancel = () => run(call);
-      } else if (decl?.kind === 'retry') {
+      if (decl?.kind === 'retry') {
+        const call: ActionCall = { id: rec.id, action: id, event: undefined };
         own.retry = () => run(call);
-      } else {
+      } else if (decl?.kind !== 'cancel') {
         own.actions.set(id, run);
       }
     }
-  }
-
-  function declare(rec: Rec, list: unknown): void {
-    const declared = declareActions(list);
-    for (const problem of declared.problems) {
-      onError(new TypeError(problem), `actions of ${rec.source}`);
-    }
-
-    rec.decls = declared.decls;
-    registerRuns(rec, declared);
   }
 
   // ---------------------------------------------------------------- the row of a source that posts too much (S82)
@@ -824,7 +683,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     }
   }
 
-  /** Counts one notice, or one operation that could not start, into the row of its source. */
+  /** Counts one rate-limited notice in its source's row. */
   function overflow(source: string, title: string): Rec {
     counters.limited += 1;
     const at = now();
@@ -849,7 +708,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       rateRows.set(source, row.id);
       insert(row);
       counters.posted += 1;
-      decide(row, { first: true, changed: false, restarted: false });
+      decide(row);
     }
 
     row.count += 1;
@@ -949,7 +808,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         target.toastDismissed = false;
         target.rev += 1;
         touch(target);
-        decide(target, { first: false, changed: false, restarted: false, repeated: true });
+        decide(target, true);
         return noticeHandle(target.id);
       }
     }
@@ -972,335 +831,15 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       read: isMuted(source),
     });
     rec.decls = declared.decls;
+    rec.asks = input.asks === true && source === 'host';
     if (declared.decls.length > 0) {
       registerRuns(rec, declared);
     }
 
     insert(rec);
     counters.posted += 1;
-    decide(rec, { first: true, changed: false, restarted: false });
+    decide(rec);
     return noticeHandle(rec.id);
-  }
-
-  // ---------------------------------------------------------------- operations
-
-  /** What a producer may change of work that runs (and, once it ended, of its words). */
-  function applyPatch(rec: Rec, input: unknown): boolean {
-    if (!isPlainObject(input)) {
-      return false;
-    }
-
-    const patch = input as OperationPatch;
-    let changed = false;
-    const title = line(patch.title, LIMITS.title);
-    if (title !== '' && title !== rec.title) {
-      rec.title = title;
-      changed = true;
-    }
-
-    if (patch.doneTitle !== undefined && line(patch.doneTitle, LIMITS.title) !== rec.doneTitle) {
-      rec.doneTitle = line(patch.doneTitle, LIMITS.title);
-      changed = true;
-    }
-
-    if (patch.message !== undefined && line(patch.message, LIMITS.detail) !== rec.detail) {
-      rec.detail = line(patch.message, LIMITS.detail);
-      changed = true;
-    }
-
-    if (patch.details !== undefined && block(patch.details, LIMITS.details) !== rec.details) {
-      rec.details = block(patch.details, LIMITS.details);
-      changed = true;
-    }
-
-    if (patch.fields !== undefined) {
-      const fields = normFields(patch.fields);
-      if (!equalPlain(fields, rec.fields)) {
-        rec.fields = fields;
-        changed = true;
-      }
-    }
-
-    if (patch.target !== undefined) {
-      const target = normTarget(patch.target);
-      if (!equalPlain(target, rec.target)) {
-        rec.target = target;
-        changed = true;
-      }
-    }
-
-    if (patch.actions !== undefined) {
-      declare(rec, patch.actions);
-      changed = true;
-    }
-
-    if (patch.severity !== undefined && SEVERITIES.includes(patch.severity)) {
-      const raised = maxSeverity(rec.raised ?? 'info', patch.severity);
-      if (raised !== rec.raised) {
-        rec.raised = raised;
-        changed = true;
-      }
-    }
-
-    if (isActive(rec.state)) {
-      if ('progress' in patch) {
-        const next = patch.progress === null ? null : normProgress(mergeProgress(rec.progress, patch.progress ?? null));
-        if ((next !== null || patch.progress === null) && !equalPlain(next, rec.progress)) {
-          rec.progress = next;
-          changed = true;
-        }
-      }
-
-      if (patch.step !== undefined) {
-        const next = stepProgress(rec.progress, patch.step);
-        if (next !== null && !equalPlain(next, rec.progress)) {
-          rec.progress = next;
-          changed = true;
-        }
-      }
-
-      if ((patch.cancellation === 'available' || patch.cancellation === 'unsupported') && rec.cancellation !== patch.cancellation && rec.cancellation !== 'requested' && rec.cancellation !== 'acknowledged') {
-        rec.cancellation = patch.cancellation;
-        changed = true;
-      }
-    }
-
-    if (!changed) {
-      return false;
-    }
-
-    commit(rec);
-    noteProgress(rec, false);
-    return true;
-  }
-
-  function transition(rec: Rec, to: State, patch: PatchInput | undefined): boolean {
-    if (!isActive(rec.state) || !NEXT[rec.state].includes(to)) {
-      return false;
-    }
-
-    const at = now();
-    const done = !isActive(to);
-    rec.state = to;
-    if (to === 'running' && rec.startedAt === undefined) {
-      rec.startedAt = at;
-    }
-
-    if (done) {
-      rec.finishedAt = at;
-      rec.startedAt ??= at;
-      rec.cancellation = to === 'cancelled' ? 'acknowledged' : 'unsupported';
-      if (activeIds.delete(rec.id)) {
-        activeBySource.set(rec.source, Math.max(0, (activeBySource.get(rec.source) ?? 1) - 1));
-      }
-    }
-
-    applyPatch(rec, patchOf(patch));
-    rec.severity = deriveSeverity(rec.kind, rec.state, rec.severity, rec.raised);
-    if (done) {
-      const inline = inlineVisible(rec.origin);
-      const calm = quiet(factsOf(rec, false), inline);
-      const muted = isMuted(rec.source);
-      rec.read = calm || muted;
-      if (!calm && !inline && !muted && rate.hit(rec.source, at)) {
-        rec.limited = true;
-        overflow(rec.source, rec.title);
-      }
-    }
-
-    commit(rec);
-    noteProgress(rec, true);
-    shape();
-    decide(rec, { first: false, changed: true, restarted: false });
-    return true;
-  }
-
-  function restart(rec: Rec, patch: PatchInput | undefined): boolean {
-    if (rec.kind !== 'operation' || !RESTARTS.includes(rec.state)) {
-      return false;
-    }
-
-    const at = now();
-    rec.state = 'running';
-    rec.startedAt = at;
-    rec.finishedAt = undefined;
-    rec.attempt += 1;
-    rec.count = 1;
-    rec.read = false;
-    rec.toastDismissed = false;
-    rec.inlineDismissed = false;
-    rec.limited = false;
-    rec.detail = '';
-    rec.details = '';
-    rec.log = [];
-    rec.raised = undefined;
-    rec.progress = restartProgress(rec.progress);
-    rec.cancellation = handlers.get(rec.id)?.cancel === undefined ? 'unsupported' : 'available';
-    activeIds.add(rec.id);
-    activeBySource.set(rec.source, (activeBySource.get(rec.source) ?? 0) + 1);
-    applyPatch(rec, patchOf(patch));
-    commit(rec);
-    noteProgress(rec, true);
-    shape();
-    decide(rec, { first: false, changed: true, restarted: true });
-    return true;
-  }
-
-  function startOperation(spec: unknown, source: string, live: () => boolean): OperationHandle {
-    if (!isPlainObject(spec)) {
-      return refusedOperation(refuse('Work is an object with a title.', 'begin()'));
-    }
-
-    const input = spec as OperationInput;
-    const title = line(input.title, LIMITS.title);
-    if (title === '') {
-      return refusedOperation(refuse('Work needs a title.', 'begin()'));
-    }
-
-    if (activeIds.size >= LIMITS.active || (activeBySource.get(source) ?? 0) >= LIMITS.activePerSource) {
-      overflow(source, title);
-      act(() => undefined);
-      return refusedOperation(`${nameOf(source)} is running too many operations at once.`);
-    }
-
-    const queued = input.state === 'queued';
-    const rec = newRec({
-      kind: 'operation',
-      source,
-      initiator: normInitiator(input.initiator),
-      title,
-      state: queued ? 'queued' : 'running',
-      doneTitle: line(input.doneTitle, LIMITS.title),
-      detail: line(input.message, LIMITS.detail),
-      details: block(input.details, LIMITS.details),
-      target: normTarget(input.target),
-      origin: normOrigin(input.origin),
-      fields: normFields(input.fields),
-      progress: normProgress(input.progress),
-      raised: SEVERITIES.includes(input.severity ?? 'info') && input.severity !== undefined ? input.severity : undefined,
-      startedAt: queued ? undefined : now(),
-      read: false,
-    });
-    declare(rec, input.actions);
-    const own = handlersOf(rec);
-    if (typeof input.onCancel === 'function') {
-      own.cancel = input.onCancel;
-    }
-
-    if (typeof input.onRetry === 'function') {
-      own.retry = input.onRetry;
-    }
-
-    rec.cancellation = own.cancel !== undefined || input.cancellation === 'available' ? 'available' : 'unsupported';
-    rec.severity = deriveSeverity('operation', rec.state, 'info', rec.raised);
-    insert(rec);
-    noteProgress(rec, true);
-    decide(rec, { first: true, changed: false, restarted: false });
-    return operationHandle(rec.id, live);
-  }
-
-  const refusedOperation = (reason: string): OperationHandle => {
-    const no = (): boolean => false;
-    const handle: OperationHandle = {
-      id: '',
-      refused: reason,
-      record: undefined,
-      state: 'removed',
-      active: false,
-      dismiss: no,
-      update: no,
-      progress: no,
-      step: no,
-      start: no,
-      pause: no,
-      resume: no,
-      succeed: no,
-      fail: no,
-      cancel: no,
-      unknown: no,
-      finish: no,
-      restart: no,
-      onCancel: () => handle,
-      onRetry: () => handle,
-      acknowledgeCancel: no,
-    };
-    return Object.freeze(handle);
-  };
-
-  function operationHandle(id: string, live: () => boolean): OperationHandle {
-    const mine = (): Rec | undefined => (live() ? recs.get(id) : undefined);
-    const move = (to: State, patch: PatchInput | undefined): boolean => act(() => {
-      const rec = mine();
-      return rec !== undefined && transition(rec, to, patch);
-    });
-    const handle: OperationHandle = {
-      id,
-      refused: '',
-      get record() {
-        const rec = recs.get(id);
-        return rec === undefined ? undefined : view(rec);
-      },
-      get state() {
-        return recs.get(id)?.state ?? 'removed';
-      },
-      get active() {
-        const rec = recs.get(id);
-        return rec !== undefined && isActive(rec.state);
-      },
-      dismiss: () => act(() => dismiss(id)),
-      update: (patch) => act(() => {
-        const rec = mine();
-        return rec !== undefined && isActive(rec.state) && applyPatch(rec, patch);
-      }),
-      progress: (progress) => handle.update({ progress }),
-      step: (step) => handle.update({ step }),
-      start: (patch) => move('running', patch),
-      pause: (patch) => move('paused', patch),
-      resume: (patch) => move('running', patch),
-      succeed: (patch) => move('succeeded', patch),
-      fail: (patch) => move('failed', patch),
-      cancel: (patch) => move('cancelled', patch),
-      unknown: (patch) => move('unknown', patch),
-      finish: (to, patch) => ENDS.includes(to) && move(to, patch),
-      restart: (patch) => act(() => {
-        const rec = mine();
-        return rec !== undefined && restart(rec, patch);
-      }),
-      onCancel: (callback) => {
-        act(() => {
-          const rec = mine();
-          if (rec !== undefined && typeof callback === 'function') {
-            handlersOf(rec).cancel = callback;
-            if (isActive(rec.state) && rec.cancellation === 'unsupported') {
-              rec.cancellation = 'available';
-              commit(rec);
-            }
-          }
-        });
-        return handle;
-      },
-      onRetry: (callback) => {
-        act(() => {
-          const rec = mine();
-          if (rec !== undefined && typeof callback === 'function') {
-            handlersOf(rec).retry = callback;
-            touch(rec);
-          }
-        });
-        return handle;
-      },
-      acknowledgeCancel: () => act(() => {
-        const rec = mine();
-        if (rec === undefined || !isActive(rec.state) || rec.cancellation !== 'requested') {
-          return false;
-        }
-
-        rec.cancellation = 'acknowledged';
-        commit(rec);
-        return true;
-      }),
-    };
-    return handle;
   }
 
   // ---------------------------------------------------------------- the user
@@ -1362,50 +901,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
   const refusedRun = (reason: 'missing' | 'none' | 'disabled' | 'unavailable' | 'failed', message: string): RunResult => ({ status: 'refused', reason, message });
 
-  function requestCancel(rec: Rec): RunResult {
-    rec.cancellation = 'requested';
-    commit(rec);
-    const back = (): void => {
-      act(() => {
-        const current = recs.get(rec.id);
-        if (current !== undefined && isActive(current.state) && current.cancellation === 'requested') {
-          current.cancellation = 'available';
-          current.detail = 'Couldn\'t cancel. The work is still running.';
-          commit(current);
-        }
-      });
-    };
-
-    const callback = handlers.get(rec.id)?.cancel;
-    if (callback === undefined) {
-      return { status: 'done' };
-    }
-
-    let out: unknown;
-    try {
-      out = callback();
-    } catch (error) {
-      onError(error, `onCancel() of ${rec.source}`);
-      back();
-      return { status: 'done' };
-    }
-
-    if (out === false) {
-      back();
-    } else if (isThenable(out)) {
-      out.then((value) => {
-        if (value === false) {
-          back();
-        }
-      }, (error: unknown) => {
-        onError(error, `onCancel() of ${rec.source}`);
-        back();
-      });
-    }
-
-    return { status: 'done' };
-  }
-
   function run(id: string, actionId: string, how?: ModifierEvent | OpenHow): RunResult {
     const rec = recs.get(id);
     if (rec === undefined) {
@@ -1422,10 +917,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     }
 
     return act((): RunResult => {
-      if (action.kind === 'cancel') {
-        return requestCancel(rec);
-      }
-
       markRead(rec);
       const decl = rec.decls.find((candidate) => candidate.id === actionId);
       if (decl?.builtin === 'mute') {
@@ -1479,7 +970,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         return refusedRun('unavailable', RESTART);
       }
 
-      const attempt = rec.attempt;
       try {
         const out = action.kind === 'retry' ? (callback as () => unknown)() : (callback)({ id: rec.id, action: action.id, event: typeof how === 'object' ? how : undefined });
         if (isThenable(out)) {
@@ -1494,7 +984,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         return refusedRun('failed', 'The action did not run.');
       }
 
-      if (action.kind === 'retry' && rec.attempt === attempt && !isActive(rec.state)) {
+      if (action.kind === 'retry') {
         dismiss(rec.id);
       }
 
@@ -1649,7 +1139,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
       const own = handlers.get(rec.id);
       if (own !== undefined) {
-        own.cancel = own.cancel === undefined ? undefined : DEAD;
         own.retry = own.retry === undefined ? undefined : DEAD;
         for (const id of own.actions.keys()) {
           own.actions.set(id, DEAD);
@@ -1665,17 +1154,10 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         rec.state = 'unknown';
         rec.finishedAt = at;
         rec.startedAt ??= at;
-        rec.cancellation = 'unsupported';
         rec.detail = `${nameOf(source)} isn't running.`;
         rec.read = false;
         rec.toastDismissed = true;
         dropToast(rec.id);
-        a11yPending.delete(rec);
-        rec.pub = undefined;
-        if (activeIds.delete(rec.id)) {
-          activeBySource.set(source, Math.max(0, (activeBySource.get(source) ?? 1) - 1));
-        }
-
         commit(rec);
         shape();
         changed = true;
@@ -1713,7 +1195,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     const source = typeof raw === 'string' ? line(raw, LIMITS.source).toLowerCase() : '';
     if (source === '') {
       const reason = 'A producer is made for a plugin that has an id.';
-      return Object.freeze({ source: '', notify: () => refusedNotice(reason), begin: () => refusedOperation(reason), fromError: () => refusedNotice(reason) });
+      return Object.freeze({ source: '', notify: () => refusedNotice(reason), fromError: () => refusedNotice(reason) });
     }
 
     if (source !== 'host') {
@@ -1726,7 +1208,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     return Object.freeze({
       source,
       notify: (spec: NoticeInput) => act(() => (live() ? post(spec, source) : refusedNotice(gone))),
-      begin: (spec: OperationInput) => act(() => (live() ? startOperation(spec, source, live) : refusedOperation(gone))),
       fromError: (error: unknown, errorContext?: Parameters<Producer['fromError']>[1]) => act(() => {
         if (!live()) {
           return refusedNotice(gone);
@@ -1804,7 +1285,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       state: saved.state,
       raised: saved.raised,
       severity: saved.severity,
-      progress: null,
       fields: Object.freeze([...saved.fields]),
       decls: Object.freeze(saved.actions.map((action) => Object.freeze({
         id: action.id,
@@ -1820,7 +1300,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         disabled: action.disabled ?? '',
         builtin: action.builtin,
       }))),
-      cancellation: 'unsupported',
       foldKind: saved.fold,
       foldKey: '',
       count: saved.count,
@@ -1833,11 +1312,8 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       // A restored record was seen before: it raises no toast and no announcement, and its page has no slot for it.
       toasted: true,
       toastDismissed: true,
-      limited: false,
       inlineDismissed: true,
       dead: false,
-      pub: undefined,
-      pubAt: saved.updatedAt,
       view: undefined,
       prior: undefined,
     };
@@ -1979,7 +1455,6 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       pageOperation,
     },
     notify: (spec) => act(() => post(spec, isPlainObject(spec) ? normSource((spec).source) : 'host')),
-    begin: (spec) => act(() => startOperation(spec, isPlainObject(spec) ? normSource((spec).source) : 'host', () => true)),
     forSource,
     removePlugin: (plugin) => act(() => removePlugin(plugin)),
     refresh: () => {
@@ -2059,14 +1534,13 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     stats: () => ({ ...counters }),
     dispose: () => {
       disposed = true;
-      for (const timer of [flushTimer, undoTimer, muteTimer, a11yTimer, ...toastList.map((toast) => toast.timer)]) {
+      for (const timer of [flushTimer, undoTimer, muteTimer, ...toastList.map((toast) => toast.timer)]) {
         scheduler.clearTimeout(timer);
       }
 
       flushTimer = undefined;
       undoTimer = undefined;
       muteTimer = undefined;
-      a11yTimer = undefined;
       listeners.clear();
     },
   };

@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { declarationsOf } from '../../scripts/cssRules.ts';
 
 // The stylesheet of Button and IconButton, as text: jsdom lays nothing out, so what the stylesheet must say is asserted here and
 // what the browser paints from it is probed in WebKit and Chromium (packages/kit/probes).
@@ -32,7 +33,7 @@ describe('the command stylesheet (Button and IconButton)', () => {
 
   it('paints from tokens: the control border, the accent, the error control, the hover and pressed overlays, the disabled roles', () => {
     for (const token of [
-      '--ov-border-control', '--ov-accent', '--ov-fg-over-accent', '--ov-error-fg', '--ov-error-control', '--ov-hover-row', '--ov-hover-toolbar',
+      '--ov-border-rest', '--ov-accent', '--ov-fg-over-accent', '--ov-error-fg', '--ov-error-control', '--ov-hover-row', '--ov-hover-toolbar',
       '--ov-pressed', '--ov-fg-disabled', '--ov-bg-island', '--ov-border-disabled', '--ov-icon', '--ov-icon-disabled',
     ]) {
       expect(css, token).toContain(`var(${token})`);
@@ -47,21 +48,21 @@ describe('the command stylesheet (Button and IconButton)', () => {
     }
   });
 
-  it('draws a focus ring only for the keyboard, outside the box, with the accent', () => {
-    expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ov-accent\)[^}]*outline-offset:\s*2px/);
+  it('draws the theme’s focus ring only for the keyboard, outside the box', () => {
+    expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ov-focus-ring\)[^}]*outline-offset:\s*2px/);
     expect(css).not.toMatch(/:focus\s*\{/);
   });
 
-  it('spins the loader of a busy command, and holds it still under reduced motion', () => {
-    expect(css).toContain('[data-ov-busy=\'true\']');
-    expect(css).toMatch(/@keyframes/);
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[^}]*\{[^}]*animation:\s*none/s);
+  it('paints the chevron of a command that opens a menu in the text colour on the filled command and in the disabled icon role on an unavailable one; a neutral command keeps the artwork\'s own chevron role', () => {
+    const chevron = '> svg[data-ov-chevron] path[data-ov-stroke=\'chevron\']';
+    expect(declarationsOf(css, `.root:where([data-ov-variant='primary']) ${chevron}`).stroke).toBe('var(--_icon)');
+    expect(declarationsOf(css, `.root[aria-disabled='true'] ${chevron}`).stroke).toBe('var(--_icon)');
   });
 
   it('keeps the label whole and the text off a native button face', () => {
     expect(css).toMatch(/white-space:\s*nowrap/);
     expect(css).toMatch(/font-feature-settings:\s*var\(--ov-font-features\)/);
-    expect(css).toMatch(/cursor:\s*pointer/);
     expect(css).toMatch(/cursor:\s*default/);
+    expect(css).not.toMatch(/cursor:\s*pointer/);
   });
 });

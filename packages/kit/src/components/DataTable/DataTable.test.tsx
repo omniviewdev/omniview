@@ -4,6 +4,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MenuHost, type MenuAction } from '../Menu';
 import { DataTable } from './DataTable';
 import type { DataTableColumn, DataTableSort } from './types';
 
@@ -39,6 +40,7 @@ const defined = <T,>(value: T | undefined, what: string): T => {
 const getRowKey = (row: Item) => row.key;
 afterEach(() => {
   VIEWPORT.height = 600;
+  VIEWPORT.width = 1117;
 });
 
 const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
@@ -51,6 +53,8 @@ describe('structure', () => {
     render(<DataTable label="Items" rows={items(100)} getRowKey={getRowKey} columns={columns} />);
     const region = screen.getByRole('region', { name: 'Items' });
     expect(region.getAttribute('tabindex')).toBe('0');
+    // The one Tab stop of the table scrolls by keyboard and draws no ring around the whole table (base.css, the scroll-region contract).
+    expect(region.hasAttribute('data-ov-scroll-region')).toBe(true);
     const table = within(region).getByRole('table');
     expect(table.tagName).toBe('TABLE');
     expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Name', 'Group', 'Count', 'Note']);
@@ -141,6 +145,29 @@ describe('windowing', () => {
         expect(indexes.has(index), `row ${index} at offset ${top}`).toBe(true);
       }
     }
+  });
+
+  it('names the axes it is scrolled on, so a sticky cell covers what passes under it only then', () => {
+    render(<DataTable label="Items" rows={items(200)} getRowKey={getRowKey} columns={columns} />);
+    const region = screen.getByRole('region');
+    let left = 0;
+    let top = 0;
+    Object.defineProperty(region, 'scrollLeft', { configurable: true, get: () => left });
+    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top });
+    const scrollTo = (x: number, y: number) => {
+      act(() => {
+        left = x;
+        top = y;
+        fireEvent.scroll(region);
+      });
+      return region.getAttribute('data-ov-scrolled');
+    };
+
+    expect(region.hasAttribute('data-ov-scrolled')).toBe(false);
+    expect(scrollTo(0, 48)).toBe('block');
+    expect(scrollTo(30, 48)).toBe('inline block');
+    expect(scrollTo(30, 0)).toBe('inline');
+    expect(scrollTo(0, 0)).toBeNull();
   });
 });
 
@@ -310,6 +337,92 @@ describe('selection', () => {
   });
 });
 
+describe('selection that cannot be used (disabledReason)', () => {
+  const REASON = 'Items may be out of date. Refresh before acting on rows.';
+  const described = (element: HTMLElement) => document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent;
+  const table = (reason: string | undefined, handlers: { readonly onToggle?: (row: Item) => void; readonly onAll?: () => void; readonly onActivate?: (row: Item) => void } = {}) => (
+    <DataTable
+      label="Items"
+      rows={items(20)}
+      getRowKey={getRowKey}
+      columns={columns}
+      onRowActivate={handlers.onActivate}
+      selection={{
+        selected: new Set(['k1']),
+        label: (row) => `Select ${row.name}`,
+        onToggle: handlers.onToggle ?? (() => undefined),
+        all: { state: 'mixed', label: 'Select all 20 rows', onToggle: handlers.onAll ?? (() => undefined) },
+        disabledReason: reason,
+      }}
+    />
+  );
+
+  it('keeps the column and every checkbox where they are, each unavailable for the reason as its description and its tip', () => {
+    const { rerender } = render(table(undefined));
+    const before = within(screen.getByRole('table')).getAllByRole('columnheader').length;
+    const widths = [...screen.getByRole('table').querySelectorAll('col')].map((col) => col.getAttribute('style'));
+    rerender(table(REASON));
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader')).toHaveLength(before);
+    expect([...screen.getByRole('table').querySelectorAll('col')].map((col) => col.getAttribute('style'))).toEqual(widths);
+    for (const name of ['Select item-3', 'Select item-1', 'Select all 20 rows']) {
+      const checkbox = screen.getByRole('checkbox', { name });
+      expect(checkbox.getAttribute('aria-disabled'), name).toBe('true');
+      // Never the native attribute: the checkbox keeps the focus it has and stays a Tab stop.
+      expect(checkbox.hasAttribute('disabled'), name).toBe(false);
+      expect(checkbox.getAttribute('data-ov-tip'), name).toBe(REASON);
+      expect(described(checkbox), name).toBe(REASON);
+    }
+
+    // One description for the table, not one for each row.
+    expect(screen.getByRole('region').querySelectorAll('[hidden]')).toHaveLength(1);
+  });
+
+  it('keeps what is selected and shows it, and changes nothing: a press or Space on a row\'s checkbox, or the header\'s, calls no one and does not activate the row', () => {
+    const onToggle = vi.fn();
+    const onAll = vi.fn();
+    const onActivate = vi.fn();
+    render(table(REASON, { onToggle, onAll, onActivate }));
+    const row = screen.getByRole('checkbox', { name: 'Select item-3' });
+    const selected = screen.getByRole('checkbox', { name: 'Select item-1' });
+    const all = screen.getByRole('checkbox', { name: 'Select all 20 rows' });
+    expect(selected).toHaveProperty('checked', true);
+    for (const checkbox of [row, selected, all]) {
+      fireEvent.click(checkbox);
+    }
+
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onAll).not.toHaveBeenCalled();
+    expect(onActivate).not.toHaveBeenCalled();
+    // The marks are the ones the caller gave: the DOM state the press flipped is put back.
+    expect(row).toHaveProperty('checked', false);
+    expect(selected).toHaveProperty('checked', true);
+    expect(all).toHaveProperty('indeterminate', true);
+  });
+
+  it('stays a Tab stop that can hold the focus', () => {
+    render(table(REASON));
+    const row = screen.getByRole('checkbox', { name: 'Select item-3' });
+    row.focus();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('works again when the reason goes, and a blank reason is none', () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(table(REASON, { onToggle }));
+    rerender(table(undefined, { onToggle }));
+    expect(screen.getByRole('checkbox', { name: 'Select item-3' }).hasAttribute('aria-disabled')).toBe(false);
+    expect(screen.getByRole('checkbox', { name: 'Select item-3' }).hasAttribute('data-ov-tip')).toBe(false);
+    expect(screen.getByRole('region').querySelector('[hidden]')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-3' }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    rerender(table('   ', { onToggle }));
+    expect(screen.getByRole('checkbox', { name: 'Select item-4' }).hasAttribute('aria-disabled')).toBe(false);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-4' }));
+    expect(onToggle).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('row activation', () => {
   it('calls back with the row for a click on a plain cell, from one handler on the body', () => {
     const onRowActivate = vi.fn();
@@ -339,5 +452,277 @@ describe('row activation', () => {
     expect(screen.getByRole('table').hasAttribute('data-ov-activatable')).toBe(false);
     rerender(<DataTable label="Items" rows={items(5)} getRowKey={getRowKey} columns={columns} onRowActivate={() => undefined} />);
     expect(screen.getByRole('table').hasAttribute('data-ov-activatable')).toBe(true);
+  });
+});
+
+describe('row focus', () => {
+  it('reports the pressed row in sorted order without changing selection or activating it', () => {
+    const rows = items(6).reverse();
+    const keyOf = vi.fn(getRowKey);
+    const onRowFocus = vi.fn();
+    const onRowActivate = vi.fn();
+    const onToggle = vi.fn();
+    render(
+      <DataTable label="Items" rows={rows} getRowKey={keyOf} columns={columns}
+        sort={{ column: 'name', direction: 'ascending' }}
+        selection={{ selected: new Set(['k1']), label: (row) => `Select ${row.name}`, onToggle }}
+        onRowFocus={onRowFocus} onRowActivate={onRowActivate} />,
+    );
+    expect(onRowFocus).not.toHaveBeenCalled();
+    keyOf.mockClear();
+
+    fireEvent.mouseDown(screen.getByText('item-2'), { button: 2 });
+    act(() => {
+      screen.getByRole('region', { name: 'Items' }).focus();
+    });
+    expect(onRowFocus).toHaveBeenCalledExactlyOnceWith(rows[3], 'k2');
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onRowActivate).not.toHaveBeenCalled();
+    expect(keyOf).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(screen.getByRole('columnheader', { name: 'Name' }));
+    expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);
+  });
+
+  it('reports a different row that a press handler focuses in the same task', () => {
+    const rows = items(3);
+    const onRowFocus = vi.fn();
+    let target: HTMLElement | undefined;
+    const withControl: Array<DataTableColumn<Item>> = [...columns, {
+      id: 'go', header: 'Go', fit: 'fixed', width: 60,
+      cell: (row) => <button type="button" onMouseDown={row.key === 'k0' ? () => target?.focus() : undefined}>{`Go ${row.name}`}</button>,
+    }];
+    render(<DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={withControl} onRowFocus={onRowFocus} />);
+    target = screen.getByRole('button', { name: 'Go item-1' });
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Go item-0' }));
+    expect(document.activeElement).toBe(target);
+    expect(onRowFocus.mock.calls).toEqual([[rows[0], 'k0'], [rows[1], 'k1']]);
+  });
+
+  it.each(['unchanged', 'replaced', 'removed'] as const)('restores region focus from a dialog with the pressed row %s', (update) => {
+    vi.useFakeTimers();
+    try {
+      const rows = items(3);
+      const onRowFocus = vi.fn();
+      const draw = (shown: readonly Item[], dialog: boolean) => (
+        <>
+          <button type="button">Before the table</button>
+          <DataTable label="Items" rows={shown} getRowKey={getRowKey} columns={columns} onRowFocus={onRowFocus} />
+          {dialog ? <dialog open><button type="button">Inside the dialog</button></dialog> : null}
+        </>
+      );
+      const { rerender } = render(draw(rows, false));
+      const region = screen.getByRole('region', { name: 'Items' });
+      fireEvent.mouseDown(screen.getByText('item-0'));
+      act(() => {
+        region.focus();
+        vi.advanceTimersByTime(1);
+      });
+      rerender(draw(rows, true));
+      act(() => {
+        screen.getByRole('button', { name: 'Inside the dialog' }).focus();
+      });
+      const shown = update === 'replaced' ? rows.map((row) => row.key === 'k0' ? { ...row, name: 'New item-0' } : row)
+        : update === 'removed' ? rows.slice(1) : rows;
+      rerender(draw(shown, false));
+      act(() => {
+        region.focus();
+      });
+
+      expect(onRowFocus.mock.calls).toEqual(update === 'unchanged'
+        ? [[rows[0], 'k0']]
+        : [[rows[0], 'k0'], [undefined, undefined]]);
+
+      if (update === 'unchanged') {
+        act(() => {
+          screen.getByRole('button', { name: 'Before the table' }).focus();
+          region.focus();
+        });
+        expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not keep the pressed row when it unmounts before the region takes focus', () => {
+    const rows = items(3);
+    const onRowFocus = vi.fn();
+    const draw = (shown: readonly Item[]) => (
+      <DataTable label="Items" rows={shown} getRowKey={getRowKey} columns={columns} onRowFocus={onRowFocus} />
+    );
+    const { rerender } = render(draw(rows));
+    fireEvent.mouseDown(screen.getByText('item-0'));
+    rerender(draw(rows.slice(1)));
+    act(() => {
+      screen.getByRole('region', { name: 'Items' }).focus();
+    });
+
+    expect(onRowFocus.mock.calls).toEqual([[rows[0], 'k0'], [undefined, undefined]]);
+  });
+});
+
+describe('rowMenu', () => {
+  const resolver = vi.fn((key: string | undefined): MenuAction[] | null => (key === undefined || key === 'gone' ? null : [{ kind: 'action', id: 'open', label: `Open ${key}`, onSelect: () => undefined }]));
+  const withMenu = (rowCount: number, extra: Array<DataTableColumn<Item>> = []) => (
+    <MenuHost menus={{ rows: resolver }}>
+      <DataTable label="Items" rows={items(rowCount)} getRowKey={getRowKey} columns={[...columns, ...extra]} rowMenu="rows" />
+    </MenuHost>
+  );
+
+  afterEach(() => {
+    resolver.mockClear();
+  });
+
+  it('opens one menu for the row that was right-clicked, resolving nothing until then', () => {
+    render(withMenu(10));
+    expect(resolver).not.toHaveBeenCalled();
+    fireEvent.contextMenu(cellOf(bodyRow(3), 1), { button: 2, clientX: 40, clientY: 60 });
+    expect(resolver).toHaveBeenCalledExactlyOnceWith('k3');
+    expect(screen.getByRole('menuitem', { name: 'Open k3' })).toBeTruthy();
+  });
+
+  it('opens from Shift+F10 on a control inside the row, and keeps rows out of the Tab order', () => {
+    const control: Array<DataTableColumn<Item>> = [{ id: 'go', header: 'Go', fit: 'fixed', width: 60, cell: (row) => <button type="button">{`Go ${row.name}`}</button> }];
+    render(withMenu(10, control));
+    expect(bodyRow(2).hasAttribute('tabindex')).toBe(false);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Go item-2' }), { key: 'F10', shiftKey: true });
+    expect(screen.getByRole('menuitem', { name: 'Open k2' })).toBeTruthy();
+  });
+
+  it('opens no menu for a key that names no row, and marks no row without rowMenu', () => {
+    const { rerender } = render(withMenu(3));
+    expect(bodyRow(0).getAttribute('data-ov-menu-key')).toBe('k0');
+    const stale = bodyRow(1);
+    stale.setAttribute('data-ov-menu-key', 'gone');
+    fireEvent.contextMenu(cellOf(stale, 0), { button: 2 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    rerender(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} />);
+    expect(bodyRow(0).hasAttribute('data-ov-menu')).toBe(false);
+  });
+});
+
+describe('commands at the end of the row (LH7)', () => {
+  const open: DataTableColumn<Item> = { id: 'open', header: 'Open', hideHeader: true, fit: 'fixed', width: 80, cell: () => <button type="button">Open</button> };
+  const edit: DataTableColumn<Item> = { id: 'edit', header: 'Edit', fit: 'fixed', width: 80, cell: (row) => <input aria-label={row.name} /> };
+  const atEnd = () => [...screen.getByRole('region').querySelectorAll('[data-ov-pin="end"]')].map((cell) => cell.tagName);
+
+  it('stay at the end edge of a table that scrolls sideways: the header cell and the cell of every row, with the room they cover set on the region', () => {
+    VIEWPORT.width = 300;
+    render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
+    expect(atEnd()).toEqual(['TH', 'TD', 'TD', 'TD']);
+    expect(screen.getByRole('region').style.getPropertyValue('--_cover-end')).toBe('80px');
+  });
+
+  it('are not pinned while the table fits, or when the column has a word to sort by', () => {
+    const { unmount } = render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, open]} />);
+    expect(atEnd()).toEqual([]);
+    unmount();
+    VIEWPORT.width = 300;
+    render(<DataTable label="Items" rows={items(3)} getRowKey={getRowKey} columns={[...columns, { ...open, sortKey: (row) => row.name }]} onSortChange={() => undefined} />);
+    expect(atEnd()).toEqual([]);
+  });
+
+  it('moves a control clear of the pins when it takes the focus, but not for a press, the region itself or a control of a pinned cell', async () => {
+    VIEWPORT.width = 400;
+    render(<DataTable label="Items" rows={items(2)} getRowKey={getRowKey} columns={[...columns, edit, open]} />);
+    const region = screen.getByRole('region');
+    const field = within(bodyRow(0)).getByRole('textbox');
+    const pinned = within(bodyRow(0)).getByRole('button', { name: 'Open' });
+    // The pins cover 0 to 218 and 320 to 400 of the region; the field reaches 40 px under the end pin.
+    const place = (element: Element, left: number, right: number) => vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ left, right } as DOMRect);
+    place(region, 0, 400);
+    place(field, 300, 360);
+    place(pinned, 320, 400);
+    const scrollAfterFocusing = (element: HTMLElement) => {
+      region.scrollLeft = 90;
+      fireEvent.focusIn(element);
+      return region.scrollLeft;
+    };
+
+    expect(scrollAfterFocusing(field)).toBe(130);
+    expect(scrollAfterFocusing(region)).toBe(90);
+    expect(scrollAfterFocusing(pinned)).toBe(90);
+    fireEvent.mouseDown(field);
+    expect(scrollAfterFocusing(field)).toBe(90);
+    await vi.waitFor(() => {
+      expect(scrollAfterFocusing(field)).toBe(130);
+    });
+  });
+});
+
+describe('loading', () => {
+  it('keeps the header as it will be and draws eight placeholder rows, as tall as rows, when there are no rows yet', () => {
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} onSortChange={() => undefined} pending />);
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Name', 'Group', 'Count', 'Note']);
+    expect(screen.getByRole('button', { name: 'Name' })).toBeTruthy();
+    expect(container.querySelectorAll('tbody [data-ov-placeholder]')).toHaveLength(8);
+    expect(screen.getByRole('status', { name: 'Loading Items' }).getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('gives the placeholder rows the cells and the row class of real rows, so the table keeps its height', () => {
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} pending />);
+    const row = defined<Element>(container.querySelector('tbody [data-ov-placeholder]') ?? undefined, 'placeholder row');
+    expect(row.tagName).toBe('TR');
+    expect(row.children).toHaveLength(columns.length);
+    expect(row.querySelectorAll('td > span')).toHaveLength(columns.length);
+  });
+
+  it('keeps the rows it has while loading: a refresh draws no placeholder', () => {
+    const { container } = render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} pending />);
+    expect(container.querySelector('[data-ov-placeholder]')).toBeNull();
+    expect(names()).toEqual(['item-0', 'item-1', 'item-2']);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('is not loading unless it is told so: no rows is an empty table', () => {
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} />);
+    expect(container.querySelector('[data-ov-placeholder]')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('draws a placeholder cell for the selection column and no bar in a column that only holds commands', () => {
+    const hidden: ReadonlyArray<DataTableColumn<Item>> = [...columns.slice(0, 1), { id: 'menu', header: 'Actions', hideHeader: true, fit: 'fixed', width: 40, cell: () => null }];
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={hidden} selection={{ selected: new Set(), onToggle: () => undefined, label: (row) => row.name }} pending />);
+    const row = defined<HTMLElement>(container.querySelector<HTMLElement>('tbody [data-ov-placeholder]') ?? undefined, 'placeholder row');
+    expect(row.children).toHaveLength(3);
+    expect(row.children[0]?.getAttribute('data-ov-kind')).toBe('select');
+    expect(row.children[0]?.children).toHaveLength(0);
+    expect(row.children[1]?.children).toHaveLength(1);
+    expect(row.children[2]?.children).toHaveLength(0);
+  });
+});
+
+describe('rows that lead with a glyph', () => {
+  it('is marked only when the table declares the tile, not by a column that leads with something (a 16 px glyph keeps the density\'s row)', () => {
+    const { rerender } = render(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns} />);
+    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-glyph')).toBe(false);
+    rerender(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns} rowGlyph={20} />);
+    expect(screen.getByRole('region', { name: 'Items' }).getAttribute('data-ov-glyph')).toBe('20');
+  });
+});
+
+describe('a held selection column', () => {
+  const held = { selected: new Set(['k1']), label: (row: Item) => `Select ${row.name}`, onToggle: vi.fn(), disabledReason: 'The rows are being read again.', all: { state: 'mixed' as const, label: 'Select all', onToggle: vi.fn() } };
+
+  it('shows what is selected, says aria-disabled, and answers no press and no key', () => {
+    render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={held} />);
+    const boxes = screen.getAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.every((box) => box.getAttribute('aria-disabled') === 'true')).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select item-1' }).checked).toBe(true);
+    for (const box of boxes) {
+      fireEvent.click(box);
+    }
+
+    expect(held.onToggle).not.toHaveBeenCalled();
+    expect(held.all.onToggle).not.toHaveBeenCalled();
+  });
+
+  it('works as before when it is not held', () => {
+    const onToggle = vi.fn();
+    render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={{ ...held, disabledReason: undefined, onToggle }} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-2' }));
+    expect(onToggle).toHaveBeenCalledOnce();
   });
 });

@@ -76,11 +76,11 @@ func validatedOwnedSnapshot(ctx context.Context, entry *outputEntry) (snapshot, 
 func appendOwnedPaths(paths []string, entry *outputEntry, values snapshot) []string {
 	if entry.Spec.Mode == filteredOutputMode {
 		for relative, value := range values {
-			if relative != "." && value.Kind != "absent" {
+			if relative != "." && value.Kind != absentKind {
 				paths = append(paths, filepath.Join(entry.Spec.Target, relative))
 			}
 		}
-	} else if value, ok := values["."]; ok && value.Kind != "absent" {
+	} else if value, ok := values["."]; ok && value.Kind != absentKind {
 		paths = append(paths, entry.Spec.Target)
 	}
 	return paths

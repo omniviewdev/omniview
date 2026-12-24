@@ -8,6 +8,7 @@ import (
 	celast "cel.dev/cel-go/common/ast"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/query"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 )
 
 // Parser context.
@@ -30,7 +31,7 @@ var (
 // which lets a parsed macro expansion be named (exists, all, filter, ...).
 func authoringParser() (*cel.Env, error) {
 	parserOnce.Do(func() {
-		base, err := query.PredicateParser()
+		base, err := celprofile.Parser()
 		if err != nil {
 			parserErr = err
 			return

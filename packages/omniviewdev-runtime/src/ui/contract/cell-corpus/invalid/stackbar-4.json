@@ -1,0 +1,14 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "stackbar",
+    "label": "Capacity",
+    "parts": [
+      {
+        "label": "Spot",
+        "value": 3,
+        "tone": "chartreuse"
+      }
+    ]
+  }
+}

@@ -2,7 +2,7 @@
 // seed, so a run is the same run; it keeps the contract of a real feed (consumer-paced `read`, a bound that drops the oldest and counts them, a local
 // pause, one wake-up between two reads) and nothing more. It is development and documentation only: it is reached through the examples entry and never
 // through the root entry.
-import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedLevel, LogFeedLine, LogFeedSnapshot, LogFeedSource, LogFeedState, LogFeedStats } from '../../log/types';
+import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedDimension, LogFeedLevel, LogFeedLine, LogFeedSnapshot, LogFeedSource, LogFeedState, LogFeedStats } from '../../log/types';
 
 export type SyntheticFeedOptions = {
   /** Lines a second while `start()` has been called. Default 20. */
@@ -25,6 +25,20 @@ export type SyntheticFeedOptions = {
    * them and the strip has a rate. False: the feed has no count of live lines (`live` is undefined) and the strip shows no rate, as it does for a backend that does not mark.
    */
   readonly marked?: boolean | undefined;
+  /** The keys the sources vary by, in order, as the feed declares them in its status (`LogFeedSnapshot.dimensions`). Default: none declared. */
+  readonly dimensions?: readonly LogFeedDimension[] | undefined;
+  /**
+   * How late a line may reach the feed after it was written, in ms: each line `emit` or a running source makes is accepted after a delay of its own, a seeded draw between 0 and `jitter`, and the lines of one source never
+   * overtake each other, so with several sources the feed accepts lines in an order their clocks do not have. A line that has not reached the feed yet is on its way: a later `emit`, the running source or `land()` brings
+   * it. Default 0: a line is accepted as it is made.
+   */
+  readonly jitter?: number | undefined;
+  /**
+   * How far a source's clock may be from the others', in ms: each source has one offset, a seeded draw between -`skew` and `skew`, added to the time of every line it writes. Default 0: every clock is right.
+   * With a jitter or a skew a running source writes its lines on the real clock, 1,000 over `rate` ms apart (without them it stamps each batch from the clock and the lines of a batch 1 ms apart), so that the time of a
+   * source goes forward from one tick to the next and a jitter of 100 ms is 100 ms of the clock a view holds lines by. The draws come from a generator of their own: the text and the levels of a seed are the same with and without them.
+   */
+  readonly skew?: number | undefined;
 };
 
 /** A small seeded generator (mulberry32): a number in [0, 1). */
@@ -51,6 +65,19 @@ export class SyntheticFeed implements LogFeed {
   private readonly clock: () => number;
   private readonly sourceIds: readonly string[];
   private listed: readonly LogFeedSource[] | undefined;
+  private readonly declared: readonly LogFeedDimension[] | undefined;
+  private readonly jitter: number;
+  /** The offset of each source's clock, by its place in the list, in ms. */
+  private readonly offsets: readonly number[];
+  /** Whether the feed makes disorder: a jitter or a skew. */
+  private readonly disorder: boolean;
+  private readonly noise: () => number;
+  /** The lines that were written and have not reached the feed: each with the instant it does. */
+  private readonly flight: Array<{ readonly arrival: number; readonly line: LogFeedLine }> = [];
+  /** When the last line of each source reaches the feed, by its place in the list: a source's lines never overtake each other. */
+  private readonly lastArrival: number[] = [];
+  /** The clock when the running source started: the line `n` since is written `n` x 1,000 / rate ms after it, on the grid of the real clock. */
+  private startedAt = 0;
   private readonly rate: number;
   private readonly marked: boolean;
   private readonly maxHeld: number;
@@ -67,6 +94,8 @@ export class SyntheticFeed implements LogFeed {
   private received = 0;
   private droppedTotal = 0;
   private droppedSinceRead = 0;
+  /** Of the lines dropped since the last read, how many the caller said were each source's (`drop`). */
+  private droppedBySourceSinceRead: Record<string, number> | undefined;
   private notified = false;
   private drained: Array<{ readonly callback: () => void; live: boolean }> = [];
   private status: LogFeedSnapshot;
@@ -82,6 +111,12 @@ export class SyntheticFeed implements LogFeed {
     this.maxHeld = Math.max(0, Math.floor(options.maxHeld ?? 100_000));
     this.listed = options.sources?.map((source) => (typeof source === 'string' ? { id: source } : source));
     this.sourceIds = this.listed === undefined || this.listed.length === 0 ? ['source/main'] : this.listed.map((source) => source.id);
+    this.declared = options.dimensions;
+    this.jitter = Math.max(0, options.jitter ?? 0);
+    const skew = Math.max(0, options.skew ?? 0);
+    this.disorder = this.jitter > 0 || skew > 0;
+    this.noise = seeded(((options.seed ?? 1) ^ 0x9e3779b9) >>> 0);
+    this.offsets = this.sourceIds.map(() => (skew === 0 ? 0 : Math.round((this.noise() * 2 - 1) * skew)));
     const state = options.state ?? 'streaming';
     this.status = this.statusOf(state, state === 'paused', undefined);
   }
@@ -118,8 +153,10 @@ export class SyntheticFeed implements LogFeed {
     }
 
     const dropped = take > 0 ? this.droppedSinceRead : 0;
+    const droppedBySource = take > 0 ? this.droppedBySourceSinceRead : undefined;
     if (take > 0) {
       this.droppedSinceRead = 0;
+      this.droppedBySourceSinceRead = undefined;
     }
 
     if (this.count === 0 && this.drained.length > 0) {
@@ -136,7 +173,7 @@ export class SyntheticFeed implements LogFeed {
       }, 0);
     }
 
-    return { lines, dropped, held: this.size };
+    return { lines, dropped, ...(droppedBySource === undefined ? {} : { droppedBySource }), held: this.size };
   };
 
   // Every line this feed makes is live, and it counts one when it accepts it, as a stream that marks its replays does: `live` is `received` for a feed that is marked, and not there for one that is not.
@@ -172,10 +209,12 @@ export class SyntheticFeed implements LogFeed {
     }
 
     this.started = performance.now();
+    this.startedAt = this.clock();
     this.emitted = 0;
     this.timer = setInterval(() => {
       const due = Math.floor(((performance.now() - this.started) * this.rate) / 1000) - this.emitted;
       if (due > 0) {
+        const before = this.emitted;
         this.emitted += due;
         const skipped = Math.max(0, due - this.maxHeld);
         if (skipped > 0) {
@@ -185,16 +224,25 @@ export class SyntheticFeed implements LogFeed {
           this.droppedSinceRead += skipped;
         }
 
-        this.emit(due - skipped);
+        if (this.disorder) {
+          // On the real clock: the line `n` since the start was written `n` x 1,000 / rate ms after it, and what has reached the feed by now is what the tick holds.
+          const spacing = 1000 / this.rate;
+          this.write(this.startedAt + (before + skipped) * spacing, due - skipped, spacing, this.clock());
+        } else {
+          this.emit(due - skipped);
+        }
       }
     }, 4);
   }
 
+  /** Stops the running source. The lines it had written and that are still on their way reach the feed. */
   stop(): void {
     if (this.timer !== undefined) {
       clearInterval(this.timer);
       this.timer = undefined;
     }
+
+    this.land();
   }
 
   /**
@@ -210,15 +258,17 @@ export class SyntheticFeed implements LogFeed {
     };
   }
 
-  /** Makes `count` lines now, held for the reader, with one wake-up. */
+  /** Makes `count` lines now, 1 ms apart from the clock on, and holds those that have reached the feed, with one wake-up: all of them, unless the feed has a jitter (see `land`). */
   emit(count: number): void {
-    const at = this.clock();
-    const lines: LogFeedLine[] = [];
-    for (let index = 0; index < count; index += 1) {
-      lines.push(this.makeLine(at + index));
-    }
+    const first = this.clock();
+    this.write(first, count, 1, first + count - 1);
+  }
 
-    this.push(lines);
+  /** Accepts every line that is still on their way (see `jitter`): the source writes no more, so nothing is left to overtake them. */
+  land(): void {
+    if (this.flight.length > 0) {
+      this.push(this.landed(Number.POSITIVE_INFINITY));
+    }
   }
 
   /** Holds lines that were made elsewhere (a test's own text), with one wake-up. */
@@ -253,13 +303,22 @@ export class SyntheticFeed implements LogFeed {
 
   /**
    * The next read will report that `count` lines were dropped before its first line. The lines the drop stands for are numbered and counted as received, as the runtime's stream does
-   * and as a late tick does (`start`): the line after the gap has a `seq` that jumps over them.
+   * and as a late tick does (`start`): the line after the gap has a `seq` that jumps over them. With `bySource` (an id and how many of the lines were its) the read says whose they were
+   * (`LogFeedBatch.droppedBySource`), as a feed that knows does; without it the feed says nothing of it.
    */
-  drop(count: number): void {
+  drop(count: number, bySource?: Readonly<Record<string, number>>): void {
     this.seq += count;
     this.received += count;
     this.droppedSinceRead += count;
     this.droppedTotal += count;
+    if (bySource !== undefined) {
+      const split = this.droppedBySourceSinceRead ?? {};
+      for (const [id, lines] of Object.entries(bySource)) {
+        split[id] = (split[id] ?? 0) + lines;
+      }
+
+      this.droppedBySourceSinceRead = split;
+    }
   }
 
   /** A line of text the caller chose, with a level and the source that wrote it (default: the first source the feed has); numbered and stamped as a made one. */
@@ -283,7 +342,13 @@ export class SyntheticFeed implements LogFeed {
   }
 
   private statusOf(state: LogFeedState, paused: boolean, cause: LogFeedCause | undefined): LogFeedSnapshot {
-    return this.listed === undefined ? { state, paused, cause } : { state, paused, cause, sources: this.listed };
+    return {
+      state,
+      paused,
+      cause,
+      ...(this.listed === undefined ? {} : { sources: this.listed }),
+      ...(this.declared === undefined ? {} : { dimensions: this.declared }),
+    };
   }
 
   /**
@@ -312,6 +377,42 @@ export class SyntheticFeed implements LogFeed {
   }
 
   // ---- the lines ----
+
+  /**
+   * Makes `count` lines, the first written at `first` and each `spacing` ms after the one before it, and holds those that have reached the feed at `present`. Without disorder that is every one, in the order they
+   * were made; with it, the lines go on their way, and the ones that have arrived by `present` are held in the order they arrived.
+   */
+  private write(first: number, count: number, spacing: number, present: number): void {
+    const lines: LogFeedLine[] = [];
+    for (let index = 0; index < count; index += 1) {
+      lines.push(this.makeLine(first + index * spacing));
+    }
+
+    if (!this.disorder) {
+      this.push(lines);
+      return;
+    }
+
+    for (const [index, line] of lines.entries()) {
+      const source = (line.seq - 1) % this.sourceIds.length;
+      const arrival = Math.max(first + index * spacing + this.noise() * this.jitter, this.lastArrival[source] ?? Number.NEGATIVE_INFINITY);
+      this.lastArrival[source] = arrival;
+      this.flight.push({ arrival, line });
+    }
+
+    this.push(this.landed(present));
+  }
+
+  /** Takes the lines that have reached the feed by `present` out of the flight, in the order they did (at the same instant, the one written first first). */
+  private landed(present: number): LogFeedLine[] {
+    this.flight.sort((first, second) => first.arrival - second.arrival || first.line.seq - second.line.seq);
+    let reached = 0;
+    while (reached < this.flight.length && (this.flight[reached]?.arrival ?? Number.POSITIVE_INFINITY) <= present) {
+      reached += 1;
+    }
+
+    return this.flight.splice(0, reached).map((entry) => entry.line);
+  }
 
   /** Doubles the ring (64 slots to start, never past `maxHeld`) and lays the held lines out from its start. A packed array, never a sparse one: a large sparse array is a dictionary. */
   private grow(): void {
@@ -371,6 +472,7 @@ export class SyntheticFeed implements LogFeed {
       level = 'info';
     }
 
-    return { seq: this.seq, source: this.sourceIds[(this.seq - 1) % this.sourceIds.length] ?? 'source/main', timestamp: new Date(at).toISOString(), text, level };
+    const place = (this.seq - 1) % this.sourceIds.length;
+    return { seq: this.seq, source: this.sourceIds[place] ?? 'source/main', timestamp: new Date(at + (this.offsets[place] ?? 0)).toISOString(), text, level };
   }
 }

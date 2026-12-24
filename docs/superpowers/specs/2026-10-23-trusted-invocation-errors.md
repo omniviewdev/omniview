@@ -35,6 +35,7 @@ Extend the existing AppError with optional `code`, `requestId`, `recovery`, `loc
 | NOT_FOUND | omniview:resource/not-found |404|none|
 | CONFLICT / ALREADY_EXISTS | omniview:resource/conflict |409|refreshContract|
 | CANCELLED | omniview:cancelled |499|none|
+| DECLINED | omniview:action/declined |499|none|
 | TIMEOUT | omniview:resource/timeout |408|none|
 | UNAVAILABLE / CONNECTION_ERROR | omniview:connection/failed |503|reconnect|
 | CERTIFICATE_ERROR | omniview:connection/failed |502|reconnect|

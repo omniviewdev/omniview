@@ -9,9 +9,10 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,7 +57,7 @@ func TestDependencyOwnerPreservesStateAndNormalLoadPromotes(t *testing.T) {
 	source := t.TempDir()
 	require.NoError(t, pm.writePluginStateRecords([]plugintypes.PluginStateRecord{{ID: owner, Enabled: true, DevMode: true, DevPath: source}}))
 	ctrl := &dependencyTrackingController{}
-	pm.connfullControllers[sdktypes.CapabilityResource] = ctrl
+	pm.connfullControllers[capability.Resource] = ctrl
 	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) {
 		return &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"resource"}}, nil
 	}
@@ -79,12 +80,16 @@ func (sharingBrokerController) ObserveCatalog(ctx context.Context, pluginID stri
 	return (activityBrokerResources{}).ObserveCatalog(ctx, pluginID, route)
 }
 
+func (sharingBrokerController) Withheld(_ context.Context, _ string, _ v2.AccessRoute, _, _ string, records []v2.Record) ([]v2.Record, bool, error) {
+	return records, false, nil
+}
+
 func (sharingBrokerController) Catalog(ctx context.Context, pluginID string, request v2.CatalogRequest) (v2.Catalog, error) {
 	return (activityBrokerResources{}).Catalog(ctx, pluginID, request)
 }
 
 func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T) {
-	for _, mode := range []string{"supported", "host-wire1"} {
+	for _, mode := range []string{"supported", "host-wire1", "host-wire-newer"} {
 		t.Run(mode, func(t *testing.T) {
 			manager := newTestManager(t)
 			boundary := invocation.NewBoundary(activityBrokerRegistrar{})
@@ -95,7 +100,17 @@ func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T)
 			}}}}
 			err := manager.bindConnectionSharing(consumer, child.backend)
 			if mode == "host-wire1" {
+				facts, refused := plugintypes.IncompatibilityOf(err)
+				require.True(t, refused, "%v", err)
+				require.True(t, facts.Wire)
+				require.Empty(t, manager.sharing.processes)
+				return
+			}
+			// A newer wire is a plugin built for a later host: no update of the plugin would help it here.
+			if mode == "host-wire-newer" {
 				require.Equal(t, "OWNER_UNAVAILABLE", v2.ErrorCode(err))
+				_, refused := plugintypes.IncompatibilityOf(err)
+				require.False(t, refused)
 				require.Empty(t, manager.sharing.processes)
 				return
 			}
@@ -110,7 +125,7 @@ func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T)
 			require.NoError(t, err)
 			process := manager.sharing.processes[consumer.ID]
 			require.NotNil(t, process)
-			token, stop, err := process.service.Begin(ctx, "owner", v2.AccessRoute{Connection: "cluster"}, grant, true, func() error { return nil })
+			token, stop, err := process.service.Begin(ctx, "owner", v2.AccessRoute{Connection: "cluster"}, grant, true, nil, func() error { return nil })
 			require.NoError(t, err)
 			t.Cleanup(stop)
 			request := activityBrokerHostRequest{Token: token, Owner: "owner", Connection: "cluster"}
@@ -119,4 +134,14 @@ func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T)
 			child.call(t, "host-catalog", request, true)
 		})
 	}
+}
+
+// The hub's delegation is made on the owner connection that the person approved, or not at all: a call that carries no pin of it
+// gets no grant, whatever else holds.
+func TestTheHubsDelegationNeedsThePinnedOwnerConnection(t *testing.T) {
+	pm := &pluginManager{}
+	token, release, err := pm.beginPinnedDelegation(t.Context(), "flux", sdkaction.Descriptor{ID: "peek", ConnectionOwner: "kubernetes"}, "cluster")
+	require.Equal(t, "DELEGATION_NOT_ACTIVE", v2.ErrorCode(err))
+	require.Nil(t, token)
+	require.Nil(t, release)
 }

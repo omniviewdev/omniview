@@ -3,8 +3,8 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
-import type { ContributionV1, ListPageViewV1, PanelBodyPropsV1, PanelToolV1 } from '../contract/v1';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
+import type { ContributionV1, ListPageViewV1, PanelBodyPropsV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { widgetPage, WIDGETS, type Widget } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import { PluginStore, type PluginDescriptor } from './pluginStore';
@@ -47,7 +47,7 @@ function StreamBody({ session }: PanelBodyPropsV1) {
 /** The commands the plugins were asked to run, by the plugin that ran them. */
 const ran: string[] = [];
 
-/** A plugin that contributes every kind of thing: a rail entry, a sidebar, two pages, a tool of the panel, providers and a command of the palette. Every plugin says the same words for its rows, so only the order tells them apart. */
+/** A plugin that contributes every kind of thing. Palette titles match identically, but their visible context identifies each plugin. */
 function contributionOf(id: string): ContributionV1 {
   const { name, place } = PLUGINS[id] ?? { name: id, place: 99 };
   const page = (title: string) =>
@@ -73,8 +73,8 @@ function contributionOf(id: string): ContributionV1 {
           kind: 'match',
           section: 'Hardware',
           match: () => [
-            { id: 'sprocket', label: 'Sprocket box', secondary: 'Hardware', icon: 'box', route: { page: 'things', params: {} } },
-            { id: 'reset', label: 'Reset sprockets', secondary: 'Hardware', icon: 'box', command: { id: 'reset' } },
+            { id: 'sprocket', label: 'Sprocket box', secondary: `${name} hardware`, icon: 'box', route: { page: 'things', params: {} } },
+            { id: 'reset', label: 'Reset sprockets', secondary: `${name} hardware`, icon: 'box', command: { id: 'reset' } },
           ],
         },
       },
@@ -195,19 +195,11 @@ async function openPanel(user: UserEvent): Promise<void> {
   await user.click(screen.getByRole('button', { name: 'Panel' }));
 }
 
-/** The rows the palette lists for a search, top to bottom, each as the palette marks it: `<section>|<source>|<row>` for the host's own sources (`goto|host:pages|page:<plugin>:<page>`), `<plugin>:<provider>|<row>` for a plugin's. */
-async function rowsFor(user: UserEvent, query: string): Promise<string[]> {
+async function search(user: UserEvent, query: string): Promise<HTMLElement> {
   await user.click(screen.getByRole('button', { name: /^Search/ }));
   await user.keyboard(query);
-  await waitFor(() => {
-    expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(2);
-  });
-  return screen.getAllByRole('option').map((option) => option.getAttribute('data-palette-row') ?? '');
+  return screen.getByRole('listbox', { name: 'Results' });
 }
-
-/** The sources whose rows the palette lists for a search, in the order it lists them: one entry for each run of rows of one source. */
-const sectionsFor = async (user: UserEvent, query: string): Promise<string[]> =>
-  (await rowsFor(user, query)).map((row) => row.split('|')[0] ?? '').filter((source, index, all) => source !== all[index - 1]);
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -231,8 +223,8 @@ type Seen = {
   readonly sidebar: string | null;
   /** The bottom panel's tools. */
   readonly tools: readonly string[];
-  /** The palette's sources for a query two plugins' providers answer alike. */
-  readonly sections: readonly string[];
+  /** The visible ranking across equally matching page and command results. */
+  readonly palette: readonly string[];
   /** The palette's Go to rows for a page both plugins have. */
   readonly goto: readonly string[];
 };
@@ -242,9 +234,14 @@ const IN_THE_RAILS_ORDER: Seen = {
   rail: ['First plugin', 'Second plugin'],
   home: ['First plugin', 'Second plugin'],
   sidebar: 'First navigation',
-  tools: ['Terminal', 'Logs', 'First streams', 'Second streams'],
-  sections: [`${FIRST}:hardware`, `${SECOND}:hardware`],
-  goto: [`goto|host:pages|page:${FIRST}:things`, `goto|host:pages|page:${SECOND}:things`],
+  tools: ['Terminal', 'Logs', 'Ports', 'Problems', 'Operations', 'First streams', 'Second streams'],
+  palette: [
+    'Page: Sprocket box, First hardware',
+    'Page: Sprocket box, Second hardware',
+    'Command: Reset sprockets, First hardware',
+    'Command: Reset sprockets, Second hardware',
+  ],
+  goto: ['Page: Things, First · Group', 'Page: Things, Second · Group'],
 };
 
 async function seen(plan: Plan): Promise<Seen> {
@@ -255,10 +252,10 @@ async function seen(plan: Plan): Promise<Seen> {
   const navigation = screen.queryByRole('navigation', { name: /navigation$/ });
   await openPanel(app.user);
   const tools = toolNames();
-  const sections = await sectionsFor(app.user, 'sprocket');
+  const palette = names(await search(app.user, 'sprocket'), 'option', 'aria-label');
   await app.user.keyboard('{Escape}');
-  const goto = (await rowsFor(app.user, 'things')).filter((row) => row.startsWith('goto|host:pages|page:'));
-  return { rail, home, sidebar: navigation?.getAttribute('aria-label') ?? null, tools, sections, goto };
+  const goto = names(await search(app.user, 'things'), 'option', 'aria-label').filter((name) => name.startsWith('Page: Things,'));
+  return { rail, home, sidebar: navigation?.getAttribute('aria-label') ?? null, tools, palette, goto };
 }
 
 describe('what two plugins contribute, in every order their loads can end in', () => {
@@ -294,14 +291,8 @@ describe('a command of a plugin', () => {
   it.each(PLANS)('is the one of the plugin whose row is chosen, in every plan: $name', async (plan) => {
     const app = await open();
     await load(app, plan);
-    await sectionsFor(app.user, 'reset');
-    const rows = screen.getAllByRole('option', { name: /Reset sprockets/ });
-    const second = rows.find((row) => row.getAttribute('data-palette-row')?.startsWith(`${SECOND}:`));
-    if (second === undefined) {
-      throw new Error('the second plugin has no row');
-    }
-
-    await app.user.click(second);
+    const list = await search(app.user, 'reset');
+    await app.user.click(within(list).getByRole('option', { name: 'Command: Reset sprockets, Second hardware' }));
     await waitFor(() => {
       expect(ran).toEqual([SECOND]);
     });
@@ -313,7 +304,7 @@ describe('a plugin that finishes after the other', () => {
     const app = await open();
     await app.run({ ends: [SECOND] });
     await openPanel(app.user);
-    expect(toolNames()).toEqual(['Terminal', 'Logs', 'Second streams']);
+    expect(toolNames()).toEqual(['Terminal', 'Logs', 'Ports', 'Problems', 'Operations', 'Second streams']);
     // The person is on the tool that is there, with a session of its own open.
     await app.user.click(screen.getByRole('tab', { name: 'Second streams' }));
     await app.user.click(screen.getAllByRole('button', { name: 'New stream' })[0] ?? screen.getByRole('button', { name: 'New stream' }));
@@ -323,18 +314,20 @@ describe('a plugin that finishes after the other', () => {
     // The plugin the rail puts first arrives: its tool is ahead of the one that was there.
     await app.run({ ends: [FIRST] });
 
-    expect(toolNames()).toEqual(['Terminal', 'Logs', 'First streams', 'Second streams']);
+    expect(toolNames()).toEqual(['Terminal', 'Logs', 'Ports', 'Problems', 'Operations', 'First streams', 'Second streams']);
     expect(screen.getByRole('tab', { name: 'Second streams', selected: true })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'First streams', selected: false })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Second run', selected: true })).toBeInTheDocument();
     expect(screen.getByText('the body of Second run')).toBe(body);
   });
 
-  it('puts its section of the palette ahead of the other plugin\'s when the rail puts it ahead, with the palette closed: a person who opens it finds the order the rail has', async () => {
+  it('breaks result ties by rail order after the leading plugin finishes last', async () => {
     const app = await open();
     await app.run({ ends: [SECOND] });
     await app.run({ ends: [FIRST] });
 
-    expect(await sectionsFor(app.user, 'sprocket')).toEqual([`${FIRST}:hardware`, `${SECOND}:hardware`]);
+    const list = await search(app.user, 'sprocket');
+    expect(names(list, 'option', 'aria-label')).toEqual(IN_THE_RAILS_ORDER.palette);
+    expect(within(list).getByRole('option', { selected: true })).toHaveAccessibleName('Page: Sprocket box, First hardware');
   });
 });

@@ -1,5 +1,8 @@
 import { useId, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Badge } from '../Badge';
+import { Highlight, type Matcher } from '../Highlight';
+import type { IconName } from '../Icon';
 import { FieldContext, type FieldContextValue } from '../FormControl/fieldContext';
 import { FieldLane } from './FieldLane';
 import { pick, type FieldMessage } from './message';
@@ -8,9 +11,10 @@ import styles from './Field.module.css';
 /**
  * `aligned` puts the label in a track of its own beside the control; `stacked` puts it above, for a long or constrained control; `row` is a
  * settings row: the title, the description and the message lane in a column on one side, and the control with a trailing slot on the other
- * (design 16 S126, 14 F-5).
+ * (design 16 S126, 14 F-5); `line` is a label at the start and a switch or a checkbox at the end of one centred line, as wide as its place, for a
+ * narrow pane whose other rows are 24 px lines (a filter): it has no description, no lane and no slot.
  */
-export type FieldLayout = 'aligned' | 'stacked' | 'row';
+export type FieldLayout = 'aligned' | 'stacked' | 'row' | 'line';
 
 export type FieldProps = {
   /** The visible name of the field, a real `<label for>` of its control. A noun phrase, in sentence case, without a colon. In a row it is the title. */
@@ -26,6 +30,16 @@ export type FieldProps = {
    * layouts; in a row it is the description under the title, clamped to two lines, and its whole text is the tooltip while it is cut.
    */
   readonly help?: string | undefined;
+  /**
+   * What the field is for, kept off the page: an `info` glyph after the label whose tip says it, on hover and on keyboard focus (the glyph is a Tab stop), and the control is described by it. It takes no room: use it where the
+   * label says what the field is and the explanation is for the person who looks for it. Where the sentence must stay in view, use `help`.
+   */
+  readonly info?: string | undefined;
+  /**
+   * What the field holds, said by a glyph and not by a word: a `lock` for a secret. It stands after the label as a `Badge` named `label` ("Secret"), with `detail` as the second line of its tip, and the control is described by both, so nothing of it is
+   * drawn as text. The glyph is not a Tab stop: the control's description carries it, and a form of such fields keeps one stop to a field. Besides `info`, which says what the field is for.
+   */
+  readonly mark?: { readonly icon: IconName; readonly label: string; readonly detail?: string | undefined } | undefined;
   /** The one message of the lane (design S127): the model's message of the field. */
   readonly message?: FieldMessage | undefined;
   /** The field can say something about its value (it validates, needs a restart or is checked): the 16 px lane stays under the control (in a row, under the description) in every state. */
@@ -36,10 +50,12 @@ export type FieldProps = {
   readonly disabledReason?: string | undefined;
   /** The value is a fact that cannot be changed: selectable, not dimmed (design 14 F-4). The lane says why in its message. */
   readonly readOnly?: boolean | undefined;
+  /** The matches of a search are marked in the label and the help. */
+  readonly matcher?: Matcher | undefined;
 } & DataAttributes &
   (
     | {
-      readonly layout?: Exclude<FieldLayout, 'row'> | undefined;
+      readonly layout?: Exclude<FieldLayout, 'row' | 'line'> | undefined;
       /** Only a row has a trailing slot: with any other layout it is a type error. */
       readonly trailing?: undefined;
     }
@@ -51,6 +67,17 @@ export type FieldProps = {
        */
       readonly trailing?: ReactNode;
     }
+    | {
+      readonly layout: 'line';
+      /** A line says nothing but its label, and its control says the value: with a description, a lane, a message or a slot it is a type error. The reason a line cannot change is the control's description. */
+      readonly trailing?: undefined;
+      readonly help?: undefined;
+      readonly info?: undefined;
+      readonly mark?: undefined;
+      readonly message?: undefined;
+      readonly lane?: undefined;
+      readonly onRetry?: undefined;
+    }
   );
 
 /**
@@ -58,19 +85,28 @@ export type FieldProps = {
  * together: the label is a real `<label for>`, the control is described by the help and the lane, marked invalid by an error and required
  * when the field is. Aligned, the label is in a track of 96 to 140 px beside the control, 6 px apart; stacked, it is above. A row (design 16
  * S126) is a settings row: the title, the description and the lane in a text column, then the control and its trailing slot in a column of
- * their own, on one line whose height is its content's, a message or a state change never altering it. The field holds no value and decides
+ * their own, on one line whose height is its content's, a message or a state change never altering it. A line is the label and the control at the two ends of one
+ * line, centred, 24 px high at least. The field holds no value and decides
  * nothing: the model says the message, the control says the value. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
+ * @category Inputs
+ * @icon message-square
  */
-export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, message, lane, onRetry, disabledReason, readOnly, ...rest }: FieldProps) {
+export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, info, mark, message, lane, onRetry, disabledReason, readOnly, matcher, ...rest }: FieldProps) {
   const base = useId();
   const reason = disabledReason === undefined || disabledReason.trim() === '' ? undefined : disabledReason;
-  const shown = pick(message, reason);
+  // A line has no lane: its control describes the reason itself, and nothing of the field is reserved.
+  const shown = layout === 'line' ? undefined : pick(message, reason);
   // The lane prints the reason only when no message outranks it: a control unavailable for it describes the reason itself otherwise.
   const reasonShown = reason !== undefined && shown?.text === reason;
   const reserved = lane === true || shown !== undefined;
   const helpId = `${base}-help`;
+  const infoId = `${base}-info`;
+  const markId = `${base}-mark`;
   const laneId = `${base}-lane`;
-  const describedBy = [help === undefined || help === '' ? undefined : helpId, reserved ? laneId : undefined].filter((id) => id !== undefined).join(' ');
+  const note = info?.trim();
+  const noted = note !== undefined && note !== '';
+  const marked = mark !== undefined && mark.label.trim() !== '';
+  const describedBy = [help === undefined || help === '' ? undefined : helpId, noted ? infoId : undefined, marked ? markId : undefined, reserved ? laneId : undefined].filter((id) => id !== undefined).join(' ');
   const context: FieldContextValue = {
     controlId: `${base}-control`,
     labelId: `${base}-label`,
@@ -87,7 +123,7 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
   const row = layout === 'row';
   const title = (
     <label id={context.labelId} htmlFor={context.controlId} className={styles.label} data-ov-part="label">
-      {label}
+      <Highlight text={label} matcher={matcher} />
       {required === true ? (
         <span className={styles.required} data-ov-part="required" aria-hidden="true">
           *
@@ -104,11 +140,31 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
       )}
     </label>
   );
+  // With a note or a mark the label and its marks are one lane, so that a mark stands beside the label and outside it: a label that held the mark would take its name into the control's.
+  const heading = noted || marked ? (
+    <div className={styles.title} data-ov-part="title">
+      {title}
+      {noted ? <Badge icon="info" label={`About ${label}`} detail={note} /> : null}
+      {marked ? <Badge icon={mark.icon} label={mark.label} detail={mark.detail} focusable={false} /> : null}
+      {noted ? (
+        <span id={infoId} hidden>
+          {note}
+        </span>
+      ) : null}
+      {marked ? (
+        <span id={markId} hidden>
+          {mark.detail === undefined || mark.detail.trim() === '' ? mark.label : `${mark.label}. ${mark.detail}`}
+        </span>
+      ) : null}
+    </div>
+  ) : (
+    title
+  );
   const description =
     help === undefined || help === '' ? null : (
       // A row clamps its description to two lines, and the tooltip host shows all of it while it is cut.
       <div id={helpId} className={styles.help} data-ov-part="help" data-ov-clip={row ? '' : undefined}>
-        {help}
+        <Highlight text={help} matcher={matcher} />
       </div>
     );
   const messageLane = reserved ? <FieldLane id={laneId} message={shown} onRetry={onRetry} /> : null;
@@ -119,7 +175,7 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
         {row ? (
           <>
             <div className={styles.text} data-ov-part="text">
-              {title}
+              {heading}
               {description}
               {messageLane}
             </div>
@@ -132,7 +188,7 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
           </>
         ) : (
           <>
-            {title}
+            {heading}
             {children}
             {description}
             {messageLane}

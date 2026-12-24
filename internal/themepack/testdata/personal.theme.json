@@ -1,0 +1,13 @@
+{
+  "schema": "omniview.theme/v1",
+  "contract": 3,
+  "id": "studio",
+  "name": "Studio",
+  "variants": [{
+    "id": "night",
+    "name": "Studio Night",
+    "scheme": "dark",
+    "extends": "theme:plugin:cache-parity/cache-paint/night",
+    "colors": { "icon-success": "#57965C" }
+  }]
+}

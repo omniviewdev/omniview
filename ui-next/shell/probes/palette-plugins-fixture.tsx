@@ -21,7 +21,7 @@ import '../../global.css';
 import { ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ContributionV1, DetailPageV1, FrameV1, SidebarNodeV1 } from '../../plugins/contract/v1';
+import type { ContributionV1, DetailPageV1, FrameV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { createFixturePalette } from '../../plugins/fixture/src/palette';
 import { connectionOf, createContributions, routeKey, type PluginSource } from '../../plugins/host/contributions';
 import { createHostPalette } from '../../plugins/host/palette';
@@ -54,6 +54,7 @@ if (!ALIASES && !CONNECTION) {
 /** A page that draws nothing: the palette's rows lead to it, and what is under test is that they open it. */
 const itemPage: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/items',
   definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
 };
@@ -183,7 +184,7 @@ if (CONNECTION) {
   // plugin's hook answered, which names the connection.
   const state = tabs.getSnapshot();
   const shown = state.active === null ? undefined : state.tabs[state.active]?.location.route;
-  if (shown !== undefined) {
+  if (shown !== undefined && shown.kind === undefined) {
     const face = contributions.describe(shown);
     frames.publish(routeKey(shown), {
       tab: { title: face?.title ?? 'Item', icon: 'box' },

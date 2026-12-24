@@ -17,7 +17,7 @@ export type DiagnosticProblem = {
   message: string; stack?: string; componentStack?: string;
   boundary?: string; timestamp?: number; crashCount?: number;
 };
-export type DiagnosticPlugin = { id: string; phase: string; error?: string; warnings: string[] };
+export type DiagnosticPlugin = { id: string; phase: string; loadedAt?: number; error?: string; warnings: string[] };
 export type ExtensionDiagnosticSnapshot = {
   schemaVersion: 1; capturedAt: string; windowName: string;
   points: DiagnosticPoint[]; pending: DiagnosticPending[];

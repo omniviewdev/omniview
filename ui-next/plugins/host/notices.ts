@@ -1,7 +1,12 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
+import { activePageIn } from '../../shell/core/context';
+import type { TabRoute } from '../../shell/core/tabs';
 import { routeKey, type PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';
+import type { ExtensionAuthority } from './extensionAuthority';
+import { createHostValue, type HostValue } from '../../shell/settings/hostValue';
+import type { HostCategory, SettingsClient } from '../../shell/settings/model/types';
 
 // The host's side of the notices (ui-next/shell/core/notices is the model, ui-next/shell/notices draws its toasts): the store with the host's seam behind it, the one real source that feeds it, and what keeps it true
 // while the window lives. The model is plugin-agnostic and so is this: which plugins exist and what a route can do come from what the host already answers (the plugin source, the tab model's contributions), and the
@@ -19,16 +24,37 @@ export type ModalSource = {
 };
 
 export type HostNoticesDeps = {
+  readonly reportError?: (() => void) | undefined;
   /** The tab model: a notice's route opens through it, and the tab on screen is what an Open never opens again. */
   readonly tabs: TabsStore;
   /** The installed plugins and the state each is in. */
   readonly plugins: PluginSource;
+  /** The window's extension authority: it names a contributor that has no entry among the plugins (a route-less one). Absent: the window has none. */
+  readonly authority?: Pick<ExtensionAuthority, 'sourceName'> | null | undefined;
   /** What the tab model asks the host: whether a route can open. */
   readonly contributions: Contributions;
   readonly platform: 'mac' | 'other';
   /** The history the window saved (`loadNotices`): it is where the model starts, and it is saved from the moment the window is on screen. Absent: no history comes back and none is saved. */
   readonly saved?: LoadedNotices | undefined;
+  /** How long a toast that closes by itself stays, in milliseconds: the person's notification duration. It is followed from `attach` until the function it answers is called. Absent: the model's own eight seconds. */
+  readonly toastDuration?: HostValue<number> | undefined;
 };
+
+/** The default, and the bounds, of the notification duration in seconds (`internal/settings/notifications.go`). */
+const TOAST_SECONDS = Object.freeze({ fallback: 8, min: 2, max: 60 });
+
+/** What the host's `notifications` category says of the toast duration, in milliseconds: a whole number of seconds inside the host's bounds, else the default. */
+export function toastMsOf(category: HostCategory | undefined): number {
+  const entry = category?.settings.toastDuration;
+  const held = entry?.value ?? entry?.default;
+  const seconds = typeof held === 'number' && Number.isInteger(held) && held >= TOAST_SECONDS.min && held <= TOAST_SECONDS.max ? held : TOAST_SECONDS.fallback;
+  return seconds * 1000;
+}
+
+/** The notification duration of the app: the host's settings service, loaded with the first `attach` (the settings client is the sheet's lazy chunk). */
+export function appToastDuration(load: () => Promise<SettingsClient> = async () => import('../../shell/settings/runtime').then(({ runtimeClient }) => runtimeClient())): HostValue<number> {
+  return createHostValue({ category: 'notifications', read: toastMsOf, client: load });
+}
 
 /** What the shell is given (`NoticesBindings`), and what the host starts once the window is on screen. */
 export type HostNotices = NoticesBindings & {
@@ -40,28 +66,41 @@ export type HostNotices = NoticesBindings & {
 };
 
 /**
- * A command of `plugin`'s page failed with `error`: the failure is that plugin's notice, with a Retry that runs `retry`, which is the command asked by the same path (a second failure is a count on the one toast).
+ * A command of `plugin`'s page failed with `error`: the failure is that plugin's notice. A Retry, when supplied, asks by the same path.
  * What the runtime's parser makes of the error is all that is read of it: a cancellation is no notice, and what is not the host's envelope is a generic failure that shows none of its text.
  */
-export function failureNotice(store: NoticesStore, plugin: string, error: unknown, retry: () => void): void {
-  console.error(`[notices] a command of ${plugin} failed`, error);
-  store.forSource(plugin).fromError(parseAppError(error), { actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: retry }] });
+export function failureNotice(store: NoticesStore, plugin: string, error: unknown, retry?: () => void, group?: string): void {
+  if (!isCancelledError(error)) {
+    console.error(`[notices] a command of ${plugin} failed`, error);
+  }
+
+  store.forSource(plugin).fromError(parseAppError(error), {
+    group,
+    actions: retry === undefined ? undefined : [{ id: 'again', label: 'Retry', icon: 'rotate-cw', primary: true, run: retry }],
+  });
 }
 
-/** The route of the tab on screen: the same object until the tab moves. */
-function activeRoute(tabs: TabsStore): Route | undefined {
-  const state = tabs.getSnapshot();
-  return state.active === null ? undefined : state.tabs[state.active]?.location.route;
+/** The route of the tab on screen, as a destination: the same object until the tab moves, and none for a view an extension mounted, which is never offered as a destination. */
+function destinationOf(route: TabRoute | undefined): Route | undefined {
+  return route?.kind === 'extension-view' ? undefined : route;
 }
 
 /** What a plugin is called: its contribution's name once it is ready, else the name its manifest gives it. */
-function nameOf(entries: readonly PluginEntry[], id: string): string | undefined {
+export function nameOf(entries: readonly PluginEntry[], id: string): string | undefined {
   const entry = entries.find((candidate) => candidate.id === id);
   return entry === undefined ? undefined : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
 }
 
+/**
+ * What a plugin is called wherever the host says a contributor's name (a menu item's metadata, a notice's source, a sentence about a failure): its contribution's name once it is ready, else the name its manifest gives it, else the name the window's extension sources give a plugin with no
+ * entry (a route-less contributor), else its ID.
+ */
+export function contributorName(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceName'> | null | undefined, id: string): string {
+  return nameOf(entries, id) ?? authority?.sourceName(id) ?? id;
+}
+
 export function createHostNotices(deps: HostNoticesDeps): HostNotices {
-  const { tabs, plugins, contributions, platform, saved } = deps;
+  const { tabs, plugins, contributions, platform, saved, authority, toastDuration } = deps;
   const announcer = createNoticesAnnouncer();
   // The notification centre: the bell and the summary toast's Show share it (the store's `openCenter` is its `open`).
   const centre = createCentre();
@@ -71,18 +110,19 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
     open: (destination, options) => tabs.open(destination, options),
     availability: contributions.availability,
     current: (route) => {
-      const on = activeRoute(tabs);
+      const on = destinationOf(activePageIn(tabs)?.location.route);
       return on !== undefined && routeKey(on) === routeKey(route);
     },
     announce: announcer.announce,
-    pluginName: (plugin) => nameOf(plugins.getSnapshot(), plugin),
+    pluginName: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin),
     platform,
+    toastMs: toastDuration?.get,
   });
 
   const attach = (modal: ModalSource): (() => void) => {
     const ready = (): Set<string> => new Set(plugins.getSnapshot().flatMap((entry) => (entry.phase === 'ready' ? [entry.id] : [])));
     let known = ready();
-    let shown = activeRoute(tabs);
+    let shown = destinationOf(activePageIn(tabs)?.location.route);
     let held = false;
 
     const syncModal = (): void => {
@@ -101,6 +141,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
       }
     });
     const stopSaving = saved?.attach(store);
+    const stopDuration = toastDuration?.start();
     const stops = [
       modal.subscribe(syncModal),
       stopModal,
@@ -118,7 +159,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
       }),
       // A route is not opened when it is the page the user is on (OF3): the model asks again when the tab on screen moves.
       tabs.subscribe(() => {
-        const route = activeRoute(tabs);
+        const route = destinationOf(activePageIn(tabs)?.location.route);
         if (route !== shown) {
           shown = route;
           store.refresh();
@@ -132,6 +173,7 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
 
       // The history is written once more before the window goes, and the saver is let go of.
       stopSaving?.();
+      stopDuration?.();
 
       if (held) {
         held = false;
@@ -140,5 +182,15 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
     };
   };
 
-  return { store, announcer, centre, attach };
+  const { reportError } = deps;
+  return {
+    store, announcer, attach,
+    centre: reportError === undefined ? centre : {
+      ...centre,
+      reportError: () => {
+        centre.close();
+        reportError();
+      },
+    },
+  };
 }

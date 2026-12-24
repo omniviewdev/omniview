@@ -71,6 +71,16 @@ export class Attached {
      */
     "attachment": number;
 
+    /**
+     * NextInputSeq is the sequence number the terminal takes next for WriteTerminal and ResizeTerminal, as of the
+     * attach: the lowest number not yet taken. The terminal's input queue is the terminal's and not the page's,
+     * and an attach does not reset it, so the page that attaches continues the sequence from here whatever number
+     * the page before it had reached (a number below it is refused SEQUENCE_STALE). It is at least 1, and 0 for a
+     * terminal that has ended, which takes no input. Calls with sequence 0 are applied in arrival order and do not
+     * move it.
+     */
+    "next_input_seq": number;
+
     /** Creates a new Attached instance. */
     constructor($$source: Partial<Attached> = {}) {
         if (!("session" in $$source)) {
@@ -87,6 +97,9 @@ export class Attached {
         }
         if (!("attachment" in $$source)) {
             this["attachment"] = 0;
+        }
+        if (!("next_input_seq" in $$source)) {
+            this["next_input_seq"] = 0;
         }
 
         Object.assign(this, $$source);
@@ -122,6 +135,150 @@ export class Attached {
 }
 
 /**
+ * BusyCause says why a terminal is busy, or that it is not: the producer states the fact and the page words it.
+ */
+export enum BusyCause {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CauseIdle: the shell holds the foreground, no command the shell said it started is running, and no live process descends from
+     * the shell in a group of its own.
+     */
+    CauseIdle = "idle",
+
+    /**
+     * CauseForeground: a program other than the shell holds the foreground (the shell replaced by `exec` is such a program).
+     */
+    CauseForeground = "foreground",
+
+    /**
+     * CauseCommand: the shell said a command is running and holds the foreground itself (a builtin loop).
+     */
+    CauseCommand = "command",
+
+    /**
+     * CauseChildren: the shell holds the foreground and has live descendants in groups of their own: jobs, stopped or in the
+     * background. Jobs counts them.
+     */
+    CauseChildren = "children",
+};
+
+/**
+ * ChannelListed is one terminal of ListChannels: what a page that comes back needs to match it with a tab, for a
+ * capability it holds. It never holds the capability, and it names the terminal by its id, which is a label.
+ */
+export class ChannelListed {
+    "id": string;
+    "created_at": string;
+    "pid": number;
+    "shell": Shell;
+
+    /**
+     * Labels and Params are what the page attached when it opened the terminal.
+     */
+    "labels": { [_ in string]?: string };
+    "params": { [_ in string]?: string };
+
+    /**
+     * Size is the size now.
+     */
+    "size": Size;
+
+    /**
+     * Attached says a stream holds the terminal; false: it is detached and ends at LeaseExpiresUnixMs unless a stream
+     * shows its capability before.
+     */
+    "attached": boolean;
+
+    /**
+     * NextOffset is the offset the next output will have and ReplayStart is the oldest offset the host keeps.
+     */
+    "next_offset": number;
+    "replay_start": number;
+
+    /**
+     * LeaseExpiresUnixMs is when a detached terminal ends, in Unix milliseconds; zero when it is attached.
+     */
+    "lease_expires_unix_ms": number;
+
+    /**
+     * Ended is set for a terminal that ended and is kept until it is dismissed or its lease would have run out: how it
+     * ended. Its output is still there to attach to.
+     */
+    "ended"?: End | null;
+
+    /** Creates a new ChannelListed instance. */
+    constructor($$source: Partial<ChannelListed> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("created_at" in $$source)) {
+            this["created_at"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("pid" in $$source)) {
+            this["pid"] = 0;
+        }
+        if (!("shell" in $$source)) {
+            this["shell"] = (new Shell());
+        }
+        if (!("labels" in $$source)) {
+            this["labels"] = {};
+        }
+        if (!("params" in $$source)) {
+            this["params"] = {};
+        }
+        if (!("size" in $$source)) {
+            this["size"] = (new Size());
+        }
+        if (!("attached" in $$source)) {
+            this["attached"] = false;
+        }
+        if (!("next_offset" in $$source)) {
+            this["next_offset"] = 0;
+        }
+        if (!("replay_start" in $$source)) {
+            this["replay_start"] = 0;
+        }
+        if (!("lease_expires_unix_ms" in $$source)) {
+            this["lease_expires_unix_ms"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ChannelListed instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ChannelListed {
+        const $$createField3_0 = $$createType6;
+        const $$createField4_0 = $$createType7;
+        const $$createField5_0 = $$createType7;
+        const $$createField6_0 = $$createType8;
+        const $$createField11_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("shell" in $$parsedSource) {
+            $$parsedSource["shell"] = $$createField3_0($$parsedSource["shell"]);
+        }
+        if ("labels" in $$parsedSource) {
+            $$parsedSource["labels"] = $$createField4_0($$parsedSource["labels"]);
+        }
+        if ("params" in $$parsedSource) {
+            $$parsedSource["params"] = $$createField5_0($$parsedSource["params"]);
+        }
+        if ("size" in $$parsedSource) {
+            $$parsedSource["size"] = $$createField6_0($$parsedSource["size"]);
+        }
+        if ("ended" in $$parsedSource) {
+            $$parsedSource["ended"] = $$createField11_0($$parsedSource["ended"]);
+        }
+        return new ChannelListed($$parsedSource as Partial<ChannelListed>);
+    }
+}
+
+/**
  * ClosedBy says who asked the host to end a session.
  */
 export enum ClosedBy {
@@ -151,6 +308,138 @@ export enum ClosedBy {
      */
     ClosedByDetachTimeout = "detach-timeout",
 };
+
+/**
+ * Command is one command of a terminal's record: what the shell's integration said about it (the marks of package marks), with the offsets of
+ * the output it printed. The offsets are those of the terminal's output stream (the `offset` of an output frame): `[output_start, output_end)` is
+ * what the command printed. Times are on the host's clock when it read the marks.
+ * 
+ * `command_line` and `cwd` are the user's data: the command line is here only when the shell sent it with the session's nonce (`command_trust`
+ * `nonce`), and the directory says in `cwd_trust` how far it can be believed. A mark any program could have printed gives neither.
+ */
+export class Command {
+    "id": string;
+
+    /**
+     * State is prompt, input, running or ended. Ran is false for a prompt that ended with no command (Ctrl-C at an empty prompt).
+     */
+    "state": string;
+    "ran": boolean;
+
+    /**
+     * CommandLine is the line as the shell sent it, empty without the nonce.
+     */
+    "command_line"?: string;
+    "command_trust": string;
+    "cwd"?: string;
+    "cwd_trust": string;
+
+    /**
+     * ExitCode is absent while the command runs and for a shell that sends none (pwsh).
+     */
+    "exit_code"?: number | null;
+
+    /**
+     * StartedUnixMs and EndedUnixMs are absent for a time that has not come.
+     */
+    "started_unix_ms"?: number;
+    "ended_unix_ms"?: number;
+    "prompt_offset": number;
+    "output_start": number;
+    "output_end": number;
+
+    /** Creates a new Command instance. */
+    constructor($$source: Partial<Command> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("ran" in $$source)) {
+            this["ran"] = false;
+        }
+        if (!("command_trust" in $$source)) {
+            this["command_trust"] = "";
+        }
+        if (!("cwd_trust" in $$source)) {
+            this["cwd_trust"] = "";
+        }
+        if (!("prompt_offset" in $$source)) {
+            this["prompt_offset"] = 0;
+        }
+        if (!("output_start" in $$source)) {
+            this["output_start"] = 0;
+        }
+        if (!("output_end" in $$source)) {
+            this["output_end"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Command instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Command {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Command($$parsedSource as Partial<Command>);
+    }
+}
+
+/**
+ * Commands is the record of a channel terminal: the newest commands the shell's integration told of, oldest first, at most 512.
+ */
+export class Commands {
+    /**
+     * Integration is the state of the shell integration of the terminal: the record is empty for off, skipped and failed (unconfirmed has a scanner).
+     */
+    "integration": IntegrationState;
+
+    /**
+     * Running is the id of the command that has started and not ended, empty when none has.
+     */
+    "running"?: string;
+
+    /**
+     * Cwd is the directory the shell last said it is in, and CwdTrust how far that can be believed (`nonce`, or empty when it said none).
+     */
+    "cwd"?: string;
+    "cwd_trust"?: string;
+
+    /**
+     * End is the length of the output the record was read at.
+     */
+    "end": number;
+    "commands": Command[];
+
+    /** Creates a new Commands instance. */
+    constructor($$source: Partial<Commands> = {}) {
+        if (!("integration" in $$source)) {
+            this["integration"] = IntegrationState.$zero;
+        }
+        if (!("end" in $$source)) {
+            this["end"] = 0;
+        }
+        if (!("commands" in $$source)) {
+            this["commands"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Commands instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Commands {
+        const $$createField5_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("commands" in $$parsedSource) {
+            $$parsedSource["commands"] = $$createField5_0($$parsedSource["commands"]);
+        }
+        return new Commands($$parsedSource as Partial<Commands>);
+    }
+}
 
 /**
  * DetachRequest is the second argument of DetachTerminal.
@@ -303,7 +592,7 @@ export class End {
      * Creates a new End instance from a string or object.
      */
     static createFrom($$source: any = {}): End {
-        const $$createField6_0 = $$createType7;
+        const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("failure" in $$parsedSource) {
             $$parsedSource["failure"] = $$createField6_0($$parsedSource["failure"]);
@@ -374,7 +663,7 @@ export class Environment {
      * Creates a new Environment instance from a string or object.
      */
     static createFrom($$source: any = {}): Environment {
-        const $$createField1_0 = $$createType8;
+        const $$createField1_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("probe" in $$parsedSource) {
             $$parsedSource["probe"] = $$createField1_0($$parsedSource["probe"]);
@@ -448,15 +737,31 @@ export class Foreground {
     "state": State;
 
     /**
-     * Name is the busy process's name, when the platform gives it (see foreground_*.go). Empty: the
-     * platform did not say, which does not make the state less true.
+     * Cause is why the state is idle or busy; empty when it is unknown.
+     */
+    "cause"?: BusyCause;
+
+    /**
+     * Name is the busy process's name, when the platform gives it (see foreground_*.go); for CauseChildren, the name of the job when
+     * there is one. Empty: the platform did not say, which does not make the state less true.
      */
     "name"?: string;
 
     /**
-     * PGID is the foreground process group, when busy.
+     * PGID is the foreground process group, when busy for CauseForeground.
      */
     "pgid"?: number;
+
+    /**
+     * Jobs is the number of live process groups below the shell that are not its own (CauseChildren): a job is a pipeline, a
+     * background command or a stopped program, with every process it started. A zombie is not alive.
+     */
+    "jobs"?: number;
+
+    /**
+     * Stopped is how many of those jobs are stopped.
+     */
+    "stopped"?: number;
 
     /**
      * Reason is set when State is unknown.
@@ -482,6 +787,147 @@ export class Foreground {
 }
 
 /**
+ * Integration is the typed fact of the create answer. Reason is set for skipped and failed only. The nonce of the
+ * session is not in it: the host keeps the nonce and the page never needs it.
+ */
+export class Integration {
+    "state": IntegrationState;
+    "reason"?: IntegrationReason;
+
+    /** Creates a new Integration instance. */
+    constructor($$source: Partial<Integration> = {}) {
+        if (!("state" in $$source)) {
+            this["state"] = IntegrationState.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Integration instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Integration {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Integration($$parsedSource as Partial<Integration>);
+    }
+}
+
+/**
+ * IntegrationReason is why an integration is skipped or failed: a token, never free text, so that no path or
+ * message of the user's reaches the answer.
+ */
+export enum IntegrationReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons of a skipped integration and of a failed one.
+     *
+     * SkipCommand: the shell was asked to run a command (`-c`), not to be a terminal.
+     */
+    SkipCommand = "command",
+
+    /**
+     * SkipArguments: the shell was given arguments the host does not know (the user's profile is not broken for it).
+     */
+    SkipArguments = "arguments",
+
+    /**
+     * SkipPosix: the shell was started in POSIX mode, which does not read the startup files the integration uses.
+     */
+    SkipPosix = "posix",
+
+    /**
+     * SkipPowerlevel10k: powerlevel10k is loaded (P9K_VERSION): it draws its own prompt and marks.
+     */
+    SkipPowerlevel10k = "powerlevel10k",
+
+    /**
+     * SkipMultiplexer: the host itself runs inside tmux or screen.
+     */
+    SkipMultiplexer = "multiplexer",
+
+    /**
+     * SkipUnsupportedShell: the integration has no script for this shell yet.
+     */
+    SkipUnsupportedShell = "unsupported-shell",
+
+    /**
+     * SkipBashTooOld: bash before 4.1 (macOS's system bash is 3.2) lacks what the script needs.
+     */
+    SkipBashTooOld = "bash-too-old",
+
+    /**
+     * SkipBashVersionUnknown: the host could not ask the bash which version it is.
+     */
+    SkipBashVersionUnknown = "bash-version-unknown",
+
+    /**
+     * SkipSettingUnreadable: the setting could not be read, so the host does not touch the user's shell (fail closed).
+     */
+    SkipSettingUnreadable = "setting-unreadable",
+
+    /**
+     * NoReady: the shell did not say it was up within the wait.
+     */
+    NoReady = "no-ready",
+
+    /**
+     * FailSetup: the host could not make what the integration needs (its directory, its channel, its nonce); the
+     * shell started without it.
+     */
+    FailSetup = "setup",
+
+    /**
+     * FailExitedEarly: the shell ended within moments of its start with the integration and was started once more
+     * without it.
+     */
+    FailExitedEarly = "exited-early",
+};
+
+/**
+ * IntegrationState is what the host says of a terminal's shell integration.
+ */
+export enum IntegrationState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The states of the fact. A terminal has exactly one.
+     *
+     * IntegrationOn: the shell was started with the integration and said it loaded it.
+     */
+    IntegrationOn = "on",
+
+    /**
+     * IntegrationOff: the user turned the integration off in Settings.
+     */
+    IntegrationOff = "off",
+
+    /**
+     * IntegrationSkipped: the host did not try (Reason says why).
+     */
+    IntegrationSkipped = "skipped",
+
+    /**
+     * IntegrationFailed: the host tried and the shell did not come up with it (Reason says why); the shell that runs
+     * has none.
+     */
+    IntegrationFailed = "failed",
+
+    /**
+     * IntegrationUnconfirmed: the shell was started with the integration and did not say it loaded it within the wait
+     * (Reason is no-ready): it may still, or it may never (a startup file stopped the shell's own startup). The host states
+     * only what it knows.
+     */
+    IntegrationUnconfirmed = "unconfirmed",
+};
+
+/**
  * Launch is the second argument of CreateTerminal: where the terminal starts, how big it is, and how
  * its output is paced. Every field is optional; zero is "not given".
  */
@@ -502,6 +948,18 @@ export class Launch {
     "cwd"?: string;
 
     /**
+     * Env is extra environment for the shell: name to value, added to the launch environment the shell starts from
+     * (T1-go.md 2.8.1), a name that is already there takes the value given. It is not the shell's login environment:
+     * the shell computes that itself, and the user's startup files may overwrite a name given here. A name is POSIX
+     * ([A-Za-z_][A-Za-z0-9_]*, at most MaxEnvName bytes) and is not one the host sets or strips (OMNIVIEW_*, PLUGIN_*,
+     * WAILS_*, GOWORK, the launching terminal's variables, TERM, COLORTERM, TERM_PROGRAM, TERM_PROGRAM_VERSION, PWD,
+     * SHELL); a value has no NUL and at most MaxEnvValue bytes; there are at most MaxEnvEntries names and MaxEnvBytes
+     * bytes of names and values in all. Anything else refuses the whole start, naming `launch.env.<NAME>`, and
+     * nothing starts. An error never carries a value.
+     */
+    "env"?: { [_ in string]?: string };
+
+    /**
      * PageKey makes the terminal outlive the page that opened it, and is how a page that comes back finds it: the
      * page makes one random key (a UUID in its sessionStorage serves), gives it here for every terminal it opens
      * and gives it again to ListTerminals and AttachTerminal after a reload. A terminal with a key is not ended
@@ -515,10 +973,21 @@ export class Launch {
 
     /**
      * LeaseMs is how long the terminal is kept for a page that comes back once its page is gone, in
-     * milliseconds. Zero is LeaseDefault; above LeaseMax is refused, naming the field. It means something only
-     * with a PageKey.
+     * milliseconds. Zero is LeaseDefault; above LeaseMax is refused, naming the field. It means something
+     * only for a terminal that is kept: one with a PageKey (the events lane) or a Channel terminal (the
+     * channel lane), which exclude each other. A lease for a terminal that is neither is refused.
      */
     "lease_ms"?: number;
+
+    /**
+     * Channel makes the terminal a channel terminal: it is reached by the capability that the answer of CreateTerminal
+     * carries (Session.Cap, once) and by one stream for each terminal (docs/ui-next/terminal-channel-protocol.md), it
+     * has no window and no event, and it is invisible to every call that names a terminal by its id. The stream that
+     * holds it is its holder: when that stream ends the terminal is kept for LeaseMs, and a stream that shows the
+     * capability takes it over. The host never lets a page that sleeps block the shell (Limits.ChannelRingBytes).
+     * It excludes PageKey, which is the events lane's.
+     */
+    "channel"?: boolean;
 
     /** Creates a new Launch instance. */
     constructor($$source: Partial<Launch> = {}) {
@@ -530,7 +999,11 @@ export class Launch {
      * Creates a new Launch instance from a string or object.
      */
     static createFrom($$source: any = {}): Launch {
+        const $$createField3_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("env" in $$parsedSource) {
+            $$parsedSource["env"] = $$createField3_0($$parsedSource["env"]);
+        }
         return new Launch($$parsedSource as Partial<Launch>);
     }
 }
@@ -574,7 +1047,7 @@ export class Limits {
 
     /**
      * HangupGraceMs is how long a closing session gets, in milliseconds, between the hangup it is sent
-     * and the kill.
+     * and the kill (the terminate comes at HangupTerm, between them).
      */
     "hangup_grace_ms": number;
 
@@ -602,6 +1075,21 @@ export class Limits {
     "replay_bytes": number;
     "lease_default_ms": number;
     "lease_max_ms": number;
+
+    /**
+     * ChannelRingBytes is how much output a channel terminal keeps whatever its page does; ChannelHighBytes and
+     * ChannelLowBytes are the marks between which the shell is paced while its page is alive; ChannelStallMs is how long
+     * a page may make no progress before the shell is let go; ChannelInflightBytes is the most a page that acknowledges
+     * holds unacknowledged; ChannelFrameBytes is the largest output frame and ChannelMaxInputBytes the largest input
+     * frame (the channel's protocol is in docs/ui-next/terminal-channel-protocol.md).
+     */
+    "channel_ring_bytes": number;
+    "channel_high_bytes": number;
+    "channel_low_bytes": number;
+    "channel_stall_ms": number;
+    "channel_inflight_bytes": number;
+    "channel_frame_bytes": number;
+    "channel_max_input_bytes": number;
 
     /** Creates a new Limits instance. */
     constructor($$source: Partial<Limits> = {}) {
@@ -650,6 +1138,27 @@ export class Limits {
         if (!("lease_max_ms" in $$source)) {
             this["lease_max_ms"] = 0;
         }
+        if (!("channel_ring_bytes" in $$source)) {
+            this["channel_ring_bytes"] = 0;
+        }
+        if (!("channel_high_bytes" in $$source)) {
+            this["channel_high_bytes"] = 0;
+        }
+        if (!("channel_low_bytes" in $$source)) {
+            this["channel_low_bytes"] = 0;
+        }
+        if (!("channel_stall_ms" in $$source)) {
+            this["channel_stall_ms"] = 0;
+        }
+        if (!("channel_inflight_bytes" in $$source)) {
+            this["channel_inflight_bytes"] = 0;
+        }
+        if (!("channel_frame_bytes" in $$source)) {
+            this["channel_frame_bytes"] = 0;
+        }
+        if (!("channel_max_input_bytes" in $$source)) {
+            this["channel_max_input_bytes"] = 0;
+        }
 
         Object.assign(this, $$source);
     }
@@ -660,6 +1169,152 @@ export class Limits {
     static createFrom($$source: any = {}): Limits {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Limits($$parsedSource as Partial<Limits>);
+    }
+}
+
+/**
+ * LinkKind says what a candidate link names.
+ */
+export enum LinkKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * LinkFile is a regular file.
+     */
+    LinkFile = "file",
+
+    /**
+     * LinkDir is a directory.
+     */
+    LinkDir = "dir",
+
+    /**
+     * LinkUnknown is no answer; LinkResolution.Reason says why.
+     */
+    LinkUnknown = "unknown",
+};
+
+/**
+ * LinkReason says why a candidate link has no answer. A page shows no link for any of them, and the page's wording for 'gone' is "no longer there".
+ */
+export enum LinkReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * LinkNotFound: nothing the text can name exists where it was looked for.
+     */
+    LinkNotFound = "not-found",
+
+    /**
+     * LinkGone: the text was answered a moment ago and the file is no longer there.
+     */
+    LinkGone = "gone",
+
+    /**
+     * LinkNoDirectory: the host does not know where the command ran (an unknown directory is never home).
+     */
+    LinkNoDirectory = "no-directory",
+
+    /**
+     * LinkUnvouched: the row's directory is not one the shell proved or is in now: the host does not resolve against a directory a page names alone.
+     */
+    LinkUnvouched = "unvouched",
+
+    /**
+     * LinkRemote: the terminal's shell is on another machine, and a path of it is not a path of this disk.
+     */
+    LinkRemote = "remote",
+
+    /**
+     * LinkInvalid: the text is empty, holds a control character or is not UTF-8.
+     */
+    LinkInvalid = "invalid",
+
+    /**
+     * LinkTooLong: the text is over 2,048 bytes or its path over 1,024.
+     */
+    LinkTooLong = "too-long",
+
+    /**
+     * LinkURL: the text is a URL, which is never a path.
+     */
+    LinkURL = "url",
+
+    /**
+     * LinkDenied: the path is under /dev, /proc or /sys, which are never looked at.
+     */
+    LinkDenied = "denied",
+
+    /**
+     * LinkOutside: the path, with its links followed, is outside the directory of the row and the roots.
+     */
+    LinkOutside = "outside",
+
+    /**
+     * LinkSpecial: the path is a pipe, a socket or a device: never opened.
+     */
+    LinkSpecial = "special",
+
+    /**
+     * LinkLoop: the path runs through a loop of links.
+     */
+    LinkLoop = "loop",
+
+    /**
+     * LinkAmbiguous: more than one file ends with the text.
+     */
+    LinkAmbiguous = "ambiguous",
+
+    /**
+     * LinkTimeout: the call used its time, or the file system is stuck.
+     */
+    LinkTimeout = "timeout",
+};
+
+/**
+ * LinkResolution is what the host says of a candidate link: the real absolute path of the file or directory the text names, with the line and
+ * column the text gave (zero when it gave none), or kind `unknown` with a reason. The fact is the host's: the page never guesses that a file exists.
+ */
+export class LinkResolution {
+    "kind": LinkKind;
+
+    /**
+     * Path is the real path, with every link followed, when Kind is file or dir.
+     */
+    "path"?: string;
+
+    /**
+     * Line and Col are 1-based, and absent when the text gave none.
+     */
+    "line"?: number;
+    "col"?: number;
+
+    /**
+     * Reason is set when Kind is unknown.
+     */
+    "reason"?: LinkReason;
+
+    /** Creates a new LinkResolution instance. */
+    constructor($$source: Partial<LinkResolution> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = LinkKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LinkResolution instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LinkResolution {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LinkResolution($$parsedSource as Partial<LinkResolution>);
     }
 }
 
@@ -694,6 +1349,14 @@ export class Listed {
      */
     "next_offset": number;
     "replay_start": number;
+
+    /**
+     * NextInputSeq is the sequence number the terminal takes next for WriteTerminal and ResizeTerminal, as of the
+     * list: 0 for a terminal that has ended, as for Attached. A page does not resume from it: the window that holds the
+     * terminal can write between the list and the attach, and the attach answers with the number to continue from
+     * (Attached.NextInputSeq); a page that sent the listed one would be refused SEQUENCE_STALE.
+     */
+    "next_input_seq": number;
 
     /**
      * LeaseExpiresUnixMs is when a detached terminal ends, in Unix milliseconds; zero when it is attached.
@@ -738,6 +1401,9 @@ export class Listed {
         if (!("replay_start" in $$source)) {
             this["replay_start"] = 0;
         }
+        if (!("next_input_seq" in $$source)) {
+            this["next_input_seq"] = 0;
+        }
         if (!("lease_expires_unix_ms" in $$source)) {
             this["lease_expires_unix_ms"] = 0;
         }
@@ -749,11 +1415,11 @@ export class Listed {
      * Creates a new Listed instance from a string or object.
      */
     static createFrom($$source: any = {}): Listed {
-        const $$createField3_0 = $$createType9;
-        const $$createField4_0 = $$createType10;
-        const $$createField5_0 = $$createType10;
-        const $$createField6_0 = $$createType11;
-        const $$createField11_0 = $$createType5;
+        const $$createField3_0 = $$createType6;
+        const $$createField4_0 = $$createType7;
+        const $$createField5_0 = $$createType7;
+        const $$createField6_0 = $$createType8;
+        const $$createField12_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("shell" in $$parsedSource) {
             $$parsedSource["shell"] = $$createField3_0($$parsedSource["shell"]);
@@ -768,7 +1434,7 @@ export class Listed {
             $$parsedSource["size"] = $$createField6_0($$parsedSource["size"]);
         }
         if ("ended" in $$parsedSource) {
-            $$parsedSource["ended"] = $$createField11_0($$parsedSource["ended"]);
+            $$parsedSource["ended"] = $$createField12_0($$parsedSource["ended"]);
         }
         return new Listed($$parsedSource as Partial<Listed>);
     }
@@ -873,10 +1539,10 @@ export class Replay {
      */
     static createFrom($$source: any = {}): Replay {
         const $$createField2_0 = $Create.ByteSlice;
-        const $$createField3_0 = $$createType11;
-        const $$createField4_0 = $$createType12;
-        const $$createField5_0 = $$createType11;
-        const $$createField6_0 = $$createType12;
+        const $$createField3_0 = $$createType8;
+        const $$createField4_0 = $$createType14;
+        const $$createField5_0 = $$createType8;
+        const $$createField6_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("data" in $$parsedSource) {
             $$parsedSource["data"] = $$createField2_0($$parsedSource["data"]);
@@ -894,6 +1560,72 @@ export class Replay {
             $$parsedSource["modes"] = $$createField6_0($$parsedSource["modes"]);
         }
         return new Replay($$parsedSource as Partial<Replay>);
+    }
+}
+
+/**
+ * RevealReason says why a file was not revealed in the file manager. The reasons of a link that did not resolve (LinkReason) are used as they are; the others are
+ * those of the reveal itself.
+ */
+export enum RevealReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * RevealMismatch: the path is not the real path the host resolved (a relative path, a link, a path with a position): the page sends the path of a resolution as it was answered.
+     */
+    RevealMismatch = "mismatch",
+
+    /**
+     * RevealServerMode: the host runs as a server with no desktop of its own.
+     */
+    RevealServerMode = "server-mode",
+
+    /**
+     * RevealUnsupported: the platform has no way to reveal a file.
+     */
+    RevealUnsupported = "unsupported",
+
+    /**
+     * RevealTimeout: the file manager did not answer in time; it may still show the file, so nothing else was tried.
+     */
+    RevealTimeout = "file-manager-timeout",
+
+    /**
+     * RevealFailed: the file manager could not be started.
+     */
+    RevealFailed = "failed",
+
+    /**
+     * RevealInvalid: the path is not one a file manager can be asked to show.
+     */
+    RevealInvalid = "invalid",
+};
+
+/**
+ * RevealResult is the answer of a reveal: revealed, or the reason it was not.
+ */
+export class RevealResult {
+    "revealed": boolean;
+    "reason"?: RevealReason;
+
+    /** Creates a new RevealResult instance. */
+    constructor($$source: Partial<RevealResult> = {}) {
+        if (!("revealed" in $$source)) {
+            this["revealed"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RevealResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RevealResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RevealResult($$parsedSource as Partial<RevealResult>);
     }
 }
 
@@ -936,10 +1668,23 @@ export class Session {
     "environment": Environment;
 
     /**
+     * Integration says whether the shell tells the host where its commands start and end (shell integration), and
+     * when it does not, why not. The page reads it and never guesses.
+     */
+    "integration": Integration;
+
+    /**
      * LeaseMs is how long the terminal is kept for its page once the page is gone, in milliseconds. Zero: it
      * has no page key and ends with its window.
      */
     "lease_ms": number;
+
+    /**
+     * Cap is the terminal's capability, set only in the answer of CreateTerminal for a channel terminal (Launch.Channel):
+     * 32 random bytes of the host's, base64url, one for the terminal. It is the only way to reach the terminal, it is
+     * answered once, and nothing lists it, logs it, puts it in an event, a URL or an error.
+     */
+    "cap"?: string;
 
     /** Creates a new Session instance. */
     constructor($$source: Partial<Session> = {}) {
@@ -970,6 +1715,9 @@ export class Session {
         if (!("environment" in $$source)) {
             this["environment"] = (new Environment());
         }
+        if (!("integration" in $$source)) {
+            this["integration"] = (new Integration());
+        }
         if (!("lease_ms" in $$source)) {
             this["lease_ms"] = 0;
         }
@@ -981,9 +1729,10 @@ export class Session {
      * Creates a new Session instance from a string or object.
      */
     static createFrom($$source: any = {}): Session {
-        const $$createField3_0 = $$createType9;
-        const $$createField7_0 = $$createType13;
-        const $$createField8_0 = $$createType14;
+        const $$createField3_0 = $$createType6;
+        const $$createField7_0 = $$createType15;
+        const $$createField8_0 = $$createType16;
+        const $$createField9_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("shell" in $$parsedSource) {
             $$parsedSource["shell"] = $$createField3_0($$parsedSource["shell"]);
@@ -993,6 +1742,9 @@ export class Session {
         }
         if ("environment" in $$parsedSource) {
             $$parsedSource["environment"] = $$createField8_0($$parsedSource["environment"]);
+        }
+        if ("integration" in $$parsedSource) {
+            $$parsedSource["integration"] = $$createField9_0($$parsedSource["integration"]);
         }
         return new Session($$parsedSource as Partial<Session>);
     }
@@ -1080,12 +1832,12 @@ export enum State {
     $zero = "",
 
     /**
-     * StateIdle: the shell itself holds the foreground. Background jobs do not count.
+     * StateIdle: the shell itself holds the foreground and nothing is left running or stopped under it.
      */
     StateIdle = "idle",
 
     /**
-     * StateBusy: a process other than the shell holds the foreground.
+     * StateBusy: the terminal holds something a close would end: Cause says what.
      */
     StateBusy = "busy",
 
@@ -1167,7 +1919,7 @@ export class TerminalModes {
      * Creates a new TerminalModes instance from a string or object.
      */
     static createFrom($$source: any = {}): TerminalModes {
-        const $$createField8_0 = $$createType15;
+        const $$createField8_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("kitty_keyboard" in $$parsedSource) {
             $$parsedSource["kitty_keyboard"] = $$createField8_0($$parsedSource["kitty_keyboard"]);
@@ -1215,13 +1967,16 @@ const $$createType2 = Directory.createFrom;
 const $$createType3 = Foreground.createFrom;
 const $$createType4 = End.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = Failure.createFrom;
-const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = Probe.createFrom;
-const $$createType9 = Shell.createFrom;
-const $$createType10 = $Create.Map($Create.Any, $Create.Any);
-const $$createType11 = Size.createFrom;
-const $$createType12 = TerminalModes.createFrom;
-const $$createType13 = Limits.createFrom;
-const $$createType14 = Environment.createFrom;
-const $$createType15 = $Create.Array($Create.Any);
+const $$createType6 = Shell.createFrom;
+const $$createType7 = $Create.Map($Create.Any, $Create.Any);
+const $$createType8 = Size.createFrom;
+const $$createType9 = Command.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = Failure.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = Probe.createFrom;
+const $$createType14 = TerminalModes.createFrom;
+const $$createType15 = Limits.createFrom;
+const $$createType16 = Environment.createFrom;
+const $$createType17 = Integration.createFrom;
+const $$createType18 = $Create.Array($Create.Any);

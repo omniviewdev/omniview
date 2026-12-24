@@ -1,15 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Route } from '../../shell';
-import type { FrameV1 } from '../contract/v1';
+import { createTabsStore, type Description, type Route } from '../../shell';
+import type { CustomPageV1, FrameV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { unloadedFailure } from '../loader/failure';
+import { admitOrThrow } from '../contract/admit';
 import { acme } from '../testing';
 import { ConnectionNames } from './connectionName';
-import { createContributions, describeDetail, HOME_PAGE, routeKey, type PluginSource } from './contributions';
-import { HOME_ROUTE } from './hostPages';
+import { askedPage, createContributions, describeDetail, HOME_PAGE, panelConnectionOf, readsNoConnection, routeKey, type PluginChoice, type PluginSource } from './contributions';
+import { connection, connectionStore } from './homeTesting';
+import { HOME_ROUTE, HOST_PLUGIN, registerHostPage } from './hostPages';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 
 // What the tab model asks the host, answered from fake entries: no React, no plugin code runs.
+
+/** A description without its context: what these tests compare whole is the page's face, and the context has tests of its own. */
+const plain = (description: Description | undefined): Description | undefined => (description === undefined ? undefined : { ...description, context: undefined });
 
 const ready = (id = 'acme', name = 'Acme plugin', patch: Parameters<typeof acme>[0] = {}): PluginEntry => ({ id, name, phase: 'ready', contribution: acme(patch) });
 const loading = (id = 'slow', name = 'Slow plugin'): PluginEntry => ({ id, name, phase: 'loading' });
@@ -19,6 +24,21 @@ const gone = (cause: 'crashed' | 'reloaded', id = 'gone', name = 'Gone plugin'):
 const route = (plugin: string, contribution: string, params: Route['params'] = {}): Route => ({ plugin, contribution, params });
 const from = (plugin: string, params: Route['params'] = {}) => ({ from: route(plugin, 'widgets', params), source: 'test' });
 const nowhere = { from: undefined, source: 'test' };
+
+describe('where a published frame says a part of its path leads', () => {
+  it('is read of a schema page of the host alone: a page of a plugin cannot turn its path into a link', () => {
+    const { contributions, frames } = world([ready()]);
+    const list = route('other', 'theirs', { connection: 'north' });
+    const own = route('acme', 'widgets', { connection: 'north' });
+    const schema = route('acme', 'omniview.schema-object', { connection: 'north', type: 'cogs', id: 'one' });
+    for (const at of [own, schema]) {
+      frames.publish(routeKey(at), { tab: { title: 'One', icon: 'box' }, path: ['Acme', 'Cogs', 'one'], list } as FrameV1);
+    }
+
+    expect(contributions.describe(own)?.path).toEqual(['Acme', 'Cogs', 'one']);
+    expect(contributions.describe(schema)?.path).toEqual(['Acme', { label: 'Cogs', route: list }, 'one']);
+  });
+});
 
 /** Fake entries the test changes with `set`, which tells whoever listens. */
 function world(initial: readonly PluginEntry[]) {
@@ -58,7 +78,7 @@ describe('describe', () => {
   it('names a ready plugin\'s page from its definition, its glyph from the sidebar entry, and its path from the plugin and the title', () => {
     const { contributions } = world([ready()]);
 
-    expect(contributions.describe(route('acme', 'gadgets'))).toEqual({
+    expect(plain(contributions.describe(route('acme', 'gadgets')))).toEqual({
       title: 'Gadgets',
       icon: 'box',
       pluginName: 'Acme',
@@ -66,6 +86,30 @@ describe('describe', () => {
       scope: undefined,
       facets: [],
     });
+  });
+
+  it('says where a page belongs, as the host\'s registration holds it: the plugin and its icon, the connection by its NAME with its key and its visual, and no resource for a page that is about none', () => {
+    const { contributions, names } = world([ready()]);
+    const at = route('acme', 'gadgets', { connection: 'north-0123456789' });
+    names.give('acme', 'north-0123456789', 'north');
+
+    const { context } = contributions.describe(at) ?? {};
+    expect(context?.plugin).toMatchObject({ id: 'acme', name: 'Acme', icon: { glyph: expect.any(String) } });
+    expect(context?.connection).toEqual({ id: 'north-0123456789', name: 'north', visual: 'conn:acme/north-0123456789' });
+    expect(context).not.toHaveProperty('resource');
+    // A page read in no connection says none, and a plugin that is loading says its id and its name and no icon.
+    expect(contributions.describe(route('acme', 'gadgets'))?.context).not.toHaveProperty('connection');
+    const stand = world([loading()]).contributions.describe(route('slow', 'widgets', { connection: 'k' }));
+    expect(stand?.context).toEqual({ plugin: { id: 'slow', name: 'Slow plugin' }, connection: { id: 'k', name: '', visual: 'conn:slow/k' } });
+  });
+
+  it('puts a renamed connection in the context of its tab with no reload: the host\'s list is the name', () => {
+    const { contributions, names } = world([ready()]);
+    const at = route('acme', 'gadgets', { connection: 'north-0123456789' });
+    names.give('acme', 'north-0123456789', 'north');
+    expect(contributions.describe(at)?.context?.connection?.name).toBe('north');
+    names.give('acme', 'north-0123456789', 'north (renamed)');
+    expect(contributions.describe(at)?.context?.connection?.name).toBe('north (renamed)');
   });
 
   it('reads the scope from the connection the route names, by the name its page said: the key is the scope\'s id and is never drawn', () => {
@@ -104,6 +148,83 @@ describe('describe', () => {
 
     expect(contributions.describe(route('acme', 'gadgets', { connection: 'north-0123456789' }))).toMatchObject({ scope: { id: 'north-0123456789', label: 'north' }, path: ['Acme', 'north', 'Gadgets'], facets: ['north'] });
     expect(contributions.describe(route('acme', 'gadgets', { connection: 'other-0123456789' }))?.scope?.label).toBe('');
+  });
+
+  it('says the name the host\'s list gives the connection in its tab, over the one a page said and the one the window learned, and keeps it when the list drops the connection, whatever the page on screen says of it', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const never = route('acme', 'gadgets', { connection: key });
+    const drawn = route('acme', 'widgets', { connection: key });
+    const sourceSays = { tab: { title: 'Widgets', icon: 'box' as const }, path: ['Acme', 'north', 'Widgets'], scope: [{ label: 'Connection', icon: 'server' as const, text: 'north' }] };
+    frames.publish(routeKey(drawn), sourceSays);
+    names.learn('acme', key, 'north');
+    expect(contributions.describe(never)?.scope?.label).toBe('north');
+
+    const store = connectionStore([connection('acme', key, 'North prod')]);
+    names.follow(store);
+
+    expect(contributions.describe(never)).toMatchObject({ scope: { id: key, label: 'North prod' }, path: ['Acme', 'North prod', 'Gadgets'], facets: ['North prod'] });
+    expect(contributions.describe(drawn)?.scope).toEqual({ id: key, label: 'North prod' });
+    expect(contributions.describe(route('acme', 'gadgets', { connection: 'other-0123456789' }))?.scope?.label).toBe('');
+
+    store.set({ connections: [] });
+    frames.publish(routeKey(drawn), { ...sourceSays, tab: { title: 'Widgets', icon: 'server' } });
+    expect(contributions.describe(never)?.scope?.label).toBe('North prod');
+    expect(contributions.describe(drawn)?.scope).toEqual({ id: key, label: 'North prod' });
+  });
+
+  it('keeps the name a saved face held while the list has not read the connection, whatever the page on screen says: a restart before the list arrives', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const drawn = route('acme', 'widgets', { connection: key });
+    const saved = { title: 'Widgets', icon: 'box', scope: { id: key, label: 'North prod' }, path: [{ label: 'Acme' }, { label: 'North prod' }, { label: 'Widgets' }], facets: ['North prod'], pluginName: 'Acme', singleton: false, identity: 'key' as const };
+    contributions.restoreFace?.(saved, drawn);
+    frames.publish(routeKey(drawn), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Widgets'], scope: [{ label: 'Connection', icon: 'server', text: 'north' }] });
+
+    expect(contributions.describe(drawn)?.scope).toEqual({ id: key, label: 'North prod' });
+
+    names.follow(connectionStore([connection('acme', key, 'North prod now')]));
+    expect(contributions.describe(drawn)?.scope).toEqual({ id: key, label: 'North prod now' });
+  });
+
+  it('says the name the page\'s lane gives of a connection the host gave no name: the placeholder it is listed by is no name', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const at = route('acme', 'widgets', { connection: key });
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Widgets'], scope: [{ label: 'Connection', icon: 'server', text: 'north' }] });
+    names.follow(connectionStore([{ ...connection('acme', key, 'Unnamed connection'), unnamed: true }]));
+
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'north' });
+  });
+
+  it('keeps the name the host gave when the page\'s lane says it has none and the list drops the connection: a lane that says none puts out only a name that was learned', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const at = route('acme', 'widgets', { connection: key });
+    names.learn('acme', key, 'north');
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Widgets'], scope: [{ label: 'Cluster', icon: 'server', text: ' ', role: 'connection' }] });
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: '' });
+
+    const store = connectionStore([connection('acme', key, 'North prod')]);
+    names.follow(store);
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'North prod' });
+
+    store.set({ connections: [] });
+    expect(contributions.describe(at)?.scope).toEqual({ id: key, label: 'North prod' });
+  });
+
+  it('says the name the host gives in the path a page published where the page named the connection as its lane does, and leaves a crumb of the plugin\'s own as it is', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const key = 'north-0123456789';
+    const at = route('acme', 'widgets', { connection: key });
+    const lane = [{ label: 'Connection', icon: 'server' as const, text: 'north' }];
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'north', 'Gadgets', 'north'], scope: lane });
+    names.follow(connectionStore([connection('acme', key, 'North prod')]));
+
+    expect(contributions.describe(at)).toMatchObject({ scope: { id: key, label: 'North prod' }, path: ['Acme', 'North prod', 'Gadgets', 'north'] });
+
+    frames.publish(routeKey(at), { tab: { title: 'Widgets', icon: 'box' }, path: ['Acme', 'Clusters', 'north'], scope: lane });
+    expect(contributions.describe(at)?.path).toEqual(['Acme', 'Clusters', 'north']);
   });
 
   it('puts the name where a path a page published has the key as a crumb, and leaves the crumb out when no name is known', () => {
@@ -188,6 +309,60 @@ describe('describe', () => {
   });
 });
 
+// The face of an overview page's tab (HM3): the page of a scope is named by its definition, the connection's NAME and the plugin, and nothing else, so it is the same before the page's hook has run (a tab restored in the
+// background, never drawn) and after it (the frame the page published): the title is the page's, the glyph the tile's and not the sidebar entry's, the path the plugin and the connection.
+describe('describe: an overview page', () => {
+  const overview: OverviewPageV1 = {
+    kind: 'overview',
+    definition: { title: 'Overview', tile: { icon: 'server' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+    usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
+  };
+  /** A plugin whose home is the overview, with a sidebar entry for it that wears another glyph than the page's tile. */
+  const home = (): PluginEntry => {
+    const base = acme();
+    return ready('acme', 'Acme plugin', { pages: { overview, ...base.pages }, home: 'overview', sidebar: { ...base.sidebar, nodes: [{ id: 'overview', label: 'Overview', icon: 'layers' }, ...base.sidebar.nodes] } });
+  };
+
+  const KEY = 'north-0123456789';
+
+  it('names the tab from the definition and the connection\'s name alone, before its page has published anything: the title, the tile\'s glyph, the path, the scope and the qualifier', () => {
+    const { contributions, names } = world([home()]);
+    names.learn('acme', KEY, 'north');
+
+    expect(plain(contributions.describe(route('acme', 'overview', { connection: KEY })))).toEqual({
+      title: 'Overview',
+      icon: 'server',
+      pluginName: 'Acme',
+      path: ['Acme', 'north'],
+      scope: { id: KEY, label: 'north' },
+      facets: ['north'],
+    });
+  });
+
+  it('says no connection when none is known: the plugin alone in the path, no qualifier, and the scope the key tells places apart by, with no label', () => {
+    const { contributions } = world([home()]);
+
+    expect(plain(contributions.describe(route('acme', 'overview', { connection: KEY })))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme'], scope: { id: KEY, label: '' }, facets: [] });
+    expect(plain(contributions.describe(route('acme', 'overview')))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme'], scope: undefined, facets: [] });
+  });
+
+  it('is the face the page publishes: the same title, glyph and path before and after the frame, and the name its lane says is the connection\'s', () => {
+    const { contributions, frames } = world([home()]);
+    const at = route('acme', 'overview', { connection: KEY });
+    const frame: FrameV1 = { tab: { title: 'Overview', icon: 'server' }, path: ['Acme', 'north'], scope: [{ label: 'Zone', icon: 'server', text: 'north', role: 'connection' }] };
+    frames.publish(routeKey(at), frame);
+
+    expect(plain(contributions.describe(at))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme', 'north'], scope: { id: KEY, label: 'north' }, facets: ['north'] });
+  });
+
+  it('describes the plugin\'s home as the overview, and the route a sidebar entry or a connection opens at it: the same face', () => {
+    const { contributions, names } = world([home()]);
+    names.learn('acme', KEY, 'north');
+
+    expect(contributions.describe(route('acme', HOME_PAGE, { connection: KEY }))).toEqual(contributions.describe(route('acme', 'overview', { connection: KEY })));
+  });
+});
+
 describe('availability', () => {
   it('refuses a plugin the host does not have, with its reason', () => {
     expect(world([]).contributions.availability?.(route('nobody', 'x'))).toEqual({ state: 'unavailable', reason: 'This plugin is not installed, or is turned off.' });
@@ -210,6 +385,22 @@ describe('availability', () => {
 });
 
 describe('complete', () => {
+  it('reads no landing that a bundle\'s prototype grows after admission', () => {
+    const above = {};
+    const contribution = admitOrThrow({ contributionV1: Object.assign(Object.create(above) as Record<string, unknown>, acme()) });
+    let reads = 0;
+    Object.defineProperty(above, 'landing', {
+      get: () => {
+        reads += 1;
+        return 'gadgets';
+      },
+    });
+    const { contributions } = world([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution }]);
+
+    expect(contributions.complete?.(route('acme', HOME_PAGE), nowhere)).toEqual(route('acme', 'widgets'));
+    expect(reads).toBe(0);
+  });
+
   it('returns the very route when there is nothing to fill in', () => {
     const at = route('acme', 'gadgets');
     expect(world([ready()]).contributions.complete?.(at, nowhere)).toBe(at);
@@ -248,6 +439,15 @@ describe('complete', () => {
 
   it('fills in the connection and the home together', () => {
     expect(world([ready()]).contributions.complete?.(route('acme', HOME_PAGE), from('acme', { connection: 'north' }))).toEqual(route('acme', 'widgets', { connection: 'north' }));
+  });
+
+  // The Graph page is read with a plugin and a connection together, or with neither: the palette opens it with no parameters, and the connection of the Graph tab it is opened from must not be carried to it alone.
+  it('opens a host page as its route says, without the connection of the host tab it is opened from', () => {
+    registerHostPage({ id: 'scoped', title: 'Scoped', icon: 'box', Page: () => null });
+    const { contributions } = world([ready()]);
+    const opened = route(HOST_PLUGIN, 'scoped');
+
+    expect(contributions.complete?.(opened, { from: route(HOST_PLUGIN, 'scoped', { plugin: 'acme', connection: 'north' }), source: 'palette' })).toBe(opened);
   });
 });
 
@@ -300,9 +500,9 @@ describe('subscribe', () => {
 
 // A route that names no connection would be read in the plugin's first one, an arbitrary one when there are two or more: the window completes it from what it knows (HM1).
 describe('complete, with what the window knows of the plugin\'s connections', () => {
-  const choose = (keys: readonly string[], last?: string) => {
+  const choose = (keys: readonly string[], last?: string, state: PluginChoice['state'] = 'ready') => {
     const plugins: PluginSource = { getSnapshot: () => [ready()], subscribe: () => () => undefined };
-    return createContributions({ plugins, frames: new Published<FrameV1>(), choice: (plugin) => (plugin === 'acme' ? { keys, last } : undefined) });
+    return createContributions({ plugins, frames: new Published<FrameV1>(), choice: (plugin) => (plugin === 'acme' ? { state, keys, last } : undefined) });
   };
 
   const at = route('acme', 'gadgets');
@@ -340,5 +540,285 @@ describe('complete, with what the window knows of the plugin\'s connections', ()
     expect(choose([]).complete?.(at, nowhere)).toBe(at);
     expect(world([ready()]).contributions.complete?.(at, nowhere)).toBe(at);
     expect(choose(['north', 'south']).complete?.(route('other', 'gadgets'), nowhere)).toEqual(route('other', 'gadgets'));
+  });
+
+  // The list of connections is not known (HM2; CodeRabbit on #676): nothing can be chosen, and the plugin is never opened on the first connection it would take.
+  describe.each([['unread' as const], ['failed' as const]])('while the list is %s', (state) => {
+    it('opens Home, not the plugin, whatever the plugin would have taken', () => {
+      expect(choose([], undefined, state).complete?.(at, nowhere)).toEqual(HOME_ROUTE);
+      expect(choose(['north', 'south'], 'south', state).complete?.(at, nowhere)).toEqual(HOME_ROUTE);
+      expect(choose(['north'], undefined, state).complete?.(route('acme', HOME_PAGE), nowhere)).toEqual(HOME_ROUTE);
+    });
+
+    it('leaves alone a route that names a connection, one opened from a tab of the plugin, and a tab that is only described again', () => {
+      const named = route('acme', 'gadgets', { connection: 'east' });
+
+      expect(choose([], undefined, state).complete?.(named, nowhere)).toBe(named);
+      expect(choose([], undefined, state).complete?.(at, from('acme', { connection: 'north' }))).toEqual(route('acme', 'gadgets', { connection: 'north' }));
+      expect(choose([], undefined, state).complete?.(at, { from: undefined, source: 'refresh' })).toBe(at);
+    });
+
+    it('says nothing for a plugin the window has no data for: only a plugin whose connections are listed is held back', () => {
+      expect(choose([], undefined, state).complete?.(route('other', 'gadgets'), nowhere)).toEqual(route('other', 'gadgets'));
+    });
+  });
+});
+
+// The connection a page is read in, for what it asks of the bottom panel (PF3): the one its route names, else the plugin's only connection. A route of a plugin with one connection stays unnamed (`complete`: there is nothing to
+// choose between) and the plugin reads it in that one; with two or more, with none, or with no list that was read, nothing says which one, and the panel has none (no guess).
+describe('panelConnectionOf', () => {
+  const unnamed = route('acme', 'widgets');
+  const named = route('acme', 'widgets', { connection: 'east' });
+  const listed = (keys: readonly string[], state: PluginChoice['state'] = 'ready'): PluginChoice => ({ state, keys, last: undefined });
+
+  it('is the connection the route names, whatever the window knows of the plugin\'s connections', () => {
+    expect(panelConnectionOf(named, listed(['north']))).toBe('east');
+    expect(panelConnectionOf(named, listed(['north', 'south']))).toBe('east');
+    expect(panelConnectionOf(named, listed([]))).toBe('east');
+    expect(panelConnectionOf(named, listed([], 'unread'))).toBe('east');
+    expect(panelConnectionOf(named, undefined)).toBe('east');
+  });
+
+  it('is the plugin\'s only connection when the route names none', () => {
+    expect(panelConnectionOf(unnamed, listed(['north']))).toBe('north');
+  });
+
+  it('is none when nothing says which one: two connections or more, none, a list that was not read, and a window with no data about connections', () => {
+    expect(panelConnectionOf(unnamed, listed(['north', 'south']))).toBeUndefined();
+    expect(panelConnectionOf(unnamed, listed(['north', 'south', 'west']))).toBeUndefined();
+    expect(panelConnectionOf(unnamed, listed([]))).toBeUndefined();
+    expect(panelConnectionOf(unnamed, listed(['north'], 'unread'))).toBeUndefined();
+    expect(panelConnectionOf(unnamed, listed(['north'], 'failed'))).toBeUndefined();
+    expect(panelConnectionOf(unnamed, undefined)).toBeUndefined();
+  });
+});
+
+// A plugin that declares a `landing` (KL2): a custom page read in no connection, which the window opens when the plugin is opened and no connection is named, in place of Home, the connection the plugin was last used in or the one it would
+// take first (`complete`, and the plugin's `home` for every place that opens a plugin: the rail, Home's row, `+`, the palette). A plugin with no landing is completed as it was: every test above is that.
+describe('a plugin with a landing', () => {
+  const Body = (): null => null;
+  const landing: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Acme home', icon: 'house', Body };
+  const settings: CustomPageV1 = { kind: 'custom', scope: 'connection', title: 'Settings', icon: 'settings-2', Body };
+  const KEY = 'north-0123456789';
+  const withLanding = (): PluginEntry => ready('acme', 'Acme plugin', { pages: { ...acme().pages, landing, settings }, landing: 'landing' });
+
+  const choose = (keys: readonly string[], last?: string, state: PluginChoice['state'] = 'ready') => {
+    const plugins: PluginSource = { getSnapshot: () => [withLanding()], subscribe: () => () => undefined };
+    return createContributions({ plugins, frames: new Published<FrameV1>(), choice: (plugin) => (plugin === 'acme' ? { state, keys, last } : undefined) });
+  };
+
+  it('is read in no connection when it is a custom page of scope plugin, and in one for any other page', () => {
+    expect(readsNoConnection(landing)).toBe(true);
+    expect(readsNoConnection(settings)).toBe(false);
+    expect(readsNoConnection(acme().pages.widgets)).toBe(false);
+    expect(readsNoConnection(undefined)).toBe(false);
+  });
+
+  it('is the plugin\'s own first page for every place that opens a plugin: the landing when it is ready, and the stand-in while it is not', () => {
+    const { contributions } = world([withLanding(), loading()]);
+
+    expect(contributions.home?.('acme')).toEqual({ plugin: 'acme', contribution: 'landing' });
+    expect(contributions.home?.('slow')).toEqual({ plugin: 'slow', contribution: HOME_PAGE });
+  });
+
+  it('is named by its title and glyph and by the plugin, with no scope and no qualifier: the path is the plugin and the page, and the plugin alone when the page is called as the plugin is', () => {
+    const { contributions } = world([withLanding(), ready('same', 'Acme', { pages: { ...acme().pages, landing: { ...landing, title: 'acme' } }, landing: 'landing' })]);
+
+    expect(plain(contributions.describe(route('acme', 'landing')))).toEqual({ title: 'Acme home', icon: 'house', pluginName: 'Acme', path: ['Acme', 'Acme home'], scope: undefined, facets: [] });
+    expect(contributions.describe(route('same', 'landing'))?.path).toEqual(['Acme']);
+  });
+
+  it('names a custom page of a connection as every page of a connection is named: by the connection\'s name in its path, its scope and its qualifier, and by no connection when none is known: never by the key', () => {
+    const { contributions, names } = world([withLanding()]);
+    const at = route('acme', 'settings', { connection: KEY });
+    expect(plain(contributions.describe(at))).toEqual({ title: 'Settings', icon: 'settings-2', pluginName: 'Acme', path: ['Acme', 'Settings'], scope: { id: KEY, label: '' }, facets: [] });
+
+    names.learn('acme', KEY, 'north');
+    expect(plain(contributions.describe(at))).toEqual({ title: 'Settings', icon: 'settings-2', pluginName: 'Acme', path: ['Acme', 'north', 'Settings'], scope: { id: KEY, label: 'north' }, facets: ['north'] });
+  });
+
+  describe.each([
+    ['no connection', [] as readonly string[], undefined, 'ready' as const],
+    ['one connection', ['north'], undefined, 'ready' as const],
+    ['two connections and none used', ['north', 'south'], undefined, 'ready' as const],
+    ['two connections and one used last', ['north', 'south'], 'south', 'ready' as const],
+    ['a list that is not read yet', ['north'], undefined, 'unread' as const],
+    ['a list whose read failed', ['north', 'south'], 'south', 'failed' as const],
+  ])('with %s', (_name, keys, last, state) => {
+    it('completes a route that names no connection to the landing, whichever page it names: never Home, the last connection or the first', () => {
+      const contributions = choose(keys, last, state);
+      const to = route('acme', 'landing');
+
+      expect(contributions.complete?.(route('acme', HOME_PAGE), nowhere)).toEqual(to);
+      expect(contributions.complete?.(route('acme', 'nothing'), nowhere)).toEqual(to);
+      expect(contributions.complete?.(route('acme', 'widgets'), nowhere)).toEqual(to);
+      expect(contributions.complete?.(route('acme', 'gadgets', { name: 'a' }), nowhere)).toEqual(to);
+      expect(contributions.complete?.(route('acme', 'settings'), nowhere)).toEqual(to);
+    });
+
+    it('leaves the landing as it is, and keeps a route that names a connection in it: the plugin\'s home when no page is named', () => {
+      const contributions = choose(keys, last, state);
+      const at = route('acme', 'landing');
+      const named = route('acme', 'gadgets', { connection: 'east' });
+
+      expect(contributions.complete?.(at, nowhere)).toBe(at);
+      expect(contributions.complete?.(named, nowhere)).toBe(named);
+      expect(contributions.complete?.(route('acme', HOME_PAGE, { connection: 'east' }), nowhere)).toEqual(route('acme', 'widgets', { connection: 'east' }));
+    });
+  });
+
+  it('opens a page in the connection of the tab it is opened from, as it always did: that is a connection chosen, not one the window chose', () => {
+    const contributions = choose(['north', 'south']);
+
+    expect(contributions.complete?.(route('acme', 'gadgets'), from('acme', { connection: 'north' }))).toEqual(route('acme', 'gadgets', { connection: 'north' }));
+    expect(contributions.complete?.(route('acme', HOME_PAGE), from('acme', { connection: 'north' }))).toEqual(route('acme', 'widgets', { connection: 'north' }));
+  });
+
+  it('gives a page that is read in no connection none: the one the tab it is opened from is in is not carried to it, and the one a link or an entry names is dropped, so the page is one place whoever opens it', () => {
+    const contributions = choose(['north', 'south'], 'south');
+
+    expect(contributions.complete?.(route('acme', 'landing'), from('acme', { connection: 'north' }))).toEqual(route('acme', 'landing'));
+    expect(contributions.complete?.(route('acme', 'landing', { connection: 'north' }), nowhere)).toEqual(route('acme', 'landing'));
+    expect(contributions.complete?.(route('acme', 'landing', { connection: 'north', tab: 'a' }), nowhere)).toEqual(route('acme', 'landing', { tab: 'a' }));
+  });
+
+  it('leaves a tab that is only described again where it is, but for a tab that named no page: it was opened before and keeps its route, and the stand-in of a plugin that was not ready becomes the landing', () => {
+    const contributions = choose(['north', 'south']);
+    const at = route('acme', 'gadgets');
+    const refreshed = { from: undefined, source: 'refresh' };
+
+    expect(contributions.complete?.(at, refreshed)).toBe(at);
+    expect(contributions.complete?.(route('acme', HOME_PAGE), refreshed)).toEqual(route('acme', 'landing'));
+    expect(contributions.complete?.(route('acme', HOME_PAGE, { connection: 'north' }), refreshed)).toEqual(route('acme', 'widgets', { connection: 'north' }));
+  });
+
+  it('keeps the stand-in while the plugin is not ready, and completes nothing for a plugin that has no landing: the rule is the plugin\'s own', () => {
+    const plugins: PluginSource = { getSnapshot: () => [loading(), ready()], subscribe: () => () => undefined };
+    const { complete } = createContributions({ plugins, frames: new Published<FrameV1>(), choice: () => ({ state: 'ready', keys: ['north', 'south'], last: undefined }) });
+
+    expect(complete?.(route('slow', HOME_PAGE), nowhere)).toEqual(route('slow', HOME_PAGE));
+    expect(complete?.(route('acme', HOME_PAGE), nowhere)).toEqual(HOME_ROUTE);
+  });
+});
+
+describe('a custom page about a connection of its plugin', () => {
+  const Body = (): null => null;
+  const about: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Connection settings', icon: 'settings-2', subject: 'id', Body };
+  const NORTH = 'north-0123456789';
+  const SOUTH = 'south-9876543210';
+  const withPage = (page: CustomPageV1 = about): PluginEntry => ready('acme', 'Acme plugin', { pages: { ...acme().pages, about: page } });
+  const at = (key: string) => route('acme', 'about', { id: key });
+
+  it('tells two tabs apart by the name the host\'s list gives each connection (the key is said nowhere), follows a rename with no call of the page, and keeps no old name on a tab moved to a connection the host does not hold', () => {
+    const { contributions, names } = world([withPage()]);
+    const store = connectionStore([connection('acme', NORTH, 'North prod'), connection('acme', SOUTH, 'south')]);
+    names.follow(store);
+    const tabs = createTabsStore({ contributions });
+    const open = (key: string) => {
+      const opened = tabs.open({ route: at(key) }, { how: 'new', source: 'test' });
+      expect(opened.status).toBe('done');
+      return 'id' in opened ? opened.id : '';
+    };
+
+    const [first, second] = [open(NORTH), open(SOUTH)];
+    const nameOf = (id: string) => tabs.selectors.identity(tabs.getSnapshot(), id)?.name;
+
+    expect([nameOf(first), nameOf(second)]).toEqual(['Connection settings, North prod', 'Connection settings, south']);
+    expect(contributions.describe(at(NORTH))).toMatchObject({ path: ['Acme', 'North prod', 'Connection settings'], scope: undefined });
+    expect(JSON.stringify(contributions.describe(at(NORTH)))).not.toContain(NORTH);
+    store.set({ connections: [connection('acme', NORTH, 'Payments'), connection('acme', SOUTH, 'south')] });
+    expect(nameOf(first)).toBe('Connection settings, Payments');
+    tabs.replace(first, at('gone-0123456789'));
+    expect(nameOf(first)).not.toContain('Payments');
+  });
+
+  it('is a stand-in, which a tab that has a face keeps, while the host holds no such connection of this plugin (a list not read; a key only another plugin lists), and none for a page with no usable subject', () => {
+    const { contributions, names } = world([withPage(), ready('other', 'Other plugin', { pages: { ...acme().pages, about } })]);
+
+    expect(contributions.describe(at(NORTH))).toMatchObject({ provisional: true, path: ['Acme', 'Connection settings'], facets: [], scope: undefined });
+    names.follow(connectionStore([connection('other', NORTH, 'Their north'), connection('acme', SOUTH, 'south')]));
+    expect(contributions.describe(at(NORTH))).toMatchObject({ provisional: true, facets: [] });
+    expect(contributions.describe(at(SOUTH))).not.toHaveProperty('provisional');
+    expect(contributions.describe(route('other', 'about', { id: NORTH }))).toMatchObject({ facets: ['Their north'] });
+    for (const subject of [undefined, 'toString', 'other']) {
+      expect(world([withPage({ ...about, subject })]).contributions.describe(at(NORTH)), String(subject)).not.toHaveProperty('provisional');
+    }
+  });
+
+  it('does not read a page of a connection that way: its route names the connection, and `subject` is for the page that is read in none', () => {
+    const { contributions, names } = world([withPage({ ...about, scope: 'connection' })]);
+    names.follow(connectionStore([connection('acme', NORTH, 'North prod')]));
+
+    const described = contributions.describe(route('acme', 'about', { connection: NORTH, id: 'gone-0123456789' }));
+    expect(described).toMatchObject({ scope: { id: NORTH, label: 'North prod' }, facets: ['North prod'] });
+    expect(described).not.toHaveProperty('provisional');
+  });
+});
+
+// What a custom page asks for with `context.openPage` (LH1): a page of its own plugin, in the connection it is read in. Plugin data, never trusted to its type.
+describe('askedPage', () => {
+  const { pages } = acme();
+
+  it('is a page of the plugin with the parameters that are text, in the connection the page is read in, and in none for a page read in none', () => {
+    expect(askedPage(pages, 'acme', 'north-1', { page: 'widgets', params: { sort: 'name', empty: '' } })).toEqual({ route: { plugin: 'acme', contribution: 'widgets', params: { sort: 'name', connection: 'north-1' } } });
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: null })).toEqual({ route: { plugin: 'acme', contribution: 'widgets', params: {} } });
+  });
+
+  it('is a problem, never a route, for a target that names no page of this plugin and for a parameter that is not text or names the connection: the call is ignored', () => {
+    for (const [target, problem] of [
+      [undefined, 'the target is not an object with a page'],
+      [{ params: {} }, 'the target names no page'],
+      [{ page: 'toString' }, 'the plugin has no page "toString"'],
+      [{ page: 'nowhere' }, 'the plugin has no page "nowhere"'],
+      [{ page: 'widgets', params: { sort: 3 } }, 'the parameter "sort" is not text'],
+      [{ page: 'widgets', params: { connection: 'south-2' } }, 'the parameters hold "connection", which is not a parameter: it is the connection the page is read in, and a call never changes it'],
+    ] as const) {
+      expect(askedPage(pages, 'acme', 'north-1', target), JSON.stringify(target)).toEqual({ problem });
+    }
+  });
+
+  it('holds the parameters to the bounds of a contributed command\'s openPage: sixteen, and a name or a value of 1,024 characters at most', () => {
+    const sixteen = Object.fromEntries(Array.from({ length: 16 }, (_, at) => [`p${String(at)}`, 'x'.repeat(1024)]));
+
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: sixteen })).toHaveProperty('route');
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { ...sixteen, extra: 'x' } })).toEqual({ problem: 'the parameters are more than 16' });
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { topic: 'x'.repeat(1025) } })).toEqual({ problem: 'the parameter "topic" is longer than 1024 characters' });
+    expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: { ['n'.repeat(1025)]: 'x' } })).toEqual({ problem: `the parameter "${'n'.repeat(64)}" is longer than 1024 characters` });
+  });
+});
+
+describe('what a page\'s lane teaches the window of a connection\'s name', () => {
+  const lane = (text: string): FrameV1 => ({ tab: { title: 'Page', icon: 'box' }, path: [], scope: [{ label: 'Connection', icon: 'server', text, role: 'connection' }] });
+  const at = (contribution: string): Route => route('acme', contribution, { connection: 'north-1' });
+
+  it('is learned from the page that published, and a name another page says later is not put back by a frame that changed nothing since', () => {
+    const { contributions, frames, names } = world([ready()]);
+    contributions.subscribe?.(() => undefined);
+
+    // The page of `gadgets` published first, then `widgets` did, then `gadgets` says the connection is called another name: the latest publication is the name.
+    frames.publish(routeKey(at('gadgets')), lane('before'));
+    frames.publish(routeKey(at('widgets')), lane('before'));
+    frames.publish(routeKey(at('gadgets')), lane('after'));
+    expect(names.get('acme', 'north-1')).toBe('after');
+
+    // A frame leaving the table is not a publication: it teaches nothing, and the frames that stayed do not say their names again.
+    frames.publish(routeKey(route('acme', 'elsewhere')), { tab: { title: 'Elsewhere', icon: 'box' }, path: [] });
+    frames.drop((key) => key !== routeKey(route('acme', 'elsewhere')));
+    expect(names.get('acme', 'north-1')).toBe('after');
+  });
+
+  it('is not said again by the tabs the model describes again after a publication or a drop: the older page, later in the strip, does not win', () => {
+    const { contributions, frames, names } = world([ready()]);
+    const tabs = createTabsStore({ contributions });
+    tabs.open({ route: at('gadgets') }, { how: 'new' });
+    tabs.open({ route: at('widgets') }, { how: 'new' });
+
+    frames.publish(routeKey(at('widgets')), lane('before'));
+    frames.publish(routeKey(at('gadgets')), lane('after'));
+    expect(names.get('acme', 'north-1')).toBe('after');
+
+    frames.publish(routeKey(route('acme', 'elsewhere')), { tab: { title: 'Elsewhere', icon: 'box' }, path: [] });
+    frames.drop((key) => key !== routeKey(route('acme', 'elsewhere')));
+    expect(names.get('acme', 'north-1')).toBe('after');
   });
 });

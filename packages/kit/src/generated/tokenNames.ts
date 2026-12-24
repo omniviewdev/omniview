@@ -74,6 +74,9 @@ export const RADIUS_ROLES = [
   'island',
 ] as const satisfies readonly RadiusRole[];
 
+export const DURATIONS = { 'short': 150, 'exit': 120, 'move': 240, 'pulse': 600 } as const;
+export const EASINGS = { 'standard': 'cubic-bezier(0.2, 0, 0, 1)' } as const;
+
 export type ColorRole =
   | 'bg-window'
   | 'bg-island'
@@ -127,8 +130,6 @@ export type ColorRole =
   | 'warning-control'
   | 'warning-control-inactive'
   | 'progress-track'
-  | 'chart-purple'
-  | 'chart-teal'
   | 'syntax-keyword'
   | 'syntax-string'
   | 'syntax-number'
@@ -152,7 +153,72 @@ export type ColorRole =
   | 'brand-purple'
   | 'brand-pink'
   | 'brand-red'
-  | 'brand-teal';
+  | 'brand-teal'
+  | 'tint-blue'
+  | 'tint-green'
+  | 'tint-amber'
+  | 'tint-red'
+  | 'tint-purple'
+  | 'tint-cyan'
+  | 'tint-gray'
+  | 'focus-ring'
+  | 'focus-ring-inner'
+  | 'terminal-bg'
+  | 'terminal-fg'
+  | 'terminal-cursor'
+  | 'terminal-cursor-accent'
+  | 'terminal-selection'
+  | 'terminal-selection-inactive'
+  | 'ansi-black'
+  | 'ansi-red'
+  | 'ansi-green'
+  | 'ansi-yellow'
+  | 'ansi-blue'
+  | 'ansi-magenta'
+  | 'ansi-cyan'
+  | 'ansi-white'
+  | 'ansi-bright-black'
+  | 'ansi-bright-red'
+  | 'ansi-bright-green'
+  | 'ansi-bright-yellow'
+  | 'ansi-bright-blue'
+  | 'ansi-bright-magenta'
+  | 'ansi-bright-cyan'
+  | 'ansi-bright-white'
+  | 'status-healthy'
+  | 'status-healthy-tint'
+  | 'status-running'
+  | 'status-running-tint'
+  | 'status-progress'
+  | 'status-progress-tint'
+  | 'status-attention'
+  | 'status-attention-tint'
+  | 'status-error'
+  | 'status-error-tint'
+  | 'status-stopped'
+  | 'status-stopped-tint'
+  | 'status-info'
+  | 'status-info-tint'
+  | 'data-blue'
+  | 'data-green'
+  | 'data-amber'
+  | 'data-red'
+  | 'data-purple'
+  | 'data-cyan'
+  | 'data-gray'
+  | 'chart-grid'
+  | 'chart-axis'
+  | 'graph-canvas'
+  | 'graph-canvas-past'
+  | 'graph-edge'
+  | 'graph-edge-weak'
+  | 'graph-ring'
+  | 'graph-selected'
+  | 'diff-added-bg'
+  | 'diff-removed-bg'
+  | 'diff-added-fg'
+  | 'diff-removed-fg'
+  | 'shadow-color';
 export const COLOR_ROLES = [
   'bg-window',
   'bg-island',
@@ -206,8 +272,6 @@ export const COLOR_ROLES = [
   'warning-control',
   'warning-control-inactive',
   'progress-track',
-  'chart-purple',
-  'chart-teal',
   'syntax-keyword',
   'syntax-string',
   'syntax-number',
@@ -232,6 +296,71 @@ export const COLOR_ROLES = [
   'brand-pink',
   'brand-red',
   'brand-teal',
+  'tint-blue',
+  'tint-green',
+  'tint-amber',
+  'tint-red',
+  'tint-purple',
+  'tint-cyan',
+  'tint-gray',
+  'focus-ring',
+  'focus-ring-inner',
+  'terminal-bg',
+  'terminal-fg',
+  'terminal-cursor',
+  'terminal-cursor-accent',
+  'terminal-selection',
+  'terminal-selection-inactive',
+  'ansi-black',
+  'ansi-red',
+  'ansi-green',
+  'ansi-yellow',
+  'ansi-blue',
+  'ansi-magenta',
+  'ansi-cyan',
+  'ansi-white',
+  'ansi-bright-black',
+  'ansi-bright-red',
+  'ansi-bright-green',
+  'ansi-bright-yellow',
+  'ansi-bright-blue',
+  'ansi-bright-magenta',
+  'ansi-bright-cyan',
+  'ansi-bright-white',
+  'status-healthy',
+  'status-healthy-tint',
+  'status-running',
+  'status-running-tint',
+  'status-progress',
+  'status-progress-tint',
+  'status-attention',
+  'status-attention-tint',
+  'status-error',
+  'status-error-tint',
+  'status-stopped',
+  'status-stopped-tint',
+  'status-info',
+  'status-info-tint',
+  'data-blue',
+  'data-green',
+  'data-amber',
+  'data-red',
+  'data-purple',
+  'data-cyan',
+  'data-gray',
+  'chart-grid',
+  'chart-axis',
+  'graph-canvas',
+  'graph-canvas-past',
+  'graph-edge',
+  'graph-edge-weak',
+  'graph-ring',
+  'graph-selected',
+  'diff-added-bg',
+  'diff-removed-bg',
+  'diff-added-fg',
+  'diff-removed-fg',
+  'shadow-color',
 ] as const satisfies readonly ColorRole[];
 
 export type TokenName =
@@ -261,6 +390,22 @@ export type TokenName =
   | '--ov-radius-popup'
   | '--ov-radius-island'
   | '--ov-control-height'
+  | '--ov-field-width-short'
+  | '--ov-field-width-normal'
+  | '--ov-field-width-wide'
+  | '--ov-indent-step'
+  | '--ov-disclosure-size'
+  | '--ov-indent-gap'
+  | '--ov-row-inset'
+  | '--ov-glyph-size'
+  | '--ov-settings-label-col'
+  | '--ov-settings-control-max'
+  | '--ov-page-pad'
+  | '--ov-duration-short'
+  | '--ov-duration-exit'
+  | '--ov-duration-move'
+  | '--ov-duration-pulse'
+  | '--ov-easing-standard'
   | '--ov-shadow-tooltip'
   | '--ov-shadow-popup'
   | '--ov-row-height'
@@ -320,8 +465,6 @@ export type TokenName =
   | '--ov-warning-control'
   | '--ov-warning-control-inactive'
   | '--ov-progress-track'
-  | '--ov-chart-purple'
-  | '--ov-chart-teal'
   | '--ov-syntax-keyword'
   | '--ov-syntax-string'
   | '--ov-syntax-number'
@@ -345,7 +488,84 @@ export type TokenName =
   | '--ov-brand-purple'
   | '--ov-brand-pink'
   | '--ov-brand-red'
-  | '--ov-brand-teal';
+  | '--ov-brand-teal'
+  | '--ov-tint-blue'
+  | '--ov-tint-green'
+  | '--ov-tint-amber'
+  | '--ov-tint-red'
+  | '--ov-tint-purple'
+  | '--ov-tint-cyan'
+  | '--ov-tint-gray'
+  | '--ov-focus-ring'
+  | '--ov-focus-ring-inner'
+  | '--ov-terminal-bg'
+  | '--ov-terminal-fg'
+  | '--ov-terminal-cursor'
+  | '--ov-terminal-cursor-accent'
+  | '--ov-terminal-selection'
+  | '--ov-terminal-selection-inactive'
+  | '--ov-ansi-black'
+  | '--ov-ansi-red'
+  | '--ov-ansi-green'
+  | '--ov-ansi-yellow'
+  | '--ov-ansi-blue'
+  | '--ov-ansi-magenta'
+  | '--ov-ansi-cyan'
+  | '--ov-ansi-white'
+  | '--ov-ansi-bright-black'
+  | '--ov-ansi-bright-red'
+  | '--ov-ansi-bright-green'
+  | '--ov-ansi-bright-yellow'
+  | '--ov-ansi-bright-blue'
+  | '--ov-ansi-bright-magenta'
+  | '--ov-ansi-bright-cyan'
+  | '--ov-ansi-bright-white'
+  | '--ov-status-healthy'
+  | '--ov-status-healthy-tint'
+  | '--ov-status-running'
+  | '--ov-status-running-tint'
+  | '--ov-status-progress'
+  | '--ov-status-progress-tint'
+  | '--ov-status-attention'
+  | '--ov-status-attention-tint'
+  | '--ov-status-error'
+  | '--ov-status-error-tint'
+  | '--ov-status-stopped'
+  | '--ov-status-stopped-tint'
+  | '--ov-status-info'
+  | '--ov-status-info-tint'
+  | '--ov-data-blue'
+  | '--ov-data-green'
+  | '--ov-data-amber'
+  | '--ov-data-red'
+  | '--ov-data-purple'
+  | '--ov-data-cyan'
+  | '--ov-data-gray'
+  | '--ov-chart-grid'
+  | '--ov-chart-axis'
+  | '--ov-graph-canvas'
+  | '--ov-graph-canvas-past'
+  | '--ov-graph-edge'
+  | '--ov-graph-edge-weak'
+  | '--ov-graph-ring'
+  | '--ov-graph-selected'
+  | '--ov-diff-added-bg'
+  | '--ov-diff-removed-bg'
+  | '--ov-diff-added-fg'
+  | '--ov-diff-removed-fg'
+  | '--ov-shadow-color'
+  | '--ov-border-rest'
+  | '--ov-surface-backdrop'
+  | '--ov-surface-chrome'
+  | '--ov-surface-chrome-cover'
+  | '--ov-surface-content'
+  | '--ov-surface-content-cover'
+  | '--ov-surface-menu'
+  | '--ov-surface-menu-cover'
+  | '--ov-surface-sheet'
+  | '--ov-surface-sheet-cover'
+  | '--ov-surface-sheet-raised'
+  | '--ov-surface-sheet-raised-cover';
 export const TOKEN_NAMES = [
   '--ov-font-ui',
   '--ov-font-code',
@@ -373,6 +593,22 @@ export const TOKEN_NAMES = [
   '--ov-radius-popup',
   '--ov-radius-island',
   '--ov-control-height',
+  '--ov-field-width-short',
+  '--ov-field-width-normal',
+  '--ov-field-width-wide',
+  '--ov-indent-step',
+  '--ov-disclosure-size',
+  '--ov-indent-gap',
+  '--ov-row-inset',
+  '--ov-glyph-size',
+  '--ov-settings-label-col',
+  '--ov-settings-control-max',
+  '--ov-page-pad',
+  '--ov-duration-short',
+  '--ov-duration-exit',
+  '--ov-duration-move',
+  '--ov-duration-pulse',
+  '--ov-easing-standard',
   '--ov-shadow-tooltip',
   '--ov-shadow-popup',
   '--ov-row-height',
@@ -432,8 +668,6 @@ export const TOKEN_NAMES = [
   '--ov-warning-control',
   '--ov-warning-control-inactive',
   '--ov-progress-track',
-  '--ov-chart-purple',
-  '--ov-chart-teal',
   '--ov-syntax-keyword',
   '--ov-syntax-string',
   '--ov-syntax-number',
@@ -458,4 +692,81 @@ export const TOKEN_NAMES = [
   '--ov-brand-pink',
   '--ov-brand-red',
   '--ov-brand-teal',
+  '--ov-tint-blue',
+  '--ov-tint-green',
+  '--ov-tint-amber',
+  '--ov-tint-red',
+  '--ov-tint-purple',
+  '--ov-tint-cyan',
+  '--ov-tint-gray',
+  '--ov-focus-ring',
+  '--ov-focus-ring-inner',
+  '--ov-terminal-bg',
+  '--ov-terminal-fg',
+  '--ov-terminal-cursor',
+  '--ov-terminal-cursor-accent',
+  '--ov-terminal-selection',
+  '--ov-terminal-selection-inactive',
+  '--ov-ansi-black',
+  '--ov-ansi-red',
+  '--ov-ansi-green',
+  '--ov-ansi-yellow',
+  '--ov-ansi-blue',
+  '--ov-ansi-magenta',
+  '--ov-ansi-cyan',
+  '--ov-ansi-white',
+  '--ov-ansi-bright-black',
+  '--ov-ansi-bright-red',
+  '--ov-ansi-bright-green',
+  '--ov-ansi-bright-yellow',
+  '--ov-ansi-bright-blue',
+  '--ov-ansi-bright-magenta',
+  '--ov-ansi-bright-cyan',
+  '--ov-ansi-bright-white',
+  '--ov-status-healthy',
+  '--ov-status-healthy-tint',
+  '--ov-status-running',
+  '--ov-status-running-tint',
+  '--ov-status-progress',
+  '--ov-status-progress-tint',
+  '--ov-status-attention',
+  '--ov-status-attention-tint',
+  '--ov-status-error',
+  '--ov-status-error-tint',
+  '--ov-status-stopped',
+  '--ov-status-stopped-tint',
+  '--ov-status-info',
+  '--ov-status-info-tint',
+  '--ov-data-blue',
+  '--ov-data-green',
+  '--ov-data-amber',
+  '--ov-data-red',
+  '--ov-data-purple',
+  '--ov-data-cyan',
+  '--ov-data-gray',
+  '--ov-chart-grid',
+  '--ov-chart-axis',
+  '--ov-graph-canvas',
+  '--ov-graph-canvas-past',
+  '--ov-graph-edge',
+  '--ov-graph-edge-weak',
+  '--ov-graph-ring',
+  '--ov-graph-selected',
+  '--ov-diff-added-bg',
+  '--ov-diff-removed-bg',
+  '--ov-diff-added-fg',
+  '--ov-diff-removed-fg',
+  '--ov-shadow-color',
+  '--ov-border-rest',
+  '--ov-surface-backdrop',
+  '--ov-surface-chrome',
+  '--ov-surface-chrome-cover',
+  '--ov-surface-content',
+  '--ov-surface-content-cover',
+  '--ov-surface-menu',
+  '--ov-surface-menu-cover',
+  '--ov-surface-sheet',
+  '--ov-surface-sheet-cover',
+  '--ov-surface-sheet-raised',
+  '--ov-surface-sheet-raised-cover',
 ] as const satisfies readonly TokenName[];

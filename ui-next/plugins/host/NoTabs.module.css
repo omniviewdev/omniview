@@ -1,8 +1,14 @@
-/* The empty window (decision A17): the Home page in the island, a document that scrolls as a whole. Host composition: every rule sits in ov.shell, above the kit's parts. */
+/* The empty window (decision A17): the Home page in the island, a pane: its title and line stay and its sections scroll (a `ViewFrame`). Host composition: every rule sits in ov.shell, above the kit's parts. */
 @layer ov.shell {
   /* The empty window has always stood 12 px inside the island's own 12 px (the mock's Home stands at the island's inset alone, and so does the page in a tab): its title, its line and its first section stay where they were. */
   .window {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-rows: minmax(0, 1fr);
     box-sizing: border-box;
+    min-block-size: 0;
     padding: var(--ov-spacing-12);
+    padding-inline-end: 0;
+    padding-block-end: 0;
   }
 }

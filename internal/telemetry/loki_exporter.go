@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"golang.org/x/net/http/httpguts"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 )
 
 type lokiLogExporter struct {
@@ -32,7 +34,12 @@ func NewLokiLogExporter(endpoint, tenant, authHeader, authValue string) (sdklog.
 	if err := ValidateLokiConfig(endpoint, tenant, authHeader, authValue); err != nil {
 		return nil, err
 	}
-	return &lokiLogExporter{endpoint: endpoint, tenant: tenant, authHeader: authHeader, authValue: authValue, client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	// The client records accepted pushes in the sent ledger. Loki pushes keep the caller's context as their only deadline.
+	client := sent.NewClient(&sentTarget, sent.SignalLogs)
+	client.Timeout = 0
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &lokiLogExporter{ //nolint:exhaustruct // shutdown starts false
+		endpoint: endpoint, tenant: tenant, authHeader: authHeader, authValue: authValue, client: client}, nil
 }
 
 // ValidateLokiConfig validates the destination and headers for a Loki exporter.

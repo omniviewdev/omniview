@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -260,6 +262,58 @@ func sameASCIIProfileLabel(value, lowerLabel string) bool {
 	return true
 }
 
+const wkperfEnvironmentPrefix = "OMNIVIEW_WKPERF_"
+
+func wkperfEnvironmentKey(key string) string {
+	if runtime.GOOS == "windows" {
+		if len(key) >= len(wkperfEnvironmentPrefix) &&
+			strings.EqualFold(key[:len(wkperfEnvironmentPrefix)], wkperfEnvironmentPrefix) {
+			return strings.ToUpper(key)
+		}
+	} else if strings.HasPrefix(key, wkperfEnvironmentPrefix) {
+		return key
+	}
+	return ""
+}
+
+// WKPerfControls is the host-only profiling configuration captured at launch.
+type WKPerfControls struct {
+	TracePath             string
+	ReadyPath             string
+	InspectorEndpointPath string
+	InspectorAllowScript  bool
+	Presentation          bool
+}
+
+// ConsumeWKPerfEnvironment snapshots launch controls and removes their entire
+// namespace before the host can spawn a child with the inherited environment.
+func ConsumeWKPerfEnvironment() (WKPerfControls, error) {
+	var controls WKPerfControls
+	for _, entry := range os.Environ() {
+		key, value, _ := strings.Cut(entry, "=")
+		control := wkperfEnvironmentKey(key)
+		if control == "" {
+			continue
+		}
+		if err := os.Unsetenv(key); err != nil {
+			return WKPerfControls{}, err
+		}
+		switch control {
+		case "OMNIVIEW_WKPERF_TRACE":
+			controls.TracePath = value
+		case "OMNIVIEW_WKPERF_READY":
+			controls.ReadyPath = value
+		case "OMNIVIEW_WKPERF_INSPECTOR_ENDPOINT_FILE":
+			controls.InspectorEndpointPath = value
+		case "OMNIVIEW_WKPERF_INSPECTOR_ALLOW_SCRIPT":
+			controls.InspectorAllowScript = value == "1"
+		case "OMNIVIEW_WKPERF_PRESENTATION":
+			controls.Presentation = value == "1"
+		}
+	}
+	return controls, nil
+}
+
 // ChildEnvironment replaces inherited ownership values, including for a root
 // selected programmatically or by ldflags. It never replaces HOME/credentials.
 func (p Profile) ChildEnvironment(base []string, pluginID string) ([]string, error) {
@@ -276,6 +330,9 @@ func (p Profile) ChildEnvironment(base []string, pluginID string) ([]string, err
 	env := make([]string, 0, len(base)+len(values))
 	for _, entry := range base {
 		key, _, _ := strings.Cut(entry, "=")
+		if wkperfEnvironmentKey(key) != "" {
+			continue
+		}
 		if pluginID != "" && (strings.HasPrefix(key, "OMNIVIEW_PROCESS_BRIDGE_") || strings.HasPrefix(key, "OMNIVIEW_SUPERVISOR_") || key == "OMNIVIEW_PLUGIN_PNPM_COMMANDS" || key == "OMNIVIEW_P02_METRICS_SOCKET") {
 			continue
 		}
@@ -379,6 +436,16 @@ func Snapshot(d devcontract.InstanceDescriptor) devcontract.InstanceDescriptor {
 // PluginEnvironment derives process ownership from the injected state service,
 // not an inherited state-root variable. This also supports non-main embedders.
 func PluginEnvironment(stateRoot, pluginID string, base []string) ([]string, error) {
+	return pluginEnvironment(stateRoot, pluginID, base, false)
+}
+
+// PluginBackendEnvironment applies opted-in home isolation only to the backend
+// executable. Build tools and process inspection keep the caller's home.
+func PluginBackendEnvironment(stateRoot, pluginID string, base []string) ([]string, error) {
+	return pluginEnvironment(stateRoot, pluginID, base, true)
+}
+
+func pluginEnvironment(stateRoot, pluginID string, base []string, backend bool) ([]string, error) {
 	base, err := RestoreNativeChildEnvironment(base)
 	if err != nil {
 		return nil, err
@@ -418,18 +485,31 @@ func PluginEnvironment(stateRoot, pluginID string, base []string) ([]string, err
 	// Only an actual managed host carries both process-bridge selections.
 	// Production and directly launched development hosts do not acquire a
 	// dependency on supervisor-owned transport records.
-	if profile.Workspace != nil && pluginID != "" && values["OMNIVIEW_PROCESS_BRIDGE_ENDPOINT"] != "" && values["OMNIVIEW_PROCESS_BRIDGE_TOKEN_FILE"] != "" {
-		managed, err := Resolve(Options{EnvironmentManifest: profile.Workspace.ManifestPath, StateRoot: root, Generation: generation})
-		if err != nil {
-			return nil, err
-		}
-		socketRoot, err := devsession.ReadUnixSocketDirectory(managed.RuntimeRoot, managed.Descriptor.WorkspaceID, generation, managed.Workspace.Root)
-		if err != nil {
-			return nil, fmt.Errorf("instance: managed plugin Unix socket ownership: %w", err)
-		}
-		if socketRoot != "" {
-			env = append(env, "PLUGIN_UNIX_SOCKET_DIR="+socketRoot)
-		}
+	if profile.Workspace == nil || pluginID == "" || values["OMNIVIEW_PROCESS_BRIDGE_ENDPOINT"] == "" || values["OMNIVIEW_PROCESS_BRIDGE_TOKEN_FILE"] == "" {
+		return env, nil
+	}
+	isolateHome := backend && values["OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME"] == "1"
+	var options Options
+	options.EnvironmentManifest = profile.Workspace.ManifestPath
+	options.StateRoot = root
+	options.Generation = generation
+	return managedPluginEnvironment(options, pluginID, env, isolateHome)
+}
+
+func managedPluginEnvironment(options Options, pluginID string, env []string, isolateHome bool) ([]string, error) {
+	managed, err := Resolve(options)
+	if err != nil {
+		return nil, err
+	}
+	socketRoot, err := devsession.ReadUnixSocketDirectory(managed.RuntimeRoot, managed.Descriptor.WorkspaceID, options.Generation, managed.Workspace.Root)
+	if err != nil {
+		return nil, fmt.Errorf("instance: managed plugin Unix socket ownership: %w", err)
+	}
+	if socketRoot != "" {
+		env = append(env, "PLUGIN_UNIX_SOCKET_DIR="+socketRoot)
+	}
+	if isolateHome {
+		return isolatedPluginEnvironment(managed.RuntimeRoot, pluginID, env)
 	}
 	return env, nil
 }

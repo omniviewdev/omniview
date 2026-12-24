@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -366,14 +371,14 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	if err := keep.Current(first.Observation); err != nil {
 		t.Fatalf("unrelated support revision invalidated target observation: %v", err)
 	}
+	// The entry is preserved; what it was told under the earlier revision is not.
 	var calls atomic.Int32
-	unexpected := func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+	again := resolve(t, keep, func(ctx context.Context, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
 		calls.Add(1)
-		return resourcev2.SchemaBinding{}, errors.New("preserved entry unexpectedly re-resolved")
-	}
-	again := resolve(t, keep, unexpected, nil)
-	if again != first.Schema || calls.Load() != 0 {
-		t.Fatal("unchanged target must preserve its fresh schema")
+		return bindings.resolve(ctx, request)
+	}, nil)
+	if calls.Load() != 1 || again.Document != first.Schema.Document {
+		t.Fatalf("a new revision must be asked again for the same document: %d calls", calls.Load())
 	}
 	requireCode(t, changed.Current(old.Observation), codeResetRequired, "")
 	_, err = changed.Resolve(context.Background(), bindings.resolve, nil)
@@ -381,6 +386,182 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	if st := c.Stats(); st.Connections != 1 || st.Entries != 2 || st.Documents != 1 {
 		t.Fatalf("changed target must release only its own document: %+v", st)
 	}
+}
+
+// A full store takes another document by letting go of those that entries hold, are no longer fresh and are not being
+// read.
+func TestAFullStoreReclaimsDocumentsThatAreStaleAndUnused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		policy := DefaultPolicy()
+		policy.MaxRetainedDocuments = 2
+		c := NewCatalog(policy)
+		s := c.Observe(key("a"), catalogOf("c1", typeOf("one", "r0"), typeOf("two", "r0"), typeOf("three", "r0")))
+		read := func(typ string) error {
+			document := `{"type":"object","title":"` + typ + `"}`
+			_, err := entry(t, s, typ, "r0").Resolve(context.Background(), bindingFor(typ, inlineBinding(d2020, document, "")), nil)
+			return err
+		}
+		if err := errors.Join(read("one"), read("two")); err != nil {
+			t.Fatal(err)
+		}
+		if read("three") == nil {
+			t.Fatal("fresh documents are kept: the store is full")
+		}
+
+		time.Sleep(Freshness)
+
+		if err := read("three"); err != nil {
+			t.Fatal(err)
+		}
+		if err := read("one"); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// The members a map step excepts are said with every path through it: past a bound, the places are not listed.
+func TestWriteOnlyListingOfManyExceptedNamesIsBounded(t *testing.T) {
+	var named, marked []string
+	for i := range 200 {
+		named = append(named, fmt.Sprintf(`"%0200d":{"type":"string"}`, i))
+		marked = append(marked, fmt.Sprintf(`"m%d":{"type":"string","writeOnly":true}`, i))
+	}
+	document := `{"type":"object","properties":{` + strings.Join(named, ",") + `},"additionalProperties":{"type":"object","properties":{` + strings.Join(marked, ",") + `}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	encoded, err := json.Marshal(schema.WriteOnly(context.Background())) //nolint:musttag // Its size is asked, not its names.
+
+	if err != nil || len(encoded) > 128<<10 {
+		t.Fatalf("%d bytes, %v", len(encoded), err)
+	}
+}
+
+func TestWriteOnlyPathsListEveryShapeOfAPlace(t *testing.T) {
+	document := `{"type":"object","properties":{
+		"tuple":{"type":"array","prefixItems":[{"type":"string","writeOnly":true}],"items":{"type":"object","properties":{"code":{"type":"string","writeOnly":true}}}},
+		"keyed":{"type":"object","patternProperties":{"^k":{"type":"string","writeOnly":true}}},
+		"either":{"anyOf":[{"type":"object","properties":{"code":{"type":"string","writeOnly":true}}},{"type":"string"}]},
+		"refd":{"$ref":"#/$defs/secret"},
+		"open":{"type":"string","format":"password"}},
+		"$defs":{"secret":{"type":"object","writeOnly":true}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	writeOnly := schema.WriteOnly(context.Background())
+
+	var got []string
+	for _, path := range writeOnly.Paths {
+		steps := make([]string, len(path))
+		for i, segment := range path {
+			steps[i] = segment.Kind + ":" + segment.Name
+		}
+		got = append(got, strings.Join(steps, " "))
+	}
+	slices.Sort(got)
+	want := []string{
+		"field:either field:code",
+		"field:keyed mapValue:",
+		"field:refd",
+		"field:tuple item:",
+		"field:tuple item: field:code",
+	}
+	if writeOnly.Everything || !slices.Equal(got, want) {
+		t.Fatalf("everything %v, paths %q", writeOnly.Everything, got)
+	}
+}
+
+func TestWriteOnlyPathsOfDifferentNamesStayDifferent(t *testing.T) {
+	document := `{"type":"object","properties":{
+		"a":{"type":"object","properties":{"b":{"type":"string","writeOnly":true}}},
+		"a\u0000field\u0000b":{"type":"string","writeOnly":true}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	if writeOnly := schema.WriteOnly(context.Background()); writeOnly.Everything || len(writeOnly.Paths) != 2 {
+		t.Fatalf("%+v", writeOnly)
+	}
+}
+
+// A reference that leaves the document may mark anything: the places cannot be listed.
+func TestWriteOnlyPlacesBehindAReferenceTheHostNeverReadAreEverything(t *testing.T) {
+	for _, document := range []string{
+		`{"type":"object","properties":{"spec":{"$ref":"https://example.test/spec.json"}}}`,
+		`{"type":"object","properties":{"spec":{"$ref":"#elsewhere"}}}`,
+		`{"type":"object","properties":{"spec":{"$dynamicRef":"other.json#node"}}}`,
+	} {
+		c := NewCatalog(DefaultPolicy())
+		s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+		schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+		if writeOnly := schema.WriteOnly(context.Background()); !writeOnly.Everything {
+			t.Errorf("%s: %+v", document, writeOnly)
+		}
+	}
+}
+
+func TestWriteOnlyMarkOfARootIsNoPlaceThatCanBeListed(t *testing.T) {
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, `{"type":"object","writeOnly":true}`, "")), nil)
+
+	if writeOnly := schema.WriteOnly(context.Background()); !writeOnly.Everything || writeOnly.Paths != nil {
+		t.Fatalf("%+v", writeOnly)
+	}
+}
+
+func TestSchemaViewRevisionDuringResolution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewCatalog(DefaultPolicy())
+		typ := typeOf("pod", "r0")
+		s := c.Observe(key("a"), catalogOf("c1", typ))
+		e := entry(t, s, "pod", "r0")
+		var calls atomic.Int32
+		release := make(chan struct{})
+		source := func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+			if calls.Add(1) == 1 {
+				<-release
+				return inlineBinding(d2020, podSchema, ""), nil
+			}
+			return inlineBinding(d2020, `{"type":"string"}`, ""), nil
+		}
+		read := func() string {
+			resolution, err := e.ResolveForView(t.Context(), source, nil)
+			if err != nil {
+				t.Errorf("view: %v", err)
+				return ""
+			}
+			return string(resolution.Binding.Document)
+		}
+		first := make(chan string, 1)
+		go func() { first <- read() }()
+		synctest.Wait()
+		c.Observe(key("a"), catalogOf("c2", typ))
+		results := make(chan string, 2)
+		for range 2 {
+			go func() { results <- read() }()
+		}
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		<-first
+		for range 2 {
+			if result := <-results; result != `{"type":"string"}` {
+				t.Fatalf("reader joined an obsolete flight: %q", result)
+			}
+		}
+		c.Observe(key("a"), catalogOf("c2", typ))
+		if read() != `{"type":"string"}` || calls.Load() != 2 {
+			t.Fatalf("a changed revision needs exactly one new resolution, got %d calls", calls.Load())
+		}
+		c.Observe(key("a"), catalogOf("c1", typ))
+		if read() != `{"type":"string"}` || calls.Load() != 3 {
+			t.Fatalf("returning to an earlier revision lost a change: %d calls", calls.Load())
+		}
+	})
 }
 
 func TestSupportRevisionPreservesPendingTarget(t *testing.T) {
@@ -421,7 +602,7 @@ func TestSupportRevisionPreservesPendingTarget(t *testing.T) {
 }
 
 func TestResolveRetiredCancellationIgnoringWorkCannotPublish(t *testing.T) {
-	for _, retirement := range []string{"connection", "plugin", "generation", "epoch", "representation"} {
+	for _, retirement := range []string{"connection", "plugin", "generation", "epoch", "representation", "authority"} {
 		t.Run(retirement, func(t *testing.T) {
 			c := NewCatalog(DefaultPolicy())
 			cat := catalogOf("c1", typeOf("pod", "r0"))
@@ -462,6 +643,13 @@ func TestResolveRetiredCancellationIgnoringWorkCannotPublish(t *testing.T) {
 				cat.Revision = "c2"
 				cat.Types[0].Representations[0].Revision = "rep/2"
 				c.Observe(route, cat)
+			case "authority":
+				request := resourcev2.SchemaRequest{
+					Route: resourcev2.AccessRoute{Connection: "a"}, Type: "pod", Target: e.Target,
+				}
+				if _, targetErr := s.Target(request, "replacement-authority"); targetErr != nil {
+					t.Fatal(targetErr)
+				}
 			}
 			await(t, cancelled)
 			requireCode(t, await(t, result), codeResetRequired, "")
@@ -922,7 +1110,11 @@ func auxiliaryType() resourcev2.ResourceType {
 
 func targetEntry(t *testing.T, snapshot *Snapshot, request resourcev2.SchemaRequest) *Entry {
 	t.Helper()
-	e, err := snapshot.Target(request)
+	var authority string
+	if auxiliary := request.Target.Auxiliary; auxiliary != nil {
+		authority = auxiliary.Reference.Address.Authority
+	}
+	e, err := snapshot.Target(request, authority)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1076,20 +1268,24 @@ func TestTargetRequiresExactCurrentSelection(t *testing.T) {
 		t.Fatal("explicit format target must use its existing catalog entry")
 	}
 	request.Target.Representation = &resourcev2.Representation{ID: "r0", Revision: "rep/old"}
-	_, err := s.Target(request)
+	_, err := s.Target(request, "")
 	requireCode(t, err, codeResetRequired, "")
 	request.Target.Representation = &resourcev2.Representation{ID: "r0", Revision: "rep/1"}
 	request.Route.Connection = "other"
-	_, err = s.Target(request)
+	_, err = s.Target(request, "")
 	requireCode(t, err, codeResetRequired, "")
 	request.Route.Connection = "a"
 	request.Target = resourcev2.SchemaTarget{}
-	_, err = s.Target(request)
+	_, err = s.Target(request, "")
 	requireCode(t, err, codeInvalidRequest, "")
 }
 
 func TestActionInputSchemasAreNotEntries(t *testing.T) {
-	inputSchema := resourcev2.Schema{}
+	inputSchema := sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{
+			"query": {Type: sdkaction.SchemaString},
+		},
+	}
 	typ := typeOf("vm", "r0", "r1")
 	typ.NativeQueries = []resourcev2.NativeQueryDescriptor{{Language: "sql", InputSchema: inputSchema}}
 	typ.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationAction}, {Operation: resourcev2.OperationNativeQuery}}
@@ -1104,7 +1300,9 @@ func TestActionInputSchemasAreNotEntries(t *testing.T) {
 	}
 	typ.Capabilities[0].Operation = resourcev2.OperationDelete
 	typ.Representations[0].Revision = "rep/mutated"
-	if entries[0].Descriptor.Capabilities[0].Operation != resourcev2.OperationAction || entries[0].Target.Representation.Revision != "rep/1" {
+	typ.NativeQueries[0].InputSchema.Properties["query"] = sdkaction.SchemaProperty{Type: sdkaction.SchemaInteger}
+	if entries[0].Descriptor.Capabilities[0].Operation != resourcev2.OperationAction || entries[0].Target.Representation.Revision != "rep/1" ||
+		entries[0].Descriptor.NativeQueries[0].InputSchema.Properties["query"].Type != sdkaction.SchemaString {
 		t.Fatal("immutable entry descriptor and target must not alias the observed catalog")
 	}
 }
@@ -1185,6 +1383,45 @@ func TestSharedDocumentFetchPreservesOtherTargetOwner(t *testing.T) {
 	}
 	if schema := resolve(t, a, bindings.resolve, fetch); schema == nil || calls.Load() != 1 {
 		t.Fatal("cancelled target retry must reuse the surviving target's fresh document association")
+	}
+}
+
+func TestDocumentAssociationDoesNotCrossSchemaAuthorities(t *testing.T) {
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("pod", "r0"), typeOf("peer", "r0")))
+	request := resourcev2.SchemaRequest{
+		Route: resourcev2.AccessRoute{Connection: "a"}, Type: "pod",
+		Target: resourcev2.SchemaTarget{Representation: &resourcev2.Representation{ID: "r0", Revision: "rep/1"}},
+	}
+	source := bindingFor("pod", refBinding(d2020, "doc", ""))
+	old, err := s.Target(request, "old-authority")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldServer := newDocumentServer(d2020, map[string]string{"doc": podSchema})
+	resolve(t, old, source, oldServer.fetch)
+
+	// Keep the old document resident through a peer on the old authority.
+	peerRequest := request
+	peerRequest.Type = "peer"
+	peer, err := s.Target(peerRequest, "old-authority")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve(t, peer, bindingFor("peer", refBinding(d2020, "doc", "")), oldServer.fetch)
+	if oldServer.calls.Load() != 1 {
+		t.Fatal("the same authority did not reuse its exact-reference association")
+	}
+
+	fresh, err := s.Target(request, "replacement-authority")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const replacement = `{"type":"integer"}`
+	newServer := newDocumentServer(d2020, map[string]string{"doc": replacement})
+	got := resolve(t, fresh, source, newServer.fetch)
+	if string(got.Document.RawJSON()) != replacement || newServer.calls.Load() != 1 {
+		t.Fatal("new authority reused the old authority's exact-reference association")
 	}
 }
 

@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { admitRow, admitRows, PALETTE_LIMITS, type RowRules } from './paletteRows';
+import { PALETTE_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/paletteLimits';
+import { admitRow, admitRows, type RowRules } from './paletteRows';
 
 // What a plugin's provider answers is `unknown` until this says otherwise: each row is read one at a time, and one that is not valid is left out with a problem that names it. A row is data: words, a glyph the
 // kit has, and a route in the plugin's own pages or the id of one of its commands. Invented plugin (Acme, widgets); the host knows no plugin.
 
 type Loose = Record<string, unknown>;
 
-/** What Acme has: a list page, a detail page whose object is named by `name`, and one command. */
+/** What Acme has: a list page, a detail page whose object is named by `name`, an overview page (the page of a scope: no parameters, as a list page has none) and one command. */
 const rules: RowRules = {
   pages: {
     widgets: { kind: 'list', definition: { title: 'Widgets' } },
     widget: { kind: 'detail', definition: { identity: { name: 'name' } } },
+    overview: { kind: 'overview', definition: { title: 'Overview' } },
+    landing: { kind: 'custom', scope: 'plugin', title: 'Landing' },
   },
   commands: { reset: {} },
 };
@@ -32,6 +35,26 @@ describe('admitRow', () => {
       row: { id: 'w:one', label: 'one two', secondary: 'in Acme', keywords: 'w1', icon: 'box', route: { page: 'widgets', connection: 'north', params: {} }, command: undefined },
     });
     expect(admission.ok && admission.row).not.toBe(raw);
+  });
+
+  it('admits a row that names an overview page: with no parameters, as a list page is named, and in a connection', () => {
+    expect(admitRow(row({ route: { page: 'overview', params: {} } }), rules, 0)).toMatchObject({ ok: true, row: { route: { page: 'overview', params: {} } } });
+    expect(admitRow(row({ route: { page: 'overview', connection: 'north', params: {} } }), rules, 0)).toMatchObject({ ok: true, row: { route: { page: 'overview', connection: 'north', params: {} } } });
+  });
+
+  it('admits a row with a subject (what it is about, drawn from the window\'s visual store over its glyph) as a frozen copy, and refuses one that is not keys and a glyph', () => {
+    const subject = { visual: 'res:["omniview.address.v1","acme","a","widgets",[],"one"]', type: 'type:acme/widgets', fallback: 'box' };
+    const admission = admitRow(row({ subject }), rules, 0);
+    expect(admission).toMatchObject({ ok: true, row: { subject } });
+    expect(admission.ok && Object.isFrozen(admission.row.subject)).toBe(true);
+    expect(admission.ok && admission.row.subject).not.toBe(subject);
+    expect(admitRow(row({ subject: {} }), rules, 0)).toMatchObject({ ok: true, row: { id: 'w:one' } });
+    expect(admitRow(row({ subject: {} }), rules, 0)).not.toHaveProperty('row.subject');
+
+    expect(problemOf(row({ subject: 'type:acme/widgets' }))).toBe('row "w:one": subject is not an object');
+    expect(problemOf(row({ subject: { visual: 'widgets' } }))).toMatch(/^row "w:one": subject\.visual is not a visual key/u);
+    expect(problemOf(row({ subject: { type: 'conn:acme/north' } }))).toBe('row "w:one": subject.type is not the key of a type (type:<provider>/<type>)');
+    expect(problemOf(row({ subject: { fallback: 'sparkles' } }))).toBe('row "w:one": subject.fallback is not a glyph the kit has');
   });
 
   it('admits a row that names a command, with and without an argument, and one that names a detail page with the parameter that names its object', () => {
@@ -87,6 +110,8 @@ describe('admitRow', () => {
     ['a route whose parameters are not an object', row({ route: { page: 'widgets', params: [] } }), 'row "w:one": route.params is not an object'],
     ['a route with no parameters member', row({ route: { page: 'widgets' } }), 'row "w:one": route.params is not an object'],
     ['a list page given a parameter', row({ route: { page: 'widgets', params: { name: 'a' } } }), 'row "w:one": route.page "widgets" is a list page and takes no parameters'],
+    ['an overview page given a parameter', row({ route: { page: 'overview', params: { name: 'a' } } }), 'row "w:one": route.page "overview" is an overview page and takes no parameters'],
+    ['a custom page given a parameter', row({ route: { page: 'landing', params: { name: 'a' } } }), 'row "w:one": route.page "landing" is a custom page and takes no parameters'],
     ['a detail page without the parameter that names its object', row({ route: { page: 'widget', params: {} } }), 'row "w:one": route.page "widget" is a detail page and needs the parameter "name"'],
     ['a detail page whose object is named by blank text', row({ route: { page: 'widget', params: { name: ' ' } } }), 'row "w:one": route.page "widget" is a detail page and needs the parameter "name"'],
     ['a parameter that is not text', row({ route: { page: 'widget', params: { name: 3 } } }), 'row "w:one": route.params.name is not a string of at most 256 characters'],

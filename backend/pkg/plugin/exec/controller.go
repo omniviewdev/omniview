@@ -2,8 +2,10 @@ package exec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,9 +17,11 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
+	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -31,6 +35,7 @@ var tracer = otel.Tracer("omniview.exec")
 
 type Controller interface {
 	internaltypes.Controller
+	resourceShellController
 	ServiceStartup(ctx context.Context, options application.ServiceOptions) error
 	ServiceShutdown() error
 	SetReferenceAdmitter(resource.ReferenceAdmitter)
@@ -54,6 +59,8 @@ type Controller interface {
 	AckTerminal(sessionID string, n int) error
 	// IsBusy says whether something other than the shell holds a terminal's foreground.
 	IsBusy(sessionID string) (terminal.Foreground, error)
+	// ListTerminalShells says which shells of this machine a terminal can be started with, and which one starts when the caller names none.
+	ListTerminalShells() []shellenv.Shell
 	// GetCwd says which directory a terminal's shell is in now.
 	GetCwd(sessionID string) (terminal.Directory, error)
 	// ReleaseOwnedTerminals is what a window going away does to its local terminals: those with a page key are
@@ -69,6 +76,23 @@ type Controller interface {
 	DetachTerminal(ctx context.Context, owner terminal.Owner, sessionID string, request terminal.DetachRequest) (*terminal.Detached, error)
 	// ListTerminals says which local terminals the owner, or whoever holds the key, may attach.
 	ListTerminals(owner terminal.Owner, pageKey string) []terminal.Listed
+	// ServeTerminalChannel serves one stream of the terminal channel until it ends (terminal.Manager.ServeChannel). The
+	// stream names its terminal by a capability, never by an id, and uses no window.
+	ServeTerminalChannel(ch terminal.Channel)
+	// CloseChannelTerminal, ChannelTerminalBusy, ChannelTerminalCwd, ChannelTerminalCommands, ChannelTerminalResolveLink, ChannelTerminalRevealFile, ListChannelTerminals and DismissChannelTerminal are
+	// the calls that name a channel terminal by its capability. Each answers one not-found for a capability that opens
+	// nothing, whatever the reason.
+	CloseChannelTerminal(capability string) error
+	ChannelTerminalBusy(capability string) (terminal.Foreground, error)
+	ChannelTerminalCwd(capability string) (terminal.Directory, error)
+	// ChannelTerminalCommands reads the record of the commands the shell of a channel terminal told of (its integration's marks).
+	ChannelTerminalCommands(capability string) (terminal.Commands, error)
+	// ChannelTerminalResolveLink says what a candidate link in a channel terminal's output names on this machine (terminal.Manager.ChannelResolveLink).
+	ChannelTerminalResolveLink(capability, rowDirectory, text string) (terminal.LinkResolution, error)
+	// ChannelTerminalRevealFile shows a file that the host resolved for a channel terminal in the system's file manager (terminal.Manager.ChannelRevealPath, then package reveal).
+	ChannelTerminalRevealFile(capability, rowDirectory, path string) (terminal.RevealResult, error)
+	ListChannelTerminals(capabilities []string) ([]terminal.ChannelListed, error)
+	DismissChannelTerminal(capability string) error
 	ListSessions() ([]*exec.Session, error)
 	GetSession(sessionID string) (*exec.Session, error)
 	AttachSession(sessionID string) (*exec.Session, []byte, error)
@@ -79,6 +103,8 @@ type Controller interface {
 }
 
 const (
+	localPluginID = "local"
+
 	// endedSessionTTL is how long the host keeps the record of a session that ended by itself with nobody attached: longer
 	// than the plugin keeps the session's output for the first attach (plugin-sdk v0.22.1: a minute), so that the host never
 	// forgets a session whose output is still there.
@@ -120,6 +146,9 @@ func NewController(
 		mu:               sync.RWMutex{},
 		clients:          nil,
 		sessionIndex:     make(map[string]sessionIndex),
+		channelMaking:    make(map[string]bool),
+		resourceShells:   make(map[string]*resourceShell),
+		endedFirst:       make(map[endedFirst]time.Time),
 		inChans:          make(map[string]chan exec.StreamInput),
 		inputMux:         make(chan exec.StreamInput),
 		outputMux:        make(chan execProviderOutput),
@@ -127,6 +156,7 @@ func NewController(
 		resourceClient:   resourceClient,
 		handlerMap:       make(map[string]map[string]exec.Handler),
 		terminalManager:  nil,
+		revealer:         reveal.New(),
 	}
 }
 
@@ -143,9 +173,14 @@ type controller struct {
 	mu           sync.RWMutex
 	clients      map[string]Provider
 	sessionIndex map[string]sessionIndex
-	inChans      map[string]chan exec.StreamInput
-	handlerMap   map[string]map[string]exec.Handler
-	streams      map[string]execProviderStream
+	// Resource shell event IDs reserve the same namespace, but never enter the legacy ID-only index.
+	resourceShells map[string]*resourceShell
+	// channelMaking holds the id of each channel terminal whose shell is being started: the manager does not hold it yet and the
+	// index never will, and the id is not free (see idHeldLocked). Guarded by mu.
+	channelMaking map[string]bool
+	inChans       map[string]chan exec.StreamInput
+	handlerMap    map[string]map[string]exec.Handler
+	streams       map[string]execProviderStream
 
 	// Publication and retirement share this outer lock. Never acquire it with mu held.
 	outputMu sync.Mutex
@@ -158,18 +193,28 @@ type controller struct {
 	resourceClient    resource.ConnectionReader
 	referenceAdmitter resource.ReferenceAdmitter
 	terminalManager   *terminal.Manager
-	nativeLauncher    nativeTerminalLauncher
+	// revealer shows a file in the system's file manager (package reveal); a test replaces it with one that records what it was asked.
+	revealer       *reveal.Revealer
+	nativeLauncher nativeTerminalLauncher
 
 	// now is the time the controller reads (nil: the clock of the machine); a test replaces it.
 	now func() time.Time
 	// endedCount numbers the sessions that ended with nobody attached, in the order they did; c.mu guards it.
 	endedCount uint64
+	// endedFirst is the CLOSE of each session that had no record when it came (sessionClosed), by the plugin that sent it, and
+	// when: CreateSession records the session after its plugin has answered, and a short command can end, and its CLOSE be
+	// dispatched, before that. c.mu guards it.
+	endedFirst map[endedFirst]time.Time
+	// shellEndWait is how long a launch waits for the frames in which a provider says why it ended a shell's process (zero: resourceShellEndWait); a test makes it short.
+	shellEndWait time.Duration
 }
 
 type execProviderStream struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
+	// Protect a blocking resource-shell input send against channel closure on retirement.
+	inputLock *sync.RWMutex
 }
 
 type execProviderOutput struct {
@@ -230,8 +275,8 @@ func (c *controller) safeSend(ch chan exec.StreamInput, input exec.StreamInput) 
 	return nil
 }
 
-// dispatchOutput emits a session output or signal to the UI.
-func (c *controller) dispatchOutput(output exec.StreamOutput) {
+// dispatchOutput emits a legacy session output or signal. Resource shells use their private read lane.
+func (c *controller) dispatchOutput(output exec.StreamOutput, pluginID string) {
 	if c.events == nil {
 		c.logger.Errorw(context.Background(), "event emitter is nil, cannot dispatch output")
 		return
@@ -257,10 +302,10 @@ func (c *controller) dispatchOutput(output exec.StreamOutput) {
 		return
 	case exec.StreamSignalClose:
 		c.logger.Debugw(context.Background(), "closing session")
+		if !c.sessionClosed(output.SessionID, pluginID) {
+			return
+		}
 		eventkey = "core/exec/signal/" + output.Signal.String() + "/" + output.SessionID
-		// The session is over: its record goes, unless it ended by itself with nobody attached, when the plugin
-		// keeps its output for the first attach and so does the host.
-		c.sessionClosed(output.SessionID)
 	case exec.StreamSignalSigint, exec.StreamSignalSigquit, exec.StreamSignalSigterm,
 		exec.StreamSignalSigkill, exec.StreamSignalSighup, exec.StreamSignalSigusr1,
 		exec.StreamSignalSigusr2, exec.StreamSignalSigwinch:
@@ -298,11 +343,20 @@ func (c *controller) runMux() {
 }
 
 func (c *controller) dispatchProviderOutput(output execProviderOutput) {
+	if isResourceProcessID(output.SessionID) {
+		id, _, wellFormed := strings.Cut(output.SessionID[len(resourceProcessPrefix):], "/")
+		if wellFormed {
+			c.dispatchResourceOutput(output, id)
+		}
+		return
+	}
 	c.outputMu.Lock()
 	defer c.outputMu.Unlock()
 
 	c.mu.RLock()
 	stream, active := c.streams[output.pluginID]
+	record, recorded := c.sessionIndex[output.SessionID]
+	channelHeld := c.channelHoldsLocked(output.SessionID) || c.resourceShells[output.SessionID] != nil
 	c.mu.RUnlock()
 	if !active || stream.done != output.done || stream.ctx.Err() != nil {
 		// Output from a replaced or stopped provider stream is discarded.
@@ -311,16 +365,25 @@ func (c *controller) dispatchProviderOutput(output execProviderOutput) {
 		telemetry.RecordPluginStreamEvent(context.Background(), output.pluginID, "exec", "dropped")
 		return
 	}
+	if heldByAnother(record, recorded, output.pluginID, channelHeld) {
+		// The host routes by session id, and this id is held by another session: recorded for a terminal of this host (it
+		// has no plugin) or a session of another plugin, or held by a channel terminal (it has no record). A plugin speaks
+		// for the sessions it made, so the frame is not that session's.
+		c.logger.Warnw(context.Background(), "dropped output of a session id the plugin does not hold",
+			"pluginID", output.pluginID, "sessionID", output.SessionID)
+		telemetry.RecordPluginStreamEvent(context.Background(), output.pluginID, "exec", "dropped")
+		return
+	}
 	if output.Signal == exec.StreamSignalError {
 		telemetry.RecordPluginStreamEvent(context.Background(), output.pluginID, "exec", "closed_error")
 		c.logger.Warnw(context.Background(), "exec session signaled error",
 			"pluginID", output.pluginID, "sessionID", output.SessionID)
 	}
-	c.dispatchOutput(output.StreamOutput)
+	c.dispatchOutput(output.StreamOutput, output.pluginID)
 }
 
 func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
-	ctx, end := startOp(context.Background(), "exec.OnPluginInit", attribute.String("plugin_id", pluginID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.OnPluginInit", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
@@ -408,7 +471,7 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 	if c.streams == nil {
 		c.streams = make(map[string]execProviderStream)
 	}
-	c.streams[pluginID] = execProviderStream{ctx: streamCtx, cancel: cancel, done: done}
+	c.streams[pluginID] = execProviderStream{ctx: streamCtx, cancel: cancel, done: done, inputLock: &sync.RWMutex{}}
 	c.clients[pluginID] = provider
 	// Installation ownership is separate from the handler's canonical selector.
 	c.handlerMap[pluginID] = make(map[string]exec.Handler, len(handlers))
@@ -420,6 +483,8 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 
 	go func() {
 		defer close(done)
+		defer c.endResourceShellStream(pluginID, done)
+		defer cancel() // an unexpectedly closed stream cannot admit a new shell during retirement
 		first := true
 		for {
 			select {
@@ -466,6 +531,11 @@ func (c *controller) cleanupPluginLocked(pluginID string) (Provider, bool, execP
 		stream.cancel()
 	}
 	if ch, ok := c.inChans[pluginID]; ok {
+		if stream.inputLock != nil {
+			// cancel above wakes blocked sends before taking the exclusive lock.
+			stream.inputLock.Lock()
+			defer stream.inputLock.Unlock()
+		}
 		close(ch)
 		delete(c.inChans, pluginID)
 	}
@@ -503,7 +573,7 @@ func (c *controller) OnPluginShutdown(pluginID string, meta config.PluginMeta) e
 }
 
 func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error {
-	ctx, end := startOp(context.Background(), "exec.OnPluginDestroy", attribute.String("plugin_id", pluginID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.OnPluginDestroy", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
@@ -515,7 +585,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 
 func (c *controller) ListPlugins() ([]string, error) {
 	var err error
-	_, end := startOp(context.Background(), "exec.ListPlugins")
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ListPlugins")
 	defer end(&err)
 	c.logger.Debugw(context.Background(), "ListPlugins")
 	c.mu.RLock()
@@ -529,7 +599,7 @@ func (c *controller) ListPlugins() ([]string, error) {
 
 func (c *controller) HasPlugin(pluginID string) bool {
 	var err error
-	_, end := startOp(context.Background(), "exec.HasPlugin", attribute.String("plugin_id", pluginID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.HasPlugin", attribute.String("plugin_id", pluginID))
 	defer end(&err)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -575,7 +645,7 @@ func (c *controller) getUnconnectedCtx(
 
 func (c *controller) GetPluginHandlers(plugin string) map[string]exec.Handler {
 	var err error
-	_, end := startOp(context.Background(), "exec.GetPluginHandlers", attribute.String("plugin_id", plugin))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetPluginHandlers", attribute.String("plugin_id", plugin))
 	defer end(&err)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -592,7 +662,7 @@ func (c *controller) GetPluginHandlers(plugin string) map[string]exec.Handler {
 
 func (c *controller) GetHandlers() map[string]map[string]exec.Handler {
 	var err error
-	_, end := startOp(context.Background(), "exec.GetHandlers")
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetHandlers")
 	defer end(&err)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -612,7 +682,7 @@ func (c *controller) GetHandler(
 	resource string,
 ) *exec.Handler {
 	var err error
-	_, end := startOp(context.Background(), "exec.GetHandler",
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetHandler",
 		attribute.String("plugin_id", plugin), attribute.String("resource_type", resource))
 	defer end(&err)
 	c.mu.RLock()
@@ -634,18 +704,21 @@ func (c *controller) CreateSession(
 	connectionID string,
 	opts exec.SessionOptions,
 ) (_ *exec.Session, err error) {
-	ctx, end := startOp(ctx, "exec.CreateSession")
+	ctx, end := telemetryutil.StartOp(ctx, tracer, "exec.CreateSession")
 	defer end(&err)
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", plugin),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
-	if plugin == "local" {
+	if isResourceProcessID(opts.ID) {
+		return nil, invalidShellRequest()
+	}
+	if plugin == localPluginID {
 		// The host's own shell is not a plugin's session. CreateTerminal starts it, for the window that owns
 		// it; this route started one that no window owned and nothing would ever end.
 		return nil, resourcev2.NewError("INVALID_REQUEST", "A local terminal starts with CreateTerminal.")
 	}
-	ctx, err = c.admitSessionReference(ctx, plugin, connectionID, opts)
+	ctx, err = c.admitSessionReference(ctx, plugin, connectionID, opts.Reference, opts.Route)
 	if err != nil {
 		return nil, err
 	}
@@ -662,6 +735,13 @@ func (c *controller) CreateSession(
 	if pctx == nil {
 		return nil, resourcev2.NewError("UNAVAILABLE", "The selected resource connection is unavailable. Reconnect and retry.")
 	}
+	// The host routes a call, an event and an end by the session id, so a session keeps its id: a second session
+	// with the id of a terminal of this host or of a session of any plugin would take over its record, as the other
+	// way CreateTerminal refuses. The page chose this id, so it is asked before a plugin is asked to start anything;
+	// the id the plugin answers is the one that decides, where it is recorded.
+	if opts.ID != "" && c.hasSession(opts.ID) {
+		return nil, terminal.IDInUse(opts.ID)
+	}
 	// Providers retain this context for the session, beyond binding completion.
 	pctx.Context = context.WithoutCancel(pctx.Context)
 	session, err = client.CreateSession(pctx, opts)
@@ -669,7 +749,16 @@ func (c *controller) CreateSession(
 		return nil, err
 	}
 
+	if session == nil || isResourceProcessID(session.ID) {
+		// A malformed answer does not grant ownership of the process whose ID it names.
+		return nil, resourcev2.NewError("PROVIDER_ERROR", "Invalid exec session identity.")
+	}
 	c.mu.Lock()
+	if held := c.sessionIndex[session.ID]; c.idHeldLocked(session.ID) {
+		c.mu.Unlock()
+		c.closeRefusedSession(ctx, pctx, client, plugin, held.pluginID, session.ID)
+		return nil, terminal.IDInUse(session.ID)
+	}
 	c.sessionIndex[session.ID] = sessionIndex{
 		pluginID:     plugin,
 		connectionID: connectionID,
@@ -680,6 +769,12 @@ func (c *controller) CreateSession(
 		endedAt:      time.Time{},
 		endedSeq:     0,
 	}
+	if at, closed := c.endedFirst[endedFirst{pluginID: plugin, sessionID: session.ID}]; closed {
+		// The session ended, and its CLOSE was dispatched, before the plugin's answer to this create was read: it is recorded
+		// ended, as that CLOSE would have left it had it come after. Only this plugin's CLOSE of the id counts.
+		delete(c.endedFirst, endedFirst{pluginID: plugin, sessionID: session.ID})
+		c.recordCloseLocked(session.ID, at)
+	}
 	c.mu.Unlock()
 	trace.SpanFromContext(ctx).SetAttributes(attribute.String("session_id", session.ID))
 	c.logger.Infow(ctx, "exec session created", "sessionID", session.ID, "pluginID", plugin, "connectionID", connectionID)
@@ -687,9 +782,76 @@ func (c *controller) CreateSession(
 	return session, nil
 }
 
+// hasSession says the id is not free: the host holds a record for it (a terminal of this host, a session of a plugin, or one that
+// ended with nobody attached and waits for its first attach), or a channel terminal holds it.
+func (c *controller) hasSession(sessionID string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.idHeldLocked(sessionID)
+}
+
+// idHeldLocked is the one predicate of every lane that makes a session or a terminal with an id the page chose, taken under mu:
+// the index of the events lane has a record of the id, or a channel terminal holds it. Of two creates of one id there is one
+// winner, whatever lanes they come from, because each decides here, under the same lock, from the same places.
+func (c *controller) idHeldLocked(id string) bool {
+	if _, found := c.sessionIndex[id]; found || c.resourceShells[id] != nil {
+		return true
+	}
+	return c.channelHoldsLocked(id)
+}
+
+// channelHoldsLocked says a channel terminal holds the id: its shell is being started, or the manager has it. A channel terminal
+// has no record in the index, which is how no call that names a terminal by its id can reach it.
+func (c *controller) channelHoldsLocked(id string) bool {
+	return c.channelMaking[id] || (c.terminalManager != nil && c.terminalManager.HoldsID(id))
+}
+
+// heldByAnother says a frame from plugin names a session id that another session holds: the host recorded it for a terminal of
+// this host (its record has no plugin) or for a session of another plugin, or a channel terminal holds it (it has no record: the
+// caller asks channelHoldsLocked, under the lock it read the record under). A plugin speaks for the sessions it made. A frame
+// whose id nobody holds is nobody's yet and is delivered: output and the end of a session can come before the host has recorded it.
+func heldByAnother(record sessionIndex, recorded bool, pluginID string, channelHeld bool) bool {
+	return channelHeld || (recorded && record.pluginID != pluginID)
+}
+
+// closeRefusedSession ends the session a plugin made with an id the host holds for another session. It is closed with
+// the plugin that made it and never through CloseSession, which would find the record of the other session. heldBy is
+// the plugin the record names (none, for a terminal of this host). A plugin that answers an id it already holds a
+// session for has one session under that id, the recorded one (the SDK refuses a duplicate; a plugin that is not built
+// on it may not), and closing by the id would end that one: it is left alone.
+func (c *controller) closeRefusedSession(
+	ctx context.Context,
+	pctx *sdktypes.PluginContext,
+	client Provider,
+	plugin string,
+	heldBy string,
+	sessionID string,
+) {
+	if heldBy == plugin {
+		c.logger.Errorw(ctx, "plugin answered the id of a session it already holds", "sessionID", sessionID, "pluginID", plugin)
+		return
+	}
+	c.logger.Warnw(ctx, "closing a session whose id the host holds for another session", "sessionID", sessionID, "pluginID", plugin)
+	if err := client.CloseSession(pctx, sessionID); err != nil {
+		c.logger.Warnw(ctx, "could not close a session whose id is in use",
+			"sessionID", sessionID, "pluginID", plugin, "errorClass", telemetryutil.ErrorClass(err))
+	}
+}
+
+// closeTerminal closes a local terminal. A close that gave up waiting for the session (a sink that holds its last
+// output) is logged here and answered to the caller as it is, typed: the session is ending and its CLOSE may
+// still come, so the host keeps its record of it until the CLOSE does.
+func (c *controller) closeTerminal(ctx context.Context, sessionID string) error {
+	err := c.terminalManager.CloseSession(sessionID)
+	if errors.Is(err, terminal.ErrCloseTimeout) {
+		c.logger.Warnw(ctx, "a terminal was still ending when its close stopped waiting", "sessionID", sessionID)
+	}
+	return err
+}
+
 func (c *controller) ListSessions() (_ []*exec.Session, err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.ListSessions")
-	defer finishOp(span, &err)
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ListSessions")
+	defer end(&err)
 
 	c.logger.Debugw(ctx, "ListSessions")
 	pctx := c.getUnconnectedCtx(ctx, "")
@@ -707,7 +869,11 @@ func (c *controller) ListSessions() (_ []*exec.Session, err error) {
 		if listErr != nil {
 			return nil, listErr
 		}
-		sessions = append(sessions, clientSessions...)
+		for _, session := range clientSessions {
+			if session != nil && !isResourceProcessID(session.ID) {
+				sessions = append(sessions, session)
+			}
+		}
 	}
 
 	// add the local terminal sessions
@@ -734,17 +900,15 @@ func (c *controller) lookupSession(sessionID string) (sessionIndex, Provider, bo
 func (c *controller) GetSession(
 	sessionID string,
 ) (_ *exec.Session, err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.GetSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	c.logger.Debugw(ctx, "GetSession")
 	index, client, ok := c.lookupSession(sessionID)
 	if !ok {
 		return nil, apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.GetSession(sessionID)
 	}
@@ -758,17 +922,16 @@ func (c *controller) GetSession(
 }
 
 func (c *controller) AttachSession(sessionID string) (_ *exec.Session, _ []byte, err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.AttachSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.AttachSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	c.logger.Debugw(ctx, "AttachSession")
 	index, client, ok := c.lookupSessionOrEnded(sessionID)
 	if !ok {
 		return nil, nil, apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID),
+		telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.AttachSession(sessionID)
 	}
@@ -789,17 +952,15 @@ func (c *controller) AttachSession(sessionID string) (_ *exec.Session, _ []byte,
 }
 
 func (c *controller) DetachSession(sessionID string) (_ *exec.Session, err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.DetachSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.DetachSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	c.logger.Debugw(ctx, "DetachSession")
 	index, client, ok := c.lookupSessionOrEnded(sessionID)
 	if !ok {
 		return nil, apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.DetachSession(sessionID)
 	}
@@ -827,9 +988,8 @@ func (c *controller) WriteSession(
 	sessionID string,
 	data []byte,
 ) (err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.WriteSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.WriteSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	c.mu.RLock()
 	index, ok := c.sessionIndex[sessionID]
@@ -842,8 +1002,7 @@ func (c *controller) WriteSession(
 	if !ok {
 		return apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.Write(sessionID, 0, data)
 	}
@@ -860,18 +1019,22 @@ func (c *controller) WriteSession(
 func (c *controller) CloseSession(
 	sessionID string,
 ) (err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.CloseSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.CloseSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	index, client, ok := c.lookupSessionOrEnded(sessionID)
 	if !ok {
+		// The end that a terminal leaves when it ended by itself while no page was attached is not in the index (its
+		// CLOSE took the id out) and the terminal manager keeps it: closing it dismisses it. An id that is neither is
+		// not found.
+		if c.terminalManager != nil {
+			return c.closeTerminal(ctx, sessionID)
+		}
 		return apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
-		return c.terminalManager.CloseSession(sessionID)
+		return c.closeTerminal(ctx, sessionID)
 	}
 	if index.ended {
 		// It ended by itself and no window attached: there is nothing to close. The output the plugin kept is for an attach
@@ -900,16 +1063,14 @@ func (c *controller) ResizeSession(
 	sessionID string,
 	rows, cols uint16,
 ) (err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.ResizeSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ResizeSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	index, client, ok := c.lookupSession(sessionID)
 	if !ok {
 		return apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), telemetryutil.ConnectionID(index.connectionID))
 	if index.local {
 		return c.terminalManager.Resize(sessionID, 0, int(rows), int(cols))
 	}

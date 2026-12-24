@@ -1,92 +1,71 @@
 package telemetry
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net/http"
+	"sync"
+	"sync/atomic"
 
-	"go.opentelemetry.io/otel/attribute"
-	"go.uber.org/zap"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"go.opentelemetry.io/otel/sdk/resource"
+
+	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/omniview/internal/telemetry/capture"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/registry"
 )
 
-const maxConcurrentFrontendExports = 16
+//nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
+func init() {
+	application.RegisterEvent[LevelState](LevelEvent)
+	application.RegisterEvent[Ping](PingEvent)
+	application.RegisterEvent[WebviewNotice](WebviewNoticeEvent)
+}
 
 // TelemetryBinding exposes telemetry operations to the Wails frontend.
 type TelemetryBinding struct {
-	svc             *Service
-	frontendExports chan struct{}
-	frontendHTTP    *http.Client
+	svc *Service
+	// ingestSlots bounds concurrent IngestFrontend calls; the page keeps one batch in flight
+	// per window.
+	ingestSlots chan struct{}
+
+	resMu sync.Mutex
+	// resFor is the host resource frontendRes was derived from.
+	resFor      *resource.Resource
+	frontendRes *resource.Resource
+	// revealer shows the diagnostics folder in the file manager (OpenDiagnosticsFolder).
+	revealer *reveal.Revealer
+	// pageName says which declared metric and event names the page may record; nil means
+	// frontendPageName. Tests set it to use the host's declarations.
+	pageName func(sig registry.Signal, name string) bool
+	// plugins is the host's view of what each loaded plugin's manifest lets its page record
+	// (WirePluginUITelemetry).
+	plugins pluginCache
+	// slowness takes the captures of Report slowness (WireSlowness); nil until set.
+	slowness atomic.Pointer[capture.Service]
 }
 
 // NewTelemetryBinding creates a binding backed by the given telemetry Service.
 func NewTelemetryBinding(svc *Service) *TelemetryBinding {
 	return &TelemetryBinding{
-		svc:             svc,
-		frontendExports: make(chan struct{}, maxConcurrentFrontendExports),
-		frontendHTTP: &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		}},
+		svc:         svc,
+		ingestSlots: make(chan struct{}, maxConcurrentFrontendIngest),
+		resMu:       sync.Mutex{},
+		resFor:      nil,
+		frontendRes: nil,
+		revealer:    reveal.New(),
+		pageName:    frontendPageName,
+		plugins:     pluginCache{source: nil, mu: sync.Mutex{}, entries: nil},
+		slowness:    atomic.Pointer[capture.Service]{},
 	}
 }
 
-// IngestFrontendSignals accepts a JSON payload from the frontend containing
-// logs, errors, and measurements, and converts them into backend telemetry
-// signals (Zap logs, OTel trace span events).
-func (b *TelemetryBinding) IngestFrontendSignals(payload string) error {
-	if len(payload) > maxFrontendPayload {
-		return errors.New("frontend telemetry payload too large")
-	}
-	var envelope struct {
-		Spans json.RawMessage `json:"spans"`
-	}
-	if err := json.Unmarshal([]byte(payload), &envelope); err != nil {
-		return err
-	}
-	if envelope.Spans != nil {
-		return b.ingestFrontendSpans(envelope.Spans)
-	}
-	signals, err := parseFrontendSignals(payload)
-	if err != nil {
-		return err
-	}
+// Pong answers the heartbeat's ping numbered seq (PingEvent); pageVisible says whether the
+// page was visible when it answered. The host records the round trip; a pong of an unknown or
+// too old ping, or while the level is off, is discarded (heartbeat.go).
+func (b *TelemetryBinding) Pong(seq uint64, pageVisible bool) {
+	b.svc.heartbeat.Load().Pong(seq, pageVisible)
+}
 
-	// Convert frontend logs to Zap entries.
-	if b.svc.zapLogger != nil {
-		for _, l := range signals.Logs {
-			fields := make([]zap.Field, 0, len(l.Context)+1)
-			fields = append(fields, zap.String("source", "frontend"))
-			for k, v := range l.Context {
-				fields = append(fields, zap.String(k, v))
-			}
-			switch l.Level {
-			case levelError:
-				b.svc.zapLogger.Error(l.Message, fields...)
-			case levelWarn:
-				b.svc.zapLogger.Warn(l.Message, fields...)
-			case levelInfo:
-				b.svc.zapLogger.Info(l.Message, fields...)
-			default:
-				b.svc.zapLogger.Debug(l.Message, fields...)
-			}
-		}
-	}
-
-	// Convert frontend errors to trace span events.
-	if b.svc.tracerProvider != nil {
-		tracer := b.svc.tracerProvider.Tracer("omniview.frontend")
-		for _, e := range signals.Errors {
-			_, span := tracer.Start(context.Background(), "frontend.error")
-			span.RecordError(fmt.Errorf("%s: %s", e.Type, e.Message))
-			if e.Stacktrace != "" {
-				span.SetAttributes(attribute.String("exception.stacktrace", e.Stacktrace))
-			}
-			span.End()
-		}
-	}
-
-	// Frontend-provided measurement names are not application instruments.
-	// Record diagnostics at trusted host operation boundaries instead.
-	return nil
+// Level returns the effective consent level, which LevelEvent carries again on
+// each change, for a page that loads after the level was first published.
+func (b *TelemetryBinding) Level() LevelState {
+	return b.svc.Config().Level()
 }

@@ -1,4 +1,4 @@
-import { Field, IconButton, NumberInput, Select, TextInput, Toggle, type SelectOption, type TextInputWidth } from '@omniviewdev/kit';
+import { Field, IconButton, NumberInput, Select, SecretInput, TextInput, Toggle, type SelectOption, type TextInputWidth } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './Field.examples.module.css';
 
@@ -7,6 +7,16 @@ import styles from './Field.examples.module.css';
 function Draft({ initial = '', placeholder, width, mono }: { readonly initial?: string; readonly placeholder?: string; readonly width?: TextInputWidth; readonly mono?: boolean }) {
   const [value, setValue] = useState(initial);
   return <TextInput value={value} placeholder={placeholder} width={width} mono={mono} onValueChange={setValue} />;
+}
+
+// A covered field, written the way a consumer writes it: the caller holds what is typed until it is sent, and the field's mark says what it is.
+function Covered() {
+  const [typed, setTyped] = useState('');
+  const revert = () => {
+    setTyped('');
+  };
+
+  return <SecretInput presence="unset" changed={typed !== ''} onValueChange={setTyped} onRevert={revert} />;
 }
 
 /** The label in a track of its own beside the control (96 to 140 px), 6 px apart, the two centred: the way a record of several fields is read. The lane under the control is reserved and empty. */
@@ -41,6 +51,20 @@ export const WithAside = () => (
 export const WithHelp = () => (
   <Field label="API URL" layout="stacked" help="The address of the API, with its scheme.">
     <Draft initial="https://api.example.test" />
+  </Field>
+);
+
+/** The explanation kept off the page: an `info` glyph after the label whose tip says it, on hover and on keyboard focus. The control is described by it, so a screen reader reads it with the control, and the page has no line for it. */
+export const WithInfo = () => (
+  <Field label="API URL" layout="stacked" info="The address of the API, with its scheme.">
+    <Draft initial="https://api.example.test" />
+  </Field>
+);
+
+/** What the field holds, said by a glyph: a `lock` for a secret, named "Secret", whose tip has its detail. The control is described by both, and the glyph is no Tab stop, so a form of such fields keeps one stop to a field. */
+export const WithMark = () => (
+  <Field label="Access token" layout="stacked" required mark={{ icon: 'lock', label: 'Secret', detail: 'Hidden as it is typed.' }}>
+    <Covered />
   </Field>
 );
 
@@ -338,6 +362,26 @@ export const RowWithNumberInput = () => {
   return (
     <Field layout="row" label="Font size" help="The size of the text in the editor, in pixels." lane>
       <NumberInput value={size} min={8} max={32} unit="px" onValueChange={setSize} />
+    </Field>
+  );
+};
+
+/** The same in a settings row: the glyph follows the title, the unit follows the number, and the row has no description line. */
+export const InfoInRow = () => {
+  const [size, setSize] = useState('14');
+  return (
+    <Field layout="row" label="Font size" info="From 8 to 32 pixels." lane>
+      <NumberInput value={size} min={8} max={32} unit="px" onValueChange={setSize} />
+    </Field>
+  );
+};
+
+/** A switch on a line of a narrow pane: the label at the start, the switch at the end of the line, both centred on it, with no description, no lane and no slot. */
+export const LineWithToggle = () => {
+  const [on, setOn] = useState(true);
+  return (
+    <Field layout="line" label="Show removed resources">
+      <Toggle checked={on} onCheckedChange={setOn} />
     </Field>
   );
 };

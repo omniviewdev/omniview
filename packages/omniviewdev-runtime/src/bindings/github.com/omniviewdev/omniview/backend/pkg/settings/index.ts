@@ -7,7 +7,14 @@ export {
 };
 
 export {
+    AppearanceMaterial,
+    AppearancePreferences,
+    AppearanceSnapshot,
+    Change,
     CommitResult,
+    ConnectionResult,
+    ConnectionSetting,
     Scope,
-    Snapshot
+    Snapshot,
+    ThemeSelection
 } from "./models.js";

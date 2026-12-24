@@ -1,0 +1,36 @@
+/* The marker of the place a drop lands (sortable.ts): one popover, which the top layer holds over the window without a z-index. Its place is set by `translate`, in the window's own pixels. */
+@layer ov.components {
+  /* A point at the window's corner: the marker is placed from it. It draws nothing and takes no pointer. */
+  .layer {
+    position: fixed;
+    inset: 0 auto auto 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background-color: transparent;
+    pointer-events: none;
+  }
+
+  /* 2 px thick, centred on the edge it stands on, as long as the container is wide (or high): the container's size is set when the drag begins. */
+  .marker {
+    position: absolute;
+    inset: 0 auto auto 0;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-accent);
+  }
+
+  .marker[data-ov-axis='block'] {
+    inset-block-start: -1px;
+    block-size: 2px;
+  }
+
+  .marker[data-ov-axis='inline'] {
+    inset-inline-start: -1px;
+    inline-size: 2px;
+  }
+
+  .marker[hidden] {
+    display: none;
+  }
+}

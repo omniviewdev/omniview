@@ -59,6 +59,16 @@ func TestSupervisorShutdownEdgesHelper(t *testing.T) {
 
 func TestSupervisorShutdownEdgesCanceledStopEventuallyReleasesOwner(t *testing.T) {
 	t.Parallel()
+	testBlockedSupervisorShutdown(t, false)
+}
+
+func TestSupervisorShutdownEdgesTermJoinsLaunch(t *testing.T) {
+	t.Parallel()
+	testBlockedSupervisorShutdown(t, true)
+}
+
+func testBlockedSupervisorShutdown(t *testing.T, terminate bool) {
+	t.Helper()
 	s := supervisorEdgeFixture(t)
 	w := s.workspace
 	options := LaunchOptions{Mode: "browser", Timeout: 10 * time.Second}
@@ -68,6 +78,7 @@ func TestSupervisorShutdownEdgesCanceledStopEventuallyReleasesOwner(t *testing.T
 	fifo := filepath.Join(provider, "package.json")
 	require.NoError(t, syscall.Mkfifo(fifo, 0600))
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSupervisorShutdownEdgesHelper$")
+	detachSupervisor(cmd)
 	cmd.Env = append(os.Environ(), "OMNIVIEW_SHUTDOWN_EDGE_HELPER=1", "OMNIVIEW_SHUTDOWN_EDGE_ROOT="+s.manager.Root,
 		"OMNIVIEW_SHUTDOWN_EDGE_HOME="+s.manager.options.Home, "OMNIVIEW_SHUTDOWN_EDGE_WORKSPACE="+w.Manifest.WorkspaceID)
 	var output bytes.Buffer
@@ -121,16 +132,22 @@ func TestSupervisorShutdownEdgesCanceledStopEventuallyReleasesOwner(t *testing.T
 	require.NoError(t, readLaunchJSON(launchPath(w, "supervisor.json"), &record))
 	token, err := readSupervisorToken(w, record)
 	require.NoError(t, err)
-	stopCtx, cancelStop := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	_, err = callSupervisor(stopCtx, record, token, supervisorStopCommand)
-	cancelStop()
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	wantPhase := "error"
+	if terminate {
+		require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+		wantPhase = "stopping"
+	} else {
+		stopCtx, cancelStop := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		_, err = callSupervisor(stopCtx, record, token, supervisorStopCommand)
+		cancelStop()
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	}
 	observeCtx, cancelObserve := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelObserve()
 	for {
 		status, err := callSupervisor(observeCtx, record, token, supervisorStatusCommand)
 		require.NoError(t, err)
-		if status.Phase == "error" {
+		if status.Phase == wantPhase {
 			break
 		}
 		require.NoError(t, observeCtx.Err(), "stop cancellation was not published while launch remained blocked")
@@ -144,6 +161,11 @@ func TestSupervisorShutdownEdgesCanceledStopEventuallyReleasesOwner(t *testing.T
 	case <-time.After(3 * time.Second):
 		t.Fatal("launch cleanup finished but supervisor retained its process and workspace lock")
 	}
+	var saved Status
+	require.NoError(t, readLaunchJSON(launchPath(w, "launch-status.json"), &saved))
+	require.Equal(t, record.Generation, saved.Generation)
+	require.Equal(t, "stopped", saved.Phase)
+	require.Nil(t, saved.LastError)
 	err = devsession.VerifyOwnedProcess(record.Process, devsession.ProcessOwner{WorkspaceID: record.WorkspaceID,
 		Generation: record.Generation, Role: "supervisor", Source: w.Root})
 	require.True(t, errors.Is(err, devsession.ErrProcessGone), "supervisor child must be reaped: %v", err)

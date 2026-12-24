@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -14,6 +15,10 @@ type authoritySession struct {
 	epoch  uint64
 	ctx    context.Context
 	cancel context.CancelFunc
+	// receipt is the credential receipt of the connection that opened the session (see [Authority.Authenticate]). It lets the relay
+	// admit, for the session, a read that no request of the session makes, as it admits one that a request makes: a subscription
+	// that is admitted again after the policy changed. The first call of Session sets it, under the authority's lock.
+	receipt *authorityCall
 }
 
 // Session binds authenticated bearer possession to the SDK's actual native
@@ -33,7 +38,7 @@ func (a *Authority) Session(ctx context.Context, server *mcp.ServerSession) (con
 	// Streamable HTTP preserves the initialize request's private context values
 	// for the native session, but its HTTP cancellation has already completed.
 	// That value is a credential receipt, not the lifetime of later RPC work.
-	if receipt.bound || receipt.principal.Origin() != invocation.ExternalAgent ||
+	if receipt.bound || receipt.principal.Kind() != invocation.KindAgent ||
 		receipt.epoch != a.epoch || receipt.credential != a.credential || !a.cfg.Enabled {
 		a.mu.Unlock()
 		return ctx, errAuthority
@@ -43,10 +48,13 @@ func (a *Authority) Session(ctx context.Context, server *mcp.ServerSession) (con
 		a.mu.Unlock()
 		return ctx, errAuthority
 	}
-	scope := invocation.NewScope(invocation.ExternalAgent)
+	if session.receipt == nil {
+		session.receipt = receipt
+	}
+	scope := invocation.ForAgent(session.id)
 	sessionCtx, cancel := context.WithCancel(scope.Context(ctx))
 	call := &authorityCall{principal: scope.Principal(), ctx: sessionCtx, cancel: cancel,
-		credential: a.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch}
+		credential: a.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch, sessionLifetime: session.ctx}
 	a.calls[call.principal.Owner()] = call
 	stop := context.AfterFunc(session.ctx, cancel)
 	context.AfterFunc(sessionCtx, func() { stop(); a.forget(call) })

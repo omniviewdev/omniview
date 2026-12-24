@@ -4,8 +4,9 @@ import { render, screen } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { isStatusRefinement, type StatusRefinement } from './refinement';
 import { Status, type StatusProps, type StatusRole } from './Status';
-import { STATUS_GLYPHS, STATUS_ROLES } from './roles';
+import { isStatusRole, STATUS_GLYPHS, STATUS_ROLES } from './roles';
 import * as examples from './Status.examples';
 
 const glyphOf = (container: HTMLElement) => container.querySelector('svg')?.getAttribute('data-ov-glyph');
@@ -32,6 +33,13 @@ describe('the state-role table', () => {
     expect([...STATUS_ROLES].sort()).toEqual(['attention', 'error', 'healthy', 'info', 'progress', 'running', 'stopped']);
   });
 
+  it('knows its roles by name, for a word that comes from outside, and no other word, however it is spelled or inherited', () => {
+    expect(STATUS_ROLES.every(isStatusRole)).toBe(true);
+    for (const word of ['danger', 'Error', '', 'toString', '__proto__', 'neutral']) {
+      expect(isStatusRole(word), word).toBe(false);
+    }
+  });
+
   it('gives each role the glyph the design fixes for it', () => {
     for (const [role, glyph] of ROLES) {
       expect(STATUS_GLYPHS[role], role).toBe(glyph);
@@ -41,6 +49,35 @@ describe('the state-role table', () => {
   it('draws one meaning with one glyph: no glyph is shared by two roles, and the clock of queued work is none of them', () => {
     const glyphs = [...Object.values(STATUS_GLYPHS), 'clock'];
     expect(new Set(glyphs).size).toBe(glyphs.length);
+  });
+});
+
+const refinableError = {
+  owner: 'example',
+  id: 'repeated-failure',
+  refines: 'status-error',
+  defaults: { light: '#9C325F', dark: '#E08FA4' },
+} as const satisfies StatusRefinement;
+
+describe('status refinement declarations', () => {
+  it('accepts independent owners, valid local names and optional literal defaults', () => {
+    expect(isStatusRefinement(refinableError)).toBe(true);
+    expect(isStatusRefinement({ ...refinableError, owner: `a${'0'.repeat(63)}`, defaults: { dark: '#12345678' } })).toBe(true);
+    expect(isStatusRefinement({ ...refinableError, defaults: undefined })).toBe(true);
+  });
+
+  it.each([
+    null,
+    { ...refinableError, owner: 'other.plugin' },
+    { ...refinableError, id: 'Failure' },
+    { ...refinableError, id: `a${'0'.repeat(64)}` },
+    { ...refinableError, id: 'error\n' },
+    { ...refinableError, refines: 'status-error-tint' },
+    { ...refinableError, defaults: { light: 'var(--ov-accent)' } },
+    { ...refinableError, defaults: { dark: '#FFFFFF;' } },
+    { ...refinableError, defaults: [] },
+  ])('rejects a malformed declaration: %j', (declaration) => {
+    expect(isStatusRefinement(declaration)).toBe(false);
   });
 });
 
@@ -76,7 +113,58 @@ describe('Status', () => {
     });
   });
 
+  it('keeps the parent artwork and the native word through refinement and back', () => {
+    const { container, rerender } = render(<Status role="error" data-testid="status">Failed again</Status>);
+    const status = screen.getByTestId('status');
+    const artwork = status.querySelector('svg')?.outerHTML;
+    const rootBefore = document.documentElement.getAttribute('style');
+
+    rerender(<Status role="error" data-testid="status" refinement={refinableError}>Failed again</Status>);
+    expect(status.textContent).toBe('Failed again');
+    expect(status.querySelector('svg')?.outerHTML).toBe(artwork);
+    expect(status.style.getPropertyValue('--_status-refinement')).toBe(
+      'var(--ov-plugin-example_repeated-failure, var(--_ov-plugin-default-light, #9C325F) var(--_ov-plugin-default-dark, #E08FA4))',
+    );
+    expect(document.documentElement.getAttribute('style')).toBe(rootBefore);
+
+    rerender(<Status role="error" data-testid="status">Failed again</Status>);
+    expect(status.style.getPropertyValue('--_status-refinement')).toBe('');
+    expect(glyphOf(container)).toBe('status-error');
+  });
+
+  it('keeps the parent ink available for a missing or invalid scheme default', () => {
+    render(<Status role="error" data-testid="status" refinement={{ ...refinableError, defaults: { light: 'var(--ov-accent)', dark: '#E08FA4' } }}>Failed again</Status>);
+    expect(screen.getByTestId('status').style.getPropertyValue('--_status-refinement')).toBe(
+      'var(--ov-plugin-example_repeated-failure, var(--_ov-plugin-default-light, var(--_status-role-ink)) var(--_ov-plugin-default-dark, #E08FA4))',
+    );
+  });
+
+  it('does not query a malformed name or a refinement of another role', () => {
+    const { container, rerender } = render(<Status role="error" data-testid="status" refinement={{ ...refinableError, id: 'repeated-failure);' }}>Failed again</Status>);
+    const status = screen.getByTestId('status');
+    expect(status.hasAttribute('style')).toBe(false);
+    expect(glyphOf(container)).toBe('status-error');
+
+    rerender(<Status role="running" data-testid="status" refinement={refinableError}>Running</Status>);
+    expect(status.hasAttribute('style')).toBe(false);
+    expect(glyphOf(container)).toBe('play');
+  });
+
   describe('progress', () => {
+    it('stops motion on snapshots, queueing and steady running, without losing the state word', () => {
+      const { container, rerender } = render(<Status role="progress">Copying</Status>);
+      const motion = () => container.querySelector('svg')?.getAttribute('data-ov-icon-motion');
+      expect(motion()).toBe('spin');
+      rerender(<Status role="progress" motion="still">Copying</Status>);
+      expect(motion()).toBeNull();
+      expect(glyphOf(container)).toBe('loader-circle');
+      expect(container.textContent).toBe('Copying');
+      rerender(<Status role="progress" queued>Waiting</Status>);
+      expect(motion()).toBeNull();
+      rerender(<Status role="running">Serving</Status>);
+      expect(motion()).toBeNull();
+    });
+
     it('draws the loader for work under way and the clock for work that waits to start', () => {
       const { container, rerender } = render(<Status role="progress">Shutting down</Status>);
       expect(glyphOf(container)).toBe('loader-circle');
@@ -180,6 +268,20 @@ describe('Status', () => {
 // The stylesheet, as the rules it holds (jsdom lays nothing out; a browser's layout is probed in packages/kit/probes).
 const css = await readFile(path.join(import.meta.dirname, 'Status.module.css'), 'utf8');
 const rule = (selector: string) => declarationsOf(css, selector);
+const glyphCSS = await readFile(path.join(import.meta.dirname, 'StatusGlyph.module.css'), 'utf8');
+
+describe('status glyph paint', () => {
+  it.each(STATUS_ROLES)('uses the %s role for its glyph ink and tint', (role) => {
+    expect(declarationsOf(glyphCSS, `.paint[data-ov-role='${role}']`)).toMatchObject({
+      '--_status-role-ink': `var(--ov-status-${role})`,
+      '--_status-tint': `var(--ov-status-${role}-tint)`,
+    });
+  });
+
+  it('uses the running tint instead of the fixed play artwork fill', () => {
+    expect(declarationsOf(glyphCSS, '.paint > svg[data-ov-status-glyph][data-ov-glyph=\'play\'] path').fill).toBe('var(--_status-tint)');
+  });
+});
 
 describe('the Status stylesheet', () => {
   it('sits in the components layer, and only there', () => {
@@ -193,10 +295,8 @@ describe('the Status stylesheet', () => {
     expect(rule('.root')).toMatchObject({
       display: 'inline-flex',
       'flex-shrink': '0',
-      'align-items': 'center',
       gap: 'var(--ov-spacing-4)',
       'min-width': '0',
-      'vertical-align': 'middle',
       color: 'var(--ov-fg)',
       'font-size': 'var(--ov-fs-13)',
       'line-height': 'var(--ov-lh-16)',
@@ -206,8 +306,10 @@ describe('the Status stylesheet', () => {
     });
   });
 
-  it('puts the glyph in the icon role, and the glyphs that pin a paint of their own keep it', () => {
-    expect(rule('.root > svg')).toEqual({ color: 'var(--ov-icon)' });
+  it('stands on its word\'s baseline: the word is aligned on its baseline and the glyph is centred, so the box offers the word\'s baseline to its line and takes no alignment of its own', () => {
+    expect(rule('.root')['align-items']).toBe('baseline');
+    expect(Object.keys(rule('.root'))).not.toContain('vertical-align');
+    expect(rule('.root > svg')['align-self']).toBe('center');
   });
 
   it('never paints the word in a state colour: severity is the glyph\'s, the word stays plain', () => {
@@ -225,6 +327,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   Healthy: { words: ['Passed'], glyphs: ['status-success'] },
   Running: { words: ['Running'], glyphs: ['play'] },
   InProgress: { words: ['Shutting down'], glyphs: ['loader-circle'] },
+  Snapshot: { words: ['Copying at disconnect'], glyphs: ['loader-circle'] },
   Queued: { words: ['Pending'], glyphs: ['clock'] },
   Attention: { words: ['Attention'], glyphs: ['status-warning'] },
   Failed: { words: ['Failed'], glyphs: ['status-error'] },
@@ -234,6 +337,11 @@ const MATRIX: Readonly<Record<string, Row>> = {
     words: ['Passed', 'Running', 'Shutting down', 'Pending', 'Attention', 'Failed', 'Stopped', 'Update available'],
     glyphs: ['status-success', 'play', 'loader-circle', 'clock', 'status-warning', 'status-error', 'circle-minus', 'status-info'],
   },
+  Refinements: {
+    words: ['Failed', 'Startup keeps failing', 'Restart needed', 'Retry stalled'],
+    glyphs: ['status-error', 'status-error', 'status-error', 'status-error'],
+  },
+  Mark: { words: [], glyphs: ['status-warning'] },
   BooleanWord: { words: ['No'], glyphs: [] },
 };
 

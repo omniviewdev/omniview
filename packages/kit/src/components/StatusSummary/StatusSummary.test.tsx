@@ -176,6 +176,59 @@ describe('StatusSummary', () => {
   });
 });
 
+it('uses a shared error refinement for status text and a named count badge', () => {
+  const { container } = render(<StatusSummary label="Service status" items={[
+    { status: { role: 'error', label: 'Startup keeps failing', refinement: { owner: 'service', id: 'startup', refines: 'status-error' } } },
+    { badge: { status: { owner: 'service', id: 'startup', refines: 'status-error' }, label: 'Failed attempts', count: 3 } },
+  ]} />);
+  const status = screen.getByText('Startup keeps failing');
+  const badge = screen.getByRole('img', { name: 'Failed attempts: 3' });
+  expect(container.querySelectorAll('svg[data-ov-glyph="status-error"]')).toHaveLength(2);
+  for (const scope of [status, badge]) {
+    expect(scope.style.getPropertyValue('--_status-refinement')).toBe('var(--ov-plugin-service_startup)');
+  }
+});
+
+describe('a StatusSummary badge', () => {
+  it('draws a glyph or a count with a name in the order given, and no sentence of its own', () => {
+    const { container } = render(<StatusSummary label="Graph status" items={[{ value: '7', label: 'resources' }, { badge: { label: 'Not all shown', count: 250, atLeast: true, tone: 'warning', detail: 'More exist than are shown.' } }, { badge: { label: 'Updated 9 s ago', icon: 'clock' } }]} />);
+
+    const items = parts(container, 'item');
+    expect(items.map((item) => item.getAttribute('data-ov-kind'))).toEqual(['value', 'badge', 'badge']);
+    expect(screen.getByRole('img', { name: 'Not all shown: 250 or more' }).textContent).toBe('250+');
+    expect(screen.getByRole('img', { name: 'Updated 9 s ago' }).textContent).toBe('');
+  });
+
+  it('draws the tilde of a range, with the number of things that have one', () => {
+    render(<StatusSummary label="Graph status" items={[{ value: '7', label: 'rows' }, { badge: { label: 'Times are ranges', range: true, count: 2, detail: 'Found after a gap.' } }]} />);
+
+    expect(screen.getByRole('img', { name: 'Times are ranges: 2' }).textContent).toBe('~2');
+  });
+});
+
+describe('a StatusSummary value with a detail', () => {
+  it('is the tip of the value, its description, and a Tab stop so that a keyboard shows the tip', () => {
+    const { container } = render(<StatusSummary label="Answer" items={[{ value: '250+', label: 'rows', tone: 'warning', detail: 'More rows exist than are shown.' }]} />);
+    const [item] = parts(container, 'item');
+
+    expect(item?.getAttribute('data-ov-tip')).toBe('More rows exist than are shown.');
+    expect(item?.getAttribute('tabindex')).toBe('0');
+    expect(item?.textContent).toBe('250+ rows');
+    const description = document.getElementById(item?.getAttribute('aria-describedby') ?? '');
+    expect(description?.textContent).toBe('More rows exist than are shown.');
+    expect(description?.hasAttribute('hidden')).toBe(true);
+  });
+
+  it('is plain text when the detail is blank: no tip, no Tab stop, no description', () => {
+    const { container } = render(<StatusSummary label="Answer" items={[{ value: '3', label: 'rows', detail: '  ' }]} />);
+    const [item] = parts(container, 'item');
+
+    expect(item?.hasAttribute('data-ov-tip')).toBe(false);
+    expect(item?.hasAttribute('tabindex')).toBe(false);
+    expect(item?.hasAttribute('aria-describedby')).toBe(false);
+  });
+});
+
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a summary is shown in.
 type Row = {
   /** The name of the group. */
@@ -186,10 +239,13 @@ type Row = {
   readonly tones?: ReadonlyArray<string | undefined>;
   /** The glyph of the status item, if there is one. */
   readonly glyph?: string;
+  /** How many items are a Tab stop: a value with a tip of its own is one. */
+  readonly stops?: number;
 };
 const MATRIX: Readonly<Record<string, Row>> = {
   OverviewLine: { name: 'orders-api status', text: 'Available·3/3 ready·up to date·last rollout 3 days ago', tones: [undefined, undefined, undefined, undefined], glyph: 'status-success' },
   Degraded: { name: 'orders-api status', text: 'Degraded·2/3 ready·1 unavailable', tones: [undefined, 'error', 'error'], glyph: 'status-error' },
+  RefinedFailure: { name: 'Service status', text: 'Startup keeps failing·3', tones: [undefined, undefined], glyph: 'status-error', stops: 1 },
   ToneSuccess: { name: 'Rollout status', text: '3/3 ready·up to date', tones: ['success', 'success'] },
   ToneWarning: { name: 'Rollout status', text: '2/3 ready·waiting for 1 item', tones: ['warning', 'warning'] },
   ToneError: { name: 'Rollout status', text: '0/3 ready·rollout failed', tones: ['error', 'error'] },
@@ -200,6 +256,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   LongLineWraps: { name: 'orders-api status', text: 'Available·3/3 ready·up to date·last rollout 3 days ago·owned by north-yard·scaled by schedule', tones: [undefined, undefined, undefined, undefined, undefined, undefined], glyph: 'status-success' },
   SingleStatus: { name: 'orders-api status', text: 'Running', tones: [undefined], glyph: 'play' },
   QueuedStatus: { name: 'orders-api status', text: 'Pending·starts in 4 min', tones: [undefined, undefined], glyph: 'clock' },
+  ValueWithDetail: { name: 'Answer', text: '250+ rowsMore rows exist than are shown.·read in 1 ms', tones: ['warning', undefined], stops: 1 },
 };
 
 describe('StatusSummary examples: the a11y matrix', () => {
@@ -234,8 +291,9 @@ describe('StatusSummary examples: the a11y matrix', () => {
         expect(svg.getAttribute('aria-hidden')).toBe('true');
       }
 
-      // it is text: no control, no tab stop, no title
-      expect(container.querySelectorAll('button, a, input, [tabindex]')).toHaveLength(0);
+      // it is text: no control, no title, and no tab stop but the value that has a tip of its own
+      expect(container.querySelectorAll('button, a, input')).toHaveLength(0);
+      expect(container.querySelectorAll('[tabindex]')).toHaveLength(row.stops ?? 0);
       expect(container.querySelector('[title]')).toBeNull();
     });
   }

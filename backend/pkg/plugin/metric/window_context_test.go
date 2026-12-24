@@ -140,7 +140,7 @@ func TestLegacyMetricConnectionDenialStopsProviderDispatch(t *testing.T) {
 	require.NoError(t, ctrl.ServiceStartup(context.Background(), application.ServiceOptions{}))
 	provider := &unreachableMetricQuery{}
 	ctrl.clients["plugin"] = provider
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	_, err := ctrl.Query(ctx, "plugin", "connection", sdkmetric.QueryRequest{})
 	require.ErrorIs(t, err, denied)
 	require.Zero(t, provider.calls)

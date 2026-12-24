@@ -194,10 +194,14 @@ export const CASES = [
   { id: 'select-mono', mock: select(LEVELS, 'info', { label: 'Level', cls: 'settings-select inp--mono' }), mockRoot: '#probe-stage select', kitRoot: 'select', kit: 'Select/Mono', states: ['rest', 'focus'], parts: FACE_FONT },
   { id: 'select-disabled', mock: select(LANGUAGES, 'en', { label: 'Language', disabled: 'Start the plugin to change this.' }), mockRoot: '#probe-stage select', kitRoot: 'select', kit: 'Select/DisabledWithReason', states: ['rest'], skip: ['width'], parts: FACE_FONT },
 
-  // the secret (shell-page-settings.js 725 to 728): the input and the Show button of a secret that is not set; the input of one that is saved
-  { id: 'secret-not-set', mock: secret('Not set', 'Type a value first.'), mockRoot: '#probe-stage .settings-secret', kitRoot: '[data-ov-part="secret"]', kit: 'SecretInput/NotSet', parts: { group: ':self', input: { mock: 'input', kit: 'input' }, eye: { mock: 'button', kit: '[data-ov-slot="show"]' }, eyeIcon: { mock: 'button svg', kit: '[data-ov-slot="show"] svg', skip: ['font'] } } },
-  // The saved secret's field is read-only in the kit (a fact until Replace opens it) and a plain field in the mock, which has no Replace: only its place, size and words are the mock's.
-  { id: 'secret-saved', mock: secret('Saved · hidden', 'A saved secret is never shown again.'), mockRoot: '#probe-stage .settings-secret', kitRoot: '[data-ov-part="secret"]', kit: 'SecretInput/Set', parts: { input: { mock: 'input', kit: 'input', skip: ['bg', 'border', 'color'] } } },
+  // the secret (shell-page-settings.js 725 to 728): the input and the Show button of a secret that is not set; the input of one that is saved.
+  // The mock's `.settings-secret` is an inline row that takes the field's width PLUS the button's (312 px for a `--normal` field), so its left edge stands
+  // 32 px left of every other field of the column. The kit sizes the BOX instead (280 px, the buttons inside), so a secret lines up with the text field
+  // beside it (owner's order 2026-12-19, docs/ui-next/status/field-column-align.md): the box is 32 px narrower than the mock's, and the field and the
+  // button that sits at its trailing end move with it. Errata for the mock.
+  { id: 'secret-not-set', mock: secret('Not set', 'Type a value first.'), mockRoot: '#probe-stage .settings-secret', kitRoot: '[data-ov-part="secret"]', kit: 'SecretInput/NotSet', parts: { group: { mock: ':self', kit: ':self', skip: ['w'] }, input: { mock: 'input', kit: 'input', skip: ['w'] }, eye: { mock: 'button', kit: '[data-ov-slot="show"]', skip: ['x'] }, eyeIcon: { mock: 'button svg', kit: '[data-ov-slot="show"] svg', skip: ['font', 'x'] } } },
+  // The saved secret's field is read-only in the kit (a fact until Replace opens it) and a plain field in the mock, which has no Replace: only its place, size and words are the mock's. Its width is the box minus the room of Show and Replace, for the same reason as above.
+  { id: 'secret-saved', mock: secret('Saved · hidden', 'A saved secret is never shown again.'), mockRoot: '#probe-stage .settings-secret', kitRoot: '[data-ov-part="secret"]', kit: 'SecretInput/Set', parts: { input: { mock: 'input', kit: 'input', skip: ['bg', 'border', 'color', 'w'] } } },
 
   // the row (base.css 1527 to 1541; shell-page-settings.css 35 to 42; design 16 S126, S127): at rest, with a switch, with a description of more than two lines, then the lane in each kind
   { id: 'row-rest', mock: settingRow({}), ...ROW, kit: 'Field/RowDefault', parts: rowParts(ROW_TEXT_FIELD, rowLane(false)) },

@@ -1,8 +1,6 @@
 import { heardAs, stateWord } from '../core/panel';
 import type { SessionItem } from '../core/panel';
-import type { Platform } from '../core/chords';
-
-// The words and the DOM ids of the panel: what a session's state is called to a person, how a tab is named, and the chord's text. One place, so no component builds its own. The state's words are the model's
+// The words and the DOM ids of the panel: what a session's state is called to a person and how a tab is named. One place, so no component builds its own. The state's words are the model's
 // (core/panel/names.ts): it makes the tab names unique by what a tab is heard as, so it must say the same words the strip does.
 
 export { stateWord };
@@ -20,9 +18,3 @@ const safe = (id: string): string => id.replace(/[^A-Za-z0-9-]/g, (character) =>
 export const toolTabId = (prefix: string, tool: string): string => `${prefix}-tool-${safe(tool)}`;
 export const sessionTabId = (prefix: string, session: string): string => `${prefix}-session-${safe(session)}`;
 export const bodyId = (prefix: string, session: string): string => `${prefix}-body-${safe(session)}`;
-
-/** The text of the toggle chord: Command J on a Mac, Control J elsewhere. */
-export const toggleChordText = (platform: Platform): string => (platform === 'mac' ? '⌘J' : 'Ctrl+J');
-
-/** The chord as `aria-keyshortcuts` writes it. */
-export const toggleChordKeys = (platform: Platform): string => (platform === 'mac' ? 'Meta+J' : 'Control+J');

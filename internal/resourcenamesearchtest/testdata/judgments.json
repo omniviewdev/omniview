@@ -1,0 +1,21 @@
+[
+  {"label": "path-name", "category": "exact", "text": "OPS/QUEUE.LATENCY:SEVERE", "first": "alarm-path", "exact": true, "grades": {"alarm-path": 3, "alarm-preview": 1}},
+  {"label": "unicode-normalization", "category": "exact", "text": "CAFÉ-QUOTA", "first": "quota", "exact": true, "grades": {"quota": 3, "quota-shadow": 1}},
+  {"label": "numeric-name", "category": "exact", "text": "enqueue-12345", "first": "digit", "exact": true, "grades": {"digit": 3, "digit-prefix": 1}},
+  {"label": "camel-boundaries", "category": "phrase", "text": "edge router", "first": "camel", "grades": {"camel": 3, "scattered-router": 1}},
+  {"label": "all-tokens-prefix", "category": "all-tokens", "text": "ledger reload", "context": {"connection": "prod"}, "first": "ledger", "grades": {"ledger": 3, "reverse-ledger": 1}},
+  {"label": "required-duplicate-token", "category": "all-tokens", "text": "quartz quartz", "first": "quartz-two", "grades": {"quartz-two": 3}, "forbidden": ["quartz-one"]},
+  {"label": "inner-of-token", "category": "substring", "text": "lithkee", "first": "substring", "grades": {"substring": 3}},
+  {"label": "swapped-letters", "category": "typo", "text": "audit reconclier", "first": "reconcile", "grades": {"reconcile": 3}},
+  {"label": "extra-letter", "category": "typo", "text": "audit reconciller", "first": "reconcile", "grades": {"reconcile": 3}},
+  {"label": "dropped-letter", "category": "typo", "text": "audit reconcler", "first": "reconcile", "grades": {"reconcile": 3}},
+  {"label": "substituted-letter", "category": "typo", "text": "audit retonciler", "first": "reconcile", "grades": {"reconcile": 3}},
+  {"label": "unicode-typo", "category": "typo", "text": "télémétrrie service", "first": "telemetry", "grades": {"telemetry": 3}},
+  {"label": "quoted-connection", "category": "scope", "text": "conn:\"blue east\" socket-limiter", "first": "listener-blue", "exact": true, "grades": {"listener-blue": 3, "listener-shadow": 1}, "forbidden": ["listener-prod"]},
+  {"label": "kind-and-namespace", "category": "scope", "text": "kind:Policy ns:shared socket-limiter", "first": "listener-prod", "exact": true, "grades": {"listener-prod": 3}, "forbidden": ["listener-blue", "listener-shadow"]},
+  {"label": "active-connection", "category": "context", "text": "gossipPeering", "context": {"plugin": "cluster", "connection": "prod", "kind": "Job", "namespace": "system"}, "first": "gossip-home", "grades": {"gossip-home": 3, "gossip-away": 1}},
+  {"label": "not-two-typos", "category": "miss", "text": "aubit reconclier"},
+  {"label": "not-short-typo", "category": "miss", "text": "kind:DaemonSet ioy"},
+  {"label": "not-numeric-typo", "category": "miss", "text": "12348"},
+  {"label": "absent-resource", "category": "miss", "text": "jobs.batch/export-catalog"}
+]

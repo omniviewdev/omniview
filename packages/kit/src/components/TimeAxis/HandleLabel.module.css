@@ -1,0 +1,48 @@
+@layer ov.components {
+  .root {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    box-sizing: border-box;
+    block-size: 18px;
+    padding-inline: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-sheet-raised-cover);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .root[data-ov-tone='a'],
+  .root[data-ov-tone='b'] {
+    border-color: var(--_end-ink);
+    background-color: var(--_end-ink);
+    color: var(--ov-fg-on-data);
+    font-weight: 600;
+  }
+
+  .root[data-ov-tone='a'] {
+    --_end-ink: var(--ov-data-blue);
+  }
+
+  .root[data-ov-tone='b'] {
+    --_end-ink: var(--ov-data-purple);
+  }
+
+  .marker {
+    font-weight: 600;
+  }
+
+  .note {
+    color: var(--ov-fg-muted);
+  }
+
+  .root[data-ov-tone='a'] .note,
+  .root[data-ov-tone='b'] .note {
+    color: inherit;
+  }
+}

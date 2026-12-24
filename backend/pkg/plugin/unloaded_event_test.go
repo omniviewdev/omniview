@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -92,6 +93,51 @@ func loadedPlugin(t *testing.T, id string) (*pluginManager, *testRecordingEmitte
 	return pm, recorder
 }
 
+// nameAtEachEvent records what GetPluginMeta answers when each event is told: the host words its own rows again on these events.
+type nameAtEachEvent struct {
+	testRecordingEmitter
+	pm    *pluginManager
+	names []string
+}
+
+func (e *nameAtEachEvent) Emit(event string, data ...any) {
+	meta, err := e.pm.GetPluginMeta("acme")
+	said := event
+	switch payload := data[0].(type) {
+	case StateChangePayload:
+		said += " " + string(payload.To)
+	case UnloadedPayload:
+		said += " " + string(payload.Cause)
+	}
+	if err != nil {
+		meta.Name = err.Error()
+	}
+	e.mu.Lock()
+	e.names = append(e.names, said+": "+meta.Name)
+	e.mu.Unlock()
+}
+
+func TestAPluginIsNamedWhenItRunsAndWhenItsLoadFailed(t *testing.T) {
+	pm, _ := loadedPlugin(t, "acme")
+	recorder := &nameAtEachEvent{pm: pm}
+	pm.emitter = recorder
+	meta, err := pm.GetPluginMeta("acme")
+	require.NoError(t, err)
+	require.NotEmpty(t, meta.Name)
+
+	_, err = pm.ReloadPlugin("acme")
+	require.NoError(t, err)
+	assert.Contains(t, recorder.names, "plugin/state_change "+string(lifecycle.PhaseRunning)+": "+meta.Name)
+
+	require.NoError(t, os.RemoveAll(pm.pluginsRoot.ResolvePath("acme/assets")))
+	recorder.names = nil
+	_, err = pm.ReloadPlugin("acme")
+	require.Error(t, err)
+	// A failed load sends no state change, so this event is what says the failed plugin has its name again.
+	assert.Contains(t, recorder.names, "plugin/unloaded "+string(UnloadFailed)+": "+meta.Name)
+	assert.NotContains(t, recorder.names, "plugin/state_change "+string(lifecycle.PhaseRunning)+": "+meta.Name)
+}
+
 func TestAReloadTellsTheWindowTheInterfaceIsGoneBeforeThePluginIsBack(t *testing.T) {
 	pm, recorder := loadedPlugin(t, "acme")
 
@@ -160,7 +206,7 @@ func TestACrashTellsTheWindowThePluginIsGone(t *testing.T) {
 	pm, recorder := loadedPlugin(t, "acme")
 	exhaustedRecovery(t, pm, "acme")
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	events := recorder.getEvents()
 	assert.Equal(t, []map[string]any{{"pluginID": "acme", "cause": "crashed"}}, toldUnloaded(t, events), "the window was told: %v", names(events))
@@ -173,7 +219,7 @@ func TestEveryCrashTellsTheWindowNotOnlyTheFirstOfACycle(t *testing.T) {
 	// A plugin that crashed a moment ago and was brought back crashes again: "plugin/crash" is sent for the first crash of a cycle only, but the plugin it brought back is gone from the window again.
 	checker.crashBudgets["acme"] = &crashBudget{count: 1, windowStart: time.Now()}
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	events := recorder.getEvents()
 	assert.Equal(t, -1, indexOfEvent(events, EventCrash, 0), "this is not the first crash of its cycle")
@@ -181,12 +227,16 @@ func TestEveryCrashTellsTheWindowNotOnlyTheFirstOfACycle(t *testing.T) {
 }
 
 func TestACrashThatTheHostRecoversIsToldFirstAsACrashAndThenAsTheReloadThatRecoversIt(t *testing.T) {
+	synctest.Test(t, checkCrashRecoveryEvents)
+}
+
+func checkCrashRecoveryEvents(t *testing.T) {
 	pm, recorder := loadedPlugin(t, "acme")
 	// No health checker: the plugin is brought back by the manager's own single retry, a second later. That retry is a reload, a stop of its own, and the window is told of it too:
 	// what it reads is the crash first, then the reload, then the plugin running again, so the cause it shows for as long as the plugin is gone is the one the plugin went away with.
 	pm.healthChecker = nil
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	events := recorder.getEvents()
 	assert.Equal(t, []map[string]any{{"pluginID": "acme", "cause": "crashed"}, {"pluginID": "acme", "cause": "reloaded"}}, toldUnloaded(t, events), "the window was told: %v", names(events))
@@ -238,23 +288,24 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 	raw, err := json.Marshal(UnloadedPayload{PluginID: "acme", Cause: UnloadCrashed})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"pluginID":"acme","cause":"crashed"}`, string(raw), "a cause that is not a refusal carries no facts: the member is left out")
-	for _, cause := range []UnloadCause{UnloadCrashed, UnloadReloaded, UnloadUninstalled, UnloadDisabled, UnloadFailed, UnloadTimedOut, UnloadIncompatible} {
+	for _, cause := range []UnloadCause{UnloadCrashed, UnloadReloaded, UnloadUninstalled, UnloadDisabled, UnloadFailed, UnloadTimedOut, UnloadIncompatible, UnloadIDRefused} {
 		assert.Regexp(t, `^[a-z]+$`, string(cause), "a cause is one lower-case word")
 	}
-	// The one member beside them is numbers all the way down: not one string, so no word of a plugin or of go-plugin can travel in it.
+	// The one member beside them is numbers and a mark all the way down: not one string, so no word of a plugin or of go-plugin can travel in it.
 	var numbersOnly func(reflect.Type) bool
 	numbersOnly = func(kind reflect.Type) bool {
 		if kind.Kind() == reflect.Pointer {
 			return numbersOnly(kind.Elem())
 		}
-		if kind.Kind() == reflect.Int {
+		if kind.Kind() == reflect.Int || kind.Kind() == reflect.Bool {
 			return true
 		}
 		if kind.Kind() != reflect.Struct {
 			return false
 		}
 		for i := range kind.NumField() {
-			if !numbersOnly(kind.Field(i).Type) {
+			// WaitsFor is a plugin id, which the host judges before it loads anything by it.
+			if kind.Field(i).Name != "WaitsFor" && !numbersOnly(kind.Field(i).Type) {
 				return false
 			}
 		}
@@ -262,5 +313,5 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 	}
 	member, found := reflect.TypeOf(UnloadedPayload{}).FieldByName("Incompatibility")
 	require.True(t, found)
-	assert.True(t, numbersOnly(member.Type), "the facts of a refusal are two integers and a range of integers, and nothing that could hold text")
+	assert.True(t, numbersOnly(member.Type), "the facts of a refusal are integers and a mark, and nothing that could hold text")
 }

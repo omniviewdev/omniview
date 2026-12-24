@@ -1,0 +1,75 @@
+{
+  "version":1,
+  "revision":2,
+  "records":{
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{
+      "owner":"native:alpha",
+      "record":{
+        "id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision":1,
+        "kind":"task",
+        "severity":"warning",
+        "source":{"pluginID":"alpha","connectionID":"test-connection"},
+        "createdAt":"2026-01-01T00:00:00Z",
+        "updatedAt":"2026-01-01T00:00:01Z",
+        "finishedAt":"2026-01-01T00:00:01Z",
+        "presentation":{
+          "title":"Restart completed",
+          "details":"Keep this history",
+          "actions":[
+            {
+              "id":"restart-again","kind":"resource-action","label":"Restart again",
+              "intent":{"pluginID":"alpha","request":{
+                "action":"restart",
+                "route":{"connection":"test-connection"},
+                "reference":{"address":{"provider":"alpha","authority":"test-authority","type":"record","scope":[],"id":"item"}},
+                "input":{"kind":"map","value":{"name":{"kind":"string","value":"discarded argument"}}},
+                "expectedDescriptor":{
+                  "id":"restart","label":"Restart","description":"Legacy descriptor","icon":"","scope":"instance","streaming":false,"dangerous":true,
+                  "paramsSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]},
+                  "confirmation":{"title":"Restart {name}?","message":"The instance will restart.","label":"Restart"}
+                }
+              }}
+            },
+            {
+              "id":"review-again","kind":"resource-action","label":"Review again",
+              "intent":{"pluginID":"alpha","request":{
+                "action":"review",
+                "route":{"connection":"test-connection"},
+                "reference":{"address":{"provider":"alpha","authority":"test-authority","type":"record","scope":[],"id":"item"}},
+                "input":{"kind":"null"}
+              }}
+            },
+            {
+              "id":"open","kind":"navigate-resource","label":"Open record",
+              "target":{"pluginID":"alpha","targetId":"item","representation":"summary",
+                "route":{"connection":"test-connection"},
+                "reference":{"address":{"provider":"alpha","authority":"test-authority","type":"record","scope":[],"id":"item"}}
+              }
+            }
+          ]
+        },
+        "task":{"state":"cancelled","cancellation":"acknowledged","cancelEffect":"stop"},
+        "action":{"id":"restart","label":"Restart","dangerous":true,"scope":"instance","digest":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+        "data":{"kind":"map","value":{"affected":{"kind":"uint64","value":"18446744073709551615"}}},
+        "visibility":{"collapsed":true,"toastDismissed":false,"read":true}
+      }
+    },
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb":{
+      "owner":"ui",
+      "record":{
+        "id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "revision":2,
+        "kind":"message",
+        "severity":"info",
+        "source":{},
+        "createdAt":"2026-01-01T00:01:00Z",
+        "updatedAt":"2026-01-01T00:01:00Z",
+        "presentation":{"title":"Saved UI message","actions":[
+          {"id":"stop","kind":"cancel-task","label":"Stop","taskId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+        ]},
+        "visibility":{"collapsed":false,"toastDismissed":false,"read":false}
+      }
+    }
+  }
+}

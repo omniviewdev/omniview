@@ -77,11 +77,14 @@ type ExtensionParams struct {
 }
 
 type Adapters struct {
-	Inspect    func(context.Context) (devcontract.InstanceDescriptor, error)
-	Plugins    Plugins
-	Dev        Dev
-	Settings   Settings
-	Extensions Extensions
+	Inspect     func(context.Context) (devcontract.InstanceDescriptor, error)
+	Plugins     Plugins
+	Dev         Dev
+	Settings    Settings
+	Extensions  Extensions
+	Connections Connections
+	// Credentials is optional, as Extensions is: without it every credential operation answers ErrCredentialsUnavailable.
+	Credentials Credentials
 }
 type Config struct {
 	Descriptor devcontract.InstanceDescriptor

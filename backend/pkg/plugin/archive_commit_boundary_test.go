@@ -70,6 +70,7 @@ func (consumer *archiveCommitModuleConsumer) Emit(event string, data ...any) {
 			durableVersion: "0.4.0", phase: lifecycle.PhaseRunning,
 		}, consumer.module, "notification must not precede canonical and durable candidate publication")
 	case EventInventoryChanged:
+		require.Equal(consumer.t, []any{InventoryChangedPayload{PluginID: "flux"}}, data)
 		consumer.invalidations++
 		inventory := consumer.pm.ListPlugins()
 		require.Len(consumer.t, inventory, 1)
@@ -95,28 +96,72 @@ func archiveCommitInstalledFixture(t *testing.T) (*pluginManager, *archiveCommit
 	return pm, consumer
 }
 
+func stageArchiveCommitFixture(t *testing.T, pm *pluginManager) *archiveRecovery {
+	t.Helper()
+	previous := pm.records["flux"].ToStateRecord()
+	require.NoError(t, pm.beginArchivePersistence("flux"))
+	stage, err := pm.pluginsRoot.MkdirTemp(".archive-flux-")
+	require.NoError(t, err)
+	candidate := filepath.Join(stage, "candidate")
+	require.NoError(t, pm.pluginsRoot.MkdirAll(filepath.Join(candidate, "assets"), 0700))
+	require.NoError(t, pm.pluginsRoot.WriteFile(filepath.Join(candidate, "plugin.yaml"), []byte(archiveCommitCandidateYAML), 0644))
+	require.NoError(t, pm.pluginsRoot.WriteFile(filepath.Join(candidate, "assets/entry.js"), []byte("candidate module bytes"), 0644))
+	metadata, err := parseMetadataFromPluginPath(pm.pluginsRoot.ResolvePath(candidate))
+	require.NoError(t, err)
+	recovery, err := pm.prepareArchiveRecovery("flux", stage, &previous, *metadata)
+	require.NoError(t, err)
+	require.NoError(t, pm.unloadArchivePlugin(recovery))
+	require.NoError(t, pm.pluginsRoot.RenameDirectoryNoReplace("flux", filepath.Join(stage, "previous")))
+	require.NoError(t, pm.pluginsRoot.RenameDirectoryNoReplace(candidate, "flux"))
+	_, err = pm.LoadPlugin("flux", &LoadPluginOptions{archive: recovery})
+	require.NoError(t, err)
+	return recovery
+}
+
+func TestArchiveRecovery_LegacyReplacementResumesAfterStartup(t *testing.T) {
+	for _, phase := range []string{"rollback", "committed_cleanup"} {
+		t.Run(phase, func(t *testing.T) {
+			pm, _ := archiveCommitInstalledFixture(t)
+			recovery := stageArchiveCommitFixture(t, pm)
+			if phase == "committed_cleanup" {
+				written, err := pm.commitArchiveInventory(t.Context(), recovery, nil, "")
+				require.NoError(t, err)
+				require.True(t, written)
+			}
+			name := archiveRecoveryName("flux")
+			writeLegacyRecoveryMarker(t, pm, name)
+			pending, err := pm.readArchiveRecovery("flux")
+			require.NoError(t, err)
+			require.Equal(t, phase == "committed_cleanup", pending.committed)
+			restarted := newTestManager(t)
+			restarted.stateRoot, restarted.pluginsRoot = pm.stateRoot, pm.pluginsRoot
+			restarted.pidTracker = NewPIDTracker(pm.stateRoot)
+
+			require.NoError(t, restarted.Initialize(t.Context()))
+
+			info, err := restarted.GetPlugin("flux")
+			require.NoError(t, err)
+			require.True(t, info.InstalledAt.IsZero(), "a historical load time is not an archive installation date")
+			wantVersion, wantBundle := "1.0.0", "original module bytes"
+			if phase == "committed_cleanup" {
+				wantVersion, wantBundle = "0.4.0", "candidate module bytes"
+			}
+			require.NoFileExists(t, restarted.stateRoot.ResolvePath(name))
+			require.NoDirExists(t, restarted.pluginsRoot.ResolvePath(pending.Stage))
+			current := readArchiveCommitModule(t, restarted)
+			assert.Equal(t, wantVersion, current.metadataVersion)
+			assert.Equal(t, wantVersion, current.durableVersion)
+			assert.Equal(t, wantBundle, current.bundle)
+		})
+	}
+}
+
 func TestArchiveCommitBoundary_StateWriteWithoutSyncedMarkerIsUncertain(t *testing.T) {
 	for _, phase := range []string{"phase0_uncertain", "phase1_cleanup_pending"} {
 		t.Run(phase, func(t *testing.T) {
 			pm, consumer := archiveCommitInstalledFixture(t)
 			oldModule := consumer.module
-			previous := pm.records["flux"].ToStateRecord()
-			require.NoError(t, pm.beginArchivePersistence("flux"))
-			stage, err := pm.pluginsRoot.MkdirTemp(".archive-flux-")
-			require.NoError(t, err)
-			candidate := filepath.Join(stage, "candidate")
-			require.NoError(t, pm.pluginsRoot.MkdirAll(filepath.Join(candidate, "assets"), 0700))
-			require.NoError(t, pm.pluginsRoot.WriteFile(filepath.Join(candidate, "plugin.yaml"), []byte(archiveCommitCandidateYAML), 0644))
-			require.NoError(t, pm.pluginsRoot.WriteFile(filepath.Join(candidate, "assets/entry.js"), []byte("candidate module bytes"), 0644))
-			metadata, err := parseMetadataFromPluginPath(pm.pluginsRoot.ResolvePath(candidate))
-			require.NoError(t, err)
-			recovery, err := pm.prepareArchiveRecovery("flux", stage, &previous, *metadata)
-			require.NoError(t, err)
-			require.NoError(t, pm.unloadArchivePlugin(recovery))
-			require.NoError(t, pm.pluginsRoot.RenameDirectoryNoReplace("flux", filepath.Join(stage, "previous")))
-			require.NoError(t, pm.pluginsRoot.RenameDirectoryNoReplace(candidate, "flux"))
-			_, err = pm.LoadPlugin("flux", &LoadPluginOptions{archive: recovery})
-			require.NoError(t, err)
+			recovery := stageArchiveCommitFixture(t, pm)
 
 			// Reproduce the exact stateWritten=true boundary using the real
 			// synced state writer. No syscall hook exists for a deterministic
@@ -162,10 +207,10 @@ func TestArchiveCommitBoundary_StateWriteWithoutSyncedMarkerIsUncertain(t *testi
 			canonicalIdentity, err := pm.pluginsRoot.DirectoryIdentity("flux")
 			require.NoError(t, err)
 			assert.Equal(t, recovery.CandidateIdentity, canonicalIdentity, "uncertainty must not roll the candidate back")
-			previousIdentity, err := pm.pluginsRoot.DirectoryIdentity(filepath.Join(stage, "previous"))
+			previousIdentity, err := pm.pluginsRoot.DirectoryIdentity(filepath.Join(recovery.Stage, "previous"))
 			require.NoError(t, err)
 			assert.Equal(t, recovery.PreviousIdentity, previousIdentity)
-			oldBytes, err := pm.pluginsRoot.ReadFile(filepath.Join(stage, "previous/assets/entry.js"))
+			oldBytes, err := pm.pluginsRoot.ReadFile(filepath.Join(recovery.Stage, "previous/assets/entry.js"))
 			require.NoError(t, err)
 			assert.Equal(t, "original module bytes", string(oldBytes), "uncertainty must not dispose of the original")
 			assert.Equal(t, archiveCommitModuleSnapshot{

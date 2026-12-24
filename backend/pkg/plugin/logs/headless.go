@@ -4,14 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -90,10 +92,10 @@ func (c *controller) ReadResourceLogs(ctx context.Context, pluginID string, opts
 		return nil, resourcev2.NewError("INVALID_REQUEST", "Headless logs cannot follow.")
 	}
 	if opts.Options.TailLines == 0 {
-		opts.Options.TailLines = 200
+		opts.Options.TailLines = agentout.LogTailDefault
 	}
-	if opts.Options.TailLines < 1 || opts.Options.TailLines > 5000 {
-		return nil, resourcev2.NewError("INVALID_REQUEST", "Tail must be between 1 and 5000 lines.")
+	if opts.Options.TailLines < 1 || opts.Options.TailLines > agentout.LogTailMax {
+		return nil, resourcev2.NewError("INVALID_REQUEST", fmt.Sprintf("Tail must be between 1 and %d lines.", agentout.LogTailMax))
 	}
 	opts.Options.LimitBytes = 1 << 20
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

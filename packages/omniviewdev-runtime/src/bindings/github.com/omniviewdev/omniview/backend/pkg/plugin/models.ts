@@ -7,13 +7,2131 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../../../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as apperror$0 from "../apperror/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as credentialhost$0 from "./credentialhost/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as lifecycle$0 from "./lifecycle/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as registry$1 from "./registry/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as types$0 from "./types/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as registry$0 from "../../../../registry/models.js";
+
+/**
+ * AcceptedThemeFamily recovers the selected variant's last admitted source in
+ * a new window. Variants are the unqualified IDs in this original document.
+ */
+export class AcceptedThemeFamily {
+    "family": json$0.RawMessage;
+    "variants": string[];
+
+    /** Creates a new AcceptedThemeFamily instance. */
+    constructor($$source: Partial<AcceptedThemeFamily> = {}) {
+        if (!("family" in $$source)) {
+            this["family"] = null;
+        }
+        if (!("variants" in $$source)) {
+            this["variants"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AcceptedThemeFamily instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AcceptedThemeFamily {
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("variants" in $$parsedSource) {
+            $$parsedSource["variants"] = $$createField1_0($$parsedSource["variants"]);
+        }
+        return new AcceptedThemeFamily($$parsedSource as Partial<AcceptedThemeFamily>);
+    }
+}
+
+/**
+ * BindingApplyMode says when a connection that is running takes a change of its bindings.
+ */
+export enum BindingApplyMode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * BindingApplyModeNextStart saves the change and leaves a connection that runs as it is.
+     */
+    BindingApplyModeNextStart = "next-start",
+
+    /**
+     * BindingApplyModeNow saves the change and starts a connection that runs again at once, which stops it first. A binding that is
+     * saved as asked already (one that was saved for the next start) starts a connection that runs on another set all the same.
+     */
+    BindingApplyModeNow = "now",
+};
+
+/**
+ * BindingChangeKind says what was done to a binding.
+ */
+export enum BindingChangeKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * BindingChangeSet: a slot of a connection was bound to a credential, in place of the one it was bound to.
+     */
+    BindingChangeSet = "set",
+
+    /**
+     * BindingChangeCleared: a slot of a connection was bound to nothing.
+     */
+    BindingChangeCleared = "cleared",
+};
+
+/**
+ * BindingResultKind says what became of the connection when a binding of it was set or cleared.
+ */
+export enum BindingResultKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * BindingResultUnchanged: the binding was as asked already, and the connection was left as it was: nothing was written and
+     * nothing was restarted.
+     */
+    BindingResultUnchanged = "unchanged",
+
+    /**
+     * BindingResultNextStart: the binding was saved, and the connection takes it when it is next started. The caller asked for that,
+     * or the connection was not running, or the restart that the caller asked for was not made (Restart says why when it failed).
+     */
+    BindingResultNextStart = "next-start",
+
+    /**
+     * BindingResultRestarted: the connection was running, and was stopped and started again on the binding, which was new or was as
+     * asked already while the connection ran on another set (a binding that was saved for the next start, or a change that was saved
+     * for a caller that gave up). How that start ended is Restart.
+     */
+    BindingResultRestarted = "restarted",
+};
+
+/**
+ * CompiledThemeCache is selected first-paint data, never CSS or an authority to
+ * register a theme. Plugin color role keys use owner.role.
+ */
+export class CompiledThemeCache {
+    "themeId": string;
+    "contract": number;
+    "colors": { [_ in string]?: string };
+    "scheme": string;
+    "shape": string;
+    "contrast": string;
+    "material": string;
+    "syntaxStyle"?: { [_ in string]?: string };
+
+    /** Creates a new CompiledThemeCache instance. */
+    constructor($$source: Partial<CompiledThemeCache> = {}) {
+        if (!("themeId" in $$source)) {
+            this["themeId"] = "";
+        }
+        if (!("contract" in $$source)) {
+            this["contract"] = 0;
+        }
+        if (!("colors" in $$source)) {
+            this["colors"] = {};
+        }
+        if (!("scheme" in $$source)) {
+            this["scheme"] = "";
+        }
+        if (!("shape" in $$source)) {
+            this["shape"] = "";
+        }
+        if (!("contrast" in $$source)) {
+            this["contrast"] = "";
+        }
+        if (!("material" in $$source)) {
+            this["material"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CompiledThemeCache instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CompiledThemeCache {
+        const $$createField2_0 = $$createType1;
+        const $$createField7_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("colors" in $$parsedSource) {
+            $$parsedSource["colors"] = $$createField2_0($$parsedSource["colors"]);
+        }
+        if ("syntaxStyle" in $$parsedSource) {
+            $$parsedSource["syntaxStyle"] = $$createField7_0($$parsedSource["syntaxStyle"]);
+        }
+        return new CompiledThemeCache($$parsedSource as Partial<CompiledThemeCache>);
+    }
+}
+
+/**
+ * CreateCredentialRequest is what a user enters to keep a credential for a plugin: one of the types that the plugin's
+ * declarations list for entry by hand (GetCredentialDeclarations), the user's name for it, and the text of the type's fields.
+ */
+export class CreateCredentialRequest {
+    /**
+     * Type is the ID of one of the types that GetCredentialDeclarations lists.
+     */
+    "type": string;
+
+    /**
+     * Label is the user's name for the credential: 1 to 256 bytes of printable text.
+     */
+    "label": string;
+
+    /**
+     * Material is the text of each field of the type, by the name of the field. It is never returned.
+     */
+    "material": CredentialMaterial;
+
+    /** Creates a new CreateCredentialRequest instance. */
+    constructor($$source: Partial<CreateCredentialRequest> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("material" in $$source)) {
+            this["material"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CreateCredentialRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CreateCredentialRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CreateCredentialRequest($$parsedSource as Partial<CreateCredentialRequest>);
+    }
+}
+
+/**
+ * CreateIssuedCredentialRequest is what a user chooses to have a credential issued for a plugin's connections: the issuer, as
+ * ListCredentialIssuers lists it, what it is asked for, and the user's name for the credential.
+ */
+export class CreateIssuedCredentialRequest {
+    "issuerPlugin": string;
+    "issuer": string;
+
+    /**
+     * Parameters are the static parameters of the issuer, as its discovery describes them: the candidate that ListCredentialCandidates
+     * lists and the cap of the leases.
+     */
+    "parameters": IssuedParameters;
+
+    /**
+     * IssuerParameters are the values of the typed parameters that the issuer declares (CredentialIssuer.Parameters), by name: one for each
+     * that is required, and for any of the others that the user chooses to give. A name that the issuer does not declare, a value that is
+     * not one line of 1 to 2048 bytes of printable text, and a required parameter that has none are refused.
+     */
+    "issuerParameters": { [_ in string]?: string };
+
+    /**
+     * Inputs are the credentials that fill the inputs that the issuer declares (CredentialIssuer.Inputs), by the name of the input: the
+     * IDs of credentials that ListCredentials lists for the issuer's plugin, which a person entered. Each input needs one. A name that the
+     * issuer does not declare, an input that has none, a credential that is not there or is not one that a person entered for the issuer's
+     * plugin, one of a type that the input does not take, and a chain of credentials that is too long are refused, and the refusal names
+     * the input. The host reads each when it asks the issuer for a lease, and gives the issuer a reference to it that works for that call
+     * and no other: the issuer reads the material of the credential through it, which it has to do to sign in with it, and is never given
+     * the ID of the credential, a handle that outlives the call, or a way to watch or invalidate it.
+     */
+    "inputs": { [_ in string]?: string };
+
+    /**
+     * Label is the user's name for the credential: 1 to 256 bytes of printable text.
+     */
+    "label": string;
+
+    /** Creates a new CreateIssuedCredentialRequest instance. */
+    constructor($$source: Partial<CreateIssuedCredentialRequest> = {}) {
+        if (!("issuerPlugin" in $$source)) {
+            this["issuerPlugin"] = "";
+        }
+        if (!("issuer" in $$source)) {
+            this["issuer"] = "";
+        }
+        if (!("parameters" in $$source)) {
+            this["parameters"] = (new IssuedParameters());
+        }
+        if (!("issuerParameters" in $$source)) {
+            this["issuerParameters"] = {};
+        }
+        if (!("inputs" in $$source)) {
+            this["inputs"] = {};
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CreateIssuedCredentialRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CreateIssuedCredentialRequest {
+        const $$createField2_0 = $$createType2;
+        const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parameters" in $$parsedSource) {
+            $$parsedSource["parameters"] = $$createField2_0($$parsedSource["parameters"]);
+        }
+        if ("issuerParameters" in $$parsedSource) {
+            $$parsedSource["issuerParameters"] = $$createField3_0($$parsedSource["issuerParameters"]);
+        }
+        if ("inputs" in $$parsedSource) {
+            $$parsedSource["inputs"] = $$createField4_0($$parsedSource["inputs"]);
+        }
+        return new CreateIssuedCredentialRequest($$parsedSource as Partial<CreateIssuedCredentialRequest>);
+    }
+}
+
+/**
+ * CredentialBindingChangedPayload is sent with EventCredentialBindingChanged.
+ */
+export class CredentialBindingChangedPayload {
+    "pluginID": string;
+    "connectionID": string;
+    "slot": string;
+    "change": BindingChangeKind;
+
+    /** Creates a new CredentialBindingChangedPayload instance. */
+    constructor($$source: Partial<CredentialBindingChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("change" in $$source)) {
+            this["change"] = BindingChangeKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialBindingChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialBindingChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialBindingChangedPayload($$parsedSource as Partial<CredentialBindingChangedPayload>);
+    }
+}
+
+/**
+ * CredentialBindingResult is what a change of a binding that was accepted came to.
+ */
+export class CredentialBindingResult {
+    "result": BindingResultKind;
+
+    /**
+     * StoppedMeanwhile says that the caller asked for the connection to be started again, and that the host took it to be running
+     * when the change was applied but no longer when the restart was due: a stop that a user asked for since, a crash of the plugin
+     * and the retirement of the connection's profile all end the connection in between, and the host does not tell them apart. The
+     * connection was not started again, and takes the binding when it is next started. It is only ever true with
+     * BindingResultNextStart.
+     */
+    "stoppedMeanwhile": boolean;
+
+    /**
+     * Restart is how the start that the change asked for failed, when it did: the host's own error, with its class and its sentence.
+     * The binding is saved whatever it says.
+     */
+    "restart"?: apperror$0.AppError | null;
+
+    /** Creates a new CredentialBindingResult instance. */
+    constructor($$source: Partial<CredentialBindingResult> = {}) {
+        if (!("result" in $$source)) {
+            this["result"] = BindingResultKind.$zero;
+        }
+        if (!("stoppedMeanwhile" in $$source)) {
+            this["stoppedMeanwhile"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialBindingResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialBindingResult {
+        const $$createField2_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("restart" in $$parsedSource) {
+            $$parsedSource["restart"] = $$createField2_0($$parsedSource["restart"]);
+        }
+        return new CredentialBindingResult($$parsedSource as Partial<CredentialBindingResult>);
+    }
+}
+
+/**
+ * CredentialBindingView is a binding as it is listed: the ids of a plugin's connection, slot and credential, and what the host
+ * knows of the credential, so that a binding that names one that is gone can be seen. There is nothing in it that could carry a
+ * secret, a handle or a reference.
+ */
+export class CredentialBindingView {
+    "plugin": string;
+    "connection": string;
+    "slot": string;
+    "credential": credentialhost$0.CredentialID;
+
+    /**
+     * Exists says whether the plugin has a stored credential with that ID. A binding whose credential does not exist is dangling:
+     * the start of its connection is refused until the slot is bound to another credential or cleared.
+     */
+    "exists": boolean;
+
+    /**
+     * Status is the status of the credential that the binding names, and is empty when it does not exist.
+     */
+    "status": CredentialStatus;
+
+    /**
+     * Damaged says that the host's record of the connection's bindings fails authentication, so that nothing is known of what it
+     * binds: the entry has the connection that the list asked for, no slot and no credential. The start of the connection is refused
+     * until the record is removed, which ClearCredentialBinding of the connection does, whatever slot it is given; the connection is
+     * then bound to nothing. A list that asked for every connection has no connection to give such an entry (a record is named by a
+     * digest of its connection), and so nothing that clears it: it says that a record is damaged, and a list for the connection says
+     * which.
+     */
+    "damaged": boolean;
+
+    /** Creates a new CredentialBindingView instance. */
+    constructor($$source: Partial<CredentialBindingView> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("credential" in $$source)) {
+            this["credential"] = "";
+        }
+        if (!("exists" in $$source)) {
+            this["exists"] = false;
+        }
+        if (!("status" in $$source)) {
+            this["status"] = CredentialStatus.$zero;
+        }
+        if (!("damaged" in $$source)) {
+            this["damaged"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialBindingView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialBindingView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialBindingView($$parsedSource as Partial<CredentialBindingView>);
+    }
+}
+
+/**
+ * CredentialCandidate is one thing that an issuer offers to make a credential of, as the issuer describes it: Key is what a recipe asks
+ * for, Type the type of the credential, and the rest says what it is. It is text of the plugin's, which the SDK has held to printable
+ * text of a bounded size, and it holds no material.
+ */
+export class CredentialCandidate {
+    "key": string;
+    "type": string;
+    "identityLabel": string;
+    "provenance": string;
+    "privilegeTier"?: CredentialPrivilegeTier | null;
+    "targetClaims": CredentialTargetClaim[];
+
+    /** Creates a new CredentialCandidate instance. */
+    constructor($$source: Partial<CredentialCandidate> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("identityLabel" in $$source)) {
+            this["identityLabel"] = "";
+        }
+        if (!("provenance" in $$source)) {
+            this["provenance"] = "";
+        }
+        if (!("targetClaims" in $$source)) {
+            this["targetClaims"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialCandidate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialCandidate {
+        const $$createField4_0 = $$createType6;
+        const $$createField5_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("privilegeTier" in $$parsedSource) {
+            $$parsedSource["privilegeTier"] = $$createField4_0($$parsedSource["privilegeTier"]);
+        }
+        if ("targetClaims" in $$parsedSource) {
+            $$parsedSource["targetClaims"] = $$createField5_0($$parsedSource["targetClaims"]);
+        }
+        return new CredentialCandidate($$parsedSource as Partial<CredentialCandidate>);
+    }
+}
+
+/**
+ * CredentialChangeKind says what was done to a stored credential.
+ */
+export enum CredentialChangeKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialChangeCreated: a credential was made.
+     */
+    CredentialChangeCreated = "created",
+
+    /**
+     * CredentialChangeReplaced: the material of a credential was replaced, and its revision grew. A credential that needed attention
+     * is ready again.
+     */
+    CredentialChangeReplaced = "replaced",
+
+    /**
+     * CredentialChangeRenamed: a credential was given another label.
+     */
+    CredentialChangeRenamed = "renamed",
+
+    /**
+     * CredentialChangeDeleted: a credential was removed. A binding that names it is dangling.
+     */
+    CredentialChangeDeleted = "deleted",
+
+    /**
+     * CredentialChangeNeedsAttention: the plugin reported that the target rejected the credential, and the host marked it as needing
+     * attention: it is not served until the user replaces its material.
+     */
+    CredentialChangeNeedsAttention = "needs-attention",
+};
+
+/**
+ * CredentialChangedPayload is sent with EventCredentialChanged.
+ */
+export class CredentialChangedPayload {
+    "credentialID": credentialhost$0.CredentialID;
+    "change": CredentialChangeKind;
+
+    /** Creates a new CredentialChangedPayload instance. */
+    constructor($$source: Partial<CredentialChangedPayload> = {}) {
+        if (!("credentialID" in $$source)) {
+            this["credentialID"] = "";
+        }
+        if (!("change" in $$source)) {
+            this["change"] = CredentialChangeKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialChangedPayload($$parsedSource as Partial<CredentialChangedPayload>);
+    }
+}
+
+/**
+ * CredentialChoice is one value that a person may pick for a field, and the name that a form shows for it: a hint for a control, never
+ * a check (the host checks no value against it).
+ */
+export class CredentialChoice {
+    "value": string;
+    "label": string;
+
+    /** Creates a new CredentialChoice instance. */
+    constructor($$source: Partial<CredentialChoice> = {}) {
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialChoice instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialChoice {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialChoice($$parsedSource as Partial<CredentialChoice>);
+    }
+}
+
+/**
+ * CredentialDeclarations is what a plugin declares of the credentials that a user enters for it and of the slots of its
+ * connections, as the plugin's bind pinned it. A plugin that is not loaded or that declares nothing has none: Reason says which,
+ * and Types and Slots are empty. It is an answer, and not an error.
+ */
+export class CredentialDeclarations {
+    "plugin": string;
+    "reason": DeclarationsReason;
+
+    /**
+     * MaxLabelBytes is the longest label that the host keeps of a credential.
+     */
+    "maxLabelBytes": number;
+    "types": CredentialTypeDeclaration[];
+    "slots": CredentialSlotDeclaration[];
+
+    /** Creates a new CredentialDeclarations instance. */
+    constructor($$source: Partial<CredentialDeclarations> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = DeclarationsReason.$zero;
+        }
+        if (!("maxLabelBytes" in $$source)) {
+            this["maxLabelBytes"] = 0;
+        }
+        if (!("types" in $$source)) {
+            this["types"] = [];
+        }
+        if (!("slots" in $$source)) {
+            this["slots"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialDeclarations instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialDeclarations {
+        const $$createField3_0 = $$createType10;
+        const $$createField4_0 = $$createType12;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("types" in $$parsedSource) {
+            $$parsedSource["types"] = $$createField3_0($$parsedSource["types"]);
+        }
+        if ("slots" in $$parsedSource) {
+            $$parsedSource["slots"] = $$createField4_0($$parsedSource["slots"]);
+        }
+        return new CredentialDeclarations($$parsedSource as Partial<CredentialDeclarations>);
+    }
+}
+
+/**
+ * CredentialFieldDeclaration is one field of a credential type that a user enters, with everything a form needs of it.
+ * 
+ * Label, Help, Placeholder, Group, Default, Order and Choices are the field's presentation: what a form shows for it, in the words of the
+ * type's owner (CredentialTypeDeclaration.Origin). Each is empty when the owner states none, so that a form falls back to its own words,
+ * and none is part of the material. A Placeholder is an example, never a value: a form does not submit or copy it. A secret or multiline
+ * field has no Default and no Choices: the SDK refuses to declare them for one, and the host never tells them.
+ */
+export class CredentialFieldDeclaration {
+    /**
+     * Name is the name of the field in the material.
+     */
+    "name": string;
+
+    /**
+     * Secret says that the value is secret: a form hides it.
+     */
+    "secret": boolean;
+
+    /**
+     * Required says that the type needs a value for the field.
+     */
+    "required": boolean;
+
+    /**
+     * Format is the SDK's identifier of what the value is ("bearer-token", "pem-private-key", "text"), or empty when the type
+     * states none. It is a hint for a form and for a check on the way in; the host does not check it.
+     */
+    "format": string;
+
+    /**
+     * Multiline says that a form should take several lines for the field.
+     */
+    "multiline": boolean;
+
+    /**
+     * MaxBytes is the most bytes of value that the host keeps of one field.
+     */
+    "maxBytes": number;
+
+    /**
+     * Label is what a form calls the field, of at most 64 bytes.
+     */
+    "label": string;
+
+    /**
+     * Help is one line that says what to enter, of at most 256 bytes.
+     */
+    "help": string;
+
+    /**
+     * Placeholder is an example of a value, of at most 128 bytes.
+     */
+    "placeholder": string;
+
+    /**
+     * Group is the name of the CredentialFieldGroup of the type that the field is shown in, or empty.
+     */
+    "group": string;
+
+    /**
+     * Default is the value that a form starts the field with, of at most 256 bytes.
+     */
+    "default": string;
+
+    /**
+     * Order, from 1 to 1000, puts the field before the fields of its group that have none, lowest first; the others follow in the order
+     * in which they are listed. Zero is none.
+     */
+    "order": number;
+
+    /**
+     * Choices are the values that a form lets a person pick from, at most 32, or none. The list is never nil.
+     */
+    "choices": CredentialChoice[];
+
+    /** Creates a new CredentialFieldDeclaration instance. */
+    constructor($$source: Partial<CredentialFieldDeclaration> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("secret" in $$source)) {
+            this["secret"] = false;
+        }
+        if (!("required" in $$source)) {
+            this["required"] = false;
+        }
+        if (!("format" in $$source)) {
+            this["format"] = "";
+        }
+        if (!("multiline" in $$source)) {
+            this["multiline"] = false;
+        }
+        if (!("maxBytes" in $$source)) {
+            this["maxBytes"] = 0;
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("help" in $$source)) {
+            this["help"] = "";
+        }
+        if (!("placeholder" in $$source)) {
+            this["placeholder"] = "";
+        }
+        if (!("group" in $$source)) {
+            this["group"] = "";
+        }
+        if (!("default" in $$source)) {
+            this["default"] = "";
+        }
+        if (!("order" in $$source)) {
+            this["order"] = 0;
+        }
+        if (!("choices" in $$source)) {
+            this["choices"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialFieldDeclaration instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialFieldDeclaration {
+        const $$createField12_0 = $$createType14;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("choices" in $$parsedSource) {
+            $$parsedSource["choices"] = $$createField12_0($$parsedSource["choices"]);
+        }
+        return new CredentialFieldDeclaration($$parsedSource as Partial<CredentialFieldDeclaration>);
+    }
+}
+
+/**
+ * CredentialFieldGroup is a section of the form of a type: the name that its fields give in CredentialFieldDeclaration.Group, the
+ * heading that a form shows, and whether it shows the section folded.
+ */
+export class CredentialFieldGroup {
+    "name": string;
+    "title": string;
+    "collapsed": boolean;
+
+    /** Creates a new CredentialFieldGroup instance. */
+    constructor($$source: Partial<CredentialFieldGroup> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("collapsed" in $$source)) {
+            this["collapsed"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialFieldGroup instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialFieldGroup {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialFieldGroup($$parsedSource as Partial<CredentialFieldGroup>);
+    }
+}
+
+/**
+ * CredentialInfo is what is known of a credential without its material: it has no field that could hold a secret or a handle, so that
+ * nothing that lists credentials can carry one. Its status is the one that the metadata of the record says (see
+ * StoredCredentials.List). The credential that a plugin issues is told with the same fields, and what is its own is in Issued
+ * (credential_service_issued.go).
+ */
+export class CredentialInfo {
+    "id": credentialhost$0.CredentialID;
+    "type": string;
+    "label": string;
+    "created": string;
+    "updated": string;
+
+    /**
+     * Revision counts the changes of the credential (see the record above), and is 0 for an unreadable one, and for one that a plugin
+     * issues, which nothing changes.
+     */
+    "revision": number;
+    "status": CredentialStatus;
+
+    /**
+     * Kind says how the credential comes to be, and is empty for a record that is unreadable or damaged, whose kind is not known.
+     */
+    "kind": CredentialKind;
+
+    /**
+     * Issued is what is known of a credential that a plugin issues beyond what every credential has, and is absent for any other.
+     */
+    "issued"?: CredentialIssuance | null;
+
+    /** Creates a new CredentialInfo instance. */
+    constructor($$source: Partial<CredentialInfo> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("created" in $$source)) {
+            this["created"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("updated" in $$source)) {
+            this["updated"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("status" in $$source)) {
+            this["status"] = CredentialStatus.$zero;
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = CredentialKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialInfo instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialInfo {
+        const $$createField8_0 = $$createType16;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("issued" in $$parsedSource) {
+            $$parsedSource["issued"] = $$createField8_0($$parsedSource["issued"]);
+        }
+        return new CredentialInfo($$parsedSource as Partial<CredentialInfo>);
+    }
+}
+
+/**
+ * CredentialIssuance is what is known of an issued credential beyond what every credential has: where it comes from, what the issuer is
+ * asked for, and where its lease stands.
+ */
+export class CredentialIssuance {
+    /**
+     * IssuerPlugin is the plugin whose issuer makes the credential, and Issuer the issuer within it.
+     */
+    "issuerPlugin": string;
+    "issuer": string;
+    "parameters": IssuedParameters;
+
+    /**
+     * IssuerParameters are the values of the typed parameters that the issuer declares (CredentialIssuer.Parameters), by name, as the
+     * credential was made with them: the same until the credential is deleted, and none, never nil, for an issuer that declares none. They
+     * are settings, which the SDK holds to printable text and never makes secret, so they are shown as the candidate is.
+     */
+    "issuerParameters": { [_ in string]?: string };
+
+    /**
+     * Inputs are the credentials that the issuer reads, by the name of the input that each fills, as the credential was made with them: the
+     * same until the credential is deleted, and none, never nil, for an issuer that declares none. They are IDs of credentials that
+     * ListCredentials lists for the issuer's plugin, and no material.
+     */
+    "inputs": { [_ in string]?: string };
+
+    /**
+     * Lease is where the lease of the recipe stands as a whole: the one of the plugins that read it that needs a person most.
+     */
+    "lease": IssuedLease;
+
+    /**
+     * Leases is where the lease stands for each plugin that reads the recipe, one each, and none while nothing has asked for one: the issuer
+     * makes each without being told whose it is.
+     */
+    "leases": IssuedConsumerLease[];
+
+    /** Creates a new CredentialIssuance instance. */
+    constructor($$source: Partial<CredentialIssuance> = {}) {
+        if (!("issuerPlugin" in $$source)) {
+            this["issuerPlugin"] = "";
+        }
+        if (!("issuer" in $$source)) {
+            this["issuer"] = "";
+        }
+        if (!("parameters" in $$source)) {
+            this["parameters"] = (new IssuedParameters());
+        }
+        if (!("issuerParameters" in $$source)) {
+            this["issuerParameters"] = {};
+        }
+        if (!("inputs" in $$source)) {
+            this["inputs"] = {};
+        }
+        if (!("lease" in $$source)) {
+            this["lease"] = (new IssuedLease());
+        }
+        if (!("leases" in $$source)) {
+            this["leases"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialIssuance instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialIssuance {
+        const $$createField2_0 = $$createType2;
+        const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType1;
+        const $$createField5_0 = $$createType17;
+        const $$createField6_0 = $$createType19;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parameters" in $$parsedSource) {
+            $$parsedSource["parameters"] = $$createField2_0($$parsedSource["parameters"]);
+        }
+        if ("issuerParameters" in $$parsedSource) {
+            $$parsedSource["issuerParameters"] = $$createField3_0($$parsedSource["issuerParameters"]);
+        }
+        if ("inputs" in $$parsedSource) {
+            $$parsedSource["inputs"] = $$createField4_0($$parsedSource["inputs"]);
+        }
+        if ("lease" in $$parsedSource) {
+            $$parsedSource["lease"] = $$createField5_0($$parsedSource["lease"]);
+        }
+        if ("leases" in $$parsedSource) {
+            $$parsedSource["leases"] = $$createField6_0($$parsedSource["leases"]);
+        }
+        return new CredentialIssuance($$parsedSource as Partial<CredentialIssuance>);
+    }
+}
+
+/**
+ * CredentialIssuer is an issuer that a plugin that runs declares. Plugin is the plugin and Issuer the issuer within it, Produces the type
+ * of the credentials that it makes, and Serving says whether the host serves it, which is whether a credential can be made of it now: of an
+ * issuer that declares inputs, with a credential for each of them (Inputs, and CreateIssuedCredentialRequest.Inputs).
+ * 
+ * Title, Description, Category and Icon are the issuer's presentation, in its plugin's words, as a type has it (CredentialTypeDeclaration),
+ * and are empty when the plugin states none.
+ */
+export class CredentialIssuer {
+    "plugin": string;
+    "issuer": string;
+    "produces": string;
+    "serving": boolean;
+
+    /**
+     * Reason is why the host does not serve the issuer, and is empty when it does.
+     */
+    "reason": IssuerReason;
+
+    /**
+     * Title is what a person calls the issuer, of at most 64 bytes.
+     */
+    "title": string;
+
+    /**
+     * Description is one line that says what the issuer does, of at most 256 bytes.
+     */
+    "description": string;
+
+    /**
+     * Category is one of the SDK's closed list, or empty (CredentialTypeDeclaration.Category).
+     */
+    "category": string;
+
+    /**
+     * Icon is the ID of a glyph, or empty (CredentialTypeDeclaration.Icon).
+     */
+    "icon": string;
+
+    /**
+     * Parameters are the typed parameters that the issuer declares, in the order in which it declares them: a credential of the issuer is
+     * made with a value for each that is required, and may be made with one for each of the others. The list is never nil.
+     */
+    "parameters": CredentialIssuerParameter[];
+
+    /**
+     * Inputs are the inputs that the issuer declares, in the order in which it declares them: a credential of the issuer is made with a
+     * credential for each of them. The list is never nil.
+     */
+    "inputs": CredentialIssuerInput[];
+
+    /** Creates a new CredentialIssuer instance. */
+    constructor($$source: Partial<CredentialIssuer> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("issuer" in $$source)) {
+            this["issuer"] = "";
+        }
+        if (!("produces" in $$source)) {
+            this["produces"] = "";
+        }
+        if (!("serving" in $$source)) {
+            this["serving"] = false;
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = IssuerReason.$zero;
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+        if (!("category" in $$source)) {
+            this["category"] = "";
+        }
+        if (!("icon" in $$source)) {
+            this["icon"] = "";
+        }
+        if (!("parameters" in $$source)) {
+            this["parameters"] = [];
+        }
+        if (!("inputs" in $$source)) {
+            this["inputs"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialIssuer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialIssuer {
+        const $$createField9_0 = $$createType21;
+        const $$createField10_0 = $$createType23;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parameters" in $$parsedSource) {
+            $$parsedSource["parameters"] = $$createField9_0($$parsedSource["parameters"]);
+        }
+        if ("inputs" in $$parsedSource) {
+            $$parsedSource["inputs"] = $$createField10_0($$parsedSource["inputs"]);
+        }
+        return new CredentialIssuer($$parsedSource as Partial<CredentialIssuer>);
+    }
+}
+
+/**
+ * CredentialIssuerInput is an input that an issuer declares: a credential of the issuer's plugin that the host reads for the issuer when it
+ * asks it for a lease, and that a credential of the issuer is made with one of for each input. Accepts are the types that the input takes,
+ * as the issuer declares them. Title and Description, when the issuer states them, say in its words what the input is for.
+ */
+export class CredentialIssuerInput {
+    "name": string;
+    "accepts": string[];
+
+    /**
+     * Title is what a person calls the input, of at most 64 bytes.
+     */
+    "title": string;
+
+    /**
+     * Description is one line that says what the input is for, of at most 256 bytes.
+     */
+    "description": string;
+
+    /** Creates a new CredentialIssuerInput instance. */
+    constructor($$source: Partial<CredentialIssuerInput> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("accepts" in $$source)) {
+            this["accepts"] = [];
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialIssuerInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialIssuerInput {
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("accepts" in $$parsedSource) {
+            $$parsedSource["accepts"] = $$createField1_0($$parsedSource["accepts"]);
+        }
+        return new CredentialIssuerInput($$parsedSource as Partial<CredentialIssuerInput>);
+    }
+}
+
+/**
+ * CredentialIssuerParameter is a typed parameter that an issuer declares: a value that the user gives when a credential is made of the
+ * issuer, which the host passes to the issuer with every lease that it asks for. It is the issuer's own text. Label, Help, Placeholder,
+ * Default, Order and Choices are its presentation, as a field of a type has it (CredentialFieldDeclaration), and are empty when the issuer
+ * states none; a parameter is never secret or multiline and has no group, so a form may start it from its Default and offer its Choices.
+ */
+export class CredentialIssuerParameter {
+    "name": string;
+    "required": boolean;
+
+    /**
+     * Format is the issuer's hint of what the value is like, such as a duration. It is not checked, and may be empty.
+     */
+    "format": string;
+
+    /**
+     * Label is what a form calls the parameter, of at most 64 bytes.
+     */
+    "label": string;
+
+    /**
+     * Help is one line that says what to enter, of at most 256 bytes.
+     */
+    "help": string;
+
+    /**
+     * Placeholder is an example of a value, of at most 128 bytes: never a value that a form submits.
+     */
+    "placeholder": string;
+
+    /**
+     * Default is the value that a form starts the parameter with, of at most 256 bytes. The host does not supply it for a person who leaves
+     * the parameter out.
+     */
+    "default": string;
+
+    /**
+     * Order, from 1 to 1000, puts the parameter before those that have none, lowest first; the others follow in the order in which they
+     * are listed. Zero is none.
+     */
+    "order": number;
+
+    /**
+     * Choices are the values that a form lets a person pick from, at most 32, or none. The list is never nil.
+     */
+    "choices": CredentialChoice[];
+
+    /** Creates a new CredentialIssuerParameter instance. */
+    constructor($$source: Partial<CredentialIssuerParameter> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("required" in $$source)) {
+            this["required"] = false;
+        }
+        if (!("format" in $$source)) {
+            this["format"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("help" in $$source)) {
+            this["help"] = "";
+        }
+        if (!("placeholder" in $$source)) {
+            this["placeholder"] = "";
+        }
+        if (!("default" in $$source)) {
+            this["default"] = "";
+        }
+        if (!("order" in $$source)) {
+            this["order"] = 0;
+        }
+        if (!("choices" in $$source)) {
+            this["choices"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialIssuerParameter instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialIssuerParameter {
+        const $$createField8_0 = $$createType14;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("choices" in $$parsedSource) {
+            $$parsedSource["choices"] = $$createField8_0($$parsedSource["choices"]);
+        }
+        return new CredentialIssuerParameter($$parsedSource as Partial<CredentialIssuerParameter>);
+    }
+}
+
+/**
+ * CredentialKind says how a credential comes to be.
+ */
+export enum CredentialKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialKindStored: a user entered the credential, and the host keeps its material, encrypted.
+     */
+    CredentialKindStored = "stored",
+
+    /**
+     * CredentialKindIssued: a plugin issues the credential. The host keeps a recipe, with no material, and asks the issuer for a lease
+     * of it when a connection needs one.
+     */
+    CredentialKindIssued = "issued",
+};
+
+/**
+ * CredentialLeaseChangedPayload is sent with EventCredentialLeaseChanged.
+ */
+export class CredentialLeaseChangedPayload {
+    "pluginID": string;
+    "credentialID": credentialhost$0.CredentialID;
+
+    /** Creates a new CredentialLeaseChangedPayload instance. */
+    constructor($$source: Partial<CredentialLeaseChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("credentialID" in $$source)) {
+            this["credentialID"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialLeaseChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialLeaseChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialLeaseChangedPayload($$parsedSource as Partial<CredentialLeaseChangedPayload>);
+    }
+}
+
+/**
+ * CredentialMaterial is the text that a user entered for each field of a credential type, by the name of the field: what
+ * CreateCredential and ReplaceCredentialMaterial are given, and the only secret that the service takes. It is kept, encrypted, and
+ * never returned, logged, sent in an event or put in an error.
+ * 
+ * It has no field that anything outside this file can reach, and renders as a fixed word whatever prints or encodes it (every verb of
+ * fmt, JSON, text and the structured loggers), so that a request that holds it cannot be logged by accident: a log line that is
+ * given a request, a panic that prints one and a trace attribute show the word. A library that dumps a value by reflection, and does not
+ * call its methods (testify's diff of two values that a test compared and found different), shows what it holds, so a test does not
+ * compare values that hold material. Its JSON form on the wire, which the frontend writes, is one object of text values,
+ * {"token": "..."}, and the type decodes it and nothing else (UnmarshalJSON says no more of a failure than that it is not such an
+ * object).
+ * 
+ * What it cannot do, and nothing in Go can: Wails writes the arguments of every call that it binds to its own log at the debug
+ * level, as the page sent them, before this type sees them (docs/development-audit-gateway.md, "What is not covered"). The host
+ * never sets the level of that log (main.go leaves application.Options.LogLevel and Logger alone), and a test fails when it does.
+ * That log writes the result of a call as well as its arguments, so the guard has a second reason (B-34): a value that must not outlive the
+ * press that asked for it, such as the key of a Secret that the page reveals through callAction (packages/omniviewdev-runtime/src/ui/callAction.ts),
+ * is in the result of the binding call that carries it, though no type of this file holds it.
+ */
+export type CredentialMaterial = any;
+
+/**
+ * CredentialPrivilegeTier orders the candidates of one issuer, within the scale that the issuer names. It is for display and for order,
+ * and never a grant.
+ */
+export class CredentialPrivilegeTier {
+    "scale": string;
+    "ordinal": number;
+
+    /** Creates a new CredentialPrivilegeTier instance. */
+    constructor($$source: Partial<CredentialPrivilegeTier> = {}) {
+        if (!("scale" in $$source)) {
+            this["scale"] = "";
+        }
+        if (!("ordinal" in $$source)) {
+            this["ordinal"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialPrivilegeTier instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialPrivilegeTier {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialPrivilegeTier($$parsedSource as Partial<CredentialPrivilegeTier>);
+    }
+}
+
+/**
+ * CredentialRevocation is one lease of an issuer that revokes. ID is the operation ID of the issue that made it, which names the entry
+ * and is no secret. Cause says why the host stopped using the lease, in the cache's fixed words (or "restart"). A time that is not set is
+ * the zero time.
+ */
+export class CredentialRevocation {
+    "id": string;
+    "issuerPlugin": string;
+    "issuer": string;
+    "consumer": string;
+    "credentialID": credentialhost$0.CredentialID;
+    "label": string;
+    "type": string;
+    "state": CredentialRevocationState;
+    "cause": string;
+    "reason": CredentialRevocationReason;
+    "attempts": number;
+    "created": string;
+    "ended": string;
+    "last": string;
+    "next": string;
+    "settled": string;
+    "notAfter": string;
+
+    /** Creates a new CredentialRevocation instance. */
+    constructor($$source: Partial<CredentialRevocation> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("issuerPlugin" in $$source)) {
+            this["issuerPlugin"] = "";
+        }
+        if (!("issuer" in $$source)) {
+            this["issuer"] = "";
+        }
+        if (!("consumer" in $$source)) {
+            this["consumer"] = "";
+        }
+        if (!("credentialID" in $$source)) {
+            this["credentialID"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = CredentialRevocationState.$zero;
+        }
+        if (!("cause" in $$source)) {
+            this["cause"] = "";
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = CredentialRevocationReason.$zero;
+        }
+        if (!("attempts" in $$source)) {
+            this["attempts"] = 0;
+        }
+        if (!("created" in $$source)) {
+            this["created"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("ended" in $$source)) {
+            this["ended"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("last" in $$source)) {
+            this["last"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("next" in $$source)) {
+            this["next"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("settled" in $$source)) {
+            this["settled"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("notAfter" in $$source)) {
+            this["notAfter"] = "0001-01-01T00:00:00.000Z";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialRevocation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialRevocation {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialRevocation($$parsedSource as Partial<CredentialRevocation>);
+    }
+}
+
+/**
+ * CredentialRevocationChangedPayload is sent with EventCredentialRevocationChanged: the ID of the entry that may have changed.
+ */
+export class CredentialRevocationChangedPayload {
+    "id": string;
+
+    /** Creates a new CredentialRevocationChangedPayload instance. */
+    constructor($$source: Partial<CredentialRevocationChangedPayload> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialRevocationChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialRevocationChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialRevocationChangedPayload($$parsedSource as Partial<CredentialRevocationChangedPayload>);
+    }
+}
+
+/**
+ * CredentialRevocationReason says why a lease stands where it does, as a fixed word, and is empty when there is nothing to say.
+ */
+export enum CredentialRevocationReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * Why a revocation is still owed.
+     */
+    CredentialRevocationUnreachable = "unreachable",
+    CredentialRevocationPluginNotRunning = "plugin-not-running",
+    CredentialRevocationSignIn = "sign-in",
+    CredentialRevocationAccess = "access",
+    CredentialRevocationNotNow = "not-now",
+    CredentialRevocationStoreLocked = "store-locked",
+
+    /**
+     * Why the host cannot say whether the lease is ended.
+     */
+    CredentialRevocationIssuerCannot = "issuer-cannot",
+    CredentialRevocationNoState = "no-state",
+    CredentialRevocationAttemptUnknown = "attempt-unknown",
+
+    /**
+     * Why the host stopped trying.
+     */
+    CredentialRevocationIssuerRemoved = "issuer-removed",
+    CredentialRevocationLoginDeleted = "login-deleted",
+    CredentialRevocationRefused = "refused",
+    CredentialRevocationExpiredFirst = "expired-first",
+
+    /**
+     * CredentialRevocationUnreadable: what the host kept to revoke the lease by cannot be read by this host (it was written by a build
+     * that this one cannot read, or it is damaged), so that nothing can be tried.
+     */
+    CredentialRevocationUnreadable = "unreadable",
+};
+
+/**
+ * CredentialRevocationState says where a lease stands, as a fixed word.
+ */
+export enum CredentialRevocationState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialRevocationServing: the lease is in use. The host owes the issuer a revocation once it stops using it.
+     */
+    CredentialRevocationServing = "serving",
+
+    /**
+     * CredentialRevocationOwed: the host stopped using the lease and has not yet had the issuer confirm that it is ended.
+     */
+    CredentialRevocationOwed = "owed",
+
+    /**
+     * CredentialRevocationRevoked: the issuer confirmed that the lease is ended.
+     */
+    CredentialRevocationRevoked = "revoked",
+
+    /**
+     * CredentialRevocationUnknown: the host cannot say whether the lease is ended (see the reason).
+     */
+    CredentialRevocationUnknown = "unknown",
+
+    /**
+     * CredentialRevocationFailed: the host stopped trying to revoke the lease (see the reason).
+     */
+    CredentialRevocationFailed = "failed",
+
+    /**
+     * CredentialRevocationNotNeeded: the lease reached its expiry.
+     */
+    CredentialRevocationNotNeeded = "not-needed",
+};
+
+/**
+ * CredentialSlotDeclaration is a slot that the plugin defines for each of its connections to be bound to a credential: the
+ * name that SetCredentialBinding names, and the IDs of the types that it takes, exactly. Title and Description, when the plugin states
+ * them, say in its words what the slot is for, and are empty otherwise.
+ */
+export class CredentialSlotDeclaration {
+    /**
+     * Name is the slot's ID.
+     */
+    "name": string;
+    "accepts": string[];
+
+    /**
+     * Title is what a person calls the slot, of at most 64 bytes.
+     */
+    "title": string;
+
+    /**
+     * Description is one line that says what the slot is for, of at most 256 bytes.
+     */
+    "description": string;
+
+    /** Creates a new CredentialSlotDeclaration instance. */
+    constructor($$source: Partial<CredentialSlotDeclaration> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("accepts" in $$source)) {
+            this["accepts"] = [];
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSlotDeclaration instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialSlotDeclaration {
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("accepts" in $$parsedSource) {
+            $$parsedSource["accepts"] = $$createField1_0($$parsedSource["accepts"]);
+        }
+        return new CredentialSlotDeclaration($$parsedSource as Partial<CredentialSlotDeclaration>);
+    }
+}
+
+/**
+ * CredentialSlotSuggestions are the ways to fill one slot that nothing is bound to.
+ */
+export class CredentialSlotSuggestions {
+    "slot": string;
+    "ways": CredentialSuggestion[];
+
+    /**
+     * LeftOut is how many more ways fit the slot than Ways holds.
+     */
+    "leftOut": number;
+
+    /**
+     * Unanswered says that an issuer that could have had a way for the slot did not say what it offers, so that Ways may
+     * lack one. A slot with no way and no such issuer is not listed.
+     */
+    "unanswered": boolean;
+
+    /** Creates a new CredentialSlotSuggestions instance. */
+    constructor($$source: Partial<CredentialSlotSuggestions> = {}) {
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("ways" in $$source)) {
+            this["ways"] = [];
+        }
+        if (!("leftOut" in $$source)) {
+            this["leftOut"] = 0;
+        }
+        if (!("unanswered" in $$source)) {
+            this["unanswered"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSlotSuggestions instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialSlotSuggestions {
+        const $$createField1_0 = $$createType25;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("ways" in $$parsedSource) {
+            $$parsedSource["ways"] = $$createField1_0($$parsedSource["ways"]);
+        }
+        return new CredentialSlotSuggestions($$parsedSource as Partial<CredentialSlotSuggestions>);
+    }
+}
+
+/**
+ * CredentialStatus says whether a stored credential can be served.
+ */
+export enum CredentialStatus {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialReady: the credential is served to its plugin.
+     */
+    CredentialReady = "ready",
+
+    /**
+     * CredentialNeedsAttention: the target rejected the credential. It is not served until the user replaces its material,
+     * and the plugin is told that a sign-in is needed.
+     */
+    CredentialNeedsAttention = "needs-attention",
+
+    /**
+     * CredentialUnreadable: the record is not one that this host reads. It is listed so that it can be deleted, and nothing but
+     * its id and time is known of it.
+     */
+    CredentialUnreadable = "unreadable",
+
+    /**
+     * CredentialDamaged: the record fails authentication, so that nothing is known of it but its id. It is listed so that it can be
+     * deleted, which is the one way out of it, and nothing that is bound to it can be served or started.
+     */
+    CredentialDamaged = "damaged",
+};
+
+/**
+ * CredentialStoreErasure is what a person asks ResetCredentialStore to erase. It has one value, which names all of it, so that a call
+ * that does not name it, in whatever way, erases nothing: the reset is not something that a default or a wrong argument can ask for.
+ */
+export enum CredentialStoreErasure {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialStoreEraseEverything is the only value that ResetCredentialStore accepts: every stored credential and every binding
+     * of every plugin on this installation, and the files that the host keeps beside the store for them. Anything else is refused with
+     * CREDENTIAL_RESET_NOT_CONFIRMED, and erases nothing.
+     */
+    CredentialStoreEraseEverything = "every-stored-credential-and-binding-of-every-plugin",
+};
+
+/**
+ * CredentialStoreStatus is whether credentials can be kept now, as a user needs to be told. Reason is one of the StoredReason codes of
+ * the store's refusals, and is the same code that the refusals of the service name; it is empty while the store is usable.
+ */
+export class CredentialStoreStatus {
+    /**
+     * Usable says whether a credential can be entered: the store can be read and written, and has a key custody to make a key in.
+     * A store that is Usable has nothing in it until a user enters the first credential, and until then no file of it exists.
+     */
+    "usable": boolean;
+
+    /**
+     * Reason is why the store cannot be used, and is empty when it can.
+     */
+    "reason": StoredReason;
+
+    /**
+     * Recovery says whether the cause clears by itself (retry) or needs a person (user), and is none when the store is usable.
+     */
+    "recovery": StoreRecovery;
+
+    /**
+     * Unrevoked and UnrevokedUntil are told only by the answer of ResetCredentialStore, and are empty in every other status: how many leases of
+     * issuers that revoke the host could not confirm revoked before it erased the store, which are no longer recorded and which nothing asks
+     * the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known). Unrevocable and
+     * UnrevocableUntil are the same of the leases that could never be revoked (the issuer states that it cannot revoke them, or the host gave
+     * up on them), which Unrevoked does not count: they can be valid until they expire all the same.
+     */
+    "unrevoked"?: number;
+    "unrevokedUntil"?: string | null;
+    "unrevocable"?: number;
+    "unrevocableUntil"?: string | null;
+
+    /** Creates a new CredentialStoreStatus instance. */
+    constructor($$source: Partial<CredentialStoreStatus> = {}) {
+        if (!("usable" in $$source)) {
+            this["usable"] = false;
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = StoredReason.$zero;
+        }
+        if (!("recovery" in $$source)) {
+            this["recovery"] = StoreRecovery.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialStoreStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialStoreStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialStoreStatus($$parsedSource as Partial<CredentialStoreStatus>);
+    }
+}
+
+/**
+ * CredentialSuggestion is one way to fill a slot. It holds ids and settings, and no material.
+ */
+export class CredentialSuggestion {
+    "action": CredentialSuggestionAction;
+    "reason": CredentialSuggestionReason;
+
+    /**
+     * Credential is the credential to bind, and is empty when one is to be made.
+     */
+    "credential": credentialhost$0.CredentialID;
+
+    /**
+     * IssuerPlugin, Issuer, Candidate and Parameters are what the credential is made of, or is to be made of.
+     */
+    "issuerPlugin": string;
+    "issuer": string;
+    "candidate": string;
+    "parameters": { [_ in string]?: string };
+
+    /**
+     * HolderPlugin and HolderConnection are the connection that holds what this one signs in with, and are empty for an
+     * audience.
+     */
+    "holderPlugin": string;
+    "holderConnection": string;
+
+    /** Creates a new CredentialSuggestion instance. */
+    constructor($$source: Partial<CredentialSuggestion> = {}) {
+        if (!("action" in $$source)) {
+            this["action"] = CredentialSuggestionAction.$zero;
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = CredentialSuggestionReason.$zero;
+        }
+        if (!("credential" in $$source)) {
+            this["credential"] = "";
+        }
+        if (!("issuerPlugin" in $$source)) {
+            this["issuerPlugin"] = "";
+        }
+        if (!("issuer" in $$source)) {
+            this["issuer"] = "";
+        }
+        if (!("candidate" in $$source)) {
+            this["candidate"] = "";
+        }
+        if (!("parameters" in $$source)) {
+            this["parameters"] = {};
+        }
+        if (!("holderPlugin" in $$source)) {
+            this["holderPlugin"] = "";
+        }
+        if (!("holderConnection" in $$source)) {
+            this["holderConnection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSuggestion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialSuggestion {
+        const $$createField6_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parameters" in $$parsedSource) {
+            $$parsedSource["parameters"] = $$createField6_0($$parsedSource["parameters"]);
+        }
+        return new CredentialSuggestion($$parsedSource as Partial<CredentialSuggestion>);
+    }
+}
+
+/**
+ * CredentialSuggestionAction says what accepting a suggestion does.
+ */
+export enum CredentialSuggestionAction {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialSuggestionBind: bind the slot to a credential that the host has already (SetCredentialBinding).
+     */
+    CredentialSuggestionBind = "bind",
+
+    /**
+     * CredentialSuggestionCreate: make a credential that a plugin issues (CreateIssuedCredential) and bind the slot to it.
+     */
+    CredentialSuggestionCreate = "create",
+};
+
+/**
+ * CredentialSuggestionReason says why a way to fill a slot is suggested.
+ */
+export enum CredentialSuggestionReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialSuggestionAudience: the issuer of a credential that the host holds says that it is for the server that the
+     * connection reaches.
+     */
+    CredentialSuggestionAudience = "audience",
+
+    /**
+     * CredentialSuggestionSignIn: the configuration of the connection signs in with what a connection of another plugin
+     * holds, and that plugin issues a credential of it.
+     */
+    CredentialSuggestionSignIn = "sign-in",
+};
+
+/**
+ * CredentialTargetClaim is a statement of the issuer about the target that a candidate is for, shown for review. It is not proof of
+ * anything.
+ */
+export class CredentialTargetClaim {
+    "kind": string;
+    "value": string;
+
+    /** Creates a new CredentialTargetClaim instance. */
+    constructor($$source: Partial<CredentialTargetClaim> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialTargetClaim instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialTargetClaim {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialTargetClaim($$parsedSource as Partial<CredentialTargetClaim>);
+    }
+}
+
+/**
+ * CredentialTypeDeclaration is a credential type that a user may enter for a plugin, with the fields of its schema: those that it
+ * declares or inherits, merged as the SDK merges them, a field that it repeats keeping the presentation that it does not state.
+ * 
+ * Title, Description, Category, Icon and Groups are the presentation of the type itself, which a type does not inherit: it names the
+ * type, and a subtype is another one. The text is plain (one line of printable UTF-8 with no angle bracket), which the SDK checked
+ * when the plugin declared it, and is shown, never read as markup. Each is empty when the owner states none.
+ */
+export class CredentialTypeDeclaration {
+    /**
+     * ID is the type's ID, which CreateCredentialRequest names.
+     */
+    "id": string;
+    "fields": CredentialFieldDeclaration[];
+
+    /**
+     * Origin says whose words the presentation is: the SDK's, for a canonical type, or the plugin's.
+     */
+    "origin": CredentialTypeOrigin;
+
+    /**
+     * Owner is the plugin that declared the type, when Origin is CredentialTypeOriginPlugin, and is empty for a canonical type.
+     */
+    "owner": string;
+
+    /**
+     * Title is what a person calls the type, of at most 64 bytes.
+     */
+    "title": string;
+
+    /**
+     * Description is one line that says what the type is for, of at most 256 bytes.
+     */
+    "description": string;
+
+    /**
+     * Category is one of the SDK's closed list ("token", "login", "certificate", "ssh", "cloud", "kubernetes", "database",
+     * "source-control", "other"), or empty.
+     */
+    "category": string;
+
+    /**
+     * Icon is the ID of a glyph (lowercase letters, digits and single hyphens), which a form maps to a picture of its own: an ID it does
+     * not know is no picture. It is never a URL or an image. It may be empty.
+     */
+    "icon": string;
+
+    /**
+     * Groups are the sections of the form, in the order in which a form shows them: those of the type's base and its own, at most 8. The list
+     * is never nil.
+     */
+    "groups": CredentialFieldGroup[];
+
+    /** Creates a new CredentialTypeDeclaration instance. */
+    constructor($$source: Partial<CredentialTypeDeclaration> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("fields" in $$source)) {
+            this["fields"] = [];
+        }
+        if (!("origin" in $$source)) {
+            this["origin"] = CredentialTypeOrigin.$zero;
+        }
+        if (!("owner" in $$source)) {
+            this["owner"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+        if (!("category" in $$source)) {
+            this["category"] = "";
+        }
+        if (!("icon" in $$source)) {
+            this["icon"] = "";
+        }
+        if (!("groups" in $$source)) {
+            this["groups"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialTypeDeclaration instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialTypeDeclaration {
+        const $$createField1_0 = $$createType27;
+        const $$createField8_0 = $$createType29;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField1_0($$parsedSource["fields"]);
+        }
+        if ("groups" in $$parsedSource) {
+            $$parsedSource["groups"] = $$createField8_0($$parsedSource["groups"]);
+        }
+        return new CredentialTypeDeclaration($$parsedSource as Partial<CredentialTypeDeclaration>);
+    }
+}
+
+/**
+ * CredentialTypeOrigin says whose words the presentation of a type is.
+ */
+export enum CredentialTypeOrigin {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialTypeOriginCore: the type is one of the SDK's canonical types (the namespace "core"), and its presentation is the SDK's own
+     * English, which no plugin can change.
+     */
+    CredentialTypeOriginCore = "core",
+
+    /**
+     * CredentialTypeOriginPlugin: the plugin declared the type, and what it says of it is the plugin's text, to be shown beside the plugin's
+     * name.
+     */
+    CredentialTypeOriginPlugin = "plugin",
+};
+
+/**
+ * CredentialUse is one place that a credential is used by a plugin, which that plugin was allowed by a person to read. There is no material in
+ * it.
+ */
+export class CredentialUse {
+    "kind": CredentialUseKind;
+
+    /**
+     * Plugin is the plugin that reads the credential: the one whose connection is bound to it, or whose issuer reads it for a recipe.
+     */
+    "plugin": string;
+
+    /**
+     * Connection is the connection that is bound to the credential, and is empty for an input.
+     */
+    "connection": string;
+
+    /**
+     * Slot is the slot of the binding, or the name of the input.
+     */
+    "slot": string;
+
+    /**
+     * Recipe is the recipe that reads the credential, and is empty for a binding.
+     */
+    "recipe": credentialhost$0.CredentialID;
+
+    /**
+     * Status is "needs-attention" while a target rejected the credential for the plugin, until its material is replaced or the use is bound
+     * again, and "ready" otherwise.
+     */
+    "status": CredentialStatus;
+
+    /** Creates a new CredentialUse instance. */
+    constructor($$source: Partial<CredentialUse> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = CredentialUseKind.$zero;
+        }
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("recipe" in $$source)) {
+            this["recipe"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = CredentialStatus.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialUse instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialUse {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialUse($$parsedSource as Partial<CredentialUse>);
+    }
+}
+
+/**
+ * CredentialUseKind says how a plugin uses a credential.
+ */
+export enum CredentialUseKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialUseBinding: a slot of a connection of the plugin is bound to the credential.
+     */
+    CredentialUseBinding = "binding",
+
+    /**
+     * CredentialUseInput: a recipe that the plugin issues reads the credential for one of the inputs of its issuer.
+     */
+    CredentialUseInput = "input",
+};
+
+/**
+ * DeclarationsReason says why a plugin has no declarations to show.
+ */
+export enum DeclarationsReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * DeclarationsKnown: the plugin's declarations are the ones listed. The reason is empty.
+     */
+    DeclarationsKnown = "",
+
+    /**
+     * DeclarationsNotLoaded: the plugin is not running with a credential bind, so that what it declares is not known now: it is not
+     * installed or not loaded, or it declares the credential capability and its bind was lost or is not made yet.
+     */
+    DeclarationsNotLoaded = "not-loaded",
+
+    /**
+     * DeclarationsNone: the plugin is bound, or does not declare the credential capability, and declares no type that a user may
+     * enter and no slot.
+     */
+    DeclarationsNone = "declares-nothing",
+};
 
 /**
  * DeprecatedProtocolPayload is sent with EventDeprecatedProtocol.
@@ -48,12 +2166,322 @@ export class DeprecatedProtocolPayload {
 }
 
 /**
+ * InventoryChangedPayload invalidates only the affected source; the next
+ * inventory read, never the event, supplies its authoritative contents.
+ */
+export class InventoryChangedPayload {
+    "pluginID": string;
+
+    /** Creates a new InventoryChangedPayload instance. */
+    constructor($$source: Partial<InventoryChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InventoryChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): InventoryChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new InventoryChangedPayload($$parsedSource as Partial<InventoryChangedPayload>);
+    }
+}
+
+/**
+ * IssuedConsumerLease is where the lease of a recipe stands for one plugin that reads it.
+ */
+export class IssuedConsumerLease {
+    "plugin": string;
+    "lease": IssuedLease;
+
+    /** Creates a new IssuedConsumerLease instance. */
+    constructor($$source: Partial<IssuedConsumerLease> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("lease" in $$source)) {
+            this["lease"] = (new IssuedLease());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IssuedConsumerLease instance from a string or object.
+     */
+    static createFrom($$source: any = {}): IssuedConsumerLease {
+        const $$createField1_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("lease" in $$parsedSource) {
+            $$parsedSource["lease"] = $$createField1_0($$parsedSource["lease"]);
+        }
+        return new IssuedConsumerLease($$parsedSource as Partial<IssuedConsumerLease>);
+    }
+}
+
+/**
+ * IssuedCredentialReset says what ResetIssuedCredential did.
+ */
+export class IssuedCredentialReset {
+    /**
+     * Reset says that the host had stopped asking the issuer for the credential, and asks again now. It is false for a credential that
+     * the host had not stopped asking for, which is left as it was.
+     */
+    "reset": boolean;
+
+    /** Creates a new IssuedCredentialReset instance. */
+    constructor($$source: Partial<IssuedCredentialReset> = {}) {
+        if (!("reset" in $$source)) {
+            this["reset"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IssuedCredentialReset instance from a string or object.
+     */
+    static createFrom($$source: any = {}): IssuedCredentialReset {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new IssuedCredentialReset($$parsedSource as Partial<IssuedCredentialReset>);
+    }
+}
+
+/**
+ * IssuedFailure is how the last attempt to make or renew a lease failed, or why the host stopped asking the issuer, as a fixed word and
+ * nothing of what the issuer said.
+ */
+export enum IssuedFailure {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * IssuedFailureNone: the last attempt did not fail, or none was made.
+     */
+    IssuedFailureNone = "",
+
+    /**
+     * IssuedFailureUnavailable: the issuer failed or did not answer in time, or what it made was refused. The host tries again after a
+     * wait.
+     */
+    IssuedFailureUnavailable = "unavailable",
+
+    /**
+     * IssuedFailureAccessRequired: the issuer needs a grant or an approval that a person gives elsewhere. The host tries again after a
+     * wait, in case it was given.
+     */
+    IssuedFailureAccessRequired = "access-required",
+
+    /**
+     * IssuedFailureNotConfigured: the issuer says that it cannot make the credential, because it no longer has the candidate. The host
+     * tries again after a wait.
+     */
+    IssuedFailureNotConfigured = "not-configured",
+
+    /**
+     * IssuedFailureSignIn: the host stopped asking the issuer, which needs a person. A reset makes it ask again.
+     */
+    IssuedFailureSignIn = "sign-in",
+
+    /**
+     * IssuedFailureRefused: the host stopped asking the issuer, which refused what it was asked, or what it made, for good: values of
+     * the recipe that it does not take, or a lease that the SDK refused. A reset makes the host ask again, and it is refused again
+     * unless the issuer changed.
+     */
+    IssuedFailureRefused = "refused",
+
+    /**
+     * IssuedFailureRejected: the host stopped asking the issuer, because the target rejected a lease and then its replacement. A reset
+     * makes it ask again.
+     */
+    IssuedFailureRejected = "rejected",
+
+    /**
+     * IssuedFailureInputGone: the host stopped asking the issuer, because the credential that an input of the recipe reads was deleted,
+     * and a recipe keeps its inputs for its life: only another recipe can be served. A reset asks again, and the recipe is stopped again.
+     */
+    IssuedFailureInputGone = "input-gone",
+
+    /**
+     * IssuedFailureInputSignIn: the credential that an input of the recipe reads cannot be used until a person acts: the service that it
+     * is for rejected it, or the store that holds it is locked. The host tries again after a wait, and is served once it is replaced or
+     * the store is unlocked.
+     */
+    IssuedFailureInputSignIn = "input-sign-in",
+};
+
+/**
+ * IssuedLease is where the lease of an issued credential stands, as a person is told it. There is no material, handle or reference in
+ * it, and nothing that the issuer said.
+ */
+export class IssuedLease {
+    "state": IssuedLeaseState;
+
+    /**
+     * Expires is when the lease that is served ends of itself, and is absent while none is served.
+     */
+    "expires"?: string | null;
+
+    /**
+     * Failure is how the last attempt to make or renew a lease failed, while the host keeps trying, and why it stopped when it did.
+     */
+    "failure": IssuedFailure;
+
+    /**
+     * Input is the name of the input that Failure is about, when it is about one (IssuedFailureInputGone, IssuedFailureInputSignIn), and
+     * is empty when it is not.
+     */
+    "input": string;
+
+    /** Creates a new IssuedLease instance. */
+    constructor($$source: Partial<IssuedLease> = {}) {
+        if (!("state" in $$source)) {
+            this["state"] = IssuedLeaseState.$zero;
+        }
+        if (!("failure" in $$source)) {
+            this["failure"] = IssuedFailure.$zero;
+        }
+        if (!("input" in $$source)) {
+            this["input"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IssuedLease instance from a string or object.
+     */
+    static createFrom($$source: any = {}): IssuedLease {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new IssuedLease($$parsedSource as Partial<IssuedLease>);
+    }
+}
+
+/**
+ * IssuedLeaseState says where the lease of an issued credential stands, as a fixed word.
+ */
+export enum IssuedLeaseState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * IssuedLeaseIdle: the host holds no lease of the credential. Nothing has asked for one since the host started, or the one it held
+     * was dropped after ten minutes with no use. The issuer is asked when a connection that is bound to the credential starts.
+     */
+    IssuedLeaseIdle = "idle",
+
+    /**
+     * IssuedLeaseIssuing: the host holds no lease yet, and an attempt to make one is under way or waits for its backoff.
+     */
+    IssuedLeaseIssuing = "issuing",
+
+    /**
+     * IssuedLeaseActive: a lease is served, until it expires.
+     */
+    IssuedLeaseActive = "active",
+
+    /**
+     * IssuedLeaseRenewing: a lease is served, until it expires, and the host is extending it.
+     */
+    IssuedLeaseRenewing = "renewing",
+
+    /**
+     * IssuedLeaseExpired: the lease reached its expiry, and no other has been made yet.
+     */
+    IssuedLeaseExpired = "expired",
+
+    /**
+     * IssuedLeaseNeedsAttention: the host stopped asking the issuer. The issuer needs a person or refused what it was asked, or the
+     * target rejected a lease and then its replacement, or the credential that an input reads was deleted. A lease that the host still
+     * holds is served until it expires. Resetting the credential makes the host ask again.
+     */
+    IssuedLeaseNeedsAttention = "needs-attention",
+
+    /**
+     * IssuedLeaseIssuerUnavailable: the issuer cannot be asked, because its plugin is not running or no longer declares the issuer as
+     * the credential was made for. A lease that the host still holds is served until it expires.
+     */
+    IssuedLeaseIssuerUnavailable = "issuer-unavailable",
+};
+
+/**
+ * IssuedParameters are what the issuer is asked for each time that it makes a lease of an issued credential: the same until the
+ * credential is deleted.
+ */
+export class IssuedParameters {
+    /**
+     * Candidate is the key of one of the candidates that the issuer offers (ListCredentialCandidates).
+     */
+    "candidate": string;
+
+    /**
+     * MaxLeaseSeconds is the longest that a lease may live, from 2 to 86400 seconds, or 0 for the host's default of an hour. The issuer
+     * is asked to make no lease that lives longer, and a lease that does is refused.
+     */
+    "maxLeaseSeconds": number;
+
+    /** Creates a new IssuedParameters instance. */
+    constructor($$source: Partial<IssuedParameters> = {}) {
+        if (!("candidate" in $$source)) {
+            this["candidate"] = "";
+        }
+        if (!("maxLeaseSeconds" in $$source)) {
+            this["maxLeaseSeconds"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IssuedParameters instance from a string or object.
+     */
+    static createFrom($$source: any = {}): IssuedParameters {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new IssuedParameters($$parsedSource as Partial<IssuedParameters>);
+    }
+}
+
+/**
+ * IssuerReason says why the host does not serve an issuer that a plugin declares.
+ */
+export enum IssuerReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * IssuerReasonNone: the host serves the issuer. The reason is empty.
+     */
+    IssuerReasonNone = "",
+
+    /**
+     * IssuerReasonAsksAPerson: the issuer may ask the user to sign in or to answer, which this host has no surface for.
+     */
+    IssuerReasonAsksAPerson = "asks-a-person",
+
+    /**
+     * IssuerReasonRevokes: the issuer makes leases that are revoked upstream, and this host cannot revoke them for it: it does not
+     * implement the revocation, its plugin did not agree to name a lease by a revocation handle (it was built before plugin SDK v0.43.0, so
+     * that only the private state that renews a lease could name it, which this host never writes down), it takes inputs that it did not
+     * agree to be given for a revocation, or it also verifies the revocation, which this host does not ask for.
+     */
+    IssuerReasonRevokes = "revokes",
+};
+
+/**
  * LoadPluginOptions configures how a plugin is loaded.
  */
 export class LoadPluginOptions {
     "DevMode": boolean;
     "DevModePath": string;
-    "ExistingState": types$0.PluginStateRecord | null;
 
     /** Creates a new LoadPluginOptions instance. */
     constructor($$source: Partial<LoadPluginOptions> = {}) {
@@ -63,9 +2491,6 @@ export class LoadPluginOptions {
         if (!("DevModePath" in $$source)) {
             this["DevModePath"] = "";
         }
-        if (!("ExistingState" in $$source)) {
-            this["ExistingState"] = null;
-        }
 
         Object.assign(this, $$source);
     }
@@ -74,12 +2499,89 @@ export class LoadPluginOptions {
      * Creates a new LoadPluginOptions instance from a string or object.
      */
     static createFrom($$source: any = {}): LoadPluginOptions {
-        const $$createField2_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("ExistingState" in $$parsedSource) {
-            $$parsedSource["ExistingState"] = $$createField2_0($$parsedSource["ExistingState"]);
-        }
         return new LoadPluginOptions($$parsedSource as Partial<LoadPluginOptions>);
+    }
+}
+
+/**
+ * LocalPluginPreview is the host's inspection of a new development folder.
+ * Its token is a one-use reference to the selection, not a filesystem path.
+ */
+export class LocalPluginPreview {
+    "token": string;
+    "id": string;
+    "name": string;
+    "version": string;
+    "description": string;
+    "path": string;
+
+    /** Creates a new LocalPluginPreview instance. */
+    constructor($$source: Partial<LocalPluginPreview> = {}) {
+        if (!("token" in $$source)) {
+            this["token"] = "";
+        }
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LocalPluginPreview instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LocalPluginPreview {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LocalPluginPreview($$parsedSource as Partial<LocalPluginPreview>);
+    }
+}
+
+/**
+ * PluginAutoUpdate is an update the start-up sync installed.
+ */
+export class PluginAutoUpdate {
+    "pluginID": string;
+    "name": string;
+    "fromVersion": string;
+    "version": string;
+
+    /** Creates a new PluginAutoUpdate instance. */
+    constructor($$source: Partial<PluginAutoUpdate> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("fromVersion" in $$source)) {
+            this["fromVersion"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginAutoUpdate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginAutoUpdate {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginAutoUpdate($$parsedSource as Partial<PluginAutoUpdate>);
     }
 }
 
@@ -178,12 +2680,409 @@ export class PluginReleaseState {
      * Creates a new PluginReleaseState instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginReleaseState {
-        const $$createField2_0 = $$createType3;
+        const $$createField2_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("channels" in $$parsedSource) {
             $$parsedSource["channels"] = $$createField2_0($$parsedSource["channels"]);
         }
         return new PluginReleaseState($$parsedSource as Partial<PluginReleaseState>);
+    }
+}
+
+/**
+ * PluginUpdate is a newer release of an installed plugin.
+ */
+export class PluginUpdate {
+    "pluginID": string;
+    "name": string;
+    "installedVersion": string;
+    "version": string;
+
+    /**
+     * "stable" or the feature channel of Version.
+     */
+    "channel": string;
+
+    /**
+     * The name of the registry that offers it.
+     */
+    "registry": string;
+
+    /**
+     * Release is what InstallRegistryRelease takes to install exactly this, and only over the installation it was
+     * offered for.
+     */
+    "release": RegistryRelease;
+
+    /** Creates a new PluginUpdate instance. */
+    constructor($$source: Partial<PluginUpdate> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("installedVersion" in $$source)) {
+            this["installedVersion"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("channel" in $$source)) {
+            this["channel"] = "";
+        }
+        if (!("registry" in $$source)) {
+            this["registry"] = "";
+        }
+        if (!("release" in $$source)) {
+            this["release"] = (new RegistryRelease());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdate {
+        const $$createField6_0 = $$createType32;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("release" in $$parsedSource) {
+            $$parsedSource["release"] = $$createField6_0($$parsedSource["release"]);
+        }
+        return new PluginUpdate($$parsedSource as Partial<PluginUpdate>);
+    }
+}
+
+/**
+ * PluginUpdateBlocked is why a newer release, or the installed one, is in the way.
+ */
+export class PluginUpdateBlocked {
+    "pluginID": string;
+    "name": string;
+    "version": string;
+    "message": string;
+
+    /** Creates a new PluginUpdateBlocked instance. */
+    constructor($$source: Partial<PluginUpdateBlocked> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdateBlocked instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdateBlocked {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginUpdateBlocked($$parsedSource as Partial<PluginUpdateBlocked>);
+    }
+}
+
+/**
+ * PluginUpdateFailure is a plugin whose update could not be checked or installed.
+ */
+export class PluginUpdateFailure {
+    "pluginID": string;
+    "name": string;
+    "message": string;
+
+    /** Creates a new PluginUpdateFailure instance. */
+    constructor($$source: Partial<PluginUpdateFailure> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdateFailure instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdateFailure {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PluginUpdateFailure($$parsedSource as Partial<PluginUpdateFailure>);
+    }
+}
+
+/**
+ * PluginUpdates is what there is to say about updates of the installed plugins. Its slices are never nil.
+ */
+export class PluginUpdates {
+    "available": PluginUpdate[];
+    "applied": PluginAutoUpdate[];
+    "failed": PluginUpdateFailure[];
+    "blocked": PluginUpdateBlocked[];
+
+    /** Creates a new PluginUpdates instance. */
+    constructor($$source: Partial<PluginUpdates> = {}) {
+        if (!("available" in $$source)) {
+            this["available"] = [];
+        }
+        if (!("applied" in $$source)) {
+            this["applied"] = [];
+        }
+        if (!("failed" in $$source)) {
+            this["failed"] = [];
+        }
+        if (!("blocked" in $$source)) {
+            this["blocked"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginUpdates instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginUpdates {
+        const $$createField0_0 = $$createType34;
+        const $$createField1_0 = $$createType36;
+        const $$createField2_0 = $$createType38;
+        const $$createField3_0 = $$createType40;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("available" in $$parsedSource) {
+            $$parsedSource["available"] = $$createField0_0($$parsedSource["available"]);
+        }
+        if ("applied" in $$parsedSource) {
+            $$parsedSource["applied"] = $$createField1_0($$parsedSource["applied"]);
+        }
+        if ("failed" in $$parsedSource) {
+            $$parsedSource["failed"] = $$createField2_0($$parsedSource["failed"]);
+        }
+        if ("blocked" in $$parsedSource) {
+            $$parsedSource["blocked"] = $$createField3_0($$parsedSource["blocked"]);
+        }
+        return new PluginUpdates($$parsedSource as Partial<PluginUpdates>);
+    }
+}
+
+/**
+ * Registry describes a configured source without returning its token.
+ * ID survives restarts; Source fences requests to one client and trust policy.
+ */
+export class Registry {
+    "id": string;
+    "name": string;
+    "url": string;
+    "publicKey": string;
+    "hasToken": boolean;
+    "builtin": boolean;
+    "source": string;
+
+    /** Creates a new Registry instance. */
+    constructor($$source: Partial<Registry> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("url" in $$source)) {
+            this["url"] = "";
+        }
+        if (!("publicKey" in $$source)) {
+            this["publicKey"] = "";
+        }
+        if (!("hasToken" in $$source)) {
+            this["hasToken"] = false;
+        }
+        if (!("builtin" in $$source)) {
+            this["builtin"] = false;
+        }
+        if (!("source" in $$source)) {
+            this["source"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Registry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Registry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Registry($$parsedSource as Partial<Registry>);
+    }
+}
+
+export class RegistryList {
+    "registries": Registry[];
+    "canStoreTokens": boolean;
+
+    /** Creates a new RegistryList instance. */
+    constructor($$source: Partial<RegistryList> = {}) {
+        if (!("registries" in $$source)) {
+            this["registries"] = [];
+        }
+        if (!("canStoreTokens" in $$source)) {
+            this["canStoreTokens"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RegistryList instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RegistryList {
+        const $$createField0_0 = $$createType42;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("registries" in $$parsedSource) {
+            $$parsedSource["registries"] = $$createField0_0($$parsedSource["registries"]);
+        }
+        return new RegistryList($$parsedSource as Partial<RegistryList>);
+    }
+}
+
+/**
+ * RegistryRelease is a selection from the registry and the installed identity reviewed with it.
+ */
+export class RegistryRelease {
+    "previousVersion": string | null;
+    "version": string;
+    "channel": string;
+    "registrySource": string;
+    "artifactChecksum": string;
+    "requireDataOnly"?: boolean;
+    "previousChannel": string;
+    "previousRevision": string;
+    "pinChannel": boolean;
+
+    /**
+     * Unreviewed is set on a release that no one chose in a review: it gives no process to a plugin that has none.
+     */
+    "unreviewed"?: boolean;
+
+    /** Creates a new RegistryRelease instance. */
+    constructor($$source: Partial<RegistryRelease> = {}) {
+        if (!("previousVersion" in $$source)) {
+            this["previousVersion"] = null;
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("channel" in $$source)) {
+            this["channel"] = "";
+        }
+        if (!("registrySource" in $$source)) {
+            this["registrySource"] = "";
+        }
+        if (!("artifactChecksum" in $$source)) {
+            this["artifactChecksum"] = "";
+        }
+        if (!("previousChannel" in $$source)) {
+            this["previousChannel"] = "";
+        }
+        if (!("previousRevision" in $$source)) {
+            this["previousRevision"] = "";
+        }
+        if (!("pinChannel" in $$source)) {
+            this["pinChannel"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RegistryRelease instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RegistryRelease {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RegistryRelease($$parsedSource as Partial<RegistryRelease>);
+    }
+}
+
+/**
+ * RegistryReleaseHistory keeps effective selection policy independent of channel discovery.
+ */
+export class RegistryReleaseHistory {
+    "versions": registry$1.VersionInfo[];
+    "effectiveChannel": string;
+    "showFeatureChannels": boolean;
+    "more": boolean;
+
+    /** Creates a new RegistryReleaseHistory instance. */
+    constructor($$source: Partial<RegistryReleaseHistory> = {}) {
+        if (!("versions" in $$source)) {
+            this["versions"] = [];
+        }
+        if (!("effectiveChannel" in $$source)) {
+            this["effectiveChannel"] = "";
+        }
+        if (!("showFeatureChannels" in $$source)) {
+            this["showFeatureChannels"] = false;
+        }
+        if (!("more" in $$source)) {
+            this["more"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RegistryReleaseHistory instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RegistryReleaseHistory {
+        const $$createField0_0 = $$createType44;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("versions" in $$parsedSource) {
+            $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
+        }
+        return new RegistryReleaseHistory($$parsedSource as Partial<RegistryReleaseHistory>);
+    }
+}
+
+/**
+ * RegistryThemeSelection identifies the exact artifact displayed in the registry.
+ */
+export class RegistryThemeSelection {
+    "version": string;
+    "channel": string;
+    "registrySource": string;
+    "artifactChecksum": string;
+
+    /** Creates a new RegistryThemeSelection instance. */
+    constructor($$source: Partial<RegistryThemeSelection> = {}) {
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("channel" in $$source)) {
+            this["channel"] = "";
+        }
+        if (!("registrySource" in $$source)) {
+            this["registrySource"] = "";
+        }
+        if (!("artifactChecksum" in $$source)) {
+            this["artifactChecksum"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RegistryThemeSelection instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RegistryThemeSelection {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RegistryThemeSelection($$parsedSource as Partial<RegistryThemeSelection>);
     }
 }
 
@@ -256,6 +3155,329 @@ export class StateWriteErrorPayload {
 }
 
 /**
+ * StoreRecovery says what ends a credential store that cannot be used.
+ */
+export enum StoreRecovery {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * StoreRecoveryNone: nothing is wrong. The store is usable.
+     */
+    StoreRecoveryNone = "none",
+
+    /**
+     * StoreRecoveryRetry: the cause can end without anything that Omniview does or asks of the user (a keychain that is locked and
+     * is unlocked, one that did not answer), so that trying again later is right.
+     */
+    StoreRecoveryRetry = "retry",
+
+    /**
+     * StoreRecoveryUser: nothing ends it but a person (a build with no keychain, a key that is gone, a file that is damaged or
+     * too new): trying again does not help. The reset of the store (ResetCredentialStore) ends the ones that the store's own files
+     * cause, at the price of every stored credential and binding; it does not give a build a keychain that it has not.
+     */
+    StoreRecoveryUser = "user",
+};
+
+/**
+ * StoredReason is why a credential or the store was refused, as a fixed code and nothing more.
+ */
+export enum StoredReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons of a CredentialInvalidError, then those of a CredentialsUnavailableError.
+     *
+     * StoredReasonType: the type is not one that a running plugin takes, or the host has no schema of it.
+     */
+    StoredReasonType = "type",
+
+    /**
+     * StoredReasonLabel: the label is empty, too long or not printable text.
+     */
+    StoredReasonLabel = "label",
+
+    /**
+     * StoredReasonTooManyFields: the material has more fields than the SDK admits.
+     */
+    StoredReasonTooManyFields = "too-many-fields",
+
+    /**
+     * StoredReasonFieldUnknown: the material has a field that the type does not declare.
+     */
+    StoredReasonFieldUnknown = "field-unknown",
+
+    /**
+     * StoredReasonFieldMissing: a required field has no value. The error names the field.
+     */
+    StoredReasonFieldMissing = "field-missing",
+
+    /**
+     * StoredReasonFieldTooLarge: a field is beyond what the SDK admits. The error names the field.
+     */
+    StoredReasonFieldTooLarge = "field-too-large",
+
+    /**
+     * StoredReasonTooLarge: the material is beyond what the store keeps in one record.
+     */
+    StoredReasonTooLarge = "too-large",
+
+    /**
+     * StoredReasonArgument: the store refused an argument that is not a credential's id or plugin's id.
+     */
+    StoredReasonArgument = "argument",
+
+    /**
+     * StoredReasonCustodyLocked: the key custody is locked, or denies access: the user can unlock it.
+     */
+    StoredReasonCustodyLocked = "custody-locked",
+
+    /**
+     * StoredReasonNoCustody: this build has no key custody, or one that exists did not answer.
+     */
+    StoredReasonNoCustody = "no-custody",
+
+    /**
+     * StoredReasonKeyMissing: the store file has no key in the custody.
+     */
+    StoredReasonKeyMissing = "key-missing",
+
+    /**
+     * StoredReasonKindMismatch: the store file was keyed by another kind of custody.
+     */
+    StoredReasonKindMismatch = "kind-mismatch",
+
+    /**
+     * StoredReasonDamaged: the store file is damaged or failed authentication.
+     */
+    StoredReasonDamaged = "damaged",
+
+    /**
+     * StoredReasonUnsupportedVersion: the store file has a format that this build does not know.
+     */
+    StoredReasonUnsupportedVersion = "unsupported-version",
+
+    /**
+     * StoredReasonErasureOwed: an uninstall of the plugin left an erasure of its records owed that could not be settled.
+     */
+    StoredReasonErasureOwed = "erasure-owed",
+
+    /**
+     * StoredReasonOwedListUnreadable: the list of erasures owed cannot be relied on, so that no plugin's records can be.
+     */
+    StoredReasonOwedListUnreadable = "owed-list-unreadable",
+
+    /**
+     * StoredReasonLegacyRecords: the store holds a credential of the earlier form, which a plugin owned. This version reads none, and only
+     * the reset of the store, which erases it with the rest, ends it.
+     */
+    StoredReasonLegacyRecords = "legacy-records",
+
+    /**
+     * StoredReasonRecordUnreadable: the record is damaged or in a layout that this host does not read.
+     */
+    StoredReasonRecordUnreadable = "record-unreadable",
+
+    /**
+     * StoredReasonIO: the file system failed, and it is not known whether the change was made.
+     */
+    StoredReasonIO = "io",
+
+    /**
+     * StoredReasonUnavailable: anything else.
+     */
+    StoredReasonUnavailable = "unavailable",
+};
+
+/**
+ * ThemeFamiliesSnapshot pairs the running families with the revision used to
+ * confirm renderer admission. Only a current revision can change native paint.
+ */
+export class ThemeFamiliesSnapshot {
+    "revision": string;
+    "owners": ThemeFamilyOwner[];
+    "lastSelected"?: ThemeLastSelected | null;
+
+    /** Creates a new ThemeFamiliesSnapshot instance. */
+    constructor($$source: Partial<ThemeFamiliesSnapshot> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("owners" in $$source)) {
+            this["owners"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeFamiliesSnapshot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeFamiliesSnapshot {
+        const $$createField1_0 = $$createType46;
+        const $$createField2_0 = $$createType48;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("owners" in $$parsedSource) {
+            $$parsedSource["owners"] = $$createField1_0($$parsedSource["owners"]);
+        }
+        if ("lastSelected" in $$parsedSource) {
+            $$parsedSource["lastSelected"] = $$createField2_0($$parsedSource["lastSelected"]);
+        }
+        return new ThemeFamiliesSnapshot($$parsedSource as Partial<ThemeFamiliesSnapshot>);
+    }
+}
+
+/**
+ * ThemeFamilyOwner holds original, structurally admitted JSON documents, not
+ * a palette computed by the backend. Its revision changes only with this owner.
+ */
+export class ThemeFamilyOwner {
+    "ownerID": string;
+    "ownerKind"?: string;
+    "revision": string;
+    "lifetime": string;
+    "families": json$0.RawMessage[];
+    "variantLifetimes": { [_ in string]?: string };
+    "lastAccepted": AcceptedThemeFamily[];
+
+    /** Creates a new ThemeFamilyOwner instance. */
+    constructor($$source: Partial<ThemeFamilyOwner> = {}) {
+        if (!("ownerID" in $$source)) {
+            this["ownerID"] = "";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("lifetime" in $$source)) {
+            this["lifetime"] = "";
+        }
+        if (!("families" in $$source)) {
+            this["families"] = [];
+        }
+        if (!("variantLifetimes" in $$source)) {
+            this["variantLifetimes"] = {};
+        }
+        if (!("lastAccepted" in $$source)) {
+            this["lastAccepted"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeFamilyOwner instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeFamilyOwner {
+        const $$createField4_0 = $$createType49;
+        const $$createField5_0 = $$createType1;
+        const $$createField6_0 = $$createType51;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("families" in $$parsedSource) {
+            $$parsedSource["families"] = $$createField4_0($$parsedSource["families"]);
+        }
+        if ("variantLifetimes" in $$parsedSource) {
+            $$parsedSource["variantLifetimes"] = $$createField5_0($$parsedSource["variantLifetimes"]);
+        }
+        if ("lastAccepted" in $$parsedSource) {
+            $$parsedSource["lastAccepted"] = $$createField6_0($$parsedSource["lastAccepted"]);
+        }
+        return new ThemeFamilyOwner($$parsedSource as Partial<ThemeFamilyOwner>);
+    }
+}
+
+/**
+ * ThemeLastSelected describes the last admitted fixed selection without its paint.
+ */
+export class ThemeLastSelected {
+    "id": string;
+    "scheme": string;
+
+    /** Creates a new ThemeLastSelected instance. */
+    constructor($$source: Partial<ThemeLastSelected> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("scheme" in $$source)) {
+            this["scheme"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeLastSelected instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeLastSelected {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ThemeLastSelected($$parsedSource as Partial<ThemeLastSelected>);
+    }
+}
+
+/**
+ * ThemeVariantIssue carries a diagnostic code and an optional role, role pair, or field.
+ * No author text, CSS values, or error messages cross this boundary.
+ */
+export class ThemeVariantIssue {
+    "code": string;
+    "detail"?: string;
+
+    /** Creates a new ThemeVariantIssue instance. */
+    constructor($$source: Partial<ThemeVariantIssue> = {}) {
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeVariantIssue instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeVariantIssue {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ThemeVariantIssue($$parsedSource as Partial<ThemeVariantIssue>);
+    }
+}
+
+/**
+ * ThemeVariantRefusal reports admission failure for one original catalog candidate.
+ */
+export class ThemeVariantRefusal {
+    "id": string;
+    "issues": ThemeVariantIssue[];
+
+    /** Creates a new ThemeVariantRefusal instance. */
+    constructor($$source: Partial<ThemeVariantRefusal> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("issues" in $$source)) {
+            this["issues"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeVariantRefusal instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeVariantRefusal {
+        const $$createField1_0 = $$createType53;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("issues" in $$parsedSource) {
+            $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
+        }
+        return new ThemeVariantRefusal($$parsedSource as Partial<ThemeVariantRefusal>);
+    }
+}
+
+/**
  * UnloadCause says why a plugin is not serving the window. It is one of the seven words below and nothing else: the window words each for the person itself, so no text of the plugin, of
  * its process or of an error ever travels with the event (docs/development-plugin-lifecycle.md, "What the window is told when a plugin stops").
  */
@@ -301,6 +3523,12 @@ export enum UnloadCause {
      * from the plugin. Retrying cannot help: the window offers no Retry for it, and the crash recovery does not try again. The two numbers ride the event and the plugin's inventory entry (types.Incompatibility).
      */
     UnloadIncompatible = "incompatible",
+
+    /**
+     * UnloadIDRefused: the plugin's ID breaks the plugin ID rule (ident.CheckPluginID). Decided by the loader from the ID alone, before anything of the plugin is read or started. Retrying cannot help. The event carries the code
+     * and nothing else: a window that does not word this cause holds no failed entry for the plugin (so it offers no Retry), and learns the rule from the plugin's inventory entry (types.PluginInfo.IDRefused).
+     */
+    UnloadIDRefused = "refused",
 };
 
 /**
@@ -328,7 +3556,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType5;
+        const $$createField2_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -393,10 +3621,93 @@ export class UpdatePayload {
     }
 }
 
+/**
+ * UserThemeRecord is an editable author document and its opaque write precondition.
+ * The revision belongs to this host session, not to the portable file.
+ */
+export class UserThemeRecord {
+    "id": string;
+    "revision": string;
+    "family": json$0.RawMessage;
+
+    /** Creates a new UserThemeRecord instance. */
+    constructor($$source: Partial<UserThemeRecord> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("family" in $$source)) {
+            this["family"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UserThemeRecord instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UserThemeRecord {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UserThemeRecord($$parsedSource as Partial<UserThemeRecord>);
+    }
+}
+
 // Private type creation functions
-const $$createType0 = types$0.PluginStateRecord.createFrom;
-const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = registry$0.PluginChannel.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = types$0.Incompatibility.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = $Create.Map($Create.Any, $Create.Any);
+const $$createType2 = IssuedParameters.createFrom;
+const $$createType3 = apperror$0.AppError.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = CredentialPrivilegeTier.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = CredentialTargetClaim.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = CredentialTypeDeclaration.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = CredentialSlotDeclaration.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = CredentialChoice.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = CredentialIssuance.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = IssuedLease.createFrom;
+const $$createType18 = IssuedConsumerLease.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = CredentialIssuerParameter.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = CredentialIssuerInput.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = CredentialSuggestion.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = CredentialFieldDeclaration.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = CredentialFieldGroup.createFrom;
+const $$createType29 = $Create.Array($$createType28);
+const $$createType30 = registry$0.PluginChannel.createFrom;
+const $$createType31 = $Create.Array($$createType30);
+const $$createType32 = RegistryRelease.createFrom;
+const $$createType33 = PluginUpdate.createFrom;
+const $$createType34 = $Create.Array($$createType33);
+const $$createType35 = PluginAutoUpdate.createFrom;
+const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = PluginUpdateFailure.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = PluginUpdateBlocked.createFrom;
+const $$createType40 = $Create.Array($$createType39);
+const $$createType41 = Registry.createFrom;
+const $$createType42 = $Create.Array($$createType41);
+const $$createType43 = registry$1.VersionInfo.createFrom;
+const $$createType44 = $Create.Array($$createType43);
+const $$createType45 = ThemeFamilyOwner.createFrom;
+const $$createType46 = $Create.Array($$createType45);
+const $$createType47 = ThemeLastSelected.createFrom;
+const $$createType48 = $Create.Nullable($$createType47);
+const $$createType49 = $Create.Array($Create.Any);
+const $$createType50 = AcceptedThemeFamily.createFrom;
+const $$createType51 = $Create.Array($$createType50);
+const $$createType52 = ThemeVariantIssue.createFrom;
+const $$createType53 = $Create.Array($$createType52);
+const $$createType54 = types$0.Incompatibility.createFrom;
+const $$createType55 = $Create.Nullable($$createType54);

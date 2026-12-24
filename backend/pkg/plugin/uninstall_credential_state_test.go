@@ -16,7 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -117,8 +117,8 @@ func newCredentialFixtureOver(t *testing.T, svc *appstate.Service, dbPath string
 		stateRoot:           svc.RootDir(),
 		pluginsRoot:         svc.Plugins(),
 		records:             make(map[string]*plugintypes.PluginRecord),
-		connlessControllers: make(map[sdktypes.Capability]plugintypes.Controller),
-		connfullControllers: make(map[sdktypes.Capability]plugintypes.LifecycleController),
+		connlessControllers: make(map[capability.Capability]plugintypes.Controller),
+		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
 		pluginOpsLocks:      make(map[string]*sync.Mutex),
@@ -126,7 +126,7 @@ func newCredentialFixtureOver(t *testing.T, svc *appstate.Service, dbPath string
 	}
 	pm.SetPluginStateReleaser(svc.ReleasePluginRoots)
 	f.settings = settings.NewController(pm.logger, store)
-	pm.connlessControllers[sdktypes.CapabilitySettings] = f.settings
+	pm.connlessControllers[capability.Settings] = f.settings
 	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) {
 		return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{
 			Providers: map[string]any{"settings": credentialSettingsProvider{onList: func() {
@@ -307,7 +307,7 @@ func TestUninstallRemovesHostSavedConnectionState(t *testing.T) {
 func TestUninstallLeavesCredentialStateAloneWhenRolledBack(t *testing.T) {
 	f := newCredentialFixture(t)
 	observer := newUninstallObserverStub()
-	f.pm.connlessControllers[sdktypes.CapabilityExec] = observer
+	f.pm.connlessControllers[capability.Exec] = observer
 	f.install(t)
 	f.save(t, map[string]any{"apiToken": credentialToken, "clientSecret": credentialSecret, "theme": "dark"})
 	heldStore, err := f.svc.PluginStore("flux")
@@ -367,8 +367,8 @@ func TestUninstallRunsTheErasureAfterDisposalAndBeforeTheMarkerIsRemoved(t *test
 			// connection-less, the resource controller connection-full.
 			connless, connfull := newUninstallObserverStub(), newUninstallObserverStub()
 			connless.onCall, connfull.onCall = disposed, disposed
-			pm.connlessControllers[sdktypes.CapabilityExec] = connless
-			pm.connfullControllers[sdktypes.CapabilityResource] = connfull
+			pm.connlessControllers[capability.Exec] = connless
+			pm.connfullControllers[capability.Resource] = connfull
 			var released []string
 			pm.SetPluginStateReleaser(func(id string) {
 				disposed()
@@ -401,7 +401,7 @@ func TestUninstallDoesNotNotifyObserversWhenItFails(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			pm := newTestManager(t)
 			observer := newUninstallObserverStub()
-			pm.connlessControllers[sdktypes.CapabilityExec] = observer
+			pm.connlessControllers[capability.Exec] = observer
 			installLoadedUIPlugin(t, pm)
 			switch failure {
 			case "unload":

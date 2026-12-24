@@ -6,5 +6,9 @@ export {
     DailyStat,
     DownloadStats,
     Review,
+    ThemeFamily,
+    ThemePresentation,
+    ThemeSummary,
+    ThemeVariant,
     VersionInfo
 } from "./models.js";

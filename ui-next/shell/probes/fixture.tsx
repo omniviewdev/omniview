@@ -10,17 +10,20 @@
 //   ?case=names&names=<json>   a sidebar whose one open group holds the entries the probe names, `[{ id, label, count }]` with `count` a number, `{ value, approximate: true }` or absent: the rows whose rooms the
 //                   long-name comparison with the mock reads (strip-probe.mjs, section `names`), and what a label that is cut says when it is pointed at (this case mounts the window's one tooltip)
 //   ?case=injected  the registration a probe puts in `window.__registration` before the page runs, an empty page: the frame compared with the mock's reference screen
-//   ?case=tabs&tabs=N&active=K   N tabs (default 5), the K-th on screen (default the last); `window.__tabs` is the model, `window.__commits` counts the commits of every render
+//   ?case=tabs&tabs=N&active=K   N tabs (default 5), the K-th on screen (default the last); tabs=N also works with other frames, e.g. bare or long. `window.__tabs` is the model, `window.__commits` counts commits.
 //   ?case=titles&pages=<json>   the tabs the probe names, `[{ title, scope? }]`, the first on screen: the text of the strip against the mock's (strip-probe.mjs, sections `titles` and `twins`; strip-text-cases.mjs)
 //   ?case=panel     the frame `full` and the bottom panel (panel/testing.tsx: the real model over the five tools the mock's host offers, the first of which has a `+`), closed; `window.__panel` is the model
 //                   a probe opens, fills and resizes, and `window.__lines()` reads every stream body's count; `window.__opened` lists the addresses a session card's link was asked to open (A21: a link that
 //                   cannot open must not appear in it)
+//   ?case=inspector the frame `full` and the right region (LH4b: the kit's `InspectorPanel` in the region, over the window's one menu host) over a page with one control, "Inspect", which opens it. `window.__inspector` is what the probe reads and drives:
+//                   `closed` counts the owner's `onClose` (the owner then stops registering the region, as a host does), `swap()` replaces the content in place and `drop()` stops registering it without being asked
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
-import { Button, ThemeProvider, TooltipHost, type IconName } from '@omniviewdev/kit';
+import { Button, InspectorPanel, MenuHost, ThemeProvider, TooltipHost, useMenu, type IconName } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
-import { Profiler, type ReactNode } from 'react';
-import type { ShellRegistration, ShellTreeNode } from '..';
+import { Profiler, useEffect, useState, type ReactNode } from 'react';
+import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ShellRegistration } from '..';
 import { staticTabs, StaticShell, STATIC_RAIL, type StaticPage } from '../testing';
 import type { ToolInput } from '../core/panel';
 import { StreamBody, staticPanel } from '../panel/testing';
@@ -120,14 +123,16 @@ const cases: Record<string, Case> = {
     ),
   },
   tabs: { described: full, page: () => <p>A page.</p> },
-  titles: { described: full, page: () => <p>A page.</p> },
+  // The recorded title truncation cases use the full, unscoped strip width. A tab's own qualifier still comes from the page descriptions below.
+  titles: { described: { ...full, scope: [] }, page: () => <p>A page.</p> },
   panel: { described: full, page: () => <></> },
+  inspector: { described: full, page: () => <></> },
 };
 
-/** The tools of the mock's host, in its order, under the kit's glyphs (the registry has none for a terminal or a log yet: every glyph is 16 px, which is all a tab's width reads). Names of the host's own tools, no plugin's. */
+/** The tools of the mock's host, in its order, under the kit's glyphs (the mock's own for the terminal and the log; the other three have none in the kit yet, and every glyph is 16 px, which is all a tab's width reads). Names of the host's own tools, no plugin's. */
 const PANEL_TOOLS: readonly ToolInput[] = [
-  { id: 'terminal', label: 'Terminal', icon: 'server', order: 10 },
-  { id: 'logs', label: 'Logs', icon: 'layers', order: 20 },
+  { id: 'terminal', label: 'Terminal', icon: 'square-terminal', order: 10 },
+  { id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 },
   { id: 'ports', label: 'Ports', icon: 'columns', order: 30 },
   { id: 'problems', label: 'Problems', icon: 'status-warning', order: 40 },
   { id: 'operations', label: 'Operations', icon: 'clock', order: 50 },
@@ -138,8 +143,8 @@ const chosen = cases[params.get('case') ?? 'full'] ?? cases.full;
 const Page = chosen.page;
 const { tab, path, ...registration } = chosen.described;
 
-/** The tabs of a case: one for a frame case; N for `?case=tabs`, each a page of its own, so no two read alike unless the probe asks. */
-const many = params.get('case') === 'tabs';
+/** Any frame can carry a crowded tab strip, so its scope and the strip's available room can be tested together. */
+const many = params.get('case') === 'tabs' || params.has('tabs');
 /** `?case=titles`: the tabs a probe names in the address, each a page of its own (a title and, when two read alike, the scope that tells them apart). */
 const titled = params.get('case') === 'titles';
 const titledPages = titled ? (JSON.parse(params.get('pages') ?? '[]') as ReadonlyArray<{ readonly title: string; readonly scope?: string }>) : [];
@@ -199,6 +204,78 @@ const panel =
 Reflect.set(window, '__panel', panel?.store);
 Reflect.set(window, '__lines', () => Object.fromEntries([...document.querySelectorAll('[data-fixture="stream"]')].map((el) => [el.getAttribute('data-session'), Number(el.getAttribute('data-lines'))])));
 
+/** What `?case=inspector` lets the probe read and drive: set once here, and the frame below sets what drives it. */
+const inspected: { closed: number; swap: () => void; bare: () => void; drop: () => void } = { closed: 0, swap: () => undefined, bare: () => undefined, drop: () => undefined };
+Reflect.set(window, '__inspector', inspected);
+
+function InspectorFrame() {
+  const [open, setOpen] = useState(false);
+  const [record, setRecord] = useState(1);
+  const [bare, setBare] = useState(false);
+  const menu = useMenu([
+    { kind: 'action', id: 'copy', label: 'Copy name', onSelect: () => undefined },
+    { kind: 'action', id: 'open-tab', label: 'Open in new tab', onSelect: () => undefined },
+  ]);
+  const close = () => {
+    inspected.closed += 1;
+    setOpen(false);
+  };
+
+  useEffect(() => {
+    inspected.swap = () => {
+      setRecord((value) => value + 1);
+    };
+
+    inspected.bare = () => {
+      setBare(true);
+      setRecord((value) => value + 1);
+    };
+
+    inspected.drop = () => {
+      setOpen(false);
+    };
+  }, []);
+  const inspector = open
+    ? {
+      label: 'Acme details',
+      onClose: close,
+      content: (
+        <InspectorPanel
+          title={`Entry ${String(record)}`}
+          icon="box"
+          meta="checkout · north-1"
+          status={{ role: 'running', label: 'Running' }}
+          rows={[
+            { label: 'Kind', value: 'Widget' },
+            { label: 'Version', value: '1.8.2' },
+            { label: 'Identifier', value: 'w-02048ad7d2f67a78c', mono: true, copyLabel: 'identifier' },
+            { label: 'Labels', value: ['checkout', 'backend', 'stable'] },
+          ]}
+          primary={bare ? undefined : { label: 'Open', icon: 'arrow-right', onSelect: () => undefined }}
+          menu={{ id: menu, key: `entry-${String(record)}` }}
+          onCopy={() => undefined}
+          onClose={close}
+        />
+      ),
+    }
+    : undefined;
+  return (
+    <StaticShell registration={{ ...registration, inspector }} tabs={tabs}>
+      <p>A page beside its quick view.</p>
+      <button
+        type="button"
+        data-fixture="opener"
+        onClick={() => {
+          setBare(false);
+          setOpen(true);
+        }}
+      >
+        Inspect
+      </button>
+    </StaticShell>
+  );
+}
+
 // Every commit of the shell's tree, so a probe can count what a tab switch costs. React's Profiler calls this once per commit that rendered something under it.
 const commits: Array<{ readonly phase: string; readonly actualDuration: number }> = [];
 Reflect.set(window, '__commits', commits);
@@ -211,21 +288,27 @@ createRoot(document.getElementById('root')!).render(
         commits.push({ phase, actualDuration });
       }}
     >
-      <StaticShell
-        registration={registration}
-        tabs={tabs}
-        panel={panel}
-        onNewTab={
-          many || titled
-            ? () => {
-              // The strip's `+`: a new page after the last one, through the model (the host's `+` opens a plugin's home page the same way).
-              tabs.open({ route: { plugin: 'acme', contribution: `p${String(tabs.getSnapshot().order.length)}` } }, { how: 'new' });
-            }
-            : undefined
-        }
-      >
-        <Page />
-      </StaticShell>
+      {params.get('case') === 'inspector' ? (
+        <MenuHost>
+          <InspectorFrame />
+        </MenuHost>
+      ) : (
+        <StaticShell
+          registration={registration}
+          tabs={tabs}
+          panel={panel}
+          onNewTab={
+            many || titled
+              ? () => {
+                // The strip's `+`: a new page after the last one, through the model (the host's `+` opens a plugin's home page the same way).
+                tabs.open({ route: { plugin: 'acme', contribution: `p${String(tabs.getSnapshot().order.length)}` } }, { how: 'new' });
+              }
+              : undefined
+          }
+        >
+          <Page />
+        </StaticShell>
+      )}
     </Profiler>
     {/* The one tooltip of the window, where the case reads what a label that is cut says when it is pointed at. */}
     {params.get('case') === 'names' ? <TooltipHost /> : null}

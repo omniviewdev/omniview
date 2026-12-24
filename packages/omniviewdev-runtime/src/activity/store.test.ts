@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ActivityStore, connectActivityStore } from './store';
-import type { ActivityRecord, ActivityChange, ActivitySnapshot } from './types';
+import type { ActivityAction, ActivityRecord, ActivityChange, ActivitySnapshot } from './types';
 
 function record(
   id: string,
@@ -21,18 +21,428 @@ function record(
   };
 }
 
+function streamingAttempt(attempt: 1 | 2) {
+  const receipt: ActivityRecord = {
+    ...record(`stream-${attempt}`, 2),
+    source: { pluginID: 'alpha', connectionID: 'cluster' },
+    action: {
+      id: 'refresh', label: 'Refresh', streaming: true, effect: 'write', scope: 'type', digest: 'a'.repeat(64),
+    },
+    task: { state: 'starting', cancellation: 'unsupported' },
+  };
+  const projected: ActivityRecord = {
+    ...receipt,
+    actor: { kind: 'you' },
+    retryRootId: 'stream-1',
+    attempt,
+    typeTarget: { provider: 'alpha', authority: 'authority', type: 'pod', scope: [] },
+    task: { state: 'starting', cancellation: 'available', cancelEffect: 'stop' },
+  };
+  return { receipt, projected };
+}
+
 describe('revisioned activity read model', () => {
+  it.each(['event before hydration', 'event after hydration'] as const)(
+    'permanently withdraws same-revision alert fixes (%s)',
+    (order) => {
+      const store = new ActivityStore();
+      const route = { connection: 'cluster' };
+      const reference = {
+        address: { provider: 'alpha', authority: 'authority', type: 'pod', scope: [], id: 'item' },
+      };
+      const open: ActivityAction = {
+        id: 'open', kind: 'navigate-resource', label: 'Open',
+        target: { pluginID: 'alpha', targetId: 'pod', representation: 'default', route, reference },
+      };
+      const fix: ActivityAction = {
+        id: 'fix', kind: 'resource-action', label: 'Fix',
+        intent: { pluginID: 'alpha', request: { action: 'restart', route, reference, input: { kind: 'null' } } },
+      };
+      const original: ActivityRecord = {
+        ...record('alert', 2), kind: 'alert', alert: { state: 'firing', key: 'pressure', occurrences: 1 },
+        presentation: { title: 'Pressure', actions: [open, fix] },
+      };
+      delete original.task;
+      const redacted = { ...original, presentation: { title: 'Pressure', actions: [open] } };
+      const snapshot = { revision: 5, records: [original] };
+      if (order === 'event after hydration') store.applySnapshot(snapshot);
+      store.applyChange({ revision: 5, records: [redacted] });
+
+      // A preceding Attach or snapshot response with the same durable
+      // revision cannot regrant authority.
+      store.applySnapshot(snapshot);
+      store.applyChange(snapshot);
+      expect(store.getSnapshot().records).toEqual([redacted]);
+
+      const refreshed: ActivityRecord = {
+        ...original, revision: 6, alert: { state: 'firing', key: 'pressure', occurrences: 2 },
+      };
+      store.applyChange({ revision: 6, records: [refreshed] });
+      store.applyChange({ revision: 5, records: [redacted] });
+      expect(store.getSnapshot().records).toEqual([refreshed]);
+    },
+  );
+
+  it.each(['change', 'snapshot'] as const)('fills retry metadata from an equal-revision host %s', (frame) => {
+    const store = new ActivityStore();
+    const receipt: ActivityRecord = {
+      ...record('attempt', 3),
+      task: { state: 'failed', cancellation: 'unsupported' },
+    };
+    const projected: ActivityRecord = {
+      ...receipt, actor: { kind: 'you' }, retryRootId: 'root', attempt: 2, retryEligible: true,
+      typeTarget: { provider: 'alpha', authority: 'authority', type: 'pod', scope: [] },
+    };
+    const observation = { revision: 3, records: [projected] };
+    store.applyRecord(receipt);
+    if (frame === 'change') store.applyChange(observation);
+    else store.applySnapshot(observation);
+    expect(store.getSnapshot().records).toEqual([projected]);
+  });
+
+  it('does not restore a scoped batch Cancel from an equal-revision change', () => {
+    const store = new ActivityStore();
+    const receipt = record('batch', 2);
+    const projected: ActivityRecord = {
+      ...receipt, batchSize: 2, task: { state: 'running', cancellation: 'unsupported' },
+    };
+    store.applyRecord(receipt);
+    store.applySnapshot({ revision: 2, records: [projected] });
+    store.applyChange({ revision: 2, records: [{ ...receipt, batchSize: 2 }] });
+    expect(store.getSnapshot().records).toEqual([projected]);
+  });
+
+  it.each([1, 2] as const)('exposes Stop when the host projects streaming attempt %i at its receipt revision', (attempt) => {
+    const store = new ActivityStore();
+    const { receipt, projected } = streamingAttempt(attempt);
+    store.applyRecord(receipt);
+    expect(store.getSnapshot().records).toEqual([receipt]);
+
+    store.applyChange({ revision: projected.revision, records: [projected] });
+    expect(store.getSnapshot().records).toEqual([projected]);
+
+    store.applyRecord(receipt);
+    expect(store.getSnapshot().records).toEqual([projected]);
+  });
+
+  describe.each<{ kind: string; available: ActivityRecord }>([
+    {
+      kind: 'batch',
+      available: {
+        ...record('batch', 2),
+        batchSize: 3,
+        task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+      },
+    },
+    { kind: 'streaming attempt', available: streamingAttempt(1).projected },
+    { kind: 'streaming retry', available: streamingAttempt(2).projected },
+  ])('$kind cancellation', ({ available }) => {
+    it.each(['available', 'unsupported'] as const)(
+      'reconciles the rebound caller’s %s projection with late frames',
+      (cancellation) => {
+        const store = new ActivityStore();
+        const unsupported: ActivityRecord = {
+          ...available,
+          task: { state: available.task!.state, cancellation: 'unsupported' },
+        };
+        const before = cancellation === 'available' ? unsupported : available;
+        const after = cancellation === 'available' ? available : unsupported;
+        const oldSnapshot = store.captureSnapshot();
+        store.applyChange({ revision: 3, records: [before] });
+        expect(store.getSnapshot().records).toEqual([before]);
+
+        const reboundSnapshot = store.captureSnapshot();
+        reboundSnapshot({ revision: 3, records: [after] });
+        expect(store.getSnapshot().records).toEqual([after]);
+
+        oldSnapshot({ revision: 3, records: [before] });
+        expect(store.getSnapshot().records).toEqual([after]);
+        store.applyChange({ revision: 3, records: [before] });
+        if (available.action?.streaming && cancellation === 'available') {
+          expect(store.getSnapshot().records).toEqual([unsupported]);
+          store.applySnapshot({ revision: 3, records: [available] });
+        }
+        expect(store.getSnapshot().records).toEqual([after]);
+        store.applyRecord(before);
+        expect(store.getSnapshot().records).toEqual([after]);
+
+        const finished: ActivityRecord = {
+          ...after, revision: 4, task: { state: 'succeeded', cancellation: 'unsupported' },
+        };
+        store.applyChange({ revision: 4, records: [finished] });
+        expect(store.getSnapshot().records).toEqual([finished]);
+      },
+    );
+  });
+
+  it.each(['before Ready', 'after Ready'] as const)('keeps the Ready Stop grant when Attach arrives %s', (order) => {
+    const store = new ActivityStore();
+    const { receipt, projected } = streamingAttempt(1);
+    const ready: ActivityRecord = {
+      ...projected, revision: 3, task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+    };
+    const attach = store.captureSnapshot();
+    const starting = { revision: 2, records: [{ ...projected, task: receipt.task }] };
+    if (order === 'before Ready') attach(starting);
+    store.applyChange({ revision: ready.revision, records: [ready] });
+    if (order === 'after Ready') attach(starting);
+    expect(store.getSnapshot().records).toEqual([ready]);
+  });
+
+  it.each(['snapshot', 'change'] as const)(
+    'accepts a caller denial from a %s despite newer durable hydration',
+    (source) => {
+      const store = new ActivityStore();
+      const { receipt, projected } = streamingAttempt(1);
+      store.applyChange({ revision: projected.revision, records: [projected] });
+      const formerCaller = store.captureSnapshot();
+      const replacementCaller = store.captureSnapshot();
+      const newer: ActivityRecord = {
+        ...projected, revision: 3, presentation: { ...projected.presentation, message: 'Still working' },
+      };
+      formerCaller({ revision: 4, records: [newer] });
+      expect(store.getSnapshot().records).toEqual([newer]);
+
+      const withdrawn = { ...newer, task: receipt.task };
+      replacementCaller({
+        revision: projected.revision,
+        records: [source === 'snapshot' ? { ...projected, task: receipt.task } : projected],
+      });
+      if (source === 'change') {
+        expect(store.getSnapshot().records).toEqual([newer]);
+        store.applyChange({ revision: withdrawn.revision, records: [withdrawn] });
+      }
+      expect(store.getSnapshot().records).toEqual([withdrawn]);
+    },
+  );
+
+  it('keeps an equal-revision Stop withdrawal until a read requested after the denial offers Stop', () => {
+    const store = new ActivityStore();
+    const { receipt, projected } = streamingAttempt(1);
+    const offer = { revision: projected.revision, records: [projected] };
+    store.applySnapshot(offer);
+    const obsolete = store.captureSnapshot();
+    const current = store.captureSnapshot();
+    const withdrawn = { ...projected, task: receipt.task };
+    store.applyChange({ revision: projected.revision, records: [withdrawn] });
+    expect(store.getSnapshot().records).toEqual([withdrawn]);
+
+    store.applyChange(offer);
+    obsolete(offer);
+    expect(store.getSnapshot().records).toEqual([withdrawn]);
+
+    current(offer);
+    expect(store.getSnapshot().records).toEqual([withdrawn]);
+
+    const fresh = store.captureSnapshot();
+    fresh(offer);
+    expect(store.getSnapshot().records).toEqual([projected]);
+  });
+
+  it.each(['before', 'after'] as const)('does not regrant batch Cancel from a newer receipt delivered %s caller denial', (order) => {
+    const store = new ActivityStore();
+    const granted: ActivityRecord = {
+      ...record('batch', 2), batchSize: 2,
+      task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+    };
+    store.applySnapshot({ revision: granted.revision, records: [granted] });
+    const updated = { ...granted, revision: 4, visibility: { ...granted.visibility, read: true } };
+    const denied: ActivityRecord = {
+      ...granted, revision: 3, task: { state: 'running', cancellation: 'unsupported' },
+    };
+    const snapshot = store.captureSnapshot();
+    if (order === 'before') {
+      store.applyRecord(updated);
+      expect(store.getSnapshot().records).toEqual([updated]);
+    }
+    snapshot({ revision: denied.revision, records: [denied] });
+    if (order === 'after') store.applyRecord(updated);
+    expect(store.getSnapshot().records).toEqual([{ ...updated, task: denied.task }]);
+  });
+
+  it.each([1, 2] as const)('shows a pending Stop only to the current owner of streaming attempt %i', (attempt) => {
+    const store = new ActivityStore();
+    const { receipt, projected } = streamingAttempt(attempt);
+    store.applyChange({ revision: projected.revision, records: [projected] });
+
+    const requested: ActivityRecord = {
+      ...projected, revision: 3, task: { state: 'running', cancellation: 'requested', cancelEffect: 'stop' },
+    };
+    store.applyRecord(requested);
+    expect(store.getSnapshot().records).toEqual([requested]);
+
+    const progress: ActivityRecord = {
+      ...receipt, revision: 4,
+      presentation: { ...receipt.presentation, progress: { kind: 'indeterminate', message: 'Finishing work' } },
+      task: { state: 'running', cancellation: 'unsupported' },
+    };
+    store.applyRecord(progress);
+    const ownerView: ActivityRecord = {
+      ...requested, revision: progress.revision, presentation: progress.presentation,
+    };
+    expect(store.getSnapshot().records).toEqual([ownerView]);
+
+    const oldSnapshot = store.captureSnapshot();
+    const reboundSnapshot = store.captureSnapshot();
+    const viewerView: ActivityRecord = { ...ownerView, task: progress.task };
+    reboundSnapshot({ revision: progress.revision, records: [viewerView] });
+    expect(store.getSnapshot().records).toEqual([viewerView]);
+
+    oldSnapshot({ revision: progress.revision, records: [ownerView] });
+    expect(store.getSnapshot().records).toEqual([viewerView]);
+    store.applyChange({ revision: progress.revision, records: [ownerView] });
+    expect(store.getSnapshot().records).toEqual([viewerView]);
+
+    const laterProgress = {
+      ...progress, revision: 5, presentation: { ...progress.presentation, message: 'Waiting for provider' },
+    };
+    store.applyRecord(laterProgress);
+    expect(store.getSnapshot().records).toEqual([
+      { ...viewerView, revision: laterProgress.revision, presentation: laterProgress.presentation },
+    ]);
+
+    const terminal: ActivityRecord = {
+      ...laterProgress, revision: 6, task: { state: 'succeeded', cancellation: 'unsupported' },
+    };
+    store.applyRecord(terminal);
+    expect(store.getSnapshot().records).toEqual([
+      { ...viewerView, revision: terminal.revision, presentation: terminal.presentation, task: terminal.task },
+    ]);
+    store.applyChange({ revision: ownerView.revision, records: [ownerView] });
+    expect(store.getSnapshot().records[0]?.task).toEqual(terminal.task);
+  });
+
+  it('keeps legacy task cancellation from ordinary receipts', () => {
+    const store = new ActivityStore();
+    const legacy: ActivityRecord = {
+      ...record('legacy', 1), task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+    };
+    const requested: ActivityRecord = {
+      ...legacy, revision: 2, task: { state: 'running', cancellation: 'requested', cancelEffect: 'stop' },
+    };
+    store.applyRecord(legacy);
+    expect(store.getSnapshot().records[0]?.task).toEqual(legacy.task);
+    store.applyRecord(requested);
+    expect(store.getSnapshot().records[0]?.task).toEqual(requested.task);
+  });
+
   it('merges hydration without rolling back newer records or removals', () => {
     const store = new ActivityStore();
-    store.applyChange({ revision: 6, record: record('task', 6, 'succeeded') });
-    store.applyChange({ revision: 7, removedIds: ['removed'] });
+    store.applyChange({
+      revision: 7,
+      records: [record('task', 6, 'succeeded')],
+      removedIds: ['removed'],
+    });
     store.applySnapshot({ revision: 5, records: [record('task', 5), record('removed', 4)] });
     expect(store.getSnapshot().records.map((item) => [item.id, item.revision])).toEqual([
       ['task', 6],
     ]);
-    store.applyChange({ revision: 3, record: record('stale', 3) });
-    store.applyChange({ revision: 6, record: record('removed', 6) });
-    expect(store.getSnapshot().records).toHaveLength(1);
+    store.applyChange({ revision: 3, records: [record('stale', 3)] });
+    store.applyChange({ revision: 6, records: [record('removed', 6)] });
+    expect(store.getSnapshot().records.map((item) => item.id)).toEqual(['task']);
+  });
+
+  it.each(['change', 'snapshot'] as const)('keeps host attribution when a %s races with tracked receipts', (source) => {
+    const store = new ActivityStore();
+    const receipt = record('action', 1);
+    const actor = { kind: 'you' } as const;
+    const observation = { revision: 1, records: [{ ...receipt, actor }] };
+    store.applyRecord(receipt);
+    if (source === 'change') store.applyChange(observation);
+    else store.applySnapshot(observation);
+    expect(store.getSnapshot().records).toEqual(observation.records);
+
+    const finished = record('action', 2, 'succeeded');
+    store.applyRecord(finished);
+    expect(store.getSnapshot().records).toEqual([{ ...finished, actor }]);
+  });
+
+  it('takes the actor but not the old state from an observation that follows a newer receipt', () => {
+    const store = new ActivityStore();
+    const finished = record('action', 2, 'succeeded');
+    const actor = { kind: 'you' } as const;
+    store.applyRecord(finished);
+    store.applyChange({ revision: 1, records: [{ ...record('action', 1), actor }] });
+    expect(store.getSnapshot().records).toEqual([{ ...finished, actor }]);
+  });
+
+  it('keeps the grant and origin across a newer receipt and a label-free change', () => {
+    const store = new ActivityStore();
+    const actor = { kind: 'automation', sessionLabel: 'grant-00' } as const;
+    const origin = { kind: 'fix', checkID: 'fixture-check', checkVersion: '1', findingID: 'issue', fixID: 'repair' } as const;
+    store.applyRecord(record('repair', 2));
+    store.applySnapshot({ revision: 1, records: [{ ...record('repair', 1), actor, origin }] });
+    expect(store.getSnapshot().records).toEqual([{ ...record('repair', 2), actor, origin }]);
+    store.applyRecord(record('repair', 3));
+    store.applyChange({ revision: 4, records: [{ ...record('repair', 4, 'succeeded'), actor: { kind: 'automation' }, origin }] });
+    expect(store.getSnapshot().records).toEqual([{ ...record('repair', 4, 'succeeded'), actor, origin }]);
+  });
+
+  it('keeps the label of an agent session that a snapshot gave when a change arrives without it', () => {
+    const store = new ActivityStore();
+    store.applySnapshot({
+      revision: 1,
+      records: [{ ...record('agent-task', 1), actor: { kind: 'agent', sessionLabel: '1234abcd' } }],
+    });
+
+    store.applyChange({
+      revision: 2,
+      records: [{ ...record('agent-task', 2, 'succeeded'), actor: { kind: 'agent' } }],
+    });
+
+    expect(store.getSnapshot().records.map((item) => [item.revision, item.actor])).toEqual([
+      [2, { kind: 'agent', sessionLabel: '1234abcd' }],
+    ]);
+  });
+
+  it('takes the label of an agent session from a snapshot at the revision of a record that came without one', () => {
+    const store = new ActivityStore();
+    store.applyChange({ revision: 3, records: [{ ...record('agent-task', 3), actor: { kind: 'agent' } }] });
+    expect(store.getSnapshot().records[0]?.actor).toEqual({ kind: 'agent' });
+
+    store.applySnapshot({
+      revision: 3,
+      records: [{ ...record('agent-task', 3), actor: { kind: 'agent', sessionLabel: '1234abcd' } }],
+    });
+
+    expect(store.getSnapshot().records[0]?.actor).toEqual({ kind: 'agent', sessionLabel: '1234abcd' });
+  });
+
+  it('shows no label for a session that no frame gave one for', () => {
+    const store = new ActivityStore();
+    store.applySnapshot({ revision: 1, records: [{ ...record('agent-task', 1), actor: { kind: 'agent' } }] });
+    store.applyChange({ revision: 2, records: [{ ...record('agent-task', 2, 'succeeded'), actor: { kind: 'agent' } }] });
+    store.applyChange({ revision: 3, records: [{ ...record('other-task', 3), actor: { kind: 'agent', sessionLabel: '1234abcd' } }] });
+
+    expect(store.getSnapshot().records.map((item) => [item.id, item.actor])).toEqual([
+      ['agent-task', { kind: 'agent' }],
+      ['other-task', { kind: 'agent', sessionLabel: '1234abcd' }],
+    ]);
+  });
+
+  it('publishes one coherent view for a batch with both records and removals', () => {
+    const store = new ActivityStore();
+    store.applyRecord(record('removed', 1));
+    const views: string[][] = [];
+    store.subscribe(() => views.push(store.getSnapshot().records.map((item) => item.id)));
+
+    store.applyChange({
+      revision: 6,
+      records: [record('first', 4), record('second', 5), record('removed', 6)],
+      removedIds: ['removed'],
+    });
+
+    expect(views).toEqual([['first', 'second']]);
+  });
+
+  it('does not revive records absent from a snapshot when a later batch overlaps it', () => {
+    const store = new ActivityStore();
+    store.applySnapshot({ revision: 5, records: [] });
+    store.applyChange({
+      revision: 7,
+      records: [record('before', 4), record('at', 5), record('after', 7)],
+    });
+    expect(store.getSnapshot().records.map((item) => item.id)).toEqual(['after']);
   });
 
   it('treats snapshot absence as a tombstone and never replays stale snapshots', () => {
@@ -40,16 +450,27 @@ describe('revisioned activity read model', () => {
     store.applyRecord(record('gone', 2));
     store.applySnapshot({ revision: 5, records: [] });
     store.applySnapshot({ revision: 3, records: [record('gone', 2)] });
-    store.applyChange({ revision: 4, record: record('gone', 4) });
+    store.applyChange({ revision: 4, records: [record('gone', 4)] });
     expect(store.getSnapshot().records).toEqual([]);
   });
 
-  it('accepts independent out-of-order events without losing unaffected records', () => {
+  it('accepts independent out-of-order records without losing newer updates or removals', () => {
     const store = new ActivityStore();
-    store.applyRecord(record('new', 9));
-    store.applyRecord(record('other', 8));
-    store.applyChange({ revision: 7, removedIds: ['new'] });
-    expect(store.getSnapshot().records).toHaveLength(2);
+    store.applyChange({
+      revision: 9,
+      records: [record('new', 8, 'succeeded'), record('latest', 9)],
+      removedIds: ['gone'],
+    });
+    store.applyChange({
+      revision: 7,
+      records: [record('gone', 5), record('new', 6), record('other', 7)],
+      removedIds: ['latest'],
+    });
+    expect(store.getSnapshot().records.map((item) => [item.id, item.revision])).toEqual([
+      ['latest', 9],
+      ['new', 8],
+      ['other', 7],
+    ]);
   });
 
   it('keeps every displayed active row pinned after completion until center closes', () => {
@@ -84,11 +505,18 @@ describe('revisioned activity read model', () => {
     const controller = new AbortController();
     const connection = connectActivityStore(store, client, controller.signal);
     await Promise.resolve();
-    listener({ revision: 2, record: record('task', 2, 'succeeded') });
-    attachment.resolve({ revision: 1, records: [record('task', 1)] });
+    listener({
+      revision: 4,
+      records: [record('task', 3, 'succeeded'), record('other', 4)],
+      removedIds: ['removed'],
+    });
+    attachment.resolve({ revision: 2, records: [record('removed', 1), record('task', 2)] });
     await connection;
     expect(order).toEqual(['listen', 'attach']);
-    expect(store.getSnapshot().records[0].task?.state).toBe('succeeded');
+    expect(store.getSnapshot().records.map((item) => [item.id, item.task?.state])).toEqual([
+      ['other', 'running'],
+      ['task', 'succeeded'],
+    ]);
     controller.abort();
     expect(stop).toHaveBeenCalledOnce();
     expect(client.unsubscribe).toHaveBeenCalledWith('view');

@@ -1,0 +1,10 @@
+@layer ov.components {
+  /* The placeholder of a first load: static bars that hold the layout of what loads (no shimmer, no pulse). It appears 250 ms after it mounts, with a 150 ms fade, so a fast read
+     never flashes one; under reduced motion the 250 ms stays and the fade goes. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+  }
+}

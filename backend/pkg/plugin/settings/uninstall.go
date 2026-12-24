@@ -57,6 +57,7 @@ func (c *controller) OnPluginUninstalled(pluginID string) error {
 	delete(c.hydrated, pluginID)
 	delete(c.clients, pluginID)
 	delete(c.schemaCache, pluginID)
+	delete(c.pageCache, pluginID)
 	delete(c.baseline, pluginID)
 	c.mu.Unlock()
 

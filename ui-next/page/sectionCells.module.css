@@ -1,0 +1,12 @@
+/* The cells of a section the host draws itself: a long text in a column that keeps its end. Host composition: layer ov.shell, above the kit's parts. */
+@layer ov.shell {
+  .tail {
+    min-width: 0;
+  }
+
+  /* An identifier, an address or a path: the code face. */
+  .code {
+    min-width: 0;
+    font-family: var(--ov-font-code);
+  }
+}

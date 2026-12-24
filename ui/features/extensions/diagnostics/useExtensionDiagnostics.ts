@@ -4,7 +4,7 @@ import { EXTENSION_REGISTRY } from '../store';
 import { assertDiagnosticSnapshotCurrent, captureExtensionSnapshot, lookupExtensionContext, recoverExtensionContribution } from './model';
 import type { DiagnosticLookupRequest, ExtensionDiagnosticSnapshot } from './types';
 import type { DiagnosticService } from './model';
-import { diagnosticRuntimeIdentity } from './runtimeIdentity';
+import { diagnosticRuntimeIdentity } from '../../../../packages/omniviewdev-runtime/src/diagnosticRuntimeIdentity';
 
 function createDiagnosticStore(service: DiagnosticService, windowName: string | null) {
   let cached: ExtensionDiagnosticSnapshot | undefined;

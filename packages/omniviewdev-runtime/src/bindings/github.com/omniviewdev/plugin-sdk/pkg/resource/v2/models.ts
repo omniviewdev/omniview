@@ -35,88 +35,13 @@ export class AccessRoute {
 }
 
 /**
- * ActionDescriptor advertises one named action's presentation and input/output
- * hints. Catalog action capability and invocation admission remain independent.
- */
-export class ActionDescriptor {
-    "id": string;
-    "label": string;
-    "description": string;
-    "icon": string;
-    "scope": ActionScope;
-    "streaming": boolean;
-
-    /**
-     * Nil schemas mean no schema was supplied, not that all inputs or outputs
-     * have been validated. Dispatch does not fill defaults from these schemas.
-     */
-    "paramsSchema"?: Schema | null;
-    "outputSchema"?: Schema | null;
-
-    /**
-     * Dangerous is a UI warning hint, never an authorization decision.
-     */
-    "dangerous"?: boolean;
-
-    /** Creates a new ActionDescriptor instance. */
-    constructor($$source: Partial<ActionDescriptor> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("label" in $$source)) {
-            this["label"] = "";
-        }
-        if (!("description" in $$source)) {
-            this["description"] = "";
-        }
-        if (!("icon" in $$source)) {
-            this["icon"] = "";
-        }
-        if (!("scope" in $$source)) {
-            this["scope"] = ActionScope.$zero;
-        }
-        if (!("streaming" in $$source)) {
-            this["streaming"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ActionDescriptor instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ActionDescriptor {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ActionDescriptor($$parsedSource as Partial<ActionDescriptor>);
-    }
-}
-
-/**
- * ActionRequest invokes an independently declared named operation on exactly one target.
- * Input preserves canonical Value scalar kinds and remains borrowed for the call.
+ * ActionRequest invokes an independently declared named operation on one of four
+ * targets, which Scope tells apart: an instance action names a Reference, a type
+ * action a TypeTarget, a connection action only its Route, and a plugin action
+ * neither a target nor a route. Input preserves canonical Value scalar kinds and
+ * remains borrowed for the call.
  */
 export type ActionRequest = any;
-
-/**
- * ActionScope distinguishes object actions from type-level actions. It is
- * descriptive metadata, not authority to widen a request's admitted reference.
- */
-export enum ActionScope {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * ActionScopeInstance associates an action with an exact resource reference.
-     */
-    ActionScopeInstance = "instance",
-
-    /**
-     * ActionScopeType associates an action with a resource type rather than an instance.
-     */
-    ActionScopeType = "type",
-};
 
 export class ActivityAction {
     "id": string;
@@ -483,7 +408,124 @@ export class Count {
 export type Coverage = any;
 
 /**
- * EdgeDirection orients a descriptor relative to the source resource.
+ * DerivedFacts is what a provider derived from the native object while it
+ * built the observation. Facts, part facts and link facts share one namespace,
+ * declared by the type's ResourceType.Facts with one kind per name.
+ */
+export class DerivedFacts {
+    "facts"?: { [_ in string]?: FactValue };
+    "parts"?: DerivedPart[];
+    "links"?: DerivedLink[];
+
+    /** Creates a new DerivedFacts instance. */
+    constructor($$source: Partial<DerivedFacts> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DerivedFacts instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DerivedFacts {
+        const $$createField0_0 = $$createType17;
+        const $$createField1_0 = $$createType19;
+        const $$createField2_0 = $$createType21;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField0_0($$parsedSource["facts"]);
+        }
+        if ("parts" in $$parsedSource) {
+            $$parsedSource["parts"] = $$createField1_0($$parsedSource["parts"]);
+        }
+        if ("links" in $$parsedSource) {
+            $$parsedSource["links"] = $$createField2_0($$parsedSource["links"]);
+        }
+        return new DerivedFacts($$parsedSource as Partial<DerivedFacts>);
+    }
+}
+
+/**
+ * DerivedLink relates the observed object to another resource. The observed
+ * object holds the link, and Direction says which end of the relationship it is:
+ * EdgeOutgoing when it is the origin, EdgeIncoming when it is the destination,
+ * and EdgeSymmetric for RelSameResource alone. Relation is a relationship of the
+ * vocabulary (see RelationshipType). UID is the target's incarnation when known;
+ * when Target also carries an incarnation the two must agree. Consumers treat
+ * links as a set.
+ */
+export class DerivedLink {
+    "relation": string;
+    "direction"?: EdgeDirection;
+    "target": ResourceReference;
+    "uid"?: string;
+    "facts"?: { [_ in string]?: FactValue };
+
+    /** Creates a new DerivedLink instance. */
+    constructor($$source: Partial<DerivedLink> = {}) {
+        if (!("relation" in $$source)) {
+            this["relation"] = "";
+        }
+        if (!("target" in $$source)) {
+            this["target"] = (new ResourceReference());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DerivedLink instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DerivedLink {
+        const $$createField2_0 = $$createType22;
+        const $$createField4_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField2_0($$parsedSource["target"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField4_0($$parsedSource["facts"]);
+        }
+        return new DerivedLink($$parsedSource as Partial<DerivedLink>);
+    }
+}
+
+/**
+ * DerivedPart is a named part of an observed object, such as one container
+ * of a Pod. Category uses the fact-name syntax; (Category, Name) is unique.
+ */
+export class DerivedPart {
+    "category": string;
+    "name": string;
+    "facts"?: { [_ in string]?: FactValue };
+
+    /** Creates a new DerivedPart instance. */
+    constructor($$source: Partial<DerivedPart> = {}) {
+        if (!("category" in $$source)) {
+            this["category"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DerivedPart instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DerivedPart {
+        const $$createField2_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField2_0($$parsedSource["facts"]);
+        }
+        return new DerivedPart($$parsedSource as Partial<DerivedPart>);
+    }
+}
+
+/**
+ * EdgeDirection orients a relationship relative to the resource that states it:
+ * the source of a RelationshipDescriptor, or the observed object of a DerivedLink.
  * The empty value is the explicit outgoing direction, not unknown direction.
  */
 export enum EdgeDirection {
@@ -501,6 +543,12 @@ export enum EdgeDirection {
      * EdgeIncoming places the source at the destination of the relationship.
      */
     EdgeIncoming = "incoming",
+
+    /**
+     * EdgeSymmetric says the relationship has no origin and no destination. Only
+     * RelSameResource is symmetric, and it takes no other direction.
+     */
+    EdgeSymmetric = "symmetric",
 };
 
 /**
@@ -533,7 +581,7 @@ export class EnumerateRequest {
      * Creates a new EnumerateRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): EnumerateRequest {
-        const $$createField0_0 = $$createType17;
+        const $$createField0_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -566,6 +614,137 @@ export enum EventSeverity {
      */
     SeverityError = "error",
 };
+
+/**
+ * ExtractorMethod names how a RelationshipExtractor reads link evidence from
+ * the body of its source resource. Any other value is refused.
+ */
+export enum ExtractorMethod {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * MethodFieldPath reads the IDs of the targets from FieldPath.
+     */
+    MethodFieldPath = "fieldPath",
+
+    /**
+     * MethodLabelSelector reads a plain label map from FieldPath, such as a
+     * Service's spec.selector. An empty or absent map selects nothing.
+     */
+    MethodLabelSelector = "labelSelector",
+
+    /**
+     * MethodLabelSelectorObject reads a LabelSelector object, {matchLabels,
+     * matchExpressions}, from FieldPath, such as a NetworkPolicy's spec.podSelector.
+     * An empty object selects every target in the declared target scope; an
+     * absent one selects nothing.
+     */
+    MethodLabelSelectorObject = "labelSelectorObject",
+};
+
+/**
+ * FactField declares one derived fact a provider may emit for a resource type:
+ * on the entity, on its parts or on its links. Name matches
+ * [a-z][a-zA-Z0-9.]{0,63}. The host derives name, type, labels and one fact per
+ * identity or query dimension (such as namespace) for every observation, and
+ * the name of every part, so a provider never declares or emits those names.
+ */
+export class FactField {
+    "name": string;
+    "kind": FactKind;
+    "description"?: string;
+
+    /**
+     * Track optionally says what a host that keeps resource history does with
+     * the fact: FactTrackChanges, FactTrackLatest or FactTrackNone. Empty is the
+     * default, FactTrackLatest. A plugin sends it only to a host that announced
+     * FeatureHistoryDeclarations.
+     */
+    "track"?: FactTrack;
+
+    /** Creates a new FactField instance. */
+    constructor($$source: Partial<FactField> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = FactKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FactField instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FactField {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FactField($$parsedSource as Partial<FactField>);
+    }
+}
+
+/**
+ * FactKind names the value shape of a derived fact.
+ */
+export enum FactKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    FactKindString = "string",
+    FactKindStrings = "strings",
+    FactKindStringMap = "stringMap",
+    FactKindBool = "bool",
+    FactKindNumber = "number",
+};
+
+/**
+ * FactTrack says what a host that keeps resource history does with one declared
+ * fact, wherever the fact appears: on the object, on its parts and on its links.
+ * Choose it by how the fact behaves.
+ */
+export enum FactTrack {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * FactTrackChanges records every change of the value with its time, so
+     * history can show the value at any moment and when it changed. Use it for a
+     * fact that changes a few times in an object's life and whose changes people
+     * look for: a phase, an image, a desired replica count, a chart version.
+     */
+    FactTrackChanges = "changes",
+
+    /**
+     * FactTrackLatest keeps only the latest value, overwritten in place. A change
+     * of the value does not start a new version of the object, and a version that
+     * ends for another reason keeps the last value it saw. Use it for a counter or
+     * a gauge that moves often and is worth having as last known context but not
+     * as a timeline, such as a restart count. It is the default, because it cannot
+     * flood history however often the value changes.
+     */
+    FactTrackLatest = "latest",
+
+    /**
+     * FactTrackNone never records the fact. Use it for a fact that is only shown
+     * (an icon URL), that never changes (it restates the type), or that is too
+     * volatile or too large to be worth keeping.
+     */
+    FactTrackNone = "none",
+};
+
+/**
+ * FactValue holds exactly one value. A non-nil empty Strings or StringMap is a
+ * set value. JSON encodes the value itself: a string, an array of strings, an
+ * object of strings, a boolean or a number.
+ */
+export type FactValue = any;
 
 /**
  * Feature reports availability of an ancillary transport trait, not support for
@@ -603,6 +782,11 @@ export enum Feature {
     FeatureScopeValues = "scopeValues",
 
     /**
+     * FeatureScopeValuesWatch enables change signals for the values of a scope dimension.
+     */
+    FeatureScopeValuesWatch = "scopeValuesWatch",
+
+    /**
      * FeaturePresentation enables resource presentation metadata.
      */
     FeaturePresentation = "presentation",
@@ -618,7 +802,10 @@ export enum Feature {
     FeatureSchemaDocuments = "schemaDocuments",
 
     /**
-     * FeatureRelationships enables scoped relationship resolution.
+     * FeatureRelationships announces that the provider declares relationships
+     * (GetRelationships). The name is kept for hosts that already read it. A
+     * provider no longer resolves links: a host that sent the removed
+     * resolveRelationships operation gets UNSUPPORTED.
      */
     FeatureRelationships = "relationships",
 
@@ -651,6 +838,238 @@ export enum Feature {
      * featureLegacyBestEffortUpdates is accepted for old providers but grants no transport.
      */
     featureLegacyBestEffortUpdates = "bestEffortUpdates",
+
+    /**
+     * FeatureDerivedFacts is announced by a host that reads derived facts:
+     * ResourceType.Facts and Links, Record.Derived and SourceObservation.Derived.
+     * A plugin sends them only on calls that announce it, so a host that predates
+     * them never receives fields its strict admission would refuse.
+     */
+    FeatureDerivedFacts = "derivedFacts",
+
+    /**
+     * FeatureEnvironmentIdentity is announced by a host that reads environment
+     * fingerprints: ResourceType.Environment. A plugin sends them only on calls
+     * that announce it, so a host that predates them never receives a field its
+     * strict admission would refuse. A host built on an SDK that has them announces
+     * it with every call, and a plugin built on one that does not ignores the
+     * announcement.
+     */
+    FeatureEnvironmentIdentity = "environmentIdentity",
+
+    /**
+     * FeatureHistoryDeclarations is announced by a host that reads history
+     * declarations: ResourceType.History and FactField.Track. A plugin sends them
+     * only on calls that announce it, so a host that predates them never receives
+     * a field its strict admission would refuse, and a host that announces
+     * FeatureDerivedFacts alone still receives the facts without their tracking.
+     * A host built on an SDK that has them announces it with every call, and a
+     * plugin built on one that does not ignores the announcement.
+     */
+    FeatureHistoryDeclarations = "historyDeclarations",
+
+    /**
+     * FeatureActionCancellation is stated by a plugin whose SDK serves CancelAction,
+     * honours ActionRequest.OperationID and the deadline of an action descriptor, and
+     * sends a terminal event after ready. A host that reads action events announces it
+     * with every call, and a plugin states it only to a host that announced it, so a
+     * host that predates it, which refuses a trait it does not know and does not start
+     * the plugin, is never told. A host offers Cancel on an action, and sends an
+     * operation ID, only to a plugin that states it.
+     */
+    FeatureActionCancellation = "actionCancellation",
+
+    /**
+     * FeaturePreparedActions states that the resource transport verifies both
+     * advertised membership and exact scoped admission for pinned actions.
+     * A host may skip client discovery only after its peer states this trait.
+     */
+    FeaturePreparedActions = "preparedActions",
+
+    /**
+     * FeatureActionReceipts enables affected-resource evidence on action streams.
+     * A plugin states it and sends affected events only to a host that announces it.
+     * It does not guarantee that a provider reports evidence for any given action.
+     */
+    FeatureActionReceipts = "actionReceipts",
+
+    /**
+     * FeatureActionPreview is stated by a plugin whose SDK answers a dry run: a request
+     * with dry_run set goes to the provider's PreviewAction, never to its Action, and is
+     * answered with a Preview. A host that reads previews announces it with every call,
+     * and a plugin states it only to a host that announced it, so a host that predates it,
+     * which refuses a trait it does not know and does not start the plugin, is never told.
+     * A host sends dry_run, and offers a preview, only to a plugin that states it, and only
+     * for an action whose descriptor declares preview dryRun: the trait says the plugin can
+     * answer a dry run, and the descriptor says which actions it answers for.
+     */
+    FeatureActionPreview = "actionPreview",
+
+    /**
+     * FeatureActionRevision is stated by a plugin whose writes can be pinned to the
+     * revision of their preview. A host that reads preview revisions announces it with
+     * every call: a plugin states it, and puts revision in a preview, only for such a
+     * host, since an older one refuses a member it does not know. A host sends
+     * ExpectedRevision only to a plugin that states it, which writes nothing and answers
+     * CONFLICT when the object is no longer at that revision, checked atomically with the
+     * write. A provider of a Controller declares it with Registration.PinsRevision.
+     */
+    FeatureActionRevision = "actionRevision",
+
+    /**
+     * FeatureActionAccess is stated by a plugin whose SDK answers the provider arm of
+     * availability: whether the person's own credential allows an action. A host that
+     * reads the answers announces it with every call, and a plugin states it only to a
+     * host that announced it, so a host that predates it is never told. A host asks, with
+     * the actionAccess ancillary operation, only a plugin that states it, and only about
+     * actions whose descriptor declares Availability.Provider. A plugin that declares the
+     * arm and does not implement ActionAccessor fails registration, and the trait is
+     * withdrawn from one that lists it without implementing the interface.
+     */
+    FeatureActionAccess = "actionAccess",
+
+    /**
+     * FeatureLinkKeys is announced by a host that reads key declarations:
+     * ResourceType.Keys, Catalog.KeyKinds, Catalog.ConnectionKeys and
+     * HistoryPolicy.RecordListings. A plugin sends them only on calls that announce
+     * it, so a host that predates them never receives a field its strict admission
+     * would refuse. A host built on an SDK that has them announces it with every
+     * call, and a plugin built on one that does not ignores the announcement. A
+     * condition on a key (KeyField.When) came after the trait and travels under it,
+     * so a host built on an SDK from before the condition refuses a catalog that
+     * declares one: a plugin that declares conditions needs a host that reads them.
+     */
+    FeatureLinkKeys = "linkKeys",
+
+    /**
+     * FeatureCatalogUnread is announced by a host that reads Catalog.Unread. A plugin
+     * sends the member only on calls that announce it, so a host that predates it never
+     * receives a field its strict admission would refuse.
+     */
+    FeatureCatalogUnread = "catalogUnread",
+
+    /**
+     * FeatureConnectionKeys is announced by a host that reads the keys a connection
+     * holds from its configuration: types.Connection.Keys. A plugin sends them only on
+     * calls that announce it, whether the call carries a connection, a list of them or
+     * the status of one, so a host that predates them never receives a member of a
+     * connection that its strict decoder would refuse and loses none of its
+     * connections. FeatureLinkKeys is not the same: a host that announces it reads the
+     * declarations of a catalog and may still have no such member. A host built on an
+     * SDK that has the member announces it with every call, and a plugin built on one
+     * that does not ignores the announcement.
+     */
+    FeatureConnectionKeys = "connectionKeys",
+
+    /**
+     * FeatureConnectionSignIn is announced by a host that reads how a connection signs
+     * in: types.Connection.SignIn. A plugin sends it only on calls that announce it, for
+     * the reason that FeatureConnectionKeys gives.
+     */
+    FeatureConnectionSignIn = "connectionSignIn",
+
+    /**
+     * FeatureConnectionFormerIDs is announced by a host that reads former ids and
+     * stated by a plugin, and a plugin sends neither trait nor member to a host that
+     * did not announce it.
+     * 
+     * State it only if every connection the plugin lists carries, in
+     * types.Connection.FormerIDs, every id that this same connection ever had: a
+     * host that trusts it applies no rule saved for another id, so one missed id
+     * can turn a connection that a person blocked into an allowed one. If an id
+     * cannot be listed (there are more than types.MaxFormerIDs, or one is too
+     * long), do not state the trait. A plugin whose ids never changed states it and
+     * lists none.
+     */
+    FeatureConnectionFormerIDs = "connectionFormerIds",
+
+    /**
+     * FeaturePointReads is announced by a host that reads Dimension.SelectsID and
+     * opens point reads (see ScopeForPointRead). A plugin sends the declaration only
+     * on calls that announce it, so a host that predates it never receives a field its
+     * strict admission would refuse and never builds a point scope. A plugin reads a
+     * source opened without the announcement as a collection, whatever its scope, so
+     * such a host keeps the enumeration it had. A host built on an SDK that has it
+     * announces it with every call and source open. A plugin built on an SDK that does
+     * not ignores the announcement and declares no dimension that selects an ID, so the
+     * host keeps reading the collection that holds the record.
+     */
+    FeaturePointReads = "pointReads",
+
+    /**
+     * FeatureSearchMetadata is announced by a host that reads the words a search matches on a
+     * resource type: ResourceType.ShortNames, Categories and Keywords. A plugin sends them only on
+     * calls that announce it, so a host that predates them never receives a field its strict
+     * admission would refuse. A host built on an SDK that has them announces it with every call. A
+     * plugin built on an SDK that does not ignores the announcement and declares none. The keywords
+     * of an action descriptor (action.Descriptor.Keywords) are not under it: a descriptor member
+     * travels as it always has, so a plugin that declares them needs a host built on this SDK.
+     */
+    FeatureSearchMetadata = "searchMetadata",
+
+    /**
+     * FeatureTypePresentation is announced by a host that reads type presentation:
+     * ResourceType.Presentation, the column hints, status roles, conditions and
+     * read-only paths of a type, as data. A plugin sends the block only on calls that
+     * announce it, so a host that predates it never receives a field its strict
+     * admission would refuse. A host built on an SDK that has it announces it with
+     * every call, and a plugin built on one that does not ignores the announcement
+     * and declares no block, so the host serves no schema list or detail of its types
+     * from data. It is not FeaturePresentation, which serves the column definitions
+     * of the earlier interface.
+     */
+    FeatureTypePresentation = "typePresentation",
+
+    /**
+     * FeatureStatusConditions is announced by a host that reads
+     * TypePresentation.StatusConditions. A plugin sends the member only on calls that
+     * announce it, so a host that reads type presentation from before the member never
+     * receives a field its strict admission would refuse: it is sent the rest of the
+     * block and takes the status word from StatusField. A plugin built on an SDK
+     * without the member ignores the announcement and declares none.
+     */
+    FeatureStatusConditions = "statusConditions",
+
+    /**
+     * FeatureAgentValues is announced by a host that reads
+     * ResourceType.AgentValues. A plugin sends the member only on calls that
+     * announce it, so a host that predates it never receives a field its strict
+     * admission would refuse; such a host may hide nothing by type. A plugin built
+     * on an SDK without the member declares none. A host announces it only once it
+     * applies ResourceType.HiddenFromAgents.
+     */
+    FeatureAgentValues = "agentValues",
+
+    /**
+     * FeatureMutationDryRun is stated by a plugin whose SDK reads MutationRequest.DryRun
+     * and Capability.DryRun, and refuses a dry run, before its provider is called, for a
+     * capability that does not declare it. A host that reads capabilities with the flag
+     * announces it with every call, and a plugin states it, and sends the flag in its
+     * catalog, only to a host that announced it, so a host that predates it, which refuses
+     * a trait it does not know and does not start the plugin, is never told. A host sends
+     * DryRun only to a plugin that states it and only for a create or update capability
+     * that declares DryRun: a plugin on an SDK from before the field ignores an unknown
+     * dry_run on the wire and performs the write, so the host never sends one to it. A
+     * catalog that declares Capability.DryRun needs the plugin to state the trait, or the
+     * catalog is refused.
+     */
+    FeatureMutationDryRun = "mutationDryRun",
+
+    /**
+     * FeatureMutationPatch is stated by a plugin whose SDK reads MutationRequest.Patch
+     * and Capability.Patch, delivers a patch to PatchMutator and never to Mutate, and
+     * refuses a patch, before its provider is called, for a capability that does not
+     * declare it. A host that reads capabilities with the flag announces it with every
+     * call, and a plugin states it, and sends the flag in its catalog, only to a host
+     * that announced it, so a host that predates it is never told. A host sends Patch
+     * only to a plugin that states it and only for an update capability that declares
+     * Patch: a plugin on an SDK from before the field refuses an unknown patch field
+     * on the wire, or reads an update with no input as a write of nothing, so the host
+     * never sends one to it. A catalog that declares Capability.Patch needs the plugin
+     * to state the trait, or the catalog is refused. A host that cannot send a patch
+     * offers whole-object edits only.
+     */
+    FeatureMutationPatch = "mutationPatch",
 };
 
 /**
@@ -674,7 +1093,7 @@ export class FeatureSet {
      * Creates a new FeatureSet instance from a string or object.
      */
     static createFrom($$source: any = {}): FeatureSet {
-        const $$createField0_0 = $$createType18;
+        const $$createField0_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("traits" in $$parsedSource) {
             $$parsedSource["traits"] = $$createField0_0($$parsedSource["traits"]);
@@ -713,7 +1132,7 @@ export class GetRequest {
      */
     static createFrom($$source: any = {}): GetRequest {
         const $$createField0_0 = $$createType10;
-        const $$createField1_0 = $$createType19;
+        const $$createField1_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -847,6 +1266,38 @@ export enum Operation {
 };
 
 /**
+ * Part names one part of a resource that has no address of its own, such as a
+ * container of a pod or a condition of a node. Kind and Name are opaque text:
+ * the SDK never splits, normalizes or case-folds them, and the plugin that owns
+ * the resource decides what they mean. The one rule the SDK holds them to is
+ * the one of ValidateSubject: not empty, valid UTF-8 and at most MaxPartTextBytes.
+ */
+export class Part {
+    "kind": string;
+    "name": string;
+
+    /** Creates a new Part instance. */
+    constructor($$source: Partial<Part> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Part instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Part {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Part($$parsedSource as Partial<Part>);
+    }
+}
+
+/**
  * QueryScope intersects constraints across dimensions. Each declared query
  * dimension must appear exactly once, including unrestricted dimensions.
  * Nil or empty scope therefore applies only to a type with no query dimensions;
@@ -922,6 +1373,13 @@ export class Record {
      */
     "sourceRevision"?: string | null;
 
+    /**
+     * Derived carries facts the provider derived from the native object while
+     * it built this record (see FactExtractor). A source observation built from
+     * the record carries them. Nil means none.
+     */
+    "derived"?: DerivedFacts | null;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("reference" in $$source)) {
@@ -944,14 +1402,18 @@ export class Record {
      * Creates a new Record instance from a string or object.
      */
     static createFrom($$source: any = {}): Record {
-        const $$createField0_0 = $$createType19;
-        const $$createField2_0 = $$createType20;
+        const $$createField0_0 = $$createType22;
+        const $$createField2_0 = $$createType25;
+        const $$createField5_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
         }
         if ("representation" in $$parsedSource) {
             $$parsedSource["representation"] = $$createField2_0($$parsedSource["representation"]);
+        }
+        if ("derived" in $$parsedSource) {
+            $$parsedSource["derived"] = $$createField5_0($$parsedSource["derived"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }
@@ -968,6 +1430,12 @@ export class RelationshipDescriptor {
     "label": string;
     "inverseLabel"?: string;
     "cardinality"?: string;
+
+    /**
+     * Direction says whether the source is the origin or the destination of the
+     * relationship, or neither (EdgeSymmetric, RelSameResource alone). HeldBySource
+     * says whether the source is also the end that records it.
+     */
     "direction"?: EdgeDirection;
 
     /**
@@ -1008,9 +1476,9 @@ export class RelationshipDescriptor {
      * Creates a new RelationshipDescriptor instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationshipDescriptor {
-        const $$createField6_0 = $$createType22;
-        const $$createField7_0 = $$createType24;
-        const $$createField8_0 = $$createType26;
+        const $$createField6_0 = $$createType29;
+        const $$createField7_0 = $$createType31;
+        const $$createField8_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("extractor" in $$parsedSource) {
             $$parsedSource["extractor"] = $$createField6_0($$parsedSource["extractor"]);
@@ -1030,14 +1498,14 @@ export class RelationshipDescriptor {
  * labels and field values cannot supply target authority or replace host bindings.
  */
 export class RelationshipExtractor {
-    "method": string;
+    "method": ExtractorMethod;
     "fieldPath"?: string;
     "labelSelector"?: { [_ in string]?: string };
 
     /** Creates a new RelationshipExtractor instance. */
     constructor($$source: Partial<RelationshipExtractor> = {}) {
         if (!("method" in $$source)) {
-            this["method"] = "";
+            this["method"] = ExtractorMethod.$zero;
         }
 
         Object.assign(this, $$source);
@@ -1057,46 +1525,10 @@ export class RelationshipExtractor {
 }
 
 /**
- * RelationshipTarget carries independently bound target identity and access.
- * Route must come from an explicit matching host binding, not source authority.
- */
-export class RelationshipTarget {
-    "reference": ResourceReference;
-    "route": AccessRoute;
-    "displayName"?: string;
-
-    /** Creates a new RelationshipTarget instance. */
-    constructor($$source: Partial<RelationshipTarget> = {}) {
-        if (!("reference" in $$source)) {
-            this["reference"] = (new ResourceReference());
-        }
-        if (!("route" in $$source)) {
-            this["route"] = (new AccessRoute());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new RelationshipTarget instance from a string or object.
-     */
-    static createFrom($$source: any = {}): RelationshipTarget {
-        const $$createField0_0 = $$createType19;
-        const $$createField1_0 = $$createType10;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("reference" in $$parsedSource) {
-            $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
-        }
-        if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
-        }
-        return new RelationshipTarget($$parsedSource as Partial<RelationshipTarget>);
-    }
-}
-
-/**
  * RelationshipType describes the semantic link; it does not authorize following
- * that link or accessing its target.
+ * that link or accessing its target. The vocabulary is closed: the core types
+ * below, and a plugin's own relation named <plugin>.<name>. Valid tells them
+ * from any other text, Symmetric and HolderDirection give each core type its sense.
  */
 export enum RelationshipType {
     /**
@@ -1138,6 +1570,26 @@ export enum RelationshipType {
      * RelSelects links a selector to a matching resource.
      */
     RelSelects = "selects",
+
+    /**
+     * RelSameResource links two resources that are one real thing seen twice. It is the only symmetric core type.
+     */
+    RelSameResource = "same_resource",
+
+    /**
+     * RelBackedBy links a resource to the resource that supplies what it is made of, such as a volume to its disk.
+     */
+    RelBackedBy = "backed_by",
+
+    /**
+     * RelAuthenticatesWith links a resource to the credential or identity it signs in with.
+     */
+    RelAuthenticatesWith = "authenticates_with",
+
+    /**
+     * RelIssuedBy links a credential to the issuer that issued it.
+     */
+    RelIssuedBy = "issued_by",
 };
 
 /**
@@ -1166,44 +1618,6 @@ export class Representation {
     static createFrom($$source: any = {}): Representation {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Representation($$parsedSource as Partial<Representation>);
-    }
-}
-
-/**
- * ResolvedRelationship returns concrete observed links under one descriptor.
- * Empty Targets cannot stand in for unsupported resolution or a missing binding.
- * Result slices and nested descriptor containers must remain stable for callers.
- */
-export class ResolvedRelationship {
-    "descriptor": RelationshipDescriptor;
-    "targets": RelationshipTarget[];
-
-    /** Creates a new ResolvedRelationship instance. */
-    constructor($$source: Partial<ResolvedRelationship> = {}) {
-        if (!("descriptor" in $$source)) {
-            this["descriptor"] = (new RelationshipDescriptor());
-        }
-        if (!("targets" in $$source)) {
-            this["targets"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ResolvedRelationship instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ResolvedRelationship {
-        const $$createField0_0 = $$createType27;
-        const $$createField1_0 = $$createType29;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("descriptor" in $$parsedSource) {
-            $$parsedSource["descriptor"] = $$createField0_0($$parsedSource["descriptor"]);
-        }
-        if ("targets" in $$parsedSource) {
-            $$parsedSource["targets"] = $$createField1_0($$parsedSource["targets"]);
-        }
-        return new ResolvedRelationship($$parsedSource as Partial<ResolvedRelationship>);
     }
 }
 
@@ -1259,7 +1673,7 @@ export class ResourceDefinition {
      * Creates a new ResourceDefinition instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceDefinition {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("columnDefs" in $$parsedSource) {
             $$parsedSource["columnDefs"] = $$createField0_0($$parsedSource["columnDefs"]);
@@ -1348,7 +1762,7 @@ export class ResourceGroup {
      * Creates a new ResourceGroup instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceGroup {
-        const $$createField4_0 = $$createType32;
+        const $$createField4_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resources" in $$parsedSource) {
             $$parsedSource["resources"] = $$createField4_0($$parsedSource["resources"]);
@@ -1382,7 +1796,7 @@ export class ResourceHealth {
      * Creates a new ResourceHealth instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceHealth {
-        const $$createField4_0 = $$createType34;
+        const $$createField4_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("conditions" in $$parsedSource) {
             $$parsedSource["conditions"] = $$createField4_0($$parsedSource["conditions"]);
@@ -1427,7 +1841,7 @@ export class ResourceLink {
      */
     static createFrom($$source: any = {}): ResourceLink {
         const $$createField2_0 = $$createType11;
-        const $$createField4_0 = $$createType26;
+        const $$createField4_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("typeMap" in $$parsedSource) {
             $$parsedSource["typeMap"] = $$createField2_0($$parsedSource["typeMap"]);
@@ -1472,7 +1886,7 @@ export class ResourceNavigationIntent {
      */
     static createFrom($$source: any = {}): ResourceNavigationIntent {
         const $$createField2_0 = $$createType10;
-        const $$createField3_0 = $$createType19;
+        const $$createField3_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField2_0($$parsedSource["route"]);
@@ -1496,12 +1910,24 @@ export class ResourceNavigationIntent {
  * restores it. Title, Suggestions, and Err never cross. The host still owns
  * redaction, canonical AppError provenance, and recovery policy; provider text
  * and classification never grant permission.
+ * 
+ * Fields names what is wrong with the input of a failed action or mutation, one
+ * public sentence per place. A key is a JSON Pointer (RFC 6901) into the action's
+ * params or the mutation's body, 1 to 256 bytes; a value is a public sentence of 1 to
+ * 200 bytes of valid UTF-8; at most 32 entries (see plugin.MaxErrorFields,
+ * plugin.MaxErrorFieldKeyBytes and plugin.MaxErrorFieldValueBytes). It crosses the
+ * resource transport beside Message, in the same status, only when a Message is
+ * carried (not for PROVIDER_ERROR); a map that breaks a bound, or holds a control
+ * character, is dropped whole, never cut. The public-safe rule of Message holds for
+ * each value: no credentials, private configuration or raw native diagnostics.
+ * Error does not serialize it.
  */
 export class ResourceOperationError {
     "code": string;
     "title": string;
     "message": string;
     "suggestions"?: string[];
+    "fields"?: { [_ in string]?: string };
 
     /** Creates a new ResourceOperationError instance. */
     constructor($$source: Partial<ResourceOperationError> = {}) {
@@ -1522,10 +1948,14 @@ export class ResourceOperationError {
      * Creates a new ResourceOperationError instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceOperationError {
-        const $$createField3_0 = $$createType32;
+        const $$createField3_0 = $$createType36;
+        const $$createField4_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField3_0($$parsedSource["suggestions"]);
+        }
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField4_0($$parsedSource["fields"]);
         }
         return new ResourceOperationError($$parsedSource as Partial<ResourceOperationError>);
     }
@@ -1557,12 +1987,6 @@ export class ResourceReference {
         return new ResourceReference($$parsedSource as Partial<ResourceReference>);
     }
 }
-
-/**
- * Schema is the retained action-schema convenience subset. It is not P07's
- * normalized resource schema and does not claim support for omitted constraints.
- */
-export type Schema = any;
 
 /**
  * SchemaBinding distinguishes known absence from failed schema acquisition.
@@ -1601,7 +2025,7 @@ export class SchemaDocument {
      * Creates a new SchemaDocument instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaDocument {
-        const $$createField0_0 = $$createType35;
+        const $$createField0_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -1742,12 +2166,49 @@ export class SourceCoverage {
      * Creates a new SourceCoverage instance from a string or object.
      */
     static createFrom($$source: any = {}): SourceCoverage {
-        const $$createField2_0 = $$createType32;
+        const $$createField2_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("limitations" in $$parsedSource) {
             $$parsedSource["limitations"] = $$createField2_0($$parsedSource["limitations"]);
         }
         return new SourceCoverage($$parsedSource as Partial<SourceCoverage>);
+    }
+}
+
+/**
+ * TypeActionTarget selects a resource type without inventing an object identity.
+ * Authority is host-issued; Scope selects declared query dimensions.
+ */
+export class TypeActionTarget {
+    "provider": string;
+    "authority": string;
+    "type": string;
+    "scope": QueryScope;
+
+    /** Creates a new TypeActionTarget instance. */
+    constructor($$source: Partial<TypeActionTarget> = {}) {
+        if (!("provider" in $$source)) {
+            this["provider"] = "";
+        }
+        if (!("authority" in $$source)) {
+            this["authority"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("scope" in $$source)) {
+            this["scope"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TypeActionTarget instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TypeActionTarget {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TypeActionTarget($$parsedSource as Partial<TypeActionTarget>);
     }
 }
 
@@ -1781,22 +2242,26 @@ const $$createType13 = $Create.Nullable($$createType12);
 const $$createType14 = ConnectionMetadataError.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
 const $$createType16 = $Create.Map($Create.Any, $Create.Any);
-const $$createType17 = ReadTarget.createFrom;
-const $$createType18 = $Create.Array($Create.Any);
-const $$createType19 = ResourceReference.createFrom;
-const $$createType20 = Representation.createFrom;
-const $$createType21 = RelationshipExtractor.createFrom;
-const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = ScopeEntry.createFrom;
-const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = ScopeExtractor.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = RelationshipDescriptor.createFrom;
-const $$createType28 = RelationshipTarget.createFrom;
-const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = ColumnDefinition.createFrom;
+const $$createType17 = $Create.Map($Create.Any, $Create.Any);
+const $$createType18 = DerivedPart.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = DerivedLink.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = ResourceReference.createFrom;
+const $$createType23 = ReadTarget.createFrom;
+const $$createType24 = $Create.Array($Create.Any);
+const $$createType25 = Representation.createFrom;
+const $$createType26 = DerivedFacts.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = RelationshipExtractor.createFrom;
+const $$createType29 = $Create.Nullable($$createType28);
+const $$createType30 = ScopeEntry.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = $Create.Array($Create.Any);
-const $$createType33 = HealthCondition.createFrom;
-const $$createType34 = $Create.Array($$createType33);
-const $$createType35 = SchemaDocumentReference.createFrom;
+const $$createType32 = ScopeExtractor.createFrom;
+const $$createType33 = $Create.Array($$createType32);
+const $$createType34 = ColumnDefinition.createFrom;
+const $$createType35 = $Create.Array($$createType34);
+const $$createType36 = $Create.Array($Create.Any);
+const $$createType37 = HealthCondition.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = SchemaDocumentReference.createFrom;

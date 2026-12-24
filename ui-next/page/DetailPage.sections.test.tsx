@@ -1,0 +1,1103 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LinkProvider, type Cell, type LinkHandler } from '@omniviewdev/kit';
+import type { DetailPageDefinition, DetailSection, DetailSource, DetailTableColumn, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import { DetailFocus } from '../plugins/host/DetailFocus';
+import { createLinkHandler } from '../plugins/host/links';
+import type { TabsStore } from '../shell';
+import { StagedPageContext } from '../shell/tabs/settle';
+import { DetailPage } from './DetailPage';
+import { forgetRefusals } from './sectionCells';
+
+// jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and it has no canvas to measure text on.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 600 : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 1117 : 0;
+} });
+
+// A section is the plugin's data and the plugin's cells, and an Overview is the aggregate of independent reads: one section that cannot be drawn is that section's failure, said in its own card, and the page's header and every
+// other section stay (S2 of the review of HM3b). The page is plugin-agnostic, so the tests are too: an invented widget in an invented bay.
+
+const definition: DetailPageDefinition = {
+  kind: 'Widget',
+  tile: { icon: 'box' },
+  identity: { name: 'name' },
+  tabs: [{ id: 'overview', label: 'Overview' }],
+};
+
+type Bay = { readonly key: string; readonly name: string };
+const BAYS: readonly Bay[] = [
+  { key: 'b1', name: 'north bay' },
+  { key: 'b2', name: 'south bay' },
+];
+
+/** What the key of a row of the Bays table does: it throws while the test says the plugin's code is broken (a failure of the section, which is its boundary's). A cell that throws is the cell's. */
+const plugin = { broken: true };
+
+const columns: ReadonlyArray<DetailTableColumn<Bay>> = [{ id: 'name', header: 'Name', cell: (row) => ({ kind: 'text', text: row.name }) }];
+
+const text = (words: string): Cell => ({ kind: 'text', text: words });
+
+const bayKey = (row: Bay): string => {
+  if (plugin.broken) {
+    throw new Error('SECRET the key of the plugin');
+  }
+
+  return row.key;
+};
+
+const bays: DetailSection = { id: 'bays', kind: 'table', title: 'Bays', columns, rows: BAYS, getRowKey: bayKey };
+const details: DetailSection = { id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Site', cell: text('north') }] };
+const recent: DetailSection = { id: 'recent', kind: 'list', title: 'Recent', rows: [{ id: 'moved', title: text('lathe-4 was moved'), detail: 'Two days ago', meta: text('2') }] };
+
+const viewOf = (sections: readonly DetailSection[], layer?: DetailView['layer']): DetailView => ({
+  state: { role: 'running', label: 'Running' },
+  ...(layer === undefined ? {} : { layer }),
+  tabs: { overview: { kind: 'overview', sections } },
+});
+
+const sourceOf = (sections: readonly DetailSection[], layer?: DetailView['layer']): DetailSource => ({ state: { kind: 'ready' }, view: viewOf(sections, layer), refreshing: false, refresh: async () => undefined });
+
+const page = (sections: readonly DetailSection[], layer?: DetailView['layer']) => <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={sourceOf(sections, layer)} />;
+
+const section = (id: string): HTMLElement => {
+  const found = document.querySelector<HTMLElement>(`[data-detail-section="${id}"]`);
+  if (found === null) {
+    throw new Error(`the page draws no section "${id}"`);
+  }
+
+  return found;
+};
+
+/** What stays when one section cannot be drawn: the header, and each section that was fine, drawn. */
+function expectTheRestStays(): void {
+  expect(screen.getByRole('heading', { level: 1, name: 'lathe-4' })).toBeInTheDocument();
+  expect(within(section('details')).getByText('north')).toBeInTheDocument();
+  expect(within(section('recent')).getByRole('list', { name: 'Recent' })).toHaveTextContent('lathe-4 was moved');
+}
+
+beforeEach(() => {
+  forgetRefusals();
+  plugin.broken = true;
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+type Refused = { readonly refusal: string; readonly value: unknown };
+
+/** The first value of the runtime's golden corpus of refused cells for each code: what a plugin could send that the host must not draw. */
+function refusedCells(): ReadonlyMap<string, unknown> {
+  const where = join(dirname(fileURLToPath(import.meta.url)), '../../packages/omniviewdev-runtime/src/ui/contract/cell-corpus/invalid');
+  const first = new Map<string, unknown>();
+  for (const file of readdirSync(where).filter((name) => name.endsWith('.json')).sort()) {
+    const { refusal, value } = JSON.parse(readFileSync(join(where, file), 'utf8')) as Refused;
+    if (!first.has(refusal)) {
+      first.set(refusal, value);
+    }
+  }
+
+  return first;
+}
+
+const REFUSED = refusedCells();
+
+describe('the cells of a section', () => {
+  it('draws a key-value row, a list row and a table cell through the vocabulary, each as the kit draws that kind', () => {
+    plugin.broken = false;
+    const ok: DetailSection = {
+      id: 'states',
+      kind: 'kv',
+      title: 'States',
+      rows: [
+        { label: 'Health', cell: { kind: 'status', label: 'Degraded', role: 'attention' } },
+        { label: 'Serial', cell: { kind: 'text', text: 'LX-0042', mono: true } },
+        { label: 'Quota', cell: { kind: 'quantity', value: 1_572_864, unit: 'bytes' } },
+        { label: 'Spare', cell: { kind: 'none' } },
+      ],
+    };
+    render(page([ok, bays, recent]));
+
+    const states = within(section('states'));
+    expect(states.getByText('Degraded')).toBeInTheDocument();
+    expect(states.getByText('LX-0042')).toBeInTheDocument();
+    expect(states.getByText('2 MiB')).toBeInTheDocument();
+    expect(states.getByRole('img', { name: 'Not applicable' })).toBeInTheDocument();
+    expect(within(section('bays')).getByText('north bay')).toBeInTheDocument();
+    expect(within(section('recent')).getByRole('list', { name: 'Recent' })).toHaveTextContent('lathe-4 was moved');
+    expect(within(section('recent')).getByText('2')).toBeInTheDocument();
+  });
+
+  it('draws the text of a key-value row as the row\'s own words, which wrap in their column, and not as the cell\'s one clipped line; its tip and code face stay', () => {
+    plugin.broken = false;
+    const long = 'RollingUpdate · surge 25% · unavailable 25%';
+    const words: DetailSection = {
+      id: 'words',
+      kind: 'kv',
+      title: 'Words',
+      rows: [
+        { label: 'Strategy', cell: text(long) },
+        { label: 'Selector', cell: { kind: 'text', text: 'app=orders-api', mono: true, tip: 'the selector' } },
+      ],
+    };
+    render(page([words]));
+
+    const [strategy, selector] = [...section('words').querySelectorAll('[data-ov-part="value"]')];
+    expect(strategy?.children).toHaveLength(0);
+    expect(strategy).toHaveTextContent(long);
+    expect(selector?.querySelector('[data-ov-tip="the selector"]')).toHaveTextContent('app=orders-api');
+  });
+
+  it.each([...REFUSED])('draws a value the host refuses (%s) as the dash and logs its code and nothing the plugin sent, and the rest of the section stays', (code, value) => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const bad = { kind: 'kv', id: 'bad', title: 'Bad', rows: [{ label: 'Site', cell: text('north') }, { label: 'Shaft', cell: value }] } as unknown as DetailSection;
+    const table = { ...bays, id: 'table', columns: [{ id: 'name', header: 'Name', cell: (row: Bay) => (row.key === 'b1' ? value : text(row.name)) }] } as unknown as DetailSection;
+    const list = { id: 'list', kind: 'list', title: 'List', rows: [{ id: 'one', title: text('one'), meta: value }, { id: 'two', title: value }] } as unknown as DetailSection;
+    render(page([bad, table, list]));
+
+    expect(within(section('bad')).getByText('north')).toBeInTheDocument();
+    expect(within(section('bad')).getByRole('img', { name: 'No shaft' })).toBeInTheDocument();
+    expect(within(section('table')).getByText('south bay')).toBeInTheDocument();
+    expect(within(section('table')).getAllByRole('img', { name: 'No name' })).toHaveLength(1);
+    expect(within(section('list')).getAllByRole('img', { name: 'No value' })).toHaveLength(1);
+    expect(within(section('list')).getAllByRole('img', { name: 'No title' })).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    const said = vi.mocked(console.warn).mock.calls.map((call) => call.join(' '));
+    expect(said.length).toBeGreaterThan(0);
+    expect(said.every((line) => line.includes(`refused: ${code}`) && !line.includes('SECRET'))).toBe(true);
+  });
+
+  it('logs the refusal of a cell once while the plugin keeps giving the same one, and again for another', () => {
+    plugin.broken = false;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const wrong = { kind: 'age' };
+    const view = (cell: unknown): DetailSection => ({ id: 'bad', kind: 'kv', title: 'Bad', rows: [{ label: 'Site', cell }] }) as unknown as DetailSection;
+    const { rerender } = render(page([view(wrong)]));
+
+    rerender(page([view(wrong)]));
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    rerender(page([view({ kind: 'nothing' })]));
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('admission is complete and inert', () => {
+  const warned = (): string[] => vi.mocked(console.warn).mock.calls.map((call) => call.join(' '));
+  const kv = (id: string, cell: unknown): DetailSection => ({ id, kind: 'kv', title: 'T', rows: [{ label: 'Site', cell }] }) as unknown as DetailSection;
+
+  it('logs the code of a refusal and nothing else: not the id of the section, not what the plugin sent', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(page([kv('SECRET-section-id', { kind: 'age', at: 'SECRET-value' })]));
+
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] a cell of a key-value section was refused: field']]);
+  });
+
+  it('logs once for each kind of section and code, however many cells or sections are refused', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(page([kv('a', { kind: 'age' }), kv('b', { kind: 'age' }), kv('c', { kind: 'text', text: 1 }), kv('d', { kind: 'nothing' }), { id: 'recent', kind: 'list', title: 'Recent', rows: [{ id: 'x', title: { kind: 'age' } }] } as unknown as DetailSection]));
+
+    expect(warned().sort()).toEqual([
+      '[detail] a cell of a key-value section was refused: field',
+      '[detail] a cell of a key-value section was refused: kind',
+      '[detail] a cell of a list section was refused: field',
+    ]);
+  });
+
+  it('draws the dash for the label of a pair and leaves out the detail of a row when they are not plain text, and never draws a node it is given', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const node = <b data-testid="node">SECRET node</b>;
+    const wrongLabel = { id: 'k', kind: 'kv', title: 'K', rows: [{ label: node, cell: text('north') }] } as unknown as DetailSection;
+    const wrongDetail = { id: 'l', kind: 'list', title: 'L', rows: [{ id: 'one', title: text('one'), detail: node }, { id: 'two', title: text('two'), detail: 'a plain line' }] } as unknown as DetailSection;
+    render(page([wrongLabel, wrongDetail]));
+
+    expect(screen.queryByTestId('node')).toBeNull();
+    expect(within(section('k')).getByText('north')).toBeInTheDocument();
+    expect(within(section('k')).getByText('—')).toBeInTheDocument();
+    expect(within(section('l')).getByText('one')).toBeInTheDocument();
+    expect(within(section('l')).getByText('two')).toBeInTheDocument();
+    expect(section('l')).toHaveTextContent('a plain line');
+    expect(warned().sort()).toEqual(['[detail] a cell of a key-value section was refused: field', '[detail] a cell of a list section was refused: field']);
+  });
+
+  it('draws the cell it admitted, whatever the plugin does to its object afterwards, and reads no getter and no member that is not enumerable', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const given: { kind: string; text: unknown; tip?: string } = { kind: 'text', text: 'north' };
+    const reads = vi.fn(() => 'SECRET');
+    const getter: Record<string, unknown> = { kind: 'text' };
+    Object.defineProperty(getter, 'text', { enumerable: true, get: reads });
+    const hidden = { kind: 'text', text: 'quiet' };
+    Object.defineProperty(hidden, 'tip', { enumerable: false, value: 'SECRET tip' });
+    const rows = [{ label: 'Site', cell: given }, { label: 'Shaft', cell: getter }, { label: 'Quiet', cell: hidden }];
+    const make = (): DetailSection => ({ id: 'kv', kind: 'kv', title: 'T', rows }) as unknown as DetailSection;
+    const { rerender } = render(page([make()]));
+
+    given.text = <i data-testid="swapped">SECRET</i>;
+    rerender(page([make()]));
+
+    expect(within(section('kv')).getByText('north')).toBeInTheDocument();
+    expect(screen.queryByTestId('swapped')).toBeNull();
+    expect(reads).not.toHaveBeenCalled();
+    expect(within(section('kv')).getByRole('img', { name: 'No shaft' })).toBeInTheDocument();
+    expect(section('kv').querySelector('[data-ov-tip="SECRET tip"]')).toBeNull();
+    expect(within(section('kv')).getByText('quiet')).toBeInTheDocument();
+  });
+
+  it('draws no more than the limits allow of a section whatever it is given, and says in a fixed line how many it left out', () => {
+    plugin.broken = false;
+    const many = (n: number) => Array.from({ length: n }, (_, i) => i);
+    const pairs: DetailSection = { id: 'pairs', kind: 'kv', title: 'Pairs', rows: many(500).map((i) => ({ label: `k${String(i)}`, cell: text('v') })) };
+    const items: DetailSection = { id: 'items', kind: 'list', title: 'Items', rows: many(1000).map((i) => ({ id: `r${String(i)}`, title: text('t') })) };
+    const wide: DetailSection = {
+      id: 'wide',
+      kind: 'table',
+      title: 'Wide',
+      columns: many(40).map((i) => ({ id: `c${String(i)}`, header: `C${String(i)}`, cell: () => text('x') })),
+      rows: many(2000),
+      getRowKey: (row: number) => String(row),
+    };
+    render(page([pairs, items, wide]));
+
+    expect(section('pairs').querySelectorAll('[data-ov-part="row"]')).toHaveLength(128);
+    expect(section('pairs')).toHaveTextContent('372 more not shown');
+    expect(section('items').querySelectorAll('li')).toHaveLength(200);
+    expect(section('items')).toHaveTextContent('800 more not shown');
+    expect(section('wide').querySelectorAll('[role="columnheader"]').length).toBeLessThanOrEqual(24);
+    expect(section('wide')).toHaveTextContent(/more not shown/);
+  });
+
+  it('draws the first sections of a view and no more than the limit of them', () => {
+    plugin.broken = false;
+    const sections = Array.from({ length: 100 }, (_, i): DetailSection => ({ id: `s${String(i)}`, kind: 'kv', title: `S${String(i)}`, rows: [{ label: 'A', cell: text('b') }] }));
+    render(page(sections));
+
+    expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(64);
+    expect(document.querySelector('[data-detail-section="s63"]')).not.toBeNull();
+    expect(document.querySelector('[data-detail-section="s64"]')).toBeNull();
+  });
+
+  it('shares what a view may draw among its sections: the cells of the first sections are drawn, the rest are left out whole', () => {
+    plugin.broken = false;
+    const table = (id: string): DetailSection => ({
+      id,
+      kind: 'table',
+      title: id,
+      columns: Array.from({ length: 20 }, (_, i) => ({ id: `c${String(i)}`, header: `C${String(i)}`, cell: () => text('x') })),
+      rows: Array.from({ length: 400 }, (_, i) => i),
+      getRowKey: (row: number) => String(row),
+    });
+    render(page([table('t1'), table('t2'), table('t3')]));
+
+    expect(section('t1')).not.toHaveTextContent(/more not shown/);
+    expect(section('t2')).toHaveTextContent('300 more not shown');
+    expect(document.querySelector('[data-detail-section="t3"]')).toBeNull();
+  });
+});
+
+describe('a long text', () => {
+  const image = `registry.example.io/orders/orders-api@sha256:${'0123456789abcdef'.repeat(4)}`;
+
+  it('is drawn whole in a pair, a list title and a table cell: an image reference of 160 units is not a dash, and its whole is in the tip', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const long = `${image}:${'t'.repeat(160 - image.length - 1)}`;
+    expect(long).toHaveLength(160);
+    const pair: DetailSection = { id: 'pair', kind: 'kv', title: 'Pair', rows: [{ label: 'Image', cell: { kind: 'text', text: long, mono: true } }] };
+    const row: DetailSection = { id: 'row', kind: 'list', title: 'Row', rows: [{ id: 'one', title: { kind: 'text', text: long } }] };
+    const cells: DetailSection = { id: 'cells', kind: 'table', title: 'Cells', columns: [{ id: 'image', header: 'Image', cell: () => ({ kind: 'text', text: long, mono: true }) }], rows: BAYS, getRowKey: (bay: Bay) => bay.key };
+    render(page([pair, row, cells]));
+
+    expect(within(section('pair')).getByText(long)).toBeInTheDocument();
+    expect(section('row')).toHaveTextContent(long);
+    expect(section('cells').querySelector(`[data-ov-tip="${long}"]`)).not.toBeNull();
+    expect(screen.queryByRole('img', { name: /No / })).toBeNull();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('is clipped over 512 units, with the mark in the last place: drawn, never refused, and nothing is logged', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const long = `${'x'.repeat(599)}!`;
+    const pair: DetailSection = { id: 'pair', kind: 'kv', title: 'Pair', rows: [{ label: 'Message', cell: { kind: 'text', text: long } }] };
+    const row: DetailSection = { id: 'row', kind: 'list', title: 'Row', rows: [{ id: 'one', title: { kind: 'text', text: long }, meta: { kind: 'ref', text: long } }] };
+    const cells: DetailSection = { id: 'cells', kind: 'table', title: 'Cells', columns: [{ id: 'm', header: 'M', cell: () => ({ kind: 'text', text: long }) }], rows: BAYS, getRowKey: (bay: Bay) => bay.key };
+    render(page([pair, row, cells]));
+
+    const clipped = `${'x'.repeat(511)}…`;
+    expect(within(section('pair')).getByText(clipped)).toBeInTheDocument();
+    expect(section('row')).toHaveTextContent(clipped);
+    expect(section('cells').querySelector(`[data-ov-full="${clipped}"]`)).not.toBeNull();
+    expect(screen.queryByRole('img', { name: /^No / })).toBeNull();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps the status and its word when only its tip is over the limit, and clips the tip', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const conditions: DetailSection = {
+      id: 'conditions',
+      kind: 'table',
+      title: 'Conditions',
+      columns: [
+        { id: 'type', header: 'Type', cell: () => text('Placed') },
+        { id: 'status', header: 'Status', cell: () => ({ kind: 'status', label: 'Unschedulable', role: 'error', tip: 'm'.repeat(600) }) },
+      ],
+      rows: BAYS,
+      getRowKey: (bay: Bay) => bay.key,
+    };
+    render(page([conditions]));
+
+    expect(section('conditions')).toHaveTextContent('Unschedulable');
+    expect(section('conditions').querySelector('[data-ov-role="error"]')?.getAttribute('data-ov-tip')).toBe(`${'m'.repeat(511)}…`);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('clips the label of a pair over 128 units, and the detail of a row over 512', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const pair: DetailSection = { id: 'pair', kind: 'kv', title: 'Pair', rows: [{ label: 'l'.repeat(200), cell: text('north') }] };
+    const row: DetailSection = { id: 'row', kind: 'list', title: 'Row', rows: [{ id: 'one', title: text('one'), detail: 'd'.repeat(600) }] };
+    render(page([pair, row]));
+
+    expect(within(section('pair')).getByText(`${'l'.repeat(127)}…`)).toBeInTheDocument();
+    expect(section('row')).toHaveTextContent(`${'d'.repeat(511)}…`);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('draws the first 63 of 80 tags and says how many it left out as one more tag', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const items = Array.from({ length: 80 }, (_, i) => ({ text: `tag${String(i)}` }));
+    render(page([{ id: 'pair', kind: 'kv', title: 'Pair', rows: [{ label: 'Labels', cell: { kind: 'tags', items } }] }]));
+
+    expect(section('pair')).toHaveTextContent('tag0');
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(screen.queryByRole('img', { name: 'No labels' })).toBeNull();
+  });
+
+  it('clips one cell that two columns share for each column\'s own keepEnd', () => {
+    plugin.broken = false;
+    const shared = { kind: 'text', text: `${'p'.repeat(600)}/last-segment` } as const;
+    const table: DetailSection = {
+      id: 'parts',
+      kind: 'table',
+      title: 'Parts',
+      columns: [
+        { id: 'a', header: 'A', keepEnd: () => 5, cell: () => shared },
+        { id: 'b', header: 'B', keepEnd: () => 12, cell: () => shared },
+      ],
+      rows: BAYS.slice(0, 1),
+      getRowKey: (bay: Bay) => bay.key,
+    };
+    render(page([table]));
+
+    const drawn = [...section('parts').querySelectorAll('[data-ov-full]')].map((each) => each.getAttribute('data-ov-full'));
+    expect(drawn).toEqual([`${'p'.repeat(506)}…gment`, `${'p'.repeat(499)}…last-segment`]);
+  });
+
+  it('keeps the tail of a clipped text in a column that says keepEnd', () => {
+    plugin.broken = false;
+    const long = `${'p'.repeat(600)}/last-segment`;
+    const table: DetailSection = {
+      id: 'parts',
+      kind: 'table',
+      title: 'Parts',
+      columns: [{ id: 'path', header: 'Path', keepEnd: () => 8, cell: () => ({ kind: 'text', text: long, mono: true }) }],
+      rows: BAYS,
+      getRowKey: (bay: Bay) => bay.key,
+    };
+    render(page([table]));
+
+    expect(section('parts').querySelector('[data-ov-full]')?.getAttribute('data-ov-full')).toBe(`${'p'.repeat(503)}…-segment`);
+  });
+
+  it('still refuses a wrong shape, with its code: a number where a text is, a kind that is not the vocabulary\'s', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warned = (): string[] => vi.mocked(console.warn).mock.calls.map((call) => call.join(' '));
+    const wrong = (cell: unknown): DetailSection => ({ id: `s${JSON.stringify(cell).length}`, kind: 'kv', title: 'T', rows: [{ label: 'Site', cell }] }) as unknown as DetailSection;
+    render(page([wrong({ kind: 'text', text: 5 }), wrong({ kind: 'nothing', text: 'x'.repeat(600) })]));
+
+    expect(screen.getAllByRole('img', { name: 'No site' })).toHaveLength(2);
+    expect(warned().sort()).toEqual(['[detail] a cell of a key-value section was refused: field', '[detail] a cell of a key-value section was refused: kind']);
+  });
+});
+
+describe('the view of a page is read once, as data', () => {
+  it('draws the page without a section whose kind is an accessor that throws, or is inherited, and the page and the other sections stay', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const rows = Array.from({ length: 1000 }, (_, i) => ({ id: `r${String(i)}`, title: text('t') }));
+    const throwing = { id: 'a', title: 'A', rows } as unknown as DetailSection;
+    Object.defineProperty(throwing, 'kind', { enumerable: true, get: () => {
+      throw new Error('SECRET the kind of the plugin');
+    } });
+    const inherited = Object.create({ kind: 'list' }, { id: { value: 'b', enumerable: true }, title: { value: 'B', enumerable: true }, rows: { value: rows, enumerable: true } }) as DetailSection;
+    render(page([details, throwing, inherited, recent]));
+
+    expectTheRestStays();
+    expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.body.textContent).not.toContain('SECRET');
+  });
+
+  it('draws the page with no sections when the sections of an Overview are a getter that throws, or are not a list', () => {
+    plugin.broken = false;
+    const content = { kind: 'overview' } as unknown as Extract<NonNullable<DetailView['tabs'][string]>, { kind: 'overview' }>;
+    Object.defineProperty(content, 'sections', { enumerable: true, get: () => {
+      throw new Error('SECRET the sections of the plugin');
+    } });
+    const view: DetailView = { state: { role: 'running', label: 'Running' }, tabs: { overview: content } };
+    const { rerender } = render(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'ready' }, view, refreshing: false, refresh: async () => undefined }} />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'lathe-4' })).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(0);
+
+    const notAList = { state: { kind: 'ready' }, view: { ...view, tabs: { overview: { kind: 'overview', sections: { length: 3 } } } }, refreshing: false, refresh: async () => undefined } as unknown as DetailSource;
+    rerender(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={notAList} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'lathe-4' })).toBeInTheDocument();
+  });
+});
+
+describe('what the host spends on what a plugin sends', () => {
+  it('does bounded work on a cell whose shared parts repeat: a few members stand for a hundred million copies, and the cell is refused with its code', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const level = (inner: unknown) => Array.from({ length: 30 }, () => inner);
+    const deep = { kind: 'tags', items: level({ text: 'a', more: level({ again: level({ and: level('leaf') }) }) }) };
+    const reading = vi.spyOn(Object, 'getOwnPropertyDescriptor');
+    render(page([{ id: 'kv', kind: 'kv', title: 'T', rows: [{ label: 'Site', cell: deep }] } as unknown as DetailSection]));
+    const reads = reading.mock.calls.length;
+    reading.mockRestore();
+
+    expect(reads).toBeLessThan(20_000);
+    expect(within(section('kv')).getByRole('img', { name: 'No site' })).toBeInTheDocument();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] a cell of a key-value section was refused: cap']]);
+  });
+
+  it('does not read a member it does not use: a getter on a section that throws leaves the page, and a section the limits cut, drawn', () => {
+    plugin.broken = false;
+    const many = Array.from({ length: 500 }, (_, i) => ({ label: `k${String(i)}`, cell: text('v') }));
+    const cut = { id: 'pairs', kind: 'kv', title: 'Pairs', rows: many } as unknown as DetailSection;
+    Object.defineProperty(cut, 'unused', { enumerable: true, get: () => {
+      throw new Error('SECRET the getter of the plugin');
+    } });
+    render(page([details, cut, recent]));
+
+    expectTheRestStays();
+    expect(section('pairs').querySelectorAll('[data-ov-part="row"]')).toHaveLength(128);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('fails closed on rows it cannot read: a getter that throws is that section\'s card, and the page and the other sections stay', () => {
+    plugin.broken = false;
+    const unreadable = { id: 'broken', kind: 'kv', title: 'Broken' } as unknown as DetailSection;
+    Object.defineProperty(unreadable, 'rows', { enumerable: true, get: () => {
+      throw new Error('SECRET the getter of the plugin');
+    } });
+    render(page([details, unreadable, recent]));
+
+    expectTheRestStays();
+    expect(within(section('broken')).getByRole('alert')).toHaveTextContent('Broken failed to display.');
+    expect(document.body.textContent).not.toContain('SECRET');
+  });
+
+  it('draws no more than the limit of rows whose list cannot be sliced as the plugin\'s own array says', () => {
+    plugin.broken = false;
+    const rows = Array.from({ length: 500 }, (_, i) => ({ label: `k${String(i)}`, cell: text('v') }));
+    Object.defineProperty(rows, 'slice', { value: () => {
+      throw new Error('SECRET slice');
+    } });
+    render(page([details, { id: 'pairs', kind: 'kv', title: 'Pairs', rows } as unknown as DetailSection]));
+
+    expect(section('pairs').querySelectorAll('[data-ov-part="row"]')).toHaveLength(128);
+    expect(section('pairs')).toHaveTextContent('372 more not shown');
+  });
+
+  it('says that a table has more columns than it draws, as it says it of rows', () => {
+    plugin.broken = false;
+    const wide: DetailSection = {
+      id: 'wide',
+      kind: 'table',
+      title: 'Wide',
+      columns: Array.from({ length: 30 }, (_, i) => ({ id: `c${String(i)}`, header: `C${String(i)}`, cell: () => text('x') })),
+      rows: BAYS,
+      getRowKey: (row: Bay) => row.key,
+    };
+    render(page([wide]));
+
+    expect(section('wide')).toHaveTextContent('6 more columns not shown');
+    expect(section('wide')).not.toHaveTextContent('more not shown');
+  });
+
+  it('contains a cell that throws to that cell: the dash, the code in the log and nothing else, and the section and the page stay', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const table: DetailSection = {
+      id: 'parts',
+      kind: 'table',
+      title: 'Parts',
+      columns: [{ id: 'name', header: 'Name', cell: (row: Bay) => {
+        if (row.key === 'b1') {
+          throw new Error('SECRET the cell of the plugin');
+        }
+
+        return text(row.name);
+      } }],
+      rows: BAYS,
+      getRowKey: (row: Bay) => row.key,
+    };
+    render(page([details, table, recent]));
+
+    expectTheRestStays();
+    expect(within(section('parts')).getByText('south bay')).toBeInTheDocument();
+    expect(within(section('parts')).getAllByRole('img', { name: 'No name' })).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] a cell of a table section was refused: field']]);
+    expect(document.body.textContent).not.toContain('SECRET');
+  });
+
+  it('asks a column once for each row, however often the table draws or measures it, and asks keepEnd only for a text cell that was admitted', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const cell = vi.fn((row: string): Cell => (row === 'state' ? { kind: 'status', label: 'Up', role: 'healthy' } : row === 'bad' ? ({ kind: 'age' } as unknown as Cell) : text(row)));
+    const keep = vi.fn(() => 4);
+    const table: DetailSection = { id: 'names', kind: 'table', title: 'Names', columns: [{ id: 'name', header: 'Name', keepEnd: keep, cell }], rows: ['alpha', 'state', 'bad'], getRowKey: (row: string) => row };
+    const { rerender } = render(page([table]));
+    rerender(page([table]));
+
+    expect(cell.mock.calls.map(([row]) => row).sort()).toEqual(['alpha', 'bad', 'state']);
+    expect(keep.mock.calls).toEqual([['alpha']]);
+  });
+
+  it('contains a keepEnd that throws to its cell as well', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const table: DetailSection = {
+      id: 'parts',
+      kind: 'table',
+      title: 'Parts',
+      columns: [{ id: 'name', header: 'Name', keepEnd: (row: Bay) => {
+        if (row.key === 'b1') {
+          throw new Error('SECRET keep');
+        }
+
+        return 4;
+      }, cell: (row: Bay) => text(row.name) }],
+      rows: BAYS,
+      getRowKey: (row: Bay) => row.key,
+    };
+    render(page([details, table, recent]));
+
+    expectTheRestStays();
+    expect(within(section('parts')).getAllByRole('img', { name: 'No name' })).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('the links of a row', () => {
+  const handler: LinkHandler = { hrefOf: () => '#', onOpen: () => undefined, resources: { hrefOf: () => '#', onOpen: () => undefined } };
+  const linked = (rows: unknown): DetailSection => ({ id: 'rows', kind: 'list', title: 'Rows', rows }) as unknown as DetailSection;
+  const withLinks = (sections: readonly DetailSection[]) => <LinkProvider handler={handler}>{page(sections)}</LinkProvider>;
+
+  it('is one link for a row that has a destination: the title and the trailing value of it draw no link of their own', () => {
+    plugin.broken = false;
+    render(withLinks([linked([{ id: 'one', title: { kind: 'ref', text: 'orders-api', to: { page: 'services' } }, meta: { kind: 'tags', items: [{ text: 'a', to: { page: 'tags' } }] }, to: { page: 'item', params: { name: 'orders-api' } } }])]));
+
+    const row = section('rows');
+    expect(row.querySelectorAll('a')).toHaveLength(1);
+    expect(row.querySelector('a a')).toBeNull();
+    expect(row).toHaveTextContent('orders-api');
+  });
+
+  it('keeps the link of a title in a row that has no destination of its own', () => {
+    plugin.broken = false;
+    render(withLinks([linked([{ id: 'one', title: { kind: 'ref', text: 'orders-api', to: { page: 'services' } } }])]));
+
+    expect(section('rows').querySelectorAll('a')).toHaveLength(1);
+  });
+
+  it('checks the destination of a row as it checks the one of a cell: a refused one leaves a row of text, and the code is logged', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([linked([{ id: 'one', title: text('orders-api'), to: { page: 'p'.repeat(65) } }, { id: 'two', title: text('payments'), to: { resource: { plugin: 'orders', connection: 'north', reference: { address: { provider: 'orders', type: 'services', scope: [], id: 'payments' } } } } }])]));
+
+    expect(section('rows')).toHaveTextContent('orders-api');
+    expect(section('rows').querySelectorAll('a')).toHaveLength(1);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] a cell of a list section was refused: cap']]);
+  });
+
+  it('leads a row with a state: a status cell before the title, and no other kind', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([linked([{ id: 'one', lead: { kind: 'status', label: 'Error', role: 'error' }, title: text('orders-api') }, { id: 'two', lead: { kind: 'text', text: 'SECRET lead' }, title: text('payments') }])]));
+
+    expect(section('rows').querySelector('[data-ov-role="error"]')).not.toBeNull();
+    expect(section('rows')).not.toHaveTextContent('SECRET lead');
+    expect(section('rows')).toHaveTextContent('payments');
+  });
+});
+
+describe('the link of a cell', () => {
+  const handler: LinkHandler = { hrefOf: () => '#', onOpen: () => undefined, resources: { hrefOf: () => '#', onOpen: () => undefined } };
+  const pair = (cell: unknown): DetailSection => ({ id: 'pair', kind: 'kv', title: 'Pair', rows: [{ label: 'Owner', cell }] }) as unknown as DetailSection;
+  const withLinks = (sections: readonly DetailSection[]) => <LinkProvider handler={handler}>{page(sections)}</LinkProvider>;
+  const resource = (id: string) => ({ resource: { plugin: 'orders', connection: 'north', reference: { address: { provider: 'orders', type: 'services', scope: [], id } } } });
+
+  it('draws the text of a ref whose target is over the limit, with no link, and logs one line that holds only the code', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: resource('i'.repeat(300)) })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(screen.queryByRole('img', { name: 'No owner' })).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: cap']]);
+  });
+
+  it('keeps the link of a ref whose target is within the limit', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: resource('i'.repeat(256)) })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(1);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('drops the link of a ref whose target is not a destination at all, and keeps its text', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: { page: 5 } })]));
+
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: field']]);
+  });
+
+  it('drops the link of the one chip whose target is over the limit: its text is drawn, and the other chips keep theirs', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'tags', items: [{ text: 'wide', to: resource('i'.repeat(300)) }, { text: 'narrow', to: resource('payments') }, { text: 'plain' }] })]));
+
+    expect(section('pair')).toHaveTextContent('wide');
+    expect(section('pair')).toHaveTextContent('narrow');
+    expect(section('pair')).toHaveTextContent('plain');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(1);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: cap']]);
+  });
+
+  it('still refuses a ref of the wrong shape whole: the dash, and the code', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'ref', text: 5, to: { page: 'services' } })]));
+
+    expect(within(section('pair')).getByRole('img', { name: 'No owner' })).toBeInTheDocument();
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] a cell of a key-value section was refused: field']]);
+  });
+
+  it('drops the link of a chip whose target inherits its members, and keeps the words and the sibling chips', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([pair({ kind: 'tags', items: [{ text: 'inherited', to: Object.create({ page: 'x' }) }, { text: 'sound', to: { page: 'services' } }] })]));
+
+    expect(section('pair')).toHaveTextContent('inherited');
+    expect(section('pair')).toHaveTextContent('sound');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(1);
+    expect(screen.queryByRole('img', { name: 'No owner' })).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: field']]);
+  });
+
+  it('drops the link of a ref whose target has an accessor member, and runs no getter', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const getter = vi.fn(() => {
+      throw new Error('SECRET params');
+    });
+    const target = { page: 'services', get params() {
+      return getter();
+    } };
+    render(withLinks([pair({ kind: 'ref', text: 'orders-api', to: target })]));
+
+    expect(getter).not.toHaveBeenCalled();
+    expect(section('pair')).toHaveTextContent('orders-api');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([['[detail] the link of a cell of a key-value section was dropped: field']]);
+  });
+
+  it('drops the link of a target that holds an accessor deeper in, such as a getter on one parameter list of a resource', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const address = { provider: 'orders', type: 'services', scope: [], get id() {
+      return 'payments';
+    } };
+    render(withLinks([pair({ kind: 'ref', text: 'payments', to: { resource: { plugin: 'orders', connection: 'north', reference: { address } } } })]));
+
+    expect(section('pair')).toHaveTextContent('payments');
+    expect(section('pair').querySelectorAll('a')).toHaveLength(0);
+  });
+
+  it('never makes an external link of a page that looks like a URL: the address is a hash of the window, whatever the page says', () => {
+    plugin.broken = false;
+    const tabs = {} as unknown as TabsStore;
+    const real = createLinkHandler({ tabs, platform: 'mac', plugin: 'orders', connection: undefined });
+    render(<LinkProvider handler={real}>{page([pair({ kind: 'tags', items: [{ text: 'url', to: { page: 'https://example.org/x' } }, { text: 'script', to: { page: 'javascript:alert(1)' } }] })])}</LinkProvider>);
+
+    const anchors = [...section('pair').querySelectorAll('a')];
+    expect(anchors.length).toBeGreaterThan(0);
+    for (const anchor of anchors) {
+      const href = anchor.getAttribute('href') ?? '';
+      expect(href.startsWith('#/orders/')).toBe(true);
+      expect(href).not.toContain('://');
+      expect(href).not.toContain(':alert');
+    }
+  });
+
+  it('draws the title of a list row whose ref target is over the limit as text', () => {
+    plugin.broken = false;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(withLinks([{ id: 'rows', kind: 'list', title: 'Rows', rows: [{ id: 'one', title: { kind: 'ref', text: 'orders-api', to: resource('i'.repeat(300)) } }] } as unknown as DetailSection]));
+
+    expect(section('rows')).toHaveTextContent('orders-api');
+    expect(section('rows').querySelectorAll('a')).toHaveLength(0);
+  });
+});
+
+describe('the columns of a table', () => {
+  it('keeps the end of a long text whole where the column says so, and the whole text is in the tip', () => {
+    plugin.broken = false;
+    const image = 'registry.example.io/orders/orders-api:2.4.1-rc.3';
+    const table: DetailSection = {
+      id: 'parts',
+      kind: 'table',
+      title: 'Parts',
+      columns: [
+        { id: 'name', header: 'Name', cell: (row: Bay) => text(row.name) },
+        { id: 'image', header: 'Image', keepEnd: () => 8, cell: () => ({ kind: 'text', text: image, mono: true }) },
+      ],
+      rows: BAYS,
+      getRowKey: (row: Bay) => row.key,
+    };
+    render(page([table]));
+
+    const halves = section('parts').querySelectorAll('[data-ov-text]');
+    expect(section('parts').querySelectorAll('[data-ov-full]')[0]).toHaveAttribute('data-ov-full', image);
+    expect(halves[1]).toHaveAttribute('data-ov-text', image.slice(-8));
+  });
+});
+
+describe('the layer of a page when its view is not what its type says', () => {
+  it('draws the page and its sections when the layer is a getter that throws: the member is read as data, never run', () => {
+    plugin.broken = false;
+    const view = viewOf([details, recent]);
+    Object.defineProperty(view, 'layer', { enumerable: true, get: () => {
+      throw new Error('SECRET the getter of the plugin');
+    } });
+    render(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'ready' }, view, refreshing: false, refresh: async () => undefined }} />);
+
+    expectTheRestStays();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('is inside the page\'s focus tracking: closing a sheet of it whose opener is gone falls back to the selected tab', async () => {
+    const markup = (open: boolean, available: boolean) => (
+      <DetailFocus id="record" selected="overview">
+        <button type="button" id="record-tab-overview">Overview</button>
+        <div id="record-panel">{available && <button type="button">Open shell</button>}</div>
+        <div data-detail-layer="">{open && <dialog open><button type="button">Cancel</button></dialog>}</div>
+      </DetailFocus>
+    );
+    const shown = render(markup(false, true));
+    screen.getByText('Open shell').focus();
+    shown.rerender(markup(true, true));
+    screen.getByText('Cancel').focus();
+    shown.rerender(markup(false, false));
+    await Promise.resolve();
+
+    expect(screen.getByText('Overview')).toHaveFocus();
+  });
+});
+
+describe('the layer of a page', () => {
+  it('mounts what the plugin gave once, outside the sections, whichever section fails, and draws nothing of its own for a view without one', () => {
+    const layer = <aside data-testid="viewer">Viewer</aside>;
+    const { rerender } = render(page([details, bays, recent], layer));
+
+    expect(screen.getAllByTestId('viewer')).toHaveLength(1);
+    expect(screen.getByTestId('viewer').closest('[data-detail-section]')).toBeNull();
+    expect(within(section('bays')).getByRole('alert')).toBeInTheDocument();
+
+    rerender(page([details, recent]));
+    expect(screen.queryByTestId('viewer')).toBeNull();
+  });
+
+  it('is left out when it cannot be drawn, with the page and its sections staying, and the failure is logged', () => {
+    plugin.broken = false;
+
+    const Broken = (): never => {
+      throw new Error('SECRET the layer of the plugin');
+    };
+
+    render(page([details, recent], <Broken />));
+
+    expectTheRestStays();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(vi.mocked(console.error).mock.calls.some(([said]) => said === '[placements] detail layer failed to render')).toBe(true);
+  });
+});
+
+it('mounts the latest overview table only when its page enters the final layout', () => {
+  plugin.broken = false;
+  const draw = (staged: boolean, rows: readonly Bay[]) => (
+    <StagedPageContext value={staged}>{page([{ ...bays, rows }])}</StagedPageContext>
+  );
+  const view = render(draw(true, BAYS));
+  const header = screen.getByRole('heading', { level: 1, name: 'lathe-4' });
+  expect(document.querySelector('table')).toBeNull();
+
+  view.rerender(draw(false, BAYS.slice(1)));
+  expect(header).toBeInTheDocument();
+  expect(within(section('bays')).getByText('south bay')).toBeInTheDocument();
+  expect(screen.queryByText('north bay')).toBeNull();
+});
+
+describe('the count of a section', () => {
+  it('is the kit\'s count box beside the title and not a word of the heading, and a section without one draws none', () => {
+    render(page([{ ...details, count: 7 }, recent]));
+
+    expect(section('details').querySelector('[data-ov-part="count-box"]')).toHaveTextContent('7');
+    expect(section('details').querySelector('[data-ov-part="meta"]')).toBeNull();
+    expect(section('recent').querySelector('[data-ov-part="count-box"]')).toBeNull();
+  });
+});
+
+describe('the figures of an Overview (pages-summary)', () => {
+  const totals: DetailSection = {
+    id: 'totals',
+    kind: 'stats',
+    title: 'Capacity',
+    priority: 0,
+    columns: 3,
+    items: [{ label: 'Bays', value: 12 }, { label: 'In use', value: '75%', tone: 'warning' }, { label: 'Free slots', value: null, note: 'not reported' }],
+  };
+  const spread: DetailSection = {
+    id: 'spread',
+    kind: 'bar',
+    title: 'Spread',
+    placement: 'aside',
+    parts: [
+      { label: 'north', value: 7, tone: 'blue' },
+      { label: 'south', value: 5, tone: 'purple' },
+    ],
+  };
+
+  it('draws a stats section as the kit\'s stat strip in its card, named by its title, a missing value as the dash and never a zero', () => {
+    render(page([details, totals]));
+
+    const strip = within(section('totals')).getByRole('group', { name: 'Capacity' });
+    expect(within(section('totals')).getByRole('heading', { level: 2, name: 'Capacity' })).toBeInTheDocument();
+    expect(strip).toHaveAttribute('data-ov-columns', '3');
+    expect([...strip.querySelectorAll('[data-ov-part="stat"]')].map((stat) => stat.textContent)).toEqual(['Bays12', 'In use75%', 'Free slots—not reported']);
+    expect(within(strip).getByRole('img', { name: 'No free slots' })).toBeInTheDocument();
+    // First in the main column: its priority is the lowest.
+    expect([...document.querySelectorAll('[data-detail-part="overview"] [data-detail-section]')].map((card) => card.getAttribute('data-detail-section'))).toEqual(['totals', 'details']);
+  });
+
+  it('draws a bar section as the kit\'s stack bar with its key, in the aside it asks for, named by its title unless it has a label of its own', () => {
+    const { rerender } = render(page([details, spread]));
+
+    const card = section('spread');
+    expect(card.closest('[data-detail-part="aside"]')).not.toBeNull();
+    expect(within(card).getByRole('img', { name: 'Spread: north 7 (58%); south 5 (42%)' })).toBeInTheDocument();
+    expect(within(card).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['north7', 'south5']);
+
+    rerender(page([details, { ...spread, label: 'Bays by site', legend: 'column' }]));
+    expect(within(section('spread')).getByRole('img', { name: /^Bays by site: / })).toBeInTheDocument();
+    expect(within(section('spread')).getByRole('list')).toHaveAttribute('data-ov-layout', 'column');
+  });
+
+  it('leaves out a stats section with no values and a bar section with no parts, as it leaves out any section with nothing to say', () => {
+    render(page([details, { ...totals, items: [] }, { ...spread, parts: [] }]));
+
+    expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(1);
+  });
+});
+
+describe('the charts of an Overview (kit wave B)', () => {
+  const start = Date.UTC(2026, 11, 14, 0, 0);
+  const trend: DetailSection = {
+    id: 'trend',
+    kind: 'chart',
+    title: 'Throughput',
+    format: (value) => `${String(value)} MB/s`,
+    series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: [{ timeMs: start, value: 2 }, { timeMs: start + 3_600_000, value: null }, { timeMs: start + 7_200_000, value: 4 }] }],
+  };
+  const health: DetailSection = {
+    id: 'health',
+    kind: 'donut',
+    title: 'Health',
+    placement: 'aside',
+    center: '18/22',
+    centerNote: 'healthy',
+    parts: [
+      { label: 'Healthy', value: 18, tone: 'success' },
+      { label: 'Unhealthy', value: 4, tone: 'error' },
+    ],
+  };
+
+  it('draws a chart section as the kit\'s line chart in its card, named by its title unless it has a label of its own, and keeps a gap', () => {
+    const { rerender } = render(page([details, trend]));
+
+    const card = section('trend');
+    expect(within(card).getByRole('img', { name: 'Throughput: Out latest 4 MB/s, lowest 2 MB/s, highest 4 MB/s' })).toBeInTheDocument();
+    expect(card.querySelector('[data-ov-part="line"]')?.getAttribute('d')?.match(/M/g)).toHaveLength(2);
+
+    rerender(page([details, { ...trend, label: 'Egress, last 2 hours' }]));
+    expect(within(section('trend')).getByRole('img', { name: /^Egress, last 2 hours: / })).toBeInTheDocument();
+  });
+
+  it('draws a donut section as the kit\'s donut with its key beside it, in the aside it asks for', () => {
+    render(page([details, health]));
+
+    const card = section('health');
+    expect(card.closest('[data-detail-part="aside"]')).not.toBeNull();
+    expect(within(card).getByRole('img', { name: 'Health, 18/22 healthy: Healthy 18 (82%); Unhealthy 4 (18%)' })).toBeInTheDocument();
+    expect(within(card).getByRole('list')).toHaveAttribute('data-ov-layout', 'column');
+  });
+
+  it('leaves out a chart section with no series and a donut section with no parts', () => {
+    render(page([details, { ...trend, series: [] }, { ...health, parts: [] }]));
+
+    expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(1);
+  });
+});
+
+describe('a section whose cell throws', () => {
+  it('says that it failed in its own card, in the page\'s words and none of the plugin\'s, and the header and the other sections stay', () => {
+    render(page([details, bays, recent]));
+
+    expectTheRestStays();
+    const card = within(section('bays'));
+    expect(card.getByRole('heading', { level: 2, name: 'Bays' })).toBeInTheDocument();
+    expect(card.getByRole('alert')).toHaveTextContent('Bays failed to display.');
+    expect(card.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    // Only that card says it failed: nothing else on the page is an alert, and the plugin's own words stay in the log.
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(document.body.textContent).not.toContain('SECRET');
+    expect(console.error).toHaveBeenCalledWith('[placements] section bays failed to render', expect.any(Error), expect.any(String));
+  });
+
+  it('is in its column and in its place among the sections, as the one it stands for was', () => {
+    render(page([details, { ...bays, priority: 10 }, recent]));
+
+    expect([...document.querySelectorAll('[data-detail-section]')].map((card) => card.getAttribute('data-detail-section'))).toEqual(['bays', 'details', 'recent']);
+  });
+
+  it('draws it again on Retry once what threw works, and draws no other section again', () => {
+    render(page([details, bays, recent]));
+    const kept = section('details');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    plugin.broken = false;
+    fireEvent.click(within(section('bays')).getByRole('button', { name: 'Retry' }));
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(section('bays')).getByRole('region', { name: 'Bays' })).toHaveTextContent('south bay');
+    expectTheRestStays();
+    expect(section('details')).toBe(kept);
+  });
+
+  it('says it again, and offers Retry again, when Retry finds the cell still throwing', () => {
+    render(page([details, bays, recent]));
+
+    fireEvent.click(within(section('bays')).getByRole('button', { name: 'Retry' }));
+
+    expect(within(section('bays')).getByRole('alert')).toHaveTextContent('Bays failed to display.');
+    expect(within(section('bays')).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expectTheRestStays();
+  });
+
+  it('tries again by itself when the plugin gives the section anew: a read that works after one that did not needs no press', () => {
+    const { rerender } = render(page([details, bays, recent]));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    plugin.broken = false;
+    rerender(page([details, { ...bays }, recent]));
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(section('bays')).getByRole('region', { name: 'Bays' })).toHaveTextContent('north bay');
+  });
+
+  it('keeps saying it while the plugin gives the section anew and it still throws, and logs each failure', () => {
+    const { rerender } = render(page([details, bays, recent]));
+
+    rerender(page([details, { ...bays }, recent]));
+
+    expect(within(section('bays')).getByRole('alert')).toHaveTextContent('Bays failed to display.');
+    expectTheRestStays();
+    expect(vi.mocked(console.error).mock.calls.filter(([said]) => said === '[placements] section bays failed to render')).toHaveLength(2);
+  });
+
+  it('says it in the aside when the section it stands for was there, and the main column stays', () => {
+    render(page([details, { id: 'broken', kind: 'list', title: 'Broken', placement: 'aside', rows: undefined } as unknown as DetailSection, recent]));
+
+    const aside = within(screen.getByRole('group', { name: 'Side sections' }));
+    expect(aside.getByRole('alert')).toHaveTextContent('Broken failed to display.');
+    expectTheRestStays();
+  });
+});
+
+describe('a section whose data is not what its kind says', () => {
+  const malformed: ReadonlyArray<readonly [string, DetailSection]> = [
+    ['a key-value section with no rows', { id: 'broken', kind: 'kv', title: 'Broken', rows: undefined } as unknown as DetailSection],
+    ['a table with no rows', { id: 'broken', kind: 'table', title: 'Broken', columns, rows: undefined, getRowKey: bayKey } as unknown as DetailSection],
+    ['a table with no columns', { id: 'broken', kind: 'table', title: 'Broken', columns: undefined, rows: BAYS, getRowKey: bayKey } as unknown as DetailSection],
+    ['a list with no rows', { id: 'broken', kind: 'list', title: 'Broken', rows: undefined } as unknown as DetailSection],
+    ['a list whose rows are not a list', { id: 'broken', kind: 'list', title: 'Broken', rows: { length: 1 } } as unknown as DetailSection],
+    ['a tags section with no items', { id: 'broken', kind: 'tags', title: 'Broken', items: undefined } as unknown as DetailSection],
+    ['a stats section whose values are not a list', { id: 'broken', kind: 'stats', title: 'Broken', items: { length: 1 } } as unknown as DetailSection],
+    ['a bar section with no parts', { id: 'broken', kind: 'bar', title: 'Broken', parts: undefined } as unknown as DetailSection],
+    ['a chart section whose series are not a list', { id: 'broken', kind: 'chart', title: 'Broken', series: { length: 1 } } as unknown as DetailSection],
+    ['a donut section with no parts', { id: 'broken', kind: 'donut', title: 'Broken', parts: undefined } as unknown as DetailSection],
+  ];
+
+  it.each(malformed)('says that %s failed in its own card, and the header and the other sections stay', (_name, broken) => {
+    render(page([details, broken, recent]));
+
+    expectTheRestStays();
+    const card = within(section('broken'));
+    expect(card.getByRole('heading', { level: 2, name: 'Broken' })).toBeInTheDocument();
+    expect(card.getByRole('alert')).toHaveTextContent('Broken failed to display.');
+    expect(card.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('says it failed in words of the page\'s own when its title is not text, and does not draw the title', () => {
+    render(page([details, { id: 'broken', kind: 'list', title: { secret: true }, rows: [{ id: 'one', title: text('x') }] } as unknown as DetailSection, recent]));
+
+    expectTheRestStays();
+    expect(within(section('broken')).getByRole('alert')).toHaveTextContent('This section failed to display.');
+  });
+
+  it('leaves out what is no section at all, as it leaves out a kind it does not know, and draws the others', () => {
+    render(page([details, null, undefined, 7, { id: 'map', kind: 'map', title: 'Map' }, recent] as unknown as readonly DetailSection[]));
+
+    expectTheRestStays();
+    expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

@@ -44,6 +44,7 @@ describe('opening', () => {
   });
 
   it('says it could not list the plugins when the host does not answer and there is nothing to show, and lists them when asked again', async () => {
+    const report = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { deps, read } = harness(four);
     read.mockRejectedValueOnce(new Error('the host is not there'));
     const model = createPluginsModel(deps);
@@ -56,9 +57,12 @@ describe('opening', () => {
     await settle();
 
     expect(model.getSnapshot()).toMatchObject({ status: 'ready', ids: ['alpha', 'beta', 'delta', 'gamma'] });
+    expect(report).toHaveBeenCalledExactlyOnceWith('[plugins] the list of installed plugins could not be read', expect.any(Error));
+    report.mockRestore();
   });
 
   it('keeps the list it has when a later read fails: the plugins are still there', async () => {
+    const report = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { deps, read } = harness(four);
     const model = createPluginsModel(deps);
     model.refresh();
@@ -68,6 +72,8 @@ describe('opening', () => {
     await settle();
 
     expect(model.getSnapshot()).toMatchObject({ status: 'ready', ids: ['alpha', 'beta', 'delta', 'gamma'] });
+    expect(report).toHaveBeenCalledExactlyOnceWith('[plugins] the list of installed plugins could not be read', expect.any(Error));
+    report.mockRestore();
   });
 
   it('asks the host once at a time: a request that comes while one is out is answered by one more read, not many', async () => {
@@ -233,7 +239,7 @@ describe('what the host says while the page is open', () => {
   it('is the two events about one plugin and the five that change the list, and no others', async () => {
     const { events, detach } = await open();
 
-    expect(events.names()).toEqual(['plugin/enablement_changed', 'plugin/init_complete', 'plugin/install_finished', 'plugin/inventory_changed', 'plugin/state_change', 'plugin/unloaded', 'plugin/update_complete']);
+    expect(events.names()).toEqual(['plugin/dev_install_complete', 'plugin/dev_install_error', 'plugin/enablement_changed', 'plugin/init_complete', 'plugin/install_finished', 'plugin/inventory_changed', 'plugin/state_change', 'plugin/unloaded', 'plugin/update_complete']);
 
     detach();
   });
@@ -269,7 +275,7 @@ describe('what the host says while the page is open', () => {
     expect(model.getSnapshot().ids).toContain('epsilon');
   });
 
-  it.each(['plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/init_complete'])('asks the host again after %s', async (name) => {
+  it.each(['plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/init_complete', 'plugin/dev_install_error', 'plugin/dev_install_complete'])('asks the host again after %s', async (name) => {
     const { events, read } = await open();
 
     events.emit(name, undefined);
@@ -486,11 +492,33 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     const detach = model.attach();
     await settle();
 
-    expect(model.row('beta')?.tile).toEqual({ icon: 'box', accent: undefined });
+    expect(model.row('beta')?.tile).toEqual({ icon: 'package', accent: undefined, image: undefined, status: undefined });
 
     entries.set([{ id: 'beta', name: 'Beta', phase: 'ready', contribution: acme({ rail: { label: 'Beta', icon: 'server', order: 1 } }) }]);
 
-    expect(model.row('beta')?.tile).toEqual({ icon: 'server', accent: 'blue' });
+    expect(model.row('beta')?.tile).toEqual({ icon: 'server', accent: 'blue', image: undefined, status: undefined });
+    detach();
+  });
+
+  it('draws a plugin whose interface never placed it by the glyph of the category its manifest declares, else by the generic one', async () => {
+    const { deps } = harness([inventoryEntry('stored', { metadata: { category: 'Database' } }), inventoryEntry('plain', { metadata: { category: 'networking' } })]);
+    const model = createPluginsModel(deps);
+    const detach = model.attach();
+    await settle();
+
+    expect(model.row('stored')?.tile.icon).toBe('database');
+    expect(model.row('plain')?.tile.icon).toBe('package');
+    detach();
+  });
+
+  it('draws a plugin by the brand its manifest\'s icon names, whether or not its interface has loaded, and by none when it names none', async () => {
+    const { deps } = harness([inventoryEntry('postgresql', { metadata: { icon: 'SiPostgresql' } }), inventoryEntry('terraform', { metadata: { icon: 'SiTerraform' } })]);
+    const model = createPluginsModel(deps);
+    const detach = model.attach();
+    await settle();
+
+    expect(model.row('postgresql')?.tile).toMatchObject({ icon: 'package', brand: 'postgresql' });
+    expect(model.row('terraform')?.tile.brand).toBeUndefined();
     detach();
   });
 
@@ -503,8 +531,66 @@ describe('what the window says of a plugin\'s interface is what the page says', 
 
     entries.set([{ id: 'beta', name: 'Beta', phase: 'failed', failure: unloadedFailure('reloaded') }]);
 
-    expect(model.row('beta')?.tile).toEqual({ icon: 'server', accent: 'blue' });
+    // It is on its way back, which is work and not a fault: the loader on the glyph it had.
+    expect(model.row('beta')?.tile).toEqual({ icon: 'server', accent: 'blue', image: undefined, status: 'progress' });
     detach();
+  });
+
+  it('draws a plugin by the icon the host serves it at, in whatever state it is: the state is a badge on it and never another icon', async () => {
+    const icon = (id: string) => `/_/plugins/${id}/icon?v=0123`;
+    const { deps, entries } = harness([
+      inventoryEntry('alpha', { iconUrl: icon('alpha') }),
+      inventoryEntry('beta', { iconUrl: icon('beta'), phase: 'Starting' }),
+      inventoryEntry('gamma', { iconUrl: icon('gamma'), phase: 'Failed' }),
+      inventoryEntry('delta', { iconUrl: icon('delta'), phase: 'Degraded' }),
+      inventoryEntry('epsilon', { iconUrl: icon('epsilon'), enabled: false }),
+      inventoryEntry('zeta'),
+    ]);
+    const model = createPluginsModel(deps);
+    const detach = model.attach();
+    await settle();
+
+    const seen = (id: string) => ({ image: model.row(id)?.tile.image, status: model.row(id)?.tile.status });
+    expect(seen('alpha')).toEqual({ image: icon('alpha'), status: undefined });
+    expect(seen('beta')).toEqual({ image: icon('beta'), status: 'progress' });
+    expect(seen('gamma')).toEqual({ image: icon('gamma'), status: 'error' });
+    expect(seen('delta')).toEqual({ image: icon('delta'), status: 'attention' });
+    expect(seen('epsilon')).toEqual({ image: icon('epsilon'), status: undefined });
+    expect(seen('zeta')).toEqual({ image: undefined, status: undefined });
+
+    // The window's store says the interface of a plugin that runs did not load: still its own icon, with the error on it.
+    entries.set([{ id: 'alpha', name: 'Alpha', phase: 'failed', failure: unloadedFailure('crashed') }]);
+    expect(seen('alpha')).toEqual({ image: icon('alpha'), status: 'error' });
+    detach();
+  });
+
+  it('draws a row again when the icon the host serves changes and nothing else does, and only that row', async () => {
+    let served = inventoryEntry('alpha', { iconUrl: '/_/plugins/alpha/icon?v=1' });
+    const { deps } = harness(four);
+    const read = vi.fn(async () => [served, inventoryEntry('beta'), inventoryEntry('gamma')]);
+    const model = createPluginsModel({ ...deps, read });
+    model.refresh();
+    await settle();
+    const before = { alpha: model.row('alpha'), beta: model.row('beta') };
+    const heard = vi.fn();
+    model.subscribeRow('alpha', heard);
+    const heardBeta = vi.fn();
+    model.subscribeRow('beta', heardBeta);
+
+    model.refresh();
+    await settle();
+    expect(model.row('alpha')).toBe(before.alpha);
+    expect(heard).not.toHaveBeenCalled();
+
+    served = inventoryEntry('alpha', { iconUrl: '/_/plugins/alpha/icon?v=2' });
+    model.refresh();
+    await settle();
+
+    expect(model.row('alpha')).not.toBe(before.alpha);
+    expect(model.row('alpha')?.tile.image).toBe('/_/plugins/alpha/icon?v=2');
+    expect(heard).toHaveBeenCalledOnce();
+    expect(model.row('beta')).toBe(before.beta);
+    expect(heardBeta).not.toHaveBeenCalled();
   });
 
   it('listens to the window\'s store only while it is attached', async () => {

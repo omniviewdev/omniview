@@ -115,10 +115,17 @@ function feedbackContext(raw: string): FeedbackContext {
 
 /** Windows delegates SID/DACL and full file-ID checks to the same owned CLI. */
 export function readViteFeedbackAuthority(raw: string): boolean {
+  return readSupervisorHold(raw) !== false;
+}
+
+// Unknown authority blocks navigation but cannot authorize preparation.
+type Hold = boolean | undefined;
+
+function readSupervisorHold(raw: string): Hold {
   try {
     const context = feedbackContext(raw);
     if (!context.authority) {
-      return true;
+      return undefined;
     }
 
     const output = execFileSync(context.authority.executable, ['vite-feedback-read', '--context', raw], {
@@ -131,19 +138,19 @@ export function readViteFeedbackAuthority(raw: string): boolean {
     });
     const result: unknown = JSON.parse(output);
     if (!result || typeof result !== 'object' || Array.isArray(result)
-      || Object.keys(result).length !== 1) {
-      return true;
+      || Object.keys(result).length !== 1 || !('held' in result) || typeof result.held !== 'boolean') {
+      return undefined;
     }
 
-    return (result as Record<string, unknown>).held !== false;
+    return result.held;
   } catch {
-    return true;
+    return undefined;
   }
 }
 
 type FeedbackAuthorityReader = {
-  initiallyHeld: boolean;
-  readHeld(): boolean;
+  initiallyHeld: Hold;
+  readHeld(): Hold;
 };
 
 function privateFeedbackFile(stat: BigIntStats): boolean {
@@ -157,7 +164,7 @@ function retainUnixFeedbackAuthority(context: FeedbackContext): FeedbackAuthorit
   const bytes = Buffer.alloc(maximumStateBytes + 1);
   let identity: BigIntStats | undefined;
 
-  function readHeld(captureIdentity = false): boolean {
+  function readHeld(captureIdentity = false): Hold {
     // Identity is captured only by the initial read below, even if it fails.
     let descriptor: number | undefined;
     try {
@@ -165,7 +172,7 @@ function retainUnixFeedbackAuthority(context: FeedbackContext): FeedbackAuthorit
       descriptor = openSync(context.file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       const stat = fstatSync(descriptor, { bigint: true });
       if (!privateFeedbackFile(stat) || realpathSync(context.file) !== context.file) {
-        return true;
+        return undefined;
       }
 
       if (captureIdentity) {
@@ -173,34 +180,38 @@ function retainUnixFeedbackAuthority(context: FeedbackContext): FeedbackAuthorit
       }
 
       if (stat.dev !== identity?.dev || stat.ino !== identity.ino) {
-        return true;
+        return undefined;
       }
 
       const linked = lstatSync(context.file, { bigint: true });
       if (!privateFeedbackFile(linked) || linked.dev !== identity.dev || linked.ino !== identity.ino
         || stat.size < 1n || stat.size > maximumStateSize) {
-        return true;
+        return undefined;
       }
 
       const length = readSync(descriptor, bytes, 0, bytes.length, 0);
       if (BigInt(length) !== stat.size) {
-        return true;
+        return undefined;
       }
 
       const state: unknown = JSON.parse(bytes.toString('utf8', 0, length));
       if (!state || typeof state !== 'object' || Array.isArray(state)) {
-        return true;
+        return undefined;
       }
 
       const value = state as Record<string, unknown>;
       const after = lstatSync(context.file, { bigint: true });
-      return !privateFeedbackFile(after) || after.dev !== identity.dev || after.ino !== identity.ino
+      if (!privateFeedbackFile(after) || after.dev !== identity.dev || after.ino !== identity.ino
         || value.schemaVersion !== context.schemaVersion || value.workspaceID !== context.workspaceID
         || value.generation !== context.generation || value.workspaceRoot !== context.workspaceRoot
-        || typeof value.held !== 'boolean' || value.held;
+        || typeof value.held !== 'boolean') {
+        return undefined;
+      }
+
+      return value.held;
     } catch {
       // A partial durable publication, missing path, or foreign file never releases.
-      return true;
+      return undefined;
     } finally {
       if (descriptor !== undefined) {
         closeSync(descriptor);
@@ -217,13 +228,26 @@ function feedbackAuthorityReader(context: FeedbackContext, raw: string): Feedbac
   }
 
   return {
-    initiallyHeld: readViteFeedbackAuthority(raw),
-    readHeld: () => readViteFeedbackAuthority(raw),
+    initiallyHeld: readSupervisorHold(raw),
+    readHeld: () => readSupervisorHold(raw),
   };
 }
 
+type FeedbackHooks = {
+  /** A fresh, explicit hold only. Checking this never releases consumers. */
+  onReady?(isHeld: () => boolean): void;
+  /** Reset pending work on a new hold or loss of trusted authority. */
+  onHold(): void;
+  /** Includes the navigation that first observes release, before onRelease. */
+  onNavigation?(payload: unknown): void;
+  /** Return true only after publishing a replacement for the full reload. */
+  onRelease(): boolean;
+};
+
 /** Attach only to the explicitly selected child; ordinary Vite is unchanged. */
-export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = process.env.OMNIVIEW_VITE_FEEDBACK): void {
+export function attachManagedViteFeedback(
+  server: ManagedFeedbackServer, raw = process.env.OMNIVIEW_VITE_FEEDBACK, hooks?: FeedbackHooks,
+): void {
   if (raw === undefined) {
     return;
   }
@@ -273,8 +297,16 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
   let held = authority.initiallyHeld;
   const pendingPings = new Set<ServerResponse>();
 
-  function readHeld(): boolean {
-    return closed || watchFailed || authority.readHeld();
+  // Record a hold even if preparation beats the watcher. Keep a pending
+  // release latched until the publication path checks authority twice.
+  function observeHold(): Hold {
+    const current = closed || watchFailed ? undefined : authority.readHeld();
+    if (current !== false && current !== held) {
+      held = current;
+      hooks?.onHold();
+    }
+
+    return current;
   }
 
   const originalWebSocketSend = server.ws.send;
@@ -289,8 +321,7 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
 
   function releasePendingHTTPPings(): 'held' | 'released' {
     for (const response of pendingPings) {
-      held = readHeld();
-      if (held) {
+      if (observeHold() !== false) {
         return 'held';
       }
 
@@ -301,24 +332,27 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
     return 'released';
   }
 
-  function refreshReadinessAndReleaseConsumers(): 'held' | 'released' | 'ready' {
-    const previouslyHeld = held;
-    held = readHeld();
-    if (held) {
-      return 'held';
-    }
-
-    if (!previouslyHeld) {
+  function refreshReadinessAndReleaseConsumers(navigation?: unknown): 'held' | 'released' | 'ready' {
+    const current = observeHold();
+    if (held === false) {
       return 'ready';
     }
 
+    if (navigation !== undefined) {
+      hooks?.onNavigation?.(navigation);
+    }
+
     // Check again at publication, including when a watcher noticed the release.
-    held = readHeld();
-    if (held) {
+    if (current !== false || observeHold() !== false) {
       return 'held';
     }
 
-    reloadConnectedConsumers();
+    const explicitHold = held === true;
+    held = false;
+    if (!explicitHold || hooks?.onRelease() !== true) {
+      reloadConnectedConsumers();
+    }
+
     return releasePendingHTTPPings();
   }
 
@@ -335,8 +369,8 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
     channel.send = function (payload, data) {
       if (payload && typeof payload === 'object' && 'type' in payload
         && typeof payload.type === 'string' && navigationTypes[payload.type]) {
-        // A release replaces queued/partial feedback with one complete reload.
-        if (refreshReadinessAndReleaseConsumers() !== 'ready' || server.ws.clients.size === 0) {
+        // A release replaces queued/partial feedback with one publication.
+        if (refreshReadinessAndReleaseConsumers(payload) !== 'ready' || server.ws.clients.size === 0) {
           return;
         }
       }
@@ -454,6 +488,15 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
   };
 
   httpServer.once('close', cleanup);
+  if (held !== false) {
+    hooks?.onHold();
+  }
+
+  function disableWatcher() {
+    watchFailed = true;
+    observeHold();
+  }
+
   try {
     // Publication extends this retained inode with WriteAt; it need not change
     // a directory entry. Watch the file itself so a release wakes pending pings.
@@ -461,25 +504,24 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
     watcher = watch(context.file, { persistent: false }, () => {
       refreshReadinessAndReleaseConsumers(); 
     });
-    watcher.on('error', () => {
-      watchFailed = true; held = true; 
-    });
+    watcher.on('error', disableWatcher);
     // Cover a release between the initial read and installing the native watch.
     refreshReadinessAndReleaseConsumers();
   } catch {
-    watchFailed = true;
-    held = true;
+    disableWatcher();
   }
+
+  hooks?.onReady?.(() => observeHold() === true);
 }
 
 /** Shared host entry point; plugin Vite attaches the identical barrier itself. */
-export function managedViteFeedback() {
+export function managedViteFeedback(hooks?: FeedbackHooks) {
   return {
     name: 'omniview-managed-vite-feedback',
     apply: 'serve' as const,
     enforce: 'pre' as const,
     configureServer(server: ManagedFeedbackServer) {
-      attachManagedViteFeedback(server);
+      attachManagedViteFeedback(server, process.env.OMNIVIEW_VITE_FEEDBACK, hooks);
     },
   };
 }

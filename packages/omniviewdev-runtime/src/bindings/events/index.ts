@@ -9,6 +9,16 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "action/host-catalog/changed".
+ */
+export const ActionHostCatalogChanged = "action/host-catalog/changed";
+
+/**
+ * Name of the custom event "appearance/changed".
+ */
+export const AppearanceChanged = "appearance/changed";
+
+/**
  * Name of the custom event "connection/status".
  */
 export const ConnectionStatus = "connection/status";
@@ -24,19 +34,44 @@ export const CoreNetworkerPortforwardClosed = "core/networker/portforward/closed
 export const CoreNetworkerPortforwardCreated = "core/networker/portforward/created";
 
 /**
+ * Name of the custom event "crash/notice".
+ */
+export const CrashNotice = "crash/notice";
+
+/**
+ * Name of the custom event "credential/binding_changed".
+ */
+export const CredentialBindingChanged = "credential/binding_changed";
+
+/**
+ * Name of the custom event "credential/changed".
+ */
+export const CredentialChanged = "credential/changed";
+
+/**
+ * Name of the custom event "credential/lease_changed".
+ */
+export const CredentialLeaseChanged = "credential/lease_changed";
+
+/**
+ * Name of the custom event "credential/revocation_changed".
+ */
+export const CredentialRevocationChanged = "credential/revocation_changed";
+
+/**
+ * Name of the custom event "credential/store_reset".
+ */
+export const CredentialStoreReset = "credential/store_reset";
+
+/**
+ * Name of the custom event "credential/store_status_changed".
+ */
+export const CredentialStoreStatusChanged = "credential/store_status_changed";
+
+/**
  * Name of the custom event "mcp/config_changed".
  */
 export const McpConfigChanged = "mcp/config_changed";
-
-/**
- * Name of the custom event "mcp/confirmation/requested".
- */
-export const McpConfirmationRequested = "mcp/confirmation/requested";
-
-/**
- * Name of the custom event "mcp/confirmation/resolved".
- */
-export const McpConfirmationResolved = "mcp/confirmation/resolved";
 
 /**
  * Name of the custom event "mcp/status".
@@ -49,29 +84,14 @@ export const McpStatus = "mcp/status";
 export const McpToolsChanged = "mcp/tools_changed";
 
 /**
- * Name of the custom event "menu/context/drawer-tab/close".
+ * Name of the custom event "menu/command".
  */
-export const MenuContextDrawerTabClose = "menu/context/drawer-tab/close";
-
-/**
- * Name of the custom event "menu/context/drawer-tab/close-others".
- */
-export const MenuContextDrawerTabCloseOthers = "menu/context/drawer-tab/close-others";
-
-/**
- * Name of the custom event "menu/view/bottomdrawer/fullscreen".
- */
-export const MenuViewBottomdrawerFullscreen = "menu/view/bottomdrawer/fullscreen";
+export const MenuCommand = "menu/command";
 
 /**
  * Name of the custom event "menu/view/bottomdrawer/minimize".
  */
 export const MenuViewBottomdrawerMinimize = "menu/view/bottomdrawer/minimize";
-
-/**
- * Name of the custom event "menu/view/sidebar/minimize".
- */
-export const MenuViewSidebarMinimize = "menu/view/sidebar/minimize";
 
 /**
  * Name of the custom event "menu/view/terminal/create".
@@ -139,19 +159,24 @@ export const PluginDevReloadError = "plugin/dev_reload_error";
 export const PluginDevReloadStart = "plugin/dev_reload_start";
 
 /**
- * Name of the custom event "plugin/devserver/error".
- */
-export const PluginDevserverError = "plugin/devserver/error";
-
-/**
  * Name of the custom event "plugin/devserver/log".
  */
 export const PluginDevserverLog = "plugin/devserver/log";
 
 /**
+ * Name of the custom event "plugin/devserver/problems".
+ */
+export const PluginDevserverProblems = "plugin/devserver/problems";
+
+/**
  * Name of the custom event "plugin/devserver/status".
  */
 export const PluginDevserverStatus = "plugin/devserver/status";
+
+/**
+ * Name of the custom event "plugin/devtools/changed".
+ */
+export const PluginDevtoolsChanged = "plugin/devtools/changed";
 
 /**
  * Name of the custom event "plugin/init_complete".
@@ -182,6 +207,11 @@ export const PluginInventoryChanged = "plugin/inventory_changed";
  * Name of the custom event "plugin/process/log".
  */
 export const PluginProcessLog = "plugin/process/log";
+
+/**
+ * Name of the custom event "plugin/rail_changed".
+ */
+export const PluginRailChanged = "plugin/rail_changed";
 
 /**
  * Name of the custom event "plugin/recovered".
@@ -219,9 +249,59 @@ export const PluginUpdateError = "plugin/update_error";
 export const PluginUpdateStarted = "plugin/update_started";
 
 /**
+ * Name of the custom event "plugin/updates_changed".
+ */
+export const PluginUpdatesChanged = "plugin/updates_changed";
+
+/**
+ * Name of the custom event "report/launch".
+ */
+export const ReportLaunch = "report/launch";
+
+/**
+ * Name of the custom event "resource-visuals".
+ */
+export const ResourceVisuals = "resource-visuals";
+
+/**
+ * Name of the custom event "resource/catalog/presentation".
+ */
+export const ResourceCatalogPresentation = "resource/catalog/presentation";
+
+/**
+ * Name of the custom event "resource/catalog/revision".
+ */
+export const ResourceCatalogRevision = "resource/catalog/revision";
+
+/**
  * Name of the custom event "resource/connection/metadata".
  */
 export const ResourceConnectionMetadata = "resource/connection/metadata";
+
+/**
+ * Name of the custom event "resource/estate-inventory/changed".
+ */
+export const ResourceEstateInventoryChanged = "resource/estate-inventory/changed";
+
+/**
+ * Name of the custom event "resource/graph-watch/changed".
+ */
+export const ResourceGraphWatchChanged = "resource/graph-watch/changed";
+
+/**
+ * Name of the custom event "resource/linked/changed".
+ */
+export const ResourceLinkedChanged = "resource/linked/changed";
+
+/**
+ * Name of the custom event "resource/scope-values/changed".
+ */
+export const ResourceScopeValuesChanged = "resource/scope-values/changed";
+
+/**
+ * Name of the custom event "resource/shown/changed".
+ */
+export const ResourceShownChanged = "resource/shown/changed";
 
 /**
  * Name of the custom event "settings/changed".
@@ -237,6 +317,41 @@ export const SettingsState = "settings/state";
  * Name of the custom event "source/STATE".
  */
 export const SourceSTATE = "source/STATE";
+
+/**
+ * Name of the custom event "telemetry/level".
+ */
+export const TelemetryLevel = "telemetry/level";
+
+/**
+ * Name of the custom event "telemetry/ping".
+ */
+export const TelemetryPing = "telemetry/ping";
+
+/**
+ * Name of the custom event "themes/changed".
+ */
+export const ThemesChanged = "themes/changed";
+
+/**
+ * Name of the custom event "update/open".
+ */
+export const UpdateOpen = "update/open";
+
+/**
+ * Name of the custom event "update/status_changed".
+ */
+export const UpdateStatusChanged = "update/status_changed";
+
+/**
+ * Name of the custom event "viewdata/batch".
+ */
+export const ViewdataBatch = "viewdata/batch";
+
+/**
+ * Name of the custom event "webview/notice".
+ */
+export const WebviewNotice = "webview/notice";
 
 /**
  * Name of the custom event "windows/changed".

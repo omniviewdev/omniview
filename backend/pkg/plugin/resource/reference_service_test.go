@@ -4,9 +4,10 @@ import (
 	"context"
 	"testing"
 
-	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestResolveReferencePreservesOpaqueExactIdentity(t *testing.T) {

@@ -55,6 +55,7 @@ func TestTheEndOfATerminalSaysHowManyBytesItWrote(t *testing.T) {
 // A window that goes away detaches the terminals that have a page key and ends the others, as it always did.
 func TestAWindowGoingAwayDetachesATerminalWithAPageKeyAndEndsAnyOther(t *testing.T) {
 	m, sink := newPageManager(t)
+	clock := withFakeClock(m)
 	keyed := m.startKeyed(t, `printf 'k\n'; sleep 30`, "w1", Options{})
 	plain, err := m.Start(Options{Command: []string{sh(t), "-c", `sleep 30`}}, "w1")
 	require.NoError(t, err)
@@ -79,8 +80,7 @@ func TestAWindowGoingAwayDetachesATerminalWithAPageKeyAndEndsAnyOther(t *testing
 	assert.Equal(t, uint64(len("k\r\n")), listed[0].NextOffset)
 	assert.Zero(t, listed[0].ReplayStart)
 	assert.Nil(t, listed[0].Ended)
-	expires := time.UnixMilli(listed[0].LeaseExpiresUnixMs)
-	assert.WithinDuration(t, time.Now().Add(LeaseDefault), expires, 5*time.Second, "kept for the default lease, five minutes")
+	assert.Equal(t, clock.Now().Add(LeaseDefault).UnixMilli(), listed[0].LeaseExpiresUnixMs, "kept for the default lease, five minutes")
 
 	assert.False(t, gone(foreign.PID), "another window's terminal is untouched")
 	assert.Equal(t, Released{Detached: 0, Ended: 0}, m.ReleaseOwned("w1", ClosedByWindow), "nothing is left to release")
@@ -311,12 +311,13 @@ func TestAPageKeyAndALeaseAreCheckedBeforeAnythingStarts(t *testing.T) {
 // answer says which applies; detaching a detached terminal changes nothing.
 func TestDetachKeepsTheTerminalForALeaseThatIsCutToTheMostAndIsIdempotent(t *testing.T) {
 	m, _ := newPageManager(t)
+	clock := withFakeClock(m)
 	opened := m.startKeyed(t, `sleep 30`, "w1", Options{LeaseMs: 120000})
 	assert.Equal(t, 120000, opened.LeaseMs)
 	first, err := m.Detach(opened.ID, "w1", DetachRequest{})
 	require.NoError(t, err)
 	assert.Equal(t, 120000, first.LeaseMs, "the terminal's own lease")
-	assert.WithinDuration(t, time.Now().Add(120*time.Second), time.UnixMilli(first.LeaseExpiresUnixMs), 5*time.Second)
+	assert.Equal(t, clock.Now().Add(120*time.Second).UnixMilli(), first.LeaseExpiresUnixMs)
 	again, err := m.Detach(opened.ID, nil, DetachRequest{PageKey: testKey, LeaseMs: 5000})
 	require.NoError(t, err, "the key detaches as the owner does")
 	assert.Equal(t, first, again, "a detached terminal stays as it is")
@@ -330,19 +331,29 @@ func TestDetachKeepsTheTerminalForALeaseThatIsCutToTheMostAndIsIdempotent(t *tes
 	got, err := m.Detach(short.ID, "w1", DetachRequest{LeaseMs: 2500})
 	require.NoError(t, err)
 	assert.Equal(t, 2500, got.LeaseMs)
-	assert.WithinDuration(t, time.Now().Add(2500*time.Millisecond), time.UnixMilli(got.LeaseExpiresUnixMs), 2*time.Second)
+	assert.Equal(t, clock.Now().Add(2500*time.Millisecond).UnixMilli(), got.LeaseExpiresUnixMs)
 }
 
 // A lease that runs out ends the terminal the way a close does: the shell is hung up, what ignored the hangup
 // is killed after the grace, one CLOSE says why, and no process is left.
 func TestALeaseThatRunsOutEndsTheTerminalTheWayACloseDoes(t *testing.T) {
 	m, sink := newPageManager(t)
+	clock := withFakeClock(m)
 	polite := m.startKeyed(t, `printf 'hello\n'; sleep 60`, "w1", Options{LeaseMs: 300})
 	stubborn := m.startKeyed(t, `trap '' HUP; printf 'ready\n'; while :; do sleep 1; done`, "w1", Options{LeaseMs: 300})
 	sink.waitFor(t, polite.ID, "hello\r\n")
 	sink.waitFor(t, stubborn.ID, "ready\r\n")
-	started := time.Now()
 	assert.Equal(t, Released{Detached: 2, Ended: 0}, m.ReleaseOwned("w1", ClosedByWindow))
+	clock.Advance(300*time.Millisecond - time.Millisecond)
+	assert.False(t, m.session(t, polite.ID).ending.Load(), "not before the lease")
+	assert.False(t, m.session(t, stubborn.ID).ending.Load(), "not before the lease")
+	clock.Advance(time.Millisecond)
+	// What ignored the hangup is ended by the ladder's kill, which is on the manager's clock: the clock is moved past it until the
+	// shell is gone (the ladder is armed on its own goroutine, so a move before it is armed is repeated).
+	require.Eventually(t, func() bool {
+		clock.Advance(HangupGrace)
+		return ended(stubborn.PID)
+	}, 20*time.Second, 5*time.Millisecond, "the shell that ignored the hangup was not killed at the grace")
 
 	for _, info := range []Session{polite, stubborn} {
 		end := sink.waitEnd(t, info.ID)
@@ -351,7 +362,6 @@ func TestALeaseThatRunsOutEndsTheTerminalTheWayACloseDoes(t *testing.T) {
 		assert.Positive(t, end.LastOffset)
 		requireGone(t, info.PID, "the terminal whose lease ran out")
 	}
-	assert.GreaterOrEqual(t, time.Since(started), 300*time.Millisecond, "not before the lease")
 	assert.Empty(t, m.List(nil, testKey), "nothing is left to list")
 	require.Eventually(t, func() bool { return len(m.running()) == 0 }, 20*time.Second, 5*time.Millisecond)
 	_, err := m.Attach(polite.ID, "w2", AttachRequest{PageKey: testKey})
@@ -362,23 +372,27 @@ func TestALeaseThatRunsOutEndsTheTerminalTheWayACloseDoes(t *testing.T) {
 // a lease of its own.
 func TestAnAttachBeforeTheLeaseEndsKeepsTheTerminalAndTheNextDetachStartsANewLease(t *testing.T) {
 	m, sink := newPageManager(t)
+	clock := withFakeClock(m)
 	info := m.startKeyed(t, `printf 'up\n'; sleep 60`, "w1", Options{LeaseMs: 700})
 	sink.waitFor(t, info.ID, "up\r\n")
+	s := m.session(t, info.ID)
 	m.ReleaseOwned("w1", ClosedByWindow)
-	time.Sleep(350 * time.Millisecond)
+	clock.Advance(350 * time.Millisecond)
 	_, err := m.Attach(info.ID, "w2", AttachRequest{PageKey: testKey})
 	require.NoError(t, err)
-	time.Sleep(1200 * time.Millisecond)
-	assert.False(t, gone(info.PID), "the first lease ran out while the terminal was attached: it did nothing")
+	clock.Advance(1200 * time.Millisecond)
+	assert.False(t, s.ending.Load(), "the first lease ran out while the terminal was attached: it did nothing")
 	assert.Empty(t, sink.closes(info.ID))
-	detached, _, _, _ := m.session(t, info.ID).state()
+	detached, _, _, _ := s.state()
 	assert.False(t, detached)
 
-	started := time.Now()
 	m.ReleaseOwned("w2", ClosedByWindow)
+	clock.Advance(700*time.Millisecond - time.Millisecond)
+	assert.False(t, s.ending.Load(), "the second lease is a whole one")
+	clock.Advance(time.Millisecond)
+	assert.True(t, s.ending.Load(), "and it ends the terminal when it is over")
 	end := sink.waitEnd(t, info.ID)
 	assert.Equal(t, ClosedByDetachTimeout, end.ClosedBy)
-	assert.GreaterOrEqual(t, time.Since(started), 700*time.Millisecond, "the second lease is a whole one")
 	requireGone(t, info.PID, "the terminal")
 }
 
@@ -466,7 +480,7 @@ func TestATerminalThatEndsWhileNoPageIsAttachedLeavesItsEndAndItsOutputForThePag
 	sink.waitFor(t, info.ID, "bye\r\n")
 	m.ReleaseOwned("w1", ClosedByWindow)
 	quiet(t, m, info.ID)
-	require.NoError(t, m.Write(info.ID, 0, []byte("go\n")))
+	m.endTheShellWith(info.ID, 0, "go\n")
 
 	require.Eventually(t, func() bool {
 		listed := m.List(nil, testKey)
@@ -512,9 +526,12 @@ func TestTheHostRemembersABoundedNumberOfTerminalsThatEndedAndOnlyThoseThatEnded
 	}
 	m.ReleaseOwned("w1", ClosedByWindow)
 	for _, info := range infos {
-		require.NoError(t, m.Write(info.ID, 0, []byte("go\n")))
+		m.endTheShellWith(info.ID, 0, "go\n")
 		sink.waitEnd(t, info.ID)
 	}
+	// The last terminal is in the list twice (the live one and its tombstone) between its CLOSE and the moment the
+	// manager lets its id go: the list is read once the manager holds no terminal.
+	require.Eventually(t, func() bool { return len(m.running()) == 0 }, 20*time.Second, 5*time.Millisecond, "the last terminal is gone from the manager")
 	listed := m.List(nil, testKey)
 	require.Len(t, listed, TombstoneLimit)
 	want := make([]string, 0, TombstoneLimit)
@@ -538,20 +555,26 @@ func TestTheHostRemembersABoundedNumberOfTerminalsThatEndedAndOnlyThoseThatEnded
 // opened with: a page that was told it has a minute finds the terminal's end for a minute.
 func TestATombstoneIsKeptForTheLeaseTheTerminalWasDetachedWith(t *testing.T) {
 	m, sink := newPageManager(t)
+	clock := withFakeClock(m)
 	info := m.startKeyed(t, `stty -echo; printf 'up\n'; read x; exit 0`, "w1", Options{LeaseMs: 700})
 	sink.waitFor(t, info.ID, "up\r\n")
 	detached, err := m.Detach(info.ID, "w1", DetachRequest{LeaseMs: 60000})
 	require.NoError(t, err)
 	assert.Equal(t, 60000, detached.LeaseMs)
-	require.NoError(t, m.Write(info.ID, 0, []byte("go\n")))
+	m.endTheShellWith(info.ID, 0, "go\n")
+	sink.waitEnd(t, info.ID)
 	require.Eventually(t, func() bool {
 		listed := m.List(nil, testKey)
 		return len(listed) == 1 && listed[0].Ended != nil
-	}, 30*time.Second, 10*time.Millisecond, "the terminal ended and left its end")
-	assert.WithinDuration(t, time.Now().Add(60*time.Second), time.UnixMilli(m.List(nil, testKey)[0].LeaseExpiresUnixMs), 5*time.Second,
-		"kept for the lease it was detached with")
-	time.Sleep(1200 * time.Millisecond)
+	}, 30*time.Second, 10*time.Millisecond, "the ended terminal is the only listed entry (the live one is in the list until the manager lets its id go)")
+	listed := m.List(nil, testKey)
+	require.Len(t, listed, 1)
+	require.NotNil(t, listed[0].Ended, "the terminal ended and left its end")
+	assert.Equal(t, clock.Now().Add(60*time.Second).UnixMilli(), listed[0].LeaseExpiresUnixMs, "kept for the lease it was detached with")
+	clock.Advance(1200 * time.Millisecond)
 	assert.Len(t, m.List(nil, testKey), 1, "and not forgotten when the lease it was opened with would have run out")
+	clock.Advance(60*time.Second - 1200*time.Millisecond)
+	assert.Empty(t, m.List(nil, testKey), "and forgotten when the lease it was detached with is over")
 }
 
 // 8. WHAT THE LEGACY ATTACH SEES.

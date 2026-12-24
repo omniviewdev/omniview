@@ -9,8 +9,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 const (
@@ -113,7 +113,7 @@ func (pm *pluginManager) lifecycleOp(
 }
 
 // lifecycleCapabilityList renders capabilities as a sorted comma list.
-func lifecycleCapabilityList(caps []sdktypes.Capability) string {
+func lifecycleCapabilityList(caps []capability.Capability) string {
 	names := make([]string, 0, len(caps))
 	for _, c := range caps {
 		names = append(names, c.String())

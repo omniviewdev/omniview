@@ -1,0 +1,115 @@
+package mcprelay
+
+import (
+	"context"
+	"errors"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	codeOwnerUnavailable = "OWNER_UNAVAILABLE"
+	codeTimeout          = "TIMEOUT"
+	codeResetRequired    = "RESET_REQUIRED"
+	codeUnsupported      = "UNSUPPORTED"
+	codeUnavailable      = "UNAVAILABLE"
+	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
+	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."
+	toolFailed           = "tool invocation failed"
+	// Each of these can answer a call that already acted, so none says that nothing ran and each says to check before a retry.
+	targetChanged   = "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry."
+	callUnavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
+	callTimedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
+)
+
+var errMissingToolResult = errors.New("tool returned no result")
+
+// toolResultError carries the result's classification through authority
+// completion. An MCP business error is not an audited success.
+type toolResultError struct{ code string }
+
+func (toolResultError) Error() string { return "tool returned an error result" }
+
+func checkedToolResult(result *mcp.CallToolResult, err error) (*mcp.CallToolResult, error) {
+	if err != nil {
+		return nil, err
+	}
+	if result.IsError {
+		return result, toolResultError{code: ""}
+	}
+	return result, nil
+}
+
+// relayToolResult is the reply of a tool of a host family, which goes through the reply path (see reply.go). The answer of a plugin's action is made by [pluginToolResult] in
+// [Relay.dispatchHubAction].
+func relayToolResult(ctx context.Context, tool ToolInfo, result *toolcatalog.Reply, err error) (*mcp.CallToolResult, error) {
+	if err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return nil, errMissingToolResult
+	}
+	out, replyErr := hostToolResult(ctx, tool, result)
+	if replyErr != nil {
+		return nil, replyErr
+	}
+	if result.IsError {
+		return out, toolResultError{code: result.ErrorCode}
+	}
+	return out, nil
+}
+
+func toolResponse(ctx context.Context, result *mcp.CallToolResult, err error) (*mcp.CallToolResult, error) {
+	if err == nil {
+		return result, nil
+	}
+	if cancelErr := ctx.Err(); cancelErr != nil {
+		return nil, cancelErr
+	}
+	var failure toolResultError
+	var refusal consentError
+	switch {
+	case errors.As(err, &failure):
+		return result, nil
+	case errors.As(err, &refusal):
+		return errorResult(refusal.message()), nil
+	case errors.Is(err, errAuthority), errors.Is(err, errResultRetired):
+		return errorResult(toolAuthorizationExpired), nil
+	case errors.Is(err, errAgentRecordUnavailable):
+		return errorResult(agentRecordUnavailable), nil
+	case errors.Is(err, actions.ErrCannotRunActions):
+		return errorResult(actions.CannotRunActions), nil
+	case errors.Is(err, resource.ErrAgentWriteOnly):
+		return errorResult(resource.AgentWriteOnlySentence), nil
+	default:
+		// Only the closed error code selects a host-owned reply.
+		code := resourcev2.ErrorCode(err)
+		return errorResult(safeToolFailure(code)), nil
+	}
+}
+
+func safeToolFailure(code string) string {
+	switch code {
+	case "CONNECTION_NOT_STARTED":
+		return "CONNECTION_NOT_STARTED: The owner connection is not started."
+	case codeOwnerUnavailable:
+		return ownerUnavailable
+	case "GRANT_DENIED":
+		return grantDenied
+	case "DELEGATION_NOT_ACTIVE":
+		return "DELEGATION_NOT_ACTIVE: The delegated tool call is not active."
+	case "RESET_REQUIRED":
+		return targetChanged
+	case codeUnavailable:
+		return callUnavailable
+	case codeTimeout:
+		return callTimedOut
+	default:
+		return toolFailed
+	}
+}

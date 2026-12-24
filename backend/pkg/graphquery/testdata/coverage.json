@@ -1,0 +1,48 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "populations": [
+    {
+      "population": {
+        "connection": "c1",
+        "type": "nodes",
+        "scope": ""
+      },
+      "firstObserved": "1700000000000002",
+      "observedSince": "1700000000000002",
+      "gaps": []
+    },
+    {
+      "population": {
+        "connection": "c1",
+        "type": "pods",
+        "scope": ""
+      },
+      "firstObserved": "1700000000000006",
+      "observedSince": "1700000000000006",
+      "gaps": []
+    },
+    {
+      "population": {
+        "connection": "c1",
+        "type": "replicasets",
+        "scope": ""
+      },
+      "firstObserved": "1700000000000004",
+      "observedSince": "1700000000000004",
+      "gaps": []
+    }
+  ]
+}

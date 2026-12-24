@@ -7,20 +7,32 @@
 //                 count the hides); the page draws nothing visible until it was told to open: `window.__windows.emit({ requestId, target, visible: true })`, as the host's `OpenSettings` does
 //   &host=ok      (default) the host answers at once            &host=held   the first answer waits for `window.__release()`            &host=failed   the first answer fails, the next ones do not
 //   &host=down    every answer fails                            &host=empty  the host has no settings
-//   &values=<json>  settings that differ from their default, by id (`{"terminal.cursorBlink":false}`)        &stored=<json>  the secrets the host holds, by id (`{"telemetry.auth_value":true}`)
+//   &values=<json>  settings that differ from their default, by id (`{"terminal.shellIntegration":false}`)        &stored=<json>  the secrets the host holds, by id (`{"telemetry.endpoint_header":true}`)
 //   &theme=<id>   the theme the document starts in        &request=<json>   the request the window case starts from (a host that was asked to show Settings, on a page)
+//   &plugins=installed  the inventory includes Acme Resources, with a writable plugin-scoped setting; otherwise no plugin is installed
+//   &agents=demo        the host declares the Agent access page, over five invented connections of which two were blocked under an earlier id, and a rule of a connection that is gone
+//   &plugins=views      Acme Resources contributes a custom editor and a custom page (plugins/fixture/src/entry-settings-views.tsx); &views=fail  its bundle does not load, so the standard rows stand in
 //
 // `window.__host` is the host in memory (its calls, its values, `change`, `listeners()`, `next`); `window.__hold()` makes the NEXT answer of the host wait for `window.__release()`, which is how the probe sees an open before and after
 // the data arrives. `window.__redraw()` draws the page again with nothing changed: the lever of the control that plants a page which draws on a clock of its own (nothing in the product calls it).
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
-import { Button, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
+import { Button, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { createSettingsControl, Shell, type ShellRegistration } from '..';
 import { deferred, type Deferred } from '../core/fields/testing';
-import { fakeHost, fakeWindows, hostSnapshot } from '../settings/model/testing';
+import { agentRow, category, fakeHost, fakeWindows, hostSnapshot, setting, withAgentAccess, withKeymap } from '../settings/model/testing';
+import type { AgentAccessClient, AgentAccessRow } from '../settings/model/agentAccess';
+import { memoryBindings, memoryHost } from '../chords/testing';
+import { provideKeymapBindings } from '../chords/windowBindings';
+import { platformOf } from '../core/chords';
+import { isNativeWindow } from '../core/native';
 import type { HostSnapshot, SettingsClient, SettingsRequest } from '../settings/model/types';
+import { createPluginViews } from '../settings/plugins/pluginViews';
 import SettingsWindow from '../settings/window';
+import { createHostSlots, SettingsSlots } from '../settings/view/coreSlots';
+import type { AgentServerClient, AgentServerState } from '../settings/model/agentServer';
+import * as fixtureViews from '../../plugins/fixture/src/entry-settings-views';
 import { staticTabs, STATIC_RAIL } from '../testing';
 
 const params = new URLSearchParams(window.location.search);
@@ -31,6 +43,55 @@ const stored = JSON.parse(params.get('stored') ?? '{}') as Record<string, boolea
 const theme = params.get('theme') ?? undefined;
 
 const host = fakeHost(values, stored);
+const KEYMAP = params.get('keymap') === 'demo';
+// The window follows the person's keymap, so it reads the host's keymap document; the fixture has none on the wire and holds one in memory: the Keymap page's demo, or an empty document.
+{
+  // The Keymap page over a keymap in memory: a scheme of the person's, based on a built-in one, with a few choices of its own and an action of a plugin that is not offered now.
+  const { bindings } = await memoryBindings({
+    host: memoryHost(KEYMAP ? {
+      version: 2, active: 'mine',
+      schemes: [{
+        id: 'mine', title: 'My keymap', parent: 'jetbrains',
+        bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y', 'Mod+J'] }, { command: 'host.tab.close', chords: [] }, { command: 'host.terminal.new', chords: ['Mod+Alt+T'] }],
+        actions: [{ kind: 'action', pluginID: 'acme', action: 'restart', scope: 'plugin', chord: 'Mod+Alt+R', revision: 'r1' }],
+      }],
+    } : undefined),
+    platform: platformOf(window.navigator),
+    nativeWindow: isNativeWindow(window),
+  });
+  provideKeymapBindings(window, bindings);
+}
+
+if (params.get('plugins') === 'installed') {
+  host.plugin({ id: 'acme', name: 'Acme Resources', description: 'Resource inventory and watches.', icon: 'LuBoxes' }, [
+    setting('watch.autoRefresh', 'toggle', 'Refresh resource watches', 'Reconnect watches when the resource inventory changes.', true),
+  ]);
+}
+
+if (params.get('plugins') === 'pages') {
+  // A plugin that declares a root page and two child pages: the page header's breadcrumb and a nested page of the plugin.
+  host.plugin(
+    { id: 'acme', name: 'Acme Resources', description: 'Resource inventory and watches.', icon: 'LuBoxes' },
+    [setting('watch.autoRefresh', 'toggle', 'Refresh resource watches', 'Reconnect watches when the resource inventory changes.', true)],
+    [category('tuning', 'Tuning', 'How watches behave under load.', 'LuGauge', [
+      setting('batch', 'integer', 'Batch size', 'Events handled per tick.', 50, { group: 'limits' }),
+      setting('retry', 'toggle', 'Retry failed watches', 'Try again after a failed connection.', true, { group: 'limits' }),
+    ], { parent: 'plugin', groups: [{ id: 'limits', label: 'Limits', order: 1 }] })],
+  );
+}
+
+if (params.get('plugins') === 'views') {
+  host.plugin(
+    { id: 'acme', name: 'Acme Resources', description: 'Resource inventory and watches.', icon: 'LuBoxes' },
+    [
+      setting('accent', 'text', 'Accent color', 'The color the plugin marks its resources with.', 'blue', { editor: 'plugin:swatch' }),
+      setting('batch', 'integer', 'Batch size', 'Events handled per tick.', 50, { min: 1, max: 500 }),
+    ],
+    [],
+    { page: 'plugin:board' },
+  );
+}
+
 Reflect.set(window, '__host', host);
 
 // The functions that stop what Settings listens to, in the order it started to listen: the probe calls them to see what a page that stopped listening to its host does (`window.__stops`).
@@ -38,7 +99,7 @@ const stops: { readonly changed: Array<() => void>; readonly state: Array<() => 
 Reflect.set(window, '__stops', stops);
 const onChanged = host.client.onChanged;
 Object.assign(host.client, {
-  onChanged: (listener: () => void) => {
+  onChanged: (listener: Parameters<SettingsClient['onChanged']>[0]) => {
     const stop = onChanged(listener);
     stops.changed.push(stop);
     return stop;
@@ -68,19 +129,25 @@ if (HOST === 'held') {
   host.next.snapshot = async () => Promise.reject(new Error('The host did not answer.'));
 }
 
-/** The client Settings is given: the host in memory, or one that never answers well, or one with nothing to say. */
-const client: SettingsClient =
-  HOST === 'down'
-    ? {
-      ...host.client,
-      snapshot: async () => {
-        host.calls.snapshot += 1;
-        throw new Error('The host did not answer.');
-      },
+/** Core snapshot faults must not replace a plugin's own scoped answer. */
+const AGENTS = params.get('agents') === 'demo';
+const keyed: SettingsClient = KEYMAP ? withKeymap(host.client) : host.client;
+const base: SettingsClient = AGENTS ? withAgentAccess(keyed) : keyed;
+const client: SettingsClient = HOST === 'down' || HOST === 'empty' ? {
+  ...base,
+  snapshot: async (scope) => {
+    if (scope.kind !== 'host') {
+      return base.snapshot(scope);
     }
-    : HOST === 'empty'
-      ? { ...host.client, snapshot: async () => Promise.resolve({ categories: {}, stored: {} }) }
-      : host.client;
+
+    host.calls.snapshot += 1;
+    if (HOST === 'down') {
+      throw new Error('The host did not answer.');
+    }
+
+    return { categories: {}, stored: {} };
+  },
+} : base;
 
 const registration: ShellRegistration = {
   plugin: { name: 'Acme' },
@@ -126,11 +193,80 @@ Object.assign(windows.client, {
 const control = CASE === 'sheet' ? createSettingsControl({ load: async () => import('../settings/surface'), client }) : undefined;
 Reflect.set(window, '__control', control);
 
+// The views of plugins as this fixture loads them: the fixture plugin's own module, or a bundle that does not load.
+const views = createPluginViews({ load: async () => (params.get('views') === 'fail' ? Promise.reject(new Error('The bundle did not load.')) : fixtureViews), timeoutMs: 4000 });
+// The policy for agents in memory: what the host says after two connections blocked in an earlier release took new ids.
+const clusters = ['production', 'staging', 'development', 'sandbox', 'tools'].map((name) => agentRow({
+  pluginID: 'acme', pluginName: 'Acme Resources', connectionID: `${name}-7f3a`, connectionName: name,
+  ...(name === 'production' || name === 'staging'
+    ? { access: 'blocked', effectiveAccess: false, blockedFrom: name, blockedFromClaimed: true }
+    : {}),
+  ...(name === 'tools' ? { preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: name, noneFromClaimed: true } : {}),
+}));
+let held: readonly AgentAccessRow[] = [...clusters, agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: 'old-lab', connectionName: 'old-lab', access: 'blocked', effectiveAccess: false, gone: true })];
+const agents: AgentAccessClient = {
+  list: async () => held,
+  setAccess: async (row, access) => {
+    held = held.map((other) => (other.connectionID === row.connectionID ? { ...other, access, blockedFrom: '', effectiveAccess: access !== 'blocked' } : other));
+  },
+  remove: async (row) => {
+    held = held.filter((other) => other.connectionID !== row.connectionID);
+  },
+  usePreset: async () => undefined,
+  liftNone: async () => undefined,
+  onChanged: () => () => undefined,
+};
+// The agent server in memory: what the host says of one that is off, and turns it on when asked.
+let server: AgentServerState = {
+  enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, blockByDefault: false, globalPreset: 'read-only', graphReads: true,
+  savedToolChoices: 2, widerConnections: 1, looserToolChoices: 1, resetChangesPreset: true, contextSharing: 'page', contextUnanswered: false,
+};
+const serverListeners = new Set<() => void>();
+const changeServer = (next: Partial<AgentServerState>): void => {
+  server = { ...server, ...next };
+  for (const listener of serverListeners) {
+    listener();
+  }
+};
+
+const agentServer: AgentServerClient = {
+  read: async () => server,
+  setEnabled: async (enabled) => {
+    changeServer({ enabled, running: enabled });
+  },
+  setPort: async (port) => {
+    changeServer({ port, endpoint: `http://127.0.0.1:${port}/mcp` });
+  },
+  setBlockByDefault: async (blockByDefault) => {
+    changeServer({ blockByDefault });
+  },
+  copy: async () => undefined,
+  rotateToken: async () => undefined,
+  resetTools: async () => {
+    changeServer({ globalPreset: 'read-only', graphReads: false, savedToolChoices: 0, widerConnections: 0, looserToolChoices: 0, resetChangesPreset: false });
+  },
+  setContextSharing: async (contextSharing) => {
+    changeServer({ contextSharing });
+  },
+  setGraphReadsOff: async () => {
+    changeServer({ graphReads: false });
+  },
+  onChanged: (listener) => {
+    serverListeners.add(listener);
+    return () => {
+      serverListeners.delete(listener);
+    };
+  },
+};
+const slots = createHostSlots(views, agents, undefined, agentServer);
+
 const root = createRoot(document.getElementById('root')!);
 const draw = (): void => {
   root.render(
     <ThemeProvider themeId={theme}>
-      {CASE === 'window' ? <SettingsWindow client={client} windows={windows.client} /> : <Shell registration={registration} tabs={tabs} renderPage={() => <Behind />} empty={null} settings={control} />}
+      <MenuHost>
+        {CASE === 'window' ? <SettingsSlots value={slots}><SettingsWindow client={client} windows={windows.client} /></SettingsSlots> : <Shell registration={registration} tabs={tabs} renderPage={() => <Behind />} empty={null} settings={control} />}
+      </MenuHost>
       <TooltipHost />
     </ThemeProvider>,
   );

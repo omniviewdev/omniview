@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -229,7 +230,7 @@ func TestHostGetReauthorizationKeepsCapturedRouteEpoch(t *testing.T) {
 		return nil
 	}))
 	done := make(chan error, 1)
-	result := make(chan HostRecord, 1)
+	result := make(chan viewdata.HostRecord, 1)
 	go func() {
 		record, err := ctrl.Get(testInvocationContext(), "helm-fixture", HostGetRequest{TargetID: resolved.TargetID, Request: resource.GetRequest{Route: resolved.Route, Reference: resolved.Reference, Representation: resolved.Representation}})
 		result <- record

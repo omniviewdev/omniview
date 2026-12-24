@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { StrictMode, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { SearchField } from '../SearchField';
 import { Sheet, type SheetProps } from './Sheet';
 
 // The sheet is a modal surface that is open while it is mounted. jsdom has no modal dialog: a stand-in opens the element, as the attribute does, exactly as the palette's tests do
@@ -195,7 +196,7 @@ describe('Sheet', () => {
     }
   });
 
-  it('has closed props: a title, a way to close and a body, no className, no style, no size', () => {
+  it('has closed props: a title, a way to close and a body, no className, no style, and a size that is one of the named ones', () => {
     // Types only: these are never rendered.
     const accepted: SheetProps[] = [
       { title: 'Example', onClose: noop, children: null },
@@ -205,7 +206,7 @@ describe('Sheet', () => {
     const withClass: SheetProps = { title: 'Example', onClose: noop, children: null, className: 'x' };
     // @ts-expect-error style is not a prop of a kit part
     const withStyle: SheetProps = { title: 'Example', onClose: noop, children: null, style: { color: 'red' } };
-    // @ts-expect-error there is one size so far: the next screen that needs another adds the prop
+    // @ts-expect-error a size is one of the four named ones, never any string
     const withSize: SheetProps = { title: 'Example', onClose: noop, children: null, size: 'large' };
     // @ts-expect-error a title is text, not an element
     const elementTitle: SheetProps = { title: <b>Example</b>, onClose: noop, children: null };
@@ -216,6 +217,64 @@ describe('Sheet', () => {
     // @ts-expect-error a sheet has a body
     const empty: SheetProps = { title: 'Example', onClose: noop };
     expect([accepted, withClass, withStyle, withSize, elementTitle, withoutClose, untitled, empty]).toHaveLength(8);
+  });
+
+  it('draws an icon and a meta line in its header, and the title alone names the dialog', () => {
+    render(
+      <Sheet title="Edit connection" icon="server" meta="Connection A · production" onClose={noop}>
+        <p>Body text</p>
+      </Sheet>,
+    );
+    const header = dialog().querySelector<HTMLElement>('[data-ov-part="header"]')!;
+    expect(screen.getByRole('dialog', { name: 'Edit connection' })).toBe(dialog());
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Edit connection');
+    expect(header.querySelector('[data-ov-part="meta"]')?.textContent).toBe('Connection A · production');
+    // The icon is decoration, and Close is still the last of the header and the first stop.
+    expect(header.querySelector('[data-ov-part="icon"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(header.lastElementChild).toBe(close());
+    expect(header.contains(dialog().querySelector('[data-ov-part="body"]'))).toBe(false);
+  });
+
+  it('puts a footer after the body and outside it, and Tab wraps through its controls to Close', () => {
+    const view = render(
+      <Sheet title="Example" onClose={noop} footer={null}>
+        <input aria-label="Field" />
+      </Sheet>,
+    );
+    expect(dialog().querySelector('[data-ov-part="footer"]')).toBeNull();
+    view.rerender(
+      <Sheet title="Example" onClose={noop} footer={<button type="button">Save</button>}>
+        <input aria-label="Field" />
+      </Sheet>,
+    );
+    const body = dialog().querySelector<HTMLElement>('[data-ov-part="body"]')!;
+    const footer = dialog().querySelector<HTMLElement>('[data-ov-part="footer"]')!;
+    expect(body.contains(footer)).toBe(false);
+    expect(body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    // The footer's last control is the last stop of the sheet: Tab on it is taken over and wraps to the first, Close.
+    expect(fireEvent.keyDown(save, { key: 'Tab' })).toBe(false);
+    expect(document.activeElement).toBe(close());
+  });
+
+  it('is a standard dialog unless told another size, and is described by the element of its body that it names', () => {
+    const view = render(
+      <Sheet title="Example" onClose={noop} describedBy="why">
+        <p id="why">The reason.</p>
+      </Sheet>,
+    );
+    const frame = () => dialog().querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    expect(frame()).toHaveProperty('dataset.ovSize', 'standard');
+    expect(screen.getByRole('dialog', { name: 'Example', description: 'The reason.' })).toBe(dialog());
+    for (const size of ['narrow', 'wide', 'settings'] as const) {
+      view.rerender(
+        <Sheet title="Example" onClose={noop} size={size}>
+          {null}
+        </Sheet>,
+      );
+      expect(frame()).toHaveProperty('dataset.ovSize', size);
+    }
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -329,6 +388,16 @@ describe('Sheet: unmounting is closing', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('hands the focus it owes to a sheet that takes its place in the same commit', async () => {
+    const button = opener();
+    const view = render(<Sheet key="form" title="Form" onClose={() => undefined}><input aria-label="Name" /></Sheet>);
+    view.rerender(<Sheet key="failed" title="Failed" onClose={() => undefined}><input aria-label="Detail" /></Sheet>);
+    await settle();
+    view.unmount();
+    await settle();
+    expect(document.activeElement).toBe(button);
+  });
+
   it('remembers nothing when nothing had the focus, and gives nothing back', async () => {
     const other = document.createElement('button');
     document.body.append(other);
@@ -426,6 +495,24 @@ describe('Sheet: Escape', () => {
     expect(onClose).toHaveBeenCalledWith();
     cancel(dialog());
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets only the dialog that receives Escape ask to close', () => {
+    const outerClose = vi.fn();
+    const innerClose = vi.fn();
+    render(
+      <Sheet title="Outer" onClose={outerClose}>
+        <Sheet title="Inner" onClose={innerClose}><p>Content</p></Sheet>
+      </Sheet>,
+    );
+
+    expect(cancel(screen.getByRole('dialog', { name: 'Inner' })).defaultPrevented).toBe(true);
+    expect(innerClose).toHaveBeenCalledOnce();
+    expect(outerClose).not.toHaveBeenCalled();
+
+    cancel(screen.getByRole('dialog', { name: 'Outer' }));
+    expect(outerClose).toHaveBeenCalledOnce();
+    expect(innerClose).toHaveBeenCalledOnce();
   });
 
   it('never closes itself: mounting is opening, so the dialog stays until the caller stops rendering it', () => {
@@ -697,6 +784,50 @@ describe('Sheet: the focus when it opens', () => {
     );
     expect(document.activeElement).toBe(close());
     expect(document.activeElement).not.toBe(button);
+  });
+
+  it('enters search on open and leaves later navigation alone', () => {
+    const view = render(<Sheet title="Find" onClose={noop}><SearchField label="Search" value="" onValueChange={noop} /></Sheet>);
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+    close().focus();
+    view.rerender(<Sheet title="Find" onClose={noop}><SearchField label="Search" value="a" onValueChange={noop} /></Sheet>);
+    expect(document.activeElement).toBe(close());
+  });
+
+  it('enters an opted-in form when ready, skips locked fields and never takes focus from a live control', () => {
+    const form = (step: string | undefined) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form={step}>
+        <button type="button">Help</button>
+        <input aria-label="Fixed" readOnly />
+        <input aria-label="Locked" aria-disabled="true" />
+        <input aria-label="Hidden" hidden />
+        {step === undefined ? null : <textarea key={step} aria-label="Draft" />}
+      </Sheet>
+    );
+    const view = render(form(undefined));
+    expect(document.activeElement).toBe(close());
+    view.rerender(form('first'));
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+    view.rerender(form('second'));
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+    const help = screen.getByRole('button', { name: 'Help' });
+    help.focus();
+    view.rerender(form('third'));
+    expect(document.activeElement).toBe(help);
+  });
+
+  it('keeps a deliberate return to Close while a form loads', () => {
+    const form = (ready: boolean) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form={ready ? 'ready' : undefined}>
+        <button type="button">Cancel</button>
+        {ready && <input aria-label="Draft" />}
+      </Sheet>
+    );
+    const view = render(form(false));
+    screen.getByText('Cancel').focus();
+    close().focus();
+    view.rerender(form(true));
+    expect(document.activeElement).toBe(close());
   });
 
   it('moves into the dialog when the body had the focus too: the part needs no opener to take the keyboard', () => {

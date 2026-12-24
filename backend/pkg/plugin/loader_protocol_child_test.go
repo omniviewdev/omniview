@@ -4,14 +4,17 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,12 +22,44 @@ import (
 	"github.com/hashicorp/yamux"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devsession"
+	"github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	sdkcrash "github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
+
+// foreignLifecycle serves the SDK's lifecycle service without the SDK's own check of the capability names, as the process
+// of a plugin built on another release of the SDK does: it reports names that this host's list may not have.
+type foreignLifecycle struct {
+	goplugin.NetRPCUnsupportedPlugin
+	server *lc.Server
+	names  []string
+}
+
+type foreignLifecycleServer struct {
+	*lc.Server
+	names []string
+}
+
+func (s foreignLifecycleServer) GetCapabilities(context.Context, *emptypb.Empty) (*lifecyclepb.GetCapabilitiesResponse, error) {
+	return &lifecyclepb.GetCapabilitiesResponse{Capabilities: s.names}, nil
+}
+
+func (p *foreignLifecycle) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
+	lifecyclepb.RegisterPluginLifecycleServer(s, foreignLifecycleServer{Server: p.server, names: p.names})
+	return nil
+}
+
+func (*foreignLifecycle) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
+	return nil, errors.New("foreignLifecycle serves the plugin side only")
+}
 
 // The plugin of S4's tests (docs/ui-next/status/S4.md): a real process that serves only the plugin protocol a test names, as a plugin built on an SDK of that protocol does, and that can misbehave in the ways a
 // plugin the host refuses may: never answer the request go-plugin makes to stop it, accept a connection and never speak, present another certificate than the one it advertised. It writes down what the host says to it
@@ -36,7 +71,6 @@ const (
 	protocolChildEnv = "OMNIVIEW_PROTOCOL_TEST_CHILD"
 	// protocolChildPIDEnv names the file the child appends its process id to (a line each), so that a test can see that the host did not keep the process of a plugin it refused.
 	protocolChildPIDEnv = "OMNIVIEW_PROTOCOL_TEST_PID_FILE"
-	protocolChildBinary = "OMNIVIEW_PROTOCOL_TEST_BINARY"
 	// protocolChildModeEnv is how the child misbehaves (the modes below); none is a plugin that answers everything.
 	protocolChildModeEnv = "OMNIVIEW_PROTOCOL_TEST_MODE"
 	// protocolChildHeardEnv names the file the child appends what the host said to it to, a line each.
@@ -53,6 +87,10 @@ const (
 	modeImpostor = "impostor"
 	// modeRaw writes protocolChildRawEnv to its stdout and then says nothing: a plugin whose handshake line never ends.
 	modeRaw = "raw"
+	// modeReportsUnknown serves a lifecycle service whose capabilities include a name that is not on the host's list, as a plugin built on a newer SDK does.
+	modeReportsUnknown = "reports-unknown"
+	// modeOutlivesHost is a plugin that lives on after its host is killed, as one that does not end with its server can.
+	modeOutlivesHost = "outlives-host"
 )
 
 // protocolChildHeard writes down one thing the host said to the child.
@@ -93,7 +131,8 @@ func protocolChildInterceptors(mode string) []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 			protocolChildHeard(info.FullMethod)
-			if mode == modeHangShutdown && strings.HasSuffix(info.FullMethod, "/Shutdown") {
+			if (mode == modeHangShutdown && strings.HasSuffix(info.FullMethod, "/Shutdown")) ||
+				(mode == modeHangForward && (strings.HasSuffix(info.FullMethod, "/ListPortForwardSessions") || strings.HasSuffix(info.FullMethod, "/GetInfo"))) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}
@@ -165,6 +204,10 @@ func TestProtocolChildProcess(t *testing.T) {
 		require.NoError(t, handle.Close())
 	}
 	mode := os.Getenv(protocolChildModeEnv)
+	if mode == modeOutlivesHost {
+		// A write to the pipes of a host that is gone would end a Go process: a plugin that says nothing lives on, and so does this one.
+		signal.Ignore(syscall.SIGPIPE)
+	}
 	switch mode {
 	case modeTarpit:
 		protocolChildTarpit(t, protocol)
@@ -178,15 +221,33 @@ func TestProtocolChildProcess(t *testing.T) {
 		time.Sleep(time.Minute)
 		return
 	}
+	plugins := goplugin.PluginSet{
+		"lifecycle": &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil}},
+	}
+	if mode == modeReportsUnknown {
+		plugins["lifecycle"] = &foreignLifecycle{
+			server: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil},
+			names:  []string{"resource", "gadgets"},
+		}
+	}
+	if mode == modeHangForward || mode == modeForward {
+		plugins["lifecycle"] = &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil, Activities: &activity.Binding{}}}
+		_, err = sdkcrash.Install(os.Getenv(crashDirEnv), sdkcrash.Options{
+			Meta: sdkcrash.Meta{PluginID: id, Service: "omniview.plugin." + id},
+		})
+		require.NoError(t, err)
+		plugins["networker"] = &networker.Plugin{Impl: shutdownForwards{}}
+	}
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: (&config.PluginMeta{ID: id}).GenerateHandshakeConfig(),
-		VersionedPlugins: map[int]goplugin.PluginSet{protocol: {
-			"lifecycle": &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil}},
-		}},
+		HandshakeConfig:  sdk.HandshakeConfig(id),
+		VersionedPlugins: map[int]goplugin.PluginSet{protocol: plugins},
 		GRPCServer: func(options []grpc.ServerOption) *grpc.Server {
 			return grpc.NewServer(append(options, protocolChildInterceptors(mode)...)...)
 		},
 	})
+	if mode == modeOutlivesHost {
+		time.Sleep(2 * time.Minute) // The test that started the host ends this process.
+	}
 	os.Exit(0)
 }
 
@@ -203,17 +264,41 @@ type protocolFixture struct {
 // installProtocolPlugin installs a plugin whose process is the child of this file, serving only `protocol` and misbehaving as `mode` says.
 func installProtocolPlugin(t *testing.T, pm *pluginManager, id string, protocol int, mode string) protocolFixture {
 	t.Helper()
+	// Refusal cleanup validates the socket against the host's own temp root.
+	return installProtocolPluginAt(t, pm, id, protocol, mode, shortSocketRoot(t, "pr-"))
+}
+
+func installShutdownPlugin(t *testing.T, pm *pluginManager, mode string) protocolFixture {
+	t.Helper()
+	return installProtocolPluginAt(t, pm, "acme", 1, mode, newSocketDir(t, "pr-"))
+}
+
+func installProtocolPluginAt(t *testing.T, pm *pluginManager, id string, protocol int, mode, socketDir string) protocolFixture {
+	t.Helper()
 	binary, err := os.Executable()
 	require.NoError(t, err)
 	dir := t.TempDir()
-	fixture := protocolFixture{pids: filepath.Join(dir, "pids"), heard: filepath.Join(dir, "heard"), sockets: shortSocketRoot(t, "pr-")}
-	t.Setenv(protocolChildBinary, binary)
-	t.Setenv(protocolChildEnv, strconv.Itoa(protocol))
-	t.Setenv(protocolChildPIDEnv, fixture.pids)
-	t.Setenv(protocolChildModeEnv, mode)
-	t.Setenv(protocolChildHeardEnv, fixture.heard)
-	installPluginFixture(t, pm, id, []string{"resource"}, true)
-	writePluginFixture(t, filepath.Join(pm.pluginsRoot.ResolvePath(id), "bin"), pluginFixtureRunsTestBinary(protocolChildBinary, "TestProtocolChildProcess"))
+	fixture := protocolFixture{pids: filepath.Join(dir, "pids"), heard: filepath.Join(dir, "heard"), sockets: socketDir}
+	// Keep each child's environment local to its launcher so real shutdown
+	// deadlines can overlap without sharing sockets, PIDs or request logs.
+	literal := func(value string) *string {
+		escaped := strings.ReplaceAll(value, "$", "$$")
+		return &escaped
+	}
+	sockets := literal(fixture.sockets)
+	installPluginFixture(t, pm, id, []string{"resource"}, false)
+	writePluginFixture(t, filepath.Join(pm.pluginsRoot.ResolvePath(id), "bin"), &pluginFixtureBehaviour{
+		Run: []string{*literal(binary), "-test.run=^TestProtocolChildProcess$"},
+		Env: map[string]*string{
+			protocolChildEnv:      literal(strconv.Itoa(protocol)),
+			protocolChildPIDEnv:   literal(fixture.pids),
+			protocolChildModeEnv:  literal(mode),
+			protocolChildHeardEnv: literal(fixture.heard),
+			"TMPDIR":              sockets,
+			"TMP":                 sockets,
+			"TEMP":                sockets,
+		},
+	})
 	return fixture
 }
 
@@ -293,12 +378,19 @@ func createWithin(t *testing.T, pm *pluginManager, fixture protocolFixture, boun
 // processEnds waits until every process that wrote its id to pidFile is gone: a plugin the host refused is not a process the host keeps.
 func processEnds(t *testing.T, pidFile string) {
 	t.Helper()
-	require.Eventually(t, func() bool { return len(pidsIn(t, pidFile)) > 0 }, 5*time.Second, 10*time.Millisecond, "the plugin's process said who it is")
-	for _, pid := range pidsIn(t, pidFile) {
-		require.Eventually(t, func() bool {
+	pids := pidsIn(t, pidFile)
+	if len(pids) == 0 {
+		require.Eventually(t, func() bool { return len(pidsIn(t, pidFile)) > 0 }, 5*time.Second, 10*time.Millisecond, "the plugin's process said who it is")
+		pids = pidsIn(t, pidFile)
+	}
+	for _, pid := range pids {
+		gone := func() bool {
 			_, err := devsession.ObserveProcess(pid)
 			return err != nil
-		}, 5*time.Second, 10*time.Millisecond, "the process of a plugin the host refused is gone (pid %d)", pid)
+		}
+		if !gone() {
+			require.Eventually(t, gone, 5*time.Second, 10*time.Millisecond, "the plugin process is gone (pid %d)", pid)
+		}
 	}
 }
 

@@ -27,43 +27,80 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    overflow: clip;
+    /* Across, the chip clips what does not fit; down, nothing of it is cut (a static chip's words sit up to a pixel lower than the middle of its box: below). */
+    overflow: clip visible;
   }
 
-  /* Text only: an inline block, which is the box an ellipsis works on (it does nothing on a flex container). */
-  .root[data-ov-shape='static']:not([data-ov-counted='true']) {
-    display: inline-block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    vertical-align: middle;
+  /* A static chip is a line of the text it stands in. Its box takes that text's type (its font size is the context's) and a line of it is the
+     first thing in the box: an empty line (a zero-width space, which takes no room and says nothing) on whose baseline the chip's 12 px words,
+     count and glyph are aligned. So the chip's baseline is the baseline of the words around it, and a 16 px chip in a 16 px line, a cell or a
+     lane, leaves the line its height, whatever the size of the words around it: beside 13 px words the 12 px ones sit a fraction of a pixel
+     lower in the box, where a chip whose baseline was its own stood a pixel above them or made the row a pixel taller. The words are a flex
+     item of their own, which is the box an ellipsis works on. */
+  .root[data-ov-shape='static'] {
+    align-items: baseline;
+    font-size: inherit;
   }
 
-  /* The pieces of a chip that is a row of flex items give way to the line, inside the chip, with an ellipsis. */
-  .label,
-  .root > b {
+  .root[data-ov-shape='static']::before {
+    content: '\200b';
+    content: '\200b' / '';
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the line takes no room: it gives back the gap that follows it */
+    margin-inline-end: calc(-1 * var(--ov-spacing-4));
+  }
+
+  /* The words, the count and the glyph are 12 px. The words' own line is the box inside the edge (14 px), which stands on the chip's line and
+     never reaches below it, so the chip keeps its height (18 px, 16 px small) beside words of any size. */
+  .root[data-ov-shape='static'] > * {
+    font-size: var(--ov-fs-12);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the words' line is the box inside the 1 px edge: one line of the scale less the two edges */
+    line-height: calc(var(--ov-lh-16) - 2px);
+  }
+
+  /* The glyph has no words: it is centred on the chip's line. */
+  .root[data-ov-shape='static'] > svg {
+    align-self: center;
+  }
+
+  /* The words of a chip give way to the line, inside the chip, with an ellipsis. The count box after them is a box of the kit (`Count`) that keeps its size and its place, and the words are what is cut. */
+  .label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .root b {
-    color: var(--ov-fg);
-    font-weight: 400;
+  /* A glyph keeps the icon role, whatever the text colour is. */
+  .root > svg {
+    flex: none;
+    color: var(--ov-icon);
+  }
+
+  /* One line of text high, the edge inside the line: a cell of a 24 px row holds it and the row does not grow. Its line is the box inside the edge. */
+  .root[data-ov-size='small'] {
+    height: var(--ov-lh-16);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the line is the box inside its 1 px edge: one line of the scale less the two edges */
+    line-height: calc(var(--ov-lh-16) - 2px);
+  }
+
+  /* An identifier or a path: the code face for the words, at the chip's size, without ligatures. The line they stand on keeps the context's face. */
+  .root[data-ov-mono='true'] > :not(svg, [data-ov-part='count-box']) {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
   }
 
   /* A toggle: the control height, the control edge and the pointer. */
   .root[data-ov-shape='action'] {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-rest);
 
     justify-content: flex-start;
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8);
-    cursor: pointer;
+    cursor: default;
   }
 
   /* A chip with a Remove button: the control height and edge, and no side of its own where the button sits. */
   .root[data-ov-shape='removable'] {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-rest);
 
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8) 0;
@@ -99,6 +136,17 @@
     --_fg: var(--ov-fg-muted);
   }
 
+  /* Neutral labels inherit their text colour. Only static labels use the quieter edge; actions keep their resting edge. */
+  .root[data-ov-shape='static'][data-ov-tone='neutral'] {
+    --_border: var(--ov-border-popup);
+  }
+
+  .root[data-ov-tone='neutral'] {
+    --_bg: var(--ov-bg-inline);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the text colour of the context is the paint: inside a link the link's, inside a muted line the muted one */
+    --_fg: currentcolor;
+  }
+
   /* Pressed: the selection fill and the raised edge, in the plain text colour, whatever the tone. */
   .root[data-ov-shape='action'][aria-pressed='true'] {
     --_border: var(--ov-border-raised);
@@ -112,7 +160,7 @@
   }
 
   .root:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
 
@@ -137,7 +185,7 @@
     color: var(--ov-icon);
     font: inherit;
     text-overflow: ellipsis;
-    cursor: pointer;
+    cursor: default;
   }
 
   .remove:hover {
@@ -145,7 +193,7 @@
   }
 
   .remove:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 }

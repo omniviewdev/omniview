@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkInvariants, createSaver, createTabsStore, LIMITS, migrate, restoreTabs, serialise, STATE_VERSION, type Contributions, type PersistedTabs, type Route } from './index';
-import { boot, cloudPage, hostPage, makeWorld, stackPage, tabOf, type Harness, type World } from './testing';
+import { boot, cloudPage, hostPage, makeWorld, pageTabOf as tab, stackPage, type Harness, type World } from './testing';
 
 // The saved session (ch16 S32, S150) and what a damaged one becomes. The state carries a version and `migrate` exists from the first release: the old app has 36
 // stores that were never versioned. Ported from the design lab's harness (tests/shell-model-harness/R2Store/unit.cjs): the round trip, the foreign-version and
@@ -10,7 +10,6 @@ const sound = (h: Harness) => {
   expect(checkInvariants(h.state())).toEqual([]); 
 };
 
-const tab = tabOf;
 const restore = (raw: unknown, world: World) => restoreTabs(raw, { contributions: world.contributions });
 const restored = (raw: unknown, world: World) => {
   const result = restore(raw, world);
@@ -198,7 +197,7 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
     const entries = [route('instances'), 'junk', route('instances', { item: 'i-1' }), { plugin: 5 }, route('instances', { item: 'i-2' })];
     const kept = restored(doc([{ id: 'a', route: route('instances', { item: 'i-2' }), history: { entries, index: 4 } }], 'a'), world);
     const a = kept.state.tabs.a;
-    expect(a?.history.entries.map((entry) => entry.params.item)).toEqual([undefined, 'i-1', 'i-2']);
+    expect(a?.history.entries).toEqual([route('instances'), route('instances', { item: 'i-1' }), route('instances', { item: 'i-2' })]);
     expect(a?.history.index).toBe(2);
 
     // The entry at `index` is not the tab's route: the history starts over at the route.
@@ -275,7 +274,32 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
     expect(tab(h, 'b').face).toMatchObject({ title: 'Instances' });
   });
 
+  it('asks the host again for the face a tab keeps while its plugin is still loading, each time the plugins change, so that it may correct it (the name of its connection once the host\'s list has it)', () => {
+    const world = makeWorld();
+    world.install({ id: 'later', name: 'Later', describe: () => ({ title: 'Later', icon: 'box', provisional: true }) });
+    let name = 'north';
+    const contributions: Contributions = { ...world.contributions, restoreFace: (kept) => (kept.scope === undefined ? kept : { ...kept, scope: { id: kept.scope.id, label: name } }) };
+    const face = { title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'north' }, path: [], facets: [], pluginName: 'Later', singleton: false, identity: 'key' };
+    const result = restoreTabs(doc([saved('a', 'page', { face, key: 'later:page' }, 'later')], 'a'), { contributions });
+    if (!result.ok) {
+      throw new Error(`not restored: ${result.reason}: ${result.detail}`);
+    }
+
+    const store = createTabsStore({ contributions, initial: result.state });
+    const kept = () => store.getSnapshot().tabs.a?.face;
+    expect(kept()?.scope?.label).toBe('north');
+
+    name = 'North prod';
+    world.changed();
+    expect(kept()).toMatchObject({ title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'North prod' } });
+
+    const before = store.getSnapshot();
+    world.changed();
+    expect(store.getSnapshot()).toBe(before);
+  });
+
   it('leaves a saved face as it was saved when the host\'s restoreFace throws or answers what is not a face (C1g)', () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const world = makeWorld();
     world.install({ id: 'later', name: 'Later', describe: () => ({ title: 'Later', icon: 'box', provisional: true }) });
     const face = { title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'key-1' }, path: [], facets: [], pluginName: 'Later', singleton: false, identity: 'key' };
@@ -298,9 +322,13 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
       const h = boot({ home: false, initial: result.state, world });
       expect(tab(h, 'a').face).toMatchObject({ title: 'Later page', scope: { id: 'key-1', label: 'key-1' } });
     }
+
+    expect(report).toHaveBeenCalledExactlyOnceWith('[tabs] restoreFace() of later', expect.any(Error));
+    report.mockRestore();
   });
 
   it('lets a plugin rewrite or drop a saved tab when it comes back (DM1), and one that throws or answers nonsense costs a tab at most', () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const world = makeWorld();
     // A plugin that ignores the types and answers something that is not a route.
     const nonsense = { plugin: 5 } as unknown as Route;
@@ -320,6 +348,10 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
     expect(tab(h, 'd').face.title).toBe('Whatever');
     expect(result.repaired).toBe(true);
     sound(h);
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(report).toHaveBeenCalledWith('[tabs] describe() of broken', expect.any(Error));
+    expect(report).toHaveBeenCalledWith('[tabs] restore() of broken', expect.any(Error));
+    report.mockRestore();
   });
 });
 

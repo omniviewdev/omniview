@@ -8,8 +8,15 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+)
+
+const (
+	resourceOutcomeSuccess  = "success"
+	resourceOutcomeFailure  = "failure"
+	resourceOutcomeCanceled = "canceled"
+	resourceOutcomeError    = "error"
 )
 
 func h3StartOperation(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, func(*error)) {

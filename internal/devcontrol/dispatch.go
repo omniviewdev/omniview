@@ -4,6 +4,7 @@ package devcontrol
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/extensiondiagnostics"
@@ -21,7 +22,9 @@ func publicPlugin(p plugintypes.PluginInfo) plugintypes.PluginInfo {
 func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontract.Response {
 	bad := func() devcontract.Response { return s.result(r, nil, invalidParams()) }
 	switch r.Operation {
-	case "extensions.windows":
+	case "connection.list", "connection.start", "connection.check":
+		return s.dispatchConnection(r)
+	case "extensions.windows", "documents.windows":
 		var p EmptyParams
 		if strictParams(r.Params, &p) != nil {
 			return bad()
@@ -30,21 +33,30 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 			return s.result(r, nil, extensiondiagnostics.ErrUnavailable)
 		}
 		windows, err := s.adapters.Extensions.Windows(ctx)
+		if err == nil && r.Operation == "extensions.windows" && nextShell {
+			return s.result(r, nil, errNextExtensions)
+		}
 		return s.result(r, windows, err)
-	case "extensions.inspect", "extensions.lookup":
+	case "extensions.inspect", "extensions.lookup", "documents.inspect":
 		var p ExtensionParams
 		if strictParams(r.Params, &p) != nil || p.TimeoutMS < 0 || p.TimeoutMS > 30000 {
 			return bad()
 		}
-		if p.WindowName == "" {
+		if p.WindowName == "" && r.Operation != "documents.inspect" {
 			p.WindowName = "main"
 		}
 		operation := "snapshot"
-		if r.Operation == "extensions.lookup" {
+		switch r.Operation {
+		case "extensions.lookup":
 			operation = "lookup"
+		case "documents.inspect":
+			operation = "document"
 		}
 		if !extensiondiagnostics.ValidRequest(p.WindowName, operation, p.Options) {
 			return bad()
+		}
+		if nextShell && operation != "document" {
+			return s.result(r, nil, errNextExtensions)
 		}
 		if s.adapters.Extensions == nil {
 			return s.result(r, nil, extensiondiagnostics.ErrUnavailable)
@@ -57,6 +69,23 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 		stop := context.AfterFunc(s.ctx, cancel)
 		defer stop()
 		value, err := s.adapters.Extensions.Query(queryCtx, p.WindowName, operation, p.Options)
+		if errors.Is(err, extensiondiagnostics.ErrUnavailable) {
+			// Only inspect registrations on a miss. Never derive window names
+			// or registry contents from plugin inventory or MCP windows.
+			if windows, listErr := s.adapters.Extensions.Windows(queryCtx); listErr == nil {
+				if len(windows) == 0 {
+					err = errNoExtensionWindows
+				} else {
+					err = errUnknownExtensionWindow
+					for _, window := range windows {
+						if window.WindowName == p.WindowName {
+							err = extensiondiagnostics.ErrUnavailable
+							break
+						}
+					}
+				}
+			}
+		}
 		return s.result(r, value, err)
 	case "instance.inspect", "plugin.list":
 		var p EmptyParams
@@ -86,7 +115,11 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 				d.Plugins[i].LastError = safeError(d.Plugins[i].LastError)
 			}
 		}
-		return s.result(r, d, nil)
+		ui := "current"
+		if nextShell {
+			ui = "next"
+		}
+		return s.result(r, InstanceInspection{InstanceDescriptor: d, HostMode: hostBuildMode, HostUI: ui}, nil)
 	case "plugin.install-archive", "plugin.dev.link":
 		var p PathParams
 		if strictParams(r.Params, &p) != nil || p.Path == "" {
@@ -204,7 +237,79 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 			return bad()
 		}
 		return s.getOperation(ctx, r, p, r.Operation == "operation.wait")
+	case "credentials.status", "credentials.declarations", "credentials.list", "credentials.bindings", "credentials.create", "credentials.replace", "credentials.rename", "credentials.delete", "credentials.bind", "credentials.unbind", "credentials.reset",
+		"credentials.issuers", "credentials.candidates", "credentials.create-issued", "credentials.reset-recipe", "credentials.types", "credentials.uses", "credentials.revocations":
+		return s.dispatchCredentials(ctx, r)
 	default:
 		return s.result(r, nil, devcontract.Fail(2, "unknown_operation", ""))
 	}
+}
+
+// dispatchCredentials serves the credential operations. A read answers at once, and a change is an accepted operation that runs for the life
+// of the host, as every other change of control does, so that a caller that gives up does not leave one half made. The parameters are held
+// to the schema of their operation and to nothing else: what a plugin, a credential, a label, a slot or an apply mode must be is for the
+// credential service to say, in its own words.
+func (s *Server) dispatchCredentials(ctx context.Context, r devcontract.Request) devcontract.Response {
+	credentials := s.adapters.Credentials
+	if credentials == nil {
+		return s.result(r, nil, ErrCredentialsUnavailable)
+	}
+	switch r.Operation {
+	case "credentials.status":
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.StoreStatus(ctx) })
+	case "credentials.declarations":
+		return credentialRead(s, r, func(p CredentialPluginParams) (any, error) { return credentials.Declarations(ctx, p) })
+	case "credentials.list":
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.List(ctx) })
+	case "credentials.types":
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.Types(ctx) })
+	case "credentials.uses":
+		return credentialRead(s, r, func(p CredentialUsesParams) (any, error) { return credentials.Uses(ctx, p) })
+	case "credentials.revocations":
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.Revocations(ctx) })
+	case "credentials.bindings":
+		return credentialRead(s, r, func(p CredentialBindingsParams) (any, error) { return credentials.Bindings(ctx, p) })
+	case "credentials.create":
+		return credentialChange(s, r, credentials.Create)
+	case "credentials.replace":
+		return credentialChange(s, r, credentials.Replace)
+	case "credentials.rename":
+		return credentialChange(s, r, credentials.Rename)
+	case "credentials.delete":
+		return credentialChange(s, r, credentials.Delete)
+	case "credentials.bind":
+		return credentialChange(s, r, credentials.Bind)
+	case "credentials.unbind":
+		return credentialChange(s, r, credentials.Unbind)
+	case "credentials.reset":
+		return credentialChange(s, r, credentials.Reset)
+	case "credentials.issuers":
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.Issuers(ctx) })
+	case "credentials.candidates":
+		return credentialRead(s, r, func(p CredentialCandidatesParams) (any, error) { return credentials.Candidates(ctx, p) })
+	case "credentials.create-issued":
+		return credentialChange(s, r, credentials.CreateIssued)
+	case "credentials.reset-recipe":
+		return credentialChange(s, r, credentials.ResetRecipe)
+	}
+	return s.result(r, nil, devcontract.Fail(credentialInvalidExit, "unknown_operation", ""))
+}
+
+// credentialRead answers a read of the credential service with what run answers for the parameters of the request.
+func credentialRead[P any](s *Server, r devcontract.Request, run func(P) (any, error)) devcontract.Response {
+	var p P
+	if strictParams(r.Params, &p) != nil {
+		return s.result(r, nil, invalidParams())
+	}
+	value, err := run(p)
+	return s.result(r, value, err)
+}
+
+// credentialChange accepts a change of the credential service as an operation, which run makes with the parameters of the request.
+func credentialChange[P any](s *Server, r devcontract.Request, run func(context.Context, P) (any, error)) devcontract.Response {
+	var p P
+	if strictParams(r.Params, &p) != nil {
+		return s.result(r, nil, invalidParams())
+	}
+	return s.accept(r, func(ctx context.Context) (any, error) { return run(ctx, p) })
 }

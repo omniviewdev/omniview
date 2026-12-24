@@ -9,9 +9,11 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	"github.com/omniviewdev/omniview/internal/nativeapps"
+	"github.com/omniviewdev/omniview/internal/shellenv"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	execsdk "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
@@ -21,7 +23,7 @@ import (
 type WindowRealm interface {
 	invocation.ContextScope
 	AdmitWindow(window application.Window) (*invocation.Scope, error)
-	OnRetire(fn func(invocation.WindowIdentity))
+	OnScopeRetire(fn func(invocation.WindowIdentity, *invocation.Scope))
 }
 
 // ServiceWrapper is an explicit delegation wrapper around exec.Controller.
@@ -63,8 +65,8 @@ func (s *ServiceWrapper) CreateSession(
 ) (*execsdk.Session, error) {
 	var opts execsdk.SessionOptions
 	if err := transportjson.Decode(encoded, &opts, plugin, connectionID); err != nil {
-		_, end := startOp(ctx, "exec.CreateSession",
-			attribute.String("plugin_id", plugin), attribute.String("connection_id", connectionID))
+		_, end := telemetryutil.StartOp(ctx, tracer, "exec.CreateSession",
+			attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connectionID))
 		end(&err)
 		return nil, err
 	}
@@ -76,8 +78,8 @@ func (s *ServiceWrapper) CreateSession(
 func (s *ServiceWrapper) OpenNativeSession(ctx context.Context, plugin, connectionID, encoded string) error {
 	var opts execsdk.SessionOptions
 	if err := transportjson.Decode(encoded, &opts, plugin, connectionID); err != nil {
-		_, end := startOp(ctx, "exec.OpenNativeSession",
-			attribute.String("plugin_id", plugin), attribute.String("connection_id", connectionID))
+		_, end := telemetryutil.StartOp(ctx, tracer, "exec.OpenNativeSession",
+			attribute.String("plugin_id", plugin), telemetryutil.ConnectionID(connectionID))
 		end(&err)
 		return err
 	}
@@ -92,7 +94,7 @@ func (s *ServiceWrapper) GetNativeTerminalSupport() bool {
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (s *ServiceWrapper) GetNativeTerminalApplications() (_ []nativeapps.Application, err error) {
-	ctx, end := startOp(context.Background(), "exec.GetNativeTerminalApplications")
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetNativeTerminalApplications")
 	defer end(&err)
 	return nativeapps.Discover(ctx)
 }
@@ -111,9 +113,17 @@ func (s *ServiceWrapper) GetNativeTerminalApplications() (_ []nativeapps.Applica
 // AttachTerminal, and what the shell wrote meanwhile is replayed (docs/ui-next/status/T2-go.md). Its output
 // then arrives on core/exec/stream/output/<id> with an offset. A call that comes from no window starts
 // nothing: a terminal that nothing could ever retire would outlive everything.
+//
+// With launch.channel the terminal is a channel terminal instead (docs/ui-next/terminal-channel-protocol.md): the answer
+// carries a capability, once, and the terminal is reached by it and by one stream, and by nothing that names it by its id.
+// It uses no window: it is not admitted, not owned, and nothing a window does ends it; a call from no window may start one.
+// It excludes launch.page_key, which is the events lane's.
 func (s *ServiceWrapper) CreateTerminal(ctx context.Context, opts execsdk.SessionOptions, launch terminal.Launch) (*terminal.Session, error) {
 	if opts.HasResourceIntent() {
 		return nil, resourcev2.NewError("INVALID_REQUEST", "A local terminal cannot execute a resource request.")
+	}
+	if launch.Channel {
+		return s.createChannelTerminal(ctx, opts, launch)
 	}
 	window, _ := ctx.Value(application.WindowKey).(application.Window)
 	owner, err := s.terminalOwner(window)
@@ -121,8 +131,8 @@ func (s *ServiceWrapper) CreateTerminal(ctx context.Context, opts execsdk.Sessio
 		return nil, err
 	}
 	session, err := s.Ctrl.CreateTerminal(ctx, owner, terminal.Options{
-		ID: opts.ID, Command: opts.Command, Cols: launch.Cols, Rows: launch.Rows, Cwd: launch.Cwd,
-		PageKey: launch.PageKey, LeaseMs: launch.LeaseMs, Labels: opts.Labels, Params: opts.Params,
+		ID: opts.ID, Command: opts.Command, Cols: launch.Cols, Rows: launch.Rows, Cwd: launch.Cwd, Env: launch.Env,
+		PageKey: launch.PageKey, LeaseMs: launch.LeaseMs, Channel: false, Labels: opts.Labels, Params: opts.Params,
 	})
 	if err != nil {
 		return nil, err
@@ -140,22 +150,39 @@ func (s *ServiceWrapper) CreateTerminal(ctx context.Context, opts execsdk.Sessio
 	return session, nil
 }
 
+// createChannelTerminal starts a channel terminal for a call that comes from any page, or none. The terminal has no owner: it is
+// not admitted to the window realm, it is not released when a window is retired, and the controller keeps no record of it that
+// the events lane's calls could find.
+func (s *ServiceWrapper) createChannelTerminal(ctx context.Context, opts execsdk.SessionOptions, launch terminal.Launch) (*terminal.Session, error) {
+	return s.Ctrl.CreateTerminal(ctx, nil, terminal.Options{
+		ID: opts.ID, Command: opts.Command, Cols: launch.Cols, Rows: launch.Rows, Cwd: launch.Cwd, Env: launch.Env,
+		PageKey: launch.PageKey, LeaseMs: launch.LeaseMs, Channel: true, Labels: opts.Labels, Params: opts.Params,
+	})
+}
+
 // terminalOwner admits the window and names it as the owner of the terminals it opens.
 func (s *ServiceWrapper) terminalOwner(window application.Window) (invocation.WindowIdentity, error) {
-	var none invocation.WindowIdentity
+	if _, err := s.admitTerminalWindow(window); err != nil {
+		return invocation.WindowIdentity{}, err
+	}
+	return invocation.IdentityOf(window), nil
+}
+
+func (s *ServiceWrapper) admitTerminalWindow(window application.Window) (*invocation.Scope, error) {
 	if s.Realm == nil || window == nil {
-		return none, apperror.Forbidden("Access denied", "A terminal belongs to the window that opens it.")
+		return nil, apperror.Forbidden("Access denied", "A terminal belongs to the window that opens it.")
 	}
-	if _, err := s.Realm.AdmitWindow(window); err != nil {
-		return none, err
-	}
-	// Subscribed before the first session is made, so no retirement can fall before it.
+	// Subscribe both lanes before admission. A provider that blocks while closing its shell
+	// must not delay local terminal retirement, and only the retired scope owns the resource shell.
 	s.retire.Do(func() {
-		s.Realm.OnRetire(func(key invocation.WindowIdentity) {
+		s.Realm.OnScopeRetire(func(key invocation.WindowIdentity, scope *invocation.Scope) {
+			s.Ctrl.releaseResourceShells(shellOwner{window: key, scope: scope})
+		})
+		s.Realm.OnScopeRetire(func(key invocation.WindowIdentity, _ *invocation.Scope) {
 			s.Ctrl.ReleaseOwnedTerminals(key, terminal.ClosedByWindow)
 		})
 	})
-	return invocation.IdentityOf(window), nil
+	return s.Realm.AdmitWindow(window)
 }
 func (s *ServiceWrapper) ListSessions() ([]*execsdk.Session, error) {
 	return s.Ctrl.ListSessions()
@@ -273,6 +300,13 @@ func (s *ServiceWrapper) HasPlugin(pluginID string) bool {
 	return s.Ctrl.HasPlugin(pluginID)
 }
 
+// ListTerminalShells says which shells of this machine a terminal can be started with (bash, zsh, fish and pwsh where they are installed,
+// and the default shell wherever it is), and marks the one that starts when CreateTerminal is given no command: the setting terminal.defaultShell
+// when it is a shell the host starts, else the first of the stated order.
+func (s *ServiceWrapper) ListTerminalShells() []shellenv.Shell {
+	return s.Ctrl.ListTerminalShells()
+}
+
 // GetCwd says which directory a terminal's shell is in now: the shell's own current working directory,
 // read from the system when asked, or why it cannot be read (see terminal.Directory). A session of a plugin
 // runs on another machine and answers unknown.
@@ -293,4 +327,60 @@ func (s *ServiceWrapper) GetCwd(sessionID string) (terminal.Directory, error) {
 // is an event whose offset is below the replay's end: the attach forgot what was owed for it.
 func (s *ServiceWrapper) AckTerminal(sessionID string, n int) error {
 	return s.Ctrl.AckTerminal(sessionID, n)
+}
+
+// CloseChannelTerminal ends the channel terminal that the capability names, as the user pressing Close does, and returns
+// when the terminal is gone. Whatever the reason a capability opens nothing (it is wrong, the terminal ended and was
+// dismissed, it is closing) the answer is the one `omniview:session/not-found`, and its words hold nothing the caller sent.
+func (s *ServiceWrapper) CloseChannelTerminal(capability string) error {
+	return s.Ctrl.CloseChannelTerminal(capability)
+}
+
+// ChannelTerminalBusy says whether something other than the shell holds the foreground of the channel terminal that the
+// capability names: idle, busy (with the program's name where the platform gives it) or unknown.
+func (s *ServiceWrapper) ChannelTerminalBusy(capability string) (terminal.Foreground, error) {
+	return s.Ctrl.ChannelTerminalBusy(capability)
+}
+
+// ChannelTerminalCwd says which directory the shell of the channel terminal that the capability names is in now.
+func (s *ServiceWrapper) ChannelTerminalCwd(capability string) (terminal.Directory, error) {
+	return s.Ctrl.ChannelTerminalCwd(capability)
+}
+
+// ChannelTerminalCommands reads the record of the channel terminal that the capability names: the commands its shell's integration told of
+// (at most 512, oldest first), each with the offsets of the output it printed in the terminal's output stream, its exit status, its directory and
+// the times the host read its marks. A command line is there only when the shell sent it with the session's nonce.
+func (s *ServiceWrapper) ChannelTerminalCommands(capability string) (terminal.Commands, error) {
+	return s.Ctrl.ChannelTerminalCommands(capability)
+}
+
+// ChannelTerminalResolveLink says what a candidate link in the output of the channel terminal that the capability names is on this machine: the real
+// path of the file or directory that `text` (as a program printed it: `src/a.go:12:3`) names, with its line and column, or kind `unknown` with a
+// reason. `rowDirectory` is the directory of the command that printed the row (from ChannelTerminalCommands) or empty for where the shell is now; the
+// host resolves against it only when the shell proved it. It never opens a file, never looks at /dev, /proc or /sys, and answers within a bound.
+func (s *ServiceWrapper) ChannelTerminalResolveLink(capability, rowDirectory, text string) (terminal.LinkResolution, error) {
+	return s.Ctrl.ChannelTerminalResolveLink(capability, rowDirectory, text)
+}
+
+// ChannelTerminalRevealFile shows a file in the system's file manager: the one that `path` names, which must be a real path that the host resolves for the channel terminal the
+// capability names (`ChannelTerminalResolveLink` answered it; `rowDirectory` is as there). The host checks it again and shows nothing else: a path outside the directory of the
+// row and the terminal's roots, under /dev, /proc or /sys, relative, through a link, or that does not exist is refused with a typed reason. It never starts a program that opens
+// or runs the file: macOS `open -R`, Windows `explorer.exe /select,`, Linux the file manager's D-Bus `ShowItems` (the parent directory with `xdg-open` when none answers). A
+// server has no desktop: `server-mode`.
+func (s *ServiceWrapper) ChannelTerminalRevealFile(capability, rowDirectory, path string) (terminal.RevealResult, error) {
+	return s.Ctrl.ChannelTerminalRevealFile(capability, rowDirectory, path)
+}
+
+// ListChannelTerminals says what the capabilities a page holds open: one entry for each of those that names a channel terminal
+// (or the end of one that is kept), in the order given, naming the terminal by its id. A capability that opens nothing has no
+// entry, and nothing lists a terminal for a capability that was not given, so a page cannot enumerate terminals it was not given.
+// More than 1,024 capabilities are refused.
+func (s *ServiceWrapper) ListChannelTerminals(capabilities []string) ([]terminal.ChannelListed, error) {
+	return s.Ctrl.ListChannelTerminals(capabilities)
+}
+
+// DismissChannelTerminal forgets the end that a channel terminal that ended by itself left, which the host keeps until it is
+// dismissed or its lease would have run out. A terminal that is alive is not dismissed: it is closed.
+func (s *ServiceWrapper) DismissChannelTerminal(capability string) error {
+	return s.Ctrl.DismissChannelTerminal(capability)
 }

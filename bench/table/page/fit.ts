@@ -13,7 +13,7 @@
 import { fitInputs } from '../../../packages/kit/src/components/TableFit/fitColumns';
 import { planFit } from '../../../packages/kit/src/components/TableFit/planFit';
 import {
-  createTextMeasurer, longestIndexes, measureSample, mergeSamples, sampleIndexes,
+  createTextMeasurer, longestIndexes, measureSample, mergeSamples, sampleIndexes, warmTextMeasurer,
   type ColumnSample, type FitFont, type SampledColumn,
 } from '../../../packages/kit/src/components/TableFit/sample';
 import type { FitColumn } from '../../../packages/kit/src/components/TableFit/useTableFit';
@@ -170,9 +170,22 @@ async function load(name: string): Promise<Row[]> {
   return (await response.json()) as Row[];
 }
 
+// The kit sets the engine's text up once per page, in the layout effect that makes the canvas measurer (useTableFit), before the first plan:
+// the first run of the page does the same, and says what it cost.
+let warmMs: number | undefined;
+
 async function run(name: string) {
   const rows = await load(name);
   const widthsAt = [1117, 707];
+  if (warmMs === undefined) {
+    const context = document.createElement('canvas').getContext('2d');
+    const before = now();
+    if (context !== null) {
+      warmTextMeasurer(FONTS, context);
+    }
+
+    warmMs = now() - before;
+  }
 
   // --- plan time ---
   const cold: number[] = [];
@@ -257,6 +270,8 @@ async function run(name: string) {
     dataset: name,
     rows: rows.length,
     columns: COLUMNS.length,
+    warmMs,
+    coldReps: cold,
     planMs: { cold: summary(cold), coldSample: summary(coldSample), coldLongest: summary(coldLongest), warm: summary(warm), dataChange: summary(dataChange) },
     sampleVsOracle: columns,
     plans,

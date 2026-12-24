@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { Incompatibility, UnloadCause } from '../loader/failure';
 import { acme, fakeEvents } from '../testing';
 import { listenForLifecycle, readRunning, readUnloaded } from './lifecycle';

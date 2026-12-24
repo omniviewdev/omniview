@@ -1,7 +1,8 @@
-import { useEffect, useId, useState, type MouseEvent } from 'react';
+import { useId, type MouseEvent } from 'react';
+import { SLOW_PENDING_MS, usePendingVisible } from './pending';
 
 /** How long a command's own request runs before its icon becomes the loader: one second (design 13 M2, 05 local loading). */
-export const LOADER_DELAY_MS = 1000;
+export const LOADER_DELAY_MS = SLOW_PENDING_MS;
 
 type CommandInput = {
   readonly busy: boolean | undefined;
@@ -29,26 +30,12 @@ type Command = {
 export function useCommand({ busy, disabledReason, onClick }: CommandInput): Command {
   const reasonId = useId();
   const reason = disabledReason !== undefined && disabledReason.trim() !== '' ? disabledReason : undefined;
-  const [elapsed, setElapsed] = useState(false);
-
-  useEffect(() => {
-    if (busy !== true) {
-      return undefined;
-    }
-
-    const timer = setTimeout(() => {
-      setElapsed(true);
-    }, LOADER_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-      setElapsed(false);
-    };
-  }, [busy]);
+  const loader = usePendingVisible(busy === true, { delayMs: LOADER_DELAY_MS, minVisibleMs: 0 });
 
   return {
     reason,
     reasonId,
-    loader: busy === true && elapsed,
+    loader,
     onClick: (event) => {
       if (reason !== undefined) {
         event.preventDefault();

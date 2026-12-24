@@ -1,11 +1,12 @@
 import { MenuHost } from '@omniviewdev/kit';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { unloadedFailure } from '../../plugins/loader/failure';
 import { createPluginsModel, type PluginsModel } from './core/model';
 import { harness, inventoryEntry, settle, type Harness } from './core/testing';
 import type { InventoryEntry } from './core/types';
-import { SENTENCES } from './core/words';
+import { SENTENCES, undeclaredCapabilitiesSentence } from './core/words';
 import { acme } from '../../plugins/testing';
 import { Detail } from './Detail';
 
@@ -41,7 +42,12 @@ async function open(entries: readonly InventoryEntry[], id: string | null = entr
     await settle();
   });
   const onUninstall = vi.fn<(id: string) => void>();
-  render(<Detail model={model} id={id} onUninstall={onUninstall} />, { wrapper: MenuHost });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Detail model={model} source="installed" id={id} onUninstall={onUninstall} />
+    </QueryClientProvider>,
+    { wrapper: MenuHost },
+  );
   return { h, model, onUninstall };
 }
 
@@ -49,7 +55,7 @@ const part = (name: string): HTMLElement | null => document.querySelector<HTMLEl
 
 const slotButtons = (slot: 'slot-primary' | 'slot-secondary'): string[] => Array.from(part(slot)?.querySelectorAll('button') ?? [], (button) => button.textContent);
 
-const rowLabels = (): string[] => Array.from(document.querySelectorAll('[data-pl-part="card-row"] dt'), (term) => term.textContent);
+const rowLabels = (): string[] => Array.from(document.querySelectorAll('[data-pl-part="card"] dt'), (term) => term.textContent);
 
 /** Opens the More menu and answers the names of its items. */
 function menuItems(): string[] {
@@ -61,6 +67,21 @@ function menuItems(): string[] {
   fireEvent.click(trigger);
   return screen.queryAllByRole('menuitem', { hidden: true }).map((item) => item.textContent);
 }
+
+describe('capabilities a plugin reports and its manifest does not declare', () => {
+  it('says so on the Status tab, with the host\'s names, and says nothing for a plugin with none', async () => {
+    await open([inventoryEntry('alpha', { undeclaredCapabilities: ['exec', 'networker'] })]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent(undeclaredCapabilitiesSentence(['exec', 'networker']));
+    expect(undeclaredCapabilitiesSentence(['exec', 'networker'])).toBe('This plugin reports capabilities its manifest does not declare: exec, networker. They are not active.');
+  });
+
+  it('draws no notice for a plugin whose process and manifest agree', async () => {
+    await open([inventoryEntry('alpha')]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent('does not declare');
+  });
+});
 
 describe('each state of a plugin', () => {
   // The status lane's look: the quiet lane (no glyph) for a plugin that runs or is on its way, else a notice with the glyph of its tone.
@@ -130,7 +151,8 @@ describe('the header', () => {
 
     expect(screen.getByRole('region', { name: 'Alpha' })).toBe(part('detail'));
     expect(screen.getByRole('heading', { level: 2, name: 'Alpha' })).toBe(part('head-title'));
-    const chips = Array.from(part('head-meta')?.children ?? [], (chip) => chip.getAttribute('data-pl-part'));
+    // The lane holds one line (a kit `Line`: the chips on one baseline), and the chips are its parts.
+    const chips = Array.from(part('head-meta')?.firstElementChild?.children ?? [], (chip) => chip.getAttribute('data-pl-part'));
     expect(chips).toEqual(['head-version', 'head-origin', 'head-chip']);
     expect(part('head-version')?.textContent).toBe('2.0.1');
     expect(part('head-origin')?.textContent).toBe('Built-in');
@@ -167,15 +189,15 @@ describe('the header', () => {
 
     const cell = part('head-tile');
     expect(cell?.children).toHaveLength(1);
-    expect(cell?.firstElementChild).toHaveAttribute('data-size', '28');
-    expect(cell?.firstElementChild).not.toHaveAttribute('data-accent');
-    expect(cell?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'box');
+    expect(cell?.firstElementChild).toHaveAttribute('data-ov-size', '28');
+    expect(cell?.firstElementChild).toHaveAttribute('data-ov-tone', 'neutral');
+    expect(cell?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'package');
 
     act(() => {
       h.entries.set([{ id: 'alpha', name: 'Alpha', phase: 'ready', contribution: acme({ rail: { label: 'Alpha', icon: 'server', order: 1 } }) }]);
     });
 
-    expect(part('head-tile')?.firstElementChild).toHaveAttribute('data-accent', 'blue');
+    expect(part('head-tile')?.firstElementChild).toHaveAttribute('data-ov-tone', 'blue');
     expect(part('head-tile')?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'server');
     // The tile is decoration: the name beside it says what the plugin is.
     expect(part('head-tile')?.firstElementChild).toHaveAttribute('aria-hidden', 'true');
@@ -187,6 +209,9 @@ describe('the actions are the model\'s', () => {
     const { h } = await open([inventoryEntry('alpha')]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await act(async () => {
+      await settle();
+    });
 
     expect(h.actions.reload).toHaveBeenCalledWith('alpha');
   });
@@ -195,6 +220,9 @@ describe('the actions are the model\'s', () => {
     const { h } = await open([inventoryEntry('alpha', { phase: 'Stopped' })]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await act(async () => {
+      await settle();
+    });
 
     expect(h.actions.reload).toHaveBeenCalledWith('alpha');
   });
@@ -215,8 +243,29 @@ describe('the actions are the model\'s', () => {
     const { h } = await open([inventoryEntry('alpha', { phase: 'Failed' })]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await act(async () => {
+      await settle();
+    });
 
     expect(h.actions.reload).toHaveBeenCalledWith('alpha');
+  });
+
+  it.each([
+    ['Retry', { phase: 'Failed' }, 'rotate-cw'],
+    ['Enable', { enabled: false, phase: 'Installed' }, 'power'],
+    ['Start', { phase: 'Stopped' }, 'play'],
+  ] as const)('draws the mock\'s glyph on the %s verb', async (verb, state, glyph) => {
+    await open([inventoryEntry('alpha', state)]);
+
+    expect(screen.getByRole('button', { name: verb }).querySelector('svg')).toHaveAttribute('data-ov-glyph', glyph);
+  });
+
+  it('draws the crossed-out power button on Disable in the More menu', async () => {
+    await open([inventoryEntry('alpha')]);
+
+    menuItems();
+
+    expect(screen.getByRole('menuitem', { name: 'Disable', hidden: true }).querySelector('svg')).toHaveAttribute('data-ov-glyph', 'power-off');
   });
 
   it('Disable and Uninstall are in the More menu: Disable calls the model, Uninstall calls the page', async () => {
@@ -296,18 +345,21 @@ describe('the More menu', () => {
     await open([inventoryEntry('alpha', { origin: 'builtin', enabled: false, phase: 'Installed' })]);
 
     expect(part('head-more')).toBeNull();
-    expect(part('slot-more')).not.toBeNull();
+    expect(part('slot-more')).toBeNull();
+    expect(part('slot-secondary')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enable' })).toBeInTheDocument();
   });
 });
 
 describe('work under way', () => {
-  it('takes the primary slot, holds the focus, and gives it back; the three slots keep their elements', async () => {
+  it('takes the primary slot, holds focus and returns it to Reload without reserving empty slots', async () => {
     const { h } = await open([inventoryEntry('alpha')]);
     const { promise, resolve: finish } = Promise.withResolvers<void>();
     h.actions.reload.mockImplementation(async () => {
       await promise;
     });
-    const slots = ['slot-primary', 'slot-secondary', 'slot-more'].map((name) => part(name));
+    const more = part('slot-more');
+    expect(part('slot-primary')).toBeNull();
     const reload = screen.getByRole('button', { name: 'Reload' });
     reload.focus();
 
@@ -316,11 +368,15 @@ describe('work under way', () => {
     const progress = part('head-progress');
     expect(progress).not.toBeNull();
     expect(part('slot-primary')?.contains(progress)).toBe(true);
-    expect(part('slot-primary')?.contains(screen.getByRole('progressbar', { name: 'Reloading Alpha' }))).toBe(true);
+    const bar = screen.getByRole('progressbar', { name: 'Reloading Alpha' });
+    expect(part('slot-primary')?.contains(bar)).toBe(true);
+    expect(bar.getAttribute('aria-valuetext')).toBe('Reloading…');
+    expect(bar.getAttribute('aria-valuenow')).toBeNull();
     expect(progress?.textContent).toBe('Reloading…');
     expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
     expect(document.activeElement).toBe(progress);
-    expect(['slot-primary', 'slot-secondary', 'slot-more'].map((name) => part(name))).toEqual(slots);
+    expect(part('slot-secondary')).toBeNull();
+    expect(part('slot-more')).toBe(more);
 
     await act(async () => {
       finish();
@@ -332,7 +388,8 @@ describe('work under way', () => {
 
     expect(part('head-progress')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reload' }));
-    expect(['slot-primary', 'slot-secondary', 'slot-more'].map((name) => part(name))).toEqual(slots);
+    expect(part('slot-primary')).toBeNull();
+    expect(part('slot-more')).toBe(more);
   });
 
   it('keeps the lane quiet while the page\'s own work is under way, whatever notice the host\'s state would draw: the progress is the one presenter of the work', async () => {
@@ -379,7 +436,9 @@ describe('work under way', () => {
     await open([inventoryEntry('alpha', { phase: 'Starting' })]);
 
     expect(part('head-progress')?.textContent).toBe('Starting…');
-    expect(screen.getByRole('progressbar', { name: 'Starting Alpha' })).toBeTruthy();
+    const bar = screen.getByRole('progressbar', { name: 'Starting Alpha' });
+    expect(bar.getAttribute('aria-valuetext')).toBe('Starting…');
+    expect(bar.getAttribute('aria-valuenow')).toBeNull();
   });
 });
 
@@ -387,27 +446,98 @@ describe('the details card', () => {
   it('has a row for each fact the plugin has, and none for what it lacks', async () => {
     await open([inventoryEntry('alpha', { metadata: { license: '', category: '', author: null, capabilities: ['ui', 'resource', 'exec', 'networker', 'log', 'metric', 'settings', 'tools', 'odd'] } })]);
 
-    expect(rowLabels()).toEqual(['Version', 'Source', 'Provides']);
-    const provides = document.querySelectorAll('[data-pl-part="card-row"] dd')[2];
-    expect(provides?.textContent).toBe('Pages, Resources, Shell access, Port forwarding, Logs, Metrics, Settings, Tools, Odd');
+    expect(rowLabels()).toEqual(['Version', 'Signature', 'Source', 'Provides']);
+    expect(part('card')).toHaveTextContent('Not recorded for this installation');
+    expect(part('card')).toHaveTextContent('Pages, Resources, Shell access, Port forwarding, Logs, Metrics, Settings, Tools, Odd');
   });
 
   it('says where the plugin came from', async () => {
     await open([inventoryEntry('alpha', { origin: 'builtin' })]);
-    expect(document.querySelectorAll('[data-pl-part="card-row"] dd')[4]?.textContent).toBe('Built into Omniview');
+    expect(part('card')).toHaveTextContent('Built into Omniview');
   });
 
-  it('says a development link is linked from a source folder', async () => {
+  it('labels an archive opened from a file unsigned, regardless of its declared author', async () => {
+    await open([inventoryEntry('alpha', { archiveProvenance: { kind: 'local' }, metadata: { author: { name: 'Verified Publisher' } } })]);
+    expect(part('card')).toHaveTextContent('Unsigned (local)');
+    expect(part('card')).toHaveTextContent('Local archive');
+    expect(part('card')).not.toHaveTextContent('Verified registry signature');
+  });
+
+  it('shows the registry which verified the installed archive without looking up its current listing', async () => {
+    await open([inventoryEntry('alpha', { archiveProvenance: {
+      kind: 'registry', registryID: 'team', registryName: 'Design team', registryURL: 'https://themes.example', verifiedSHA256: 'a'.repeat(64),
+    } })]);
+    expect(part('card')).toHaveTextContent('Verified registry signature');
+    expect(part('card')).toHaveTextContent('Design team · https://themes.example');
+    expect(part('card')).not.toHaveTextContent('Unsigned');
+  });
+
+  it('labels a development link unsigned and names its source', async () => {
     await open([inventoryEntry('alpha', { devMode: true })]);
-    expect(Array.from(document.querySelectorAll('[data-pl-part="card-row"] dd'), (value) => value.textContent)).toContain('Linked from a source folder');
+    expect(part('card')).toHaveTextContent('Unsigned (local)');
+    expect(part('card')).toHaveTextContent('Linked from a source folder');
   });
 
-  it('draws the channel, the repository and the website as plain text, not links', async () => {
-    await open([inventoryEntry('alpha', { releaseChannel: 'beta', metadata: { repository: 'https://example.test/repo', website: 'https://example.test' } })]);
+  it('keeps the installed date, channel and requirements together, with the repository link in the header', async () => {
+    await open([inventoryEntry('alpha', {
+      releaseChannel: 'beta', installedAt: '2026-11-02T12:00:00Z', metadata: {
+        repository: 'example.test/repo', website: 'https://example.test',
+        requires: { connections: [{ plugin: 'gadgets' }, { plugin: 'gadgets' }] },
+      },
+    })]);
 
-    expect(rowLabels()).toEqual(['Version', 'Publisher', 'License', 'Category', 'Source', 'Provides', 'Channel', 'Repository', 'Website']);
-    expect(part('card')?.querySelector('a')).toBeNull();
-    expect(part('card')?.textContent).toContain('https://example.test/repo');
+    expect(rowLabels()).toEqual(['Version', 'Signature', 'Requires', 'Source', 'Installed', 'Channel', 'Provides', 'Website']);
+    expect(part('card')).toHaveTextContent('Nov 2, 2026');
+    expect(part('card')).toHaveTextContent('Requiresgadgets');
+    expect(screen.getByRole('link', { name: 'Repository' })).toHaveAttribute('href', 'https://example.test/repo');
+  });
+});
+
+describe('what a plugin reads of another and shares', () => {
+  const owner = inventoryEntry('gadgets', {
+    metadata: { name: 'Gadgets', exports: { connections: { operations: ['catalog', 'get'], resource_types: ['*'] } } },
+  });
+  const borrower = (over: Partial<Parameters<typeof inventoryEntry>[1]> = {}) => inventoryEntry('alpha', {
+    metadata: { requires: { connections: [{ plugin: 'gadgets', resource_types: ['core/v1/Widget', 'acme.example/*'] }] } },
+    ...over,
+  });
+
+  it('says what a plugin reads through another, by that plugin\'s name', async () => {
+    await open([borrower(), owner]);
+
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: core/v1/Widget, all of acme.example');
+  });
+
+  it('says that an export of every type holds back the sensitive ones', async () => {
+    await open([owner]);
+
+    expect(part('card')).toHaveTextContent('SharesEvery type that is not sensitive, for reading');
+  });
+
+  it('does not say that every type can be changed where every type is only read', async () => {
+    await open([inventoryEntry('alpha', {
+      metadata: { exports: { connections: { operations: ['catalog', 'get', 'update'], resource_types: ['*', 'acme.example/*'] } } },
+    })]);
+
+    expect(part('card')).toHaveTextContent('SharesEvery type that is not sensitive, for reading; all of acme.example can be changed too');
+  });
+
+  it('says that an owner that reads this plugin in turn is left out', async () => {
+    await open([borrower({ refusedRequirements: [{ plugin: 'gadgets', code: 'DEPENDENCY_CYCLE' }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets reads this plugin too, so it isn\'t started for it.');
+  });
+
+  it('calls an owner that has no name by its id', async () => {
+    await open([borrower(), inventoryEntry('gadgets', { metadata: { name: '' } })]);
+
+    expect(part('card')).toHaveTextContent('Through gadgets: ');
+  });
+
+  it('says why an optional requirement gives nothing', async () => {
+    await open([borrower({ refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED' }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets doesn\'t share what it asks for.');
   });
 });
 

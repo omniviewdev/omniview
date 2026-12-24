@@ -15,24 +15,19 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-func TestParseBuildErrors(t *testing.T) {
+func TestParseGoProblems(t *testing.T) {
 	tests := []struct {
 		name     string
 		output   string
 		basePath string
-		expected []BuildError
+		expected []Problem
 	}{
 		{
 			name:     "single error",
 			output:   "./pkg/main.go:42:10: undefined: Foo",
 			basePath: "/home/user/plugins/test",
-			expected: []BuildError{
-				{
-					File:    "/home/user/plugins/test/pkg/main.go",
-					Line:    42,
-					Column:  10,
-					Message: "undefined: Foo",
-				},
+			expected: []Problem{
+				{File: "/home/user/plugins/test/pkg/main.go", Location: "pkg/main.go:42:10", Line: 42, Column: 10, Message: "undefined: Foo"},
 			},
 		},
 		{
@@ -40,19 +35,9 @@ func TestParseBuildErrors(t *testing.T) {
 			output: `./pkg/main.go:10:2: syntax error: unexpected }
 ./pkg/handler.go:25:5: cannot use x (variable of type int) as string value`,
 			basePath: "/home/user/plugins/test",
-			expected: []BuildError{
-				{
-					File:    "/home/user/plugins/test/pkg/main.go",
-					Line:    10,
-					Column:  2,
-					Message: "syntax error: unexpected }",
-				},
-				{
-					File:    "/home/user/plugins/test/pkg/handler.go",
-					Line:    25,
-					Column:  5,
-					Message: "cannot use x (variable of type int) as string value",
-				},
+			expected: []Problem{
+				{File: "/home/user/plugins/test/pkg/main.go", Location: "pkg/main.go:10:2", Line: 10, Column: 2, Message: "syntax error: unexpected }"},
+				{File: "/home/user/plugins/test/pkg/handler.go", Location: "pkg/handler.go:25:5", Line: 25, Column: 5, Message: "cannot use x (variable of type int) as string value"},
 			},
 		},
 		{
@@ -65,26 +50,24 @@ func TestParseBuildErrors(t *testing.T) {
 			name:     "non-error output mixed in",
 			output:   "# github.com/example/pkg\n./pkg/main.go:5:1: expected declaration, found 'IDENT'\n",
 			basePath: "/home/user/plugins/test",
-			expected: []BuildError{
-				{
-					File:    "/home/user/plugins/test/pkg/main.go",
-					Line:    5,
-					Column:  1,
-					Message: "expected declaration, found 'IDENT'",
-				},
+			expected: []Problem{
+				{File: "/home/user/plugins/test/pkg/main.go", Location: "pkg/main.go:5:1", Line: 5, Column: 1, Message: "expected declaration, found 'IDENT'"},
 			},
 		},
 		{
-			name:     "absolute path (not relative)",
+			name:     "a path without ./ is the source's too",
+			output:   "pkg/plugin/handler.go:7:3: missing return",
+			basePath: "/home/user/plugins/test",
+			expected: []Problem{
+				{File: "/home/user/plugins/test/pkg/plugin/handler.go", Location: "pkg/plugin/handler.go:7:3", Line: 7, Column: 3, Message: "missing return"},
+			},
+		},
+		{
+			name:     "a file outside the source keeps its absolute path",
 			output:   "/absolute/path/main.go:1:1: error here",
 			basePath: "/home/user",
-			expected: []BuildError{
-				{
-					File:    "/absolute/path/main.go",
-					Line:    1,
-					Column:  1,
-					Message: "error here",
-				},
+			expected: []Problem{
+				{File: "/absolute/path/main.go", Location: "/absolute/path/main.go:1:1", Line: 1, Column: 1, Message: "error here"},
 			},
 		},
 		{
@@ -97,41 +80,34 @@ func TestParseBuildErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := parseBuildErrors(tt.output, tt.basePath)
+			result := parseGoProblems(tt.output, tt.basePath)
 			if tt.expected == nil {
 				assert.Nil(t, result)
-			} else {
-				require.Len(t, result, len(tt.expected))
-				for i, exp := range tt.expected {
-					assert.Equal(t, exp.File, result[i].File, "file mismatch at index %d", i)
-					assert.Equal(t, exp.Line, result[i].Line, "line mismatch at index %d", i)
-					assert.Equal(t, exp.Column, result[i].Column, "column mismatch at index %d", i)
-					assert.Equal(t, exp.Message, result[i].Message, "message mismatch at index %d", i)
-				}
+				return
+			}
+			require.Len(t, result, len(tt.expected))
+			for i, exp := range tt.expected {
+				exp.Source, exp.Severity = logSourceGoBuild, SeverityError
+				assert.Equal(t, exp, result[i], "problem %d", i)
 			}
 		})
 	}
 }
 
-func TestParseBuildErrors_GoTestOutput(t *testing.T) {
+func TestParseGoProblems_GoTestOutput(t *testing.T) {
 	// Test failure output from `go test` looks different — no file:line:col pattern.
 	output := `--- FAIL: TestSomething (0.01s)
     something_test.go:15: expected 5, got 3
 FAIL	github.com/example/pkg	0.015s`
 
-	errors := parseBuildErrors(output, "/dev/null")
 	// The regex requires file.go:line:col: msg — test output doesn't match.
-	assert.Nil(t, errors)
+	assert.Nil(t, parseGoProblems(output, "/dev/null"))
 }
 
-func TestParseBuildErrors_RelativePaths(t *testing.T) {
-	output := "./internal/handler.go:100:15: too many arguments"
-	errors := parseBuildErrors(output, "/workspace/plugin")
-
-	require.Len(t, errors, 1)
-	assert.Equal(t, "/workspace/plugin/internal/handler.go", errors[0].File)
-	assert.Equal(t, 100, errors[0].Line)
-	assert.Equal(t, 15, errors[0].Column)
+func TestUnlocatedProblemSaysTheFirstLineOfTheFailure(t *testing.T) {
+	output := "# github.com/example/plugin\ngo: github.com/example/missing@v1.0.0: reading https://proxy/...: 404 Not Found\nmore detail\n"
+	problem := unlocatedProblem(logSourceGoBuild, output)
+	assert.Equal(t, Problem{Source: logSourceGoBuild, Severity: SeverityError, Message: "go: github.com/example/missing@v1.0.0: reading https://proxy/...: 404 Not Found"}, problem)
 }
 
 func TestNewGoWatcherProcess(t *testing.T) {
@@ -141,7 +117,7 @@ func TestNewGoWatcherProcess(t *testing.T) {
 	appendLog := func(LogEntry) {}
 	setStatus := func(DevProcessStatus) {}
 	setBuild := func(time.Duration, string) {}
-	emitErrors := func(string, []BuildError) {}
+	emitErrors := func(string, []Problem) {}
 
 	gw := newGoWatcherProcess(ctx, logger, "gw-test", "/dev/path", BuildOpts{
 		GoPath: "/usr/local/go/bin/go",
@@ -192,7 +168,7 @@ func TestGoWatcherProcess_Stop_WithWatcher(t *testing.T) {
 
 func TestRunGoBuild_EmptyGoPath(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	gw := newGoWatcherProcess(context.Background(), logging.NewNop(), "missing-go", t.TempDir(), BuildOpts{}, nil, appstate.NewTestService(t).Plugins(), func(LogEntry) {}, func(DevProcessStatus) {}, func(time.Duration, string) {}, func(string, []BuildError) {})
+	gw := newGoWatcherProcess(context.Background(), logging.NewNop(), "missing-go", t.TempDir(), BuildOpts{}, nil, appstate.NewTestService(t).Plugins(), func(LogEntry) {}, func(DevProcessStatus) {}, func(time.Duration, string) {}, func(string, []Problem) {})
 	require.ErrorContains(t, gw.runGoBuild(), "resolve go tool")
 }
 
@@ -218,7 +194,7 @@ func TestGoWatcherStart_InitialBuild_FailsGracefully(t *testing.T) {
 		func(LogEntry) {},
 		func(s DevProcessStatus) { statuses = append(statuses, s) },
 		func(time.Duration, string) {},
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	// Start should succeed even though the initial build fails.
@@ -249,7 +225,7 @@ func TestGoWatcherStart_InitialBuild_StatusProgression(t *testing.T) {
 		func(LogEntry) {},
 		func(s DevProcessStatus) { statuses = append(statuses, s) },
 		func(time.Duration, string) {},
-		func(string, []BuildError) {},
+		func(string, []Problem) {},
 	)
 
 	require.NoError(t, startFixtureWatcher(t, gw))

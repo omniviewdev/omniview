@@ -1,0 +1,86 @@
+@layer ov.components {
+  /* A line of recent samples: 16 px high, 48, 64 or 96 wide, in the colour of its tone. A round cap shows a lone sample as a dot. The stroke is 1.5 px wide and does not scale: the box is drawn at its own size. */
+  .root {
+    --_color: var(--ov-icon);
+
+    display: inline-block;
+    flex-shrink: 0;
+    block-size: 16px;
+    overflow: visible;
+    vertical-align: middle;
+  }
+
+  .root[data-ov-width='48'] {
+    inline-size: 48px;
+  }
+
+  .root[data-ov-width='64'] {
+    inline-size: 64px;
+  }
+
+  .root[data-ov-width='96'] {
+    inline-size: 96px;
+  }
+
+  .root[data-ov-tone='info'] {
+    --_color: var(--ov-link);
+  }
+
+  .root[data-ov-tone='success'] {
+    --_color: var(--ov-success-fg);
+  }
+
+  .root[data-ov-tone='warning'] {
+    --_color: var(--ov-warning-fg);
+  }
+
+  .root[data-ov-tone='error'] {
+    --_color: var(--ov-error-fg);
+  }
+
+  .root[data-ov-tone='blue'] {
+    --_color: var(--ov-data-blue);
+  }
+
+  .root[data-ov-tone='green'] {
+    --_color: var(--ov-data-green);
+  }
+
+  .root[data-ov-tone='amber'] {
+    --_color: var(--ov-data-amber);
+  }
+
+  .root[data-ov-tone='red'] {
+    --_color: var(--ov-data-red);
+  }
+
+  .root[data-ov-tone='purple'] {
+    --_color: var(--ov-data-purple);
+  }
+
+  .root[data-ov-tone='cyan'] {
+    --_color: var(--ov-data-cyan);
+  }
+
+  .root[data-ov-tone='gray'] {
+    --_color: var(--ov-data-gray);
+  }
+
+  /* Unlike quiet chart guides, this is the only mark before samples arrive. Keep it visible on panels too. */
+  .base {
+    stroke: var(--ov-border-control);
+    stroke-width: 1px;
+  }
+
+  .line {
+    fill: none;
+    stroke: var(--_color);
+    stroke-width: 1.5px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .point {
+    fill: var(--_color);
+  }
+}

@@ -3,14 +3,18 @@ package resource
 import (
 	"context"
 	"errors"
+	"io"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 type failingFeatureProvider struct {
@@ -100,13 +104,13 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 	replacement := &mockProvider{LoadConnectionsFunc: func(context.Context) ([]types.Connection, error) {
 		return []types.Connection{{ID: "replacement"}}, nil
 	}}
-	replacement.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+	replacement.setCatalog(func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
 		catalog, err := lifecycleTestCatalog(resourceType, "replacement-target")(ctx, request)
 		for i := range catalog.Types {
 			catalog.Types[i].DefaultRepresentation = "native"
 		}
 		return catalog, err
-	}
+	})
 	replacement.GetRelationshipsFunc = func(_ context.Context, _ resource.AccessRoute, sourceType string) ([]resource.RelationshipDescriptor, error) {
 		if sourceType != resourceType {
 			return []resource.RelationshipDescriptor{}, nil
@@ -114,15 +118,18 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 		return []resource.RelationshipDescriptor{{Type: resource.RelOwns, TargetType: "replacement-target", TargetScope: []resource.ScopeEntry{}}}, nil
 	}
 	actionStopped := make(chan struct{})
-	replacement.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- resource.ActionEvent) error {
+	replacement.GetActionsFunc = advertiseTestActions(sdkaction.Descriptor{
+		ID: "verify-admission", Label: "Verify admission", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true,
+	})
+	replacement.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		defer close(actionStopped)
-		events <- resource.ActionEvent{Type: "ready"}
+		events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
 		<-ctx.Done()
 		return nil
 	}
 	replaced := make(chan error, 1)
 	replacementBackend := &replacementAttemptBackend{
-		PluginBackend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": replacement}}),
+		PluginBackend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": preparedMock{replacement}}}),
 		requested:     make(chan struct{}),
 	}
 	go func() {
@@ -202,8 +209,8 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	}
 	unrelated := []types.Connection{{ID: "other", Name: "Unrelated configuration", Data: map[string]any{"marker": "untouched"}}}
 	retiringProvider := connectionOverlayTestProvider()
-	retiringProvider.CatalogFunc = lifecycleTestCatalog(resourceKey)
-	registerMockPlugin(ctrl, pluginID, retiringProvider)
+	retiringProvider.setCatalog(lifecycleTestCatalog(resourceKey))
+	registerMockPlugin(ctrl, pluginID, setupGRPCProvider(t, &grpcSourceProvider{mockProvider: retiringProvider}))
 	registerMockPlugin(ctrl, otherID, connectionOverlayTestProvider())
 	for _, connection := range saved {
 		requireSavedConnectionProfile(t, ctrl, pluginID, connection)
@@ -220,8 +227,11 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	require.ElementsMatch(t, expected, loaded, "explicit save must apply effective source configuration and persist desired profiles")
 
 	otherDeclaration := resource.RelationshipDescriptor{Type: resource.RelUses, TargetType: "proof::v1::Unrelated", TargetScope: []resource.ScopeEntry{}}
-	otherProvider := &readinessCloseProvider{mockProvider: connectionOverlayTestProvider()}
-	otherProvider.CatalogFunc = lifecycleTestCatalog(resourceKey, "proof::v1::Unrelated")
+	otherProvider := struct {
+		*grpcSourceProvider
+		io.Closer
+	}{&grpcSourceProvider{mockProvider: connectionOverlayTestProvider()}, io.NopCloser(nil)}
+	otherProvider.setCatalog(lifecycleTestCatalog(resourceKey, "proof::v1::Unrelated"))
 	otherProvider.GetRelationshipsFunc = func(context.Context, resource.AccessRoute, string) ([]resource.RelationshipDescriptor, error) {
 		return []resource.RelationshipDescriptor{otherDeclaration}, nil
 	}
@@ -230,16 +240,18 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginShutdown(otherID, defaultMeta())) })
 	seedRuntime := func(plugin, connection string) (*sourceSession, resource.ResourceReference, func(context.Context) error) {
 		resolved := admittedReadTarget(t, ctrl, plugin, connection, resourceKey)
-		admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget(plugin, resolved.Target))
-		require.NoError(t, err)
-		_, generation, ctx, cancel, mode, owner, err := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported")
-		require.NoError(t, err)
+		admitted, admitErr := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget(plugin, resolved.Target))
+		require.NoError(t, admitErr)
+		_, generation, ctx, cancel, mode, prepareErr := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported", nil)
+		require.NoError(t, prepareErr)
 		t.Cleanup(cancel)
+		reader, _ := invocation.FromContext(admitted)
 		session := &sourceSession{
-			coordinator: ctrl.sources, key: plugin + "/" + connection, pluginID: plugin, owner: owner,
+			coordinator: ctrl.sources, key: plugin + "/" + connection, pluginID: plugin,
 			target: resolved.Target, pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode,
 			generation: "retirement-proof", members: map[string]sourceMember{}, staging: map[string]sourceMember{}, views: map[string]*sourceView{},
 		}
+		session.addOwnerLocked(&sourceInterest{owner: reader.Principal().Owner(), ctx: admitted})
 		ctrl.sources.mu.Lock()
 		ctrl.sources.sessions[session.key] = session
 		ctrl.sources.mu.Unlock()
@@ -285,10 +297,7 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	otherDeclarations, err := ctrl.GetRelationships(testInvocationContext(), otherID, unrelatedSource.target.Route, resourceKey)
 	require.NoError(t, err)
 	require.Equal(t, warmDeclarations, otherDeclarations)
-	ctrl.actions.mu.Lock()
-	actionAdmissionStopped := ctrl.actions.blocked[pluginID]
-	ctrl.actions.mu.Unlock()
-	require.True(t, actionAdmissionStopped, "the failed generation's action ownership must retire")
+	require.True(t, ctrl.Hub.Runs().Blocked(pluginID), "the failed generation's action ownership must retire")
 
 	// Failed unload retires runtime state, never replacing desired profiles with
 	// a discovery snapshot or an empty runtime inventory.

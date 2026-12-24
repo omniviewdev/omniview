@@ -29,6 +29,8 @@ export type NumberInputProps = {
   readonly step?: number | undefined;
   /** A muted word after the number: "px", "digits", "×". */
   readonly unit?: string | undefined;
+  /** What the field is for, shown until there is text: the value the server uses when none is set. Not a label, and never the value. */
+  readonly placeholder?: string | undefined;
   /** The accessible name when the field has no Field around it; inside a Field the Field's label names it. */
   readonly label?: string | undefined;
   readonly invalid?: boolean | undefined;
@@ -51,6 +53,8 @@ const ONE: Decimal = { digits: 1n, scale: 0 };
  * The arithmetic is exact (`./decimal.ts`): whether a number is on the grid of its step, and the next number, are read from its digits, with no
  * tolerance, so 10000000.03 is on the grid of 0.01 and 10000000.035 is not, and 0.1 + 0.2 is 0.3. Numbers are written as plain decimals.
  * Props are closed: no `className`, no `style`; `data-*` passes through to the group.
+ * @category Inputs
+ * @icon plus
  */
 export function NumberInput({
   value,
@@ -63,6 +67,7 @@ export function NumberInput({
   max,
   step,
   unit,
+  placeholder,
   label,
   invalid,
   readOnly,
@@ -185,6 +190,7 @@ export function NumberInput({
         inputMode="decimal"
         role="spinbutton"
         value={value}
+        placeholder={placeholder}
         readOnly={control.locked}
         required={control.required}
         autoComplete="off"

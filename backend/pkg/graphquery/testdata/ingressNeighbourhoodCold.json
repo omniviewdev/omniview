@@ -1,0 +1,78 @@
+{
+  "coverage": {
+    "beforeHistoryStart": false,
+    "historyStart": "1700000000000002",
+    "indexing": [
+      {
+        "connection": "c-account",
+        "plugin": "aws",
+        "polled": true,
+        "stale": true,
+        "state": "cold",
+        "type": "certificates"
+      },
+      {
+        "connection": "c-account",
+        "plugin": "aws",
+        "polled": true,
+        "stale": true,
+        "state": "cold",
+        "type": "listeners"
+      },
+      {
+        "connection": "c-account",
+        "plugin": "aws",
+        "polled": true,
+        "stale": true,
+        "state": "cold",
+        "type": "loadbalancers"
+      },
+      {
+        "connection": "c-account",
+        "plugin": "aws",
+        "polled": true,
+        "stale": true,
+        "state": "cold",
+        "type": "securitygroups"
+      }
+    ],
+    "partial": false,
+    "skipped": [],
+    "unobserved": [],
+    "unobservedTotal": 0
+  },
+  "edges": [],
+  "next": "",
+  "nodes": [
+    {
+      "depth": 0,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c-cluster\",\"ingresses\",[[\"scope\",\"shop\"]],\"web\"]",
+        "pluginID": "kubernetes",
+        "reference": {
+          "address": {
+            "authority": "authority:c-cluster",
+            "id": "web",
+            "provider": "kubernetes",
+            "scope": [
+              {
+                "dimension": "scope",
+                "value": "shop"
+              }
+            ],
+            "type": "ingresses"
+          }
+        },
+        "route": {
+          "connection": "c-cluster"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    }
+  ],
+  "truncation": {
+    "causes": [],
+    "truncated": false
+  }
+}

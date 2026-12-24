@@ -1,0 +1,23 @@
+/* The frame the examples stand in: a list of 208 px beside the panel it switches, as a tool window draws them. */
+@layer ov.components {
+  .pane {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-12);
+    max-width: 100%;
+  }
+
+  .list {
+    flex: none;
+    inline-size: 208px;
+  }
+
+  .narrow {
+    inline-size: 140px;
+  }
+
+  /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take 2 cells. */
+  [data-example^='NavList/'] {
+    grid-column: span 2;
+  }
+}

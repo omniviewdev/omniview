@@ -4,12 +4,17 @@ import { resolveWindowKind } from './windowKind';
 const windows = [
   { name: 'main', kind: 'workspace' },
   { name: 'settings', kind: 'settings' },
+  { name: 'report', kind: 'report' },
   { name: 'w2', kind: 'panel' },
 ];
 
 describe('resolveWindowKind', () => {
   it('is settings for the window the service lists as kind settings', async () => {
     expect(await resolveWindowKind({ name: async () => 'settings', list: async () => windows })).toBe('settings');
+  });
+
+  it('is report for the window the service lists as kind report', async () => {
+    expect(await resolveWindowKind({ name: async () => 'report', list: async () => windows })).toBe('report');
   });
 
   it('is other for the main window, a panel window, and a name the service does not know (a page served to a browser)', async () => {

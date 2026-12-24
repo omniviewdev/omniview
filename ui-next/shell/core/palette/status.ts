@@ -81,7 +81,7 @@ export function runsOf(named: ReadonlyMap<string, Named>, answers: readonly Answ
     if (answer.state === 'error' || answer.state === 'timeout') {
       runs.push({ id: answer.id, name, label: `${source.title}: ${answer.word === '' ? 'Unavailable' : answer.word}`, tone: 'error', retry: true, message: answer.message });
     } else if (answer.state === 'partial') {
-      runs.push({ id: answer.id, name, label: `${source.title}: Partial results`, tone: 'warning', retry: true, message: answer.message });
+      runs.push({ id: answer.id, name, label: `${source.title}: ${answer.coverage || 'Partial results'}`, tone: 'warning', retry: answer.coverage === '', message: answer.message });
     } else if (answer.state === 'limited') {
       runs.push({ id: answer.id, name, label: `${source.title}: first ${String(answer.rows.length)} of ${String(answer.limited)}`, tone: 'info', retry: false, message: '' });
     }
@@ -126,7 +126,7 @@ export function hintsOf(row: Row | undefined, view: 'results' | 'sources', windo
   const fixed: Partial<Record<Row['kind'], string>> = { command: 'Run', tool: 'Show', more: 'Show all', everywhere: 'Search everywhere' };
   const label = fixed[row.kind];
   if (label !== undefined) {
-    return [{ keys: 'Enter', label }];
+    return row.suggestion === undefined ? [{ keys: 'Enter', label }] : [{ keys: 'Enter', label }, { keys: 'Mod+Alt+Enter', label: 'Accept' }];
   }
 
   if (row.kind === 'source') {
@@ -138,5 +138,5 @@ export function hintsOf(row: Row | undefined, view: 'results' | 'sources', windo
     return [{ keys: 'Enter', label: 'Switch to tab' }, ...(row.action.type === 'activate' && row.action.destination !== undefined ? [...OPEN_KEYS.slice(1), ...(windows ? [WINDOW_KEY] : [])] : []), ...search];
   }
 
-  return [...OPEN_KEYS, ...(windows ? [WINDOW_KEY] : []), ...search];
+  return [...OPEN_KEYS, ...(windows && row.action.type !== 'resolve' ? [WINDOW_KEY] : []), ...search];
 }

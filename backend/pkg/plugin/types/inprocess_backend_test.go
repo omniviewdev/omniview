@@ -36,6 +36,16 @@ func TestInProcessBackend_Dispense(t *testing.T) {
 	assert.True(t, b.Exited())
 }
 
+func TestInProcessBackendDoesNotReportItsLifecycleServiceAsACapability(t *testing.T) {
+	b := NewInProcessBackend(InProcessBackendConfig{Providers: map[string]interface{}{
+		"metric":          &struct{}{},
+		lifecycleProvider: &struct{}{},
+	}})
+	caps, err := b.DetectCapabilities()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"metric"}, caps)
+}
+
 func TestInProcessBackend_HealthCheck(t *testing.T) {
 	var healthy atomic.Bool
 	b := NewInProcessBackend(InProcessBackendConfig{HealthCheck: healthy.Load})

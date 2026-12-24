@@ -1,0 +1,890 @@
+package actions
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+type providerGenerationKey struct{}
+
+// WithProviderGeneration marks a native provider lifetime with its opaque ID.
+func WithProviderGeneration(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, providerGenerationKey{}, id)
+}
+
+func humanInvocation(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	return ok && request.Principal().Kind() == invocation.KindWindow
+}
+
+// localKind says whether a caller of this kind is the host's own or a window's: a call with no relay in front of it.
+// Whatever the pipeline refuses an agent session, it refuses every other kind.
+func localKind(kind invocation.Kind) bool {
+	return kind == invocation.KindHost || kind == invocation.KindWindow
+}
+
+// trackedKind says whether a caller of this kind may start an action that the host tracks as an activity: the host's own, a
+// window's and an automation's. An agent's run is recorded as the relay's own, and every other kind is refused.
+func trackedKind(kind invocation.Kind) bool {
+	return localKind(kind) || kind == invocation.KindAutomation
+}
+
+// ruledKind says whether the pipeline has a rule for a caller of this kind: the host's, a window's, an automation's or an
+// agent's. A plugin's UI and a plugin have none until a phase gives them one.
+func ruledKind(kind invocation.Kind) bool {
+	return trackedKind(kind) || kind == invocation.KindAgent
+}
+
+// askedKind says whether the hub itself puts a question to an approver before it runs an action of a caller of this kind:
+// to the person for a window, and to the approver of its grant for an automation. The host's own call is never asked, and an
+// agent's was asked by the relay before it reached the hub.
+func askedKind(kind invocation.Kind) bool {
+	return kind == invocation.KindWindow || kind == invocation.KindAutomation
+}
+
+// askedInvocation says whether the caller of an admitted call is of a kind the hub asks.
+func askedInvocation(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	return ok && askedKind(request.Principal().Kind())
+}
+
+// asksBeforeRun says whether the hub puts a question before it runs an admitted action. A window is asked when the descriptor
+// requires it, or for any retry, fix or rollback. An automation is always asked: the approver of its grant is what stands
+// in for the person, and an automation that was never asked would be one that nobody could refuse. Only native provenance, not
+// a request field, can skip the question: an external invocation already passed the relay's exact authorization gate.
+func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
+	request, ok := invocation.FromContext(ctx)
+	if !ok {
+		return false
+	}
+	switch request.Principal().Kind() {
+	case invocation.KindWindow:
+		return originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
+	case invocation.KindAutomation:
+		return true
+	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
+	}
+	return false
+}
+
+// automationRefusal is what an automation is told when its run is refused for what the action is, whoever its approver is.
+const automationRefusal = "An automation may run only a finite action that changes its target and is not destructive."
+
+// requireFiniteWrite refuses an automation's run of an action that is not a finite write: a stream, a read, an action that
+// opens a view, and a destructive one, whatever the approver of its grant would say, and before the approver is asked. It reads
+// the descriptor that the registry resolved and pinned for the run, never what the request says of the action, and it is
+// called where every run takes its descriptor, so that no entry point skips it. A caller of any other kind is not held to it.
+func requireFiniteWrite(ctx context.Context, descriptor *sdkaction.Descriptor) error {
+	request, ok := invocation.FromContext(ctx)
+	if !ok || request.Principal().Kind() != invocation.KindAutomation {
+		return nil
+	}
+	if descriptor.Streaming || descriptor.Effect != sdkaction.EffectWrite {
+		return resourcev2.NewError(actionForbiddenCode, automationRefusal)
+	}
+	return nil
+}
+
+// requireRuledCaller refuses an admitted caller of a kind with no rule, so that a step which only a window takes is
+// never skipped for it, as it is for the host's own call. A call that was never admitted has no kind and is left to the
+// admission that refuses it.
+func requireRuledCaller(ctx context.Context) error {
+	if request, ok := invocation.FromContext(ctx); ok && !ruledKind(request.Principal().Kind()) {
+		return resourcev2.NewError(actionForbiddenCode, "Human confirmation requires an admitted window.")
+	}
+	return nil
+}
+
+func watchCancellation(lifetime context.Context, cancel context.CancelFunc) func() bool {
+	if lifetime.Err() != nil {
+		cancel()
+	}
+	return context.AfterFunc(lifetime, cancel)
+}
+
+// A pending consent owns the cancellation and durable pre-dispatch outcome
+// until the native dispatch gate commits it.
+type pendingConsent struct {
+	hub      *Hub
+	lifetime context.Context
+	ctx      context.Context
+	unlink   func()
+	fence    *consentDispatchFence
+	done     sync.Once
+	// committed is set by commit, under the hub's consent lock: after it, the work was dispatched and nothing withdraws it.
+	committed bool
+	// refused is set, under the same lock, when the question was answered with anything but a yes (a decline, an expiry, a failure to ask): that answer
+	// stands, with its own class, and nothing withdraws it.
+	refused bool
+}
+
+type consentDispatchKey struct{}
+
+// The history may outlive the caller. This proof holds no request, context
+// or activity row, and shutdown can read it without waiting on a provider.
+type consentDispatchFence struct {
+	shutdown  <-chan struct{}
+	committed atomic.Bool
+	outcome   sdkaction.Outcome
+}
+
+func (f *consentDispatchFence) revokedOutcome() sdkaction.Outcome {
+	select {
+	case <-f.shutdown:
+		if !f.committed.Load() {
+			return f.outcome
+		}
+	default:
+	}
+	return ""
+}
+
+func (f *consentDispatchFence) commit() {
+	if f != nil {
+		f.committed.Store(true)
+	}
+}
+
+// Membership is installed during synchronous batch recording, before any
+// child can dispatch. History only retains the fence for its own child.
+type batchDispatchFences struct {
+	shutdown <-chan struct{}
+	children map[string]*consentDispatchFence
+}
+
+func revokedRunOutcome(ctx context.Context, runID string) func() sdkaction.Outcome {
+	switch fences := ctx.Value(consentDispatchKey{}).(type) {
+	case *consentDispatchFence:
+		return fences.revokedOutcome
+	case *batchDispatchFences:
+		fence := &consentDispatchFence{shutdown: fences.shutdown, committed: atomic.Bool{}, outcome: runOutcomeSkipped}
+		fences.children[runID] = fence
+		return fence.revokedOutcome
+	default:
+		return nil
+	}
+}
+
+func (h *Hub) hasRunHistory() bool {
+	recorder, ok := h.recorder.(*nativeRecorder)
+	return ok && recorder.history != nil
+}
+
+func (p *pendingConsent) recordingContext(ctx context.Context, outcome sdkaction.Outcome) context.Context {
+	if !p.hub.hasRunHistory() {
+		return ctx
+	}
+	p.fence = &consentDispatchFence{shutdown: p.hub.consentLifetime.Done(), committed: atomic.Bool{}, outcome: outcome}
+	return context.WithValue(ctx, consentDispatchKey{}, p.fence)
+}
+
+func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, error) {
+	h.consentMu.Lock()
+	if err := h.consentLifetime.Err(); err != nil {
+		h.consentMu.Unlock()
+		return nil, err
+	}
+	h.pendingConsent.Add(1)
+	h.consentMu.Unlock()
+
+	wait, unlink := h.consentContext(ctx, lifetime)
+	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false}, nil
+}
+
+func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func()) {
+	request, _ := invocation.FromContext(ctx)
+	wait, cancel := context.WithCancel(ctx)
+	stopLifetime := watchCancellation(lifetime, cancel)
+	stopWindow := watchCancellation(request.Principal().WindowLifetime(), cancel)
+	stopHub := watchCancellation(h.consentLifetime, cancel)
+	return wait, func() {
+		stopLifetime()
+		stopWindow()
+		stopHub()
+		cancel()
+	}
+}
+
+func (p *pendingConsent) end() {
+	if p != nil {
+		p.done.Do(func() {
+			p.unlink()
+			p.hub.pendingConsent.Done()
+		})
+	}
+}
+
+// Acknowledging a tracked unary launch ends the request lifetime, but the
+// window, provider and controller still own any pre-dispatch validation.
+func (p *pendingConsent) detachCaller() error {
+	if p == nil {
+		return nil
+	}
+	p.hub.consentMu.Lock()
+	defer p.hub.consentMu.Unlock()
+	if err := p.hub.consentLifetime.Err(); err != nil {
+		return err
+	}
+	if err := p.ctx.Err(); err != nil {
+		return err
+	}
+	wait, unlink := p.hub.consentContext(context.WithoutCancel(p.ctx), p.lifetime)
+	p.unlink()
+	p.ctx, p.unlink = wait, unlink
+	return wait.Err()
+}
+
+func (p *pendingConsent) commit() error {
+	if p == nil {
+		return nil
+	}
+	p.hub.consentMu.Lock()
+	defer p.hub.consentMu.Unlock()
+	if err := p.hub.consentLifetime.Err(); err != nil {
+		return err
+	}
+	if err := p.ctx.Err(); err != nil {
+		return err
+	}
+	// Shutdown holds the same lock when it revokes consent. A committed
+	// gate cannot be reported as undispatched even if observation stops.
+	p.fence.commit()
+	p.committed = true
+	p.end()
+	return nil
+}
+
+// answered marks the question answered. Anything but a yes stands as the answer: a withdrawal after it withdraws nothing. A yes can still be withdrawn
+// until the work is committed (during the recheck and the fence), and nothing is written then.
+func (p *pendingConsent) answered(yes bool) {
+	p.hub.consentMu.Lock()
+	defer p.hub.consentMu.Unlock()
+	p.refused = p.refused || !yes
+}
+
+// withdraw revokes the question and the work it gates, unless the work was already committed or the question was answered with anything but a yes: it says
+// whether it withdrew. It takes the lock that commit takes, so the work is either committed or withdrawn, never both.
+func (p *pendingConsent) withdraw() bool {
+	p.hub.consentMu.Lock()
+	defer p.hub.consentMu.Unlock()
+	if p.committed || p.refused {
+		return false
+	}
+	p.unlink()
+	return true
+}
+
+// askApprover puts a question to whoever answers for the admitted caller. The caller never fills in who asks: the kind, the session
+// and the grant come from the principal the host admitted, and the broker sends the question of an automation to the approver of
+// its grant and every other to the person's.
+func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation) error {
+	return h.askSeated(ctx, nil, confirmation)
+}
+
+// reserveQuestion takes the place of the caller's question before the work it is about is prepared, or says why none can be asked.
+func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
+	request, _ := invocation.FromContext(ctx)
+	place, reason := h.broker.reserve(ctx, string(request.Principal().Kind()))
+	if reason != "" {
+		return nil, consentRefusal(reason)
+	}
+	return place, nil
+}
+
+// askSeated is askApprover in a place already held for the question; nil takes one now.
+func (h *Hub) askSeated(ctx context.Context, place *seat, confirmation access.Confirmation) error {
+	request, _ := invocation.FromContext(ctx)
+	principal := request.Principal()
+	confirmation.Kind = string(principal.Kind())
+	confirmation.SessionID = principal.Owner()
+	confirmation.InvocationID = request.ID()
+	confirmation.GrantID, _, _ = principal.Grant()
+	if err := h.cleanSubject(&confirmation); err != nil {
+		return err
+	}
+
+	var approved bool
+	var reason string
+	if place == nil {
+		approved, reason = h.broker.Ask(ctx, confirmation)
+	} else {
+		approved, reason = h.broker.askIn(ctx, place, confirmation)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if approved {
+		return nil
+	}
+	return consentRefusal(reason)
+}
+
+// expiredConfirmationError is the error of a question that nobody answered in time. It is a TIMEOUT to every caller that reads only the class; a page's run tells it
+// from a deadline of the host's own work by its type, since the person's silence is the person's answer and the host's slowness is not.
+type expiredConfirmationError struct{ error }
+
+func (e expiredConfirmationError) Unwrap() error { return e.error }
+
+// consentRefusal is the error a question that was not approved ends its run with, by the reason the broker gives.
+func consentRefusal(reason string) error {
+	switch reason {
+	case confirmationDenied:
+		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+	case confirmationCancelled:
+		return context.Canceled
+	case confirmationTimedOut:
+		return expiredConfirmationError{resourcev2.NewError("TIMEOUT", "The confirmation expired.")}
+	case confirmationBusy:
+		return resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
+	case confirmationInternal:
+		return resourcev2.NewError("INTERNAL", "The confirmation does not match its caller.")
+	default:
+		return resourcev2.NewError("UNAVAILABLE", "The confirmation window is unavailable.")
+	}
+}
+
+const subjectLabelRunes = 128
+
+func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
+	subject := confirmation.Subject
+	if subject == nil {
+		return nil
+	}
+	// Do not shorten an admitted identifier the person may need to type.
+	// A connection's local name is display only; keep its ID alongside it.
+	const maxIdentityBytes = 4096
+	if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
+	}
+	subject.Name = agentout.Redact(apperror.CleanDisplayText(subject.Name))
+	if subject.Name == "" {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
+	}
+	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
+	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
+	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
+	if confirmation.Stage != "command" {
+		subject.Meta = h.namedConnection(confirmation.PluginID, confirmation.ConnectionID, subject.Meta)
+	}
+	return nil
+}
+
+// namedConnection is a connection as a question says it: the name the host has for it with what is already said of it,
+// and that alone where the host has none.
+func (h *Hub) namedConnection(plugin, connection, said string) string {
+	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
+	if !ok || said == "" {
+		return said
+	}
+	if text, safe := apperror.PublicText(names.ConsentConnectionName(plugin, connection), subjectLabelRunes); safe && text != said {
+		return text + " (" + said + ")"
+	}
+	return said
+}
+
+func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
+	kind, ok := apperror.PublicText(displayName, subjectLabelRunes)
+	if !ok {
+		kind = target.ResourceType
+	}
+	name := target.Object
+	switch {
+	case count > 1:
+		name = fmt.Sprintf("%d resources of %s", count, kind)
+	case name != "":
+	case target.ResourceType != "":
+		name = target.ResourceType
+	case target.Connection != "":
+		name, kind = target.Connection, "Connection"
+	default:
+		name, kind = target.Provider, "Plugin"
+	}
+	return &access.Subject{Name: name, Kind: kind, Meta: target.Connection}
+}
+
+func humanConfirmation(target invocation.Target, generation, digest, arguments string, revision uint64, effect sdkaction.Effect, text sdkaction.Confirmation, incarnation *string) access.Confirmation {
+	var instance string
+	if incarnation != nil {
+		instance = *incarnation
+	}
+	return access.Confirmation{
+		ID: "", MCPName: "", PluginID: target.Provider, PluginName: "", ConnectionID: target.Connection, ConnectionName: "",
+		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
+		Target: target, PolicyRevision: 0, CatalogRevision: revision,
+		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
+		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil, LinkedEvidence: nil,
+	}
+}
+
+type actionConsentArguments struct {
+	Reference  *resourcev2.ResourceReference `json:"reference,omitempty"`
+	TypeTarget *resourcev2.TypeActionTarget  `json:"typeTarget,omitempty"`
+	Input      resourcev2.Value              `json:"input"`
+}
+
+func actionConfirmation(action *preparedAction, target invocation.Target, revision uint64) (access.Confirmation, error) {
+	request := &action.Request
+	descriptor := request.ExpectedDescriptor
+	digest, err := sdkaction.DescriptorDigest(*descriptor)
+	if err != nil {
+		return access.Confirmation{}, actionProtocolError("The admitted action cannot be confirmed.")
+	}
+	display := actionConsentArguments{Reference: nil, TypeTarget: request.TypeTarget, Input: request.Input}
+	if descriptor.Scope == sdkaction.ScopeInstance {
+		display.Reference = &request.Reference
+	}
+	arguments, err := json.Marshal(display)
+	if err != nil {
+		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
+	}
+	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
+	if confirmation := descriptor.Confirmation; confirmation != nil {
+		text = *confirmation
+		text.Title = strings.ReplaceAll(text.Title, "{name}", target.Object)
+		text.Message = strings.ReplaceAll(text.Message, "{name}", target.Object)
+	}
+	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
+	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
+	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
+	confirmation.ProviderDeclared = true
+	return confirmation, nil
+}
+
+// admitCaller refuses a caller that no rule covers, and an agent's fix run. A fix run is held to the revision of the preview that was
+// approved. The relay asks a person before the hub takes a preview, so an agent's approval is of no revision: its run with an origin is
+// refused until C8 takes the pinned preview BEFORE the relay asks.
+func admitCaller(ctx context.Context) error {
+	if err := requireRuledCaller(ctx); err != nil {
+		return err
+	}
+	if request, _ := invocation.FromContext(ctx); originOf(ctx) != nil && request.Principal().Kind() == invocation.KindAgent {
+		return resourcev2.NewError("FORBIDDEN", "An agent cannot run a fix yet: its approval is not of a previewed object.")
+	}
+	return nil
+}
+
+//nolint:gocognit // The steps of one admission are read in the order they run.
+func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, pending *actionReservation) (Recording, error) {
+	original := action.Context
+	ctx := original
+	var err error
+	if err = admitCaller(ctx); err != nil {
+		return nil, err
+	}
+	// Before any question, record or dispatch: a person is not asked to confirm what the provider
+	// says their credential cannot do. The answer only ever refuses; it never skips a step below.
+	if err = h.checkProviderAccess(ctx, plugin, action); err != nil {
+		return nil, err
+	}
+	ask := asksBeforeRun(ctx, action.Request.ExpectedDescriptor)
+	origin := originOf(ctx)
+	if ask || origin != nil {
+		action.consent, err = h.beginConsent(ctx, lifetime)
+		if err != nil {
+			return nil, err
+		}
+		ctx = action.consent.ctx
+	}
+	var fix *fixRun
+	if origin != nil {
+		fix, err = h.prepareFix(ctx, plugin, action, origin)
+		if err != nil {
+			defer action.consent.end()
+			if lostPreviewReply(err) {
+				// A VALUE may be a write. Record the observation even if the
+				// request has since been revoked; this path cannot dispatch.
+				return h.recordLostPreview(ctx, plugin, action, presentation, parentID, err), err
+			}
+			return nil, err
+		}
+	}
+	var recording Recording
+	if action.writes() {
+		recordCtx := ctx
+		if action.consent != nil {
+			recordCtx = action.consent.recordingContext(ctx, sdkaction.OutcomeCancelled)
+		}
+		recording, err = h.beginRecording(recordCtx, plugin, action, presentation, parentID, pending)
+		if err != nil {
+			action.consent.end()
+			return nil, err
+		}
+	}
+	if ask {
+		err = h.approveAction(ctx, plugin, action, fix)
+		// Refresh can replace the plan. Execution still owns the original context
+		// and catalog pin, not the revocable pre-dispatch approval lifetime.
+		action.Context = original
+	}
+	// What the run was bound to is looked at again after the approval, with no lock held; its refusal is one of the run.
+	if err == nil && fix != nil && fix.fence != nil {
+		if err = h.runHook(ctx, action.Request.Action, fix.fence); err != nil && ctx.Err() == nil {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
+	}
+	if err == nil && fix != nil {
+		err = h.recheckFix(ctx, plugin, action, fix, recording)
+		if resourcev2.ErrorCode(err) == "CONFLICT" {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
+	}
+	if err != nil {
+		recordPredispatchFailure(ctx, recording, err)
+		action.consent.end()
+	}
+	return recording, err
+}
+
+func (h *Hub) approveAction(ctx context.Context, plugin string, action *preparedAction, fix *fixRun) error {
+	stamp, err := sourceStamp(ctx, action.source)
+	if err != nil {
+		return err
+	}
+	if err = h.checkStart(ctx, plugin, *action); err != nil {
+		return err
+	}
+	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
+		return err
+	}
+	request, _ := invocation.FromContext(ctx)
+	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
+	if err != nil {
+		return err
+	}
+	if fix != nil {
+		confirmation.Origin = new(*originOf(ctx))
+		confirmation.Context = &fix.reason
+	}
+	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
+		evidence := h.Evidence(ctx, plugin, action.Request.Route, action.Request.Reference)
+		confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
+	}
+	if err = h.askApprover(ctx, confirmation); err != nil {
+		return err
+	}
+	if err = recheckActionPolicy(ctx); err != nil {
+		return err
+	}
+	return h.refreshApprovedAction(ctx, plugin, action, stamp)
+}
+
+type batchRecorder interface {
+	beginBatch(context.Context, string, string, []resourcev2.ActionRequest, func() error) (Recording, []Recording, error)
+}
+
+// batchApproval is issued only after the native approver approves. Its pending
+// context owns the original caller; its run context retains the window and native
+// generation, and can be cancelled only by their retirement or the owner task.
+type batchApproval struct {
+	hub       *Hub
+	lifetime  context.Context
+	pending   *pendingConsent
+	ctx       context.Context
+	runCtx    context.Context
+	principal invocation.Principal
+	target    invocation.Target
+	fences    *batchDispatchFences
+	cleanup   func()
+	release   func()
+	done      sync.Once
+}
+
+// confirmBatch atomically records the parent and its immutable membership
+// before presenting one private native confirmation shared by action and delete.
+func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Confirmation, requests []resourcev2.ActionRequest, cancel func() error) (Recording, []Recording, *batchApproval, error) {
+	if len(requests) == 0 {
+		return nil, nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch must name at least one resource.")
+	}
+	request, ok := invocation.FromContext(ctx)
+	if !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow {
+		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "Batch confirmation requires an admitted native window.")
+	}
+	if originOf(ctx) != nil {
+		return nil, nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch cannot have a run origin.")
+	}
+	target := request.Target()
+	if confirmation.Target.Provider != target.Provider || confirmation.Target.Connection != target.Connection ||
+		confirmation.Target.ResourceType != target.ResourceType {
+		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "The batch does not match the admitted invocation.")
+	}
+	ctx = h.withTraceStageFilter(ctx)
+	if err := recheckActionPolicy(ctx); err != nil {
+		return nil, nil, nil, err
+	}
+	if h.runs.Blocked(target.Provider) {
+		return nil, nil, nil, unavailableAction()
+	}
+	recorder, ok := h.recorder.(batchRecorder)
+	if !ok {
+		return nil, nil, nil, missingRecorder()
+	}
+
+	// Build the owner lifetime now so the same cancellation callback covers
+	// both the pending question and the admitted batch. No provider work uses
+	// it before commit consumes the still-live caller-bound gate.
+	runCtx, stopRun := h.consentContext(context.WithoutCancel(ctx), lifetime)
+	pending, err := h.beginConsent(ctx, runCtx)
+	if err != nil {
+		stopRun()
+		return nil, nil, nil, err
+	}
+	wait, stopWait := context.WithTimeout(pending.ctx, confirmationTimeout)
+	approval := &batchApproval{
+		hub: h, lifetime: lifetime, pending: pending, ctx: wait, runCtx: runCtx,
+		principal: request.Principal(), target: target, fences: nil,
+		cleanup: func() {
+			pending.end()
+			stopWait()
+			stopRun()
+		},
+		release: nil, done: sync.Once{},
+	}
+	requestCancel := func() error {
+		stopRun()
+		if cancel != nil {
+			return cancel()
+		}
+		return nil
+	}
+	if !validActionRecordTitle(confirmation.Title) {
+		confirmation.Title = actionRecordTitle(&requests[0])
+	}
+	recordCtx := wait
+	if h.hasRunHistory() {
+		approval.fences = &batchDispatchFences{
+			shutdown: h.consentLifetime.Done(), children: make(map[string]*consentDispatchFence, len(requests)),
+		}
+		recordCtx = context.WithValue(wait, consentDispatchKey{}, approval.fences)
+	}
+	parent, children, err := recorder.beginBatch(recordCtx, target.Provider, confirmation.Title, requests, requestCancel)
+	if err != nil {
+		approval.end()
+		return nil, nil, nil, err
+	}
+	if err = h.askApprover(wait, confirmation); err != nil {
+		finishBatchRefusal(wait, parent, children, err)
+		approval.end()
+		return parent, children, nil, err
+	}
+	return parent, children, approval, nil
+}
+
+func (a *batchApproval) checkOwner(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := a.runCtx.Err(); err != nil {
+		return err
+	}
+	if err := a.hub.consentLifetime.Err(); err != nil {
+		return err
+	}
+	if err := a.lifetime.Err(); err != nil {
+		return err
+	}
+	if err := a.principal.WindowLifetime().Err(); err != nil {
+		return err
+	}
+	request, ok := invocation.FromContext(ctx)
+	if !ok || !request.OwnedBy(ctx) || request.Principal() != a.principal {
+		return resourcev2.NewError("FORBIDDEN", "Batch approval belongs to a different invocation owner.")
+	}
+	target := request.Target()
+	if target.Provider != a.target.Provider || target.Connection != a.target.Connection || target.ResourceType != a.target.ResourceType {
+		return resourcev2.NewError("FORBIDDEN", "Batch approval does not cover this target.")
+	}
+	return nil
+}
+
+func (a *batchApproval) check(ctx context.Context) error {
+	if err := a.checkOwner(ctx); err != nil {
+		return err
+	}
+	return recheckActionPolicy(ctx)
+}
+
+// commit must follow a recheck of the whole set. Parent task cancellation
+// remains effective even after the request can no longer revoke admission.
+func (a *batchApproval) commit() (context.Context, error) {
+	if err := a.check(a.ctx); err != nil {
+		return nil, err
+	}
+	a.hub.consentMu.Lock()
+	defer a.hub.consentMu.Unlock()
+	if err := a.checkOwner(a.ctx); err != nil {
+		return nil, err
+	}
+	a.hub.activeBatches.Add(1)
+	a.release = a.hub.activeBatches.Done
+	a.pending.end()
+	return a.runCtx, nil
+}
+
+func (a *batchApproval) childFence(runID string) *consentDispatchFence {
+	if a.fences == nil {
+		return nil
+	}
+	return a.fences.children[runID]
+}
+
+// Opening the batch does not commit any child's dispatch. Only the child's
+// final native gate may consume its fence, under the lock that revokes it.
+func (a *batchApproval) commitChild(fence *consentDispatchFence) error {
+	h := a.hub
+	h.consentMu.Lock()
+	defer h.consentMu.Unlock()
+	if err := h.consentLifetime.Err(); err != nil {
+		return err
+	}
+	fence.commit()
+	return nil
+}
+
+func (a *batchApproval) end() {
+	a.done.Do(func() {
+		a.cleanup()
+		if a.release != nil {
+			a.release()
+		}
+	})
+}
+
+func recordPredispatchFailure(ctx context.Context, recording Recording, err error) {
+	if recording == nil {
+		return
+	}
+	request, _ := invocation.FromContext(ctx)
+	recordPredispatchSnapshot(recording, predispatchSnapshot(err, request.ID()))
+}
+
+func predispatchSnapshot(err error, requestID string) ActionSnapshot {
+	if lostPreviewReply(err) {
+		return ActionSnapshot{Sequence: 1, Event: actionObservationLostEvent(requestID), Terminal: true, ResultUnavailable: false}
+	}
+	snapshot := failedActionSnapshot(err, requestID)
+	if snapshot.Event.Error.Code == "CANCELLED" {
+		snapshot.Event = cancelledActionEvent()
+	}
+	return snapshot
+}
+
+func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
+	if snapshot.Event.Error != nil && deniedBeforeDispatch(snapshot.Event.Error.Code) {
+		denyRecording(recording, snapshot.Event.Activity)
+		return
+	}
+	recordActionSnapshot(recording, snapshot)
+}
+
+func cancelledActionEvent() ActionEventDTO {
+	return ActionEventDTO{Type: sdkaction.EventCancelled, Data: nil, Error: nil, Activity: nil}
+}
+
+// DeleteConsent retains a pending native deletion and its durable activity.
+type DeleteConsent struct {
+	pending   *pendingConsent
+	recording Recording
+}
+
+// Context owns pre-dispatch validation after the user approves the request.
+func (c *DeleteConsent) Context() context.Context { return c.pending.ctx }
+
+// Commit transfers the approved operation to native execution. Use the original
+// mutation context for dispatch, not the pre-dispatch validation context.
+func (c *DeleteConsent) Commit() error { return c.pending.commit() }
+
+// ConfirmDelete owns the exact admitted mutation while a native window asks for
+// consent. The caller must finish any returned attempt, including local refusal.
+func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, displayName string, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
+	if !humanInvocation(ctx) {
+		return input, nil, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
+	}
+	if originOf(ctx) != nil {
+		return input, nil, resourcev2.NewError("INVALID_REQUEST", "A raw deletion cannot have a run origin.")
+	}
+	request, _ := invocation.FromContext(ctx)
+	target := request.Target()
+	if h.recorder == nil {
+		return input, nil, missingRecorder()
+	}
+	if h.runs.Blocked(target.Provider) {
+		return input, nil, unavailableAction()
+	}
+	pending, err := h.beginConsent(h.withTraceStageFilter(ctx), lifetime)
+	if err != nil {
+		return input, nil, err
+	}
+	input = ownDelete(input)
+	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
+	recording, err := h.recorder.Begin(recordCtx, target.Provider, deleteRunRequest(input), nil, "")
+	if err != nil {
+		pending.end()
+		return input, nil, err
+	}
+	attempt := &DeleteConsent{pending: pending, recording: recording}
+	if err = h.askDelete(pending.ctx, input, target, generation, digest, displayName, revision); err != nil {
+		attempt.Finish(err, false)
+		return input, nil, err
+	}
+	return input, attempt, nil
+}
+
+func ownDelete(input resourcev2.MutationRequest) resourcev2.MutationRequest {
+	input.Reference.Address.Scope = slices.Clone(input.Reference.Address.Scope)
+	if input.Reference.Incarnation != nil {
+		input.Reference.Incarnation = new(*input.Reference.Incarnation)
+	}
+	if input.ExpectedRevision != nil {
+		input.ExpectedRevision = new(*input.ExpectedRevision)
+	}
+	input.Input = ownActionValue(input.Input)
+	return input
+}
+
+func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest, displayName string, revision uint64) error {
+	arguments, err := json.Marshal(input)
+	if err != nil {
+		return resourcev2.NewError("INVALID_REQUEST", "The deletion arguments cannot be confirmed.")
+	}
+	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
+	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
+	confirmation.Subject = resourceSubject(target, displayName, 1)
+	evidence := h.Evidence(ctx, target.Provider, input.Route, input.Reference)
+	confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
+	return h.askApprover(ctx, confirmation)
+}
+
+// Finish records the outcome before releasing an undispatched consent attempt.
+func (c *DeleteConsent) Finish(err error, sent bool) {
+	defer c.pending.end()
+	ctx := c.pending.ctx
+	if !sent {
+		recordPredispatchFailure(ctx, c.recording, err)
+		return
+	}
+	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+	if err != nil {
+		// Mutate does not distinguish a provider failure from a lost reply or
+		// from a catalog fence that failed after the native change.
+		request, _ := invocation.FromContext(ctx)
+		event = unobservedActionEvent(err, request.ID())
+	}
+	recordActionSnapshot(c.recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
+}

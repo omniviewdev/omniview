@@ -1,0 +1,8 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "finding",
+    "worst": "error",
+    "count": "3"
+  }
+}

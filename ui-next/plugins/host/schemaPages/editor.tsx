@@ -1,0 +1,121 @@
+import type { HostRecord, ResourceType } from '@omniviewdev/runtime/ui/v2';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { PlacementBoundary } from '../../../page/PlacementBoundary';
+import { EditSheet } from './edit';
+
+// The edit of the object of one page, held above everything that the page is drawn through: the plugin's state, its catalog, the connection's target and the object's own read. A plugin that recovers or a connection that drops takes the page away
+// and brings it back; the draft, and what the last write came to, stay. The page is of one object, and goes with the draft when the tab goes elsewhere. All of it is in memory.
+
+const SAVED = 'Saved.';
+const STORED = 'Saved. The object is shown as the plugin stores it.';
+const UNSURE = 'The change may have been saved. Check the object before you try again.';
+
+/** The object as the page reads it now. */
+export type LiveObject = {
+  readonly record: HostRecord | undefined;
+  /** The host answered that there is no object at the address. */
+  readonly gone: boolean;
+  readonly type: ResourceType;
+  readonly refresh: () => Promise<void>;
+};
+
+/** What an edit begins with. */
+export type EditTarget = {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly name: string;
+  readonly type: ResourceType;
+  readonly base: HostRecord;
+};
+
+type Came = { readonly kind: 'saved'; /** The revision the write was fenced by. */ readonly from: string } | { readonly kind: 'unsure' };
+
+export type ObjectEditor = {
+  /** What the last edit came to, as a sentence. */
+  readonly came: string | undefined;
+  /** Gives Edit back without a later read of the object. There is one while the object shown may be from before a write, and no edit of it is offered then. */
+  readonly release: (() => void) | undefined;
+  readonly open: (target: EditTarget) => void;
+  /** The page tells what it reads, and nothing when it is taken away. */
+  readonly read: (live: LiveObject | undefined) => void;
+};
+
+const Context = createContext<ObjectEditor | undefined>(undefined);
+
+export function useObjectEditor(): ObjectEditor {
+  const editor = useContext(Context);
+  if (editor === undefined) {
+    throw new Error('A schema object page is drawn under its editor.');
+  }
+
+  return editor;
+}
+
+export function ObjectEditorHold({ children }: { readonly children: ReactNode }) {
+  const [live, setLive] = useState<LiveObject>();
+  // The type as the page last read it: what the draft is drawn by while the page is away.
+  const [seen, setSeen] = useState<ResourceType>();
+  const [editing, setEditing] = useState<EditTarget>();
+  const [came, setCame] = useState<Came>();
+  const [released, setReleased] = useState(false);
+  // Only a read at another revision is of the object with the write in it: the write was fenced, so nothing else is between the two.
+  const fresh = came?.kind === 'saved' && live?.record !== undefined && live.record.record.sourceRevision !== came.from;
+  const held = came?.kind === 'saved' && !fresh && !released;
+  const sentence = came === undefined ? undefined : came.kind === 'unsure' ? UNSURE : fresh ? STORED : SAVED;
+  const editor = useMemo<ObjectEditor>(() => ({
+    came: sentence,
+    release: held ? () => {
+      // The read may fail or bring nothing new: the person has asked, so Edit comes back either way.
+      void (live?.refresh() ?? Promise.resolve()).finally(() => {
+        setReleased(true);
+      });
+    } : undefined,
+    open: (target) => {
+      setCame(undefined);
+      setReleased(false);
+      setEditing(target);
+    },
+    read: (next) => {
+      setLive(next);
+      if (next !== undefined) {
+        setSeen(next.type);
+      }
+    },
+  }), [sentence, held, live]);
+
+  return (
+    <Context.Provider value={editor}>
+      {children}
+      {editing === undefined ? null : (
+        <PlacementBoundary placement="object edit" resetKey={editing.base.record.reference.incarnation ?? ''} fallback={() => null}>
+          <EditSheet
+            key={editing.base.record.reference.incarnation}
+            plugin={editing.plugin}
+            connection={editing.connection}
+            name={editing.name}
+            type={live?.type ?? seen ?? editing.type}
+            base={editing.base}
+            latest={live?.record}
+            gone={live?.gone ?? false}
+            refresh={() => {
+              void live?.refresh();
+            }}
+            onClose={(unsure) => {
+              setEditing(undefined);
+              if (unsure) {
+                setCame({ kind: 'unsure' });
+                void live?.refresh();
+              }
+            }}
+            onSaved={(from) => {
+              setEditing(undefined);
+              setCame({ kind: 'saved', from });
+              setReleased(false);
+              void live?.refresh();
+            }}
+          />
+        </PlacementBoundary>
+      )}
+    </Context.Provider>
+  );
+}

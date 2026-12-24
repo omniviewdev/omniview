@@ -1,6 +1,7 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { Profiler, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SensitiveValue } from '../SensitiveValue';
 import { TooltipHost } from './TooltipHost';
 import { GAP, MARGIN } from './placement';
 import { tip } from './tip';
@@ -292,6 +293,33 @@ describe('TooltipHost', () => {
       pointer('pointerover', document.querySelector('button')!);
       expect(isOpen()).toBe(true);
       expect(host().textContent).toBe('Resources');
+    });
+
+    it('draws the shortcut line of a tip as a key after its name, and the whole tip is still the text of the body', () => {
+      mount(
+        <button type="button" {...tip('Run', { shortcut: '\u2318\u21b5' })}>
+          Run
+        </button>,
+      );
+      const trigger = document.querySelector('button')!;
+      layout(trigger, { left: 400, top: 300, width: 100, height: 28 });
+      hover(trigger);
+      expect(host().textContent).toBe('Run\n\u2318\u21b5');
+      const key = host().querySelector('kbd');
+      expect(key?.textContent).toBe('\u2318\u21b5');
+      expect(key?.hasAttribute('data-ov-tip-key')).toBe(true);
+      expect([...key!.querySelectorAll('[data-ov-key-cap]')].map((cap) => cap.textContent)).toEqual(['\u2318', '\u21b5']);
+    });
+
+    it('draws a second line that is not a shortcut as plain text: only a trigger that names its chord gets a key', () => {
+      mount(
+        <button type="button" data-ov-tip={'Run\n\u2318\u21b5'}>
+          Run
+        </button>,
+      );
+      hover(document.querySelector('button')!);
+      expect(host().textContent).toBe('Run\n\u2318\u21b5');
+      expect(host().querySelector('kbd')).toBeNull();
     });
 
     it('ignores a touch: a finger has no hover', () => {
@@ -932,6 +960,28 @@ describe('TooltipHost', () => {
       expect(trigger.hasAttribute('aria-describedby')).toBe(false);
     });
 
+    it('gets no description when its name and its description together are the text, and one when the text says more', () => {
+      mount(
+        <>
+          <button type="button" aria-label="Profiling" aria-describedby="state" {...tip('Profiling, capturing CPU')} />
+          <span id="state" hidden>
+            capturing CPU
+          </span>
+          <button type="button" aria-label="Sync" aria-describedby="state" {...tip('Sync, capturing CPU and more')} />
+        </>,
+      );
+      const said = document.querySelector<HTMLButtonElement>('button[aria-label="Profiling"]')!;
+      const more = document.querySelector<HTMLButtonElement>('button[aria-label="Sync"]')!;
+      hover(said);
+      expect(isOpen()).toBe(true);
+      expect(said.getAttribute('aria-describedby')).toBe('state');
+      leave(said);
+
+      hover(more);
+      expect(isOpen()).toBe(true);
+      expect(more.getAttribute('aria-describedby')).toBe(`state ${host().id}`);
+    });
+
     it('never gets a native title, and its attributes are its own after', () => {
       mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
       const trigger = document.querySelector('button')!;
@@ -1132,6 +1182,84 @@ describe('TooltipHost', () => {
       expect(host().getAttribute('data-placement')).toBe('bottom');
     });
 
+    it('keeps the tip beside a vertical toolbar, where the pointer does not travel down through it', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <button type="button" id="col" {...tip('Wrap lines')}>w</button>
+        </div>,
+      );
+      const trigger = document.getElementById('col')!;
+      layout(trigger, { left: 140, top: 850, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
+      expect(host().style.left).toBe(`${140 + 28 + GAP}px`);
+      expect(host().style.top).toBe(`${850 + (28 - 34) / 2}px`);
+    });
+
+    it('takes a toolbar near the right edge of the window on its left instead', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <button type="button" id="col" {...tip('Wrap lines')}>w</button>
+        </div>,
+      );
+      const trigger = document.getElementById('col')!;
+      layout(trigger, { left: 1300, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('left');
+      expect(host().style.left).toBe(`${1300 - GAP - 120}px`);
+    });
+
+    it('keeps the default order for a horizontal toolbar: its tip never stands between it and the next control', () => {
+      mount(
+        <div role="toolbar" aria-orientation="horizontal">
+          <button type="button" id="row" {...tip('Find')}>f</button>
+        </div>,
+      );
+      const trigger = document.getElementById('row')!;
+      layout(trigger, { left: 400, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('bottom');
+    });
+
+    it('reads the orientation of the bar a trigger stands in: a horizontal bar nested in a vertical one keeps its tips below', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <div role="toolbar" aria-orientation="horizontal">
+            <button type="button" id="inner" {...tip('Find')}>f</button>
+          </div>
+        </div>,
+      );
+      const trigger = document.getElementById('inner')!;
+      layout(trigger, { left: 140, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('bottom');
+    });
+
+    it('reads the side a group names, so a column that is not a toolbar can ask too', () => {
+      mount(
+        <nav data-ov-tip-side="right">
+          <button type="button" id="item" {...tip('Resources')}>r</button>
+        </nav>,
+      );
+      const trigger = document.getElementById('item')!;
+      layout(trigger, { left: 20, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
+      expect(host().style.left).toBe(`${20 + 28 + GAP}px`);
+    });
+
+    it('ignores a side no engine can place on: the nearest named side wins', () => {
+      mount(
+        <div data-ov-tip-side="north">
+          <button type="button" id="item" {...tip('Resources')} data-ov-tip-side="right">r</button>
+        </div>,
+      );
+      const trigger = document.getElementById('item')!;
+      layout(trigger, { left: 20, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
+    });
+
     it('goes above near the bottom of the window and keeps 8 px from the edge near a side', () => {
       mount(
         <>
@@ -1231,5 +1359,86 @@ describe('TooltipHost', () => {
       expect(document.documentElement.getAttribute('style')).toBeNull();
       expect([...document.documentElement.style].filter((property) => property.startsWith('--'))).toEqual([]);
     });
+  });
+});
+
+describe('a part that holds a value the page keeps only while it is asked for', () => {
+  const SECRET = 'zq7-sentinel-4f91c2';
+  const cut = (target: Element | undefined) => {
+    const element = defined(target);
+    Object.defineProperty(element, 'scrollWidth', { configurable: true, value: 140 });
+    Object.defineProperty(element, 'clientWidth', { configurable: true, value: 100 });
+  };
+
+  it('says nothing for a clipping element that holds a part marked sensitive, though its text is cut: what it shows could be the value', () => {
+    mount(
+      <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+        <span data-ov-sensitive="">{SECRET}</span>
+      </span>,
+    );
+    const clip = document.querySelector('[data-ov-clip]');
+    cut(clip!);
+    hover(clip!, 1000);
+    expect(isOpen()).toBe(false);
+    expect(host().textContent).toBe('');
+  });
+
+  it('says nothing for a clipping element that is inside such a part', () => {
+    mount(
+      <span data-ov-sensitive="">
+        <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+          {SECRET}
+        </span>
+      </span>,
+    );
+    const clip = document.querySelector('[data-ov-clip]');
+    cut(clip!);
+    hover(clip!, 1000);
+    expect(isOpen()).toBe(false);
+    expect(host().textContent).toBe('');
+  });
+
+  it('still says the name that a caller gave a clipping element that holds such a part: the name is the caller’s words, not what the element shows', () => {
+    mount(
+      <span data-ov-clip="" data-ov-full="API token" style={{ overflow: 'hidden' }}>
+        <span data-ov-sensitive="">{SECRET}</span>
+      </span>,
+    );
+    const clip = document.querySelector('[data-ov-clip]');
+    cut(clip!);
+    hover(clip!);
+    expect(isOpen()).toBe(true);
+    expect(host().textContent).toBe('API token');
+  });
+
+  it('leaves no text in the page when a tip closes', () => {
+    mount(<button type="button" {...tip('Reveal DB_PASSWORD')}>x</button>);
+    const trigger = document.querySelector('button');
+    hover(trigger as Element);
+    expect(host().textContent).toBe('Reveal DB_PASSWORD');
+    leave(trigger as Element);
+    expect(isOpen()).toBe(false);
+    expect(host().textContent).toBe('');
+  });
+
+  it('does not copy a value that is shown out of the part that holds it, and the page holds none of it after Hide', async () => {
+    mount(
+      <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+        <SensitiveValue label="DB_PASSWORD" size={32} reveal={async () => SECRET} resetKey="v1" />
+      </span>,
+    );
+    fireEvent.click(document.querySelector('button[aria-label="Reveal DB_PASSWORD"]')!);
+    await flush();
+    await flush();
+    await flush();
+    const field = document.querySelector('[data-ov-part="value"]');
+    expect(field?.textContent).toBe(SECRET);
+    cut(document.querySelector('[data-ov-clip]')!);
+    hover(field!);
+    expect(isOpen()).toBe(false);
+    expect(host().textContent).toBe('');
+    fireEvent.click(document.querySelector('button[aria-label="Hide DB_PASSWORD"]')!);
+    await flush();
+    expect(document.documentElement.outerHTML.split(SECRET).length - 1).toBe(0);
   });
 });

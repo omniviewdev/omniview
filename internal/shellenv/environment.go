@@ -38,6 +38,10 @@ type ProbeResult struct {
 	Message string `json:"message,omitempty"`
 }
 
+// ErrLaunchEnvironmentUnrecorded is the refusal to hand out a launch environment nobody recorded
+// (RememberLaunchEnvironment or Restore never ran). A caller that starts a process for the user stops with it.
+var ErrLaunchEnvironmentUnrecorded = errors.New("the environment the host was launched with was not recorded")
+
 type processState struct {
 	mu          sync.Mutex
 	environment []string
@@ -79,15 +83,19 @@ func recordProbe(err error) {
 // Finder, the caller's for one started from a terminal. A terminal's shell starts from it, as a login
 // shell, and computes the user's environment itself, once, as Terminal.app's does. Starting it from the
 // restored environment instead runs the user's profile on a PATH that /usr/libexec/path_helper has
-// already put in order, and path_helper then moves the user's directories behind the system's. If
-// Restore never ran, it is the environment of the process now.
-func LaunchEnvironment() []string {
+// already put in order, and path_helper then moves the user's directories behind the system's.
+//
+// If nothing recorded it yet, it fails closed with ErrLaunchEnvironmentUnrecorded: the live process
+// environment holds what the host added after it launched (its runtime directories) and, from a dev supervisor,
+// what it was handed AT launch (its MCP bearer token, WAILS_MCP_TOKEN). The HostPrivate list, the WAILS_ prefix
+// among it, keeps the latter out of a shell; nothing keeps the former out but the record.
+func LaunchEnvironment() ([]string, error) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.environment == nil {
-		return os.Environ()
+		return nil, ErrLaunchEnvironmentUnrecorded
 	}
-	return slices.Clone(state.environment)
+	return slices.Clone(state.environment), nil
 }
 
 // Probe says how the host's own login-environment probe went at start. A failure is recorded here and
@@ -164,7 +172,8 @@ func Capture(ctx context.Context, base []string) ([]string, error) {
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}
-	cmd.Env = base
+	// The user's login shell and dotfiles run here: they get the user's environment, not the host's (HostPrivate).
+	cmd.Env = withoutHostPrivate(base)
 	cmd.WaitDelay = time.Second
 	var output boundedOutput
 	cmd.Stdout = &output

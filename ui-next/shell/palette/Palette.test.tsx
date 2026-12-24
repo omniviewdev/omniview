@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LIMITS, seedChips } from '../core/palette';
+import { LIMITS, TIMING, seedChips } from '../core/palette';
 import { command, manyCommands, mount, page, teardown, type Mounted } from './testing';
 
 // The palette's view over the real store and the real tab model (ch16 S66 to S73, ch05 "Keyboard shortcuts and command palette"): what it draws, which roles and names it has, what each key and
@@ -147,12 +147,13 @@ describe('opening and closing', () => {
     expect(fireEvent.keyDown(field(), { key: 'Tab', shiftKey: true })).toBe(true);
   });
 
-  it('keeps the window\'s own chords from the page behind it: close, jump and toggle panel are taken while it is open, and left alone once it is closed', () => {
+  it('keeps the window\'s own chords from the page behind it: close, jump, toggle panel and toggle sidebar are taken while it is open, and left alone once it is closed', () => {
     const m = mount();
     const chords = [
       { code: 'KeyW', key: 'w' },
       { code: 'Digit2', key: '2' },
       { code: 'KeyJ', key: 'j' },
+      { code: 'KeyB', key: 'b' },
     ];
     const press = (init: { code: string; key: string }): boolean => fireEvent.keyDown(document.body, { ...init, metaKey: true });
     for (const chord of chords) {
@@ -448,6 +449,44 @@ describe('opening a row', () => {
     expect(m.h.titles().filter((title) => title === 'Volumes')).toHaveLength(1);
   });
 
+  it.each(['all', 'commands'] as const)('keeps the %s frame painted while blocking stale Enter, clicks and a press across frames', async (kind) => {
+    const m = mount({ register: false });
+    m.store.registerProvider({
+      id: 'host:commands', plugin: 'host', section: 'commands',
+      match: (query) => [command('action', `${query} action`, { command: { id: 'action', arg: query } })],
+    });
+    m.store.registerProvider({
+      id: 'cloud:lookup', plugin: 'cloud', section: { id: 'lookup', title: 'Lookup', kind: 'commands' },
+      supports: (_scope, query) => query === 'beta',
+      search: async () => [],
+    });
+    const dialog = open(m, { kind, query: 'alpha' });
+    const row = optionOf('alpha action');
+    const foot = partOf(dialog, 'foot').textContent;
+    expect(foot).toContain('Run');
+
+    fireEvent.change(field(), { target: { value: 'beta' } });
+    expect(field()).toHaveValue('beta');
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+    expect(optionOf('alpha action')).toBe(row);
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    expect(partOf(dialog, 'foot').textContent).toBe(foot);
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
+    fireEvent.click(row);
+    fireEvent.pointerDown(row, { pointerType: 'mouse' });
+    expect(m.f.ran).toEqual([]);
+
+    await act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    expect(optionOf('beta action')).toBe(row);
+    expect(field()).toHaveAttribute('aria-activedescendant', row.id);
+    fireEvent.click(row, { detail: 1 });
+    expect(m.f.ran).toEqual([]);
+    await m.user.click(row);
+    expect(m.f.ran).toEqual([{ id: 'action', arg: 'beta', target: undefined }]);
+  });
+
   it('opens a row with the middle button in the background', () => {
     const m = mount();
     const on = m.h.active();
@@ -478,8 +517,7 @@ describe('opening a row', () => {
     });
     const dialog = open(m);
     await m.user.type(field(), 'a');
-    // The first row that can open is active, not the first row.
-    expect(optionNames().map((name) => name.split(': ')[1])).toEqual(['Alpha, Unavailable. Needs an update', 'Beta']);
+    expect(optionNames().map((name) => name.split(': ')[1])).toEqual(['Beta', 'Alpha, Unavailable. Needs an update']);
     expect(titleOf(activeOption())).toBe('Beta');
     const alpha = optionOf('Alpha');
     expect(alpha).toHaveAttribute('aria-disabled', 'true');
@@ -522,8 +560,28 @@ describe('what a row says', () => {
     const toggle = optionOf('Toggle panel');
     expect(close.querySelector('svg')).not.toBeNull();
     expect(within(close).getByText('Tabs')).toBeInTheDocument();
-    expect(within(close).getByText('⌘W')).toBeInTheDocument();
+    expect(close.querySelector('[data-palette-part="meta"] kbd [aria-hidden="true"]')).toHaveTextContent('⌘W');
+    expect(close).toHaveAccessibleName('Command: Close tab, Tabs, ⌘W');
     expect(toggle.querySelector('kbd')).toBeNull();
+  });
+
+  it('draws the mark of the plugin\'s brand on a row that has no glyph of its own, and the row\'s own glyph on one that has', () => {
+    const m = mount({ register: false });
+    m.f.palette.registerProvider({
+      id: 'cloud:pages',
+      plugin: 'cloud',
+      pluginIcon: 'server',
+      pluginBrand: 'postgresql',
+      section: 'goto',
+      match: () => [
+        { id: 'a', kind: 'page' as const, title: 'Alpha', route: { plugin: 'cloud', contribution: 'alpha' } },
+        { id: 'b', kind: 'page' as const, title: 'Bravo', icon: 'database', route: { plugin: 'cloud', contribution: 'bravo' } },
+      ],
+    });
+    open(m, { kind: 'goto' });
+    expect(optionOf('Alpha').querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('postgresql');
+    expect(optionOf('Bravo').querySelector('[data-ov-brand]')).toBeNull();
+    expect(optionOf('Bravo').querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('database');
   });
 
   it('says a row that opens to a recovery page as a word, with the reason as its tip', () => {
@@ -553,7 +611,16 @@ describe('what a row says', () => {
     const shownRows = (): string[] => {
       const rows = options();
       expect(rows.length).toBeGreaterThan(0);
-      return rows.filter((row) => !curated(row.getAttribute('aria-label') ?? '').includes(curated(row.textContent ?? ''))).map((row) => `${row.getAttribute('aria-label') ?? ''} <- ${row.textContent ?? ''}`);
+      // What the row shows is its text without the words the keycaps hide from the eye (`data-ov-key-spoken`), which no eye reads.
+      const shownText = (row: Element): string => {
+        const copy = row.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('[data-ov-key-spoken]').forEach((node) => {
+          node.remove();
+        });
+        return copy.textContent ?? '';
+      };
+
+      return rows.filter((row) => !curated(row.getAttribute('aria-label') ?? '').includes(curated(shownText(row)))).map((row) => `${row.getAttribute('aria-label') ?? ''} <- ${shownText(row)}`);
     };
 
     const world = (): Mounted => {
@@ -604,7 +671,7 @@ describe('what a row says', () => {
     it('does, in the list of commands: the chord of a command that has one', () => {
       const m = world();
       open(m, { kind: 'commands' });
-      expect(within(optionOf('Close tab')).getByText('⌘W')).toBeInTheDocument();
+      expect(optionOf('Close tab').querySelector('[data-palette-part="meta"] kbd [aria-hidden="true"]')).toHaveTextContent('⌘W');
       expect(shownRows()).toEqual([]);
     });
 
@@ -618,17 +685,18 @@ describe('what a row says', () => {
     });
   });
 
-  it('draws the sections in the model\'s order with a heading each, which assistive technology reads once, as the group\'s name', async () => {
+  it('keeps named sections when switching from ranked All results to an explicit kind', async () => {
     const m = mount();
     const dialog = open(m);
     await m.user.type(field(), 'ins');
-    const groups = within(dialog).getAllByRole('group');
-    expect(groups.length).toBeGreaterThan(1);
-    for (const group of groups) {
-      const heading = document.getElementById(group.getAttribute('aria-labelledby') ?? '');
-      expect(heading).not.toBeNull();
-      expect(heading).toHaveAttribute('aria-hidden', 'true');
-    }
+    const list = within(dialog).getByRole('listbox', { name: 'Results' });
+    expect(within(list).queryByRole('group')).toBeNull();
+
+    await m.user.click(within(dialog).getByRole('tab', { name: 'Go to' }));
+    const group = within(list).getByRole('group', { name: 'Go to' });
+    expect(within(group).getByRole('option', { name: /^Page: Instances/ })).toBeVisible();
+    const heading = document.getElementById(group.getAttribute('aria-labelledby') ?? '');
+    expect(heading).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('lists the keys of the active row in the footer, written for the platform and named in words for a screen reader', () => {
@@ -636,9 +704,10 @@ describe('what a row says', () => {
     const dialog = open(m, { kind: 'goto' });
     const foot = partOf(dialog, 'foot');
     expect(within(foot).getByText('Open')).toBeInTheDocument();
-    const background = within(foot).getByText('Background tab');
-    expect(background.previousElementSibling).toHaveTextContent('⌘↵');
-    expect(within(background.previousElementSibling as HTMLElement).getByText('Command Enter')).toBeInTheDocument();
+    const keys = within(foot).getByText('Background tab').previousElementSibling;
+    expect(keys?.tagName).toBe('KBD');
+    expect(keys?.querySelector('[aria-hidden="true"]')).toHaveTextContent('⌘↵');
+    expect(keys).toHaveTextContent('Command Enter');
   });
 
   it('says the open keys that work and no other: a host that cannot open a window does not advertise one', () => {
@@ -654,7 +723,9 @@ describe('what a row says', () => {
   it('writes the keys with Control elsewhere', () => {
     const m = mount({ platform: 'Linux x86_64' });
     const dialog = open(m, { kind: 'goto' });
-    expect(within(partOf(dialog, 'foot')).getByText('Background tab').previousElementSibling).toHaveTextContent('Ctrl+Enter');
+    const keys = within(partOf(dialog, 'foot')).getByText('Background tab').previousElementSibling;
+    expect(keys?.querySelector('[aria-hidden="true"]')).toHaveTextContent('Ctrl+Enter');
+    expect(keys).toHaveTextContent('Control Enter');
   });
 });
 
@@ -682,6 +753,15 @@ describe('the states of the list', () => {
     expect(partOf(dialog, 'note')).toHaveTextContent('No results for “zzz”');
     expect(options().length).toBeGreaterThan(0);
     expect(m.store.getSnapshot().total).toBe(0);
+  });
+
+  it('draws the plugin\'s chip with the mark of its brand in place of its glyph, and the glyph for a plugin with no brand', () => {
+    const m = mount();
+    const dialog = open(m, { scope: seedChips({ plugin: 'cloud', pluginName: 'Cloud', pluginIcon: 'server', pluginBrand: 'postgresql', scope: { id: 'north', label: 'north' } }) });
+    const [first, second] = [...dialog.querySelectorAll('[data-palette-part="chip"]')];
+    expect(first?.querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
+    expect(first?.querySelector('svg[data-ov-glyph="server"]')).toBeNull();
+    expect(second?.querySelector('[data-ov-brand]')).toBeNull();
   });
 
   it('puts Search everywhere first when the search is narrowed, and removing the scope is what it does', async () => {
@@ -846,6 +926,38 @@ describe('what the sources say (S72)', () => {
     const calls = m.f.errors.length;
     await m.user.click(retry);
     expect(m.f.errors.length).toBeGreaterThan(calls);
+  });
+
+  it('does not retry when a pointer release lands on the same button in a newer frame', async () => {
+    const m = mount();
+    const search = vi.fn(async (_query: string): Promise<never> => {
+      throw new Error('It did not answer.');
+    });
+    m.store.registerProvider({ id: 'flaky:lookup', plugin: 'flaky', title: 'Lookup', section: { id: 'lookup', title: 'Lookup' }, search });
+    const dialog = open(m, { query: 'vol' });
+    const settle = async () => act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    const retryButton = () => within(partOf(dialog, 'band')).getByRole('button', { name: 'Retry Flaky · Lookup' });
+    await settle();
+    const button = retryButton();
+
+    fireEvent.change(field(), { target: { value: 'ins' } });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.pointerDown(button, { pointerType: 'mouse', button: 0 });
+    await settle();
+    expect(retryButton()).toBe(button);
+    expect(button).not.toHaveAttribute('aria-disabled');
+    fireEvent.pointerUp(button, { pointerType: 'mouse', button: 0 });
+    fireEvent.click(button, { detail: 1 });
+    expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins']);
+
+    await m.user.click(button);
+    await settle();
+    button.focus();
+    await m.user.keyboard('{Enter}');
+    await settle();
+    expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins', 'ins', 'ins']);
   });
 
   it('draws nothing in the band when every source answered: no Ready, no collapsed details', async () => {

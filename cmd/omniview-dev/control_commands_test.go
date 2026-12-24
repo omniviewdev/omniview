@@ -54,6 +54,9 @@ func TestControlCommandTypedParameters(t *testing.T) {
 	}{
 		{[]string{"instance", "inspect"}, "", "instance.inspect", `{}`},
 		{[]string{"plugin", "list"}, "", "plugin.list", `{}`},
+		{[]string{"connection", "list", "--plugin", "one"}, "", "connection.list", `{"pluginID":"one"}`},
+		{[]string{"connection", "start", "--plugin", "one", "--", "--opaque"}, "", "connection.start", `{"pluginID":"one","connectionID":"--opaque"}`},
+		{[]string{"connection", "check", "--plugin", "one", "scope/id"}, "", "connection.check", `{"pluginID":"one","connectionID":"scope/id"}`},
 		{[]string{"plugin", "get", "one"}, "", "plugin.get", `{"id":"one"}`},
 		{[]string{"plugin", "install-version", "one", "--version", "1.2.3"}, "", "plugin.install-version", `{"id":"one","version":"1.2.3"}`},
 		{[]string{"plugin", "get", "--id", "one", "--timeout=2s", "one", "--wait=false"}, "", "plugin.get", `{"id":"one"}`},
@@ -101,6 +104,8 @@ func TestControlCommandRejectsInvalidInput(t *testing.T) {
 		{"settings", "set", "--id", "x", "--value", "1", "--values", "{}"},
 		{"instance", "inspect", "--shell", "rm"},
 		{"plugin", "list", "--timeout", "0s"},
+		{"connection", "list"}, {"connection", "list", "--plugin", "one", "extra"},
+		{"connection", "start", "one"}, {"connection", "check", "--plugin", "one"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			_, err := parseControlCommandForTest(args, strings.NewReader(""), &bytes.Buffer{})
@@ -427,10 +432,11 @@ func TestControlForwardsSettingsValidationAndRedactedRead(t *testing.T) {
 	})
 	var out, diag bytes.Buffer
 	_, code := executeControlTestCommand(context.Background(), []string{"settings", "set", "--scope", "plugin", "--plugin", "one", "--id", "enabled", "--value", `"wrong-type"`, "--workspace", root}, strings.NewReader(""), &out, &diag)
-	if code != 2 || !strings.Contains(out.String(), "invalid_params") {
-		t.Fatalf("validation code=%d %s", code, out.String())
+	if code != 2 || !strings.Contains(out.String(), "invalid_params") || !strings.Contains(diag.String(), "invalid_params") {
+		t.Fatalf("validation code=%d stdout=%s stderr=%s", code, out.String(), diag.String())
 	}
 	out.Reset()
+	diag.Reset()
 	_, code = executeControlTestCommand(context.Background(), []string{"settings", "get", "--scope", "plugin", "--plugin", "one", "--workspace", root}, strings.NewReader(""), &out, &diag)
 	if code != 0 || !strings.Contains(out.String(), "[REDACTED]") || diag.Len() != 0 {
 		t.Fatalf("redaction code=%d stdout=%s stderr=%s", code, out.String(), diag.String())

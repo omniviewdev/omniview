@@ -150,8 +150,46 @@ async function runScenario(name) {
   setTransport(null);
 }
 
+// The default transport, which is the page's `fetch`: the host answers a cancelled call with an error (HTTP 422) that nothing reads, and a
+// browser reports it as a failed request and a console error, so a cancelled call's request is hung up on once its cancellation is sent.
+async function runHangUp() {
+  globalThis.window = { location: { origin: 'http://host.test' } };
+  const { Call, CancelError, objectNames } = await import('@wailsio/runtime');
+  const sent = [];
+  globalThis.fetch = (_url, init) => {
+    const { object, args } = JSON.parse(init.body);
+    const request = { object, id: args['call-id'], signal: init.signal, answer: () => undefined, callAbortedWhenSent: undefined };
+    // The host cancels a call only on its CancelCall, so what it is sent first matters: a CancelCall records whether the call's own request had been hung up on by then.
+    if (object === objectNames.CancelCall) request.callAbortedWhenSent = sent.find((earlier) => earlier.object === objectNames.Call && earlier.id === request.id)?.signal.aborted;
+    sent.push(request);
+    return new Promise((resolve, reject) => {
+      request.answer = () => resolve(new Response(JSON.stringify(object === objectNames.Call ? { value: 'answered' } : null), { headers: { 'Content-Type': 'application/json' } }));
+      if (object === objectNames.CancelCall) request.answer();
+      init.signal?.addEventListener('abort', () => reject(new DOMException('This operation was aborted', 'AbortError')));
+    });
+  };
+  const requests = (object) => sent.filter((request) => request.object === object);
+
+  const cancelled = Call.ByID(1);
+  const rejected = assert.rejects(cancelled, (error) => error instanceof CancelError);
+  const [inFlight] = requests(objectNames.Call);
+  assert.equal(inFlight.signal.aborted, false, 'a call in flight is not hung up on');
+  await cancelled.cancel();
+  await rejected;
+  assert.deepEqual(requests(objectNames.CancelCall).map((request) => request.id), [inFlight.id], 'the host is told to cancel it');
+  assert.equal(requests(objectNames.CancelCall)[0].callAbortedWhenSent, false, 'the CancelCall is sent before the call\'s request is hung up on');
+  assert.equal(inFlight.signal.aborted, true, 'and its request is hung up on');
+
+  const answered = Call.ByID(2);
+  const [, other] = requests(objectNames.Call);
+  other.answer();
+  assert.deepEqual(await answered, { value: 'answered' });
+  await answered.cancel();
+  assert.equal(other.signal.aborted, false, 'a call the host answered is left alone');
+}
+
 if (process.argv[2] === '--call-case') {
-  await runScenario(process.argv[3]);
+  await (process.argv[3] === 'hang-up' ? runHangUp() : runScenario(process.argv[3]));
 } else {
   for (const name of [
     'success', 'ordinary-errors', 'late-cancelled-error', 'late-cancelled-success',
@@ -165,6 +203,13 @@ if (process.argv[2] === '--call-case') {
       assert.equal(result.status, 0, `${name}\n${result.stdout}\n${result.stderr}`);
     });
   }
+  test('real Wails Call hangs up on the request of a call it cancelled', () => {
+    const result = spawnSync(process.execPath, ['--unhandled-rejections=strict', filename, '--call-case', 'hang-up'], {
+      encoding: 'utf8', timeout: 10_000, env: process.env,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, `hang-up\n${result.stdout}\n${result.stderr}`);
+  });
   test('real generic CancellablePromise still reports unrelated late rejection', () => {
     const result = spawnSync(process.execPath, ['--unhandled-rejections=strict', filename, '--call-case', 'generic-late-error-policy'], {
       encoding: 'utf8', timeout: 10_000, env: process.env,

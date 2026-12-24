@@ -1,0 +1,401 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { installDialog } from '../../../shell/palette/testing';
+import { ActionParameters } from './ActionParameters';
+import { emptyParameters, needsParameters } from './parameters';
+import type { ActionItemV1 } from './types';
+
+beforeAll(installDialog);
+afterEach(cleanup);
+
+const descriptor: ActionDescriptor = {
+  id: 'test.input', label: 'Test input', description: '', icon: '', scope: 'plugin', streaming: false, effect: 'read',
+};
+
+function item(paramsSchema: Schema): ActionItemV1 {
+  return { descriptor: { ...descriptor, paramsSchema }, ref: { action: descriptor.id, target: { pluginID: 'test', route: { connection: '' } } } };
+}
+
+function mount(schema: Schema, validate?: (action: ActionItemV1, input: Value) => void) {
+  const onSubmit = vi.fn();
+  const onCancel = vi.fn();
+  const action = item(schema);
+  const validateInput = validate === undefined ? undefined : (input: Value) => {
+    validate(action, input); 
+  };
+
+  const view = render(<ActionParameters item={action} validateInput={validateInput} onSubmit={onSubmit} onCancel={onCancel} />);
+  return { onSubmit, onCancel, ...view };
+}
+
+const text = (name: string | RegExp, value: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.change(scope.getByRole('textbox', { name }), { target: { value } });
+const select = (root: HTMLElement, name: string, option: string) => {
+  const field = within(root).getByRole('combobox', { name });
+  const choice = within(field).getByRole<HTMLOptionElement>('option', { name: option });
+  fireEvent.change(field, { target: { value: choice.value } });
+};
+
+const click = (name: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.click(scope.getByRole('button', { name }));
+
+it('distinguishes undeclared, closed empty, and open empty schemas', () => {
+  expect(needsParameters(descriptor)).toBe(false);
+  expect(emptyParameters(descriptor)).toEqual({ kind: 'null' });
+  const closed = { ...descriptor, paramsSchema: { type: 'object', additionalProperties: false } as const };
+  expect(needsParameters(closed)).toBe(false);
+  expect(emptyParameters(closed)).toEqual({ kind: 'map', value: {} });
+  expect(needsParameters({ ...descriptor, paramsSchema: { type: 'object' } })).toBe(true);
+  expect(needsParameters({ ...closed, paramsSchema: { ...closed.paramsSchema, properties: { note: { type: 'string' } } } })).toBe(true);
+});
+
+it('prefills the current revision as read-only without binding a nested field of the same name', () => {
+  const revision = '  opaque/007  ';
+  const revisionField = { type: 'string', minLength: '1' } as const;
+  const base = item({
+    type: 'object', additionalProperties: false, required: ['expectedSourceRevision', 'options'],
+    properties: {
+      expectedSourceRevision: revisionField,
+      options: { type: 'object', additionalProperties: false, required: ['expectedSourceRevision'], properties: { expectedSourceRevision: revisionField } },
+    },
+  });
+  const action: ActionItemV1 = {
+    ...base, descriptor: { ...base.descriptor, scope: 'instance' }, expectedSourceRevision: revision,
+  };
+  const onSubmit = vi.fn();
+  render(<ActionParameters item={action} onSubmit={onSubmit} onCancel={() => undefined} />);
+
+  expect(screen.getByDisplayValue(revision, { trim: false, collapseWhitespace: false })).toHaveAttribute('readonly');
+  expect(within(screen.getByRole('group', { name: /options/ })).getByRole('textbox', { name: 'expectedSourceRevision' })).toHaveFocus();
+  text('expectedSourceRevision', 'typed', within(screen.getByRole('group', { name: /options/ })));
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    expectedSourceRevision: { kind: 'string', value: revision },
+    options: { kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: 'typed' } } },
+  } });
+});
+
+it('submits nested tagged input with exact signed and unsigned bounds, false and an empty enum', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['bounds', 'enabled', 'mode'],
+    properties: {
+      bounds: {
+        type: 'object', additionalProperties: false, required: ['low', 'high'], properties: {
+          low: { type: 'integer', minimum: '-9223372036854775808' },
+          high: { type: 'integer', minimum: '18446744073709551615', maximum: '18446744073709551615' },
+        },
+      },
+      enabled: { type: 'boolean' }, mode: { type: 'string', enum: ['', 'fast'] }, note: { type: 'string' },
+    },
+  });
+  const dialog = screen.getByRole('dialog');
+  text(/^low/, '-9223372036854775808');
+  text(/^high/, '18446744073709551614');
+  select(dialog, 'enabled', 'false');
+  select(dialog, 'mode', '(empty)');
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: /^high/ })).toHaveAccessibleDescription(/minimum/);
+  expect(screen.getByRole('textbox', { name: /^high/ })).toHaveFocus();
+  text(/^high/, '18446744073709551615');
+  fireEvent.keyDown(screen.getByRole('textbox', { name: /^high/ }), { key: 'Enter' });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    bounds: { kind: 'map', value: {
+      low: { kind: 'int64', value: '-9223372036854775808' }, high: { kind: 'uint64', value: '18446744073709551615' },
+    } },
+    enabled: { kind: 'bool', value: false }, mode: { kind: 'string', value: '' },
+  } });
+});
+
+it('reports nonfinite values and checks decimal bounds against the transmitted double', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['ratio', 'note'], properties: {
+      ratio: { type: 'number', maximum: '0.1' }, note: { type: 'string', minLength: '2' },
+    },
+  });
+  text(/^ratio/, '1e309');
+  text(/^note/, '🧩');
+  click('Continue');
+  expect(screen.getByRole('textbox', { name: /^ratio/ })).toHaveAccessibleDescription(/finite/);
+  expect(screen.getByRole('textbox', { name: /^note/ })).toHaveAccessibleDescription(/2 characters/);
+  text(/^ratio/, '0.1');
+  text(/^note/, '🧩a');
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: /^ratio/ })).toHaveAccessibleDescription(/maximum/);
+  text(/^ratio/, '0.0625');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    ratio: { kind: 'double', value: 0.0625 }, note: { kind: 'string', value: '🧩a' },
+  } });
+});
+
+it('takes an integer only as an integer literal, sent as an exact integer and never as a double', () => {
+  const { onSubmit } = mount({ type: 'object', properties: { revision: { type: 'integer', minimum: '0' } } });
+  text(/^revision/, '18446744073709551616');
+  click('Continue');
+  expect(screen.getByRole('textbox', { name: /^revision/ })).toHaveAccessibleDescription(/64-bit range/);
+  // A Helm rollback reads only an int64: `2e0` would reach it as a double and pick revision zero.
+  for (const written of ['2e0', '1.5', '2.0', '1e24', '1.00010e2']) {
+    text(/^revision/, written);
+    click('Continue');
+    expect(screen.getByRole('textbox', { name: /^revision/ })).toHaveAccessibleDescription(/whole number/);
+    expect(onSubmit).not.toHaveBeenCalled();
+  }
+
+  text(/^revision/, '2');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { revision: { kind: 'int64', value: '2' } } });
+});
+
+it('refuses a decimal or an exponent that a double cannot keep, rather than rounding it', () => {
+  const { onSubmit } = mount({ type: 'object', properties: { ratio: { type: 'number' } } });
+  for (const lossy of ['9007199254740993.0', '1e-400', '0.30000000000000001']) {
+    text(/^ratio/, lossy);
+    click('Continue');
+    expect(screen.getByRole('textbox', { name: /^ratio/ })).toHaveAccessibleDescription(/cannot be sent exactly/);
+    expect(onSubmit).not.toHaveBeenCalled();
+  }
+
+  text(/^ratio/, '0.1');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { ratio: { kind: 'double', value: 0.1 } } });
+});
+
+it('gives enum values that would read alike labels that do not', () => {
+  const { onSubmit } = mount({ type: 'object', required: ['mode'], properties: { mode: { type: 'string', enum: ['', '(empty)'] } } });
+  const options = within(screen.getByRole('combobox', { name: /^mode/ })).getAllByRole('option').map((option) => option.textContent);
+  expect(options).toEqual(['""', '"(empty)"']);
+  select(screen.getByRole('dialog'), 'mode', '"(empty)"');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { mode: { kind: 'string', value: '(empty)' } } });
+});
+
+it('sends a pasted command of several lines exactly as it was typed', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['command'], properties: { command: { type: 'array', items: { type: 'string' } } },
+  });
+  const pasted = 'set -e\ntool list items  -A\n\techo "done"';
+  click('Add command');
+  text('Item 1', pasted);
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { command: { kind: 'list', value: [{ kind: 'string', value: pasted }] } } });
+});
+
+it('enters the free-form members of an open object, such as Helm values or a debug container env, with untyped values as JSON', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['name'], properties: {
+      name: { type: 'string' }, values: { type: 'object', description: 'Override values' }, env: { type: 'object' },
+    },
+  });
+  text('name', 'web');
+  click('Add values member');
+  text('values member 1 name', 'replicaCount');
+  text('values member 1 value', '3');
+  click('Add values member');
+  text('values member 2 name', 'image');
+  text('values member 2 value', '{"tag": "1.2", "pull": null, "ratio": 0.5}');
+  click('Add env member');
+  text('env member 1 name', 'HOME');
+  text('env member 1 value', '"/root"');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    name: { kind: 'string', value: 'web' },
+    values: { kind: 'map', value: {
+      replicaCount: { kind: 'int64', value: '3' },
+      image: { kind: 'map', value: { tag: { kind: 'string', value: '1.2' }, pull: { kind: 'null' }, ratio: { kind: 'double', value: 0.5 } } },
+    } },
+    env: { kind: 'map', value: { HOME: { kind: 'string', value: '/root' } } },
+  } });
+});
+
+it('sends an explicit empty string, and the elements of a list that names no element type, as the RBAC actions take them', () => {
+  const { onSubmit } = mount({
+    type: 'object', required: ['resourceVersion'], properties: {
+      resourceVersion: { type: 'string' }, group: { type: 'string' }, groups: { type: 'array' }, filters: { type: 'array' },
+    },
+  });
+  text('resourceVersion', '7');
+  text('group', 'apps');
+  text('group', '');
+  click('Add groups');
+  text('Item 1', '""');
+  click('Add groups');
+  text(/Item 2/, '"apps"');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    resourceVersion: { kind: 'string', value: '7' },
+    group: { kind: 'string', value: '' },
+    groups: { kind: 'list', value: [{ kind: 'string', value: '' }, { kind: 'string', value: 'apps' }] },
+  } });
+});
+
+it('leaves out an optional list that was added to and emptied again, as if nobody touched it', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' }, command: { type: 'array', items: { type: 'string' } } },
+  });
+  text('name', 'debugger');
+  click('Add command');
+  click('Remove Item 1');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { name: { kind: 'string', value: 'debugger' } } });
+});
+
+it.each([['(empty)', ''], ['(empty string)', '(empty string)']])('distinguishes the enum literal %s from other options', (option, value) => {
+  const { onSubmit } = mount({
+    type: 'object', required: ['mode'], properties: { mode: { type: 'string', enum: ['', '(empty string)'] } },
+  });
+  select(screen.getByRole('dialog'), 'mode', option);
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { mode: { kind: 'string', value } } });
+});
+
+it('keeps array values in order and distinguishes removing an optional field from supplying a value', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['items'], properties: {
+      items: { type: 'array', items: { type: 'integer' } }, note: { type: 'string' }, removed: { type: 'string' },
+    },
+  });
+  text('note', 'kept');
+  text('removed', 'not sent');
+  click('Unset removed');
+  click('Add items');
+  click('Add items');
+  text('Item 1', '37');
+  text('Item 2', '42');
+  click('Remove Item 1');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    items: { kind: 'list', value: [{ kind: 'int64', value: '42' }] }, note: { kind: 'string', value: 'kept' },
+  } });
+});
+
+it('sends an empty list for a required list nobody added to, and an empty object for a required object nobody started', () => {
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['items', 'options'], properties: {
+      items: { type: 'array', items: { type: 'string' } },
+      options: { type: 'object', additionalProperties: false, properties: { verbose: { type: 'boolean' } } },
+    },
+  });
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    items: { kind: 'list', value: [] }, options: { kind: 'map', value: {} },
+  } });
+});
+
+it('takes a required name the schema does not describe as any JSON value, and asks for it', () => {
+  const { onSubmit } = mount({ type: 'object', required: ['unconstrained'], properties: { declared: { type: 'string' } } });
+  text('declared', 'declared');
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: /^unconstrained/ })).toHaveAccessibleDescription(/Required/);
+  text(/^unconstrained/, '[1, "two"]');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    declared: { kind: 'string', value: 'declared' },
+    unconstrained: { kind: 'list', value: [{ kind: 'int64', value: '1' }, { kind: 'string', value: 'two' }] },
+  } });
+});
+
+it('keeps the form open when tagged nesting exceeds the actual unary envelope depth', () => {
+  let child: SchemaProperty = { type: 'array', items: { type: 'string' } };
+  for (let depth = 0; depth < 30; depth++) {
+    child = { type: 'object', additionalProperties: false, required: ['node'], properties: { node: child } };
+  }
+
+  // Only the input is measured: a schema is as deep as the input it describes, and would fail the envelope by itself.
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['node'], properties: { node: child },
+  }, ({ ref, descriptor }, input) => {
+    assertHostActionRequestBudget(ref.target.pluginID, {
+      lane: 'unary', request: { route: ref.target.route, action: ref.action, expectedDescriptor: { ...descriptor, paramsSchema: undefined }, input },
+    }); 
+  });
+  click('Add node');
+  text('Item 1', 'keep my draft');
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/action request limit/i);
+  expect(screen.getByRole('textbox', { name: 'Item 1' })).toHaveValue('keep my draft');
+  click('Remove Item 1');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
+it('keeps a shared draft open when a bulk envelope exceeds the actual UTF-8 byte budget', () => {
+  const { onSubmit } = mount({
+    type: 'object', required: ['note'], properties: { note: { type: 'string' } },
+  }, ({ ref, descriptor: d }, input) => {
+    const route = { connection: 'local' };
+    const expectedDescriptor = { ...d, scope: 'instance', effect: 'write', bulk: true } as const;
+    assertHostActionRequestBudget(ref.target.pluginID, {
+      lane: 'bulk', request: { requests: Array.from({ length: 50 }, (_, id) => ({
+        route, action: ref.action, expectedDescriptor, input,
+        reference: { address: { provider: 'test', authority: 'local', type: 'items', scope: [], id: String(id) } },
+      })) },
+    });
+  });
+  const draft = 'é'.repeat(340_000);
+  text(/^note/, draft);
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/action request limit/i);
+  expect(screen.getByRole('textbox', { name: /^note/ })).toHaveValue(draft);
+  text(/^note/, 'short');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
+it('cancels through the dialog without submitting or keeping the prior draft', () => {
+  const schema: Schema = { type: 'object', required: ['token'], properties: { token: { type: 'string' } } };
+  const { onCancel, onSubmit, unmount } = mount(schema);
+  text(/^token/, 'private draft');
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  expect(onCancel).toHaveBeenCalledOnce();
+  expect(onSubmit).not.toHaveBeenCalled();
+  unmount();
+  mount(schema);
+  expect(screen.getByRole('textbox', { name: /^token/ })).toHaveValue('');
+});
+
+it('sends what the form holds when Ctrl+Enter is pressed in a text field of several lines, as the Continue command does', () => {
+  const { onSubmit } = mount({ type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } });
+  const field = screen.getByRole('textbox', { name: /^reason/ });
+  fireEvent.change(field, { target: { value: 'Rotate certificates' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { reason: { kind: 'string', value: 'Rotate certificates' } } });
+});
+
+it('holds a required field back with a sentence on the field and puts the focus on it', () => {
+  const { onSubmit } = mount({ type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } });
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: /^reason/ })).toHaveAccessibleDescription(/Required/);
+  expect(screen.getByRole('textbox', { name: /^reason/ })).toHaveFocus();
+});
+
+it('sends nothing, and offers no command that does, when the schema cannot be drawn as a form', () => {
+  const nameless: Record<string, SchemaProperty> = Object.fromEntries([['', { type: 'string' }]]);
+  const { onSubmit } = mount({ type: 'object', required: [], properties: nameless });
+  expect(screen.getByRole('alert')).toHaveTextContent(/cannot be drawn/);
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Continue' })).toHaveAttribute('aria-disabled', 'true');
+});
+
+it('draws what a plugin wrote as visible escapes, never as the characters', () => {
+  mount({ type: 'object', properties: { ['name\u202eexe']: { type: 'string', description: 'line\u0007bell' } } });
+  const field = screen.getByRole('textbox', { name: /name/ });
+  expect(field.getAttribute('aria-label') ?? field.id).not.toContain('\u202e');
+  expect(document.body.textContent).not.toMatch(/[\u202e\u0007]/);
+  expect(document.body.textContent?.toLowerCase()).toContain('202e');
+});
+
+it('says an action takes nothing to enter when no field of its schema is one a person can fill', () => {
+  const { onSubmit } = mount({ type: 'object', additionalProperties: false });
+  expect(screen.getByText('This action has no parameters.')).toBeVisible();
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {} });
+});

@@ -1,0 +1,4770 @@
+{
+  "version": 1,
+  "about": "Judged relevance corpus for tool catalog search (plan section 12). entries is the fixture catalog the queries run against; queries holds the judged results. Seeded in TC0; TC3 runs it against the scorer.",
+  "source": {
+    "kubernetes": "omniview-plugin-kubernetes feature/ui-next 91a16fff: type ids, the agent-eligible resourcer actions with their labels, summaries and keywords, and the discovery short names and categories of Kubernetes v1.34. Operation titles and summaries are the builder's. Streaming actions (restart, drain) are not on the agent lane and have no entry; the hidden editor protocols have none either.",
+    "host": "The graph and development families as their descriptors declare them. Entries marked provisional are families that have not landed (context, skills, signals, problems, checks, views): their ids and words follow the plans.",
+    "provisional": "plural is read as a kind alias (plan section 6) although ResourceFacet does not carry it."
+  },
+  "fields": {
+    "query": "the query text in the plan's grammar",
+    "context": "optional context hint; type is a resource type id",
+    "top1": "the entry that ranks first, or null when the query returns no rows",
+    "top3": "entries that must be among the first three rows; at least 95% of queries must have all of theirs there",
+    "inResults": "entries that must appear anywhere on the first page (a hint never drops an entry)",
+    "requireAll": "every returned row satisfies this (effect, lane, category, type or connection)",
+    "expectNone": "no row is returned",
+    "tag": "words, alias, sentence, typo, host, context, filter or nomatch",
+    "kitAgrees": "every word matches a field and none is misspelled or a stop word, so the kit's scoreTextMatch must rank the same top1",
+    "requests": "what an agent asks, judged over catalogue.json and the graph and development tools: one of first3 is among the first three results, unless unmet says why none is"
+  },
+  "entries": [
+    {
+      "id": "kubernetes/action/k8s:/nodes/add-taint",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "add-taint",
+      "title": "Add Taint",
+      "summary": "Add a taint to the node",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:/nodes/cordon",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "cordon",
+      "title": "Cordon Node",
+      "summary": "Mark the node as unschedulable",
+      "keywords": [
+        "unschedulable"
+      ],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:/nodes/get-conditions",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "get-conditions",
+      "title": "Get Conditions",
+      "summary": "Get node status conditions",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:/nodes/remove-taint",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "remove-taint",
+      "title": "Remove Taint",
+      "summary": "Remove a taint from the node",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:/nodes/uncordon",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "uncordon",
+      "title": "Uncordon Node",
+      "summary": "Mark the node as schedulable",
+      "keywords": [
+        "schedulable"
+      ],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:/pods/debug-create",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "debug-create",
+      "title": "Add Debug Container",
+      "summary": "Add a targeted ephemeral inspection container",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:/pods/exec",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "exec",
+      "title": "Run Command",
+      "summary": "Run one command in a pod container without a TTY and return stdout, stderr and exit code.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/daemonsets/rollout-restart",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "rollout-restart",
+      "title": "Restart without waiting",
+      "summary": "Restart all pods via a rolling update and return immediately; read the object to follow the rollout.",
+      "keywords": [
+        "restart",
+        "redeploy"
+      ],
+      "resource": {
+        "type": "k8s:apps/daemonsets",
+        "kind": "DaemonSet",
+        "group": "apps",
+        "plural": "daemonsets",
+        "shortNames": [
+          "ds"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/deployments/kubernetes.scale-replicas.v1",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "kubernetes.scale-replicas.v1",
+      "title": "Read scale",
+      "summary": "",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/deployments/pause",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "pause",
+      "title": "Pause Rollout",
+      "summary": "Pause the current rollout",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/deployments/resume",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "resume",
+      "title": "Resume Rollout",
+      "summary": "Resume a paused rollout",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/deployments/rollout-restart",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "rollout-restart",
+      "title": "Restart without waiting",
+      "summary": "Restart all pods via a rolling update and return immediately; read the object to follow the rollout.",
+      "keywords": [
+        "restart",
+        "redeploy"
+      ],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/deployments/scale",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "scale",
+      "title": "Scale",
+      "summary": "Change the number of replicas",
+      "keywords": [
+        "replicas",
+        "resize"
+      ],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/statefulsets/rollout-restart",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "rollout-restart",
+      "title": "Restart without waiting",
+      "summary": "Restart all pods via a rolling update and return immediately; read the object to follow the rollout.",
+      "keywords": [
+        "restart",
+        "redeploy"
+      ],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:apps/statefulsets/scale",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "scale",
+      "title": "Scale",
+      "summary": "Change the number of replicas",
+      "keywords": [
+        "replicas",
+        "resize"
+      ],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:batch/cronjobs/resume",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "resume",
+      "title": "Resume",
+      "summary": "Resume scheduling Jobs for this CronJob",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:batch/cronjobs/suspend",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "suspend",
+      "title": "Suspend",
+      "summary": "Stop scheduling new Jobs for this CronJob",
+      "keywords": [
+        "pause"
+      ],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/action/k8s:batch/cronjobs/trigger",
+      "plugin": "kubernetes",
+      "lane": "action",
+      "name": "trigger",
+      "title": "Run Now",
+      "summary": "Create a Job from this CronJob's job template immediately",
+      "keywords": [
+        "run",
+        "manual"
+      ],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/configmaps/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "ConfigMap create",
+      "summary": "Create a ConfigMap.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/configmaps",
+        "kind": "ConfigMap",
+        "group": "core",
+        "plural": "configmaps",
+        "shortNames": [
+          "cm"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/configmaps/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "ConfigMap delete",
+      "summary": "Delete one ConfigMap.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/configmaps",
+        "kind": "ConfigMap",
+        "group": "core",
+        "plural": "configmaps",
+        "shortNames": [
+          "cm"
+        ],
+        "categories": []
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/configmaps/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "ConfigMap enumerate",
+      "summary": "List ConfigMap resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/configmaps",
+        "kind": "ConfigMap",
+        "group": "core",
+        "plural": "configmaps",
+        "shortNames": [
+          "cm"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/configmaps/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "ConfigMap events",
+      "summary": "Read the recent events of one ConfigMap.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/configmaps",
+        "kind": "ConfigMap",
+        "group": "core",
+        "plural": "configmaps",
+        "shortNames": [
+          "cm"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/configmaps/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "ConfigMap get",
+      "summary": "Get one ConfigMap.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/configmaps",
+        "kind": "ConfigMap",
+        "group": "core",
+        "plural": "configmaps",
+        "shortNames": [
+          "cm"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/configmaps/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "ConfigMap health",
+      "summary": "Read the health of one ConfigMap.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/configmaps",
+        "kind": "ConfigMap",
+        "group": "core",
+        "plural": "configmaps",
+        "shortNames": [
+          "cm"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/configmaps/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "ConfigMap update",
+      "summary": "Update one ConfigMap.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/configmaps",
+        "kind": "ConfigMap",
+        "group": "core",
+        "plural": "configmaps",
+        "shortNames": [
+          "cm"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/namespaces/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "Namespace create",
+      "summary": "Create a Namespace.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/namespaces",
+        "kind": "Namespace",
+        "group": "core",
+        "plural": "namespaces",
+        "shortNames": [
+          "ns"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/namespaces/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "Namespace delete",
+      "summary": "Delete one Namespace.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/namespaces",
+        "kind": "Namespace",
+        "group": "core",
+        "plural": "namespaces",
+        "shortNames": [
+          "ns"
+        ],
+        "categories": []
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/namespaces/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "Namespace enumerate",
+      "summary": "List Namespace resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/namespaces",
+        "kind": "Namespace",
+        "group": "core",
+        "plural": "namespaces",
+        "shortNames": [
+          "ns"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/namespaces/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "Namespace events",
+      "summary": "Read the recent events of one Namespace.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/namespaces",
+        "kind": "Namespace",
+        "group": "core",
+        "plural": "namespaces",
+        "shortNames": [
+          "ns"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/namespaces/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "Namespace get",
+      "summary": "Get one Namespace.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/namespaces",
+        "kind": "Namespace",
+        "group": "core",
+        "plural": "namespaces",
+        "shortNames": [
+          "ns"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/namespaces/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "Namespace health",
+      "summary": "Read the health of one Namespace.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/namespaces",
+        "kind": "Namespace",
+        "group": "core",
+        "plural": "namespaces",
+        "shortNames": [
+          "ns"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/namespaces/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "Namespace update",
+      "summary": "Update one Namespace.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/namespaces",
+        "kind": "Namespace",
+        "group": "core",
+        "plural": "namespaces",
+        "shortNames": [
+          "ns"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/nodes/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "Node create",
+      "summary": "Create a Node.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/nodes/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "Node delete",
+      "summary": "Delete one Node.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/nodes/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "Node enumerate",
+      "summary": "List Node resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/nodes/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "Node events",
+      "summary": "Read the recent events of one Node.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/nodes/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "Node get",
+      "summary": "Get one Node.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/nodes/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "Node health",
+      "summary": "Read the health of one Node.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/nodes/metrics",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "metrics",
+      "title": "Node metrics",
+      "summary": "Read the metrics of one Node.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/nodes/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "Node update",
+      "summary": "Update one Node.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/nodes",
+        "kind": "Node",
+        "group": "core",
+        "plural": "nodes",
+        "shortNames": [
+          "no"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/persistentvolumeclaims/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "PersistentVolumeClaim create",
+      "summary": "Create a PersistentVolumeClaim.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/persistentvolumeclaims",
+        "kind": "PersistentVolumeClaim",
+        "group": "core",
+        "plural": "persistentvolumeclaims",
+        "shortNames": [
+          "pvc"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/persistentvolumeclaims/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "PersistentVolumeClaim delete",
+      "summary": "Delete one PersistentVolumeClaim.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/persistentvolumeclaims",
+        "kind": "PersistentVolumeClaim",
+        "group": "core",
+        "plural": "persistentvolumeclaims",
+        "shortNames": [
+          "pvc"
+        ],
+        "categories": []
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/persistentvolumeclaims/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "PersistentVolumeClaim enumerate",
+      "summary": "List PersistentVolumeClaim resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/persistentvolumeclaims",
+        "kind": "PersistentVolumeClaim",
+        "group": "core",
+        "plural": "persistentvolumeclaims",
+        "shortNames": [
+          "pvc"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/persistentvolumeclaims/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "PersistentVolumeClaim events",
+      "summary": "Read the recent events of one PersistentVolumeClaim.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/persistentvolumeclaims",
+        "kind": "PersistentVolumeClaim",
+        "group": "core",
+        "plural": "persistentvolumeclaims",
+        "shortNames": [
+          "pvc"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/persistentvolumeclaims/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "PersistentVolumeClaim get",
+      "summary": "Get one PersistentVolumeClaim.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/persistentvolumeclaims",
+        "kind": "PersistentVolumeClaim",
+        "group": "core",
+        "plural": "persistentvolumeclaims",
+        "shortNames": [
+          "pvc"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/persistentvolumeclaims/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "PersistentVolumeClaim health",
+      "summary": "Read the health of one PersistentVolumeClaim.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/persistentvolumeclaims",
+        "kind": "PersistentVolumeClaim",
+        "group": "core",
+        "plural": "persistentvolumeclaims",
+        "shortNames": [
+          "pvc"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/persistentvolumeclaims/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "PersistentVolumeClaim update",
+      "summary": "Update one PersistentVolumeClaim.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/persistentvolumeclaims",
+        "kind": "PersistentVolumeClaim",
+        "group": "core",
+        "plural": "persistentvolumeclaims",
+        "shortNames": [
+          "pvc"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "Pod create",
+      "summary": "Create a Pod.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "Pod delete",
+      "summary": "Delete one Pod.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "Pod enumerate",
+      "summary": "List Pod resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "Pod events",
+      "summary": "Read the recent events of one Pod.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "Pod get",
+      "summary": "Get one Pod.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "Pod health",
+      "summary": "Read the health of one Pod.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/logs",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "logs",
+      "title": "Pod logs",
+      "summary": "Read the logs of one Pod.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/metrics",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "metrics",
+      "title": "Pod metrics",
+      "summary": "Read the metrics of one Pod.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/pods/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "Pod update",
+      "summary": "Update one Pod.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/pods",
+        "kind": "Pod",
+        "group": "core",
+        "plural": "pods",
+        "shortNames": [
+          "po"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/secrets/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "Secret create",
+      "summary": "Create a Secret.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/secrets",
+        "kind": "Secret",
+        "group": "core",
+        "plural": "secrets",
+        "shortNames": [],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/secrets/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "Secret delete",
+      "summary": "Delete one Secret.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/secrets",
+        "kind": "Secret",
+        "group": "core",
+        "plural": "secrets",
+        "shortNames": [],
+        "categories": []
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/secrets/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "Secret enumerate",
+      "summary": "List Secret resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/secrets",
+        "kind": "Secret",
+        "group": "core",
+        "plural": "secrets",
+        "shortNames": [],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/secrets/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "Secret events",
+      "summary": "Read the recent events of one Secret.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/secrets",
+        "kind": "Secret",
+        "group": "core",
+        "plural": "secrets",
+        "shortNames": [],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/secrets/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "Secret get",
+      "summary": "Get one Secret.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/secrets",
+        "kind": "Secret",
+        "group": "core",
+        "plural": "secrets",
+        "shortNames": [],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/secrets/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "Secret health",
+      "summary": "Read the health of one Secret.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/secrets",
+        "kind": "Secret",
+        "group": "core",
+        "plural": "secrets",
+        "shortNames": [],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/secrets/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "Secret update",
+      "summary": "Update one Secret.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/secrets",
+        "kind": "Secret",
+        "group": "core",
+        "plural": "secrets",
+        "shortNames": [],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/services/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "Service create",
+      "summary": "Create a Service.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/services",
+        "kind": "Service",
+        "group": "core",
+        "plural": "services",
+        "shortNames": [
+          "svc"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/services/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "Service delete",
+      "summary": "Delete one Service.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/services",
+        "kind": "Service",
+        "group": "core",
+        "plural": "services",
+        "shortNames": [
+          "svc"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/services/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "Service enumerate",
+      "summary": "List Service resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/services",
+        "kind": "Service",
+        "group": "core",
+        "plural": "services",
+        "shortNames": [
+          "svc"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/services/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "Service events",
+      "summary": "Read the recent events of one Service.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/services",
+        "kind": "Service",
+        "group": "core",
+        "plural": "services",
+        "shortNames": [
+          "svc"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/services/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "Service get",
+      "summary": "Get one Service.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/services",
+        "kind": "Service",
+        "group": "core",
+        "plural": "services",
+        "shortNames": [
+          "svc"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/services/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "Service health",
+      "summary": "Read the health of one Service.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/services",
+        "kind": "Service",
+        "group": "core",
+        "plural": "services",
+        "shortNames": [
+          "svc"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:/services/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "Service update",
+      "summary": "Update one Service.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:/services",
+        "kind": "Service",
+        "group": "core",
+        "plural": "services",
+        "shortNames": [
+          "svc"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/daemonsets/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "DaemonSet create",
+      "summary": "Create a DaemonSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/daemonsets",
+        "kind": "DaemonSet",
+        "group": "apps",
+        "plural": "daemonsets",
+        "shortNames": [
+          "ds"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/daemonsets/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "DaemonSet delete",
+      "summary": "Delete one DaemonSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/daemonsets",
+        "kind": "DaemonSet",
+        "group": "apps",
+        "plural": "daemonsets",
+        "shortNames": [
+          "ds"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/daemonsets/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "DaemonSet enumerate",
+      "summary": "List DaemonSet resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/daemonsets",
+        "kind": "DaemonSet",
+        "group": "apps",
+        "plural": "daemonsets",
+        "shortNames": [
+          "ds"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/daemonsets/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "DaemonSet events",
+      "summary": "Read the recent events of one DaemonSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/daemonsets",
+        "kind": "DaemonSet",
+        "group": "apps",
+        "plural": "daemonsets",
+        "shortNames": [
+          "ds"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/daemonsets/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "DaemonSet get",
+      "summary": "Get one DaemonSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/daemonsets",
+        "kind": "DaemonSet",
+        "group": "apps",
+        "plural": "daemonsets",
+        "shortNames": [
+          "ds"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/daemonsets/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "DaemonSet health",
+      "summary": "Read the health of one DaemonSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/daemonsets",
+        "kind": "DaemonSet",
+        "group": "apps",
+        "plural": "daemonsets",
+        "shortNames": [
+          "ds"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/daemonsets/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "DaemonSet update",
+      "summary": "Update one DaemonSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/daemonsets",
+        "kind": "DaemonSet",
+        "group": "apps",
+        "plural": "daemonsets",
+        "shortNames": [
+          "ds"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/deployments/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "Deployment create",
+      "summary": "Create a Deployment.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/deployments/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "Deployment delete",
+      "summary": "Delete one Deployment.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/deployments/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "Deployment enumerate",
+      "summary": "List Deployment resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/deployments/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "Deployment events",
+      "summary": "Read the recent events of one Deployment.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/deployments/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "Deployment get",
+      "summary": "Get one Deployment.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/deployments/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "Deployment health",
+      "summary": "Read the health of one Deployment.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/deployments/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "Deployment update",
+      "summary": "Update one Deployment.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/deployments",
+        "kind": "Deployment",
+        "group": "apps",
+        "plural": "deployments",
+        "shortNames": [
+          "deploy"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/replicasets/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "ReplicaSet create",
+      "summary": "Create a ReplicaSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/replicasets",
+        "kind": "ReplicaSet",
+        "group": "apps",
+        "plural": "replicasets",
+        "shortNames": [
+          "rs"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/replicasets/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "ReplicaSet delete",
+      "summary": "Delete one ReplicaSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/replicasets",
+        "kind": "ReplicaSet",
+        "group": "apps",
+        "plural": "replicasets",
+        "shortNames": [
+          "rs"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/replicasets/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "ReplicaSet enumerate",
+      "summary": "List ReplicaSet resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/replicasets",
+        "kind": "ReplicaSet",
+        "group": "apps",
+        "plural": "replicasets",
+        "shortNames": [
+          "rs"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/replicasets/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "ReplicaSet events",
+      "summary": "Read the recent events of one ReplicaSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/replicasets",
+        "kind": "ReplicaSet",
+        "group": "apps",
+        "plural": "replicasets",
+        "shortNames": [
+          "rs"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/replicasets/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "ReplicaSet get",
+      "summary": "Get one ReplicaSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/replicasets",
+        "kind": "ReplicaSet",
+        "group": "apps",
+        "plural": "replicasets",
+        "shortNames": [
+          "rs"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/replicasets/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "ReplicaSet health",
+      "summary": "Read the health of one ReplicaSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/replicasets",
+        "kind": "ReplicaSet",
+        "group": "apps",
+        "plural": "replicasets",
+        "shortNames": [
+          "rs"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/replicasets/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "ReplicaSet update",
+      "summary": "Update one ReplicaSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/replicasets",
+        "kind": "ReplicaSet",
+        "group": "apps",
+        "plural": "replicasets",
+        "shortNames": [
+          "rs"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/statefulsets/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "StatefulSet create",
+      "summary": "Create a StatefulSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/statefulsets/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "StatefulSet delete",
+      "summary": "Delete one StatefulSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/statefulsets/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "StatefulSet enumerate",
+      "summary": "List StatefulSet resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/statefulsets/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "StatefulSet events",
+      "summary": "Read the recent events of one StatefulSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/statefulsets/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "StatefulSet get",
+      "summary": "Get one StatefulSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/statefulsets/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "StatefulSet health",
+      "summary": "Read the health of one StatefulSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:apps/statefulsets/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "StatefulSet update",
+      "summary": "Update one StatefulSet.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:apps/statefulsets",
+        "kind": "StatefulSet",
+        "group": "apps",
+        "plural": "statefulsets",
+        "shortNames": [
+          "sts"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:autoscaling/horizontalpodautoscalers/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "HorizontalPodAutoscaler create",
+      "summary": "Create a HorizontalPodAutoscaler.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:autoscaling/horizontalpodautoscalers",
+        "kind": "HorizontalPodAutoscaler",
+        "group": "autoscaling",
+        "plural": "horizontalpodautoscalers",
+        "shortNames": [
+          "hpa"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:autoscaling/horizontalpodautoscalers/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "HorizontalPodAutoscaler delete",
+      "summary": "Delete one HorizontalPodAutoscaler.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:autoscaling/horizontalpodautoscalers",
+        "kind": "HorizontalPodAutoscaler",
+        "group": "autoscaling",
+        "plural": "horizontalpodautoscalers",
+        "shortNames": [
+          "hpa"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:autoscaling/horizontalpodautoscalers/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "HorizontalPodAutoscaler enumerate",
+      "summary": "List HorizontalPodAutoscaler resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:autoscaling/horizontalpodautoscalers",
+        "kind": "HorizontalPodAutoscaler",
+        "group": "autoscaling",
+        "plural": "horizontalpodautoscalers",
+        "shortNames": [
+          "hpa"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:autoscaling/horizontalpodautoscalers/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "HorizontalPodAutoscaler events",
+      "summary": "Read the recent events of one HorizontalPodAutoscaler.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:autoscaling/horizontalpodautoscalers",
+        "kind": "HorizontalPodAutoscaler",
+        "group": "autoscaling",
+        "plural": "horizontalpodautoscalers",
+        "shortNames": [
+          "hpa"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:autoscaling/horizontalpodautoscalers/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "HorizontalPodAutoscaler get",
+      "summary": "Get one HorizontalPodAutoscaler.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:autoscaling/horizontalpodautoscalers",
+        "kind": "HorizontalPodAutoscaler",
+        "group": "autoscaling",
+        "plural": "horizontalpodautoscalers",
+        "shortNames": [
+          "hpa"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:autoscaling/horizontalpodautoscalers/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "HorizontalPodAutoscaler health",
+      "summary": "Read the health of one HorizontalPodAutoscaler.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:autoscaling/horizontalpodautoscalers",
+        "kind": "HorizontalPodAutoscaler",
+        "group": "autoscaling",
+        "plural": "horizontalpodautoscalers",
+        "shortNames": [
+          "hpa"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:autoscaling/horizontalpodautoscalers/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "HorizontalPodAutoscaler update",
+      "summary": "Update one HorizontalPodAutoscaler.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:autoscaling/horizontalpodautoscalers",
+        "kind": "HorizontalPodAutoscaler",
+        "group": "autoscaling",
+        "plural": "horizontalpodautoscalers",
+        "shortNames": [
+          "hpa"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/cronjobs/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "CronJob create",
+      "summary": "Create a CronJob.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/cronjobs/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "CronJob delete",
+      "summary": "Delete one CronJob.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/cronjobs/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "CronJob enumerate",
+      "summary": "List CronJob resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/cronjobs/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "CronJob events",
+      "summary": "Read the recent events of one CronJob.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/cronjobs/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "CronJob get",
+      "summary": "Get one CronJob.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/cronjobs/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "CronJob health",
+      "summary": "Read the health of one CronJob.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/cronjobs/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "CronJob update",
+      "summary": "Update one CronJob.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/cronjobs",
+        "kind": "CronJob",
+        "group": "batch",
+        "plural": "cronjobs",
+        "shortNames": [
+          "cj"
+        ],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/jobs/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "Job create",
+      "summary": "Create a Job.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/jobs",
+        "kind": "Job",
+        "group": "batch",
+        "plural": "jobs",
+        "shortNames": [],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/jobs/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "Job delete",
+      "summary": "Delete one Job.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/jobs",
+        "kind": "Job",
+        "group": "batch",
+        "plural": "jobs",
+        "shortNames": [],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/jobs/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "Job enumerate",
+      "summary": "List Job resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/jobs",
+        "kind": "Job",
+        "group": "batch",
+        "plural": "jobs",
+        "shortNames": [],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/jobs/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "Job events",
+      "summary": "Read the recent events of one Job.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/jobs",
+        "kind": "Job",
+        "group": "batch",
+        "plural": "jobs",
+        "shortNames": [],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/jobs/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "Job get",
+      "summary": "Get one Job.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/jobs",
+        "kind": "Job",
+        "group": "batch",
+        "plural": "jobs",
+        "shortNames": [],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/jobs/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "Job health",
+      "summary": "Read the health of one Job.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/jobs",
+        "kind": "Job",
+        "group": "batch",
+        "plural": "jobs",
+        "shortNames": [],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:batch/jobs/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "Job update",
+      "summary": "Update one Job.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:batch/jobs",
+        "kind": "Job",
+        "group": "batch",
+        "plural": "jobs",
+        "shortNames": [],
+        "categories": [
+          "all"
+        ]
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:networking.k8s.io/ingresses/create",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "create",
+      "title": "Ingress create",
+      "summary": "Create a Ingress.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:networking.k8s.io/ingresses",
+        "kind": "Ingress",
+        "group": "networking",
+        "plural": "ingresses",
+        "shortNames": [
+          "ing"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:networking.k8s.io/ingresses/delete",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "delete",
+      "title": "Ingress delete",
+      "summary": "Delete one Ingress.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:networking.k8s.io/ingresses",
+        "kind": "Ingress",
+        "group": "networking",
+        "plural": "ingresses",
+        "shortNames": [
+          "ing"
+        ],
+        "categories": []
+      },
+      "effect": "destructive",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:networking.k8s.io/ingresses/enumerate",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "enumerate",
+      "title": "Ingress enumerate",
+      "summary": "List Ingress resources.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:networking.k8s.io/ingresses",
+        "kind": "Ingress",
+        "group": "networking",
+        "plural": "ingresses",
+        "shortNames": [
+          "ing"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "type",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:networking.k8s.io/ingresses/events",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "events",
+      "title": "Ingress events",
+      "summary": "Read the recent events of one Ingress.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:networking.k8s.io/ingresses",
+        "kind": "Ingress",
+        "group": "networking",
+        "plural": "ingresses",
+        "shortNames": [
+          "ing"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:networking.k8s.io/ingresses/get",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "get",
+      "title": "Ingress get",
+      "summary": "Get one Ingress.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:networking.k8s.io/ingresses",
+        "kind": "Ingress",
+        "group": "networking",
+        "plural": "ingresses",
+        "shortNames": [
+          "ing"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:networking.k8s.io/ingresses/health",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "health",
+      "title": "Ingress health",
+      "summary": "Read the health of one Ingress.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:networking.k8s.io/ingresses",
+        "kind": "Ingress",
+        "group": "networking",
+        "plural": "ingresses",
+        "shortNames": [
+          "ing"
+        ],
+        "categories": []
+      },
+      "effect": "read",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "kubernetes/op/k8s:networking.k8s.io/ingresses/update",
+      "plugin": "kubernetes",
+      "lane": "op",
+      "name": "update",
+      "title": "Ingress update",
+      "summary": "Update one Ingress.",
+      "keywords": [],
+      "resource": {
+        "type": "k8s:networking.k8s.io/ingresses",
+        "kind": "Ingress",
+        "group": "networking",
+        "plural": "ingresses",
+        "shortNames": [
+          "ing"
+        ],
+        "categories": []
+      },
+      "effect": "write",
+      "scope": "instance",
+      "connections": [
+        "prod-east",
+        "staging-west"
+      ]
+    },
+    {
+      "id": "omniview/checks.explain.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "checks.explain.v1",
+      "title": "Explain a finding",
+      "summary": "One finding in full: check description, evidence, history summary and fix offers.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/checks.findings.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "checks.findings.v1",
+      "title": "List findings",
+      "summary": "Open findings filtered by connection, subject, check, category, severity or state.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/context.current.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "context.current.v1",
+      "title": "Current context",
+      "summary": "What the person is looking at now: connection, page and selected resource.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/dev.load.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "dev.load.v1",
+      "title": "Load a development plugin",
+      "summary": "Start a development plugin that is stopped or whose start failed: its dev server and its build, then load it.",
+      "keywords": [
+        "load",
+        "start",
+        "build"
+      ],
+      "resource": null,
+      "effect": "write",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/dev.logs.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "dev.logs.v1",
+      "title": "Read development output",
+      "summary": "Read what a development plugin's build, build watcher and dev server wrote.",
+      "keywords": [
+        "logs",
+        "output",
+        "build",
+        "errors"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/dev.plugins.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "dev.plugins.v1",
+      "title": "List development plugins",
+      "summary": "List the plugins linked for development from a checkout, each with its phase (ready, starting, building, failed, stopped).",
+      "keywords": [
+        "plugins",
+        "list",
+        "status",
+        "build"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/dev.problems.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "dev.problems.v1",
+      "title": "List development problems",
+      "summary": "List the problems of a development plugin's source, each with its file, line and column.",
+      "keywords": [
+        "errors",
+        "problems",
+        "compile",
+        "diagnostics"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/dev.rebuild.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "dev.rebuild.v1",
+      "title": "Rebuild a development plugin",
+      "summary": "Build a development plugin's Go backend again and reload it, its dev server kept.",
+      "keywords": [
+        "rebuild",
+        "build",
+        "compile"
+      ],
+      "resource": null,
+      "effect": "write",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/dev.reload.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "dev.reload.v1",
+      "title": "Reload a development plugin",
+      "summary": "Load a running development plugin again from what is built, with no build: its backend restarts and the window loads its interface again.",
+      "keywords": [
+        "reload",
+        "restart"
+      ],
+      "resource": null,
+      "effect": "write",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/dev.unload.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "dev.unload.v1",
+      "title": "Unload a development plugin",
+      "summary": "Stop a development plugin: its dev server, its build watcher and its backend.",
+      "keywords": [
+        "unload",
+        "stop"
+      ],
+      "resource": null,
+      "effect": "destructive",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.action_runs.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.action_runs.v1",
+      "title": "List the action runs of a resource or of connections",
+      "summary": "List the recorded action runs of one resource, or of some connections over a window, without who ran them or with what.",
+      "keywords": [
+        "actions",
+        "runs",
+        "audit",
+        "history",
+        "changes"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.catalog.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.catalog.v1",
+      "title": "List what is recorded",
+      "summary": "List the resource types, relationships and label keys recorded for the connections you may read, with how many of each.",
+      "keywords": [
+        "catalog",
+        "schema",
+        "links",
+        "labels",
+        "discover"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.changes.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.changes.v1",
+      "title": "Read or follow what changed",
+      "summary": "Read what changed around one resource or in some connections over a window, or follow changes from a cursor.",
+      "keywords": [
+        "changes",
+        "history",
+        "follow",
+        "watch",
+        "recent"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.coverage.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.coverage.v1",
+      "title": "Read how far the history can be trusted",
+      "summary": "Say how far the recorded history of some connections can be trusted: since when each population was observed, and when it was not.",
+      "keywords": [
+        "coverage",
+        "gaps",
+        "history",
+        "observed",
+        "trust"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.diff.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.diff.v1",
+      "title": "Compare a resource's surroundings at two instants",
+      "summary": "Compare what was related to one resource at two instants: what appeared, went away or changed.",
+      "keywords": [
+        "diff",
+        "compare",
+        "changes",
+        "history"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.explain.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.explain.v1",
+      "title": "Explain how two resources are related",
+      "summary": "Say why two resources of one connection are related, or why they are not: the chain of relationships that joins them, either way.",
+      "keywords": [
+        "explain",
+        "why",
+        "related",
+        "connected",
+        "dependencies",
+        "link",
+        "between"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.find.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.find.v1",
+      "title": "Find resources",
+      "summary": "Find resources by type, name prefix, exact name, label or key in the connections you name, as recorded at an instant or live now.",
+      "keywords": [
+        "find",
+        "search",
+        "lookup",
+        "list"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.history.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.history.v1",
+      "title": "Read the history of a resource",
+      "summary": "Read the recorded versions of one resource, newest first, with the labels each version held.",
+      "keywords": [
+        "history",
+        "versions",
+        "timeline",
+        "changes"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.linked.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.linked.v1",
+      "title": "List the resources linked to some resources",
+      "summary": "List the resources of named kinds that each of up to 50 resources of one connection is related to, one hop away in either direction.",
+      "keywords": [
+        "linked",
+        "dependencies",
+        "related",
+        "links"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.neighbourhood.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.neighbourhood.v1",
+      "title": "Read what is related to a resource",
+      "summary": "Read the resources related to one resource, and how, as recorded at an instant or live now.",
+      "keywords": [
+        "dependencies",
+        "related",
+        "topology",
+        "neighbors"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.path.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.path.v1",
+      "title": "Find the chain between two resources",
+      "summary": "Find the shortest chain of relationships between two resources of one connection at an instant, up to 6 hops.",
+      "keywords": [
+        "path",
+        "chain",
+        "dependencies",
+        "route"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/graph.statement.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "graph.statement.v1",
+      "title": "Run a read-only graph statement",
+      "summary": "Run a bounded, read-only graph statement over the connections you may read; its cost is checked before it runs.",
+      "keywords": [
+        "query",
+        "statement",
+        "cypher",
+        "traverse"
+      ],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": []
+    },
+    {
+      "id": "omniview/problems.get.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "problems.get.v1",
+      "title": "Get a problem",
+      "summary": "One problem in full: record, links with reasons and group id.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/problems.search.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "problems.search.v1",
+      "title": "Search problems",
+      "summary": "Problems matching a query in the shared syntax, grouped or flat, with facet counts.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/signals.catalog.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "signals.catalog.v1",
+      "title": "Signal catalog",
+      "summary": "Which signals exist for a subject or type, with units and sources.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/signals.logs.read.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "signals.logs.read.v1",
+      "title": "Read logs",
+      "summary": "Log lines in a window, filtered by source, severity and a substring.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/signals.query.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "signals.query.v1",
+      "title": "Query signals",
+      "summary": "Series or current values for subjects and signals in a window.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/skills.find.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "skills.find.v1",
+      "title": "Find skills",
+      "summary": "Find skills that describe how to investigate or fix a problem.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/skills.get.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "skills.get.v1",
+      "title": "Get a skill",
+      "summary": "Load the instructions of one skill by key.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    },
+    {
+      "id": "omniview/views.list.v1",
+      "plugin": "omniview",
+      "lane": "host",
+      "name": "views.list.v1",
+      "title": "List saved views",
+      "summary": "The person's saved views, by name and kind.",
+      "keywords": [],
+      "resource": null,
+      "effect": "read",
+      "scope": "plugin",
+      "connections": [],
+      "provisional": true
+    }
+  ],
+  "queries": [
+    {
+      "id": "q01",
+      "query": "scale deployment",
+      "top1": "kubernetes/action/k8s:apps/deployments/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/scale"
+      ],
+      "tag": "words",
+      "kitAgrees": true,
+      "note": "the plan's first example"
+    },
+    {
+      "id": "q02",
+      "query": "po logs",
+      "top1": "kubernetes/op/k8s:/pods/logs",
+      "top3": [
+        "kubernetes/op/k8s:/pods/logs"
+      ],
+      "tag": "alias",
+      "kitAgrees": true,
+      "note": "po is the Pod short name; the plan's second example"
+    },
+    {
+      "id": "q03",
+      "query": "cordon",
+      "top1": "kubernetes/action/k8s:/nodes/cordon",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/cordon",
+        "kubernetes/action/k8s:/nodes/uncordon"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q04",
+      "query": "list pods",
+      "top1": "kubernetes/op/k8s:/pods/enumerate",
+      "top3": [
+        "kubernetes/op/k8s:/pods/enumerate"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q05",
+      "query": "get service",
+      "top1": "kubernetes/op/k8s:/services/get",
+      "top3": [
+        "kubernetes/op/k8s:/services/get"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q06",
+      "query": "node metrics",
+      "top1": "kubernetes/op/k8s:/nodes/metrics",
+      "top3": [
+        "kubernetes/op/k8s:/nodes/metrics"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q07",
+      "query": "suspend cronjob",
+      "top1": "kubernetes/action/k8s:batch/cronjobs/suspend",
+      "top3": [
+        "kubernetes/action/k8s:batch/cronjobs/suspend"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q08",
+      "query": "resume cronjob",
+      "top1": "kubernetes/action/k8s:batch/cronjobs/resume",
+      "top3": [
+        "kubernetes/action/k8s:batch/cronjobs/resume"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q09",
+      "query": "pause rollout",
+      "top1": "kubernetes/action/k8s:apps/deployments/pause",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/pause"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q10",
+      "query": "deployment health",
+      "top1": "kubernetes/op/k8s:apps/deployments/health",
+      "top3": [
+        "kubernetes/op/k8s:apps/deployments/health"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q11",
+      "query": "add taint",
+      "top1": "kubernetes/action/k8s:/nodes/add-taint",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/add-taint",
+        "kubernetes/action/k8s:/nodes/remove-taint"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q12",
+      "query": "remove taint",
+      "top1": "kubernetes/action/k8s:/nodes/remove-taint",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/remove-taint",
+        "kubernetes/action/k8s:/nodes/add-taint"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q13",
+      "query": "sts scale",
+      "top1": "kubernetes/action/k8s:apps/statefulsets/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/statefulsets/scale"
+      ],
+      "tag": "alias",
+      "kitAgrees": true,
+      "note": "sts is the StatefulSet short name"
+    },
+    {
+      "id": "q14",
+      "query": "cj suspend",
+      "top1": "kubernetes/action/k8s:batch/cronjobs/suspend",
+      "top3": [
+        "kubernetes/action/k8s:batch/cronjobs/suspend"
+      ],
+      "tag": "alias",
+      "kitAgrees": true
+    },
+    {
+      "id": "q15",
+      "query": "debug container",
+      "top1": "kubernetes/action/k8s:/pods/debug-create",
+      "top3": [
+        "kubernetes/action/k8s:/pods/debug-create"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q16",
+      "query": "exec pod",
+      "top1": "kubernetes/action/k8s:/pods/exec",
+      "top3": [
+        "kubernetes/action/k8s:/pods/exec"
+      ],
+      "tag": "words",
+      "kitAgrees": false,
+      "note": "exec is the action id, matched as the name"
+    },
+    {
+      "id": "q17",
+      "query": "node conditions",
+      "top1": "kubernetes/action/k8s:/nodes/get-conditions",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/get-conditions"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q18",
+      "query": "deploy",
+      "top1": "kubernetes/op/k8s:apps/deployments/enumerate",
+      "top3": [
+        "kubernetes/op/k8s:apps/deployments/enumerate"
+      ],
+      "tag": "alias",
+      "kitAgrees": true,
+      "note": "a lone short name matches every Deployment entry; reads come first and the id breaks the tie"
+    },
+    {
+      "id": "q19",
+      "query": "svc",
+      "top1": "kubernetes/op/k8s:/services/enumerate",
+      "top3": [
+        "kubernetes/op/k8s:/services/enumerate"
+      ],
+      "tag": "alias",
+      "kitAgrees": true
+    },
+    {
+      "id": "q20",
+      "query": "find resource key",
+      "top1": "omniview/graph.find.v1",
+      "top3": [
+        "omniview/graph.find.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q21",
+      "query": "resource history",
+      "top1": "omniview/graph.history.v1",
+      "top3": [
+        "omniview/graph.history.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": true
+    },
+    {
+      "id": "q22",
+      "query": "rebuild development plugin",
+      "top1": "omniview/dev.rebuild.v1",
+      "top3": [
+        "omniview/dev.rebuild.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": true
+    },
+    {
+      "id": "q23",
+      "query": "saved views",
+      "top1": "omniview/views.list.v1",
+      "top3": [
+        "omniview/views.list.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": true
+    },
+    {
+      "id": "q24",
+      "query": "restart the payments deployment",
+      "top1": "kubernetes/action/k8s:apps/deployments/rollout-restart",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/rollout-restart"
+      ],
+      "tag": "sentence",
+      "kitAgrees": false,
+      "note": "the plan's example; payments names no entry, so coverage is 2 of 3 words"
+    },
+    {
+      "id": "q25",
+      "query": "scale the payments deployment to 5 replicas",
+      "top1": "kubernetes/action/k8s:apps/deployments/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/scale"
+      ],
+      "tag": "sentence",
+      "kitAgrees": false
+    },
+    {
+      "id": "q26",
+      "query": "run a command in a pod",
+      "top1": "kubernetes/action/k8s:/pods/exec",
+      "top3": [
+        "kubernetes/action/k8s:/pods/exec"
+      ],
+      "tag": "sentence",
+      "kitAgrees": false
+    },
+    {
+      "id": "q27",
+      "query": "show me the logs for the failing pod",
+      "top1": "kubernetes/op/k8s:/pods/logs",
+      "top3": [
+        "kubernetes/op/k8s:/pods/logs"
+      ],
+      "tag": "sentence",
+      "kitAgrees": false,
+      "note": "coverage 2 of 5 words, but pod matches a kind exactly"
+    },
+    {
+      "id": "q28",
+      "query": "run cronjob now",
+      "top1": "kubernetes/action/k8s:batch/cronjobs/trigger",
+      "top3": [
+        "kubernetes/action/k8s:batch/cronjobs/trigger"
+      ],
+      "tag": "sentence",
+      "kitAgrees": false,
+      "note": "the action's label is Run Now"
+    },
+    {
+      "id": "q29",
+      "query": "resume a paused rollout",
+      "top1": "kubernetes/action/k8s:apps/deployments/resume",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/resume"
+      ],
+      "tag": "sentence",
+      "kitAgrees": false
+    },
+    {
+      "id": "q30",
+      "query": "get conditions of a node",
+      "top1": "kubernetes/action/k8s:/nodes/get-conditions",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/get-conditions"
+      ],
+      "tag": "sentence",
+      "kitAgrees": false
+    },
+    {
+      "id": "q31",
+      "query": "delete a pod",
+      "top1": "kubernetes/op/k8s:/pods/delete",
+      "top3": [
+        "kubernetes/op/k8s:/pods/delete"
+      ],
+      "tag": "sentence",
+      "kitAgrees": false
+    },
+    {
+      "id": "q34",
+      "query": "explain the link between an ingress and a certificate",
+      "top1": "omniview/graph.explain.v1",
+      "top3": [
+        "omniview/graph.explain.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false,
+      "note": "ingress matches a kind exactly, but explain and link cover more words"
+    },
+    {
+      "id": "q35",
+      "query": "what changed before the incident",
+      "top1": "omniview/graph.changes.v1",
+      "top3": [
+        "omniview/graph.changes.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q36",
+      "query": "neighbours of a resource",
+      "top1": "omniview/graph.neighbourhood.v1",
+      "top3": [
+        "omniview/graph.neighbourhood.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q37",
+      "query": "what is the current context",
+      "top1": "omniview/context.current.v1",
+      "top3": [
+        "omniview/context.current.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q38",
+      "query": "find a skill for debugging an ingress",
+      "top1": "omniview/skills.find.v1",
+      "top3": [
+        "omniview/skills.find.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q39",
+      "query": "load the instructions of a skill",
+      "top1": "omniview/skills.get.v1",
+      "top3": [
+        "omniview/skills.get.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q40",
+      "query": "which signals exist for a node",
+      "top1": "omniview/signals.catalog.v1",
+      "top3": [
+        "omniview/signals.catalog.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q41",
+      "query": "query signal values in a window",
+      "top1": "omniview/signals.query.v1",
+      "top3": [
+        "omniview/signals.query.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q42",
+      "query": "search problems on the cluster",
+      "top1": "omniview/problems.search.v1",
+      "top3": [
+        "omniview/problems.search.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q43",
+      "query": "open findings for a connection",
+      "top1": "omniview/checks.findings.v1",
+      "top3": [
+        "omniview/checks.findings.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q44",
+      "query": "explain a finding",
+      "top1": "omniview/checks.explain.v1",
+      "top3": [
+        "omniview/checks.explain.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false
+    },
+    {
+      "id": "q45",
+      "query": "show the logs of a development plugin",
+      "top1": "omniview/dev.logs.v1",
+      "top3": [
+        "omniview/dev.logs.v1"
+      ],
+      "tag": "host",
+      "kitAgrees": false,
+      "note": "logs matches the entry name dev.logs.v1; development and plugin match its title and summary"
+    },
+    {
+      "id": "q46",
+      "query": "deploymnet",
+      "top1": "kubernetes/op/k8s:apps/deployments/enumerate",
+      "top3": [
+        "kubernetes/op/k8s:apps/deployments/enumerate"
+      ],
+      "tag": "typo",
+      "kitAgrees": false,
+      "note": "the plan's example; every Deployment entry matches, reads first, then the id"
+    },
+    {
+      "id": "q47",
+      "query": "cordn node",
+      "top1": "kubernetes/action/k8s:/nodes/cordon",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/cordon"
+      ],
+      "tag": "typo",
+      "kitAgrees": false
+    },
+    {
+      "id": "q48",
+      "query": "rolout restart deployment",
+      "top1": "kubernetes/action/k8s:apps/deployments/rollout-restart",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/rollout-restart"
+      ],
+      "tag": "typo",
+      "kitAgrees": false
+    },
+    {
+      "id": "q49",
+      "query": "statefulset scal",
+      "top1": "kubernetes/action/k8s:apps/statefulsets/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/statefulsets/scale"
+      ],
+      "tag": "words",
+      "kitAgrees": true,
+      "note": "scal is a prefix of scale"
+    },
+    {
+      "id": "q50",
+      "query": "scale",
+      "top1": "kubernetes/action/k8s:apps/deployments/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/scale",
+        "kubernetes/action/k8s:apps/statefulsets/scale"
+      ],
+      "tag": "context",
+      "kitAgrees": false,
+      "note": "no hint: a tie, the id breaks it"
+    },
+    {
+      "id": "q51",
+      "query": "scale",
+      "context": {
+        "type": "k8s:apps/statefulsets"
+      },
+      "top1": "kubernetes/action/k8s:apps/statefulsets/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/statefulsets/scale",
+        "kubernetes/action/k8s:apps/deployments/scale"
+      ],
+      "inResults": [
+        "kubernetes/action/k8s:apps/deployments/scale"
+      ],
+      "tag": "context",
+      "kitAgrees": false,
+      "note": "the hint lifts StatefulSet above Deployment and drops nothing"
+    },
+    {
+      "id": "q52",
+      "query": "restart",
+      "context": {
+        "type": "k8s:apps/deployments"
+      },
+      "top1": "kubernetes/action/k8s:apps/deployments/rollout-restart",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/rollout-restart",
+        "kubernetes/action/k8s:apps/daemonsets/rollout-restart",
+        "kubernetes/action/k8s:apps/statefulsets/rollout-restart"
+      ],
+      "inResults": [
+        "kubernetes/action/k8s:apps/daemonsets/rollout-restart",
+        "kubernetes/action/k8s:apps/statefulsets/rollout-restart"
+      ],
+      "tag": "context",
+      "kitAgrees": false,
+      "note": "the plan's example; without the hint DaemonSet comes first by id"
+    },
+    {
+      "id": "q53",
+      "query": "restart without waiting daemonset",
+      "top1": "kubernetes/action/k8s:apps/daemonsets/rollout-restart",
+      "top3": [
+        "kubernetes/action/k8s:apps/daemonsets/rollout-restart"
+      ],
+      "tag": "words",
+      "kitAgrees": true
+    },
+    {
+      "id": "q54",
+      "query": "-effect:destructive delete",
+      "top1": null,
+      "top3": [],
+      "expectNone": true,
+      "tag": "filter",
+      "kitAgrees": false,
+      "note": "every delete entry is destructive; the plan's example"
+    },
+    {
+      "id": "q55",
+      "query": "effect:read pod",
+      "top1": "kubernetes/op/k8s:/pods/enumerate",
+      "top3": [
+        "kubernetes/op/k8s:/pods/enumerate"
+      ],
+      "requireAll": {
+        "effect": "read"
+      },
+      "tag": "filter",
+      "kitAgrees": false
+    },
+    {
+      "id": "q56",
+      "query": "effect:destructive taint",
+      "top1": "kubernetes/action/k8s:/nodes/add-taint",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/add-taint",
+        "kubernetes/action/k8s:/nodes/remove-taint"
+      ],
+      "requireAll": {
+        "effect": "destructive"
+      },
+      "tag": "filter",
+      "kitAgrees": false
+    },
+    {
+      "id": "q57",
+      "query": "lane:host search problems",
+      "top1": "omniview/problems.search.v1",
+      "top3": [
+        "omniview/problems.search.v1"
+      ],
+      "requireAll": {
+        "lane": "host"
+      },
+      "tag": "filter",
+      "kitAgrees": false
+    },
+    {
+      "id": "q58",
+      "query": "category:all scale",
+      "top1": "kubernetes/action/k8s:apps/deployments/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/scale",
+        "kubernetes/action/k8s:apps/statefulsets/scale"
+      ],
+      "requireAll": {
+        "category": "all"
+      },
+      "tag": "filter",
+      "kitAgrees": false
+    },
+    {
+      "id": "q59",
+      "query": "kind:sts restart",
+      "top1": "kubernetes/action/k8s:apps/statefulsets/rollout-restart",
+      "top3": [
+        "kubernetes/action/k8s:apps/statefulsets/rollout-restart"
+      ],
+      "requireAll": {
+        "type": "k8s:apps/statefulsets"
+      },
+      "tag": "filter",
+      "kitAgrees": false
+    },
+    {
+      "id": "q60",
+      "query": "conn:prod-east suspend cronjob",
+      "top1": "kubernetes/action/k8s:batch/cronjobs/suspend",
+      "top3": [
+        "kubernetes/action/k8s:batch/cronjobs/suspend"
+      ],
+      "requireAll": {
+        "connection": "prod-east"
+      },
+      "tag": "filter",
+      "kitAgrees": false
+    },
+    {
+      "id": "q61",
+      "query": "conn:staging-west cronjob",
+      "top1": null,
+      "top3": [],
+      "expectNone": true,
+      "tag": "filter",
+      "kitAgrees": false,
+      "note": "CronJob is not live on staging-west"
+    },
+    {
+      "id": "q62",
+      "query": "xyzzy plugh",
+      "top1": null,
+      "top3": [],
+      "expectNone": true,
+      "tag": "nomatch",
+      "kitAgrees": false
+    },
+    {
+      "id": "q63",
+      "query": "redeploy",
+      "top1": "kubernetes/action/k8s:apps/daemonsets/rollout-restart",
+      "top3": [
+        "kubernetes/action/k8s:apps/daemonsets/rollout-restart",
+        "kubernetes/action/k8s:apps/deployments/rollout-restart",
+        "kubernetes/action/k8s:apps/statefulsets/rollout-restart"
+      ],
+      "tag": "words",
+      "kitAgrees": true,
+      "note": "a keyword alone: three equal matches, the id breaks the tie"
+    },
+    {
+      "id": "q64",
+      "query": "resize",
+      "top1": "kubernetes/action/k8s:apps/deployments/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/scale",
+        "kubernetes/action/k8s:apps/statefulsets/scale"
+      ],
+      "tag": "words",
+      "kitAgrees": true,
+      "note": "a keyword alone"
+    },
+    {
+      "id": "q65",
+      "query": "list deployments",
+      "top1": "kubernetes/op/k8s:apps/deployments/enumerate",
+      "top3": [
+        "kubernetes/op/k8s:apps/deployments/enumerate"
+      ],
+      "tag": "words",
+      "kitAgrees": true,
+      "note": "list is in the summary, deployments is the whole plural"
+    },
+    {
+      "id": "q66",
+      "query": "taint -add",
+      "top1": "kubernetes/action/k8s:/nodes/remove-taint",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/remove-taint"
+      ],
+      "tag": "filter",
+      "kitAgrees": false,
+      "note": "-add leaves add-taint out"
+    },
+    {
+      "id": "q67",
+      "query": "\"paused rollout\"",
+      "top1": "kubernetes/action/k8s:apps/deployments/resume",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/resume"
+      ],
+      "tag": "filter",
+      "kitAgrees": false,
+      "note": "a quoted phrase is one word"
+    },
+    {
+      "id": "q68",
+      "query": "plugin:kubernetes cordon",
+      "top1": "kubernetes/action/k8s:/nodes/cordon",
+      "top3": [
+        "kubernetes/action/k8s:/nodes/cordon",
+        "kubernetes/action/k8s:/nodes/uncordon"
+      ],
+      "tag": "filter",
+      "kitAgrees": false,
+      "note": "a plugin filter",
+      "requireAll": {
+        "plugin": "kubernetes"
+      }
+    },
+    {
+      "id": "q69",
+      "query": "kind:k8s:apps/deployments scale",
+      "top1": "kubernetes/action/k8s:apps/deployments/scale",
+      "top3": [
+        "kubernetes/action/k8s:apps/deployments/scale"
+      ],
+      "tag": "filter",
+      "kitAgrees": false,
+      "note": "a kind filter by type id: only the first colon splits",
+      "requireAll": {
+        "type": "k8s:apps/deployments"
+      }
+    }
+  ],
+  "requests": [
+    {
+      "id": "r01",
+      "query": "scale the checkout deployment to 3 replicas",
+      "first3": [
+        "kubernetes/action/k8s:apps/deployments/scale"
+      ]
+    },
+    {
+      "id": "r02",
+      "query": "restart a deployment",
+      "first3": [
+        "kubernetes/action/k8s:apps/deployments/rollout-restart"
+      ]
+    },
+    {
+      "id": "r03",
+      "query": "restart the api statefulset",
+      "first3": [
+        "kubernetes/action/k8s:apps/statefulsets/rollout-restart"
+      ]
+    },
+    {
+      "id": "r04",
+      "query": "delete the failed job",
+      "first3": [
+        "kubernetes/op/k8s:batch/jobs/delete"
+      ]
+    },
+    {
+      "id": "r05",
+      "query": "why is my pod crashing",
+      "first3": [
+        "kubernetes/op/k8s:/pods/logs",
+        "kubernetes/op/k8s:/pods/events",
+        "kubernetes/op/k8s:/pods/health"
+      ]
+    },
+    {
+      "id": "r06",
+      "query": "read the logs of the nginx container",
+      "first3": [
+        "kubernetes/op/k8s:/pods/logs"
+      ]
+    },
+    {
+      "id": "r07",
+      "query": "mark a node unschedulable",
+      "first3": [
+        "kubernetes/action/k8s:/nodes/cordon"
+      ]
+    },
+    {
+      "id": "r08",
+      "query": "update a configmap",
+      "first3": [
+        "kubernetes/op/k8s:/configmaps/update"
+      ]
+    },
+    {
+      "id": "r09",
+      "query": "create a new namespace",
+      "first3": [
+        "kubernetes/op/k8s:/namespaces/create"
+      ]
+    },
+    {
+      "id": "r10",
+      "query": "list all pods in kube-system",
+      "first3": [
+        "kubernetes/op/k8s:/pods/enumerate"
+      ]
+    },
+    {
+      "id": "r11",
+      "query": "stop a cronjob from running",
+      "first3": [
+        "kubernetes/action/k8s:batch/cronjobs/suspend"
+      ]
+    },
+    {
+      "id": "r12",
+      "query": "roll back a helm release",
+      "first3": [
+        "kubernetes/action/helm:releases/rollback"
+      ]
+    },
+    {
+      "id": "r13",
+      "query": "add a debug container to a pod",
+      "first3": [
+        "kubernetes/action/k8s:/pods/debug-create"
+      ]
+    },
+    {
+      "id": "r14",
+      "query": "list ec2 instances",
+      "first3": [
+        "aws/op/ec2::v1::Instance/enumerate"
+      ]
+    },
+    {
+      "id": "r15",
+      "query": "list s3 buckets",
+      "first3": [
+        "aws/op/s3::v1::Bucket/enumerate"
+      ]
+    },
+    {
+      "id": "r16",
+      "query": "show the lambda functions",
+      "first3": [
+        "aws/op/lambda::v1::Function/enumerate"
+      ]
+    },
+    {
+      "id": "r17",
+      "query": "list rds databases",
+      "first3": [
+        "aws/op/rds::v1::DBInstance/enumerate",
+        "aws/op/rds::v1::DBCluster/enumerate"
+      ]
+    },
+    {
+      "id": "r18",
+      "query": "list ecs services",
+      "first3": [
+        "aws/op/ecs::v1::Service/enumerate"
+      ]
+    },
+    {
+      "id": "r19",
+      "query": "get an iam role",
+      "first3": [
+        "aws/op/iam::v1::Role/get"
+      ]
+    },
+    {
+      "id": "r20",
+      "query": "which security groups are open",
+      "first3": [
+        "aws/op/vpc::v1::SecurityGroup/enumerate"
+      ]
+    },
+    {
+      "id": "r21",
+      "query": "load balancer request metrics",
+      "first3": [
+        "aws/op/elbv2::v1::LoadBalancer/metrics"
+      ]
+    },
+    {
+      "id": "r22",
+      "query": "what depends on this configmap",
+      "first3": [
+        "omniview/graph.neighbourhood.v1",
+        "omniview/graph.linked.v1"
+      ],
+      "unmet": "\"depends\" is no form of \"dependencies\": only kinds have word forms"
+    },
+    {
+      "id": "r23",
+      "query": "what changed in the last hour",
+      "first3": [
+        "omniview/graph.changes.v1"
+      ]
+    },
+    {
+      "id": "r24",
+      "query": "how is this service connected to the database",
+      "first3": [
+        "omniview/graph.explain.v1",
+        "omniview/graph.path.v1"
+      ]
+    },
+    {
+      "id": "r25",
+      "query": "compare a deployment now and yesterday",
+      "first3": [
+        "omniview/graph.diff.v1"
+      ],
+      "unmet": "\"compare\" is held by the tool alone of four words, and a Deployment read passes by naming a kind"
+    },
+    {
+      "id": "r26",
+      "query": "find everything named payments",
+      "first3": [
+        "omniview/graph.find.v1"
+      ]
+    },
+    {
+      "id": "r27",
+      "query": "cpu and memory usage of a pod",
+      "first3": [
+        "kubernetes/op/k8s:/pods/metrics"
+      ],
+      "unmet": "operations have no keywords of their own, so every read of a pod ties and the id decides"
+    },
+    {
+      "id": "r28",
+      "query": "recent events for a pod",
+      "first3": [
+        "kubernetes/op/k8s:/pods/events"
+      ]
+    },
+    {
+      "id": "r29",
+      "query": "errors from the plugin build",
+      "first3": [
+        "omniview/dev.problems.v1",
+        "omniview/dev.logs.v1"
+      ]
+    },
+    {
+      "id": "r30",
+      "query": "which connections have recorded history",
+      "first3": [
+        "omniview/graph.coverage.v1",
+        "omniview/graph.catalog.v1"
+      ]
+    }
+  ]
+}

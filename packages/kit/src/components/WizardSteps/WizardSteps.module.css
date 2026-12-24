@@ -1,0 +1,100 @@
+@layer ov.components {
+  /* The steps spread across the width of the form, in 13/20. */
+  .root {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8) var(--ov-spacing-16);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-20);
+    list-style: none;
+  }
+
+  .step {
+    display: flex;
+    min-width: 0;
+  }
+
+  /* A step: its marker and its name, 8 px apart; a step a button reaches has the hover and the focus ring of a control. */
+  .face {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding: var(--ov-spacing-4);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+
+  button.face {
+    cursor: default;
+  }
+
+  button.face:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  /* The current step holds the focus after a person opened it from a button, and shows the ring the button had. */
+  button.face:focus-visible,
+  span.face:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The marker: a 20 px ring with the step's number; the current step's is filled with the accent, a done step's holds a check. */
+  .marker {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: 20px;
+    block-size: 20px;
+    border: 1px solid var(--ov-border-control);
+    border-radius: 50%;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .step[data-ov-state='current'] .marker {
+    border-color: var(--ov-accent);
+    background-color: var(--ov-accent);
+    color: var(--ov-fg-over-accent);
+  }
+
+  .step[data-ov-state='done'] .marker {
+    color: var(--ov-fg);
+  }
+
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .step[data-ov-state='current'] .label {
+    font-weight: 600;
+  }
+
+  .visuallyHidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

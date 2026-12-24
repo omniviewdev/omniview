@@ -11,13 +11,14 @@ const api = vi.hoisted(() => ({
   LoadConnections: vi.fn(),
   StartConnection: vi.fn(),
   StopConnection: vi.fn(),
-  OpenSourceView: vi.fn(),
-  CloseSourceView: vi.fn(),
   Enumerate: vi.fn(),
   ResolveTarget: vi.fn(),
 }));
+// The diagnostic's own view is the runtime's: `open` is `openSourceView`, and `close` records the close of the view it returned, which answers once the host has closed it.
+const views = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn() }));
 vi.mock("@omniviewdev/runtime/api", () => ({ ResourceClient: api }));
 vi.mock("@omniviewdev/runtime", () => ({
+  openSourceView: views.open,
   useResources: () => ({
     resources: { data: { records: [], sourcePage: { count: { kind: "unknown" }, coverage: { kind: "complete", paths: [] }, consistency: "bestEffort" } } },
     source: undefined,
@@ -74,19 +75,17 @@ beforeEach(() => {
     authority: { continuity: "connectionLocal", limitations: [] },
     catalogRevision: "test-v2",
   }));
-  api.OpenSourceView.mockImplementation(async (_plugin, request) => {
-    watches.add(request.target.route.connection);
-    return { viewId: request.target.route.connection, topic: "source-view", mode: "snapshotAndUpdates" };
-  });
-  api.CloseSourceView.mockImplementation(async (_plugin, viewID) => {
-    watches.delete(viewID);
+  views.open.mockImplementation(async (_plugin, request) => {
+    const connection = request.target.route.connection;
+    watches.add(connection);
+    return { close: async () => { watches.delete(connection); views.close(connection); } };
   });
   api.Enumerate.mockImplementation(async (_plugin, { targetId, request }) => ({
     records: request.cursor === "p02:metrics" ? [{
       key: "diagnostic", addressKey: "diagnostic-address", targetId, route: request.target.route,
       record: {
         reference: { address: { provider: request.target.provider, authority: request.target.authority, type: request.target.type, scope: [], id: "metrics" } },
-        body: { kind: "map", value: { activeSourceWatches: { kind: "int64", value: watches.has(request.target.route.connection) ? "1" : "0" } } },
+        body: { activeSourceWatches: watches.has(request.target.route.connection) ? 1 : 0 },
         representation: { id: "native", revision: "1" },
         coverage: { kind: "complete", paths: [] },
       },
@@ -128,7 +127,7 @@ describe("P02 root ownership versus table-only retention", () => {
         route: { connection: "cloud-bundled-pages" },
         record: {
           reference: { address: { provider: "workspace-probe", authority: "test-host-authority", type: "compute/instance", scope: [], id: "native-id" } },
-          body: { kind: "map", value: { name: { kind: "string", value: "native fixture" }, sizeBytes: { kind: "int64", value: "9007199254740993" } } },
+          body: { name: "native fixture", sizeBytes: "9007199254740993" }, bodyKinds: { sizeBytes: "int64" },
           representation: { id: "native", revision: "1" },
           coverage: { kind: "complete", paths: [] },
         },
@@ -149,7 +148,7 @@ describe("P02 root ownership versus table-only retention", () => {
     const view = mount();
     fireEvent.click(view.getByText("Mount container event diagnostic"));
     await waitFor(() => expect(watches.size).toBe(1));
-    expect(api.OpenSourceView).toHaveBeenCalledWith("workspace-probe", {
+    expect(views.open).toHaveBeenCalledWith("workspace-probe", {
       targetId: "target:container-bundled-events",
       target: { route: { connection: "container-bundled-events" }, provider: "workspace-probe", authority: "test-host-authority", type: "container", scope: [], representation: "native" },
       updates: "ifSupported",
@@ -181,7 +180,7 @@ describe("P02 root ownership versus table-only retention", () => {
     await act(async () => { await window.__p02!.mountEvents(); });
     await act(async () => { await window.__p02!.unmount(); });
     expect(watches.has("container-bundled-events")).toBe(true);
-    expect(api.CloseSourceView).not.toHaveBeenCalled();
+    expect(views.close).not.toHaveBeenCalled();
     await act(async () => { await window.__p02!.stop(); });
     expect(watches.size).toBe(0);
   });
@@ -227,32 +226,28 @@ describe("P02 root ownership versus table-only retention", () => {
 
   it("waits for an in-flight source view open before closing it", async () => {
     const open = Promise.withResolvers<void>();
-    api.OpenSourceView.mockImplementation(async (_plugin, request) => {
+    views.open.mockImplementation(async (_plugin, request) => {
       await open.promise;
-      watches.add(request.target.route.connection);
-      return { viewId: request.target.route.connection, topic: "source-view", mode: "snapshotAndUpdates" };
+      const connection = request.target.route.connection;
+      watches.add(connection);
+      return { close: async () => { watches.delete(connection); views.close(connection); } };
     });
-    const view = mount();
-    fireEvent.click(view.getByText("Mount container event diagnostic"));
-    await waitFor(() => expect(api.OpenSourceView).toHaveBeenCalled());
-    view.unmount();
+    const mounted = mount();
+    fireEvent.click(mounted.getByText("Mount container event diagnostic"));
+    await waitFor(() => expect(views.open).toHaveBeenCalled());
+    mounted.unmount();
     open.resolve();
-    await waitFor(() =>
-      expect(api.CloseSourceView).toHaveBeenCalledWith(
-        "workspace-probe",
-        "container-bundled-events",
-      ),
-    );
+    await waitFor(() => expect(views.close).toHaveBeenCalledWith("container-bundled-events"));
     expect(watches.size).toBe(0);
     await waitFor(() => expect(connections.size).toBe(0));
   });
 
-  it("cleans other sources and cache even when one view close fails", async () => {
+  it("cleans other sources and cache even when one connection stop fails", async () => {
     mount();
     await act(async () => { await window.__p02!.mountEvents(); });
     await select("cloud-bundled-pages");
-    api.CloseSourceView.mockRejectedValueOnce(
-      new Error("view close unavailable"),
+    api.StopConnection.mockRejectedValueOnce(
+      new Error("connection stop unavailable"),
     );
     let failure: unknown;
     await act(async () => {
@@ -263,7 +258,7 @@ describe("P02 root ownership versus table-only retention", () => {
       }
     });
     expect(failure).toBeInstanceOf(AggregateError);
-    expect(connections.size).toBe(0);
+    expect(connections.size).toBe(1);
     expect(client.getQueryCache().getAll()).toEqual([]);
   });
 

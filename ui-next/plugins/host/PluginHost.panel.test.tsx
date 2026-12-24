@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../shell';
-import type { PanelBodyPropsV1, PanelToolV1 } from '../contract/v1';
+import type { PanelBodyPropsV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';

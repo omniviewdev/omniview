@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailState, DetailView } from './detailDefinition';
+import type { DetailPageDefinition, DetailSection, DetailSource, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DEFAULT_PRIORITY, deriveDetailModel, hasContent, overviewColumns } from './detailView';
 
 // The page is plugin-agnostic, so the tests are too: an invented widget in an invented bay.
@@ -51,7 +51,8 @@ describe('deriveDetailModel: the header and the strip are the route\'s and the d
   it('shows a progress word and the kind as its fact while the object is on its way, so the identity line is there from the first frame', () => {
     const loading = model(source({ kind: 'loading' }));
 
-    expect(loading.state).toEqual({ role: 'progress', label: 'Loading' });
+    expect(loading.loading).toBe(true);
+    expect(loading.state).toBeUndefined();
     expect(loading.facts).toEqual([{ text: 'Widget' }]);
     expect(loading.commands).toBeUndefined();
     expect(loading.body).toEqual({ kind: 'loading', label: 'lathe-4' });
@@ -93,6 +94,63 @@ describe('deriveDetailModel: the header and the strip are the route\'s and the d
 
   it('shows nothing in a tab the view has no content for', () => {
     expect(model(source({ kind: 'ready' }, view({ tabs: {} }))).body).toEqual({ kind: 'tab', tab: 'overview', content: undefined });
+  });
+});
+
+describe('deriveDetailModel: the tabs an object offers besides the definition\'s', () => {
+  const history = { id: 'history', label: 'History', icon: 'history' } as const;
+  const withHistory = (over: Partial<DetailView> = {}) =>
+    view({ extraTabs: [history], tabs: { overview: { kind: 'overview', sections: [] }, parts: { kind: 'custom', content: 'the parts' }, history: { kind: 'custom', content: 'the history' } }, ...over });
+
+  it('draws them after the definition\'s once the object is shown, and not before: the strip of the definition is there from the first frame', () => {
+    expect(model(source({ kind: 'loading' }, undefined)).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts']);
+    expect(model(source({ kind: 'ready' }, withHistory())).tabs.map((tab) => [tab.id, tab.label, tab.icon])).toEqual([
+      ['overview', 'Overview', undefined],
+      ['parts', 'Parts', undefined],
+      ['history', 'History', 'history'],
+    ]);
+    expect(model(source({ kind: 'failed', message: 'The read timed out.' }, withHistory())).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts', 'history']);
+    expect(model(source({ kind: 'denied' }, withHistory())).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts']);
+  });
+
+  it('shows an extra tab\'s content when it is selected, and counts it as any tab', () => {
+    const ready = source({ kind: 'ready' }, withHistory({ counts: { history: 7 } }));
+
+    expect(model(ready, 'history').selected).toBe('history');
+    expect(model(ready, 'history').body).toEqual({ kind: 'tab', tab: 'history', content: { kind: 'custom', content: 'the history' } });
+    expect(model(ready).tabs.find((tab) => tab.id === 'history')?.count).toBe(7);
+  });
+
+  it('selects the first tab when the tab that was left selected is not offered, whether it is one that is not offered yet or one that is not offered any more', () => {
+    expect(model(source({ kind: 'ready' }, view()), 'history').selected).toBe('overview');
+    expect(model(source({ kind: 'loading' }, undefined), 'history').selected).toBe('overview');
+    expect(model(source({ kind: 'ready' }, withHistory()), 'history').selected).toBe('history');
+  });
+
+  it('leaves out what cannot be drawn: a tab with no content, a tab whose id the definition or an earlier extra tab has, and a tab that is not one', () => {
+    const bad = [
+      { id: 'contentless', label: 'Contentless' },
+      { id: 'overview', label: 'Overview again' },
+      history,
+      { id: 'history', label: 'History twice' },
+      { id: '', label: 'No id' },
+      { id: 'nameless', label: '' },
+      'history',
+      null,
+      { label: 'No id at all' },
+      { id: 'constructor', label: 'Inherited from every object, and not content of this view' },
+    ] as unknown as DetailView['extraTabs'];
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- an empty tab id is what is under test
+    const tabs = { overview: { kind: 'overview', sections: [] }, parts: { kind: 'custom', content: 'p' }, history: { kind: 'custom', content: 'h' }, nameless: { kind: 'custom', content: 'n' }, '': { kind: 'custom', content: 'e' } } satisfies DetailView['tabs'];
+    const shown = model(source({ kind: 'ready' }, view({ extraTabs: bad, tabs })));
+
+    expect(shown.tabs.map((tab) => tab.id)).toEqual(['overview', 'parts', 'history']);
+    expect(shown.tabs.find((tab) => tab.id === 'history')?.label).toBe('History');
+  });
+
+  it('draws the definition\'s strip for an extra list that is not a list, and for none', () => {
+    expect(model(source({ kind: 'ready' }, view({ extraTabs: 'history' as unknown as DetailView['extraTabs'] }))).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts']);
+    expect(model(source({ kind: 'ready' }, view({ extraTabs: [] }))).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts']);
   });
 });
 
@@ -175,11 +233,27 @@ describe('deriveDetailModel: the states', () => {
     expect(model(source({ kind: 'denied' }, shown)).body.kind).toBe('denied');
   });
 
+  it('stops a stale progress indicator without changing the supplied view on recovery', () => {
+    const shown = view({ state: { role: 'progress', label: 'Starting' } });
+    expect(model(source({ kind: 'failed' }, shown)).state).toEqual({ role: 'progress', label: 'Starting', motion: 'still' });
+    expect(model(source({ kind: 'ready' }, shown)).state).toEqual({ role: 'progress', label: 'Starting' });
+  });
+
   it('is loading while a source says ready and has no view yet, and a progress word for the same reason', () => {
     const early = model(source({ kind: 'ready' }));
 
     expect(early.body.kind).toBe('loading');
-    expect(early.state).toEqual({ role: 'progress', label: 'Loading' });
+    expect(early.loading).toBe(true);
+    expect(early.state).toBeUndefined();
+  });
+
+  it('is loading only while the object is on its way: not once it is shown, and not for a read that ended without it', () => {
+    expect(model(source({ kind: 'ready' }, view())).loading).toBe(false);
+    expect(model(source({ kind: 'failed', message: 'The read timed out.' }, view())).loading).toBe(false);
+    expect(model(source({ kind: 'failed', message: 'The read timed out.' })).loading).toBe(false);
+    expect(model(source({ kind: 'not-found' })).loading).toBe(false);
+    expect(model(source({ kind: 'denied' })).loading).toBe(false);
+    expect(model(source({ kind: 'not-found' })).state).toBeUndefined();
   });
 
   it('hands the plugin\'s own operation to the header, and nothing when it has none', () => {
@@ -207,7 +281,7 @@ describe('deriveDetailModel: the states', () => {
   });
 });
 
-const kv = (id: string, over: Partial<Extract<DetailSection, { kind: 'kv' }>> = {}): DetailSection => ({ id, kind: 'kv', title: id, rows: [{ label: 'A', value: 'b' }], ...over });
+const kv = (id: string, over: Partial<Extract<DetailSection, { kind: 'kv' }>> = {}): DetailSection => ({ id, kind: 'kv', title: id, rows: [{ label: 'A', cell: { kind: 'text', text: 'b' } }], ...over });
 
 describe('hasContent: a section that has nothing to say is not drawn', () => {
   it('is false for no rows, no items, and a kind this version does not know', () => {
@@ -215,14 +289,43 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
     expect(hasContent({ id: 't', kind: 'table', title: 't', columns: [], rows: [], getRowKey: () => '' })).toBe(false);
     expect(hasContent({ id: 'l', kind: 'list', title: 'l', rows: [] })).toBe(false);
     expect(hasContent({ id: 'g', kind: 'tags', title: 'g', items: [] })).toBe(false);
-    expect(hasContent({ id: 'x', kind: 'chart', title: 'x', rows: [{}] } as unknown as DetailSection)).toBe(false);
+    expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [] })).toBe(false);
+    expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [] })).toBe(false);
+    expect(hasContent({ id: 'c', kind: 'chart', title: 'c', series: [] })).toBe(false);
+    expect(hasContent({ id: 'd', kind: 'donut', title: 'd', parts: [] })).toBe(false);
+    expect(hasContent({ id: 'x', kind: 'map', title: 'x', rows: [{}] } as unknown as DetailSection)).toBe(false);
   });
 
   it('is true for one row, one item', () => {
     expect(hasContent(kv('a'))).toBe(true);
     expect(hasContent({ id: 'g', kind: 'tags', title: 'g', items: [{ key: 'a' }] })).toBe(true);
-    expect(hasContent({ id: 'l', kind: 'list', title: 'l', rows: [{ id: 'r', title: 'r' }] })).toBe(true);
+    expect(hasContent({ id: 'l', kind: 'list', title: 'l', rows: [{ id: 'r', title: { kind: 'text', text: 'r' } }] })).toBe(true);
     expect(hasContent({ id: 't', kind: 'table', title: 't', columns: [], rows: [{}], getRowKey: () => '' })).toBe(true);
+    expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [{ label: 'Bays', value: 2 }] })).toBe(true);
+    expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [{ label: 'north', value: 1, tone: 'blue' }] })).toBe(true);
+    expect(hasContent({ id: 'c', kind: 'chart', title: 'c', series: [{ id: 'a', label: 'a', tone: 'blue', points: [] }] })).toBe(true);
+    expect(hasContent({ id: 'd', kind: 'donut', title: 'd', parts: [{ label: 'north', value: 1, tone: 'blue' }] })).toBe(true);
+  });
+
+  it('does not throw for a section whose data is not what its kind says: it is drawn, so that its own card says it failed', () => {
+    for (const broken of [
+      { id: 'a', kind: 'kv', title: 'a' },
+      { id: 'b', kind: 'table', title: 'b', columns: [], getRowKey: () => '' },
+      { id: 'c', kind: 'list', title: 'c', rows: 'rows' },
+      { id: 'd', kind: 'tags', title: 'd', items: null },
+      { id: 'e', kind: 'stats', title: 'e', items: { length: 1 } },
+      { id: 'f', kind: 'bar', title: 'f' },
+      { id: 'g', kind: 'chart', title: 'g', series: { length: 1 } },
+      { id: 'h', kind: 'donut', title: 'h' },
+    ]) {
+      expect(hasContent(broken as unknown as DetailSection), broken.id).toBe(true);
+    }
+  });
+
+  it('does not throw for a value that is no section at all, and does not draw it', () => {
+    for (const value of [null, undefined, 7, 'kv', true]) {
+      expect(hasContent(value as unknown as DetailSection), String(value)).toBe(false);
+    }
   });
 });
 

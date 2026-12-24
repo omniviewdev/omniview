@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { wordsOf } from './match';
+import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { AVAILABLE, candidateOf, chipOf, nameOf, rowFor, type Owner } from './results';
 import type { Availability, Candidate } from './types';
 
@@ -184,6 +184,28 @@ describe('rowFor', () => {
     expect(rowFor(plain ?? fail('valid'), { section: 's', words: [], availability: checkAvailable, inert: false, score: 0 }).tile).toEqual({ icon: 'server', tone: 'neutral' });
     const bare = candidateOf({ id: 'p', kind: 'page', title: 'Plain', route: base.route }, { ...owner, pluginIcon: undefined });
     expect(rowFor(bare ?? fail('valid'), { section: 's', words: [], availability: checkAvailable, inert: false, score: 0 }).tile).toBeUndefined();
+  });
+
+  it('draws the brand of the plugin on a row with no glyph of its own, and no brand on a row that has its own; a brand the candidate names is its own', () => {
+    const branded: Owner = { ...owner, pluginBrand: 'postgresql' };
+    const tileOf = (candidate: Candidate, from: Owner) => rowFor(candidateOf(candidate, from) ?? fail('valid'), { section: 's', words: [], availability: checkAvailable, inert: false, score: 0 }).tile;
+    expect(tileOf(base, branded)).toEqual({ icon: 'server', tone: 'neutral', brand: 'postgresql' });
+    expect(tileOf({ ...base, icon: 'box' }, branded)).toEqual({ icon: 'box', tone: 'neutral' });
+    expect(tileOf({ ...base, icon: 'box', brand: 'github' }, branded)).toEqual({ icon: 'box', tone: 'neutral', brand: 'github' });
+    expect(tileOf(base, owner)).toEqual({ icon: 'server', tone: 'neutral' });
+  });
+
+  it('carries what a candidate is about on its tile, as the tab model keeps a subject (a frozen copy), and drops the member that is not usable and no other: the glyph stands for what the store does not know', () => {
+    const drawn = (subject: Candidate['subject']) => {
+      const about = candidateOf({ id: 'r', kind: 'resource', title: 'orders-api', icon: 'box', route: base.route, subject }, owner);
+      return rowFor(about ?? fail('valid'), { section: 's', words: [], availability: checkAvailable, inert: false, score: 0 }).tile;
+    };
+
+    const tile = drawn({ visual: 'res:a', type: 'type:p/t', fallback: 'box' });
+    expect(tile).toMatchObject({ icon: 'box', subject: { visual: 'res:a', type: 'type:p/t', fallback: 'box' } });
+    expect(Object.isFrozen(tile?.subject)).toBe(true);
+    expect(drawn({ visual: 'res:a\nb', type: 'type:p/t' })?.subject).toEqual({ type: 'type:p/t' });
+    expect(drawn(undefined)?.subject).toBeUndefined();
   });
 });
 

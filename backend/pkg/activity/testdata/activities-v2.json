@@ -1,0 +1,39 @@
+{
+  "version":2,
+  "revision":1,
+  "records":{
+    "cccccccccccccccccccccccccccccccc":{
+      "owner":"native:alpha",
+      "record":{
+        "id":"cccccccccccccccccccccccccccccccc",
+        "revision":1,
+        "kind":"task",
+        "severity":"warning",
+        "source":{"pluginID":"alpha"},
+        "createdAt":"2026-01-01T00:00:00Z",
+        "updatedAt":"2026-01-01T00:00:01Z",
+        "finishedAt":"2026-01-01T00:00:01Z",
+        "presentation":{"title":"Saved task","actions":[
+          {"id":"review","kind":"resource-action","label":"Review",
+            "intent":{"pluginID":"alpha","request":{
+              "action":"review",
+              "route":{"connection":"test-connection"},
+              "reference":{"address":{"provider":"alpha","authority":"test-authority","type":"record","scope":[],"id":"item"}},
+              "input":{"kind":"map","value":{"counts":{"kind":"list","value":[{"kind":"uint64","value":"9007199254740993"}]}}},
+              "expectedDescriptor":{
+                "id":"review","label":"Review","description":"Review the record","icon":"","scope":"instance","streaming":false,"effect":"write",
+                "presentation":{"agent":false},
+                "paramsSchema":{"type":"object","description":"Exact counts","additionalProperties":false,"required":["counts"],"properties":{
+                  "counts":{"type":"array","items":{"type":"integer","minimum":9007199254740993}}
+                }}
+              }
+            }}
+          }
+        ]},
+        "task":{"state":"succeeded","cancellation":"unsupported"},
+        "action":{"id":"remove","label":"Remove","effect":"destructive","scope":"instance","digest":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+        "visibility":{"collapsed":false,"toastDismissed":false,"read":false}
+      }
+    }
+  }
+}

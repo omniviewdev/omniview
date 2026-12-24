@@ -7,23 +7,26 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	execsdk "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
 
 // admitSessionReference keeps built-in and native resource execution on the same
 // host authorization path. Native planning does not grant broader permissions.
-func (c *controller) admitSessionReference(ctx context.Context, plugin, connectionID string, opts execsdk.SessionOptions) (context.Context, error) {
-	if opts.Reference == nil {
+func (c *controller) admitSessionReference(
+	ctx context.Context, plugin, connectionID string, ref *resourcev2.ResourceReference, route *resourcev2.AccessRoute,
+) (context.Context, error) {
+	if ref == nil {
 		return ctx, nil
 	}
 	if c.referenceAdmitter == nil {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Resource reference admission is unavailable.")
 	}
-	if opts.Route == nil || opts.Route.Connection != connectionID {
+	if route == nil || route.Connection != connectionID {
 		return nil, resourcev2.NewError("INVALID_REQUEST", "Resource route does not match the selected connection.")
 	}
-	return c.referenceAdmitter(ctx, "exec.CreateSession", plugin, *opts.Route, *opts.Reference)
+	return c.referenceAdmitter(ctx, "exec.CreateSession", plugin, *route, *ref)
 }
 
 func (c *controller) launcher() nativeTerminalLauncher {
@@ -35,7 +38,7 @@ func (c *controller) launcher() nativeTerminalLauncher {
 
 func (c *controller) GetNativeTerminalSupport() bool {
 	var err error
-	_, end := startOp(context.Background(), "exec.GetNativeTerminalSupport")
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetNativeTerminalSupport")
 	defer end(&err)
 	return c.launcher().Supported()
 }
@@ -47,15 +50,15 @@ func (c *controller) GetNativeTerminalSupport() bool {
 func (c *controller) OpenNativeSession(
 	ctx context.Context, plugin, connectionID string, opts execsdk.SessionOptions,
 ) (err error) {
-	ctx, end := startOp(ctx, "exec.OpenNativeSession",
+	ctx, end := telemetryutil.StartOp(ctx, tracer, "exec.OpenNativeSession",
 		attribute.String("plugin_id", plugin),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&err)
 	if err := execsdk.ValidateNativeCommandOptions(opts); err != nil {
 		return err
 	}
-	if plugin == "local" {
+	if plugin == localPluginID {
 		return resourcev2.NewError("INVALID_REQUEST", "Native resource shells require a resource plugin.")
 	}
 	launcher := c.launcher()
@@ -64,7 +67,7 @@ func (c *controller) OpenNativeSession(
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	ctx, err = c.admitSessionReference(ctx, plugin, connectionID, opts)
+	ctx, err = c.admitSessionReference(ctx, plugin, connectionID, opts.Reference, opts.Route)
 	if err != nil {
 		return err
 	}
@@ -91,6 +94,9 @@ func (c *controller) OpenNativeSession(
 	pc := c.getConnectedCtx(ctx, plugin, connectionID)
 	if pc == nil {
 		return resourcev2.NewError("UNAVAILABLE", "The selected resource connection is unavailable. Reconnect and retry.")
+	}
+	if opts.Labels, err = c.withRemoteShells(opts.Labels); err != nil {
+		return err
 	}
 	command, err := provider.PlanNativeCommand(pc, opts)
 	if err != nil {

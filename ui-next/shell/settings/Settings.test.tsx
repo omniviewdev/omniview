@@ -20,7 +20,7 @@ const flush = async (): Promise<void> => {
 
 function Stand({ onClose }: SurfaceProps) {
   return (
-    <div role="dialog" aria-label="Settings" aria-modal="true">
+    <div role="dialog" aria-label="Settings" aria-modal="true" data-settings-part="sheet">
       <button type="button" onClick={onClose}>
         Close
       </button>
@@ -58,6 +58,11 @@ describe('a closed Settings', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     expect(add.mock.calls.filter(([type, , options]) => type === 'keydown' && options === true)).toHaveLength(1);
+  });
+
+  it('draws the gear as the mock\'s settings glyph', () => {
+    mount();
+    expect(screen.getByRole('button', { name: 'Settings' }).querySelector('svg')).toHaveAttribute('data-ov-glyph', 'settings');
   });
 });
 
@@ -153,8 +158,9 @@ describe('the gear', () => {
   it('says its chord to assistive technology and in its tip, written for the platform', () => {
     mount();
     const gear = screen.getByRole('button', { name: 'Settings' });
-    expect(gear).toHaveAttribute('aria-keyshortcuts', 'Meta+,');
-    expect(gear.getAttribute('data-ov-tip')).toBe('Settings\n⌘,');
+    // A tab of a browser has no Command+, to give: Settings is the chord that works there, and the gear says that one.
+    expect(gear).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+,');
+    expect(gear.getAttribute('data-ov-tip')).toBe('Settings\n⌃⌥,');
     expect(gear).toHaveAttribute('aria-haspopup', 'dialog');
   });
 });

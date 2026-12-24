@@ -196,6 +196,9 @@ function withGlyph(locator) {
   };
 }
 
+/** The colours a glyph is painted in, from its `fill|stroke` records. Which property carries a colour is the artwork's (the mock's status marks are filled shapes, the kit's are lines), so the colours are compared. */
+const glyphColours = (records) => [...new Set((records ?? []).flatMap((record) => record.split('|')).filter((value) => value !== 'none'))].sort();
+
 // ---- parity -------------------------------------------------------------------------------------------------------------------
 function readExtras(el, kinds) {
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -224,6 +227,19 @@ function readExtras(el, kinds) {
   return out;
 }
 
+// Unpressed, untoned controls use the theme's resting edge rather than the mock's control edge.
+const restingChips = new Set(['chip-button', 'chip-button-nocount', 'chip-removable']);
+function restingEdge(page) {
+  return page.evaluate(() => {
+    const probe = document.createElement('i');
+    probe.style.cssText = 'color: var(--ov-border-rest); position: fixed; visibility: hidden';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+}
+
 async function parity(page, where, vpName, engineName) {
   const rows = [];
   for (const spec of PARITY) {
@@ -233,10 +249,12 @@ async function parity(page, where, vpName, engineName) {
       await setContext(page, { ...CONTEXTS[contextName], flavour: 'kit' });
       if (spec.block) await page.evaluate((example) => { document.querySelector(`[data-example="${example}"] > div`).style.display = 'block'; }, spec.example);
       const refCtx = mock[contextName];
+      const edge = restingChips.has(spec.id) ? await restingEdge(page) : null;
       const states = Object.keys(refCtx).filter((k) => k !== 'extras');
       const recs = await measure(page, withGlyph(page.locator(targetOf(spec))), { states });
       for (const state of states) {
-        const want = pick(refCtx[state], engineName, vpName);
+        const recorded = pick(refCtx[state], engineName, vpName);
+        const want = edge ? { ...recorded, border: `1px solid ${edge}` } : recorded;
         const got = summarize(recs[state], { withOutline: state === 'focus', extra: EXTRA });
         const diffs = deviations(want, got, { sameLabel: spec.label !== false, withOutline: state === 'focus', skip: spec.skip ?? [], extra: EXTRA });
         rows.push({ id: keyOf(spec), example: spec.example, context: contextName, state, mock: `${want.w}x${want.h}`, kit: `${got.w}x${got.h}`, el: `${want.el} -> ${got.el}`, diffs });
@@ -271,7 +289,7 @@ async function parity(page, where, vpName, engineName) {
 
         if ('glyph' in wantExtras) {
           tick(where, 'parity');
-          if (JSON.stringify(wantExtras.glyph) !== JSON.stringify(gotExtras.glyph)) fail('parity', where, `${where2}/extras.glyph`, `glyph paints: mock ${JSON.stringify(wantExtras.glyph)} kit ${JSON.stringify(gotExtras.glyph)}`);
+          if (JSON.stringify(glyphColours(wantExtras.glyph)) !== JSON.stringify(glyphColours(gotExtras.glyph))) fail('parity', where, `${where2}/extras.glyph`, `glyph paints: mock ${JSON.stringify(wantExtras.glyph)} kit ${JSON.stringify(gotExtras.glyph)}`);
           if (wantExtras.shapes !== gotExtras.shapes) report.notes.push(`${where} ${where2}: path/circle count mock ${wantExtras.shapes} kit ${gotExtras.shapes}`);
         }
 
@@ -498,9 +516,11 @@ async function themes(page, where, engineName) {
       if (!wanted(id)) continue;
       const spec = specById[id];
       const states = Object.keys(byState);
+      const edge = restingChips.has(id) ? await restingEdge(page) : null;
       const recs = await measure(page, withGlyph(page.locator(targetOf(spec))), { states });
       for (const state of states) {
-        const want = pick(byState[state], engineName, MAIN);
+        const recorded = pick(byState[state], engineName, MAIN);
+        const want = edge ? { ...recorded, border: edge } : recorded;
         const rec = recs[state];
         const s = rec.style;
         const got = {
@@ -516,7 +536,8 @@ async function themes(page, where, engineName) {
         const keys = ['color', 'bg', 'image', 'border', ...(state === 'focus' ? ['outline'] : []), 'icon', 'glyph'];
         for (const k of keys) {
           tick(themeWhere, 'themes');
-          if (JSON.stringify(want[k]) !== JSON.stringify(got[k])) fail('themes', where, `${themeId} ${id}/${state} ${k}`, `${k}: mock ${JSON.stringify(want[k])} kit ${JSON.stringify(got[k])}`);
+          const read = (value) => (k === 'glyph' ? glyphColours(value) : value);
+          if (JSON.stringify(read(want[k])) !== JSON.stringify(read(got[k]))) fail('themes', where, `${themeId} ${id}/${state} ${k}`, `${k}: mock ${JSON.stringify(want[k])} kit ${JSON.stringify(got[k])}`);
         }
       }
     }

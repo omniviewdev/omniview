@@ -72,7 +72,46 @@ function goneState(failure: LoadFailure, name: string): State {
     cause,
     title: GONE_TITLES[cause](name),
     sentence: failure.message,
+    waitsFor: failure.incompatibility?.waitsFor,
     faulted: words.faulted,
+  };
+}
+
+/** How much of a refused id the sentence repeats: the id is the name of a directory on disk, not text the host wrote. */
+const MAX_REFUSED_ID = 64;
+
+/**
+ * The state of a plugin the host refused because its id breaks the plugin id rule: the host's sentence and the rule it breaks (`idRefusal`, the host's own sentence of the rule), with the id quoted as inert text and cut. No Retry is drawn for
+ * it (`actionsOf`): the same id would be refused again.
+ */
+function refusedState(installed: Installed, rule: string): State {
+  const points = Array.from(installed.id);
+  const shown = points.length > MAX_REFUSED_ID ? `${points.slice(0, MAX_REFUSED_ID - 1).join('')}…` : installed.id;
+  return {
+    kind: 'failed',
+    word: 'Not valid',
+    tone: 'error',
+    busy: false,
+    cause: 'id-refused',
+    title: `${installed.name} cannot run on this version of Omniview`,
+    sentence: `This plugin's id ${JSON.stringify(shown)} is not valid for this version of Omniview: ${rule.endsWith('.') ? rule : `${rule}.`}`,
+    faulted: true,
+  };
+}
+
+/** The state of a plugin the host holds back on an installation that was cut off and that it could not end: a person ends it (`HeldActions`). */
+function interruptedState(name: string, process: Installed['interruptedProcess']): State {
+  return {
+    kind: 'failed',
+    word: 'Held back',
+    tone: 'error',
+    busy: false,
+    cause: 'interrupted',
+    title: `${name} is held back`,
+    sentence: process === undefined
+      ? 'Its installation was cut off and Omniview could not finish it.'
+      : `Its installation was cut off. ${process.pid === 0 ? 'A process of it' : `Process ${String(process.pid)} (${process.path})`} from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.`,
+    faulted: true,
   };
 }
 
@@ -118,8 +157,17 @@ export function stateOf({ installed, entry, removing }: StateInput): State {
     return done(FACTS.removing, name);
   }
 
+  // Before the person's choice: one that is turned off is still held, and still has to be ended.
+  if (installed.interrupted !== undefined) {
+    return interruptedState(name, installed.interruptedProcess);
+  }
+
   if (!installed.enabled && installed.phase !== 'Uninstalling') {
     return done(FACTS.disabled, name);
+  }
+
+  if (installed.idRefusal !== undefined) {
+    return refusedState(installed, installed.idRefusal);
   }
 
   if (entry?.phase === 'failed') {

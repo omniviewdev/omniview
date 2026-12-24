@@ -1,0 +1,724 @@
+package actions
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Host bridges resource invocation and provider ownership into the action pipeline.
+type Host interface {
+	Admit(context.Context, string, invocation.Target) (context.Context, error)
+	Finish(context.Context, *error)
+	Acquire(context.Context, string, resourcev2.AccessRoute) (Source, func(), error)
+	Log(context.Context, logging.Level, string, ...logging.Field)
+}
+
+// Hub owns resource action admission, execution and run observation.
+type Hub struct {
+	host             Host
+	runs             *Runs
+	deletions        deleteFlights
+	registry         *Registry
+	recorder         Recorder
+	tracer           trace.Tracer
+	traceStageFilter TraceStageFilter
+	broker           *Broker
+	dependents       DependentCounter
+	dependentsBound  time.Duration
+	countSlots       countSlots
+	consentLifetime  context.Context
+	stopConsent      context.CancelFunc
+	consentMu        sync.Mutex
+	pendingConsent   sync.WaitGroup
+	activeBatches    sync.WaitGroup
+	pageDeclines     pageDeclines
+	pageRefusals     pageDeclines
+	pageApplies      pageApplyFlights
+	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole
+	// batch's pass. The host stops waiting at the deadline whether or not the provider honours its context.
+	accessDeadline     time.Duration
+	bulkAccessDeadline time.Duration
+	// providerCalls counts the provider access calls still running, including those the host stopped waiting for.
+	providerCalls sync.WaitGroup
+	delegator     Delegator
+	grants        liveGrants
+	// changeListConsent says the consent window draws an apply's change list (SetChangeListConsent).
+	changeListConsent bool
+}
+
+func New(host Host, emit func(string, ActionSnapshot)) *Hub {
+	lifetime, stop := context.WithCancel(context.Background())
+	return &Hub{
+		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
+		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
+		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
+		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil},
+		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
+		delegator: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
+	}
+}
+
+func (h *Hub) Runs() *Runs         { return h.runs }
+func (h *Hub) Registry() *Registry { return h.registry }
+
+// SetRecorder configures durable writes before the hub begins serving requests.
+func (h *Hub) SetRecorder(recorder Recorder) { h.recorder = recorder }
+
+// SetBroker installs the consent broker before the hub begins serving requests.
+func (h *Hub) SetBroker(broker *Broker) { h.broker = broker }
+
+// SetTraceStageFilter configures stage tracing before the hub serves requests.
+func (h *Hub) SetTraceStageFilter(filter TraceStageFilter) { h.traceStageFilter = filter }
+
+// StopConsent revokes pending approvals and waits for their local activity
+// outcomes, not for any operation already admitted to provider execution.
+func (h *Hub) StopConsent() {
+	h.revokeConsent()
+	h.pendingConsent.Wait()
+}
+
+func (h *Hub) revokeConsent() {
+	h.consentMu.Lock()
+	h.stopConsent()
+	h.consentMu.Unlock()
+}
+
+// ShutdownActions closes admission and drains local terminal observations.
+// A provider stuck in pre-dispatch validation must not hold history open.
+func (h *Hub) ShutdownActions(ctx context.Context) error {
+	h.revokeConsent()
+	h.grants.close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.runs.StopAll()
+		h.pendingConsent.Wait()
+		h.WaitForActionBatches()
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+	if recorder, ok := h.recorder.(*nativeRecorder); ok && recorder.history != nil {
+		if joined, queued := recorder.history.(*joinedRunHistory); queued {
+			return joined.shutdown(ctx)
+		}
+	}
+	return ctx.Err()
+}
+
+// WaitForActionBatches drains durable parent and child outcomes after StopConsent
+// closes admission and Runs.StopAll ends native observation.
+func (h *Hub) WaitForActionBatches() {
+	<-h.consentLifetime.Done()
+	h.activeBatches.Wait()
+}
+
+type preparedActioner interface {
+	ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error)
+}
+
+const actionExecutionDeadline = 600 * time.Second
+
+func (a preparedAction) writes() bool {
+	effect := a.Request.ExpectedDescriptor.Effect
+	return effect == sdkaction.EffectWrite || effect == sdkaction.EffectDestructive
+}
+
+func (a preparedAction) deadline() time.Duration {
+	if seconds := a.Request.ExpectedDescriptor.DeadlineSeconds; seconds != 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	return actionExecutionDeadline
+}
+
+// detachedContext keeps the admitted invocation and route but transfers ownership
+// of execution to the provider generation and the descriptor's deadline.
+func (a preparedAction) detachedContext() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(a.Context), a.deadline())
+	stop := watchCancellation(a.source.Lifetime, cancel)
+	return ctx, func() { stop(); cancel() }
+}
+
+func (a preparedAction) detachedLifetime() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(a.Context))
+	stop := watchCancellation(a.source.Lifetime, cancel)
+	return ctx, func() { stop(); cancel() }
+}
+
+func (h *Hub) admitActionPolicy(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
+	checkCtx, span := startActionStage(ctx, actionPolicySpan)
+	admitted, err := h.host.Admit(checkCtx, operation, target)
+	endActionStage(span, err)
+	return restoreActionSpan(admitted, ctx, span), err
+}
+
+func recheckActionPolicy(ctx context.Context) error {
+	ctx, span := startActionStage(ctx, actionPolicySpan)
+	err := invocation.Recheck(ctx)
+	endActionStage(span, err)
+	return err
+}
+
+func (h *Hub) checkStart(ctx context.Context, pluginID string, a preparedAction) error {
+	if h.runs.Blocked(pluginID) {
+		return unavailableAction()
+	}
+	if err := a.Check(ctx); err != nil {
+		return err
+	}
+	if a.observation.requestHash != "" {
+		return a.observation.checkRequest(a.Request)
+	}
+	return nil
+}
+
+// validateActionDispatch is the check right before a dispatch. With fresh set it takes new evidence of the action first, as
+// a bulk set and a read check do; a run of one action rests on its plan, whose pin the plugin verifies.
+func (h *Hub) validateActionDispatch(ctx context.Context, pluginID string, action preparedAction, fresh bool) error {
+	if action.consent != nil {
+		fenced, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer watchCancellation(action.consent.ctx, cancel)()
+		ctx = fenced
+	}
+	if fresh {
+		if err := action.revalidate(ctx); err != nil {
+			return err
+		}
+	}
+	if err := requireRuledCaller(ctx); err != nil {
+		return err
+	}
+	if askedInvocation(ctx) {
+		if err := h.consentLifetime.Err(); err != nil {
+			return err
+		}
+		if err := recheckActionPolicy(ctx); err != nil {
+			return err
+		}
+	}
+	return h.checkStart(ctx, pluginID, action)
+}
+
+func missingRecorder() error {
+	return resourcev2.NewError("UNAVAILABLE", "Durable action recording is unavailable.")
+}
+
+// beginRecording commits activity for an admitted write action.
+func (h *Hub) beginRecording(ctx context.Context, pluginID string, a *preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, pending *actionReservation) (Recording, error) {
+	recording := agentRecording(ctx)
+	if recording == nil && h.recorder == nil {
+		return nil, missingRecorder()
+	}
+	if err := h.checkStart(ctx, pluginID, *a); err != nil {
+		return nil, err
+	}
+	if pending != nil {
+		if err := h.runs.beginRecord(pending); err != nil {
+			return nil, err
+		}
+	}
+	if recording == nil {
+		var err error
+		recording, err = h.recorder.Begin(ctx, pluginID, a.Request, presentation, parentID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if a.ActionCancellation {
+		a.Request.OperationID = recording.ID()
+	}
+	return recording, nil
+}
+
+func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if pageLaneOf(ctx) != "" {
+		return h.pageRun(ctx, pluginID, input)
+	}
+	return h.action(ctx, pluginID, input)
+}
+
+func (h *Hub) action(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (_ resourcev2.Value, retErr error) {
+	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action", pluginID, input)
+	if err != nil {
+		return resourcev2.Value{}, err
+	}
+	defer func() { diagnostic.finish(ctx, "completion", retErr) }()
+	var sent bool
+	defer func() {
+		// Finish normalizes provider errors before the host attests dispatch.
+		// A VALUE instead of a dry-run reply cannot attest non-dispatch.
+		if !sent && lostPreviewReply(retErr) {
+			retErr = previewObservationLost(ctx, retErr)
+			return
+		}
+		var problem *apperror.AppError
+		if errors.As(retErr, &problem) {
+			problem.NotDispatched = !sent
+		}
+	}()
+	ctx, err = h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)
+	if err != nil {
+		return resourcev2.Value{}, err
+	}
+	defer h.host.Finish(ctx, &retErr)
+	release, err := h.runs.reserveGrant(ctx)
+	if err != nil {
+		return resourcev2.Value{}, err
+	}
+	defer release()
+	streaming := false
+	action, cleanup, err := h.resolve(ctx, pluginID, input, &streaming)
+	if err != nil {
+		return resourcev2.Value{}, err
+	}
+	defer cleanup()
+	recording, err := h.admitExecution(action.source.Lifetime, pluginID, &action, nil, "", nil)
+	if err != nil {
+		return resourcev2.Value{}, err
+	}
+	executionCtx, stop := context.WithTimeout(action.Context, action.deadline())
+	defer stop()
+	value, dispatched, err := h.executePreparedAction(executionCtx, pluginID, action, recording, nil, nil)
+	sent = dispatched
+	return value, err
+}
+
+type unaryObservation struct {
+	delivered sync.Once
+	requestID string
+	recording Recording
+	observer  func(ActionSnapshot)
+}
+
+func (o *unaryObservation) publish(ctx context.Context, event ActionEventDTO, unavailable bool, err error) {
+	o.delivered.Do(func() {
+		snapshot := ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: unavailable}
+		if o.recording != nil {
+			recordActionSnapshot(o.recording, snapshot)
+		}
+		if event.Type == sdkaction.EventUnknown {
+			actionDiagnosticFromContext(ctx).record(ctx, "observation", "unknown", err)
+		}
+		if o.observer != nil {
+			o.observer(snapshot)
+		}
+	})
+}
+
+func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action preparedAction, recording Recording, observer func(ActionSnapshot), proof *bulkChildProof) (resourcev2.Value, bool, error) {
+	defer action.consent.end()
+	var observation *unaryObservation
+	if recording != nil || observer != nil {
+		request, _ := invocation.FromContext(ctx)
+		observation = &unaryObservation{delivered: sync.Once{}, requestID: request.ID(), recording: recording, observer: observer}
+	}
+	prepared, ok := action.source.Provider.(preparedActioner)
+	var admissionErr error
+	if ok {
+		admissionErr = h.commitUnaryDispatch(ctx, pluginID, action, proof)
+	} else {
+		admissionErr = ErrCannotRunActions
+	}
+	if admissionErr != nil {
+		if observation != nil {
+			observation.reject(admissionErr, action.consent)
+		}
+		return resourcev2.Value{}, false, admissionErr
+	}
+	if observation != nil {
+		stop := context.AfterFunc(ctx, func() {
+			observation.publish(ctx, actionObservationLostEvent(observation.requestID), false, ctx.Err())
+		})
+		defer stop()
+	}
+
+	value, dispatched, replyErr := h.callUnary(ctx, pluginID, action, prepared, func() { markDispatched(recording) })
+	if !dispatched {
+		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
+		if observation != nil {
+			observation.reject(replyErr, action.consent)
+		}
+		return resourcev2.Value{}, false, replyErr
+	}
+	if resourcev2.ErrorCode(replyErr) == actionResetRequired {
+		action.Invalidate()
+	}
+	if validationErr := action.validateUnaryReply(ctx, value, replyErr); validationErr != nil {
+		if observation != nil {
+			observation.publish(ctx, unobservedActionEvent(validationErr, observation.requestID), false, validationErr)
+		}
+		return resourcev2.Value{}, true, MarkOutcomeUnknown(validationErr)
+	}
+	if replyErr != nil {
+		if observation != nil {
+			event := nativeActionFailureEvent(replyErr, observation.requestID)
+			observation.publish(ctx, event, false, replyErr)
+			if event.Type == sdkaction.EventUnknown {
+				replyErr = MarkOutcomeUnknown(replyErr)
+			}
+		}
+		return resourcev2.Value{}, true, replyErr
+	}
+	if observation != nil {
+		// A batch observes only the validated outcome, not the result data.
+		observation.complete(ctx, &value, proof == nil)
+	}
+	return value, true, nil
+}
+
+func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action preparedAction, proof *bulkChildProof) error {
+	admissionCtx := ctx
+	if proof != nil {
+		// Batch preparation already refreshed the native evidence under a
+		// cancellable wait. Retain the caller fence until the dispatch commits.
+		admissionCtx = action.Context
+	}
+	if err := h.validateActionDispatch(admissionCtx, pluginID, action, false); err != nil {
+		return err
+	}
+	if err := action.consent.commit(); err != nil {
+		return err
+	}
+	if proof != nil {
+		return proof.consume(ctx, admissionCtx, action.Request)
+	}
+	return nil
+}
+
+// callUnary is the one call to the provider. onDispatch runs as the call is about to reach it. It answers whether the call was made:
+// an action that borrows a connection takes the narrow path of callDelegated, which can refuse before the provider is called.
+func (h *Hub) callUnary(ctx context.Context, pluginID string, a preparedAction, prepared preparedActioner, onDispatch func()) (resourcev2.Value, bool, error) {
+	if !borrows(a.Request.ExpectedDescriptor) {
+		onDispatch()
+		value, err := a.callUnary(ctx, prepared)
+		return value, true, err
+	}
+	return h.callDelegated(ctx, pluginID, a, prepared, onDispatch)
+}
+
+func (a preparedAction) callUnary(ctx context.Context, prepared preparedActioner) (_ resourcev2.Value, retErr error) {
+	ctx, span := startActionStage(ctx, actionDispatchSpan)
+	defer func() { endActionStage(span, retErr) }()
+	return prepared.ActionPrepared(ctx, handedRequest(a.Request), a.Type)
+}
+
+func (a preparedAction) validateUnaryReply(ctx context.Context, value resourcev2.Value, replyErr error) error {
+	var resultErr error
+	if replyErr == nil {
+		resultErr = resourcev2.ValidateOperationResult(a.Request, value, a.Type)
+		if resultErr == nil {
+			resultErr = resourcev2.ValidateResolvedActionOutput(a.Request.ExpectedDescriptor, value)
+		}
+	}
+	if err := a.Verify(ctx); err != nil {
+		return err
+	}
+	return resultErr
+}
+
+func (o *unaryObservation) reject(err error, consent *pendingConsent) {
+	snapshot := predispatchSnapshot(err, o.requestID)
+	if o.recording != nil {
+		recordPredispatchSnapshot(o.recording, snapshot)
+	}
+	consent.end()
+	if o.observer != nil {
+		o.observer(snapshot)
+	}
+}
+
+func (o *unaryObservation) complete(ctx context.Context, value *resourcev2.Value, includeResult bool) {
+	complete := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+	if o.observer == nil || !includeResult {
+		o.publish(ctx, complete, false, nil)
+		return
+	}
+	event, err := actionEvent(
+		actionStreamEvent{Type: sdkaction.EventComplete, Data: value, Error: nil, Activity: nil},
+		actionEventValidators{progress: nil, output: nil},
+		o.requestID,
+	)
+	if err != nil {
+		// The native result was validated. A snapshot budget failure does not
+		// change the remote outcome or the original caller's result.
+		actionDiagnosticFromContext(ctx).record(ctx, "result", "unavailable", err)
+		event = complete
+	}
+	o.publish(ctx, event, err != nil, err)
+}
+
+type unobservedOutcomeError struct{ error }
+
+func (e unobservedOutcomeError) Unwrap() error            { return e.error }
+func (unobservedOutcomeError) ActionOutcomeUnknown() bool { return true }
+
+// MarkOutcomeUnknown preserves a native error when execution may have occurred
+// but the host cannot establish its outcome.
+func MarkOutcomeUnknown(err error) error { return unobservedOutcomeError{error: err} }
+
+// OutcomeUnknown says that err is of an operation that may have run, and whose outcome the host cannot establish.
+func OutcomeUnknown(err error) bool {
+	var unknown interface{ ActionOutcomeUnknown() bool }
+	return errors.As(err, &unknown) && unknown.ActionOutcomeUnknown()
+}
+
+func nativeActionFailureEvent(err error, requestID string) ActionEventDTO {
+	if OutcomeUnknown(err) {
+		return unobservedActionEvent(err, requestID)
+	}
+	var reply *resourcev2.ResourceOperationError
+	if !errors.As(err, &reply) || reply == nil || reply.Code == "INTERNAL" || !resourcev2.IsErrorCode(reply.Code) {
+		return unobservedActionEvent(err, requestID)
+	}
+	if reply.Code == "CANCELLED" {
+		return cancelledActionEvent()
+	}
+	return failedActionEvent(err, requestID)
+}
+
+func unobservedActionEvent(err error, requestID string) ActionEventDTO {
+	event := actionObservationLostEvent(requestID)
+	if resourcev2.ErrorCode(err) == actionResetRequired {
+		event.Error.Code = actionResetRequired
+	}
+	return event
+}
+
+func failedActionEvent(err error, requestID string) ActionEventDTO {
+	app := apperror.ForResource(err, requestID)
+	app.Err = nil
+	return ActionEventDTO{Type: sdkaction.EventError, Data: nil, Error: app, Activity: nil}
+}
+
+func failedActionSnapshot(err error, requestID string) ActionSnapshot {
+	return ActionSnapshot{Sequence: 1, Event: failedActionEvent(err, requestID), Terminal: true, ResultUnavailable: false}
+}
+
+func recordActionSnapshot(recording Recording, snapshot ActionSnapshot) {
+	// Action data belongs to the invocation or to its owner-bound observer,
+	// never to durable activity or a progress projection.
+	snapshot.Event.Data = nil
+	recording.Observe(snapshot)
+}
+
+type activityLaunch struct {
+	recording Recording
+	cancel    func() error
+	start     func()
+}
+
+// StartResourceAction runs an advertised mutation with its host-owned activity.
+// Unary actions return after admission and consent; streams also wait for readiness.
+func (h *Hub) StartResourceAction(ctx context.Context, input sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error) {
+	if input.ParentID != "" {
+		return sdkactivity.Record{}, resourcev2.NewError("INVALID_REQUEST", "Action activity parents are assigned by the host.")
+	}
+	if err := resourcev2.ValidateActivityPresentation(input.Presentation); err != nil {
+		return sdkactivity.Record{}, err
+	}
+	launch, err := h.startTrackedAction(ctx, input.PluginID, input.Request, &input.Presentation, input.ParentID, nil, false)
+	if launch.recording == nil {
+		return sdkactivity.Record{}, err
+	}
+	return launch.recording.Current(), err
+}
+
+// PrepareActivityAction is the trusted host adoption path. Streaming actions
+// establish inline; a finite action starts once when the returned function runs.
+func (h *Hub) PrepareActivityAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, observer func(ActionSnapshot)) (func() error, func(), error) {
+	launch, err := h.startTrackedAction(ctx, pluginID, input, nil, "", observer, true)
+	return launch.cancel, launch.start, err
+}
+
+func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), staged bool) (activityLaunch, error) {
+	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action.Prepare", pluginID, input)
+	if err != nil {
+		return activityLaunch{}, err
+	}
+	defer func() { diagnostic.finish(ctx, "admission", err) }()
+	ctx, err = h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)
+	var launch activityLaunch
+	if err != nil {
+		return launch, err
+	}
+	launch, err = h.launchTrackedAction(ctx, pluginID, input, presentation, parentID, observer, staged, diagnostic.target)
+	if err != nil {
+		h.host.Finish(ctx, &err)
+		if lostPreviewReply(err) {
+			err = previewObservationLost(ctx, err)
+		}
+	}
+	return launch, err
+}
+
+//nolint:gocognit // The steps of one tracked launch are read in the order they run.
+func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), staged bool, target invocation.Target) (activityLaunch, error) {
+	var launch activityLaunch
+	request, admitted := invocation.FromContext(ctx)
+	if admitted && !trackedKind(request.Principal().Kind()) ||
+		retryAction(ctx) != "" && (!request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow) {
+		return launch, apperror.Forbidden("Access denied", "Tracked resource actions require a local invocation.")
+	}
+	if id := retryAction(ctx); id != "" {
+		if err := h.checkRetryAttempt(pluginID, id); err != nil {
+			return launch, err
+		}
+	}
+	action, cleanup, err := h.resolve(ctx, pluginID, input, nil)
+	if err != nil {
+		return launch, err
+	}
+	defer cleanup()
+	if !action.writes() {
+		return launch, resourcev2.NewError("UNSUPPORTED", "Read actions do not create activities.")
+	}
+	if h.recorder == nil {
+		return launch, missingRecorder()
+	}
+	if action.Request.ExpectedDescriptor.Streaming {
+		publication := streamTracked
+		if staged {
+			publication = streamPrivate
+		}
+		return h.startTrackedStream(pluginID, action, presentation, parentID, observer, publication, target)
+	}
+	if staged {
+		if startErr := h.checkStart(action.Context, pluginID, action); startErr != nil {
+			return launch, startErr
+		}
+		launch.start = sync.OnceFunc(func() {
+			go h.runStagedAction(ctx, pluginID, action, observer)
+		})
+		return launch, nil
+	}
+	release, err := h.runs.reserveGrant(ctx)
+	if err != nil {
+		return launch, err
+	}
+	recording, err := h.admitExecution(action.source.Lifetime, pluginID, &action, presentation, parentID, nil)
+	launch.recording = recording
+	if err != nil {
+		release()
+		tellNeverStarted(action.Context, recording, observer, err)
+		return launch, err
+	}
+	if err = action.Context.Err(); err == nil {
+		err = action.consent.detachCaller()
+	}
+	// A shutdown waits for a fix run until the observer was told how it ended.
+	done := func() {}
+	if _, fix := ctx.Value(fixHooksKey{}).(fixHooks); fix && err == nil {
+		done, err = h.countAccepted()
+	}
+	if err != nil {
+		release()
+		recordPredispatchFailure(action.Context, recording, err)
+		action.consent.end()
+		tellNeverStarted(action.Context, recording, observer, err)
+		return launch, err
+	}
+	go func() {
+		defer done()
+		defer release()
+		h.runTrackedAction(pluginID, action, recording, observer)
+	}()
+	return launch, nil
+}
+
+// tellNeverStarted tells the observer of a run that has a record and never started how it was recorded.
+func tellNeverStarted(ctx context.Context, recording Recording, observer func(ActionSnapshot), err error) {
+	if recording == nil || observer == nil {
+		return
+	}
+	request, _ := invocation.FromContext(ctx)
+	observer(predispatchSnapshot(err, request.ID()))
+}
+
+func (h *Hub) startTrackedStream(pluginID string, action preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), publication streamPublication, target invocation.Target) (activityLaunch, error) {
+	streamCtx, diagnostic := h.startActionDiagnostic(action.Context, "resource.StreamAction.Admission", target)
+	var err error
+	defer func() { diagnostic.finish(streamCtx, "admission", err) }()
+	streamCtx, err = h.admitActionPolicy(streamCtx, "resource.StreamAction", diagnostic.target)
+	var launch activityLaunch
+	if err != nil {
+		return launch, err
+	}
+	action.Context = streamCtx
+	id, recording, err := h.openStream(streamCtx, pluginID, action, presentation, parentID, observer, publication, nil)
+	launch.recording = recording
+	if err != nil {
+		h.host.Finish(streamCtx, &err)
+	} else {
+		launch.cancel = func() error { return h.runs.requestCancellation(id) }
+	}
+	return launch, err
+}
+
+func (h *Hub) runTrackedAction(pluginID string, action preparedAction, recording Recording, observer func(ActionSnapshot)) {
+	ctx, stop := action.detachedContext()
+	defer stop()
+	if _, fix := ctx.Value(fixHooksKey{}).(fixHooks); fix {
+		// A shutdown ends the observation of the run it waits for: the one notice then says that the outcome is unknown.
+		counted, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer watchCancellation(h.consentLifetime, cancel)()
+		ctx = counted
+	}
+	ctx, diagnostic := h.startActionDiagnostic(ctx, "resource.Action", actionDiagnosticFromContext(ctx).target)
+	var err error
+	defer func() { diagnostic.finish(ctx, "completion", err) }()
+	_, _, err = h.executePreparedAction(ctx, pluginID, action, recording, observer, nil)
+}
+
+// A staged preparation may be abandoned. Commit and ask only when it starts.
+func (h *Hub) runStagedAction(caller context.Context, pluginID string, action preparedAction, observer func(ActionSnapshot)) {
+	ctx, stop := action.detachedLifetime()
+	defer stop()
+	ctx, diagnostic := h.startActionDiagnostic(ctx, "resource.Action", actionDiagnosticFromContext(ctx).target)
+	var err error
+	defer func() { diagnostic.finish(ctx, "completion", err) }()
+	action.Context = ctx
+	asked := askedInvocation(ctx)
+	if asked {
+		// A staged host operation can outlive its caller. An approval
+		// cannot: it still belongs to the request until consent commits.
+		consentCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer watchCancellation(caller, cancel)()
+		action.Context = consentCtx
+	}
+	release, err := h.runs.reserveGrant(ctx)
+	var recording Recording
+	if err == nil {
+		defer release()
+		recording, err = h.admitExecution(action.source.Lifetime, pluginID, &action, nil, "", nil)
+	}
+	if err == nil && asked && caller.Err() != nil {
+		err = caller.Err()
+		recordPredispatchFailure(ctx, recording, err)
+		action.consent.end()
+	}
+	if err != nil {
+		if observer != nil {
+			request, _ := invocation.FromContext(ctx)
+			observer(predispatchSnapshot(err, request.ID()))
+		}
+		return
+	}
+	executionCtx, finish := context.WithTimeout(ctx, action.deadline())
+	defer finish()
+	_, _, err = h.executePreparedAction(executionCtx, pluginID, action, recording, observer, nil)
+}

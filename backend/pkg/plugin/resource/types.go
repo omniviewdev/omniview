@@ -1,6 +1,8 @@
 package resource
 
 import (
+	"time"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -13,9 +15,27 @@ type ConnectionState struct {
 	// Connection metadata (name, avatar, labels, etc.)
 	Connection types.Connection `json:"connection"`
 
+	// SourceName is the name the connection's source gave it, present only while a person's name is shown in Connection.Name's place (LH8): a
+	// window's name field offers it where it is empty, and offers to give it back. It is a window's alone: the other answers, the events
+	// and the MCP relay say the person's name and never this one.
+	SourceName string `json:"sourceName,omitempty"`
+
 	// Registered native-client state, not network health. UNKNOWN is not stopped.
-	Readiness      types.ConnectionStatusCode `json:"readiness"`
-	ReadinessError *apperror.AppError         `json:"readinessError,omitempty"`
+	// A connection whose last start failed reads FAILED here, whatever else the provider reports
+	// for it, unless the provider reports it CONNECTED.
+	Readiness types.ConnectionStatusCode `json:"readiness"`
+
+	// Why the connection is not ready. For a connection whose last start failed it is the error of
+	// that start, in the public form every provider error is given to a user (the class's own words,
+	// and the provider's sentence only after it was cleaned); for a start that ended without an error
+	// and answered a failure status (UNAUTHORIZED, FORBIDDEN, FAILED and the like) it is the error of
+	// that status's class alone, none of the status's own text. It is kept until a later start
+	// answers without failing, the connection is stopped, or it leaves the plugin's list. Otherwise
+	// it is why the provider could not report the registered state.
+	ReadinessError *apperror.AppError `json:"readinessError,omitempty"`
+
+	// When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
+	ReadinessSince *time.Time `json:"readinessSince,omitempty"`
 
 	// Per-resource source states (resource key → source state).
 	Resources map[string]string `json:"resources"`

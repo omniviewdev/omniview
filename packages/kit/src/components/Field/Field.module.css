@@ -16,12 +16,51 @@
     min-width: 0;
   }
 
+  /* The label with the mark that explains it (`info`): one lane in the label's track, the mark after the label and as high as the line. */
+  .root > .title {
+    grid-column: 1;
+  }
+
+  .title {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .title > .label {
+    min-width: 0;
+  }
+
   .root[data-ov-layout='stacked'] {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .root[data-ov-layout='stacked'] > * {
     grid-column: 1;
+  }
+
+  /* The line layout: the label at the start and the control at the end of one line, both centred on it, as wide as the place it is in and 24 px high at least (the height of a
+     switch's target and of a row of a filter list). The label takes what the control leaves and wraps when it is long; the control keeps its size. */
+  .root[data-ov-layout='line'] {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 24px;
+  }
+
+  .root[data-ov-layout='line'] > .label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .root[data-ov-layout='line'] > :not(.label) {
+    flex: none;
   }
 
   /* The persistent label: 13/16 body type in the text role. A field that cannot change keeps a legible label: the control is the dimmed part
@@ -36,9 +75,13 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
+    /* A label that is one long word (a plugin names a field, and nothing says its name has a break) breaks where it must, in the track it has: it never widens the track or pushes the form past its place. */
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
-  .root[data-ov-unavailable='true'] > .label {
+  .root[data-ov-unavailable='true'] > .label,
+  .root[data-ov-unavailable='true'] > .title > .label {
     color: var(--ov-fg-muted);
   }
 
@@ -146,8 +189,11 @@
     text-decoration: underline;
   }
 
+  /* The button is taller than its 16 px lane, so its ring lies over the control above: it is drawn over it. */
   .retry:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    position: relative;
+    z-index: 1;
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
 
@@ -170,9 +216,13 @@
     }
   }
 
+  :where(:root[data-ov-motion='reduced']) .lane > svg[data-ov-busy='true'] {
+    animation-name: reveal;
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .lane > svg[data-ov-busy='true'] {
-      animation: reveal 1ms linear 1s forwards;
+    :where(:root:not([data-ov-motion='normal'])) .lane > svg[data-ov-busy='true'] {
+      animation-name: reveal;
     }
   }
 
@@ -203,13 +253,15 @@
 
   /* The title: weight 600 (the mock's `.setting-row--setting .setting-row__title`); a row that cannot change keeps it legible, the control is the dimmed part and the
      reason is the lane (the settings page's override of the mock's disabled colour, design SP-16). */
-  .text > .label {
+  .text > .label,
+  .text > .title > .label {
     font-weight: 600;
     overflow-wrap: anywhere;
   }
 
-  .root[data-ov-unavailable='true'] .text > .label {
-    color: var(--ov-fg-muted);
+  .root[data-ov-unavailable='true'] .text > .label,
+  .root[data-ov-unavailable='true'] .text > .title > .label {
+    color: var(--ov-fg-disabled);
   }
 
   /* The description is at most two lines; the tooltip host shows all of it while it is cut (it measures a box clipped in height as it does one clipped in width). */

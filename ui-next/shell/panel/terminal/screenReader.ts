@@ -1,5 +1,5 @@
 import type { Platform } from '../../core/chords';
-import { chordText } from '../../palette/words';
+import { chordGlyphs } from '@omniviewdev/kit';
 
 // The Terminal's screen reader mode (docs/ui-next/status/T1.md, section 16). The emulator draws its output where a screen reader does not look (its rows are `aria-hidden`, and so is the canvas of the GPU's renderer), and
 // only its own `screenReaderMode` option puts the printed lines in the accessibility tree. The mode costs work on every line the emulator parses, so it is a person's choice and it is off until they make it. This is the one
@@ -65,6 +65,6 @@ export const screenReaderSaid = (on: boolean): string => `Terminal screen reader
  * the palette's there.
  */
 export function screenReaderWords(on: boolean, platform: Platform): string {
-  const how = `leave the terminal with F6, open the command palette with ${chordText('Mod+K', platform)} and run ${SCREEN_READER_COMMAND}.`;
+  const how = `leave the terminal with F6, open the command palette with ${chordGlyphs('Mod+K', platform)} and run ${SCREEN_READER_COMMAND}.`;
   return on ? `Screen reader mode is on: the output is read aloud. To turn it off, ${how}` : `The output is not read aloud until screen reader mode is on. To turn it on, ${how}`;
 }

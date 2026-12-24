@@ -21,6 +21,16 @@ const description = (element: HTMLElement) =>
     .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? '')
     .join(' ');
 
+describe('NumberInput placeholder', () => {
+  it('shows what the server uses until there is text, and is never the value', () => {
+    const { rerender } = render(number({ value: '', placeholder: '7' }));
+    expect(field().placeholder).toBe('7');
+    expect(field().value).toBe('');
+    rerender(number({ value: '12', placeholder: '7' }));
+    expect(field().value).toBe('12');
+  });
+});
+
 describe('NumberInput', () => {
   describe('the field', () => {
     it('is a spin button in a native text input that takes decimals, named by its label, with no title and no help of the browser\'s', () => {
@@ -505,12 +515,13 @@ describe('the NumberInput stylesheet', () => {
     expect(group.border).toBe('1px solid var(--_border)');
     expect(group['border-radius']).toBe('var(--ov-radius-control)');
     expect(group['background-color']).toBe('var(--_bg)');
-    expect(group['--_border']).toBe('var(--ov-border-control)');
+    expect(group['--_border']).toBe('var(--ov-border-rest)');
   });
 
   it('takes the focus ring on the group when the field has the focus, and the error colours when the field is invalid', () => {
     expect(rule('.group:focus-within').outline).toBe('2px solid var(--_ring)');
-    expect(rule('.group:focus-within')['--_border']).toBe('var(--ov-bg-island)');
+    expect(rule('.group')['--_ring']).toBe('var(--ov-focus-ring)');
+    expect(rule('.group:focus-within')['--_border']).toBe('var(--ov-focus-ring-inner)');
     expect(rule('.group:has([aria-invalid=\'true\'])')['--_border']).toBe('var(--ov-error-control-inactive)');
     expect(rule('.group:has([aria-invalid=\'true\']):focus-within')['--_ring']).toBe('var(--ov-error-control)');
   });

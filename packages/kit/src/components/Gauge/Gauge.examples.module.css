@@ -1,0 +1,13 @@
+/* A row of gauges, as a consumer lays one out. This is a consumer's own CSS Module, which is how a consumer lays a part out. */
+@layer ov.plugin {
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-16);
+  }
+
+  /* The parts page lays its examples out in cells of about 200 px: the row of three takes three. */
+  [data-example='Gauge/Levels'] {
+    grid-column: span 3;
+  }
+}

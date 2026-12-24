@@ -108,7 +108,7 @@ function mount(): Fixture {
     const body = document.createElement('div');
     body.append(draw(spec.controls));
     host.append(body);
-    cards.settle(spec.announce);
+    cards.settle(spec.announce, card.key);
   });
   const detach = cards.attach(host, region);
   detachers.push(detach);
@@ -248,7 +248,7 @@ describe('attaching', () => {
     return () => [...doc.mock.calls, ...win.mock.calls].map(([type, , options]) => `${type}:${options === true || (typeof options === 'object' && options.capture === true)}`).sort();
   };
 
-  it('is one set of ten listeners on the document and the window, and a thousand triggers add none', () => {
+  it('does not listen for a press while idle and shares one dismissal listener across all active triggers', () => {
     const listeners = allListeners();
     const { cards } = mount();
     expect(listeners()).toEqual([
@@ -257,7 +257,6 @@ describe('attaching', () => {
       'focusin:false',
       'focusout:false',
       'keydown:true',
-      'pointerdown:true',
       'pointerout:false',
       'pointerover:false',
       'resize:false',
@@ -266,19 +265,25 @@ describe('attaching', () => {
 
     vi.clearAllMocks();
     const added = allListeners();
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const activePresses = () => add.mock.calls.filter(([type]) => type === 'pointerdown').length - remove.mock.calls.filter(([type]) => type === 'pointerdown').length;
     for (let index = 0; index < 1000; index += 1) {
       tab(index % 2 === 0 ? 'a' : 'b');
     }
 
     expect(document.querySelectorAll('[data-ov-card]')).toHaveLength(1000);
-    // Using them adds none either: opening, replacing and closing.
+    expect(added()).toEqual([]);
     const first = document.querySelectorAll<HTMLElement>('[data-ov-card]');
     hover(defined(first[0]));
+    expect(activePresses()).toBe(1);
     movePointer(first[1] ?? null);
+    expect(activePresses()).toBe(1);
     movePointer(null);
     advance(GRACE_MS);
     expect(cards.getSnapshot()).toBeNull();
-    expect(added()).toEqual([]);
+    expect(activePresses()).toBe(0);
+    expect(added().every((listener) => listener === 'pointerdown:true')).toBe(true);
   });
 
   it('removes every listener it added when it detaches, and a trigger then does nothing', () => {
@@ -350,7 +355,7 @@ describe('opening', () => {
     expect(cards.getSnapshot()).toBeNull();
     expect(isOpen(host)).toBe(false);
     advance(1);
-    expect(cards.getSnapshot()).toEqual({ key: 'a', trigger, anchor: root, entry: 'pointer' });
+    expect(cards.getSnapshot()).toMatchObject({ key: 'a', trigger, anchor: root, entry: 'pointer' });
     expect(isOpen(host)).toBe(true);
     expect(host.textContent).toContain('Logs for orders-api');
   });
@@ -435,7 +440,7 @@ describe('opening', () => {
     const two = tab('b');
     hover(one.trigger);
     movePointer(two.trigger);
-    expect(cards.getSnapshot()).toEqual({ key: 'b', trigger: two.trigger, anchor: two.root, entry: 'pointer' });
+    expect(cards.getSnapshot()).toMatchObject({ key: 'b', trigger: two.trigger, anchor: two.root, entry: 'pointer' });
     expect(controlsOf(host)).toHaveLength(3);
     // The grace that leaving the first one started is gone: it does not close the second.
     advance(1000);
@@ -559,7 +564,7 @@ describe('keyboard focus', () => {
     advance(499);
     expect(cards.getSnapshot()).toBeNull();
     advance(1);
-    expect(cards.getSnapshot()).toEqual({ key: 'a', trigger, anchor: root, entry: 'focus' });
+    expect(cards.getSnapshot()).toMatchObject({ key: 'a', trigger, anchor: root, entry: 'focus' });
   });
 
   it('does not open for focus that is not :focus-visible (a click gave it)', () => {
@@ -1146,6 +1151,27 @@ describe('pressing, clicking and scrolling', () => {
     expect(cards.getSnapshot()).toBeNull();
   });
 
+  it('stays open for a click on a control that opens or closes a part of the card in place, and ends for the next plain control', () => {
+    const { cards, host } = mount();
+    hover(tab('b').trigger);
+    const toggle = defined(controlsOf(host)[1]);
+    const inner = document.createElement('span');
+    toggle.append(inner);
+    // A disclosure says what it is with `aria-expanded`, open or shut: the click only unfolds the card, which has not done its work yet.
+    for (const expanded of ['false', 'true']) {
+      toggle.setAttribute('aria-expanded', expanded);
+      click(inner);
+      advance(0);
+      expect(keyOf(cards), `a disclosure that is ${expanded === 'true' ? 'open' : 'shut'}`).toBe('b');
+    }
+
+    advance(1000);
+    expect(keyOf(cards)).toBe('b');
+    click(defined(controlsOf(host)[2]));
+    advance(0);
+    expect(cards.getSnapshot()).toBeNull();
+  });
+
   it('does not close for a click outside the card (the press did)', () => {
     const { cards } = mount();
     hover(tab('a').trigger);
@@ -1290,6 +1316,26 @@ describe('what changes under an open card', () => {
     root.setAttribute('inert', '');
     await flush();
     expect(cards.getSnapshot()).toBeNull();
+  });
+
+  it.each(['open', 'pending'] as const)('ends the %s card episode when a trigger ancestor is hidden', async (state) => {
+    const { cards, host } = mount();
+    const { root, trigger } = tab('a');
+    movePointer(trigger);
+    advance(state === 'open' ? OPEN_DELAY_MS : OPEN_DELAY_MS / 2);
+    expect(isOpen(host)).toBe(state === 'open');
+
+    root.hidden = true;
+    await flush();
+    expect(cards.getSnapshot()).toBeNull();
+    expect(isOpen(host)).toBe(false);
+
+    root.hidden = false;
+    advance(OPEN_DELAY_MS);
+    expect(isOpen(host)).toBe(false);
+    movePointer(null);
+    hover(trigger);
+    expect(isOpen(host)).toBe(true);
   });
 
   it('closes when a dialog opens over the page', async () => {
@@ -1537,8 +1583,8 @@ describe('the Down arrow and the keys inside the card', () => {
     press('ArrowDown');
     press('Tab');
     expect(document.activeElement).toBe(controlsOf(host)[1]);
-    cards.settle(undefined);
-    cards.settle(undefined);
+    cards.settle(undefined, 'b');
+    cards.settle(undefined, 'b');
     expect(document.activeElement).toBe(controlsOf(host)[1]);
   });
 
@@ -1550,6 +1596,55 @@ describe('the Down arrow and the keys inside the card', () => {
     expect(keyOf(cards)).toBe('a');
     press('ArrowDown');
     expect(document.activeElement).toBe(controlsOf(host)[0]);
+  });
+});
+
+describe('Enter and Space on a trigger', () => {
+  it('stay with a trigger that only asks for the Down arrow: a tab selects with them', () => {
+    const { cards } = mount();
+    const { trigger } = tab('a');
+    tabTo(trigger);
+    for (const key of ['Enter', ' ']) {
+      expect(press(key).defaultPrevented, JSON.stringify(key)).toBe(false);
+    }
+
+    expect(cards.getSnapshot()).toBeNull();
+    // Nor are they taken once the card is open: the card shows and the trigger keeps its keys.
+    advance(500);
+    expect(keyOf(cards)).toBe('a');
+    for (const key of ['Enter', ' ']) {
+      expect(press(key).defaultPrevented, JSON.stringify(key)).toBe(false);
+    }
+
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it.each(['Enter', ' '])('enter the card of a trigger that says it has no command of its own, as the Down arrow does: %j', (key) => {
+    const { cards, host } = mount();
+    const { trigger } = tab('a');
+    trigger.setAttribute('data-ov-card-enter', '');
+    tabTo(trigger);
+    const event = press(key);
+    expect(event.defaultPrevented).toBe(true);
+    expect(cards.getSnapshot()).toMatchObject({ key: 'a', entry: 'arrow' });
+    expect(document.activeElement).toBe(controlsOf(host)[0]);
+  });
+
+  it('are left alone on that trigger with a modifier, and when it does not ask for the Down arrow too', () => {
+    const { cards } = mount();
+    const asking = tab('a');
+    asking.trigger.setAttribute('data-ov-card-enter', '');
+    tabTo(asking.trigger);
+    for (const modifier of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      expect(press('Enter', modifier).defaultPrevented).toBe(false);
+    }
+
+    expect(cards.getSnapshot()).toBeNull();
+    const plain = tab('b', { arrow: false });
+    plain.trigger.setAttribute('data-ov-card-enter', '');
+    tabTo(plain.trigger);
+    expect(press('Enter').defaultPrevented).toBe(false);
+    expect(cards.getSnapshot()).toBeNull();
   });
 });
 
@@ -1668,8 +1763,8 @@ describe('the announcement', () => {
     expect(region.textContent).toBe('');
     advance(1);
     expect(region.textContent).toBe(SAY);
-    cards.settle(SAY);
-    cards.settle(SAY);
+    cards.settle(SAY, 'a');
+    cards.settle(SAY, 'a');
     await flush();
     expect(records).toHaveLength(1);
     observer.disconnect();
@@ -1729,7 +1824,7 @@ describe('the announcement', () => {
     advance(500);
     expect(region.textContent).toBe('');
     host.append(draw(1));
-    cards.settle(SAY);
+    cards.settle(SAY, 'plain');
     expect(region.textContent).toBe(SAY);
   });
 });
@@ -1819,7 +1914,7 @@ describe('placement', () => {
     hover(trigger);
     expect(host.getAttribute('data-placement')).toBe('bottom');
     size(host, 300, 400);
-    cards.settle(undefined);
+    cards.settle(undefined, 'a');
     expect(host.getAttribute('data-placement')).toBe('top');
     expect(host.style.top).toBe(`${600 - GAP - 400}px`);
   });
@@ -1946,7 +2041,7 @@ describe('close()', () => {
     const cards: HoverCards = createHoverCards();
     expect(() => {
       cards.close();
-      cards.settle('anything');
+      cards.settle('anything', 'anything');
     }).not.toThrow();
     const state: CardState = cards.getSnapshot();
     expect(state).toBeNull();

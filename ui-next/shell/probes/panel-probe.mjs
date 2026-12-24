@@ -509,10 +509,13 @@ async function shift(browser, engine, viewportName, viewport, origin) {
   let worst = 0;
   for (const [region, entry] of Object.entries(mock)) {
     for (const [label, a, b] of [['before', entry.before, before[region]], ['after', entry.after, after[region]]]) {
-      // The mock's tab strip holds the new-tab control (240 wide); the shell's strip is the scroller (208): its place and height are what is compared.
-      const d = a === null || b === null ? 999 : Math.max(...(region === 'tabstrip' ? [0, 1, 3] : [0, 1, 2, 3]).map((k) => delta(a, b)[k]));
+      // The page fills the baseline island; scope shares the top row's vertical bounds, not the baseline's page width. movedBy checks that its entire box stays put.
+      const target = region === 'mainscroll' ? mock.island[label] : region === 'lane' ? mock.topbar[label] : a;
+      // The mock's tab strip also holds its new-tab button; compare the strip's place and height here.
+      const keys = region === 'lane' ? [1, 3] : region === 'tabstrip' ? [0, 1, 3] : [0, 1, 2, 3];
+      const d = target === null || b === null ? 999 : Math.max(...keys.map((k) => delta(target, b)[k]));
       worst = Math.max(worst, d);
-      if (d > 1) fail(`shift ${where}`, `${region} ${label}: mock ${JSON.stringify(a)} shell ${JSON.stringify(b)}`);
+      if (d > 1) fail(`shift ${where}`, `${region} ${label}: wanted ${JSON.stringify(target)} shell ${JSON.stringify(b)}`);
     }
   }
 
@@ -848,7 +851,7 @@ const FACTS_KNOWN = [
   'a closed panel draws no splitter (the mock keeps one, with aria-valuenow 0)',
   'the panel header is not a group of its own: it would repeat the name of the region it sits in',
   'the `+` is not in a group and there is no `▾` beside it (the targets menu is not built)',
-  'the trailing actions are a group "Panel actions" (the kit\'s roving group), not a toolbar, and have only Hide (maximize and options are not built), so Hide is the stop',
+  'the trailing actions are a group "Panel actions" (the kit\'s roving group), not a toolbar, and have Maximize and Hide (options are not built), so Maximize is the stop and Hide is one arrow on',
   'a session tab is named by the words it draws (its title, an ordinal, and its scope only when it tells twins apart) and by its state when it is not running ("stream-beta, ended"); the mock adds the target\'s detail and says "running" too',
   'the panel is labelled by the session on screen, by the tool when it has none; the mock labels it by the tool',
   'the close control of a session is hidden from the accessibility tree, as the document tab\'s is: the keyboard closes a session with Delete (the mock names it "Terminate session: ...")',
@@ -876,8 +879,8 @@ async function facts(browser, engine, viewport, origin) {
   same('tool tablist', mock.toolTablist, got.toolTablist);
   same('session tablist', mock.sessionTablist.sessions, got.sessionTablist);
   same('`+`', { 'aria-label': mock.addGroup.buttons[0]['aria-label'], tabindex: mock.addGroup.buttons[0].tabindex }, got.add?.[0]);
-  same('Hide', { 'aria-label': mock.actions.buttons[1]['aria-label'] }, got.actions?.[0]);
-  if (got.actions?.length !== 1) fail(`facts ${where}`, `${String(got.actions?.length)} trailing actions, wanted Hide alone`);
+  same('Hide', { 'aria-label': mock.actions.buttons[1]['aria-label'] }, got.actions?.at(-1));
+  if (got.actions?.length !== 2) fail(`facts ${where}`, `${String(got.actions?.length)} trailing actions, wanted Maximize and Hide`);
   if (got.toolTabs.length !== mock.toolTabs.length) fail(`facts ${where}`, `${got.toolTabs.length} tool tabs, the mock has ${mock.toolTabs.length}`);
   mock.toolTabs.forEach((tab, index) => {
     same(`tool tab ${index + 1}`, { role: tab.role, 'aria-selected': tab['aria-selected'], tabindex: tab.tabindex, text: tab.text }, got.toolTabs[index]);
@@ -994,7 +997,7 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('Enter');
   s = await state();
   check('Enter selects the session', s.sessions.join() === 'zsh,bash,fish*', s);
-  // 5. The rest of the panel's stops, in order: `+`, Hide, the body's own control, then out to the status bar.
+  // 5. The rest of the panel's stops, in order: `+`, the actions group (one stop, on Maximize since #799; Hide is one arrow on), the body's own control, then out to the status bar.
   const order = [];
   for (let i = 0; i < 4; i += 1) {
     await page.keyboard.press(TAB_KEY);
@@ -1002,11 +1005,14 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
     order.push(at.fixture ?? at.label);
   }
 
-  check('Tab goes on to `+`, Hide, the body\'s control, and out of the panel to the status bar\'s toggle', order.join() === 'New terminal,Hide panel,body-stop,Panel', order);
+  check('Tab goes on to `+`, the actions group (on Maximize), the body\'s control, and out of the panel to the status bar\'s toggle', order.join() === 'New terminal,Maximize panel,body-stop,Panel', order);
   await page.keyboard.press(SHIFT_TAB_KEY);
   await page.keyboard.press(SHIFT_TAB_KEY);
   at = await focus();
-  check('Shift+Tab goes back to Hide', at.label === 'Hide panel', at);
+  check('Shift+Tab goes back to the actions group, on Maximize', at.label === 'Maximize panel', at);
+  await page.keyboard.press('ArrowRight');
+  at = await focus();
+  check('ArrowRight moves to Hide', at.label === 'Hide panel', at);
   // 6. Hide: Enter on it hides the panel and puts the focus on the page, never on the document.
   await page.keyboard.press('Enter');
   await sleep(300);
@@ -1255,26 +1261,26 @@ async function late(browser, engine, viewportName, viewport, origin) {
     await sleep(3300);
     const result = await page.evaluate(() => ({ ...window.__probe, tools: Object.keys(window.__panel.getSnapshot().tools) }));
     report.late[`${where} closed`] = { frames: result.frames, moves: result.moves, layoutShift: result.layoutShift, tools: result.tools };
-    if (result.tools.length !== 4) fail(`${where} closed`, `the model has ${JSON.stringify(result.tools)}, wanted the host's Terminal and Logs tools and both plugins' tools`);
+    if (result.tools.length !== 7) fail(`${where} closed`, `the model has ${JSON.stringify(result.tools)}, wanted the host's Terminal, Logs, Ports, Problems and Operations tools and both plugins' tools`);
     const moved = result.moves.filter((move) => [...MUST_NOT_MOVE, ...PANEL_PARTS].includes(move.part));
     if (moved.length > 0) fail(`${where} closed`, `${moved.length} parts moved while a plugin's tool arrived: ${JSON.stringify(moved.slice(0, 4))}`);
     if (result.layoutShift !== null && result.layoutShift > 0) fail(`${where} closed`, `layout shift ${result.layoutShift} from ${result.shiftSources.join(', ')}`);
     await page.getByRole('button', { name: 'Panel', exact: true }).click();
     await sleep(300);
     const tools = await page.evaluate(TOOLS);
-    if (tools.join() !== 'Terminal*,Logs,Alpha streams,Beta streams') fail(`${where} closed`, `the strip draws ${JSON.stringify(tools)} once it is opened, wanted the host's Terminal tool (first, on screen), its Logs tool, Alpha streams and Beta streams`);
+    if (tools.join() !== 'Terminal*,Logs,Ports,Problems,Operations,Alpha streams,Beta streams') fail(`${where} closed`, `the strip draws ${JSON.stringify(tools)} once it is opened, wanted the host's Terminal tool (first, on screen), its Logs, Ports, Problems and Operations tools, Alpha streams and Beta streams`);
     for (const error of errors) fail(`errors ${where} closed`, error);
     await context.close();
   }
   // b. The user opens the panel before the second plugin is there, on the first plugin's tool (the host's Logs tool is first in the strip and would be on screen otherwise): the second plugin's tool joins the
   // strip. Nothing but the strip's own content moves, and the tool that was on screen stays on screen.
   for (const [label, query, wantedTools, wantedFirst] of [
-    ['after', 'plugins=2&lateMs=900', 'Terminal,Logs,Alpha streams*,Beta streams', 'Alpha streams'],
-    ['before', 'plugins=2&lateMs=900&first=beta', 'Terminal,Logs,Beta streams,Alpha streams*', 'Alpha streams'],
+    ['after', 'plugins=2&lateMs=900', 'Terminal,Logs,Ports,Problems,Operations,Alpha streams*,Beta streams', 'Alpha streams'],
+    ['before', 'plugins=2&lateMs=900&first=beta', 'Terminal,Logs,Ports,Problems,Operations,Beta streams,Alpha streams*', 'Alpha streams'],
   ]) {
     const { page, context, errors } = await open(browser, hostUrl(origin, query), viewport, { init: SAMPLE });
     // The first plugin's tool is there at about 400 ms; the user opens the panel then, and the second plugin arrives 900 ms later.
-    await page.waitForFunction(() => Object.keys(window.__panel.getSnapshot().tools).length === 3, null, { timeout: 5000 });
+    await page.waitForFunction(() => Object.keys(window.__panel.getSnapshot().tools).length === 6, null, { timeout: 5000 });
     await page.evaluate(() => window.__panel.show({ tool: 'alpha:streams' }));
     await sleep(300);
     // The control of the baseline guard below: the probe is made slow, so the late tool is in the strip before the baseline is taken.
@@ -1289,8 +1295,8 @@ async function late(browser, engine, viewportName, viewport, origin) {
     const regions0 = await page.evaluate(REGIONS);
     // The baseline is taken while the strip still lacks the late tool, and the probe says so: if the late tool had registered before this point, the wait below would return at once and nothing after the baseline would see its arrival.
     const toolsAtBaseline = await page.evaluate(() => Object.keys(window.__panel.getSnapshot().tools).length);
-    if (toolsAtBaseline !== 3) fail(`${where} open, tool arrives ${label}`, `the baseline was taken with ${String(toolsAtBaseline)} tools in the model, wanted 3 (Terminal, Logs and the first plugin's): the late tool had arrived already, so its arrival would not be observed`);
-    await page.waitForFunction(() => Object.keys(window.__panel.getSnapshot().tools).length === 4, null, { timeout: 8000 });
+    if (toolsAtBaseline !== 6) fail(`${where} open, tool arrives ${label}`, `the baseline was taken with ${String(toolsAtBaseline)} tools in the model, wanted 6 (Terminal, Logs, Ports, Problems, Operations and the first plugin's): the late tool had arrived already, so its arrival would not be observed`);
+    await page.waitForFunction(() => Object.keys(window.__panel.getSnapshot().tools).length === 7, null, { timeout: 8000 });
     await sleep(600);
     const result = await page.evaluate(() => ({ ...window.__probe }));
     const regions1 = await page.evaluate(REGIONS);
@@ -1595,7 +1601,7 @@ const PERTURBATIONS = {
   'twin-scope-kept': { sections: ['twin-rules'], expected: /^twin-rules .*: the tab that is left draws a scope/ },
   'scope-name': { sections: ['a11y'], expected: /^a11y .*: label-content-name-mismatch/ },
   // The late section's baseline is taken while the second plugin's tool is not yet in the strip, and the section says so (its guard): the control makes the probe slow, so the tool is in the strip first and the guard must say it.
-  'late-early': { sections: ['late'], expected: /^late .*: the baseline was taken with 4 tools in the model, wanted 3/ },
+  'late-early': { sections: ['late'], expected: /^late .*: the baseline was taken with 7 tools in the model, wanted 6 / },
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);

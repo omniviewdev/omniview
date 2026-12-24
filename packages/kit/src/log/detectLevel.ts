@@ -1,14 +1,16 @@
 // Provenance: carried as an engine from the host's old log viewer, `detectLevel` of `ui/providers/BottomDrawer/containers/LogViewer/utils/parseLogLine.ts:4-71`
-// at origin/main ce60076a (last changed by c4bd5776). Register: HLT-15. Unchanged but for one number: a keyword looked up in a Map after four precompiled
+// at origin/main ce60076a (last changed by c4bd5776). Register: HLT-15. Unchanged but for one number and one word list: a keyword looked up in a Map after four precompiled
 // patterns tried in order (a JSON field, key=value, a bracketed [LEVEL], then a word near the start of the line after an optional timestamp), stopping at the
-// first hit and never scanning the whole line for a bare word, which would bring back the false positives host #34 fixed. The number is the start-of-line
+// first hit and never scanning the whole line for a bare word, which would bring back the false positives host #34 fixed. The word list: `fatal`, `panic` and `critical` name the level `fatal`,
+// where the old viewer, which had no such level, folded them into `error`. The number is the start-of-line
 // pattern's prefix, 40 characters where the old viewer had 35 (PR #544 review): the widest RFC 3339 timestamp a feed writes, `2024-01-01T10:00:00.123456789+00:00`
 // (nine fraction digits, a numeric offset), is itself 35, and its separator makes 36, which the old bound left no room for. NOT carried: `isJsonString` and the
 // `isJson` flag of the entry: a `JSON.parse` of every line that starts with a brace, for a flag nothing read (the defect HLT-15 names).
 import type { LogLevel } from './types';
 
 const LEVEL_KEYWORDS: ReadonlyArray<{ readonly level: LogLevel; readonly words: readonly string[] }> = [
-  { level: 'error', words: ['error', 'err', 'fatal', 'panic', 'critical'] },
+  { level: 'fatal', words: ['fatal', 'panic', 'critical'] },
+  { level: 'error', words: ['error', 'err'] },
   { level: 'warn', words: ['warn', 'warning'] },
   { level: 'info', words: ['info'] },
   { level: 'debug', words: ['debug', 'dbg'] },

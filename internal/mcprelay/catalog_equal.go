@@ -1,6 +1,9 @@
 package mcprelay
 
-import "reflect"
+import (
+	"reflect"
+	"slices"
+)
 
 // sameTool and sameCatalog are the relay's one definition of "the catalog did
 // not change". They replace reflect.DeepEqual, which on a ToolInfo walked into
@@ -40,7 +43,14 @@ func sameTool(a, b ToolInfo) bool {
 		a.OpenWorld == b.OpenWorld &&
 		a.BuiltIn == b.BuiltIn &&
 		a.Status == b.Status &&
-		a.Generation == b.Generation &&
+		a.Group == b.Group &&
+		a.Host == b.Host &&
+		a.offering == b.offering &&
+		slices.Equal(a.nativeOperations, b.nativeOperations) &&
+		reflect.DeepEqual(a.actionPin, b.actionPin) &&
+		a.descriptorDigest == b.descriptorDigest &&
+		a.explicitConfirmation == b.explicitConfirmation &&
+		reflect.DeepEqual(a.confirmation, b.confirmation) &&
 		// Schemas are decoded JSON (maps, slices, scalars): plain data.
 		reflect.DeepEqual(a.InputSchema, b.InputSchema) &&
 		reflect.DeepEqual(a.OutputSchema, b.OutputSchema) &&
@@ -61,13 +71,15 @@ func sameBinding(a, b *ResourceBinding) bool {
 		a.Language == b.Language &&
 		a.Action == b.Action &&
 		a.TypeAction == b.TypeAction &&
+		a.actionObservation == b.actionObservation &&
 		// Retained observation: identity of the plugin generation and the
 		// catalog digest, never its content (see resource.Observation.Same).
 		a.Observation.Same(b.Observation) &&
 		// Host read lanes are singletons: the handler calls this very lane.
 		sameLane(a.Logs, b.Logs) &&
+		sameLane(a.LogsV2, b.LogsV2) &&
 		sameLane(a.Metrics, b.Metrics) &&
-		sameLane(a.Graph, b.Graph) &&
+		sameLane(a.Facts, b.Facts) &&
 		// The rest is advertisement data copied from the plugin's catalog.
 		reflect.DeepEqual(a.Route, b.Route) &&
 		reflect.DeepEqual(a.Descriptor, b.Descriptor) &&
@@ -76,6 +88,7 @@ func sameBinding(a, b *ResourceBinding) bool {
 		reflect.DeepEqual(a.QuerySchema, b.QuerySchema) &&
 		reflect.DeepEqual(a.ActionDescriptor, b.ActionDescriptor) &&
 		reflect.DeepEqual(a.MetricDescriptors, b.MetricDescriptors) &&
+		a.metricsLeftOut == b.metricsLeftOut &&
 		reflect.DeepEqual(a.Types, b.Types)
 }
 

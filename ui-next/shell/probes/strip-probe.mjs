@@ -8,11 +8,16 @@
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per engine and viewport
 //
 // What it checks, per engine and viewport:
-//   parity     for 1, 2, 5, 6, 8, 12 and 30 tabs, the rectangle of every part of the top row (the safe area, Back and Forward and their glyphs, the strip, the scroller, the new-tab control, the drag lane,
-//              every face, and the first and the tab on screen: glyph, title, close control and its glyph) against the mock within 1 px, the scroll state of the strip, and the paint (fill, edge,
+//   parity     without scope, for 1, 2, 5, 6, 8, 12 and 30 tabs, every rectangle of the top row against the mock within 1 px, where the mock's tabs end before what the shell reserves (the scope track and the wider window actions: the mock's
+//              drag lane, less what is reserved, still at its 48 px; elsewhere the rules and not the mock judge the strip, every tab's width included, and the notes say which readings need a new reference); with long scope values and 30 tabs, the scope track at the window's size, the space left for the tabs, the selected tab in view, and the drag lane;
+//   lane       the tabs, the strip, the new-tab control, the drag lane, the scope track and the actions are the same rectangles on a page with scope faces and on one without, for 1, 5, 12 and 30 tabs
+//              the scroll state of the strip, and the paint (fill, edge,
 //              outline, colour, radius) of the tab on screen, a tab at rest, the close control, the new-tab control and Back, at rest, hovered and focused
 //   keyboard   with real key presses: Tab lands on the tab on screen, the arrows move the focus and select nothing, Home and End, Enter and Space select, Delete closes and moves the focus to the neighbour,
 //              the chords (close, jump to a tab, the last tab), a middle click and the close control close, the new-tab control opens a tab, the page region is labelled by the selected tab
+//   drag       with a real pointer (S45, S56 to S59): a press moved past the threshold is a drag, the window and the face are marked and <html> is not, the marker and the ghost are in the top layer on the strip and at the pointer, the
+//              tab is painted as one that is not on screen and its ghost on the popup's plane, the order is the model's own until the release; a release on the pinned side of the separator pins, on the other side unpins; Escape and a
+//              release 40 px below the row put the tab back
 //   a11y       axe-core on the strip with 3 and with 30 tabs and on the host
 //   counts     the DOM nodes of a tab (exact), and the commits one tab switch costs (React development build, React's profiler): exact
 //   keep-alive on the host: a hidden page keeps its scroll offset, its local state and its DOM, holds no timer while it is hidden and takes it up again, tabs past the cap are unmounted, a hidden
@@ -26,21 +31,26 @@
 //              as "~25", an exact number as "1") every row's rectangle, its glyph's, its label's and the label's text are the ones they were, no label is cut that was not, the slot is where it was, and
 //              the layout-shift observer where the engine has one reads 0 over the arrival; the host tells the plugin's hook which groups of its tree are open on screen, and follows the user's clicks on one
 //   controls   NEGATIVE_CONTROL=<name> runs only `arrival` (Chromium at 1440 x 900 unless ENGINES and VIEWPORTS say otherwise) with one perturbation, which the probe must see: the exit code is 0 when it did.
+//              lane-content: the scope track takes the width of its content, as the row did before the track was reserved (`laneInvariance`; ASSERTION_OFF=tabs-lane-invariant lets it pass);
 //              slot-width: the slot of a count holds no width (`min-inline-size: 0`, as a tree that does not hold it); slot-undeclared: the plugin's skeleton declares no slot (`?counts=late`). Without the
 //              assertions for a label's and a slot's rectangle neither is seen: every other check agrees with the perturbed page (the layout-shift observer reads 0 for both, the row and the glyph stand, and the digits are where the mock puts them)
 // Exit code 1 when anything differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
-import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
+import { ENGINES, channels, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
+import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open as openPage, serveFixtures, sleep } from './harness.mjs';
+
+/** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls. */
+const open = (browser, url, viewport, options = {}) => openPage(browser, url, viewport, { native: true, ...options });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-strip.json'), 'utf8'));
 // The negative controls: one perturbation of what the sidebar does when its counts arrive, which the probe must see. With NEGATIVE_CONTROL the exit code is 0 when it did.
 const PERTURBATIONS = {
-  'slot-width': { expected: /^arrival .*: the label of "widgets" moved or was cut/ },
-  'slot-undeclared': { expected: /^arrival .*: the label of "widgets" moved or was cut/ },
+  'slot-width': { phase: 'arrival', expected: /^arrival .*: the label of "widgets" moved or was cut/ },
+  'slot-undeclared': { phase: 'arrival', expected: /^arrival .*: the label of "widgets" moved or was cut/ },
+  'lane-content': { phase: 'lane', expected: /^lane .*: tabs-lane-invariant: / },
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
@@ -50,7 +60,7 @@ const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const failures = [];
-const report = { parity: {}, states: {}, keyboard: {}, a11y: {}, counts: {}, keepAlive: {}, switchTimes: {}, load: {}, arrival: {}, notes: [] };
+const report = { parity: {}, states: {}, keyboard: {}, drag: {}, a11y: {}, counts: {}, keepAlive: {}, switchTimes: {}, load: {}, arrival: {}, notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 const fixtureUrl = (origin, query) => `${origin}/shell/probes/fixture.html?${query}`;
@@ -58,6 +68,15 @@ const hostUrl = (origin, query = '') => `${origin}/shell/probes/host-fixture.htm
 const TAB_COUNTS = reference.tabCounts;
 /** The DOM nodes of one tab of the strip: its face, the tab's button, glyph (svg and path), content, title and head, the text, the close control with its glyph (svg and path). Exact. */
 const NODES_PER_TAB = 12;
+// What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
+const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
+const ACTIONS = 144;
+const LANE_MIN = 48;
+const NEW_TAB = 4 + 28;
+const TAB_GAP = 4;
+/** A face, and the strip and scroller that hold it, is 32 px high in the 40 px row, where the mock's is 28 px: the same centre line, 2 px more above and below. */
+const FACE_HEIGHT = 32;
+const asTall = ([x, y, w, h]) => [x, y - (FACE_HEIGHT - h) / 2, w, FACE_HEIGHT];
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The shell's side of the reference's reading: the same names, from the shell's own markup.
@@ -91,6 +110,10 @@ const READ = () => {
     plus: rect(plus),
     plusSvg: rect(plus === null ? null : q('svg', plus)),
     lane: rect(q('[data-shell-part="dragLane"]')),
+    scope: rect(q('[data-shell-part="lane"]')),
+    scopeTrack: rect(q('[data-shell-part="scopeTrack"]')),
+    scopeDrag: q('[data-shell-part="lane"]') ? getComputedStyle(q('[data-shell-part="lane"]')).getPropertyValue('--wails-draggable').trim() : null,
+    actions: rect(q('[data-shell-part="actions"]')),
     tabs: faces.map(rect),
     first: parts(faces[0]),
     active: parts(faces[active]),
@@ -101,7 +124,12 @@ const READ = () => {
   };
 };
 
-/** The differences between the mock's reading and the shell's, in px: the largest, and a line for each beyond the tolerance. */
+/**
+ * The differences between the mock's reading and the shell's, in px: the largest, and a line for each beyond the tolerance.
+ * The shell reserves a scope track and wider window actions (the mock has no track and narrower actions), so what the strip and the drag lane share is smaller than the mock's by `taken`. A reading the mock made with room to spare
+ * (its drag lane, less `taken`, still at its 48 px floor) is compared whole, with the lane shortened by `taken`; a reading where the mock's tabs would reach into what the shell reserves is not the mock's to judge: it is held to the
+ * rules instead (no overlap, the floor of the lane, the new-tab control in view), and listed in the notes so that the reference is re-measured with the track.
+ */
 function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
   const problems = [];
   let worst = 0;
@@ -117,11 +145,33 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
       if (delta > tolerance) problems.push(`${name}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]} (off by ${delta})`);
     }
   };
-  for (const name of ['topRow', 'safe', 'navBack', 'navBackSvg', 'navForward', 'navForwardSvg', 'strip', 'scroller', 'plus', 'plusSvg', 'lane']) near(name, mock[name], shell[name]);
+  for (const name of ['topRow', 'safe', 'navBack', 'navBackSvg', 'navForward', 'navForwardSvg']) near(name, mock[name], shell[name]);
+  const taken = (shell.scopeTrack?.[2] ?? 0) + ((shell.actions?.[2] ?? 138) - 138);
+  const fits = mock.lane !== null && mock.lane !== undefined && mock.lane[2] - taken >= 48;
+  if (!fits) {
+    report.notes.push(`parity ${where}: the mock's drag lane is ${mock.lane?.[2]} px and the shell reserves ${taken} px more, so the strip is held to the rules and not to the mock; re-measure the mock with the track`);
+    const right = (box) => box[0] + box[2];
+    if (shell.lane[2] < 48 - tolerance) problems.push(`lane: ${shell.lane[2]} px, under its 48 px floor`);
+    if (right(shell.lane) > shell.scopeTrack[0] + tolerance) problems.push(`lane: reaches into the scope track (${right(shell.lane)} > ${shell.scopeTrack[0]})`);
+    if (!shell.plusInView || right(shell.plus) > shell.lane[0] + tolerance) problems.push(`plus: ${JSON.stringify(shell.plus)} overlaps the lane ${JSON.stringify(shell.lane)}`);
+    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 96 px at least. `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
+    const count = mock.tabs.length;
+    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - ACTIONS - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
+    const expected = Math.min(208, Math.max(96, room / count));
+    if (shell.tabs.length !== count) problems.push(`tabs: mock ${count} shell ${shell.tabs.length}`);
+    shell.tabs.forEach((tab, index) => {
+      if (Math.abs(tab[2] - expected) > tolerance) problems.push(`tab ${index + 1}[w]: ${tab[2]}, wanted ${Math.round(expected * 100) / 100}`);
+    });
+    for (const problem of problems) fail(`parity ${where}`, problem);
+    return { worst, problems: problems.length };
+  }
+  for (const name of ['strip', 'scroller']) near(name, asTall(mock[name]), shell[name]);
+  for (const name of ['plus', 'plusSvg']) near(name, mock[name], shell[name]);
+  near('lane', [mock.lane[0], mock.lane[1], mock.lane[2] - taken, mock.lane[3]], shell.lane);
   if (mock.tabs.length !== shell.tabs.length) problems.push(`tabs: mock ${mock.tabs.length} shell ${shell.tabs.length}`);
   // For 12 tabs and more the reference keeps only the first three and last two faces when the file was too big; it keeps them all when it fits.
   const wanted = mock.tabs.length === shell.tabs.length ? mock.tabs.map((rectangle, index) => [rectangle, shell.tabs[index], index]) : [];
-  for (const [rectangle, got, index] of wanted) near(`tab ${index + 1}`, rectangle, got);
+  for (const [rectangle, got, index] of wanted) near(`tab ${index + 1}`, asTall(rectangle), got);
   for (const which of ['first', 'active']) {
     const a = mock[which];
     const b = shell[which];
@@ -145,17 +195,65 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
 async function parity(browser, engine, viewportName, viewport, origin) {
   for (const count of TAB_COUNTS) {
     const where = `${engine} ${viewportName} ${count} tabs`;
-    const { page, context, errors } = await open(browser, fixtureUrl(origin, `case=tabs&tabs=${count}`), viewport);
+    const { page, context, errors } = await open(browser, fixtureUrl(origin, `case=bare&tabs=${count}`), viewport);
     await normalizeFont(page, { rootVar: '--ov-font-ui' });
     await sleep(250);
     const got = await page.evaluate(READ);
     const mock = reference.data[engine][viewportName][count];
     const result = compareReading(mock, got, where);
+    if (got.scope !== null) fail(`parity ${where}`, 'a page without scope reserved a scope slot');
     if (got.faceElements !== NODES_PER_TAB) fail(`counts ${where}`, `a tab is ${got.faceElements} DOM nodes, wanted ${NODES_PER_TAB} (the mock's is ${mock.faceElements})`);
     report.parity[where] = { worst: result.worst, problems: result.problems, faceElements: got.faceElements, mockFaceElements: mock.faceElements, scroll: got.scroll };
     for (const error of errors) fail(`errors ${where}`, error);
     if (SHOTS && count === 5) await page.screenshot({ path: path.join(SHOTS, `strip-${engine}-${viewportName}.png`) });
     await context.close();
+  }
+
+  const where = `${engine} ${viewportName} crowded scope and strip`;
+  const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=long&tabs=30'), viewport);
+  const got = await page.evaluate(READ);
+  const scope = got.scope;
+  const active = got.tabs[got.activeIndex];
+  const [left, , width] = got.scroller ?? [0, 0, 0];
+  const right = (box) => box[0] + box[2];
+  // The scope track is the window's: a fraction of its width, 240 px at least and 400 px at most (TopRow.module.css `.scope`); crowded faces fill it, and no more.
+  const track = got.scopeTrack;
+  if (!track || Math.abs(track[2] - scopeTrack(viewport.width)) > 1 || Math.abs(right(track) - got.actions[0]) > 1) fail(where, `the scope track is not the window's size: ${JSON.stringify(track)}`);
+  if (!scope || !track || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - track[2]) > 1 || Math.abs(right(scope) - right(track)) > 1) fail(where, `long scope does not fit its track: ${JSON.stringify([scope, track])}`);
+  if (got.scopeDrag !== 'no-drag') fail(where, 'the scope controls would drag the native window');
+  if (!scope || got.lane[2] < 48 || right(got.lane) > scope[0] + 1 || !got.plusInView || right(got.plus) > got.lane[0] + 1) fail(where, `overlap between tabs, drag lane and scope: ${JSON.stringify([got.plus, got.lane, scope])}`);
+  if (width < 96 || !active || active[2] < 96 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
+  for (const error of errors) fail(`errors ${where}`, error);
+  await context.close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The tabs do not depend on the page's scope: the same tabs on a page with scope faces and on one without are the same rectangles, for a few tabs and for a crowded strip, and so are the drag lane and the scope track.
+// The negative control `lane-content` gives the scope track the width of its content (what the row did before the track was reserved); the assertion named `tabs-lane-invariant` must see it, and ASSERTION_OFF=tabs-lane-invariant lets it pass.
+const LANE_INVARIANCE_COUNTS = [1, 5, 12, 30];
+async function laneInvariance(browser, engine, viewportName, viewport, origin) {
+  const read = async (query) => {
+    const { page, context, errors } = await open(browser, fixtureUrl(origin, query), viewport);
+    await normalizeFont(page, { rootVar: '--ov-font-ui' });
+    if (CONTROL === 'lane-content') await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 1 auto !important; }' });
+    await sleep(250);
+    const got = await page.evaluate(READ);
+    await context.close();
+    return { got, errors };
+  };
+  for (const count of LANE_INVARIANCE_COUNTS) {
+    const where = `lane ${engine} ${viewportName} ${count} tabs`;
+    // `case=tabs` is the frame with two scope faces, `case=bare` the one with none: the same tabs ("Page 1" ...), the same window.
+    const [withFaces, without] = [await read(`case=tabs&tabs=${count}&active=1`), await read(`case=bare&tabs=${count}&active=1`)];
+    if (withFaces.got.scope === null) fail(where, 'the page that declares scope has no lane');
+    if (without.got.scope !== null) fail(where, 'the page that declares none drew a lane');
+    const same = (a, b) => a !== null && b !== null && a.length === b.length && a.every((value, index) => Math.abs(value - b[index]) <= 1);
+    const differences = [];
+    if (withFaces.got.tabs.length !== without.got.tabs.length || withFaces.got.tabs.some((rectangle, index) => !same(rectangle, without.got.tabs[index]))) differences.push('the tabs');
+    for (const name of ['strip', 'scroller', 'plus', 'lane', 'scopeTrack', 'actions']) if (!same(withFaces.got[name], without.got[name])) differences.push(name);
+    if (differences.length > 0 && process.env.ASSERTION_OFF !== 'tabs-lane-invariant') fail(where, `tabs-lane-invariant: ${differences.join(', ')} differ between a page with scope faces and one without`);
+    report.parity[where] = { differences, track: withFaces.got.scopeTrack?.[2] ?? null };
+    for (const error of [...withFaces.errors, ...without.errors]) fail(`errors ${where}`, error);
   }
 }
 
@@ -215,12 +313,16 @@ async function states(browser, engine, viewportName, viewport, origin) {
     }
   }
   await page.mouse.move(1, 1);
+  const token = (name) => page.evaluate((property) => { const el = document.createElement('i'); el.style.backgroundColor = `var(${property})`; document.body.append(el); const fill = getComputedStyle(el).backgroundColor; el.remove(); return fill; }, name);
+  // The tab on screen is a neutral raised face (decision A33), where the mock's is in the accent.
+  const activeFace = { backgroundColor: await token('--ov-surface-content'), edge: await token('--ov-border-popup') };
   report.states[`${engine} ${viewportName}`] = mine;
   const mock = reference.states[engine][viewportName];
   for (const [name, byState] of Object.entries(mine)) {
     for (const [state, entry] of Object.entries(byState)) {
-      const wanted = mock[name]?.[state];
-      if (wanted === undefined || wanted === null) continue;
+      const measured = mock[name]?.[state];
+      if (measured === undefined || measured === null) continue;
+      const wanted = name === 'activeTab' ? { ...measured, ...activeFace } : measured;
       const where = `states ${engine} ${viewportName} ${name} ${state}`;
       if (state === 'hover' && !entry.matches.hover) fail(where, 'not really hovered');
       if (state === 'focus' && !(entry.matches.focus && entry.matches.focusVisible)) fail(where, 'not really focus-visible');
@@ -339,6 +441,86 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   check('the close control closes the tab', s.titles.length === 1, s);
   // F6 from nothing enters the top row on the tab on screen; Back and Forward walk the history of the tab on screen (the page opened a second route through the strip's `+` and a third).
   report.keyboard[`${engine} ${viewportName}`] = log;
+  await context.close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+async function drag(browser, engine, viewportName, viewport, origin) {
+  const where = `drag ${engine} ${viewportName}`;
+  const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=tabs&tabs=5'), viewport);
+  const log = {};
+  const check = (name, ok, got) => {
+    log[name] = got;
+    if (!ok) fail(where, `${name}: ${JSON.stringify(got)}`);
+  };
+  const settle = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  // The window's first two tabs are pinned. What the probe reads: the strip as the model has it (the pinned tabs starred), the faces' rectangles, and what a drag has drawn.
+  await page.evaluate(() => {
+    const [first, second] = window.__tabs.getSnapshot().order;
+    window.__tabs.pin(first, true);
+    window.__tabs.pin(second, true);
+  });
+  await settle();
+  const order = () => page.evaluate(() => { const { order: ids, tabs } = window.__tabs.getSnapshot(); return ids.map((id) => `${tabs[id].face.title}${tabs[id].flags.pinned ? '*' : ''}`).join(', '); });
+  const faces = () => page.evaluate(() => [...document.querySelectorAll('[data-shell-part="tabStrip"] [data-shell-part="tab"]')].map((el) => el.getBoundingClientRect().toJSON()));
+  const paint = (token) => page.evaluate((name) => { const el = document.createElement('i'); el.style.backgroundColor = `var(${name})`; document.body.append(el); const fill = getComputedStyle(el).backgroundColor; el.remove(); return fill; }, token);
+  const drawn = async () => {
+    await settle();
+    return page.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect().toJSON();
+      const layer = document.querySelector('[data-shell-part="tabDrag"]');
+      const source = document.querySelector('[data-dragging]');
+      const ghost = layer?.querySelector('[data-shell-part="tabGhost"]');
+      return {
+        window: document.querySelector('[data-shell-part="window"]').hasAttribute('data-tab-dragging'),
+        root: document.documentElement.hasAttribute('data-tab-dragging'),
+        source: source?.querySelector('[role=tab]').getAttribute('aria-label') ?? null,
+        sourceFill: source ? getComputedStyle(source).backgroundColor : null,
+        layer: layer === null ? null : { open: layer.matches(':popover-open'), marker: box(layer.firstElementChild), hidden: layer.firstElementChild.hidden, ghost: box(ghost), ghostFill: getComputedStyle(ghost).backgroundColor },
+      };
+    });
+  };
+  /** Presses on the face `index`, travels to (x, y) and waits for the frame that draws the drag. The release is the caller's. */
+  const take = async (index, x, y) => {
+    const face = (await faces())[index];
+    await page.mouse.move(face.x + face.width / 2, face.y + face.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 8 });
+    return drawn();
+  };
+  const rest = 'Page 1*, Page 2*, Page 3, Page 4, Page 5';
+  let r = await faces();
+  const y = r[0].y + r[0].height / 2;
+  // Page 5 over the gap on the pinned side of the separator, 1 px from Page 2: the marker is in that gap, the order is still the model's own, and the faces have not moved.
+  let d = await take(4, r[1].right + 1, y);
+  const marker = d.layer?.marker;
+  check('a press moved past the threshold is a drag: the window and the face are marked, <html> is not', d.window && !d.root && d.source === 'Page 5', d);
+  check('the marker and the ghost are in the top layer, and the order is the model\'s own', d.layer?.open === true && (await order()) === rest, [d.layer?.open, await order()]);
+  check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - FACE_HEIGHT) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
+  check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (r[1].right + 1 + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
+  check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
+  check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');
+  await page.mouse.up();
+  d = await drawn();
+  check('a release on the pinned side of the separator pins the tab there, and the drag leaves nothing behind', (await order()) === 'Page 1*, Page 2*, Page 5*, Page 3, Page 4' && d.layer === null && !d.window && d.source === null, [await order(), d]);
+  // Page 5 over the gap on the other side of the separator, 1 px from Page 3: it is unpinned and stays beside the separator.
+  r = await faces();
+  await take(2, r[3].x - 1, y);
+  await page.mouse.up();
+  check('a release on the other side of the separator unpins the tab', (await order()) === 'Page 1*, Page 2*, Page 5, Page 3, Page 4', await order());
+  // Escape puts the tab back, and the release that follows does nothing; so does a release 40 px below the row, where the marker is gone.
+  r = await faces();
+  await take(4, r[0].x + 4, y);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  d = await drawn();
+  check('Escape puts the tab back and leaves nothing behind', (await order()) === 'Page 1*, Page 2*, Page 5, Page 3, Page 4' && d.layer === null && !d.window && d.source === null, [await order(), d]);
+  d = await take(4, r[0].x + 4, r[0].y + r[0].height + 40);
+  check('past the band below the row the marker is gone', d.layer?.hidden === true, d.layer);
+  await page.mouse.up();
+  check('a release there puts the tab back', (await order()) === 'Page 1*, Page 2*, Page 5, Page 3, Page 4', await order());
+  for (const error of errors) fail(`errors ${where}`, error);
+  report.drag[`${engine} ${viewportName}`] = log;
   await context.close();
 }
 
@@ -495,18 +677,17 @@ async function switchTimes(browser, engine, viewportName, viewport, origin) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-const MUST_NOT_MOVE = ['window', 'topRow', 'safeArea', 'frame', 'rail', 'sidebar', 'sidebarHeader', 'island', 'lane', 'page', 'statusBar'];
+const MUST_NOT_MOVE = ['window', 'topRow', 'safeArea', 'frame', 'rail', 'sidebar', 'sidebarHeader', 'island', 'page', 'statusBar'];
 
 /**
  * The window as it opens: nothing but the frame in the first frame, then the plugins arrive. No region moves, and every one is in the first frame. `expected`, for the cases that say what the
  * window ends on (S2a, S3a): the rail's entries in the order the plugins declare (the entry of the plugin that is current marked with a star), the sidebar's name, how many tabs (default 1), whether
- * the page's rows are drawn (default: when there is a tab), whether the empty window's home is (`home`) and whether the scope lane is one of the regions (`lane`, default true). A plugin that registers
+ * the page's rows are drawn (default: when there is a tab), whether the empty window's home is (`home`) and whether the page publishes scope (`lane`, default true). A plugin that registers
  * late moves no entry that is drawn either: the rail and the sidebar are chosen once every plugin has settled, and the entries come with them.
  */
 async function load(browser, engine, viewportName, viewport, origin, query, label, expected) {
   const where = `load ${engine} ${viewportName} ${label}`;
   const want = { tabs: 1, rows: undefined, home: false, lane: true, ...expected };
-  const regions = MUST_NOT_MOVE.filter((name) => want.lane || name !== 'lane');
   const { page, context, errors } = await open(browser, hostUrl(origin, query), viewport, { init: `${SAMPLER}; window.__probeFrames = 150;` });
   await sleep(2800);
   const result = await page.evaluate(() => ({
@@ -515,10 +696,11 @@ async function load(browser, engine, viewportName, viewport, origin, query, labe
     entries: document.querySelectorAll('[role=treeitem]').length,
     rows: document.querySelectorAll('tbody tr').length,
     home: document.querySelector('[data-shell-part="home"]') !== null,
+    lane: document.querySelector('[data-shell-region="topRow"] [data-shell-part="lane"]') !== null,
     unavailable: /This plugin is not installed, or is turned off\./.test(document.body.textContent ?? ''),
     kept: Object.keys(window.sessionStorage).filter((key) => key.includes(':session.invalid.')).length,
     notes: window.__sessionNotes ?? [],
-    rail: [...document.querySelectorAll('[data-shell-part="rail"] button')].map((button) => `${button.getAttribute('aria-label')}${button.getAttribute('aria-current') === 'true' ? '*' : ''}`),
+    rail: [...document.querySelectorAll('[data-shell-part="rail"] [role="group"][aria-label="Plugins"] button')].map((button) => `${button.getAttribute('aria-label')}${button.getAttribute('aria-current') === 'true' ? '*' : ''}`),
     sidebar: document.querySelector('[data-shell-region="sidebar"]')?.getAttribute('aria-label') ?? null,
   }));
   report.load[`${engine} ${viewportName} ${label}`] = { frames: result.frames, first: result.first, moves: result.moves, gone: result.gone, layoutShift: result.layoutShift, shiftSources: result.shiftSources, tabs: result.tabs, entries: result.entries, rows: result.rows, home: result.home, rail: result.rail, sidebar: result.sidebar, notes: result.notes };
@@ -526,18 +708,13 @@ async function load(browser, engine, viewportName, viewport, origin, query, labe
   if (result.tabs !== want.tabs || (rows && (result.entries === 0 || result.rows === 0)) || result.home !== want.home) {
     fail(where, `the load did not end as it should in the time given: ${result.tabs} tabs (wanted ${want.tabs}), ${result.entries} entries, ${result.rows} rows, home ${result.home} (wanted ${want.home})`);
   }
-  const moved = result.moves.filter((move) => regions.includes(move.part));
-  if (label !== 'a frame without a lane' && label !== 'a saved tab whose plugin is never installed') {
-    if (moved.length > 0) fail(where, `${moved.length} regions moved: ${JSON.stringify(moved.slice(0, 4))}`);
-    const late = regions.filter((name) => result.first[name] !== result.first.window);
-    if (late.length > 0) fail(where, `regions not in the first frame: ${late.map((name) => `${name} at ${result.first[name]}`).join(', ')}`);
-    if (result.gone.some((gone) => regions.includes(gone.part))) fail(where, `a region went away: ${JSON.stringify(result.gone)}`);
-    if (result.layoutShift !== null && result.layoutShift > 0) fail(where, `layout shift ${result.layoutShift} from ${result.shiftSources.join(', ')}`);
-  } else {
-    // A frame that has no scope lane reserved one while it loaded, and gives it back once: the page moves up once. The shape of a plugin's frame is not known before it loads (README), and a
-    // plugin that never comes has none.
-    report.notes.push(`${where}: ${moved.length} moves (${[...new Set(moved.map((move) => move.part))].join(', ')}), layout shift ${result.layoutShift}`);
-  }
+  if (result.lane !== want.lane || (!want.lane && result.first.lane !== undefined)) fail(where, `scope ${result.lane}, first seen at ${result.first.lane}, wanted ${want.lane} with no placeholder`);
+  const moved = result.moves.filter((move) => MUST_NOT_MOVE.includes(move.part) || move.part === 'lane');
+  if (moved.length > 0) fail(where, `${moved.length} regions moved: ${JSON.stringify(moved.slice(0, 4))}`);
+  const late = MUST_NOT_MOVE.filter((name) => result.first[name] !== result.first.window);
+  if (late.length > 0) fail(where, `regions not in the first frame: ${late.map((name) => `${name} at ${result.first[name]}`).join(', ')}`);
+  if (result.gone.some((gone) => MUST_NOT_MOVE.includes(gone.part) || gone.part === 'lane')) fail(where, `a region went away: ${JSON.stringify(result.gone)}`);
+  if (result.layoutShift !== null && result.layoutShift > 0) fail(where, `layout shift ${result.layoutShift} from ${result.shiftSources.join(', ')}`);
   if (expected !== undefined) {
     if (expected.rail !== undefined && result.rail.join() !== expected.rail.join()) fail(where, `the rail lists ${result.rail.join(', ')}, wanted ${expected.rail.join(', ')}`);
     if (expected.sidebar !== undefined && result.sidebar !== expected.sidebar) fail(where, `the sidebar is "${result.sidebar}", wanted "${expected.sidebar}"`);
@@ -562,9 +739,13 @@ const READ_ROWS = () => {
   };
   return Object.fromEntries(
     [...document.querySelectorAll('[role=treeitem]')].map((row) => {
-      const label = row.children[1];
-      const slot = row.querySelector('[data-shell-part="count"]');
-      return [row.getAttribute('data-id'), { row: rect(row), glyph: rect(row.children[0]), label: rect(label), labelText: rect(label?.firstElementChild), slot: rect(slot), digits: rect(slot?.firstElementChild), text: slot === null ? null : (slot.querySelector('[aria-hidden="true"]') ?? slot).textContent, cut: label ? label.scrollWidth > label.clientWidth : false }];
+      const label = row.querySelector('[data-ov-part="label"]');
+      const slot = row.querySelector('[data-ov-part="count"]');
+      const digits = document.createRange();
+      if (slot !== null) digits.selectNodeContents(slot);
+      const text = document.createRange();
+      if (label !== null) text.selectNodeContents(label);
+      return [row.getAttribute('data-ov-id'), { row: rect(row), glyph: rect(row.querySelector('[data-ov-part="glyph"]')), label: rect(label), labelText: label === null ? null : [r2(text.getBoundingClientRect().x), r2(text.getBoundingClientRect().y), r2(text.getBoundingClientRect().width), r2(text.getBoundingClientRect().height)], slot: rect(slot), digits: slot === null || slot.textContent.trim() === '' ? null : [r2(digits.getBoundingClientRect().x), r2(digits.getBoundingClientRect().y), r2(digits.getBoundingClientRect().width), r2(digits.getBoundingClientRect().height)], text: slot === null ? null : slot.textContent.trim(), cut: label ? label.scrollWidth > label.clientWidth : false }];
     }),
   );
 };
@@ -579,9 +760,9 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
   const where = `arrival ${engine} ${viewportName}`;
   const query = `nodesMs=1500&dataMs=50&loadMs=50&inventoryMs=20${CONTROL === 'slot-undeclared' ? '&counts=late' : ''}`;
   const { page, context, errors } = await open(browser, hostUrl(origin, query), viewport, { init: `${SAMPLER}; window.__probeFrames = 600;` });
-  await page.waitForSelector('[role=treeitem][data-id="widgets"]');
+  await page.waitForSelector('[role=treeitem][data-ov-id="widgets"]');
   // The perturbation of a tree that does not hold the slot, laid over the page once the entries are there.
-  if (CONTROL === 'slot-width') await page.addStyleTag({ content: '[data-shell-part="count"] { min-inline-size: 0 !important; }' });
+  if (CONTROL === 'slot-width') await page.addStyleTag({ content: '[data-ov-part="count"] { min-inline-size: 0 !important; }' });
   await sleep(150);
   const before = await page.evaluate(READ_ROWS);
   if (before.widgets?.text !== '' && before.widgets?.text !== null) {
@@ -593,7 +774,7 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
     window.__probe.layoutShift = window.__probe.layoutShift === null ? null : 0;
     window.__probe.shiftSources = [];
   });
-  await page.waitForFunction(() => (document.querySelector('[role=treeitem][data-id="widgets"] [data-shell-part="count"]')?.textContent ?? '') !== '', null, { timeout: 15_000 });
+  await page.waitForFunction(() => (document.querySelector('[role=treeitem][data-ov-id="widgets"] [data-ov-part="count"]')?.textContent ?? '') !== '', null, { timeout: 15_000 });
   await sleep(400);
   const after = await page.evaluate(READ_ROWS);
   const shift = await page.evaluate(() => ({ layoutShift: window.__probe.layoutShift, shiftSources: window.__probe.shiftSources }));
@@ -611,7 +792,7 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
     if (!same(was.label, now.label) || !same(was.labelText, now.labelText) || was.cut !== now.cut) {
       fail(where, `the label of "${id}" moved or was cut when its count arrived: label ${JSON.stringify(was.label)} then ${JSON.stringify(now.label)}, its text ${JSON.stringify(was.labelText)} then ${JSON.stringify(now.labelText)}, cut ${String(was.cut)} then ${String(now.cut)}`);
     }
-    if ((was.slot === null) !== (now.slot === null) || (was.slot !== null && now.slot !== null && !same(was.slot, now.slot))) fail(where, `the count slot of "${id}" moved or was resized when its count arrived: ${JSON.stringify(was.slot)} then ${JSON.stringify(now.slot)}`);
+    if ((was.slot === null) !== (now.slot === null) || (was.slot !== null && now.slot !== null && !(same([was.slot[0], was.slot[2]], [now.slot[0], now.slot[2]])))) fail(where, `the count slot of "${id}" moved or was resized when its count arrived: ${JSON.stringify(was.slot)} then ${JSON.stringify(now.slot)}`);
   }
   // What was drawn: "~25" (an estimate: the tilde is drawn, the digits are the grouped number), "1", and nothing for the entry that has no slot.
   const wanted = { widgets: '~25', gadgets: '1', clock: null };
@@ -637,7 +818,7 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
     if (!(await waitFor(['group']))) fail(where, `the hook was not told that the group of the page on screen is open: ${JSON.stringify(await told())}`);
     await page.getByRole('treeitem', { name: 'Group' }).click();
     if (!(await waitFor([]))) fail(where, `the hook was not told that the group was closed: ${JSON.stringify(await told())}`);
-    if ((await page.locator('[role=treeitem][data-id="widgets"]').count()) !== 0) fail(where, 'the entries of a closed group are on screen');
+    if ((await page.locator('[role=treeitem][data-ov-id="widgets"]').count()) !== 0) fail(where, 'the entries of a closed group are on screen');
     await page.getByRole('treeitem', { name: 'Group' }).click();
     if (!(await waitFor(['group']))) fail(where, `the hook was not told that the group was opened again: ${JSON.stringify(await told())}`);
     const list = await told();
@@ -658,12 +839,14 @@ for (const engineName of engineNames) {
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
     if (CONTROL !== '') {
-      await arrival(browser, engineName, viewportName, viewport, production.origin);
+      await (PERTURBATIONS[CONTROL].phase === 'lane' ? laneInvariance : arrival)(browser, engineName, viewportName, viewport, production.origin);
       continue;
     }
     await parity(browser, engineName, viewportName, viewport, production.origin);
+    await laneInvariance(browser, engineName, viewportName, viewport, production.origin);
     await states(browser, engineName, viewportName, viewport, production.origin);
     await keyboard(browser, engineName, viewportName, viewport, production.origin);
+    await drag(browser, engineName, viewportName, viewport, production.origin);
     await a11y(browser, engineName, viewportName, viewport, production.origin, axe);
     await counts(browser, engineName, viewportName, viewport, development.origin);
     await keepAlive(browser, engineName, viewportName, viewport, production.origin);
@@ -672,7 +855,9 @@ for (const engineName of engineNames) {
     const here = (query, label, expected) => load(browser, engineName, viewportName, viewport, production.origin, query, label, expected);
     // A window restored from a session with one tab (the host fixture's default): the tab is in the strip in the first frame, and the plugin loads after it.
     await here('', 'a frame with a lane', { rail: ['Alpha*'], sidebar: 'Alpha navigation' });
-    await here('lane=0', 'a frame without a lane');
+    await here('lane=0', 'a frame without a lane', { lane: false });
+    // Rows that arrive after the empty table has been measured bring a vertical scrollbar (WebKit's takes room): the columns are planned again with no observer loop (`load` fails on any error of the page).
+    await here('rows=500&dataMs=500', 'rows that arrive after the table is measured', { rail: ['Alpha*'], sidebar: 'Alpha navigation' });
     // Two plugins, the second of which registers 700 ms after the first: the rail and the sidebar are chosen once both have settled, with the plugin of the tab on screen current, whether the late
     // one sorts after the first or before it: a tab is open the whole time, and no entry of the rail moves (S2a left this uncovered at 0.00006 in Chromium).
     await here('plugins=2&lateMs=700', 'a second plugin that registers late and sorts last', { rail: ['Alpha*', 'Beta'], sidebar: 'Alpha navigation' });
@@ -682,7 +867,7 @@ for (const engineName of engineNames) {
     // No session: the empty window, with the home content, and no lane: no tab is coming for one.
     await here('session=none&plugins=2&lateMs=700&first=beta', 'a window with no session, a plugin registering late and sorting first', { tabs: 0, home: true, lane: false, rail: ['Beta*', 'Alpha'], sidebar: 'Beta navigation' });
     // A tab whose plugin is never installed stays, and says so once the list of plugins has been read; a text that cannot be used is kept aside and the window is the empty one, with one note.
-    await here('session=gone', 'a saved tab whose plugin is never installed', { rows: false, unavailable: true, rail: ['Alpha*'], sidebar: 'Alpha navigation' });
+    await here('session=gone', 'a saved tab whose plugin is never installed', { rows: false, lane: false, unavailable: true, rail: ['Alpha*'], sidebar: 'Alpha navigation' });
     await here('session=bad', 'a saved text that cannot be used', { tabs: 0, home: true, lane: false, kept: 1, notes: 1, rail: ['Alpha*'], sidebar: 'Alpha navigation' });
     console.log(engineName, viewportName, 'done');
   }

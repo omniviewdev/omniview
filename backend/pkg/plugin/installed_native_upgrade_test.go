@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -17,15 +22,13 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 )
 
 const installedNativeChildEnv = "OMNIVIEW_INSTALLED_NATIVE_TEST_CHILD"
@@ -37,7 +40,7 @@ type installedNativeReceipt struct {
 
 // The installed executable launches this test binary, like the existing activity
 // broker fixture. Compatible mode uses the real SDK controller and transport.
-// Wire2 mode freezes only the released native-v2 version gate, not old payloads
+// Wire3 mode freezes only the previous resource wire gate, not old payloads
 // or a shipping plugin binary. Public archive acceptance remains a separate gate.
 func TestInstalledNativeUpgradeChildProcess(t *testing.T) {
 	mode := os.Getenv(installedNativeChildEnv)
@@ -62,7 +65,7 @@ func TestInstalledNativeUpgradeChildProcess(t *testing.T) {
 	})
 	require.NoError(t, err)
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: (&config.PluginMeta{ID: id}).GenerateHandshakeConfig(),
+		HandshakeConfig: sdk.HandshakeConfig(id),
 		Plugins: goplugin.PluginSet{
 			"resource": &resourceplugin.GRPCPlugin{Impl: provider},
 			"lifecycle": &lc.Plugin{Impl: &lc.Server{
@@ -72,7 +75,7 @@ func TestInstalledNativeUpgradeChildProcess(t *testing.T) {
 		GRPCServer: func(options []grpc.ServerOption) *grpc.Server {
 			options = append(options, resourceplugin.ServerOptions()...)
 			options = append(options, grpc.UnaryInterceptor(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-				if request, ok := request.(*resourcepb.Request); ok && mode == "wire2" && request.GetVersion() != 2 {
+				if request, ok := request.(*resourcepb.Request); ok && mode == "wire3" && request.GetVersion() != 3 {
 					receipt, err := json.Marshal(installedNativeReceipt{PID: os.Getpid(), Version: request.GetVersion()})
 					if err != nil {
 						return nil, err
@@ -113,7 +116,7 @@ func newInstalledNativeManager(t *testing.T) (*pluginManager, hostresource.Contr
 	t.Cleanup(func() { require.NoError(t, service.Close()) })
 	controller := hostresource.NewController(pm.logger, nil, service.PluginStore, invocation.NewBoundary(nil))
 	controller.Run(context.Background())
-	pm.connfullControllers[sdktypes.CapabilityResource] = controller
+	pm.connfullControllers[capability.Resource] = controller
 	t.Cleanup(pm.Shutdown)
 
 	binary, err := os.Executable()
@@ -176,7 +179,7 @@ func assertInstalledNativeServing(t *testing.T, pm *pluginManager, controller ho
 	require.Equal(t, id, catalog.Provider)
 	require.Len(t, catalog.Types, 1)
 	require.Equal(t, resourceType, catalog.Types[0].Type, "the host must receive the child's native file catalog")
-	require.Equal(t, 1, pm.records[id].Backend.NegotiatedVersion(), "resource wire3 does not bump the process protocol")
+	require.Equal(t, 1, pm.records[id].Backend.NegotiatedVersion(), "the resource wire bump does not change the process protocol")
 	backend, ok := pm.records[id].Backend.(*plugintypes.ExternalBackend)
 	require.True(t, ok, "installed acceptance must cross the real process boundary")
 	pid := backend.ReattachConfig().Pid
@@ -185,38 +188,44 @@ func assertInstalledNativeServing(t *testing.T, pm *pluginManager, controller ho
 	return pid
 }
 
-func assertInstalledWire2Receipt(t *testing.T, id string) {
+func assertInstalledWire3Receipt(t *testing.T, id string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(os.Getenv("OMNIVIEW_INSTALLED_NATIVE_TEST_RECEIPTS"), id+".wire2.json"))
+	data, err := os.ReadFile(filepath.Join(os.Getenv("OMNIVIEW_INSTALLED_NATIVE_TEST_RECEIPTS"), id+".wire3.json"))
 	require.NoError(t, err, "rejection must reach the native wire-version gate")
 	var receipt installedNativeReceipt
 	require.NoError(t, json.Unmarshal(data, &receipt))
-	require.Equal(t, uint32(3), receipt.Version)
+	require.Equal(t, contract.ResourceWire, receipt.Version)
 	require.Positive(t, receipt.PID)
 	require.NotEqual(t, os.Getpid(), receipt.PID)
 }
 
-func TestInstalledNativeWire2RejectsAndRecovers(t *testing.T) {
+func TestInstalledNativeWire3RejectsAndRecovers(t *testing.T) {
 	pm, controller := newInstalledNativeManager(t)
 	const id = "installed-native"
 	const other = "unrelated-native"
-	installNativeProcessFixture(t, pm, other, "1.0.0", "wire3")
+	installNativeProcessFixture(t, pm, other, "1.0.0", "current")
 	_, err := pm.LoadPlugin(other, nil)
 	require.NoError(t, err)
 	otherPID := assertInstalledNativeServing(t, pm, controller, other, "native/object")
-	installNativeProcessFixture(t, pm, id, "1.0.0", "wire2")
+	installNativeProcessFixture(t, pm, id, "1.0.0", "wire3")
 
 	_, loadErr := pm.LoadPlugin(id, nil)
 	require.Error(t, loadErr)
-	assertInstalledWire2Receipt(t, id)
+	assertInstalledWire3Receipt(t, id)
 	var public apperror.AppError
 	require.NoError(t, json.Unmarshal([]byte(loadErr.Error()), &public), "load failure must remain a frontend-safe problem")
 	assert.Equal(t, id, public.Instance)
-	assert.Equal(t, "UNSUPPORTED", resource.ErrorCode(loadErr), "preserve the native transport rejection classification")
+	assert.Equal(t, http.StatusUnprocessableEntity, public.Status)
+	assert.Equal(t, plugintypes.IncompatibleSentence, public.Detail)
+	facts, refused := plugintypes.IncompatibilityOf(loadErr)
+	require.True(t, refused, "a refused wire is a plugin that needs an update")
+	assert.True(t, facts.Wire)
 	failed, err := pm.GetPlugin(id)
 	require.NoError(t, err)
 	assert.Equal(t, string(lifecycle.PhaseFailed), failed.Phase)
-	assert.NotEmpty(t, failed.LastError)
+	assert.Equal(t, plugintypes.IncompatibleSentence, failed.LastError)
+	require.NotNil(t, failed.Incompatible)
+	assert.True(t, failed.Incompatible.Wire)
 	require.Nil(t, pm.records[id].Backend, "rejected native process must not remain an owned runtime")
 	present, err := controller.HasPlugin(invocation.HostContext(context.Background()), id)
 	require.NoError(t, err)
@@ -224,7 +233,7 @@ func TestInstalledNativeWire2RejectsAndRecovers(t *testing.T) {
 	assert.Equal(t, otherPID, assertInstalledNativeServing(t, pm, controller, other, "native/object"))
 	require.NoError(t, pm.writePluginStateJSON())
 
-	archive := installedNativeArchive(t, id, "2.0.0", "wire3")
+	archive := installedNativeArchive(t, id, "2.0.0", "current")
 	_, err = pm.InstallPluginFromPath(archive)
 	require.NoError(t, err, "a compatible real subprocess must replace the failed installed generation")
 	writeInstalledNativeCatalog(t, id, "recovered/object")
@@ -250,10 +259,10 @@ func TestInstalledNativeWire2RejectsAndRecovers(t *testing.T) {
 	assert.FileExists(t, archive, "a successful local install must not consume its caller's archive")
 }
 
-func TestInstalledNativeWire2ReplacementRollsBack(t *testing.T) {
+func TestInstalledNativeWire3ReplacementRollsBack(t *testing.T) {
 	pm, controller := newInstalledNativeManager(t)
 	const id = "installed-native"
-	installNativeProcessFixture(t, pm, id, "2.0.0", "wire3")
+	installNativeProcessFixture(t, pm, id, "2.0.0", "current")
 	require.NoError(t, pm.pluginsRoot.MkdirAll(id+"/store", 0700))
 	require.NoError(t, pm.pluginsRoot.WriteFile(id+"/store/survivor", []byte("original user data"), 0600))
 	_, err := pm.LoadPlugin(id, nil)
@@ -264,7 +273,7 @@ func TestInstalledNativeWire2ReplacementRollsBack(t *testing.T) {
 	require.NoError(t, err)
 	beforeIdentity, err := pm.pluginsRoot.DirectoryIdentity(id)
 	require.NoError(t, err)
-	archive := installedNativeArchive(t, id, "3.0.0", "wire2")
+	archive := installedNativeArchive(t, id, "3.0.0", "wire3")
 	beforeArchive, err := os.ReadFile(archive)
 	require.NoError(t, err)
 	emitter := &testRecordingEmitter{}
@@ -272,7 +281,7 @@ func TestInstalledNativeWire2ReplacementRollsBack(t *testing.T) {
 
 	_, err = pm.InstallPluginFromPath(archive)
 	require.Error(t, err)
-	assertInstalledWire2Receipt(t, id)
+	assertInstalledWire3Receipt(t, id)
 	info, err := pm.GetPlugin(id)
 	require.NoError(t, err)
 	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)

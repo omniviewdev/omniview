@@ -1,13 +1,48 @@
 // Closed scales for every stylesheet of the new trees: `packages/kit/src` and `ui-next`. Each allow-list is built from the token
 // manifest, so a step added to a scale is allowed here by the same commit that generates its token. Built-in rules only.
-import { FONT_SIZES, LINE_HEIGHTS, RADII, SPACING } from './tokens/manifest.ts';
+import { FONT_SIZES, LINE_HEIGHTS, RADII, SPACING, SURFACE_FILLS } from './tokens/manifest.ts';
+
+// Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
+const DEPTH_MATH = '/calc\\((?![^;]*--ov-text-scale)[^;]*(?:\\*\\s*(?!1px\\b)\\d*\\.?\\d+px|(?<![\\w.])(?!1px\\b)\\d*\\.?\\d+px\\s*\\*)/i';
+const FIELD_LITERALS = { width: ['/^(?:112|280|320)px$/'] };
 
 const alternatives = (values) => values.join('|');
+
+// A plane that has a material surface (`SURFACE_FILLS`) is opaque as a `--ov-bg-*` colour, so a background painted with it stays solid when the
+// window is translucent while everything around it fades. A surface paints its
+// `--ov-surface-<role>`; a part that content scrolls under (a sticky header or column) paints `--ov-surface-<role>-cover`. A root surface that
+// is meant to stay opaque says so with a disable comment and its reason.
+const PLANES = [...new Set(Object.values(SURFACE_FILLS).map(({ colour }) => colour))];
+const PLANE_PAINT = `/var\\(--ov-(?:${alternatives(PLANES)})\\)/`;
+const PLANE_PROPERTIES = '/^background(?:-color|-image)?$/';
+const planeMessage = (property, value) => new RegExp(PLANE_PAINT.slice(1, -1)).test(value)
+  ? `${value} in ${property} ignores the window's material and opacity: paint var(--ov-surface-<role>) on a surface, or var(--ov-surface-<role>-cover) on a sticky part that content passes under.`
+  : `Unexpected value "${value}" for property "${property}"`;
+const disallowedValues = (entries) => [entries, { message: planeMessage }];
 const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
+// The layout tokens (the indentation scale and the page padding) and calc() of them and of a part's private depth, with unitless numbers only: no literal length gets in.
+const layoutName = 'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|disclosure-size|glyph-size)\\)';
+const layoutCalc = `calc\\((?:${layoutName}|var\\(--_depth\\)|[\\d.\\s*+/-])+\\)`;
+const layout = `(?:${layoutName}|${layoutCalc})`;
+// A negative step of the scale: a part bleeds past its container's edge, or takes its focus gutter back from the layout around it (docs/ui-next/status/ux-layout.md).
+const bleed = `calc\\(-1 \\* ${spacing}\\)`;
 const radius = `var\\(--ov-radius-(?:${alternatives(Object.keys(RADII))})\\)`;
 // One to four values of a shorthand, each a step of the scale (or one of the extras).
 const sides = (value) => `/^${value}(?: ${value}){0,3}$/`;
 const colour = `(?:var\\(--ov-[a-z0-9-]+\\)|var\\(--_[a-z0-9-]+\\)|transparent|currentcolor|inherit|none)`;
+const colourFunctions = ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix'];
+
+// The properties the kit refuses, each with what to do instead; `property-disallowed-list` has one message for the rule, so it is a function of the property.
+const SELECTION_MESSAGE = 'Text is not selectable by default (styles/base.css). To make content selectable put data-ov-selectable on it (Text: selectable).';
+const refusals = [
+  { pattern: /^(?:backdrop-filter|text-shadow)$/, message: 'The kit paints no backdrop filter and no text shadow.' },
+  { pattern: /^--(?!_)/, message: 'Declare only private custom properties here: --_name. Tokens are generated.' },
+  { pattern: /^(?:-webkit-)?user-select$/, message: SELECTION_MESSAGE },
+];
+const refuse = (entries) => [
+  entries.map(({ pattern }) => pattern),
+  { message: (property) => entries.find(({ pattern }) => pattern.test(property))?.message },
+];
 
 const spacingProperties = (kind) =>
   `/^(?:${kind}(?:-(?:block|inline)(?:-(?:start|end))?|-(?:top|right|bottom|left))?)$/`;
@@ -15,18 +50,25 @@ const spacingProperties = (kind) =>
 export default {
   // A var() of a custom property that is declared nowhere is an error; the generated stylesheet is the reference.
   referenceFiles: ['src/generated/tokens.css'],
+  plugins: ['./stylelint/layout.mjs'],
   rules: {
+    // The layout and focus-ring rules (stylelint/layout.mjs).
+    'ov/scroll-region-no-ring': true,
+    'ov/focus-ring': true,
     'no-unknown-custom-properties': true,
     // A fallback would hide a misspelled token (the old library read 84 undefined names, most of them with a fallback).
-    'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/'] },
+    // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
+    // counting the buttons a field carries (docs/ui-next/status/field-column-align.md). A literal of the scale is how a part came to size its inner field
+    // instead of its box. `min-` and `max-` sizes and a size in a function are a place's own, not the scale's.
+    'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH], [PLANE_PROPERTIES]: [PLANE_PAINT], ...FIELD_LITERALS }),
     'declaration-no-important': true,
     'at-rule-disallowed-list': ['import'],
     // The kit and the host define no token of their own: a custom property declared here is private to its file and starts
     // with an underscore (--_name). Tokens are defined in the generated stylesheet only.
-    'property-disallowed-list': [['backdrop-filter', 'text-shadow', '/^--(?!_)/'], { message: 'Declare only private custom properties here: --_name. Tokens are generated.' }],
+    'property-disallowed-list': refuse(refusals),
     'color-no-hex': true,
     'color-named': 'never',
-    'function-disallowed-list': ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix'],
+    'function-disallowed-list': colourFunctions,
     // The kit writes no rule for html, body or *; the host's reset is the one exception (see overrides).
     'selector-disallowed-list': [['/^\\*/', '/^(?:html|body)(?![\\w-])/'], { message: 'Style your own element. Document-level rules belong to the host entry.' }],
     'declaration-property-value-allowed-list': {
@@ -37,19 +79,51 @@ export default {
       'line-height': [`/^var\\(--ov-lh-(?:${alternatives(LINE_HEIGHTS)})\\)$/`, 'inherit'],
       'letter-spacing': ['normal'],
       'font-family': ['/^var\\(--ov-font-(?:ui|code)\\)$/', 'inherit'],
-      '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|0)`)],
-      [spacingProperties('padding')]: [sides(`(?:${spacing}|0)`)],
-      [spacingProperties('margin')]: [sides(`(?:${spacing}|0|auto)`)],
+      '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|${layout}|0)`)],
+      [spacingProperties('padding')]: [sides(`(?:${spacing}|${layout}|0)`)],
+      [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|${bleed}|0|auto)`)],
       '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [sides(`(?:${radius}|50%|0)`)],
       '/^(?:color|background-color|border-color|outline-color|fill|stroke|caret-color|accent-color)$/': [`/^${colour}$/`],
     },
   },
   overrides: [
     {
+      // A host page places its content with layout parts: no negative margin, no subtracted size, no literal padding.
+      files: ['../../ui-next/**/*.css'],
+      rules: { 'ov/page-layout': true },
+    },
+    {
+      // The one stylesheet that declares user-select: the selection policy of the window (see its comment).
+      files: ['src/styles/base.css'],
+      rules: { 'property-disallowed-list': refuse(refusals.filter(({ message }) => message !== SELECTION_MESSAGE)) },
+    },
+
+    {
+      // An example stage is a box a part is shown in, not a field: it may be any width. It is the root surface of its example, so it may paint a plane.
+      files: ['src/**/*.examples.module.css'],
+      rules: { 'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH] }) },
+    },
+
+    {
+      // The tree internals own the depth math that derives from the tokens.
+      files: ['src/components/Tree/**/*.css'],
+      rules: { 'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/'], [PLANE_PROPERTIES]: [PLANE_PAINT], ...FIELD_LITERALS }) },
+    },
+
+    {
       // The generated stylesheet is where tokens, hex and colour functions are defined.
       files: ['src/generated/**/*.css'],
       rules: {
         'color-no-hex': null,
+        'function-disallowed-list': colourFunctions.filter((fn) => fn !== 'rgb' && fn !== 'color-mix'),
+        // Only generated shadow tokens may mix their theme's shadow color with transparency.
+        'declaration-property-value-disallowed-list': {
+          '/.*/': ['/var\\(--ov-[^)]*,/'],
+          '/^(?!--ov-shadow-(?:popup|tooltip)$|--ov-surface-[a-z-]+-cover$)/': ['/color-mix\\(/i'],
+          '/^--ov-shadow-(?:popup|tooltip)$/': ['/color-mix\\((?!in srgb, var\\(--ov-shadow-color\\) [\\d.]+%, transparent\\))/i'],
+          // A cover mixes its own surface's RGB, at the surface's share, onto the plane under it (renderThemeRule.ts).
+          '/^--ov-surface-[a-z-]+-cover$/': ['/color-mix\\((?!in srgb, rgb\\([\\d ]+\\) max\\()/i'],
+        },
         'property-disallowed-list': null,
         'declaration-property-value-allowed-list': null,
         'no-unknown-custom-properties': null,

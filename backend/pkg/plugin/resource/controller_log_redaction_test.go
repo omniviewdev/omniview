@@ -87,7 +87,7 @@ func newLeakTestController(t *testing.T) (*controller, *recordingBackend) {
 	ctrl, ok := built.(*controller)
 	require.True(t, ok, "NewController returned %T", built)
 	ctrl.emitter = newRecordingEmitter()
-	t.Cleanup(ctrl.actions.stopAll)
+	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	t.Cleanup(func() {
 		ctrl.pluginsMu.Lock()
 		defer ctrl.pluginsMu.Unlock()

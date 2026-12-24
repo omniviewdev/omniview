@@ -1,5 +1,12 @@
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react';
+import { fallbackOf } from '../../shared/visualRef';
+import { BrandMark } from '../BrandMark';
+import { isBrandMarkId } from '../BrandMark/marks';
+import { Count } from '../Count';
+import { countText } from '../Count/Count';
 import { Icon } from '../Icon';
+import { KeyHint } from '../KeyHint';
+import { ResourceGlyph } from '../ResourceGlyph';
 import { rowAt, type MenuController, type MenuLevel, type MenuView } from './controller';
 import type { MenuKeyHint, MenuModel, MenuRow } from './items';
 import { placeMenu, type MenuPlacement, type MenuPosition } from './placement';
@@ -12,7 +19,8 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
   const metadata = typeof entry.metadata === 'string' ? entry.metadata : entry.metadata?.text;
   const metadataIcon = typeof entry.metadata === 'object' ? entry.metadata.icon : undefined;
   const radio = row.role === 'menuitemradio';
-  const description = [reason, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.shortcut];
+  const intent = useIntent(entry.onIntent);
+  const description = [reason ?? entry.tip, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.count === undefined ? undefined : countText(entry.count), entry.shortcut];
   for (const hint of entry.hints ?? []) {
     description.push(`${hint.spokenKeys ?? hint.keys}: ${hint.label}`);
   }
@@ -25,8 +33,12 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
       tabIndex={-1}
       className={styles.item}
       data-ov-menu-item={row.index}
+      onPointerEnter={intent?.onPointerEnter}
+      onPointerLeave={intent?.onPointerLeave}
+      onFocus={intent?.onFocus}
+      onBlur={intent?.onBlur}
       data-ov-destructive={entry.destructive === true ? '' : undefined}
-      data-ov-tip={reason}
+      data-ov-tip={reason ?? entry.tip}
       aria-label={entry.label}
       aria-description={described || undefined}
       aria-disabled={row.disabled || undefined}
@@ -40,22 +52,79 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
           {radio ? null : <Icon name={row.checked === 'mixed' ? 'minus' : 'check'} />}
         </span>
       ) : null}
-      {entry.icon === undefined ? null : (
+      {isBrandMarkId(entry.brand) ? (
+        <span className={styles.icon} data-ov-menu-icon="">
+          <BrandMark brand={entry.brand} icon={entry.icon ?? 'box'} size={16} />
+        </span>
+      ) : entry.visual === undefined ? (entry.icon === undefined ? null : (
         <span className={styles.icon} data-ov-menu-icon="">
           <Icon name={entry.icon} />
         </span>
-      )}
-      <span className={styles.label} data-ov-menu-clip="">{entry.label}</span>
-      {entry.metadata === undefined ? null : (
-        <span className={styles.metadata} data-ov-menu-metadata="" data-ov-metadata-icon={metadataIcon === undefined ? undefined : ''}>
-          {metadataIcon === undefined ? null : <Icon name={metadataIcon} />}
-          <span className={styles.metadataText} data-ov-menu-clip="">{metadata}</span>
+      )) : (
+        <span className={styles.icon} data-ov-menu-icon="">
+          <ResourceGlyph visual={entry.visual.visual} type={entry.visual.type} fallback={entry.icon ?? fallbackOf(entry.visual)} size={16} />
         </span>
       )}
-      {entry.shortcut === undefined ? null : <span className={styles.shortcut}><kbd>{entry.shortcut}</kbd></span>}
+      <span className={styles.label} data-ov-menu-clip="">{entry.label}</span>
+      {entry.metadata === undefined && entry.count === undefined ? null : (
+        <span className={styles.metadata} data-ov-menu-metadata="" data-ov-metadata-icon={metadataIcon === undefined ? undefined : ''}>
+          {metadataIcon === undefined ? null : <Icon name={metadataIcon} />}
+          {entry.metadata === undefined ? null : <span className={styles.metadataText} data-ov-menu-clip="">{metadata}</span>}
+          {entry.count === undefined ? null : <Count value={entry.count} />}
+        </span>
+      )}
+      {entry.shortcut === undefined ? null : <span className={styles.shortcut}><KeyHint keys={entry.shortcut} /></span>}
       {submenu === undefined ? null : <span className={styles.arrow}><Icon name="chevron-right" /></span>}
     </button>
   );
+}
+
+type Intent = NonNullable<MenuRow['entry']['onIntent']>;
+
+/** The handlers that tell an item's intent, and `off` for whatever is still on when the item goes away: a menu that closes gives no leave and may give no blur. */
+function useIntent(onIntent: Intent | undefined) {
+  const told = useRef(new Map<'pointer' | 'focus', Intent>());
+  useEffect(() => {
+    const held = told.current;
+    return () => {
+      for (const [how, to] of held) {
+        to('off', how);
+      }
+
+      held.clear();
+    };
+  }, []);
+  if (onIntent === undefined) {
+    return undefined;
+  }
+
+  const on = (how: 'pointer' | 'focus') => {
+    told.current.set(how, onIntent);
+    onIntent('on', how);
+  };
+
+  const off = (how: 'pointer' | 'focus') => {
+    const to = told.current.get(how);
+    told.current.delete(how);
+    to?.('off', how);
+  };
+
+  return {
+    onPointerEnter: (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') {
+        on('pointer');
+      }
+    },
+    onPointerLeave: () => {
+      off('pointer');
+    },
+    onFocus: () => {
+      on('focus');
+    },
+    onBlur: () => {
+      off('focus');
+    },
+  };
 }
 
 type RowsProps = { readonly nodes: MenuModel['nodes']; readonly expanded: Expanded | undefined };
@@ -87,10 +156,7 @@ function Hints({ hints }: { readonly hints: readonly MenuKeyHint[] | undefined }
   return (
     <span className={styles.hints}>
       {hints?.map((hint) => (
-        <span className={styles.hint} key={`${hint.keys}:${hint.label}`}>
-          <kbd>{hint.keys}</kbd>
-          <span>{hint.label}</span>
-        </span>
+        <KeyHint key={`${hint.keys}:${hint.label}`} keys={hint.keys} label={hint.label} />
       ))}
     </span>
   );
@@ -99,9 +165,19 @@ function Hints({ hints }: { readonly hints: readonly MenuKeyHint[] | undefined }
 type PanelProps = {
   readonly controller: MenuController;
   readonly level: MenuLevel;
-  readonly child: MenuLevel | undefined;
-  readonly view: Pick<MenuView, 'ownerId' | 'mode' | 'rtl'>;
+  readonly view: MenuView;
+  readonly parentPlaced?: boolean;
 };
+
+/** How far the first item's top is below the panel's top: a panel beside a row or a trigger is moved up by it, so that the item lines up with what opened it. */
+function leadOf(popup: HTMLDivElement, mode: MenuView['mode']): number {
+  const win = popup.ownerDocument.defaultView;
+  const border = Number.parseFloat(win?.getComputedStyle(popup).borderTopWidth ?? '') || 1;
+  const first = popup.querySelector<HTMLElement>('[data-ov-menu-item]:not([aria-disabled="true"])') ??
+    popup.querySelector<HTMLElement>('[data-ov-menu-item]');
+  const offset = first?.offsetTop ?? 0;
+  return border + (offset > 0 ? offset : mode === 'context' ? 6 : 8);
+}
 
 function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElement): MenuPosition {
   const position = level.position;
@@ -110,21 +186,20 @@ function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElem
   }
 
   if (position.kind === 'trigger') {
+    if (mode === 'flyout') {
+      const rect = position.element.getBoundingClientRect();
+      return { kind: 'beside', panel: rect, rowTop: rect.top, lead: leadOf(popup, mode), side: undefined };
+    }
+
     return { kind: 'trigger', rect: position.element.getBoundingClientRect(), align: mode === 'dropdown' ? 'end' : 'start' };
   }
 
   const side = position.panel.getAttribute('data-ov-side');
-  const win = popup.ownerDocument.defaultView;
-  const border = Number.parseFloat(win?.getComputedStyle(popup).borderTopWidth ?? '') || 1;
-  const first = popup.querySelector<HTMLElement>('[data-ov-menu-item]:not([aria-disabled="true"])') ??
-    popup.querySelector<HTMLElement>('[data-ov-menu-item]');
-  const offset = first?.offsetTop ?? 0;
-  const lead = border + (offset > 0 ? offset : mode === 'dropdown' ? 8 : 6);
   return {
     kind: 'branch',
     panel: position.panel.getBoundingClientRect(),
     rowTop: position.row.getBoundingClientRect().top,
-    lead,
+    lead: leadOf(popup, mode),
     side: side === 'left' || side === 'right' ? side : undefined,
   };
 }
@@ -132,7 +207,8 @@ function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElem
 /** Compute the tip once at the final width, before the button receives keyboard focus. */
 function describeClippedRows(popup: HTMLDivElement, level: MenuLevel) {
   for (const button of popup.querySelectorAll<HTMLButtonElement>('[data-ov-menu-item]')) {
-    let tip = rowAt(level, button)?.reason;
+    const row = rowAt(level, button);
+    let tip = row?.reason ?? row?.entry.tip;
     for (const part of button.querySelectorAll<HTMLElement>('[data-ov-menu-clip]')) {
       const text = part.textContent;
       if (text && part.scrollWidth > part.clientWidth + 1) {
@@ -142,14 +218,18 @@ function describeClippedRows(popup: HTMLDivElement, level: MenuLevel) {
 
     if (tip !== undefined && button.getAttribute('data-ov-tip') !== tip) {
       button.setAttribute('data-ov-tip', tip);
+    } else if (tip === undefined && button.hasAttribute('data-ov-tip')) {
+      button.removeAttribute('data-ov-tip');
     }
   }
 }
 
-export function MenuPanel({ controller, level, child, view: { ownerId, mode, rtl } }: PanelProps): ReactElement {
+export function MenuPanel({ controller, level, view, parentPlaced = true }: PanelProps): ReactElement {
+  const { ownerId, mode, rtl } = view;
+  const child = view.levels[level.depth + 1];
   const ref = useRef<HTMLDivElement>(null);
-  const shown = useRef(false);
-  const [placement, setPlacement] = useState<MenuPlacement>();
+  const measured = useRef<MenuLevel>(undefined);
+  const [layout, setLayout] = useState<{ level: MenuLevel; placement: MenuPlacement }>();
   const [focused, setFocused] = useState<number>();
 
   useLayoutEffect(() => {
@@ -158,36 +238,54 @@ export function MenuPanel({ controller, level, child, view: { ownerId, mode, rtl
       return undefined;
     }
 
-    const detach = controller.attachPanel(level, popup);
-    // React replays layout effects in Strict Mode. A single mounted panel only enters the top layer once.
-    if (!shown.current) {
-      popup.showPopover?.();
-      shown.current = true;
-      const viewport = popup.ownerDocument.documentElement;
-      setPlacement(placeMenu(positionOf(level, mode, popup), popup.getBoundingClientRect(), {
-        width: viewport.clientWidth, height: viewport.clientHeight,
-      }, rtl));
-    }
-
-    return detach;
-  }, [controller, level, mode, rtl]);
+    return controller.attachPanel(level, popup);
+  }, [controller, level]);
 
   useLayoutEffect(() => {
-    if (placement !== undefined) {
-      const popup = ref.current;
-      if (popup !== null) {
-        describeClippedRows(popup, level);
-      }
-
-      controller.focusInitial(level);
+    const popup = ref.current;
+    if (!parentPlaced || popup === null || measured.current === level) {
+      return;
     }
-  }, [controller, level, placement]);
+
+    // Enter the top layer once per opening, including Strict Mode replays. Measure children after their parent is placed.
+    if (measured.current === undefined) {
+      popup.showPopover?.();
+    }
+
+    measured.current = level;
+    const viewport = popup.ownerDocument.documentElement;
+    const position = positionOf(level, mode, popup);
+    if (level.depth === 0) {
+      controller.anchor(level, position.kind === 'trigger' ? position.rect : position.kind === 'beside' ? position.panel : undefined);
+    }
+
+    const size = popup.getBoundingClientRect();
+    // Keep an already-capped body scrolled. Its clipped content still counts toward the natural height used to place it.
+    const body = popup.style.getPropertyValue('--_max-height') === '' ? null : popup.firstElementChild;
+    const natural = body === null ? size : { width: size.width, height: size.height + Math.max(0, body.scrollHeight - body.clientHeight) };
+    setLayout({ level, placement: placeMenu(position, natural, {
+      width: viewport.clientWidth, height: viewport.clientHeight,
+    }, rtl) });
+  }, [controller, level, mode, parentPlaced, rtl]);
+
+  useLayoutEffect(() => {
+    const popup = ref.current;
+    if (layout?.level === level && popup !== null) {
+      describeClippedRows(popup, level);
+      controller.panelReady(level);
+      if (level.focus === 'none') {
+        const active = popup.ownerDocument.activeElement;
+        setFocused(popup.contains(active) ? rowAt(level, active)?.index : undefined);
+      }
+    }
+  }, [controller, layout, level]);
 
   const expanded = child?.position.kind === 'branch' ? { index: child.position.parentIndex, id: child.id } : undefined;
   const active = focused ?? expanded?.index;
   const { model } = level;
+  const placement = layout?.placement;
 
-  return (
+  const panel = (
     <div
       ref={ref}
       id={level.id}
@@ -237,7 +335,7 @@ export function MenuPanel({ controller, level, child, view: { ownerId, mode, rtl
       }}
       onPointerMove={(event) => {
         if (event.pointerType !== 'touch') {
-          controller.pointerMove(level, rowAt(level, event.target));
+          controller.pointerMove(level, rowAt(level, event.target), event.clientX, event.clientY);
         }
       }}
       onPointerLeave={() => {
@@ -268,4 +366,10 @@ export function MenuPanel({ controller, level, child, view: { ownerId, mode, rtl
       )}
     </div>
   );
+  return <>
+    {panel}
+    {child === undefined ? null : (
+      <MenuPanel key={child.epoch} controller={controller} level={child} view={view} parentPlaced={parentPlaced && layout?.level === level} />
+    )}
+  </>;
 }

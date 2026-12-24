@@ -1,13 +1,23 @@
-// The process behind the seam's connections fixture (`fixture-f-conn`, ui-next/plugins/fixture/build.mjs, `buildConnectionsProcess`): a plugin backend with a `resource` capability that serves TWO connections,
-// so that the checks of the connection picker, the Home page and the palette have real connections to list, start and fail to start, in the real host.
+// The process behind the seam's connections fixture (`fixture-f-conn`, ui-next/plugins/fixture/build.mjs, `buildConnectionsProcess`) and behind the owner of the extension pair (`fixture-x-owner`, `writeExtensionPair`, which needs a connection to place its
+// points in): a plugin backend with a `resource` capability that serves TWO connections,
+// so that the checks of the connection picker, the Home page and the palette have real connections to list, start and fail to start, in the real host. Each says a `Description` besides its name (the SDK's secondary
+// text for a connection: the host lists the whole connection, and its Home and its picker draw the line under the name); `src/connection.test.ts` holds the page's copy of every fact stated here to this file.
 //
 //	north-57a082bd74   starts after about 300 ms (a "connecting" state is visible)
 //	south-0c3d9e1f42   starts as the file `connection-mode` next to bin/ says: no file or `ok` starts it at once, `unauthorized` fails it
-//	                   with the SDK's UNAUTHORIZED class, `unreachable` with its UNAVAILABLE class (the server did not answer), `hang` keeps
-//	                   the start waiting for 20 s (it ends at once when the host cancels it)
+//	                   with the SDK's UNAUTHORIZED class, `unreachable` with its UNAVAILABLE class (the server did not answer),
+//	                   `unreachable-path` with the same class and a sentence that names a path under a home directory (a sentence the
+//	                   host never shows: it refuses it and says its own for the class, so a check can tell the plugin's text from the host's),
+//	                   `hang` keeps the start waiting for 20 s (it ends at once when the host cancels it)
 //
 // The file is read on every start, so a check can change it between two presses. A failed start leaves the process running and both connections configured: the SDK keeps a failed start as FAILED until the
 // next start or stop. One resource type, `fixture::v1::Item`, makes the controller valid; it lists three records whose names depend on the connection.
+//
+// A file `connections` next to bin/ gives the process other connections in the place of those two, as a JSON list of `{id, name, description}`: the contributor of the extension pair has a backend of its own that serves one (`writeExtensionPair`), which is how a check tells its data from the
+// owner's, whose process is this same program. Such a connection can be listed and checked, and it has no records and cannot be started.
+//
+// The process declares one setting, `note`, so that the host's Settings has a page for the plugin (LH1: a custom page asks Settings to open on its own plugin's page, and a plugin that declares no setting has no page there to open on). Each connection may hold its own (LH5: `ConnectionOverridable`),
+// and the setting refuses the one note `refused`, in its own words (`refuseWord`): the seam's phase `connection-settings` reads and writes it through `context.settings.connection`.
 //
 //nolint:exhaustruct // A fixture sets the fields its one resource type needs; the SDK's other fields take their zero values on purpose.
 package main
@@ -15,37 +25,66 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/ui-next/plugins/fixture/activityscript"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
-// pluginID is the fixture plugin this process belongs to: the SDK refuses to start when it is not the id in the plugin.yaml next to the binary.
-const pluginID = "fixture-f-conn"
+// installedAs is the id of the plugin this process belongs to: the name of the directory it is installed in (`<id>/bin/plugin`), which the SDK holds to the id in the plugin.yaml next to the binary and refuses to start without.
+func installedAs() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Base(filepath.Dir(filepath.Dir(executable))), nil
+}
 
 const (
 	northID = "north-57a082bd74"
 	southID = "south-0c3d9e1f42"
+
+	// northDescription and southDescription are what each connection says of itself besides its name: the SDK's `Description`, which the host passes through as `connection.description`.
+	northDescription = "Fixture · region one"
+	southDescription = "Fixture · region two"
 
 	resourceType = "fixture::v1::Item"
 
 	// connectionModeFile is the file in the plugin's own directory (next to bin/) that says how the south connection starts.
 	connectionModeFile = "connection-mode"
 
+	// connectionsFile is the file in the plugin's own directory (next to bin/) that lists the connections it serves in the place of north and south.
+	connectionsFile = "connections"
+
 	// northDelay is how long north takes to start.
 	northDelay = 300 * time.Millisecond
 	// hangFor is how long a start that was told to hang waits.
 	hangFor = 20 * time.Second
 
+	// unreachableWithPath is the sentence the `unreachable-path` mode fails with. The path in it is what the host's public-text rules refuse (a path
+	// into a user's home directory), so none of this text may reach a window: the seam looks for `/Users/seam/.config/fixture/address` and `Its address is in`.
+	unreachableWithPath = "The server did not answer. Its address is in /Users/seam/.config/fixture/address."
+
 	// coverageComplete is the coverage every answer of this process says.
 	coverageComplete = "complete"
 )
+
+// northLabels are the labels the process puts on north (the SDK's `Labels`, which the host passes through and a landing reads as `connection.labels`): two that are text, and a number, which the host leaves out because a label is text. South has
+// none, which the host's list says as null.
+func northLabels() map[string]any {
+	const replicas = 3
+
+	return map[string]any{"env": "fixture", "tier": "one", "replicas": replicas}
+}
 
 // itemsOf are the three records each connection lists, by connection ID; none for an ID the process does not serve.
 func itemsOf(connection string) []string {
@@ -59,18 +98,50 @@ func itemsOf(connection string) []string {
 	return nil
 }
 
+// loadConnections is the connections this plugin serves: those its `connections` file lists, else north and south.
+func loadConnections(context.Context) ([]types.Connection, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+
+	text, err := os.ReadFile(filepath.Join(filepath.Dir(executable), "..", connectionsFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return []types.Connection{
+			{ID: northID, Name: "north", Description: northDescription, Labels: northLabels()},
+			{ID: southID, Name: "south", Description: southDescription},
+		}, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var listed []types.Connection
+	if err = json.Unmarshal(text, &listed); err != nil {
+		return nil, err
+	}
+
+	return listed, nil
+}
+
 type client struct{ connection string }
 
 func main() {
+	id, err := installedAs()
+	if err != nil {
+		panic(err)
+	}
+
 	controller, err := resource.NewController(resource.Config[client]{
-		Catalog:       catalog,
+		Catalog: func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+			return catalog(ctx, id, request)
+		},
 		Registrations: []resource.Registration[client]{{Type: resourceType, Enumerate: enumerate, Get: get}},
 		Lifecycle: &resource.Lifecycle[client]{
-			LoadConnections: func(context.Context) ([]types.Connection, error) {
-				return []types.Connection{{ID: northID, Name: "north"}, {ID: southID, Name: "south"}}, nil
-			},
-			CreateClient:  create,
-			DestroyClient: func(context.Context, *client) error { return nil },
+			LoadConnections: loadConnections,
+			CreateClient:    create,
+			DestroyClient:   func(context.Context, *client) error { return nil },
 			CheckConnection: func(_ context.Context, connection types.Connection, _ *client) (types.ConnectionStatus, error) {
 				return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected}, nil
 			},
@@ -81,8 +152,15 @@ func main() {
 	}
 	defer controller.Close()
 
-	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: pluginID})
+	plugin := sdk.NewPlugin(sdk.PluginOpts{
+		ID: id,
+		Settings: []settings.Setting{
+			{ID: "note", Label: "Note", Description: "A setting the seam check finds on the plugin's page of Settings.", Type: settings.Text, Default: "", ConnectionOverridable: true, Validator: refuseWord},
+		},
+	})
 	plugin.RegisterCapability("resource", &resourceplugin.GRPCPlugin{Impl: controller, SettingsProvider: plugin.SettingsProvider})
+	// Reports the activity the check scripts in the file `activity-script`, once the host has bound the reporter.
+	defer activityscript.Start(plugin.Activities())()
 	plugin.Serve()
 }
 
@@ -97,6 +175,8 @@ func create(ctx context.Context, connection types.Connection) (*client, error) {
 			return nil, resource.NewError("UNAUTHORIZED", "The server refused the credentials.")
 		case "unreachable":
 			return nil, resource.NewError("UNAVAILABLE", "The server did not answer.")
+		case "unreachable-path":
+			return nil, resource.NewError("UNAVAILABLE", unreachableWithPath)
 		case "hang":
 			return wait(ctx, connection.ID, hangFor)
 		}
@@ -136,14 +216,21 @@ func representation() resource.Representation {
 	return resource.Representation{ID: "native", Revision: "1"}
 }
 
-func catalog(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+// refusedNote is the one note the fixture's `note` refuses, in its own words: the seam's phase `connection-settings` writes it to see a refusal carry the setting's words.
+const refusedNote = "refused"
+
+func refuseWord(value any) settings.ValidationResult {
+	return settings.ValidationResult{Valid: value != refusedNote, Code: "refused", Message: "That note is not allowed."}
+}
+
+func catalog(ctx context.Context, provider string, request resource.CatalogRequest) (resource.Catalog, error) {
 	if err := ctx.Err(); err != nil {
 		return resource.Catalog{}, err
 	}
 	if itemsOf(request.Route.Connection) == nil {
 		return resource.Catalog{}, resource.NewError("NOT_FOUND", "unknown connection")
 	}
-	return resource.Catalog{Provider: pluginID, Revision: "1", Coverage: resource.Coverage{Kind: coverageComplete}, Types: []resource.ResourceType{{
+	return resource.Catalog{Provider: provider, Revision: "1", Coverage: resource.Coverage{Kind: coverageComplete}, Types: []resource.ResourceType{{
 		Type: resourceType, DisplayName: "Items",
 		Representations: []resource.Representation{representation()}, DefaultRepresentation: "native",
 		Capabilities: []resource.Capability{{Operation: resource.OperationEnumerate}, {Operation: resource.OperationGet}},

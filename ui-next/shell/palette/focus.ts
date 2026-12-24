@@ -13,10 +13,7 @@ export function rememberFocus(): Remembered {
   return { element: activeElement instanceof HTMLElement && activeElement !== document.body && activeElement !== document.documentElement ? activeElement : null };
 }
 
-/**
- * Gives the focus back to the remembered element, or to the page when it cannot take it. It acts only on a focus that is lost, on the body: a dialog that leaves takes its own focus with it, and
- * what is left is nothing. When something already holds the focus, someone sent it there while the palette closed, and the user is meant to be there.
- */
+/** Gives lost focus back to the remembered element, or to the page when that element cannot take focus. It leaves an intentional transfer to another element alone. */
 export function restoreFocus({ element }: Remembered): void {
   const { activeElement } = document;
   if (activeElement !== null && activeElement !== document.body && activeElement !== document.documentElement) {

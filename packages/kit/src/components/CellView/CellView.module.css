@@ -1,0 +1,25 @@
+@layer ov.components {
+  /* A run of words in a cell (a text, a reference, a figure): one line in the box the cell gives it, cut at its end with an ellipsis. The tip holds the whole. */
+  .text,
+  .mono {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    /* A line of its own: in the line of 1 that a table gives a span, the clip takes the descenders off. */
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* An identifier, an address or a figure: the code face. */
+  .mono {
+    font-family: var(--ov-font-code);
+  }
+
+  /* A finding: the worst severity's state, and how many there are in the count box, on one line. */
+  .finding {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+}

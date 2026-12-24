@@ -21,10 +21,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The FIFO is a real source-metadata read barrier: opening its writer proves
-// that the actual Go build has completed and the publisher has entered its
-// metadata read. No compiler, filesystem watcher, or publication is replaced.
+// Source metadata must be a regular file. Block the real publisher instead
+// while it writes staged metadata, before either artifact can be renamed.
 func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: plugin dev server with a real compile and file watcher")
+	}
 	goPath, err := exec.LookPath("go")
 	require.NoError(t, err)
 
@@ -59,29 +61,21 @@ func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
 			options := BuildOpts{GoPath: goPath, Environment: environment, DisableDependencyWatching: true}
 			inst := NewDevServerInstance(context.Background(), logging.NewNop(), id, source, 0, options,
 				&mockPluginReloader{}, manager.pluginsRoot, func(string, DevServerState) {},
-				func(string, []LogEntry) {}, func(string, []BuildError) {})
+				func(string, []LogEntry) {}, func(string, []Problem) {})
 			inst.hasBackend = true
 			inst.initializeStages()
 			watcher := newGoWatcherProcess(inst.ctx, logging.NewNop(), id, source, options, inst.reloader,
-				manager.pluginsRoot, inst.appendLog, inst.setGoStatus, inst.setBuildResult, inst.onErrors)
+				manager.pluginsRoot, inst.appendLog, inst.setGoStatus, inst.setBuildResult, inst.onProblems)
 			inst.goWatcher = watcher
 			manager.instances[id] = inst
 
-			var writer *os.File
+			var reader *os.File
 			t.Cleanup(func() {
 				watcher.cancel()
-				var fallback *os.File
-				if writer != nil {
-					_ = writer.Close()
-				} else {
-					// Keep a writer present while cancellation reaches any
-					// reader already opening the FIFO, then release it below.
-					fallback, _ = os.OpenFile(metadataPath, os.O_RDWR|syscall.O_NONBLOCK, 0)
+				if reader != nil {
+					_ = reader.Close()
 				}
 				_ = inst.Stop()
-				if fallback != nil {
-					_ = fallback.Close()
-				}
 				drained := make(chan struct{})
 				go func() {
 					watcher.buildMu.Lock()
@@ -107,8 +101,17 @@ func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
 				require.Equal(t, "before-stop", string(output), "baseline must be a real runnable build")
 			}
 
-			require.NoError(t, os.Remove(metadataPath))
-			require.NoError(t, syscall.Mkfifo(metadataPath, 0600))
+			// Keep the encoded description larger than the FIFO buffer on
+			// Darwin and Linux, but below the source manifest's 1 MiB limit.
+			const descriptionSize = 512 << 10
+			after := "id: stop-publisher\nname: After Stop\nversion: 2.0.0\ncapabilities: [resource]\ndescription: " + strings.Repeat("x", descriptionSize) + "\n"
+			staged := installedMetadata + ".tmp"
+			require.NoError(t, os.MkdirAll(filepath.Dir(staged), 0700))
+			require.NoError(t, syscall.Mkfifo(staged, 0600))
+			fd, openErr := syscall.Open(staged, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+			require.NoError(t, openErr)
+			reader = os.NewFile(uintptr(fd), staged)
+			require.NoError(t, os.WriteFile(metadataPath, []byte(after), 0600))
 			startDone := make(chan error, 1)
 			if initial {
 				require.NoError(t, os.WriteFile(mainPath, program("after-stop"), 0600))
@@ -118,13 +121,12 @@ func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
 				// callback, not a direct invocation of handleRebuild.
 				require.NoError(t, os.WriteFile(mainPath, program("after-stop"), 0600))
 			}
+			// No writer yet gives EOF; an open writer with no bytes gives
+			// EAGAIN. Only a byte from the staged write proves publication.
+			var first [1]byte
 			require.Eventually(t, func() bool {
-				var openErr error
-				writer, openErr = os.OpenFile(metadataPath, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-				if openErr != nil && !errors.Is(openErr, syscall.ENXIO) {
-					t.Fatalf("open publication barrier: %v", openErr)
-				}
-				return openErr == nil
+				n, readErr := syscall.Read(fd, first[:])
+				return readErr == nil && n == 1
 			}, 30*time.Second, 10*time.Millisecond, "actual build never reached the metadata publication barrier")
 
 			stopDone := make(chan error, 1)
@@ -147,9 +149,28 @@ func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
 			// Release only after Stop has returned (or exceeded its bound).
 			// A cancelled owner must not install these capabilities or bytes,
 			// even if a late lifecycle reload would reject the old generation.
-			_, writeErr := writer.Write([]byte("id: stop-publisher\nname: After Stop\nversion: 2.0.0\ncapabilities: [resource]\n"))
-			require.NoError(t, writeErr)
-			require.NoError(t, writer.Close())
+			// Darwin's FIFO readiness notifications can miss EOF. Drain
+			// the nonblocking descriptor directly until the writer closes.
+			var buf [32 << 10]byte
+			written := 1
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				n, readErr := syscall.Read(fd, buf[:])
+				if readErr == syscall.EAGAIN {
+					if time.Now().After(deadline) {
+						t.Fatal("publisher did not finish writing staged metadata")
+					}
+					time.Sleep(time.Millisecond)
+					continue
+				}
+				require.NoError(t, readErr)
+				if n == 0 {
+					break
+				}
+				written += n
+			}
+			require.GreaterOrEqual(t, written, descriptionSize)
+			require.NoError(t, reader.Close())
 			drained := make(chan struct{})
 			go func() {
 				watcher.buildMu.Lock()
@@ -159,7 +180,7 @@ func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
 			select {
 			case <-drained:
 			case <-time.After(10 * time.Second):
-				t.Fatal("artifact publisher did not retire after its metadata read was released")
+				t.Fatal("artifact publisher did not retire after its staged write was released")
 			}
 			if initial {
 				select {
@@ -236,11 +257,11 @@ func TestGoWatcherReloaderCanStopItsPublisher(t *testing.T) {
 	reloader := stoppingGoWatcherReloader{stop: manager.StopDevServer}
 	inst := NewDevServerInstance(context.Background(), logging.NewNop(), id, source, 0, options,
 		reloader, manager.pluginsRoot, func(string, DevServerState) {},
-		func(string, []LogEntry) {}, func(string, []BuildError) {})
+		func(string, []LogEntry) {}, func(string, []Problem) {})
 	inst.hasBackend = true
 	inst.initializeStages()
 	watcher := newGoWatcherProcess(inst.ctx, logging.NewNop(), id, source, options, reloader,
-		manager.pluginsRoot, inst.appendLog, inst.setGoStatus, inst.setBuildResult, inst.onErrors)
+		manager.pluginsRoot, inst.appendLog, inst.setGoStatus, inst.setBuildResult, inst.onProblems)
 	watcher.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	inst.goWatcher = watcher
 	manager.instances[id] = inst
@@ -310,6 +331,9 @@ func (reloader *serializingGoWatcherReloader) ReloadManagedPlugin(ctx context.Co
 }
 
 func TestGoWatcherSerializesPublicationThroughReload(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: plugin dev server with a real compile and file watcher")
+	}
 	goPath, err := exec.LookPath("go")
 	require.NoError(t, err)
 	const id = "ordered-reloads"
@@ -342,7 +366,7 @@ func TestGoWatcherSerializesPublicationThroughReload(t *testing.T) {
 	options := BuildOpts{GoPath: goPath, Environment: environment, DisableDependencyWatching: true}
 	inst := NewDevServerInstance(context.Background(), logging.NewNop(), id, source, 0, options,
 		reloader, manager.pluginsRoot, func(string, DevServerState) {},
-		func(string, []LogEntry) {}, func(string, []BuildError) {})
+		func(string, []LogEntry) {}, func(string, []Problem) {})
 	inst.hasBackend = true
 	inst.initializeStages()
 	inst.buildOpts.Generation = inst.generation
@@ -354,7 +378,7 @@ func TestGoWatcherSerializesPublicationThroughReload(t *testing.T) {
 			if status == DevProcessStatusBuilding && builds.Add(1) == 2 {
 				close(secondBuilding)
 			}
-		}, inst.setBuildResult, inst.onErrors)
+		}, inst.setBuildResult, inst.onProblems)
 	watcher.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	inst.goWatcher = watcher
 	manager.instances[id] = inst

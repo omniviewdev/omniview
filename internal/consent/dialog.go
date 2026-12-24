@@ -1,0 +1,469 @@
+//go:build !server && !mcp && ((darwin && !ios && cgo && !purego && !private_mac_apis) || (linux && !android && cgo && !purego) || windows)
+
+package consent
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"io/fs"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const (
+	documentPath    = "/consent.html"
+	assetPrefix     = "/assets/consent/"
+	requestPath     = "/__omniview_consent/request"
+	renderedPath    = "/__omniview_consent/rendered"
+	resizePath      = "/__omniview_consent/resize"
+	answerPath      = "/__omniview_consent/answer"
+	nativeWindowID  = "X-Wails-Window-ID"
+	jsonContentType = "application/json"
+	csp             = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; " +
+		"connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; " +
+		"form-action 'none'; sandbox allow-scripts allow-same-origin"
+)
+
+// renderGrace is how long the window stays hidden for a page that has its
+// prompt but has not said it drew it. A page that says so shows at once.
+const renderGrace = 250 * time.Millisecond
+
+type decision uint8
+
+const (
+	pending decision = iota
+	denied
+	approved
+)
+
+// dialog is the state of one child's single confirmation. A warm child builds
+// it, and loads the consent document, before any prompt exists; arm gives it
+// the prompt later. Nothing about a request is served before then.
+type dialog struct {
+	ctx      context.Context
+	stop     context.CancelFunc
+	assets   fs.FS
+	chosen   chan struct{}
+	ready    chan struct{} // closed when the page has been given its prompt
+	rendered chan struct{} // closed when the page says it has drawn that prompt
+	armed    chan struct{}
+	windowID string
+
+	// onResize runs after the page reports a new content height. Set before
+	// the application runs, never changed.
+	onResize func()
+
+	mu       sync.Mutex
+	prompt   prompt // valid once armed is closed
+	anchor   *application.Rect
+	height   int // the content height the page last reported, in pixels; zero if none
+	decision decision
+	document bool
+	issued   bool
+	drawn    bool
+}
+
+func newDialog(parent context.Context, assets fs.FS) *dialog {
+	var unarmed prompt
+	ctx, stop := context.WithCancel(parent)
+	return &dialog{
+		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
+		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, mu: sync.Mutex{},
+		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
+	}
+}
+
+// arm gives the dialog its prompt, once. The deadline ends the dialog even if
+// no one answers or the parent forgets to close the pipe.
+func (d *dialog) arm(frame promptFrame) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.prompt, d.anchor = frame.prompt, frame.Anchor
+	close(d.armed)
+	time.AfterFunc(time.Until(frame.Deadline), d.stop)
+}
+
+func (d *dialog) isArmed() bool {
+	select {
+	case <-d.armed:
+		return true
+	default:
+		return false
+	}
+}
+
+// live reports whether the dialog may still serve or accept anything. Before
+// its prompt arrives only the end of the child can stop it; afterwards the
+// prompt's deadline can too.
+func (d *dialog) live() bool {
+	if d.ctx.Err() != nil {
+		return false
+	}
+	return !d.isArmed() || time.Now().Before(d.prompt.Deadline)
+}
+
+// placement is the host window to center over, if the parent named one.
+func (d *dialog) placement() *application.Rect {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.anchor
+}
+
+// contentHeight is the height the page last said its content needs, in
+// pixels. Zero means it never said.
+func (d *dialog) contentHeight() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.height
+}
+
+// challenge is the secret an answer must carry. It exists only once armed.
+func (d *dialog) challenge() (string, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.prompt.Challenge, d.isArmed()
+}
+
+func (d *dialog) revoke() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.decision == pending {
+		d.decision = denied
+	}
+}
+
+// invalidate also revokes a just-accepted decision if the renderer is replaced
+// before the process completes.
+func (d *dialog) invalidate() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.invalidateLocked()
+}
+
+func (d *dialog) invalidateLocked() {
+	if d.decision == pending {
+		close(d.chosen)
+	}
+	d.decision = denied
+}
+
+func (d *dialog) canShow() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.issued && d.decision == pending && d.live()
+}
+
+func (d *dialog) proof() decisionProof {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	allow := d.decision == approved && d.live()
+	return decisionProof{
+		ID:     d.prompt.Request.ID,
+		Answer: pageAnswer{Challenge: d.prompt.Challenge, Approved: &allow},
+	}
+}
+
+func (d *dialog) bindWindow(id uint) {
+	if id != 0 {
+		d.windowID = strconv.FormatUint(uint64(id), 10)
+	}
+}
+
+func (d *dialog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	harden(w.Header())
+	// Wails overwrites this header on every native asset request, including
+	// fetch. This middleware is only installed in a child with no HTTP
+	// listener. Never infer provenance from the window name or an app fallback.
+	if d.windowID == "" || r.Header.Get(nativeWindowID) != d.windowID {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if r.URL.RawQuery != "" || r.URL.RawPath != "" || path.Clean(r.URL.Path) != r.URL.Path {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == documentPath:
+		d.serveDocument(w)
+	case r.Method == http.MethodGet && r.URL.Path == requestPath:
+		d.serveRequest(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == renderedPath:
+		d.serveRendered(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == resizePath:
+		d.serveResize(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == answerPath:
+		d.serveAnswer(w, r)
+	case r.Method == http.MethodGet:
+		d.serveAsset(w, r.URL.Path)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func harden(header http.Header) {
+	header.Set("Cache-Control", "no-store")
+	header.Set("Content-Security-Policy", csp)
+	header.Set("Cross-Origin-Opener-Policy", "same-origin")
+	header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=(), fullscreen=(), clipboard-read=(), clipboard-write=(), usb=()")
+	header.Set("Referrer-Policy", "no-referrer")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("X-Frame-Options", "DENY")
+}
+
+func (d *dialog) serveDocument(w http.ResponseWriter) {
+	d.mu.Lock()
+	replaced := d.document
+	if replaced {
+		d.invalidateLocked()
+	}
+	available := !replaced && d.decision == pending && d.live()
+	d.document = true
+	d.mu.Unlock()
+	if !available {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	d.serveAsset(w, documentPath)
+}
+
+// serveRequest answers the document's one read of the prompt. A warm child
+// loaded the document before its prompt existed, so the read waits for it;
+// the page needs no retry, and the window stays hidden meanwhile.
+func (d *dialog) serveRequest(w http.ResponseWriter, r *http.Request) {
+	if !d.requestable() || !d.awaitPrompt(r.Context()) || !d.issue() {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	w.Header().Set("Content-Type", jsonContentType)
+	if json.NewEncoder(w).Encode(&d.prompt) != nil {
+		d.invalidate()
+		return
+	}
+	close(d.ready)
+}
+
+func (d *dialog) requestable() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.document && !d.issued && d.decision == pending && d.live()
+}
+
+// awaitPrompt blocks until the prompt arrives. It gives up when the page
+// abandons the read or the dialog ends first.
+func (d *dialog) awaitPrompt(request context.Context) bool {
+	select {
+	case <-d.armed:
+		return true
+	case <-request.Done():
+	case <-d.ctx.Done():
+	case <-d.chosen:
+	}
+	return false
+}
+
+// issue takes the prompt's single issuance, after any wait: only the first
+// read of an unreplaced document, while the dialog is still undecided.
+func (d *dialog) issue() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	available := d.document && !d.issued && d.decision == pending && d.live()
+	if available {
+		d.issued = true
+	}
+	return available
+}
+
+// fromConsentOrigin says whether a request carries the consent document's own
+// origin. Some webviews send none, or "null", from their custom scheme.
+func fromConsentOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	return origin == consentOrigin || (opaqueOriginPossible && (origin == "" || origin == "null"))
+}
+
+// jsonBody reads the request's one small JSON object into value. It answers
+// 400 itself when the body is anything else.
+func jsonBody(w http.ResponseWriter, r *http.Request, value any) bool {
+	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || contentType != jsonContentType ||
+		decodeJSON(http.MaxBytesReader(w, r.Body, maxProofBytes), value) != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// serveRendered takes the page's word that it has drawn the prompt it was
+// given, and the height its content needs. It only lets the window show sooner
+// than renderGrace and at the right size, so it needs no challenge, but it
+// counts once and only after the prompt was served: a signal from before that,
+// such as the document's first mount, says nothing about it.
+func (d *dialog) serveRendered(w http.ResponseWriter, r *http.Request) {
+	if !fromConsentOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	var size pageSize
+	if !jsonBody(w, r, &size) {
+		return
+	}
+	height := size.pixels()
+	d.mu.Lock()
+	accepted := d.issued && !d.drawn && d.decision == pending && d.live()
+	if accepted {
+		d.drawn = true
+		if height > 0 {
+			d.height = height
+		}
+		close(d.rendered)
+	}
+	d.mu.Unlock()
+	if !accepted {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	// Normally the window is not shown yet and takes the height when it is. A page
+	// that was slow enough to be shown without it gets its height now.
+	if height > 0 && d.onResize != nil {
+		d.onResize()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// serveResize takes a new content height from the page, for instance when its
+// details open. It is accepted as often as the page sends it, under the same
+// conditions as the rendered signal, and only the latest height counts.
+func (d *dialog) serveResize(w http.ResponseWriter, r *http.Request) {
+	if !fromConsentOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	var size pageSize
+	if !jsonBody(w, r, &size) {
+		return
+	}
+	height := size.pixels()
+	if height == 0 {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	d.mu.Lock()
+	accepted := d.issued && d.decision == pending && d.live()
+	if accepted {
+		d.height = height
+	}
+	d.mu.Unlock()
+	if !accepted {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	if d.onResize != nil {
+		d.onResize()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// awaitRendered holds the hidden window back until it may be shown: the page
+// has its prompt and says it has drawn it, or renderGrace has passed since it
+// got the prompt. It reports false when the dialog ended first.
+func (d *dialog) awaitRendered() bool {
+	select {
+	case <-d.ready:
+	case <-d.ctx.Done():
+		return false
+	case <-d.chosen:
+		return false
+	}
+	grace := time.NewTimer(renderGrace)
+	defer grace.Stop()
+	select {
+	case <-d.rendered:
+	case <-grace.C:
+	case <-d.ctx.Done():
+		return false
+	case <-d.chosen:
+		return false
+	}
+	return true
+}
+
+func (d *dialog) serveAnswer(w http.ResponseWriter, r *http.Request) {
+	if !fromConsentOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	var answer pageAnswer
+	if !jsonBody(w, r, &answer) {
+		return
+	}
+	challenge, armed := d.challenge()
+	if !armed {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	if !answer.authentic(challenge) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if !d.choose(*answer.Approved) {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d *dialog) choose(allow bool) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.issued || d.decision != pending || !d.live() {
+		return false
+	}
+	d.decision = denied
+	if allow {
+		d.decision = approved
+	}
+	close(d.chosen)
+	return true
+}
+
+func (d *dialog) serveAsset(w http.ResponseWriter, route string) {
+	mimeType := assetType(route)
+	if mimeType == "" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	file, err := d.assets.Open(strings.TrimPrefix(route, "/"))
+	if err != nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	w.Header().Set("Content-Type", mimeType)
+	_, _ = io.Copy(w, file)
+}
+
+func assetType(route string) string {
+	if route == documentPath {
+		return "text/html; charset=utf-8"
+	}
+	if !strings.HasPrefix(route, assetPrefix) {
+		return ""
+	}
+	switch path.Ext(route) {
+	case ".js":
+		return "text/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".woff2":
+		return "font/woff2"
+	default:
+		return ""
+	}
+}

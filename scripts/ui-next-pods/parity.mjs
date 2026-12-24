@@ -6,20 +6,23 @@ import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { converge } from './agreement.mjs';
 import { compareCounts, countLines } from './counts.mjs';
-import { compareDeployment, compareDetail, compareGone, DETAIL_DEPLOYMENT, DETAIL_POD, deploymentHref, detailHref, expectedDeployment, expectedDetail, goneDeployment } from './detail.mjs';
-import { busyPod, busyRate, busyReplayed, compareLogs, compareRate, compareRepress, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
+import { compareDeployment, compareDetail, compareGone, DETAIL_DEPLOYMENT, DETAIL_POD, deploymentHref, detailHref, expectedDeployment, expectedDetail, goneDeployment, linkTo } from './detail.mjs';
+import { openState, stateTrigger } from './filter-picker.mjs';
+import { compareLanding, LANDING_TAB, LANDING_TABLE, listedProblems, readLanding } from './landing.mjs';
+import { busyPod, busyRate, busyReplayed, compareEnded, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
 import { diffNames, fixtureGaps, ParityError, parseKubectlTable } from './oracle.mjs';
+import { compareOverview, expectedOverview, frameProblems, isSettled, loadingFrames, readOverview, shortVersion } from './overview.mjs';
 import { compareSorted, deploymentsByAge, directionOf, opposite, podsByRestarts, sortCanBeTold } from './sort.mjs';
 import { APISERVICE, AVAILABLE_JSONPATH, compareAvailability, compareFacts, refusedRequests } from './unavailable.mjs';
 
 const run = promisify(execFile);
 
 // The page's side of the contract: the only place that knows the list page's markup (the data view and its parts, `ui-next/page/` and the kit) and the test ids the
-// Kubernetes plugin's cells carry (`pod-name`, `pod-namespace`: the plugin's `ui/src/pods/cells.tsx`). It reads
+// Kubernetes plugin's cells carry (`pod-name`, `pod-namespace`). Compact lists report counts through their open State picker; legacy bundles through their strip.
 //   state     the body of the view (`data-ov-state` on its root): ready | loading | empty | no-match | error; null before the page is mounted
 //   message   what a body without rows says: the alert of a failure, the busy status of a load, the status line of an empty list
 //   count     the footer's count, as printed: `25 Pods` once the whole set is here, `25 Pods loaded` while it is arriving, `3 of 25 Pods` when filtered
-//   filters   the quick-filter chips, as printed: `All 25`, `Running 18`, ...
+//   filters   each status bucket and count, normalizing the two labels for no constraint ("All" and "Any status") to the oracle's "All"
 //   names     `namespace/name` of every row mounted, sorted (the identity cell's name and its second line)
 //   rowCount  how many rows the table says it holds (`aria-rowcount` less its header); the table mounts only the rows near its window, so a reading is
 //             whole only when `names.length` equals it (`openPods` gives the page a window tall enough to mount every row of the fixture)
@@ -52,11 +55,18 @@ export async function readPage(page) {
         return namespace === '' ? name : `${namespace}/${name}`;
       })
       .sort();
+    const options = document.querySelector('[role="group"][aria-label="Status values"]')?.querySelectorAll('[data-ov-part="filter-option"]');
+    const filters = options === undefined
+      ? [...(root?.querySelectorAll('[data-ov-block=filters] button') ?? [])].map(text)
+      : [...options].map((option) => {
+          const label = text(option.querySelector('[data-ov-part="option-label"]'));
+          return `${label === 'Any status' ? 'All' : label} ${text(option.querySelector('[data-ov-part="option-count"]'))}`;
+        });
     return {
       state,
       message,
       count,
-      filters: [...(root?.querySelectorAll('[data-ov-block=filters] button') ?? [])].map((chip) => text(chip)),
+      filters,
       names,
       lane,
       rowCount: table === null ? 0 : Number(table.getAttribute('aria-rowcount')) - 1,
@@ -114,23 +124,141 @@ export async function openWindow(browser, baseURL, options = {}) {
   return page;
 }
 
-// The plugin's page, opened the way a person opens it from that window: the plugin's row in the list of plugins that can be opened. It is the same in every mode of the check: a plugin installed without its
-// bundle is in the list too ("Did not load") and its row opens the page that names the failure, and a host without the plugin has no row, so the window stays at its own list of plugins (the page the
-// check reads and finds wanting). What the page shows is the plugin's page, named by the plugin's contribution.
-export async function openPods(browser, baseURL, options = {}) {
+// From the empty window to the page of a connection, as a person goes: the plugin's row in the list of plugins that can be opened, and, when that opened the plugin's landing (plugin #289: a page of the plugin that belongs to no connection, so it has no scope lane: a table
+// of its connections beside the plugin's own sidebar, the navigator of its connections (plugin #292), landing.mjs), the connection of the context kubectl calls current, pressed there, in the table (the navigator lists the connection too, as a leaf, and a leaf is no button): the host starts it and opens its Overview in a NEW tab, where the tree of the resources is. It is the same in every mode of the check: a plugin installed
+// without its bundle is in the list too ("Did not load") and its row opens the page that names the failure, which is not the landing and is left as it is, and a host without the plugin has no row, so the window stays at its own list of plugins (the
+// page the check reads and finds wanting). Returns whether there was a row to press.
+export async function openConnection(page, kubeconfig) {
+  if (!(await openPluginPage(page))) {
+    return false;
+  }
+
+  if (await landingIsUp(page)) {
+    await openFromLanding(page, (await kubectl(kubeconfig, ['config', 'current-context'])).trim());
+  }
+
+  return true;
+}
+
+// The Pods list, opened the way a person opens it: the plugin's row, the connection in the landing's table, and then the sidebar's Workloads group and its Pods entry. Every check of a list or of the page of an object starts here. A window that
+// has no row to press has no plugin page, and so no sidebar of the plugin's to choose from, and is read as it stands (the control of a host without the plugin). A page that fails on the way is closed, and the failure is the caller's.
+export async function openPods(browser, baseURL, kubeconfig, options = {}) {
   const page = await openWindow(browser, baseURL, options);
-  await openPluginPage(page);
+  try {
+    if (await openConnection(page, kubeconfig)) {
+      await choosePods(page);
+    }
+  } catch (error) {
+    await page.close().catch(() => undefined);
+    throw error;
+  }
+
   return page;
 }
 
 // The press on the plugin's row, on a window that is open. A check that has to hear the page from its first request opens the window (`openWindow`), attaches what it listens with, and then presses the row (`checkUnavailableGroup`).
+// Returns whether there was a row to press.
 export async function openPluginPage(page) {
   const row = page.getByRole('region', { name: 'Plugins you can open' }).getByRole('button', { name: /^Kubernetes/ });
   try {
     await row.click({ timeout: 20_000 });
+    return true;
   } catch {
     // No row: the host has no such plugin. The window's own screen says so, and that is what the check reads.
+    return false;
   }
+}
+
+// The plugin's landing, once its row is pressed: the table of its connections is drawn (a region named for it, landing.mjs), where the plugin's row opened another page, the host's own page of a plugin that did not load (an alert, "Couldn't load Kubernetes": what
+// a plugin installed without its bundle opens). Whichever is drawn first settles it; a page that draws neither within `timeoutMs` is not the landing. Returns whether the landing is on screen.
+export async function landingIsUp(page, timeoutMs = 20_000) {
+  const table = page.getByRole('region', { name: LANDING_TABLE, exact: true });
+  const failure = page.getByRole('alert').filter({ hasText: /Couldn't load/ });
+  try {
+    await table.or(failure).first().waitFor({ timeout: timeoutMs });
+  } catch {
+    return false;
+  }
+
+  return table.isVisible();
+}
+
+// The landing's table as the page draws it (`readLanding` of landing.mjs makes the model): the headers, and for each row the name of the connection (the button that opens it) and the text of each cell. `null` when no such table is on screen: a page the
+// keep-alive holds hidden is not read, and the landing is hidden while the Overview it opened is on screen.
+export async function readLandingDom(page) {
+  return page.evaluate((label) => {
+    const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
+    const region = [...document.querySelectorAll('[role=region]')].find((candidate) => candidate.getAttribute('aria-label') === label && candidate.getClientRects().length > 0);
+    const table = region?.querySelector('table') ?? null;
+    if (table === null) {
+      return null;
+    }
+
+    return {
+      heads: [...table.querySelectorAll('thead th')].map((cell) => norm(cell.textContent)),
+      rows: [...table.querySelectorAll('tbody tr')].map((row) => ({ name: norm(row.querySelector('button')?.textContent), cells: [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent)) })),
+    };
+  }, LANDING_TABLE);
+}
+
+// A press on the connection's name in the landing's table: the name is a button that opens the connection (`connections.open` of the host, which starts the connection first when it is not connected and then opens its Overview in a NEW tab, the landing
+// staying where it is). The press is scoped to the table: the landing's navigator lists the connection too, as a leaf, which a text of the name finds as well (a role of button finds the table's alone, and the scope says it). A table that does not list the connection fails the check here, naming what it lists (landing.mjs, the `listed` rule): ParityError('LANDING_MISMATCH').
+export async function openFromLanding(page, context, timeoutMs = 20_000) {
+  const button = page.getByRole('region', { name: LANDING_TABLE, exact: true }).getByRole('button', { name: context, exact: true });
+  try {
+    await button.click({ timeout: timeoutMs });
+  } catch (error) {
+    const problems = listedProblems(readLanding(await readLandingDom(page)), context);
+    if (problems.length === 0) {
+      throw error;
+    }
+
+    throw new ParityError('LANDING_MISMATCH', problems.join('; '), { problems });
+  }
+}
+
+// The landing, read again once the connection has been opened from it, which is the one assertion about it (landing.mjs): its tab is still in the strip and a person goes back to it by pressing the tab. The host started the connection, so the row of the context
+// kubectl calls current says Connected, and its Kubernetes column the version `kubectl version` reports for the server. The version comes through the plugin's facts, which can be a moment behind the state, so the page is read until it agrees or `timeoutMs`
+// has passed. Throws ParityError('LANDING_MISMATCH') with the last problems; returns the row.
+async function readOpenedLanding(page, { context, version, timeoutMs }) {
+  await page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name: LANDING_TAB, exact: true }).click({ timeout: timeoutMs });
+  const deadline = Date.now() + timeoutMs;
+  let read;
+  let problems;
+  do {
+    read = readLanding(await readLandingDom(page));
+    problems = compareLanding(read, { context, version });
+    if (problems.length > 0) {
+      await page.waitForTimeout(100);
+    }
+  } while (problems.length > 0 && Date.now() < deadline);
+
+  if (problems.length > 0) {
+    throw new ParityError('LANDING_MISMATCH', `${problems.join('; ')}; the landing's table said ${JSON.stringify(read)}, read for ${String(timeoutMs / 1000)} s`, { problems, landing: read });
+  }
+
+  return read.find((candidate) => candidate.name === context);
+}
+
+// The sidebar's Pods entry, on a window that has the connection's page: its tree of the resources, a navigation named `Kubernetes resources` (the landing's sidebar is another, the navigator of the connections, named `Kubernetes connections`). The Workloads group is opened when it is
+// closed, and Pods is pressed, which opens the list in the tab. A window with no such tree (the plugin's page failed to load, or the connection was never opened from the landing) is left as it is.
+export async function choosePods(page) {
+  const tree = page.getByRole('navigation', { name: 'Kubernetes resources' });
+  const workloads = tree.getByRole('treeitem', { name: 'Workloads', exact: true });
+  try {
+    await workloads.waitFor({ timeout: 20_000 });
+  } catch {
+    return false;
+  }
+
+  // The entry's name says its count after a comma ("Pods, 25").
+  const pods = tree.getByRole('treeitem', { name: /^Pods(?:,|$)/ });
+  if (!(await pods.isVisible())) {
+    await workloads.click({ timeout: 20_000 });
+  }
+
+  await pods.click({ timeout: 20_000 });
+  return true;
 }
 
 // Polls until `done(read)` or the deadline; returns the last reading either way.
@@ -144,8 +272,8 @@ export async function settle(page, done, timeoutMs) {
   return read;
 }
 
-// The check: the cluster holds the fixture, and the window the host opens with no URL parameter and no hash (the first page a loaded plugin contributes: here the
-// Kubernetes plugin's, from its own bundle) lists exactly the Pods `kubectl get pods -A` lists, counts them as it does in its footer, and counts its quick filters
+// The check: the cluster holds the fixture, and the Pods list the window reaches the way a person does (the host opens with no URL parameter and no hash, the Kubernetes plugin's row is pressed and opens its landing, the connection of the current context is
+// pressed there and opens its Overview in a new tab, and the sidebar's Workloads group and Pods entry open the list) lists exactly the Pods `kubectl get pods -A` lists, counts them as it does in its footer, and counts its quick filters
 // from kubectl's own STATUS words (plan 1a.6 exit test). The page and kubectl are never read at the same instant, so kubectl is read before and after every reading of
 // the page, and a Pod kubectl itself changed in between may read either way on the page: nothing else may (agreement.mjs).
 // Throws ParityError('FIXTURE_MISSING') when the cluster is empty of the fixture, ParityError('PAGE_MISMATCH') when the page does not agree before the deadline.
@@ -156,7 +284,7 @@ export async function checkParity({ browser, baseURL, kubeconfig, timeoutMs = 30
     throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, { gaps, oracle });
   }
 
-  const page = await openPods(browser, baseURL);
+  const page = await openPods(browser, baseURL, kubeconfig);
   try {
     return await agreeWithKubectl(page, kubeconfig, timeoutMs);
   } finally {
@@ -166,7 +294,16 @@ export async function checkParity({ browser, baseURL, kubeconfig, timeoutMs = 30
 
 // The agreement itself, on a page that is open: kubectl, the page and kubectl again, until the page agrees or `timeoutMs` has passed (see above). Throws ParityError('PAGE_MISMATCH') with the last problems.
 async function agreeWithKubectl(page, kubeconfig, timeoutMs) {
-  const result = await converge({ kubectl: () => oracleRows(kubeconfig), readPage: () => readPage(page), timeoutMs });
+  const trigger = stateTrigger(page);
+  const result = await converge({
+    kubectl: () => oracleRows(kubeconfig),
+    readPage: async () => {
+      if (await trigger.isVisible() && await trigger.isEnabled()) await openState(page);
+      return readPage(page);
+    },
+    timeoutMs,
+  });
+  if (await trigger.isVisible() && await trigger.getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
   if (!result.agreed) {
     const names = result.after.map((row) => row.name);
     const changed = result.changing.length > 0 ? `; kubectl changed ${result.changing.join(', ')} between its two reads of the last comparison, so that Pod may read either way` : '';
@@ -177,6 +314,196 @@ async function agreeWithKubectl(page, kubeconfig, timeoutMs) {
     );
   }
   return { oracle: result.matched.names, status: result.read.status, read: result.read, expected: { count: result.matched.count, filters: result.matched.filters } };
+}
+
+// The Overview, the page a connection opens on (HM3c; plugin PR #287). The window is opened as the native app opens it, the plugin's row is pressed and the connection is pressed in the plugin's landing; the page is read the way a person reads it, in the page's own
+// markup (the host's `ui-next/page/DetailPage.tsx`, the kit's parts, the plugin's `ui/src/overview/cells.tsx`), and every reading is text. What it means, and what kubectl says it must be, is overview.mjs's.
+// This function runs in the page, so it names nothing outside itself. Installed after the press on the plugin's row and BEFORE the press on the connection, it samples the page every `intervalMs` from the click on the connection (the capture phase of the first click of the
+// window after it is installed, so that the first sample is the press's own) and keeps each reading that differs from the one before, with the number of samples that read exactly it: the frames a person could see between the press and the settled page.
+// The reading: the strip's tabs, the headings of level 1 of the page on screen, the sidebar's current entries, and each section (`data-detail-section`) as the text of its rows: a list's rows are
+// `[title, detail]`, a table's are its cells, a key and value list's are `[label, value]`.
+function installOverviewRecorder(intervalMs) {
+  const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
+  const rowsOf = (card) => {
+    const table = card.querySelector('table');
+    if (table !== null) {
+      return { kind: 'table', head: [...table.querySelectorAll('thead th')].map((cell) => norm(cell.textContent)), rows: [...table.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent))) };
+    }
+
+    const list = card.querySelector('[data-ov-part=list-rows]');
+    if (list !== null) {
+      return { kind: 'list', rows: [...list.querySelectorAll('[data-ov-part=list-row]')].map((row) => [norm(row.querySelector('[data-ov-part=title]')?.textContent), norm(row.querySelector('[data-ov-part=detail]')?.textContent)]) };
+    }
+
+    const pairs = card.querySelector('[data-ov-part=key-value]');
+    return pairs === null
+      ? { kind: 'none', rows: [] }
+      : { kind: 'kv', rows: [...pairs.querySelectorAll('[data-ov-part=row]')].map((row) => [norm(row.querySelector('[data-ov-part=label]')?.textContent), norm(row.querySelector('[data-ov-part=value]')?.textContent)]) };
+  };
+  const read = () => {
+    const slot = [...document.querySelectorAll('[data-page-slot]')].find((candidate) => candidate.getClientRects().length > 0) ?? null;
+    return {
+      tabs: [...document.querySelectorAll('[role=tablist][aria-label="Open tabs"] [role=tab]')].map((tab) => ({ title: norm(tab.textContent), name: tab.getAttribute('aria-label') ?? '', selected: tab.getAttribute('aria-selected') === 'true' })),
+      headings: [...(slot?.querySelectorAll('h1') ?? [])].map((heading) => norm(heading.textContent)),
+      current: [...document.querySelectorAll('[role=tree] [role=treeitem][aria-selected=true]')].map((item) => norm(item.querySelector('[data-ov-clip]')?.textContent ?? item.textContent)),
+      sections: [...(slot?.querySelectorAll('[data-detail-section]') ?? [])].map((card) => ({
+        id: card.getAttribute('data-detail-section') ?? '',
+        title: norm(card.querySelector('[data-ov-part=heading]')?.textContent),
+        countText: norm(card.querySelector(':scope > [data-ov-part=lane] > [data-ov-part=group] > [data-ov-part=count-box]')?.textContent),
+        ...rowsOf(card),
+      })),
+    };
+  };
+  const frames = [];
+  let samples = 0;
+  let last = '';
+  let started = 0;
+  let timer;
+  const sample = () => {
+    samples += 1;
+    const dom = read();
+    const key = JSON.stringify(dom);
+    if (key === last) {
+      frames[frames.length - 1].count += 1;
+      return;
+    }
+
+    last = key;
+    frames.push({ at: Math.round(performance.now() - started), count: 1, dom });
+  };
+
+  document.addEventListener(
+    'click',
+    () => {
+      started = performance.now();
+      sample();
+      timer = setInterval(sample, intervalMs);
+    },
+    { capture: true, once: true },
+  );
+  window.__overview = { read, frames, samples: () => samples, stop: () => clearInterval(timer) };
+}
+
+// How often the recorder reads the page from the press: short against the time the page takes to settle (about 250 ms for the fixture's cluster on a laptop), long enough that a reading never waits for the one before.
+const OVERVIEW_SAMPLE_MS = 10;
+
+// What does not change while the check runs, asked of the cluster once: the server's version (`kubectl version`) and the address of the API server in the kubeconfig for the current context.
+async function oracleFacts(kubeconfig) {
+  const version = JSON.parse(await kubectl(kubeconfig, ['version', '-o', 'json'])).serverVersion?.gitVersion;
+  const server = (await kubectl(kubeconfig, ['config', 'view', '--minify', '-o', 'jsonpath={.clusters[0].cluster.server}'])).trim();
+  if (typeof version !== 'string' || version === '') {
+    throw new Error('kubectl says nothing of the server\'s version: the check cannot compare the Cluster section');
+  }
+
+  return { version, server };
+}
+
+// What the cluster says that the Overview counts: the Pods as kubectl's own table prints them, and the other kinds as objects (the items of one list for each of the namespaced kinds and of the Nodes and the Namespaces).
+async function oracleOverview(kubeconfig) {
+  const [pods, workloads, cluster] = await Promise.all([
+    oracleRows(kubeconfig),
+    kubectl(kubeconfig, ['get', 'deployments,statefulsets,daemonsets,jobs,cronjobs,persistentvolumeclaims', '-A', '-o', 'json']),
+    kubectl(kubeconfig, ['get', 'nodes,namespaces', '-o', 'json']),
+  ]);
+  return { pods, objects: [...JSON.parse(workloads).items, ...JSON.parse(cluster).items] };
+}
+
+// The connection's NAME (the context kubectl calls current) and the ID the host lists for it. A host that cannot list the plugin's connections (it has no such plugin) leaves the ID out: the heading is what is compared.
+async function connectionIdentity({ baseURL, kubeconfig }) {
+  try {
+    return await expectedLane({ baseURL, kubeconfig });
+  } catch {
+    return { context: (await kubectl(kubeconfig, ['config', 'current-context'])).trim(), id: undefined };
+  }
+}
+
+// The Overview a press on the connection in the plugin's landing opens says what kubectl says (overview.mjs): the window opened as the native app opens it, the plugin pressed and then its connection, two tabs, the landing and the Overview, which is on screen, one heading that is
+// the connection's NAME (never its ID), the sidebar's Overview entry current, Needs attention naming what fails (the count of the section and of its rows, and every name a row shows, held to kubectl's failing objects), the Workloads table's Totals and
+// Failing counts and the Cluster rows equal to kubectl's, and no fake zero while it loads: the page is sampled from the press until it has settled, and every frame is held to the rules of a page that has not finished
+// (a row that says Loading shows no None failing, a Cluster row that says Loading shows no number). kubectl is read before and after every reading of the
+// page, and a reading whose cluster moved is read again (the fixture's crash-looping Pod flips between words). Once the Overview agrees, the landing is read again from its tab, which is the one assertion about it (landing.mjs): the connection of the current context is listed,
+// Connected, with the version `kubectl version` reports for the server.
+// Throws ParityError('FIXTURE_MISSING') when the cluster is empty of the fixture (an Overview of an empty cluster agrees with kubectl too: the check must stop there), ParityError('OVERVIEW_MISMATCH') when the settled page does not
+// agree before the deadline (the page of a host without the plugin, and of a plugin without its bundle, are none of them an Overview), ParityError('OVERVIEW_LOADING') when a frame broke a rule of a page that is loading, and ParityError('LANDING_MISMATCH')
+// when the landing does not list the connection or does not say what kubectl says of it.
+// Returns the settled reading, the page kubectl says, the connection's identity, what the sampling saw (`frames`: samples, distinct readings, the frames and samples with a row that was Loading, the time the page settled) and the landing's row for the connection
+// (`landing`: its name, its state and its version; undefined when the plugin's row did not open a landing).
+export async function checkOverview({ browser, baseURL, kubeconfig, timeoutMs = 30_000, intervalMs = OVERVIEW_SAMPLE_MS }) {
+  const listed = (await oracleRows(kubeconfig)).map((row) => row.name);
+  const gaps = fixtureGaps(listed);
+  if (gaps.length > 0) {
+    throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, { gaps, oracle: listed });
+  }
+
+  const facts = await oracleFacts(kubeconfig);
+  const page = await openWindow(browser, baseURL);
+  try {
+    const pressed = await openPluginPage(page);
+    // The plugin's row opens its landing, and the connection is pressed there. A plugin installed without its bundle opens the page that names the failure, which is not the landing and has no connection to press: it is read as it stands. The recorder arms on the
+    // first click it sees, so it is installed after the press on the plugin's row and before the press on the connection, and the frames it keeps are the Overview's first paint from that press.
+    const landed = pressed && (await landingIsUp(page));
+    const identity = await connectionIdentity({ baseURL, kubeconfig });
+    await page.evaluate(installOverviewRecorder, intervalMs);
+    if (landed) {
+      await openFromLanding(page, identity.context);
+    }
+
+    // A window that has no row to press cannot get an Overview by waiting: it is read once.
+    const deadline = Date.now() + (pressed ? timeoutMs : 0);
+    const readDom = () => page.evaluate(() => window.__overview.read());
+    // One comparison: kubectl, the page, kubectl again. A reading whose cluster moved in between says so and is read again.
+    const compared = async () => {
+      const now = Date.now();
+      const before = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts, now });
+      const reading = readOverview(await readDom());
+      const after = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts, now });
+      return { read: reading, expected: after, problems: JSON.stringify(before) === JSON.stringify(after) ? compareOverview(reading, after, identity) : ['the cluster changed while the page was read'] };
+    };
+    let attempts = 0;
+    let result;
+    do {
+      attempts += 1;
+      // A page that is still checking is polled without kubectl: it is compared once it has settled, and at the deadline whatever it says.
+      const look = readOverview(await readDom());
+      result = isSettled(look) ? await compared() : { read: look, expected: undefined, problems: ['the page has not settled'] };
+      if (result.problems.length > 0 && Date.now() < deadline) {
+        await page.waitForTimeout(result.expected === undefined ? 50 : 150);
+      }
+    } while (result.problems.length > 0 && Date.now() < deadline);
+
+    if (result.expected === undefined) {
+      result = await compared();
+    }
+
+    const { read, expected, problems } = result;
+
+    const recorded = await page.evaluate(() => {
+      window.__overview.stop();
+      return { frames: window.__overview.frames, samples: window.__overview.samples() };
+    });
+    const frames = recorded.frames.map(({ at, count, dom }) => ({ at, count, read: readOverview(dom) }));
+    const settledAt = frames.find((frame) => isSettled(frame.read))?.at;
+    const seen = { samples: recorded.samples, distinct: frames.length, loading: loadingFrames(frames), settledAt };
+    const broken = frames.flatMap((frame) => frameProblems(frame.read).map((problem) => `${problem} (${String(frame.at)} ms after the press)`));
+    if (problems.length > 0) {
+      const list = await readPage(page);
+      const loaded = broken.length > 0 ? `; while it loaded: ${broken.join('; ')}` : '';
+      throw new ParityError(
+        'OVERVIEW_MISMATCH',
+        `${problems.join('; ')}${loaded}; page status ${JSON.stringify(list.status)}; ${String(attempts)} readings in ${String(timeoutMs / 1000)} s, each settled one compared with kubectl read before and after the page${pressed ? '' : '; the window has no row for the plugin to press'}`,
+        { problems, overview: read, page: list, expected, frames: seen, pressed },
+      );
+    }
+
+    if (broken.length > 0) {
+      throw new ParityError('OVERVIEW_LOADING', broken.join('; '), { problems: broken, overview: read, expected, frames: seen });
+    }
+
+    const opened = landed ? await readOpenedLanding(page, { context: identity.context, version: shortVersion(facts.version), timeoutMs }) : undefined;
+    return { read, expected, identity, frames: seen, landing: opened };
+  } finally {
+    await page.close();
+  }
 }
 
 // The Pod detail page, opened the way a person opens it: the click on the Pod's name in the Pods list (the plugin's list draws the name as a link to the detail page).
@@ -201,20 +528,20 @@ async function oracleCounts(kubeconfig) {
   return Object.fromEntries(COUNTED.map(({ label }, index) => [label, counts[index]]));
 }
 
-// The sidebar's rows as a screen reader names them: the label, then what the count says (an estimate is drawn `~11` and named `about 11`: the word is a text that is not drawn, after the drawn tilde).
+// The sidebar's rows as a screen reader names them: the label, then what the count says (an estimate is drawn `~11` and named `about 11`: the row's name says the word, the count is drawn).
 async function sidebarRows(page) {
   return page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem').evaluateAll((rows) =>
     rows.map((row) => {
-      const slot = row.querySelector('[data-shell-part="count"]');
-      const said = slot === null ? '' : (slot.querySelector('[aria-hidden="true"]')?.nextElementSibling?.textContent ?? slot.textContent ?? '');
-      return `${row.children[1]?.textContent?.trim() ?? ''} ${said.trim()}`.trim();
+      const drawn = row.querySelector('[data-ov-part="count"]')?.textContent?.trim() ?? '';
+      const said = drawn.startsWith('~') ? `about ${drawn.slice(1)}` : drawn;
+      return `${row.querySelector('[data-ov-part="label"]')?.textContent?.trim() ?? ''} ${said}`.trim();
     }),
   );
 }
 
 // Throws ParityError('COUNT_MISMATCH') when the sidebar does not agree with kubectl before the deadline.
 export async function checkCounts({ browser, baseURL, kubeconfig, timeoutMs = 45_000 }) {
-  const page = await openPods(browser, baseURL);
+  const page = await openPods(browser, baseURL, kubeconfig);
   try {
     const deadline = Date.now() + timeoutMs;
     let rows = [];
@@ -238,14 +565,14 @@ export async function checkCounts({ browser, baseURL, kubeconfig, timeoutMs = 45
 
 // Opens a detail page from its kind's list (the click on the object's name link) and polls until the page agrees with `oracle` or the deadline, then throws ParityError('DETAIL_MISMATCH') with the last problems.
 // `listEntry` is the sidebar entry that opens the list when the Pods list is not the page on screen (a name or `undefined`); `what` names the object in a failure.
-async function checkDetailOf({ browser, baseURL, href, listEntry, oracle, compare, what, timeoutMs }) {
-  const page = await openPods(browser, baseURL);
+async function checkDetailOf({ browser, baseURL, kubeconfig, href, listEntry, oracle, compare, what, timeoutMs }) {
+  const page = await openPods(browser, baseURL, kubeconfig);
   try {
     if (listEntry !== undefined) {
       await page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem', { name: new RegExp(`^${listEntry}`) }).click({ timeout: timeoutMs });
     }
 
-    const link = page.locator(`a[href="${href}"]`).first();
+    const link = page.locator(linkTo(href)).first();
     try {
       await link.waitFor({ timeout: timeoutMs });
     } catch {
@@ -282,6 +609,7 @@ export async function checkDetail({ browser, baseURL, kubeconfig, pod = DETAIL_P
   return checkDetailOf({
     browser,
     baseURL,
+    kubeconfig,
     href: detailHref(pod),
     listEntry: undefined,
     oracle: async () => expectedDetail(JSON.parse(await kubectl(kubeconfig, ['get', 'pod', pod.name, '-n', pod.namespace, '-o', 'json']))),
@@ -297,6 +625,7 @@ export async function checkDeploymentDetail({ browser, baseURL, kubeconfig, depl
   return checkDetailOf({
     browser,
     baseURL,
+    kubeconfig,
     href: deploymentHref(deployment),
     listEntry: 'Deployments',
     oracle: async () => expectedDeployment(JSON.parse(await kubectl(kubeconfig, ['get', 'deployment', deployment.name, '-n', deployment.namespace, '-o', 'json']))),
@@ -316,9 +645,9 @@ export async function checkDeploymentGone({ browser, baseURL, kubeconfig, deploy
   await kubectl(kubeconfig, ['create', 'deployment', name, '-n', namespace, '--image=busybox:1.37.0', '--replicas=0']);
   let page;
   try {
-    page = await openPods(browser, baseURL);
+    page = await openPods(browser, baseURL, kubeconfig);
     await page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem', { name: /^Deployments/ }).click({ timeout: timeoutMs });
-    const link = page.locator(`a[href="${deploymentHref(deployment)}"]`).first();
+    const link = page.locator(linkTo(deploymentHref(deployment))).first();
     try {
       await link.waitFor({ timeout: timeoutMs });
     } catch {
@@ -414,7 +743,8 @@ async function readSortedList(page, header) {
       .sort((a, b) => a.at - b.at);
     return {
       header: th !== null,
-      button: th?.querySelector('button') != null,
+      // The cell may end in a resize handle (a button named "Resize <header> column"): the sort control is the button that holds the header's own word.
+      button: [...(th?.querySelectorAll('button') ?? [])].some((candidate) => norm(candidate.textContent) === wanted),
       ariaSort: th?.getAttribute('aria-sort') ?? null,
       ids: rows.map((row) => row.id),
       rowCount: table === null ? 0 : Number(table.getAttribute('aria-rowcount')) - 1,
@@ -454,7 +784,7 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
     throw new ParityError('SORT_FIXTURE', `${spec.what}: the cluster's objects have one value in the column (or none): a press cannot be told from no press`, { items });
   }
 
-  const page = await openPods(browser, baseURL);
+  const page = await openPods(browser, baseURL, kubeconfig);
   try {
     if (spec.listEntry !== undefined) {
       await page.getByRole('navigation', { name: 'Kubernetes resources' }).getByRole('treeitem', { name: new RegExp(`^${spec.listEntry}`) }).click({ timeout: timeoutMs });
@@ -479,14 +809,15 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
       throw fail(`before any press the ${spec.header} column says aria-sort ${JSON.stringify(initial.ariaSort)}, wanted "none"`, { initial });
     }
 
-    await header.getByRole('button').click({ timeout: timeoutMs });
+    const sortButton = header.getByRole('button', { name: spec.header, exact: true });
+    await sortButton.click({ timeout: timeoutMs });
     const first = await settleSorted(page, spec, kubeconfig, undefined, timeoutMs);
     if (first.problems.length > 0) {
       throw fail(`first press: ${first.problems.join('; ')}`, { initial, first: first.read });
     }
 
     const direction = directionOf(first.read.ariaSort);
-    await header.getByRole('button').click({ timeout: timeoutMs });
+    await sortButton.click({ timeout: timeoutMs });
     const second = await settleSorted(page, spec, kubeconfig, opposite(direction), timeoutMs);
     if (second.problems.length > 0) {
       throw fail(`second press (after ${direction}): ${second.problems.join('; ')}`, { initial, first: first.read, second: second.read });
@@ -498,26 +829,44 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
   }
 }
 
-// The SDK's log sessions, asked of the host as the page asks (`ServiceWrapper.ListSessions` of the log service): every session its log manager holds, ended ones included, until something closes them. The old UI
-// never closed one; the host closes the session of a Logs tab when the tab closes, so this is what shows that the open and the close reached the backend.
-const LOGS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/logs.ServiceWrapper';
+// The host's log sessions (log contract v2, the host's `logsv2.ServiceWrapper.ListSessions`: LOGS-MS, docs/ui-next/status/LOGS-MS.md section 3), asked as the page asks. The host lists the sessions of the WINDOW that asks (a session belongs
+// to the window that made it and is closed with it), so the question is put from the page itself, with the client id the page's runtime holds, and names the plugin and the connection. A caller that is no window (the check's own client,
+// which listed the sessions of the old log manager, `logs.ServiceWrapper`, until the plugin moved to v2) is told there are none. A new window holds none; the host closes the session of a Logs tab when the tab closes, so this
+// is what shows that the open and the close reached the backend.
+const LOGS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2.ServiceWrapper';
 
-export async function listLogSessions(baseURL) {
-  const response = await fetch(new URL('/wails/runtime', baseURL), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-wails-client-id': 'pods-check' },
-    body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `pods-logs-${String(Date.now())}`, methodName: `${LOGS_SERVICE}.ListSessions`, args: [] } }),
-  });
-  if (!response.ok) {
-    throw new Error(`the SDK's log sessions could not be listed: ${String(response.status)} ${await response.text()}`);
+export async function listLogSessions(page, connectionID) {
+  const answer = await page.evaluate(
+    async ({ service, plugin, connection }) => {
+      const response = await fetch('/wails/runtime', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId },
+        body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `pods-logs-${String(Date.now())}`, methodName: `${service}.ListSessions`, args: [plugin, connection] } }),
+      });
+      return { ok: response.ok, status: response.status, text: await response.text() };
+    },
+    { service: LOGS_SERVICE, plugin: KUBERNETES_PLUGIN_ID, connection: connectionID },
+  );
+  if (!answer.ok) {
+    throw new Error(`the host's log sessions could not be listed: ${String(answer.status)} ${answer.text}`);
   }
 
-  const sessions = await response.json();
+  const sessions = JSON.parse(answer.text);
   if (sessions !== null && !Array.isArray(sessions)) {
-    throw new Error(`the SDK's log sessions were not a list: ${JSON.stringify(sessions).slice(0, 200)}`);
+    throw new Error(`the host's log sessions were not a list: ${answer.text.slice(0, 200)}`);
   }
 
   return sessions ?? [];
+}
+
+// The ID of the connection the check opens, the one the host's list of connections gives the current context (the log sessions are asked for by it).
+async function connectionIdOf(baseURL, kubeconfig) {
+  const { id } = await expectedLane({ baseURL, kubeconfig });
+  if (id === undefined) {
+    throw new Error('the host lists no connection for the current context, so its log sessions cannot be asked for');
+  }
+
+  return id;
 }
 
 // The Logs tool on screen: the accessible names of its session tabs, and the rows of the session shown, as printed (the clock cell and the line cell; a marker where lines were dropped has no line cell).
@@ -526,6 +875,7 @@ async function readLogs(page) {
     const view = document.querySelector('[data-log-session]');
     return {
       tabs: [...document.querySelectorAll('[role=tablist][aria-label="Logs sessions"] [role=tab]')].map((tab) => tab.getAttribute('aria-label') ?? ''),
+      status: document.querySelector('[role=group][aria-label="Session status"]')?.textContent ?? '',
       rows: [...(view?.querySelectorAll('[role=grid] [role=row][data-n]') ?? [])].map((row) => {
         const cells = row.querySelectorAll('[role=gridcell]');
         return { time: cells[0]?.textContent ?? '', text: cells[2]?.textContent ?? '' };
@@ -548,9 +898,9 @@ async function closeLogsTab(page) {
 }
 
 // The Logs of a Pod, opened the way a person opens them: the Pod's page (the click on its name in the Pods list), then the header's Logs command. A Pod of the Job `nightly-report` is Completed and wrote its lines
-// already, so the session in the host's Logs tool reads the whole log and ends: its rows must be the lines `kubectl logs --timestamps` prints (the page is given the UTC time zone, so the clocks compare as text),
-// and the SDK holds one more session while the tab is open and the same number as before once the tab is closed. This is the first real log stream of the new stack (docs/ui-next/status/P1b-3b.md).
-// Throws ParityError('FIXTURE_MISSING') when the Job has no Pod, ParityError('LOGS_MISMATCH') when the session does not agree before the deadline or the SDK does not follow the tab.
+// already, so the session in the host's Logs tool reads the whole log and every source of it ends (LOGS-MS: the session itself stays open, named for the Pod, and the strip says so): its rows must be the lines `kubectl logs --timestamps` prints (the page is given the UTC time zone, so the clocks compare as text),
+// and the host holds one more log session while the tab is open and the same number as before once the tab is closed. This is the first real log stream of the new stack (docs/ui-next/status/P1b-3b.md).
+// Throws ParityError('FIXTURE_MISSING') when the Job has no Pod, ParityError('LOGS_MISMATCH') when the session does not agree before the deadline or the host's sessions do not follow the tab.
 export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_000 }) {
   const names = (await kubectl(kubeconfig, ['get', 'pods', '-n', LOGS_JOB.namespace, '-l', `job-name=${LOGS_JOB.name}`, '-o', 'name']))
     .split('\n')
@@ -563,23 +913,26 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
 
   const pod = { namespace: LOGS_JOB.namespace, name: names[0] };
   const expected = expectedLogs(await kubectl(kubeconfig, ['logs', '-n', pod.namespace, pod.name, '--timestamps']));
-  const before = (await listLogSessions(baseURL)).length;
-  const page = await openPods(browser, baseURL, { timezoneId: 'UTC' });
+  const connectionID = await connectionIdOf(baseURL, kubeconfig);
+  const page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
+  const count = async () => (await listLogSessions(page, connectionID)).length;
   try {
-    const link = page.locator(`a[href="${detailHref(pod)}"]`).first();
+    const before = await count();
+    const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
     // Playwright waits for the command to be enabled: the page enables it once the record of the Pod shows a container that ran.
     await page.getByRole('button', { name: 'Logs', exact: true }).first().click({ timeout: timeoutMs });
     const deadline = Date.now() + timeoutMs;
-    // What a reading says is wrong with the session: it is the only one, its rows are kubectl's lines, and it has ENDED (the log of a Completed Pod is read to its end).
+    // What a reading says is wrong with the session: it is the only one, named for the Pod (LOGS-MS: the session of a Completed Pod stays open, so the name carries no state, logs.mjs `compareEnded`), its rows are kubectl's
+    // lines, and every source of it has ENDED (the log of a Completed Pod is read to its end).
     const problemsOf = (reading) => {
       if (reading.tabs.length !== 1) {
         return [`the Logs tool holds ${String(reading.tabs.length)} sessions, not the one just opened`];
       }
 
-      const found = compareLogs(reading.rows, expected);
-      return found.length === 0 && !reading.tabs[0].endsWith(', ended') ? ['the session has not ended'] : found;
+      const found = [...compareTabName(reading.tabs[0], pod.name, 'running'), ...compareLogs(reading.rows, expected)];
+      return found.length === 0 ? compareEnded(reading.status) : found;
     };
     let read;
     let problems;
@@ -589,7 +942,7 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
       problems = problemsOf(read);
     } while (problems.length > 0 && Date.now() < deadline);
     if (problems.length === 0) {
-      // The reading agrees and the session has ended; a line still on its way (the host sends the end ahead of the last batch) would show after a quiet moment, so the reading is taken once more.
+      // The reading agrees and every source has ended; a line still on its way (the host sends the end ahead of the last batch) would show after a quiet moment, so the reading is taken once more.
       await page.waitForTimeout(500);
       read = await readLogs(page);
       problems = problemsOf(read);
@@ -599,25 +952,25 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
       throw new ParityError('LOGS_MISMATCH', `${pod.namespace}/${pod.name}: ${problems.join('; ')}`, { problems, read, expected });
     }
 
-    const open = (await listLogSessions(baseURL)).length;
+    const open = await count();
     await closeLogsTab(page);
-    let closed = (await listLogSessions(baseURL)).length;
+    let closed = await count();
     for (let attempt = 0; closed !== before && attempt < 100; attempt += 1) {
       await page.waitForTimeout(100);
-      closed = (await listLogSessions(baseURL)).length;
+      closed = await count();
     }
 
     if (open !== before + 1 || closed !== before) {
       throw new ParityError(
         'LOGS_MISMATCH',
-        `${pod.namespace}/${pod.name}: the SDK held ${String(before)} log sessions, ${String(open)} with the tab open (one more is expected) and ${String(closed)} after it was closed (the same as before is expected)`,
+        `${pod.namespace}/${pod.name}: the host held ${String(before)} log sessions, ${String(open)} with the tab open (one more is expected) and ${String(closed)} after it was closed (the same as before is expected)`,
         { before, open, closed },
       );
     }
 
     return { read, expected, pod, sessions: { before, open, closed } };
   } finally {
-    // A check that failed leaves no session running in the host: the tab is closed whatever happened (a page that closes by itself leaves the SDK's session open).
+    // A check that failed leaves no session running in the host: the tab is closed whatever happened (a page that closes by itself leaves the host's session open until the window retires).
     await closeLogsTab(page).catch(() => undefined);
     await page.close();
   }
@@ -625,7 +978,7 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
 
 // The Logs command of a RUNNING Pod pressed twice (P1b-3d, A22: a session is its plugin and its target). The Pod is made for the check (`LOGS_RUNNING`: a busybox that writes a line a second and never ends); its page is
 // opened from the list as a person opens it and the header's Logs command is pressed twice. The first press opens the session and the second shows it: the Logs tool holds ONE tab, named for the Pod, and the SDK one
-// session more, not two; closing the tab closes the SDK's session. The first proof of a re-activation against a real cluster. The Pod is the check's own: a Pod of its name that is already there is neither used nor deleted,
+// session more, not two; closing the tab closes the host's session. The first proof of a re-activation against a real cluster. The Pod is the check's own: a Pod of its name that is already there is neither used nor deleted,
 // and one the check makes is deleted whatever happens, its creation included (logs.mjs, `withOwnedPod`).
 // Throws ParityError('LOGS_MISMATCH') when the readings differ from what `compareRepress` (logs.mjs) says they must be.
 export async function checkLogsTwice(options) {
@@ -642,15 +995,17 @@ export async function checkLogsTwice(options) {
   );
 }
 
-// The part of the press-twice case that needs the Pod to be there: wait for it, then press the Logs command of its page twice and read the tool and the SDK.
+// The part of the press-twice case that needs the Pod to be there: wait for it, then press the Logs command of its page twice and read the tool and the host's sessions.
 async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) {
   const pod = LOGS_RUNNING;
   await kubectl(kubeconfig, ['wait', '--for=condition=Ready', `pod/${pod.name}`, '-n', pod.namespace, `--timeout=${String(READY_SECONDS)}s`], { timeoutMs: waitProcessMs(READY_SECONDS) });
   let page;
   try {
-    const before = (await listLogSessions(baseURL)).length;
-    page = await openPods(browser, baseURL, { timezoneId: 'UTC' });
-    const link = page.locator(`a[href="${detailHref(pod)}"]`).first();
+    const connectionID = await connectionIdOf(baseURL, kubeconfig);
+    page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
+    const count = async () => (await listLogSessions(page, connectionID)).length;
+    const before = await count();
+    const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
     const press = () => page.getByRole('button', { name: 'Logs', exact: true }).first().click({ timeout: timeoutMs });
@@ -663,17 +1018,17 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
       reading = await readLogs(page);
     }
 
-    const first = { tabs: reading.tabs, sessions: (await listLogSessions(baseURL)).length };
+    const first = { tabs: reading.tabs, sessions: await count() };
     await press();
-    // A session the second press wrongly opened shows within a moment: the page is read after one, and the SDK is asked after the page.
+    // A session the second press wrongly opened shows within a moment: the page is read after one, and the host is asked after the page.
     await page.waitForTimeout(1_500);
     reading = await readLogs(page);
-    const second = { tabs: reading.tabs, sessions: (await listLogSessions(baseURL)).length };
+    const second = { tabs: reading.tabs, sessions: await count() };
     await closeLogsTab(page);
-    let closed = (await listLogSessions(baseURL)).length;
+    let closed = await count();
     for (let attempt = 0; closed !== before && attempt < 100; attempt += 1) {
       await page.waitForTimeout(100);
-      closed = (await listLogSessions(baseURL)).length;
+      closed = await count();
     }
 
     const found = { before, first, second, closed: { sessions: closed } };
@@ -729,8 +1084,8 @@ async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
   await kubectl(kubeconfig, ['wait', '--for=condition=Ready', `pod/${pod.name}`, '-n', pod.namespace, `--timeout=${String(READY_SECONDS)}s`], { timeoutMs: waitProcessMs(READY_SECONDS) });
   let page;
   try {
-    page = await openPods(browser, baseURL, { timezoneId: 'UTC' });
-    const link = page.locator(`a[href="${detailHref(pod)}"]`).first();
+    page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
+    const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
     const logs = page.getByRole('button', { name: 'Logs', exact: true }).first();
@@ -747,6 +1102,11 @@ async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
       );
     });
     await logs.click({ timeout: timeoutMs });
+    // The plugin's Logs button of a Pod of several containers (plugin #332) is a menu button: its press opens the menu, and All containers opens the session this check reads. A Pod of one container keeps the plain button.
+    if (pod.containers.length > 1) {
+      await page.getByRole('menuitem', { name: /^All containers/ }).click({ timeout: timeoutMs });
+    }
+
     const deadline = Date.now() + timeoutMs;
     let texts = [];
     do {
@@ -768,6 +1128,52 @@ async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
       await page.close().catch(() => undefined);
     }
   }
+}
+
+// The Forward port entry of a Pod's page (PF3-k8s, plugin #288). The Pod is the check's own, as the press-twice one: the fixture declares no container port, so a busybox that declares TCP 8080 is made in `checkout`. Its page is
+// opened from the list as a person opens it, the header's overflow menu must offer `Forward port 8080`, and its press must list a RUNNING forward in the Ports tool (a row of any other state also draws a mapping) whose mapping says where the plugin states the forward listens:
+// `localhost:<port> → :8080/TCP` (the host never guesses an address). The forward is stopped from its row, and when the check fails too: a forward left running would outlive the Pod.
+// Throws ParityError('FORWARD_MISMATCH') when the entry is absent (a plugin before #288 has none) or the row says anything else.
+const FORWARD_POD = { namespace: 'checkout', name: 'forward-port' };
+const FORWARD_MAPPING = /^localhost:\d+ → :8080\/TCP$/;
+
+export async function checkForward({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) {
+  const pod = FORWARD_POD;
+  const at = ['-n', pod.namespace];
+  return withOwnedPod(
+    {
+      exists: async () => (await kubectl(kubeconfig, ['get', 'pod', pod.name, ...at, '--ignore-not-found', '-o', 'name'])).trim() !== '',
+      create: () => kubectl(kubeconfig, ['run', pod.name, ...at, '--image=busybox:1.37.0', '--restart=Never', '--port=8080', '--', 'sleep', '3600']),
+      remove: () => kubectl(kubeconfig, ['delete', 'pod', pod.name, ...at, '--ignore-not-found', '--grace-period=0', '--force', '--wait=false']),
+    },
+    async () => {
+      await kubectl(kubeconfig, ['wait', '--for=condition=Ready', `pod/${pod.name}`, ...at, `--timeout=${String(READY_SECONDS)}s`], { timeoutMs: waitProcessMs(READY_SECONDS) });
+      const page = await openPods(browser, baseURL, kubeconfig);
+      const mapping = page.locator('[data-ports-part="mapping"]');
+      try {
+        const link = page.locator(linkTo(detailHref(pod))).first();
+        await link.waitFor({ timeout: timeoutMs });
+        await link.click();
+        await page.getByRole('button', { name: /^More actions for / }).first().click({ timeout: timeoutMs });
+        const entry = page.getByRole('menuitem', { name: 'Forward port 8080' });
+        await entry.waitFor({ timeout: 10_000 }).catch(() => {
+          throw new ParityError('FORWARD_MISMATCH', `${pod.namespace}/${pod.name}: the Pod page's menu has no Forward port 8080 entry`, { pod });
+        });
+        await entry.click();
+        const running = page.locator('[data-ports-part="row"][data-ports-state="running"] [data-ports-part="mapping"]');
+        await running.waitFor({ timeout: timeoutMs });
+        const read = (await running.textContent()) ?? '';
+        if (!FORWARD_MAPPING.test(read)) {
+          throw new ParityError('FORWARD_MISMATCH', `${pod.namespace}/${pod.name}: the Ports tool lists ${JSON.stringify(read)}, not localhost:<port> → :8080/TCP`, { read });
+        }
+
+        return { read, pod };
+      } finally {
+        await page.locator('[data-ports-action="stop"]').first().click({ timeout: 2_000 }).then(() => mapping.waitFor({ state: 'detached', timeout: 15_000 })).catch(() => undefined);
+        await page.close().catch(() => undefined);
+      }
+    },
+  );
 }
 
 // The host's own list of the plugin's connections, asked as the page asks (`ServiceWrapper.ListConnections` of the resource service). Since plugin PR #272 a connection's ID is derived from the path of its kubeconfig and
@@ -856,7 +1262,7 @@ async function readAvailability(kubeconfig) {
 // INV4: a host whose plugin connects to a cluster that has an API group that cannot answer (unavailable-group.yaml: an APIService whose Service has no endpoints, Available=False, registered BEFORE the plugin connects, which is how
 // the demo met it with a metrics-server that was down). Before plugin #281 the first Pods page of such a connection failed, "Connection admission requires complete discovered support.", and Retry worked. Now:
 //   the page, opened from the plugin list and never helped by a press on Retry, lists the Pods `kubectl get pods -A` lists               ParityError PAGE_MISMATCH
-//   no request the page made was refused by the host (its own cancelled query apart, unavailable.mjs)                                    ParityError REQUEST_REFUSED
+//   no request the page made was refused by the host                                                                                     ParityError REQUEST_REFUSED
 //   the host's facts for the connection name the group: `kubernetes.unavailable_api_groups` (read as the page's hook reads it)          ParityError FACT_MISMATCH
 // and before any of it, the cluster must hold the group (GROUP_MISSING: the control that runs on a cluster without it) and the fixture (FIXTURE_MISSING). When the page fails to agree, the requests the host refused are in its message.
 export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, timeoutMs = 45_000, factsMs = 15_000 }) {
@@ -873,7 +1279,10 @@ export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, time
   const page = await openWindow(browser, baseURL);
   const requests = recordRequests(page);
   try {
-    await openPluginPage(page);
+    if (await openConnection(page, kubeconfig)) {
+      await choosePods(page);
+    }
+
     let agreed;
     try {
       agreed = await agreeWithKubectl(page, kubeconfig, timeoutMs);
@@ -890,8 +1299,6 @@ export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, time
     if (refused.length > 0) {
       throw new ParityError('REQUEST_REFUSED', `the page's first load made requests the host refused: ${refused.join(' | ')}`, { refused });
     }
-    // What the check let through: the page's own cancelled queries (unavailable.mjs). The test reports how many, so that a run says whether the allowance was used.
-    const cancelled = requests.failures.length - refused.length;
 
     const { context, id } = await expectedLane({ baseURL, kubeconfig });
     if (id === undefined || id === '') {
@@ -902,7 +1309,7 @@ export async function checkUnavailableGroup({ browser, baseURL, kubeconfig, time
       const facts = await readConnectionMetadata(baseURL, id);
       const problems = compareFacts(facts);
       if (problems.length === 0) {
-        return { ...agreed, facts, connectionID: id, cancelled };
+        return { ...agreed, facts, connectionID: id };
       }
       if (Date.now() >= deadline) {
         throw new ParityError('FACT_MISMATCH', problems.join('; '), { problems, facts, connectionID: id });

@@ -7,10 +7,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,8 +19,9 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	"gopkg.in/yaml.v3"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
 type Producer string
@@ -37,6 +38,7 @@ const (
 	loaderFiles  Producer = "vite-loader-files"
 )
 
+const modulesDirectory = "node_modules"
 const filteredOutputMode = "filter"
 
 type scope struct {
@@ -46,8 +48,12 @@ type scope struct {
 	directory, path   string
 }
 type specification struct {
-	Kind                                         Producer
-	Consumer, Target, Repository, Relative, Mode string
+	Kind       Producer `json:"Kind"`
+	Consumer   string   `json:"Consumer"`
+	Target     string   `json:"Target"`
+	Repository string   `json:"Repository"`
+	Relative   string   `json:"Relative"`
+	Mode       string   `json:"Mode"`
 }
 
 func contains(root, path string) bool {
@@ -56,7 +62,7 @@ func contains(root, path string) bool {
 }
 func cleanPath(path string) (string, error) {
 	if !filepath.IsAbs(path) {
-		return "", fmt.Errorf("producer path must be absolute")
+		return "", errors.New("producer path must be absolute")
 	}
 	canonical, err := devcontract.CanonicalPath(path)
 	if err != nil {
@@ -71,7 +77,7 @@ func newScope(w devcontract.ResolvedWorkspace) (scope, error) {
 	s := scope{workspace: w, repos: map[string]string{}, identities: map[string]string{}}
 	id, err := uuid.Parse(w.Manifest.WorkspaceID)
 	if err != nil || id == uuid.Nil || id.String() != w.Manifest.WorkspaceID {
-		return s, fmt.Errorf("repository outputs require exact workspace UUID")
+		return s, errors.New("repository outputs require exact workspace UUID")
 	}
 	root, err := cleanPath(w.Root)
 	if err != nil {
@@ -79,8 +85,9 @@ func newScope(w devcontract.ResolvedWorkspace) (scope, error) {
 	}
 	collection := filepath.Dir(filepath.Dir(root))
 	if filepath.Dir(root) != filepath.Join(collection, "workspaces") {
-		return s, fmt.Errorf("repository outputs require registered workspaces collection")
+		return s, errors.New("repository outputs require registered workspaces collection")
 	}
+	defer observeVolumes()()
 	s.rootIdentity, err = directoryIdentity(root)
 	if err != nil {
 		return s, err
@@ -88,7 +95,7 @@ func newScope(w devcontract.ResolvedWorkspace) (scope, error) {
 	for _, repo := range w.Manifest.Repositories {
 		path := filepath.Join(root, repo.Directory)
 		if !contains(root, path) || path == root {
-			return s, fmt.Errorf("selected repository escapes workspace")
+			return s, errors.New("selected repository escapes workspace")
 		}
 		path, err = cleanPath(path)
 		if err != nil {
@@ -97,7 +104,7 @@ func newScope(w devcontract.ResolvedWorkspace) (scope, error) {
 		s.repos[repo.ID] = path
 		identity, e := directoryIdentity(path)
 		if os.IsNotExist(e) {
-			identity = "absent"
+			identity = absentKind
 		} else if e != nil {
 			return s, e
 		}
@@ -114,7 +121,7 @@ func newScope(w devcontract.ResolvedWorkspace) (scope, error) {
 			return s, err
 		}
 		if contains(state, s.directory) || contains(s.directory, state) {
-			return s, fmt.Errorf("output metadata overlaps selected state boundary")
+			return s, errors.New("output metadata overlaps selected state boundary")
 		}
 	}
 	return s, nil
@@ -135,16 +142,16 @@ func (s scope) canonicalRepository(path string) (string, string, error) {
 			relative, _ := filepath.Rel(root, path)
 			for _, part := range strings.Split(filepath.ToSlash(relative), "/") {
 				if part == ".git" || part == ".local" {
-					return "", "", fmt.Errorf("producer target overlaps repository metadata")
+					return "", "", errors.New("producer target overlaps repository metadata")
 				}
 			}
 			if s.workspace.StateRoot != "" && (contains(s.workspace.StateRoot, path) || contains(path, s.workspace.StateRoot)) {
-				return "", "", fmt.Errorf("producer target overlaps selected state")
+				return "", "", errors.New("producer target overlaps selected state")
 			}
 			return root, relative, nil
 		}
 	}
-	return "", "", fmt.Errorf("producer target is not in a selected repository")
+	return "", "", errors.New("producer target is not in a selected repository")
 }
 func (s scope) spec(consumer string, kind Producer) (specification, error) {
 	var spec specification
@@ -155,13 +162,13 @@ func (s scope) spec(consumer string, kind Producer) (specification, error) {
 	// Only composition installation may introduce this fixed aggregate scope.
 	// It is not a selected repository, and carries no Git source authority.
 	if consumer == s.workspace.Root && kind == modules {
-		target := filepath.Join(consumer, "node_modules")
-		spec = specification{Kind: modules, Consumer: consumer, Target: target, Relative: "node_modules", Mode: "tree"}
+		target := filepath.Join(consumer, modulesDirectory)
+		spec = specification{Kind: modules, Consumer: consumer, Target: target, Repository: "", Relative: modulesDirectory, Mode: treeMode}
 		if _, err = cleanPath(target); err != nil {
 			return spec, err
 		}
 		if s.workspace.StateRoot != "" && (contains(s.workspace.StateRoot, target) || contains(target, s.workspace.StateRoot)) {
-			return spec, fmt.Errorf("aggregate modules overlap selected state")
+			return spec, errors.New("aggregate modules overlap selected state")
 		}
 		return spec, nil
 	}
@@ -172,28 +179,29 @@ func (s scope) spec(consumer string, kind Producer) (specification, error) {
 	if _, err = os.Stat(filepath.Join(consumer, "package.json")); err != nil {
 		return spec, fmt.Errorf("producer consumer has no package manifest: %w", err)
 	}
-	target, mode := "", "tree"
+	var target string
+	mode := treeMode
 	switch kind {
 	case Distribution:
 		target = filepath.Join(consumer, "dist")
 	case Bindings:
 		if consumer != s.repos["omniview"] {
-			return spec, fmt.Errorf("bindings producer must target selected host")
+			return spec, errors.New("bindings producer must target selected host")
 		}
 		target = filepath.Join(consumer, "packages/omniviewdev-runtime/src/bindings")
 	case Shims:
 		if consumer != filepath.Join(s.repos["omniview"], "packages/omniviewdev-vite-plugin") {
-			return spec, fmt.Errorf("shim producer must target selected host package")
+			return spec, errors.New("shim producer must target selected host package")
 		}
 		target = filepath.Join(consumer, "shims")
 	case YAMLWorker:
 		if consumer != s.repos["omniview"] {
-			return spec, fmt.Errorf("worker producer must target selected host")
+			return spec, errors.New("worker producer must target selected host")
 		}
 		target = filepath.Join(consumer, "ui/providers/monaco/yaml.worker.bundle.js")
-		mode = "file"
+		mode = fileKindName
 	case modules:
-		target = filepath.Join(consumer, "node_modules")
+		target = filepath.Join(consumer, modulesDirectory)
 	case loaderCache:
 		target = filepath.Join(consumer, "node_modules/.vite-temp")
 	case typeCache:
@@ -205,7 +213,7 @@ func (s scope) spec(consumer string, kind Producer) (specification, error) {
 		sum := sha256.Sum256([]byte(consumer))
 		target = filepath.Join(s.directory, "cache", hex.EncodeToString(sum[:16]))
 	default:
-		return spec, fmt.Errorf("unknown repository producer")
+		return spec, errors.New("unknown repository producer")
 	}
 	relative := ""
 	if kind != viteCache {
@@ -260,7 +268,7 @@ func head(ctx context.Context, repo string) (string, error) {
 }
 
 func specHead(ctx context.Context, spec specification) (string, error) {
-	if spec.Repository == "" && spec.Kind == modules && spec.Relative == "node_modules" && spec.Mode == "tree" && spec.Target == filepath.Join(spec.Consumer, "node_modules") {
+	if spec.Repository == "" && spec.Kind == modules && spec.Relative == modulesDirectory && spec.Mode == treeMode && spec.Target == filepath.Join(spec.Consumer, modulesDirectory) {
 		return "", nil
 	}
 	return head(ctx, spec.Repository)
@@ -292,7 +300,7 @@ func tracked(ctx context.Context, spec specification) (map[string]committedFile,
 		}
 		metadata, path, ok := bytes.Cut(record, []byte{'\t'})
 		if !ok {
-			return nil, fmt.Errorf("invalid committed source inventory")
+			return nil, errors.New("invalid committed source inventory")
 		}
 		relative, err := filepath.Rel(spec.Target, filepath.Join(spec.Repository, filepath.FromSlash(string(path))))
 		if err != nil {
@@ -304,7 +312,7 @@ func tracked(ctx context.Context, spec specification) (map[string]committedFile,
 		}
 		fields := strings.Fields(string(metadata))
 		if len(fields) != 3 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
-			return nil, fmt.Errorf("producer baseline contains a non-regular tracked source file")
+			return nil, errors.New("producer baseline contains a non-regular tracked source file")
 		}
 		mode := os.FileMode(0644)
 		if fields[0] == "100755" {
@@ -326,17 +334,17 @@ func tracked(ctx context.Context, spec specification) (map[string]committedFile,
 		header, rest, ok := bytes.Cut(raw, []byte{'\n'})
 		fields := strings.Fields(string(header))
 		if !ok || len(fields) != 3 || fields[0] != blob.oid || fields[1] != "blob" {
-			return nil, fmt.Errorf("invalid committed source blob response")
+			return nil, errors.New("invalid committed source blob response")
 		}
 		size, err := strconv.Atoi(fields[2])
 		if err != nil || size < 0 || size >= len(rest) || rest[size] != '\n' {
-			return nil, fmt.Errorf("invalid committed source blob size")
+			return nil, errors.New("invalid committed source blob size")
 		}
 		result[blob.relative] = committedFile{Data: rest[:size:size], Mode: blob.mode}
 		raw = rest[size+1:]
 	}
 	if len(raw) != 0 {
-		return nil, fmt.Errorf("unexpected committed source blob data")
+		return nil, errors.New("unexpected committed source blob data")
 	}
 	return result, nil
 }
@@ -388,11 +396,11 @@ func packageRoots(consumer string) ([]string, error) {
 		negative := strings.HasPrefix(pattern, "!")
 		plain := strings.TrimPrefix(pattern, "!")
 		if filepath.IsAbs(plain) || strings.Contains(plain, "\\") {
-			return nil, fmt.Errorf("workspace package pattern escapes selected install root")
+			return nil, errors.New("workspace package pattern escapes selected install root")
 		}
 		for _, part := range strings.Split(plain, "/") {
 			if part == ".." {
-				return nil, fmt.Errorf("workspace package pattern escapes selected install root")
+				return nil, errors.New("workspace package pattern escapes selected install root")
 			}
 		}
 		plain = strings.TrimPrefix(plain, "./")
@@ -408,7 +416,7 @@ func packageRoots(consumer string) ([]string, error) {
 		if path == consumer {
 			return nil
 		}
-		if entry.IsDir() && (entry.Name() == "node_modules" || entry.Name() == ".git" || entry.Name() == ".local") {
+		if entry.IsDir() && (entry.Name() == modulesDirectory || entry.Name() == ".git" || entry.Name() == ".local") {
 			return filepath.SkipDir
 		}
 		rel, _ := filepath.Rel(consumer, path)
@@ -505,68 +513,81 @@ func readJournal(s scope) (journal, error) {
 }
 
 func emptyJournal(s scope) journal {
-	return journal{Version: 1, WorkspaceID: s.workspace.Manifest.WorkspaceID, Root: s.workspace.Root, Repositories: s.repos, RepositoryIdentities: s.identities, Entries: map[string]*outputEntry{}}
+	return journal{Version: journalVersion, WorkspaceID: s.workspace.Manifest.WorkspaceID, Root: s.workspace.Root, RootIdentity: s.rootIdentity, Repositories: s.repos, RepositoryIdentities: s.identities, Entries: map[string]*outputEntry{}, Restoring: false}
 }
 
 func decodeJournal(s scope, raw []byte, inspection bool) (journal, error) {
-	j := emptyJournal(s)
-	if err := json.Unmarshal(raw, &j); err != nil {
+	// Never decode into scope maps: encoding/json merges map keys, which could
+	// replace our independent observations with the journal's own claims.
+	var j journal
+	if err := unmarshalJournal(raw, &j); err != nil {
 		return j, err
 	}
-	if j.Version != 1 || j.WorkspaceID != s.workspace.Manifest.WorkspaceID || j.Entries == nil {
-		return j, fmt.Errorf("repository output journal identity differs")
+	if j.Version < 1 || j.Version > journalVersion || j.WorkspaceID != s.workspace.Manifest.WorkspaceID || j.Entries == nil {
+		return j, errors.New("repository output journal identity differs")
 	}
 	if len(j.Entries) == 0 && !j.Restoring {
-		j.Root = s.workspace.Root
-		j.Repositories = s.repos
-		j.RepositoryIdentities = s.identities
-		return j, nil
+		return emptyJournal(s), nil
 	}
 	if j.Root != s.workspace.Root {
-		return j, fmt.Errorf("unfinished repository outputs belong to another workspace location")
+		return j, fmt.Errorf("unfinished repository outputs belong to another workspace location: journal %q, recorded %q, observed %q; reopen the original workspace or create a fresh workspace", s.path, j.Root, s.workspace.Root)
 	}
-	if j.RootIdentity != "" {
-		actual, err := directoryIdentity(s.workspace.Root)
-		if err != nil {
+	if !maps.Equal(j.Repositories, s.repos) {
+		return j, fmt.Errorf("selected repositories changed before repository outputs were restored: %s", s.path)
+	}
+	if len(j.RepositoryIdentities) != len(s.identities) {
+		return j, fmt.Errorf("selected repository directory identity set changed: %s", s.path)
+	}
+	if j.Version != journalVersion {
+		if err := upgradeIdentities(s, &j); err != nil {
 			return j, err
 		}
-		if actual != j.RootIdentity || actual != s.rootIdentity {
-			return j, fmt.Errorf("aggregate feature directory identity changed")
+	}
+	if j.RootIdentity != "" || j.Version > 1 {
+		if j.RootIdentity != s.rootIdentity {
+			return j, identityMismatch(s, s.workspace.Root, j.RootIdentity, s.rootIdentity)
 		}
 	}
-	left, _ := json.Marshal(j.Repositories)
-	right, _ := json.Marshal(s.repos)
-	if !bytes.Equal(left, right) {
-		return j, fmt.Errorf("selected repositories changed before repository outputs were restored")
+	for id, path := range s.repos {
+		if j.RepositoryIdentities[id] != s.identities[id] {
+			return j, identityMismatch(s, path, j.RepositoryIdentities[id], s.identities[id])
+		}
 	}
-	left, _ = json.Marshal(j.RepositoryIdentities)
-	right, _ = json.Marshal(s.identities)
-	if !bytes.Equal(left, right) {
-		return j, fmt.Errorf("selected repository directory identity changed")
+	var packedEntry *outputEntry
+	if bytes.HasPrefix(raw, []byte(journalMagic)) {
+		packedEntry = j.Entries[aggregateKey(j.Root)]
 	}
 	for key, entry := range j.Entries {
-		if err := validateEntryRecord(entry); err != nil {
+		// Only the packed aggregate's Expected paths were validated by the
+		// decoder. Validate every other field, including recovery snapshots.
+		record := entry
+		if packedEntry != nil && entry == packedEntry {
+			metadata := *entry
+			metadata.Expected = nil
+			record = &metadata
+		}
+		if err := validateEntryRecord(record); err != nil {
 			return j, err
 		}
 		expected, e := s.spec(entry.Spec.Consumer, entry.Spec.Kind)
 		var substitution *pathConflict
 		if e != nil && !errors.As(e, &substitution) || expected != entry.Spec || key != entry.Spec.Target+"|"+string(entry.Spec.Kind) {
-			return j, fmt.Errorf("repository output journal target is not the selected producer")
+			return j, errors.New("repository output journal target is not the selected producer")
 		}
 		if e != nil && !inspection {
 			return j, conflict(entry.Spec, "owned", "journal", nil, nil, e)
 		}
 		if entry.Spec.Consumer == s.workspace.Root && (j.RootIdentity == "" || entry.Spec.Kind != modules || len(entry.Exclude) != 0) {
-			return j, fmt.Errorf("aggregate modules require exact feature identity and immutable store ownership")
+			return j, errors.New("aggregate modules require exact feature identity and immutable store ownership")
 		}
 		for _, excluded := range entry.Exclude {
 			if entry.Spec.Kind != modules || (excluded != ".vite-temp" && excluded != ".tmp") {
-				return j, fmt.Errorf("journal contains an unowned cache exclusion")
+				return j, errors.New("journal contains an unowned cache exclusion")
 			}
 			kind := cacheKind(excluded)
 			child, exists := j.Entries[filepath.Join(entry.Spec.Target, excluded)+"|"+string(kind)]
-			if !exists || child.Spec.Consumer != entry.Spec.Consumer || child.Spec.Kind != kind {
-				return j, fmt.Errorf("cache exclusion has no independent writer ownership")
+			if !exists || child == nil || child.Spec.Consumer != entry.Spec.Consumer || child.Spec.Kind != kind {
+				return j, errors.New("cache exclusion has no independent writer ownership")
 			}
 		}
 	}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scoreCandidate, wordsOf } from './match';
+import { scoreTextMatch as scoreCandidate, searchWords as wordsOf } from '@omniviewdev/kit';
 import { rank } from './rank';
 import type { Candidate } from './types';
 

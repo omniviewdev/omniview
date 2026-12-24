@@ -31,6 +31,24 @@ The current implementation covers infrastructure phases 1–4. The production ca
 9. Do not use Go shared-object plugins, reflection-based factories, global self-registration through `init`, hidden host imports, or a parallel internal SDK.
 10. In-process code shares host memory and crash fate. Subprocess execution is crash isolation, not an operating-system permission sandbox.
 
+## Credentials of a built-in
+
+Who can be bound a credential:
+
+| Who | How it declares slots | What a slot is bound for | How it reads the secret |
+|---|---|---|---|
+| A plugin process | The `credential` capability: its bind | A resource connection | The host attaches the credential to the running connection |
+| A built-in | `CatalogEntry.Credentials` in Go | An id of its own, such as a datasource | Its `CredentialPort`, at each request |
+
+A person binds both through the same credential service, and is asked for the same grant. For a built-in:
+
+- It declares slots that accept the SDK's canonical types. It has no types or issuers of its own, and neither the `resource` nor the `credential` capability.
+- It gets the port from its backend factory, one for each activation. The port answers nothing once that activation has ended, and no plugin process or frontend module can reach it.
+- It keeps no secret. An unbinding, a removed grant and a deleted credential take effect at the next request, with no restart.
+- It calls `Forget` before it deletes a datasource, so that a later one of the same id starts with no binding. A `Forget` that answers an error forgot nothing: the built-in keeps the removal pending and repeats it on the next activation's port before the id is used again. A disabled built-in keeps its bindings.
+- It reports no destination for a request, so a slot has no origin pin: a bound secret goes wherever the datasource that a person bound it for sends it. A lease that its issuer restricts to an audience is refused.
+- The grant is of a credential to the built-in, not to a datasource. A second datasource bound to a credential that is already granted raises no question, so the token goes to that datasource's address.
+
 ## Starting seams and constraints
 
 - `backend/pkg/plugin/types/backend.go`: shared backend and capability detection contracts.
@@ -181,7 +199,7 @@ Required-owner admission failures publish failed inventory with the original cau
 - [ ] Measure the same real provider through direct and subprocess adapters: cold startup, activation, first connection, enumeration, watches/logs, terminal latency, allocations, CPU, and memory.
 - [ ] Include inactive-plugin baseline and repeated enable/disable/reconnect cycles. Retain exact workload, versions, and observed limitations; do not claim zero-copy or a speedup from architecture alone.
 - [ ] Verify packaged offline behavior and upgrade from a profile containing the previous external containers plugin.
-- [ ] Update plugin-development documentation with composition, lifecycle ownership, provenance, and distribution rules. Remove obsolete examples touched by the cutover.
+- [ ] Update the plugin authoring documentation (the SDK's `docs/`) with composition, lifecycle ownership, provenance, and distribution rules. Remove obsolete examples touched by the cutover.
 
 **Acceptance:** supported production artifacts contain a working containers feature; no startup downloads, duplicate runtime singletons, orphan workers, or stale routes. Report measured results before choosing direct execution for further features.
 

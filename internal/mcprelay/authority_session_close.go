@@ -12,24 +12,53 @@ import (
 func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 	if a.sessions == nil {
 		a.sessions = map[*mcp.ServerSession]*authoritySession{}
+		a.sessionIDs = map[string]*authoritySession{}
 	}
 	session := a.sessions[server]
 	if session != nil {
 		return session
 	}
 	sessionCtx, cancel := context.WithCancel(context.Background())
-	session = &authoritySession{id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel}
+	session = &authoritySession{id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel, receipt: nil}
 	a.sessions[server] = session
+	a.sessionIDs[session.id] = session
+	// The end of the session's context is the end of the session, whichever way it comes (the transport, the listener's close, a retirement): the one place that says it, and says it once.
+	id := session.id
+	context.AfterFunc(sessionCtx, func() { a.sessionEnded(id) })
 	go func(owned *authoritySession) {
 		_ = server.Wait()
-		owned.cancel()
 		a.mu.Lock()
+		var ended []string
+		if owned.ctx.Err() == nil {
+			owned.cancel()
+			ended = []string{owned.id}
+		}
 		if a.sessions[server] == owned {
 			delete(a.sessions, server)
 		}
-		a.mu.Unlock()
+		if a.sessionIDs[owned.id] == owned {
+			delete(a.sessionIDs, owned.id)
+		}
+		a.unlockAndNotify(ended)
 	}(session)
 	return session
+}
+
+// OnSessionEnd installs the function that is told, once for each session, that the session ended: the relay tells the host families that keep something for it (toolcatalog.SessionEnder). It runs on a goroutine
+// of its own after the session's context ended, with no lock of the authority held. Installing another replaces the one before.
+func (a *Authority) OnSessionEnd(end func(session string)) {
+	a.mu.Lock()
+	a.sessionEnd = end
+	a.mu.Unlock()
+}
+
+func (a *Authority) sessionEnded(session string) {
+	a.mu.Lock()
+	end := a.sessionEnd
+	a.mu.Unlock()
+	if end != nil {
+		end(session)
+	}
 }
 
 // CloseSession retires work at close START, before the transport asks the SDK
@@ -46,12 +75,13 @@ func (a *Authority) CloseSession(ctx context.Context, server *mcp.ServerSession)
 		return errAuthority
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if receipt.bound || !a.allowedLocked(receipt) {
+		a.mu.Unlock()
 		return errAuthority
 	}
 	session := a.sessionLocked(server)
 	if session.epoch != a.epoch {
+		a.mu.Unlock()
 		return errAuthority
 	}
 	session.cancel()
@@ -62,5 +92,6 @@ func (a *Authority) CloseSession(ctx context.Context, server *mcp.ServerSession)
 			call.cancel()
 		}
 	}
+	a.unlockAndNotify([]string{session.id})
 	return nil
 }

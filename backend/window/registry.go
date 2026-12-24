@@ -13,8 +13,12 @@ type windowEntry struct {
 	viewportWidth  float64
 	viewportHeight float64
 	hasViewport    bool
-	// hidden windows (hidden or minimised) are never drag targets.
+	// hidden windows are never drag targets: hidden, minimised, or on macOS also covered or on another Space, which the
+	// platform says as it says hidden.
 	hidden bool
+	// away says that the person hid or minimised the window, which is what page context asks: a window that is only
+	// covered is still the one they have open.
+	away bool
 	// bounds is the last known native frame in global px; nil until known.
 	bounds *Bounds
 	// states maps slot -> JSON.
@@ -32,6 +36,7 @@ func newWindowEntry(name string, kind Kind, native nativeWindow, bounds *Bounds,
 		viewportHeight: 0,
 		hasViewport:    false,
 		hidden:         false,
+		away:           false,
 		bounds:         bounds,
 		states:         cloneStates(states),
 	}
@@ -60,6 +65,14 @@ func (r *windowRegistry) add(entry *windowEntry) {
 	r.entries[entry.name] = entry
 	r.creationOrder = append(r.creationOrder, entry.name)
 	r.focusOrder = append([]string{entry.name}, r.focusOrder...)
+}
+
+// addBehind registers a window at the back of the focus order: it is not the
+// window the person is in, so it must not read as the focused one.
+func (r *windowRegistry) addBehind(entry *windowEntry) {
+	r.entries[entry.name] = entry
+	r.creationOrder = append(r.creationOrder, entry.name)
+	r.focusOrder = append(r.focusOrder, entry.name)
 }
 
 func (r *windowRegistry) get(name string) (*windowEntry, bool) {
@@ -145,7 +158,7 @@ func (r *windowRegistry) dropTargetAt(source string, globalX, globalY float64) s
 	if topmost == source {
 		return ""
 	}
-	if entry, ok := r.entries[topmost]; ok && entry.kind == KindSettings {
+	if entry, ok := r.entries[topmost]; ok && (entry.kind == KindSettings || entry.kind == KindReport) {
 		return ""
 	}
 	return topmost

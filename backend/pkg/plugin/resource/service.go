@@ -3,7 +3,12 @@ package resource
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -22,11 +27,15 @@ type Service interface {
 	Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error)
 	ResolveTarget(ctx context.Context, pluginID string, request ResolveTargetRequest) (ResolvedTarget, error)
 	ResolveReference(ctx context.Context, pluginID string, request ResolveReferenceRequest) (ResolvedReference, error)
-	Get(ctx context.Context, pluginID string, request HostGetRequest) (HostRecord, error)
+	Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.HostRecord, error)
 	Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error)
 	NativeQuery(ctx context.Context, pluginID string, request HostNativeQueryRequest) (HostSourcePage, error)
+	QueryOnce(ctx context.Context, pluginID string, encoded string) (FiniteQueryResult, error)
 	Mutate(ctx context.Context, pluginID string, request resourcev2.MutationRequest) (resourcev2.Record, error)
 	Action(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error)
+	// CheckProviderAccess asks the plugin, before a caller asks a person or records a run, whether the person's own
+	// credential allows the exact pinned action, when the action declares the provider arm. A denial is FORBIDDEN.
+	CheckProviderAccess(ctx context.Context, pluginID string, request resourcev2.ActionRequest) error
 
 	StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error)
 	StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
@@ -34,21 +43,26 @@ type Service interface {
 	LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error)
 	ListConnections(ctx context.Context, pluginID string) ([]types.Connection, error)
 	ListAllConnections(ctx context.Context) (map[string][]types.Connection, error)
+	// ListConnectionIdentities is what the agent policy decides connections by. It is never a page's: no wrapper exposes it.
+	ListConnectionIdentities(ctx context.Context) (map[string][]ConnectionIdentity, error)
 	GetAllConnectionStates(ctx context.Context) (map[string][]ConnectionState, error)
 	GetConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
 	GetConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error)
 	RefreshConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error)
 	ScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string) ([]string, error)
+	// WatchScopeValues asks to be told when the values of a scope dimension of a connection change: the host sends EventScopeValuesChanged, with no values, and the window reads ScopeValues again. It answers the id of the
+	// window's interest, which CloseScopeValuesWatch ends; the window's own end (its realm scope retiring) ends it too. UNSUPPORTED when the plugin states no watch, or does not declare the dimension on the route.
+	WatchScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string) (string, error)
+	CloseScopeValuesWatch(ctx context.Context, pluginID string, watchID string) error
 	SaveConnectionProfile(ctx context.Context, pluginID string, connection types.Connection, credentials *ConnectionProfileCredentials) (ConnectionProfileResult, error)
 	ListConnectionProfiles(ctx context.Context, pluginID string) ([]ConnectionProfile, error)
 	ImportConnectionProfile(ctx context.Context, pluginID string, connectionID string) (ConnectionProfileResult, error)
 	ResetConnectionProfile(ctx context.Context, pluginID string, connectionID string) (ConnectionProfileResult, error)
 	RemoveConnection(ctx context.Context, pluginID string, connectionID string) error
+	// RenameConnection gives a connection the name a person typed, or the source's own name back when name is empty. The name is kept by
+	// the host and told to windows only (connection_names.go).
+	RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error
 
-	OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (HostSourceViewOpened, error)
-	SyncSourceView(ctx context.Context, pluginID, viewID string) error
-	RefreshSourceView(ctx context.Context, pluginID, viewID string) error
-	CloseSourceView(ctx context.Context, pluginID, viewID string) error
 	GetSourceStates(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error)
 	RetryConnectionSources(ctx context.Context, pluginID string, route resourcev2.AccessRoute) error
 
@@ -57,14 +71,24 @@ type Service interface {
 	GetSchemaFields(ctx context.Context, pluginID string, request SchemaFieldsRequest) (SchemaFieldsResult, error)
 	CompletePredicate(ctx context.Context, pluginID string, request resourceauthoring.CompletionRequest) (resourceauthoring.CompletionResponse, error)
 	ResolveEditorSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (EditorSchemaResult, error)
+	ResolveTargetEditorSchema(ctx context.Context, pluginID string, request TargetEditorSchemaRequest) (TargetEditorSchemaResult, error)
 	ResolveSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error)
 	GetSchemaDocument(ctx context.Context, pluginID string, request resourcev2.SchemaDocumentRequest) (resourcev2.SchemaDocument, error)
 	GetRelationships(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error)
-	ResolveRelationships(ctx context.Context, pluginID string, request resourcev2.GetRequest) ([]resourcev2.ResolvedRelationship, error)
 	GetHealth(ctx context.Context, pluginID string, request resourcev2.GetRequest, body resourcev2.Value) (*resourcev2.ResourceHealth, error)
 	GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error)
-	GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]resourcev2.ActionDescriptor, error)
+	GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error)
+	RunBulk(ctx context.Context, pluginID string, request actions.BulkRequest) (sdkactivity.Record, error)
+	RetryAction(ctx context.Context, pluginID string, request actions.RetryRequest) (sdkactivity.Record, error)
+	RunDeleteBatch(ctx context.Context, pluginID string, request actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
+	RunApply(ctx context.Context, pluginID string, request actions.ApplyRequest) (sdkactivity.Record, error)
+	WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error)
+	WithdrawPageApply(ctx context.Context, pluginID string, request actions.ApplyRequest, nonce string) (bool, error)
+	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
+	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)
+	PreviewApply(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (actions.ApplyPreview, error)
+	Access(ctx context.Context, target actions.Target, actionIDs []string) ([]resourcev2.ActionAccess, actions.ActionObservation, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
-	AttachStreamAction(ctx context.Context, handleID string) (ActionSnapshot, error)
+	AttachStreamAction(ctx context.Context, handleID string) (actions.ActionSnapshot, error)
 	CancelStreamAction(ctx context.Context, handleID string) error
 }

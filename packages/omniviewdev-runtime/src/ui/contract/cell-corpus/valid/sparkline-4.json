@@ -1,0 +1,6 @@
+{
+  "kind": "sparkline",
+  "label": "Latency",
+  "values": [0.2, 0.3, 0.25],
+  "unit": "seconds"
+}

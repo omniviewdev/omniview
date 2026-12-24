@@ -1,14 +1,23 @@
-import { Icon, Text } from '@omniviewdev/kit';
-import { useLayoutEffect, useState, type KeyboardEvent } from 'react';
-import { countText, type CountText } from './core/count';
-import type { ModifierEvent } from './core/tabs';
-import { expandedIds, hasNode, press, revealed, stopOf, toggled, visibleRows, type TreeMemory } from './core/tree';
-import type { ShellAccent, ShellCount, ShellTreeNode } from './registration';
+import { Tree as KitTree, type TreeHandle, type TreeNode as KitNode } from '@omniviewdev/kit';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { countValue } from './core/count';
+import { platformOf } from './core/chords';
+import { dispositionOf, type ModifierEvent } from './core/tabs';
+import { expandedIds, hasNode, revealed, startingOpen, visibleRows, type TreeMemory } from '@omniviewdev/kit/tree';
+import type { ShellAccent, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ShellSidebar } from './registration';
 import styles from './Tree.module.css';
+
+/** Which of the two an intent is: the pointer resting on an entry, or the focus on it. */
+type IntentHow = 'pointer' | 'focus';
+
+/** What the tree tells its host of the pointer and the focus on an entry (`TreeProps.onIntent`). */
+export type TreeIntent = (id: string, phase: 'on' | 'off', how: IntentHow) => void;
 
 type TreeProps = {
   readonly label: string;
   readonly nodes: readonly ShellTreeNode[];
+  readonly auxiliary?: ShellSidebar['auxiliary'];
   /** The groups open at first, and the entry that is current: read once, when the tree mounts. A tree that was on screen before under its key (`memory`) starts where its user left it instead of from `open`. */
   readonly open: readonly string[] | undefined;
   readonly current: string | undefined;
@@ -30,110 +39,93 @@ type TreeProps = {
    * Absent: nobody listens.
    */
   readonly onOpenChange?: ((open: readonly string[]) => void) | undefined;
-};
-
-type RowProps = {
-  readonly id: string;
-  readonly label: string;
-  readonly icon: ShellTreeNode['icon'];
-  readonly count: ShellCount | null | undefined;
-  readonly level: number;
-  readonly position: number;
-  readonly setSize: number;
-  readonly expandable: boolean;
-  readonly expanded: boolean;
-  readonly selected: boolean;
-  readonly isStop: boolean;
-  readonly onToggle: (id: string) => void;
-  readonly onFocusRow: (id: string) => void;
-  readonly onChoose: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
+  /**
+   * The pointer rests on an entry or leaves it (a mouse or a pen, never a touch), or the focus arrives at it or leaves it: the entry's id, `on` or `off`, and which of the two it was (`pointer` or `focus`, two intents of their own: a focus waits longer than a pointer that
+   * rests, and the pointer that leaves does not end the focus that stays). An entry that may be chosen soon, told before it is: the host may get its page ready. It says nothing of groups, starts no timer here, and a hover draws nothing: the host does the timing.
+   * The tree remembers only what it has told `on` and not `off`: a tree that goes away (its sidebar built again, its plugin stopped) with the pointer or the focus on an entry gets no leave and no blur, so it says `off` for each of them then, to the function it said `on` to.
+   * Absent: nobody listens.
+   */
+  readonly onIntent?: TreeIntent | undefined;
 };
 
 /**
- * The count slot (ch12 SB1: every collection row has one): the space at the end of the row that a count is drawn in, held whether or not there is a number in it, so a number that arrives moves no label. The mock's
- * tree draws a count as the last thing in its row, in muted 12 px tabular figures (shell-widgets.css `.tree__count`), and so does this: the digits sit at the row's end, and the slot holds the width of a count beside them.
- * The space before the slot is a text node, not layout: it is ignored by the grid and keeps the row's name "Label 89" wherever the name is computed without CSS.
- *
- * An approximate count is drawn "~89" and named "about 89": what is drawn is hidden from assistive technology, which would say "tilde", and a second text that is not drawn says what it means. The row keeps no
- * `aria-label` of its own, so the name is still the row's content and holds the visible text of the label: an `aria-label` that put "about" where the eye reads "~" fails axe's label-content-name-mismatch (WCAG 2.5.3).
+ * A sidebar node as the kit's tree draws it. A node is mapped once for as long as the plugin hands the same object: the kit's rows are memoised on their node, so an answer that changes one count draws that row and not the tree.
+ * The count is read as the plugin's data: a number the tree cannot draw is no count (`null`, the slot held), an estimate says so.
  */
-function CountSlot({ text }: { readonly text: CountText | undefined }) {
-  return (
-    <>
-      {' '}
-      <span className={styles.count} data-shell-part="count">
-        {text === undefined ? null : (
-          <Text variant="caption" tone="muted">
-            {text.approximate ? (
-              <>
-                <span aria-hidden="true">{text.text}</span>
-                <span className={styles.about}>about {text.digits}</span>
-              </>
-            ) : (
-              text.text
-            )}
-          </Text>
-        )}
-      </span>
-    </>
-  );
+const mapped = new WeakMap<ShellTreeNode, KitNode>();
+
+function kitNode(node: ShellTreeNode): KitNode {
+  const known = mapped.get(node);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const kit: KitNode = {
+    id: node.id,
+    label: node.label,
+    visual: { visual: node.visual, fallback: node.icon },
+    tone: node.tone,
+    status: node.status,
+    ...(node.children === undefined ? {} : { children: node.children.map(kitNode) }),
+    ...(node.count === undefined ? {} : countValue(node.count)),
+  };
+  mapped.set(node, kit);
+  return kit;
 }
 
-// A row is named by its text, the label and the count (WCAG 2.5.3: the name contains the visible text), and so a screen reader hears "Label 89", and for an approximate count "Label about 89".
-function Row({ id, label, icon, count, level, position, setSize, expandable, expanded, selected, isStop, onToggle, onFocusRow, onChoose }: RowProps) {
-  const text = count === undefined ? undefined : countText(count);
-  return (
-    <li
-      role="treeitem"
-      className={styles.row}
-      style={{ '--_level': level - 1 }}
-      data-id={id}
-      data-shell-focus={isStop ? '' : undefined}
-      tabIndex={isStop ? 0 : -1}
-      aria-level={level}
-      aria-posinset={position}
-      aria-setsize={setSize}
-      aria-expanded={expandable ? expanded : undefined}
-      aria-selected={selected}
-      onFocus={() => {
-        onFocusRow(id);
-      }}
-      onClick={(event) => {
-        if (expandable) {
-          onToggle(id);
-        } else {
-          onChoose?.(id, event);
-        }
-      }}
-    >
-      <span className={styles.glyph}>
-        <Icon name={icon} />
-      </span>
-      {/* A name that is cut at its end says its whole name when it is pointed at, and only then (ch12 SB1; the mock's clipped-cell tip): the kit's tooltip measures it when the pointer or the focus arrives. */}
-      <span className={styles.label} data-ov-clip="">
-        <Text>{label}</Text>
-      </span>
-      {count === undefined ? null : <CountSlot text={text} />}
-      {expandable ? (
-        <span className={styles.disclosure}>
-          <Icon name="chevron-right" />
-        </span>
-      ) : null}
-    </li>
-  );
-}
+type TreeState = { readonly open: ReadonlySet<string>; readonly seeded: ReadonlySet<string> };
 
-type TreeState = { readonly open: ReadonlySet<string>; readonly stop: string | undefined };
+/** The groups that were given their start: none, for a tree that was never on screen under its key. */
+const NO_GROUPS: ReadonlySet<string> = new Set();
+
+/**
+ * What a tree has told its host the pointer or the focus is on and has not told it left, for each entry and way, with the function it was told to: the host makes its function again with every render of the window, and what ends an intent
+ * is said to the one that began it.
+ */
+type Told = Map<string, { readonly id: string; readonly how: IntentHow; readonly told: TreeIntent }>;
+
+/**
+ * `onIntent` as entries tell it, remembered until it ends, or undefined when nobody listens. What goes away with the pointer or the focus on an entry (a sidebar built again, its plugin stopped, the other form of the sidebar) gets no leave and no blur: what it has not ended ends then.
+ */
+export function useToldIntent(onIntent: TreeIntent | undefined): TreeIntent | undefined {
+  const [kept] = useState<Told>(() => new Map());
+  useEffect(() => {
+    return () => {
+      for (const { id, how, told: onEnd } of kept.values()) {
+        onEnd(id, 'off', how);
+      }
+
+      kept.clear();
+    };
+  }, [kept]);
+  return useMemo(() => onIntent === undefined ? undefined : (id: string, phase: 'on' | 'off', how: IntentHow) => {
+    const key = `${how}\u0000${id}`;
+    if (phase === 'on') {
+      kept.set(key, { id, how, told: onIntent });
+      onIntent(id, 'on', how);
+      return;
+    }
+
+    const held = kept.get(key);
+    if (held !== undefined) {
+      kept.delete(key);
+      held.told(id, 'off', how);
+    }
+  }, [onIntent, kept]);
+}
 
 /**
  * The tree view of a sidebar: a roving tab stop on the current entry, the WAI-ARIA tree view keys (core/tree.ts holds every rule), and a
  * click on a group to open or close it. What a user opened or closed lives here, survives the screen registering again, and (with a `memory`) survives the tree going away and coming back: the groups
  * are the user's, and a plugin that stopped and was loaded again, or a rail that went to another entry and returned, shows them as they were left.
  * Choosing an entry (a click, Enter or Space) tells the host which one; the tree does not move the current entry itself: the host registers the page
- * it opened, and that entry becomes current. Kit part it should become: Tree.
+ * it opened, and that entry becomes current. It is the kit's Tree over the sidebar's nodes, so its indentation is every tree's.
  */
-export function Tree({ label, nodes, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange }: TreeProps) {
-  const [state, setState] = useState<TreeState>(() => ({ open: memory?.recall(memoryKey)?.open ?? revealed(nodes, open ?? [], current), stop: undefined }));
+export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent }: TreeProps) {
+  const [state, setState] = useState<TreeState>(() => {
+    const recalled = memory?.recall(memoryKey);
+    return { open: recalled?.open ?? revealed(nodes, open ?? [], current), seeded: recalled?.seeded ?? NO_GROUPS };
+  });
   // The current entry is never hidden: when it is, or becomes, an entry inside a group that is closed (another tab was activated, the plugin's frame registered after the tree did, or the entry only
   // comes with the nodes the plugin's data hook answers after the page did), its ancestors open, once. What the user opened or closed stays when the same entry registers again, and when the tree
   // comes back after it went away: `shown` is what it last made sure of, so a tree that returns on the same entry opens nothing the user closed.
@@ -150,14 +142,22 @@ export function Tree({ label, nodes, open, current, accent, memory, memoryKey = 
   }
 
   useLayoutEffect(() => {
-    memory?.keep(memoryKey, { open: state.open, shown });
-  }, [memory, memoryKey, state.open, shown]);
+    memory?.keep(memoryKey, { open: state.open, shown, seeded: state.seeded });
+  }, [memory, memoryKey, state.open, state.seeded, shown]);
+
+  // A group that says it starts open (`expanded`, KL7) is opened once, the first time the tree has it on screen: with the tree, with a later answer of the plugin that brings the group, or when it comes into view inside a group that was closed. It is then kept as given, so
+  // what the user does with it is theirs: a group they closed is not opened again by the next answer, and the tree that comes back from the window's memory opens nothing the user closed. Every group that is newly on screen is settled in this one update, whatever the depth of the
+  // chain they make: an update for each level would meet React's limit on the updates of one render (25) at the 26th.
+  const starting = startingOpen(nodes, state.open, state.seeded);
+  if (starting !== undefined) {
+    setState((before) => ({ ...before, ...startingOpen(nodes, before.open, before.seeded) }));
+  }
 
   const rows = visibleRows(nodes, state.open);
-  const stop = stopOf(rows, state.stop, current);
 
   // What is on screen is told to the host: the key stands for the list, so the host hears of a change of the groups and not of a render. The tree that goes away tells it that nothing is open.
-  const expandedKey = JSON.stringify(expandedIds(rows));
+  const expanded = expandedIds(rows);
+  const expandedKey = JSON.stringify(auxiliary === undefined ? expanded : expanded.filter(id => id !== auxiliary.group));
   useLayoutEffect(() => {
     onOpenChange?.(JSON.parse(expandedKey) as string[]);
   }, [expandedKey, onOpenChange]);
@@ -168,59 +168,58 @@ export function Tree({ label, nodes, open, current, accent, memory, memoryKey = 
     [onOpenChange],
   );
 
-  const onToggle = (id: string) => {
-    setState((before) => ({ ...before, open: toggled(before.open, id) }));
-  };
+  const report = useToldIntent(onIntent);
 
-  const onFocusRow = (id: string) => {
-    setState((before) => (before.stop === id ? before : { ...before, stop: id }));
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
-      return;
-    }
-
-    const result = press(rows, state.open, stop, event.key);
-    if (!result.handled) {
-      return;
-    }
-
-    event.preventDefault();
-    setState({ open: result.open, stop: result.stop });
-    if (result.activate !== undefined) {
-      onChoose?.(result.activate, undefined);
-    }
-
-    if (result.stop !== undefined && result.stop !== stop) {
-      const row = [...event.currentTarget.children].find((child) => child instanceof HTMLElement && child.dataset.id === result.stop);
-      if (row instanceof HTMLElement) {
-        row.focus();
-      }
-    }
+  const handle = useRef<TreeHandle>(null);
+  const leaves = auxiliary?.leaves;
+  const kitNodes = useMemo(() => nodes.map(kitNode), [nodes]);
+  const onOpen = (next: ReadonlySet<string>) => {
+    setState((before) => ({ ...before, open: next }));
   };
 
   return (
-    <ul role="tree" aria-label={label} className={styles.tree} data-accent={accent} onKeyDown={onKeyDown}>
-      {rows.map((row) => (
-        <Row
-          key={row.id}
-          id={row.id}
-          label={row.node.label}
-          icon={row.node.icon}
-          count={row.node.count}
-          level={row.level}
-          position={row.position}
-          setSize={row.setSize}
-          expandable={row.expandable}
-          expanded={row.expanded}
-          selected={row.id === current}
-          isStop={row.id === stop}
-          onToggle={onToggle}
-          onFocusRow={onFocusRow}
-          onChoose={onChoose}
-        />
-      ))}
-    </ul>
+    // The region keys (F6) focus what is marked `data-shell-focus`: the box takes the focus for the region and hands it to the tree's Tab stop.
+    <div
+      className={styles.tree}
+      data-shell-focus=""
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) {
+          handle.current?.focus();
+        }
+      }}
+    >
+      <KitTree
+        handle={handle}
+        label={label}
+        nodes={kitNodes}
+        open={state.open}
+        onOpenChange={onOpen}
+        selected={current}
+        selectAgain
+        typeahead={false}
+        expandOnClick
+        accent={accent}
+        onSelect={(id, node, click) => {
+          // A group is opened by the tree; what a group says is never chosen.
+          if (node.children === undefined) {
+            onChoose?.(id, click);
+          }
+        }}
+        holdFocus={(node, event) => leaves?.includes(node.id) === true && dispositionOf(event, { platform: platformOf(navigator) }) === 'background'}
+        onAuxSelect={(id, _node, event) => {
+          if (leaves?.includes(id) === true) {
+            event.preventDefault();
+            onChoose?.(id, event);
+          }
+        }}
+        onIntent={report === undefined ? undefined : (id, node, phase, how) => {
+          // Intent is told for an entry, never for a group (a group opens no page).
+          if (node.children === undefined) {
+            report(id, phase, how);
+          }
+        }}
+      />
+    </div>
   );
 }

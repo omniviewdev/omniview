@@ -1,0 +1,11 @@
+@layer ov.shell {
+  .result {
+    margin: 0;
+    padding: var(--ov-spacing-8);
+    border-radius: var(--ov-radius-control);
+    background: var(--ov-bg-inline);
+    font-family: var(--ov-font-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

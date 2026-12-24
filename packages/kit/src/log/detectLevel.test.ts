@@ -7,9 +7,10 @@ import { detectLevel } from './detectLevel';
 describe('detectLevel', () => {
   it.each([
     ['2024-01-01 ERROR something broke', 'error'],
-    ['FATAL: out of memory', 'error'],
-    ['PANIC in handler', 'error'],
-    ['CRITICAL failure', 'error'],
+    ['ERR connection refused', 'error'],
+    ['FATAL: out of memory', 'fatal'],
+    ['PANIC in handler', 'fatal'],
+    ['CRITICAL failure', 'fatal'],
     ['WARN disk almost full', 'warn'],
     ['WARNING: deprecated', 'warn'],
     ['INFO server started', 'info'],
@@ -23,6 +24,20 @@ describe('detectLevel', () => {
 
   it('reads a level written in lower case', () => {
     expect(detectLevel('error happened')).toBe('error');
+    expect(detectLevel('fatal: cannot start')).toBe('fatal');
+  });
+
+  it('tells a fatal from an error in every form a level is written in: a JSON field, key=value, a bracket, a word at the start of the line', () => {
+    expect(detectLevel('{"level":"fatal","msg":"x"}')).toBe('fatal');
+    expect(detectLevel('{"severity":"CRITICAL","msg":"x"}')).toBe('fatal');
+    expect(detectLevel('level=panic msg="x"')).toBe('fatal');
+    expect(detectLevel('2024-01-01T10:00:00Z [FATAL] failed')).toBe('fatal');
+    expect(detectLevel('2024-01-01T10:00:00.123456789+00:00 - PANIC dashed')).toBe('fatal');
+  });
+
+  it('wants a whole word here as well: fatality is not fatal', () => {
+    expect(detectLevel('fatality rate is low')).toBeUndefined();
+    expect(detectLevel('criticality assessed')).toBeUndefined();
   });
 
   it('wants a whole word: INFORMED is not INFO', () => {

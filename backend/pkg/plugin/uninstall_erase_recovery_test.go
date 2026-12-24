@@ -22,7 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // An uninstall that has disposed of the installation still owes the erase of
@@ -47,7 +47,7 @@ func TestUninstallEraseFailureFailsTheUninstallAndTheRetryErasesAgain(t *testing
 	pm := newTestManager(t)
 	observer := newUninstallObserverStub()
 	observer.err = cleanupErr
-	pm.connlessControllers[sdktypes.CapabilityExec] = observer
+	pm.connlessControllers[capability.Exec] = observer
 	installLoadedUIPlugin(t, pm)
 	refreshes := 0
 	pm.emitter = uninstallInventoryConsumer{refresh: func() { refreshes++ }}
@@ -106,7 +106,7 @@ func TestStartupCompletesAnUninstallWhoseEraseFailed(t *testing.T) {
 	pm := newTestManager(t)
 	observer := newUninstallObserverStub()
 	observer.err = errors.New("settings store offline")
-	pm.connlessControllers[sdktypes.CapabilityExec] = observer
+	pm.connlessControllers[capability.Exec] = observer
 	installLoadedUIPlugin(t, pm)
 	_, err := pm.UninstallPlugin("flux")
 	require.Error(t, err)
@@ -115,7 +115,7 @@ func TestStartupCompletesAnUninstallWhoseEraseFailed(t *testing.T) {
 	restarted.stateRoot, restarted.pluginsRoot = pm.stateRoot, pm.pluginsRoot
 	restarted.pidTracker = NewPIDTracker(pm.stateRoot)
 	second := newUninstallObserverStub()
-	restarted.connlessControllers[sdktypes.CapabilityExec] = second
+	restarted.connlessControllers[capability.Exec] = second
 	recorder := &testRecordingEmitter{}
 	restarted.emitter = recorder
 	require.NoError(t, restarted.Initialize(context.Background()))
@@ -143,7 +143,7 @@ func TestUninstallEraseFailureOfARecordWithoutAnInstallationIsRetried(t *testing
 	pm := newTestManager(t)
 	observer := newUninstallObserverStub()
 	observer.err = cleanupErr
-	pm.connlessControllers[sdktypes.CapabilityExec] = observer
+	pm.connlessControllers[capability.Exec] = observer
 	// A failed inventory entry may have no installation to stage, hence no marker.
 	pm.records["flux"] = plugintypes.NewPluginRecord("flux", config.PluginMeta{
 		ID: "flux", Capabilities: []string{"ui"},
@@ -173,7 +173,7 @@ func TestUninstallEraseFailureLogsAndShowsTheErrorClassOnly(t *testing.T) {
 	sink := installRecordingLogger(pm)
 	observer := newUninstallObserverStub()
 	observer.err = errors.New("write failed token=" + secret)
-	pm.connlessControllers[sdktypes.CapabilityExec] = observer
+	pm.connlessControllers[capability.Exec] = observer
 	installLoadedUIPlugin(t, pm)
 
 	info, err := pm.UninstallPlugin("flux")
@@ -237,7 +237,7 @@ func TestUninstallKilledBeforeTheEraseIsCompletedByTheNextStart(t *testing.T) {
 	f := newCredentialFixture(t)
 	f.install(t)
 	f.save(t, map[string]any{"apiToken": credentialToken, "clientSecret": credentialSecret, "theme": "dark"})
-	f.pm.connlessControllers[sdktypes.CapabilitySettings] = settingsKilledBeforeTheErase{
+	f.pm.connlessControllers[capability.Settings] = settingsKilledBeforeTheErase{
 		Controller: f.settings,
 		kill:       func() { panic(processKilled{}) },
 	}
@@ -247,6 +247,24 @@ func TestUninstallKilledBeforeTheEraseIsCompletedByTheNextStart(t *testing.T) {
 
 	requireErasePendingOnDisk(t, f)
 	requireStartupCompletedTheUninstall(t, f.restart(t))
+}
+
+func TestUninstallStartupDisposesLegacyStagedPluginAndErasesCredentials(t *testing.T) {
+	f := newCredentialFixture(t)
+	f.install(t)
+	f.save(t, map[string]any{"apiToken": credentialToken, "clientSecret": credentialSecret, "theme": "dark"})
+	recovery, err := f.pm.prepareUninstallRecovery("flux", f.pm.records["flux"])
+	require.NoError(t, err)
+	require.NotNil(t, recovery)
+	require.NoError(t, f.pm.unloadForReinstall("flux", UnloadUninstalled, false))
+	require.NoError(t, f.pm.pluginsRoot.RenameDirectoryNoReplace("flux", filepath.Join(recovery.Stage, "plugin")))
+	require.NoError(t, f.pm.writePluginStateJSON())
+	require.NoError(t, f.pm.beginUninstallDisposal(recovery))
+	writeLegacyRecoveryMarker(t, f.pm, uninstallRecoveryName("flux"))
+
+	next := f.restart(t)
+	require.NoDirExists(t, next.pm.pluginsRoot.ResolvePath(recovery.Stage))
+	requireStartupCompletedTheUninstall(t, next)
 }
 
 // requireErasePendingOnDisk checks what a process killed between the durable
@@ -330,7 +348,7 @@ func TestUninstallKillHelperProcess(t *testing.T) {
 	f := newCredentialFixtureOver(t, svc, filepath.Join(dir, "settings.db"))
 	f.install(t)
 	f.save(t, map[string]any{"apiToken": credentialToken, "clientSecret": credentialSecret, "theme": "dark"})
-	f.pm.connlessControllers[sdktypes.CapabilitySettings] = settingsKilledBeforeTheErase{
+	f.pm.connlessControllers[capability.Settings] = settingsKilledBeforeTheErase{
 		Controller: f.settings,
 		kill:       func() { os.Exit(killChildExitCode) },
 	}
@@ -388,7 +406,7 @@ func TestStartupRetriesAFailedEraseAtEveryStartUntilItSucceeds(t *testing.T) {
 	var remaining atomic.Int32
 	remaining.Store(2) // the erase fails twice, then works
 	failTwice := func(c *credentialFixture) {
-		c.pm.connlessControllers[sdktypes.CapabilitySettings] = settingsFailingFirst{Controller: c.settings, remaining: &remaining}
+		c.pm.connlessControllers[capability.Settings] = settingsFailingFirst{Controller: c.settings, remaining: &remaining}
 	}
 	f := newCredentialFixture(t)
 	f.install(t)
@@ -432,7 +450,7 @@ func TestStartupLeavesAnUninstallThatDidNotReachDisposalToTheUser(t *testing.T) 
 	restarted.stateRoot, restarted.pluginsRoot = pm.stateRoot, pm.pluginsRoot
 	restarted.pidTracker = NewPIDTracker(pm.stateRoot)
 	second := newUninstallObserverStub()
-	restarted.connlessControllers[sdktypes.CapabilityExec] = second
+	restarted.connlessControllers[capability.Exec] = second
 	require.NoError(t, restarted.Initialize(context.Background()))
 
 	assert.Empty(t, second.uninstalled(), "an uninstall that can still roll back erases nothing")
@@ -446,7 +464,7 @@ func TestStartupStopsFinishingUninstallsWhenItsTimeBudgetIsSpent(t *testing.T) {
 	f := newCredentialFixture(t)
 	f.install(t)
 	f.save(t, map[string]any{"apiToken": credentialToken, "clientSecret": credentialSecret, "theme": "dark"})
-	f.pm.connlessControllers[sdktypes.CapabilitySettings] = settingsKilledBeforeTheErase{
+	f.pm.connlessControllers[capability.Settings] = settingsKilledBeforeTheErase{
 		Controller: f.settings,
 		kill:       func() { panic(processKilled{}) },
 	}
@@ -468,7 +486,7 @@ func TestAnUninstallThatIsRetriedTellsTheWindowThePluginIsGoneOnce(t *testing.T)
 	pm, recorder := loadedPlugin(t, "flux")
 	observer := newUninstallObserverStub()
 	observer.err = errors.New("settings store offline")
-	pm.connlessControllers[sdktypes.CapabilityExec] = observer
+	pm.connlessControllers[capability.Exec] = observer
 
 	_, err := pm.UninstallPlugin("flux")
 	require.Error(t, err)

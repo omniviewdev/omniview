@@ -113,13 +113,13 @@ func TestWindowRealmForwardBindingPreservesOwnerAndSessionLifetime(t *testing.T)
 }
 
 func TestForwardControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
-	scope := invocation.NewScope(invocation.ExternalAgent)
+	scope := invocation.NewScope(invocation.KindAgent)
 	connections := &forwardingConnections{t: t, owner: scope.Principal().Owner()}
 	ctrl := NewController(logging.NewNop(), nil, connections).(*controller)
 	provider := &forwardingProvider{}
 	ctrl.clients = map[string]Provider{"plugin": provider}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
-		require.Equal(t, invocation.ExternalAgent, principal.Origin())
+		require.Equal(t, invocation.KindAgent, principal.Kind())
 		require.Equal(t, scope.Principal().Owner(), principal.Owner())
 		return nil
 	}))
@@ -137,5 +137,5 @@ func TestForwardControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
 	require.Equal(t, 1, provider.calls)
 	request, ok := invocation.FromContext(provider.ctx.Context)
 	require.True(t, ok)
-	require.Equal(t, invocation.ExternalAgent, request.Principal().Origin())
+	require.Equal(t, invocation.KindAgent, request.Principal().Kind())
 }

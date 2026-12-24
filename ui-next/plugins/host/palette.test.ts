@@ -1,12 +1,36 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
+import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPanelStore, createTabsStore, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
-import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
+import { ZOOM_COMMANDS } from '../../TextZoom';
+import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
+import { PAGE_SEARCH_KEY } from '../../shell/core/keymap/keymap';
+import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
+import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, widgetPage } from '../testing';
+import { memoryBindings } from '../../shell/chords/testing';
+import { createActionRunner } from './actions/run';
+import { createActionStore } from './actions/store';
+import type { ActionItemV1, ActionTargetV1 } from './actions/types';
+import { ConnectionNames } from './connectionName';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
+import { connection, connectionStore } from './homeTesting';
+import type { ChromeBar, ChromeBindings } from '../../shell/chrome/types';
+import type { UpdatesSnapshot } from '../../shell/updates/store';
+import { NO_PLUGIN_UPDATES, parseStatus } from '../../shell/updates/types';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
+import { createSlotSwitch } from './slotSwitch';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
+
+const startPaletteAction = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({
+  ...await original<Record<string, unknown>>(),
+  startResourceAction: startPaletteAction,
+  watchHostActionReadiness: vi.fn(() => () => undefined),
+  withHostActionConnectionReady: async (_plugin: string, _route: AccessRoute, dispatch: () => Promise<unknown>) => dispatch(),
+}));
 
 // The host's side of the command palette (palette.ts): the three sources it registers (pages, tabs, commands), the commands it runs, what the palette opens with, and what it keeps up to date while
 // the window lives. Built over a plugin source, a tab store and a contributions object made the way contributions.test.ts and PluginHost.test.tsx make theirs; the palette store is the real one
@@ -153,6 +177,23 @@ type Setup = {
   readonly panelHosts?: (plugin: string) => PanelHostV1;
   /** The Terminal tool's screen reader switch: what the command toggles and where it says the result. */
   readonly terminalScreenReader?: HostPaletteDeps['terminalScreenReader'];
+  /** What the Terminal's accessible scrollback command runs. Present, the palette offers it. */
+  readonly terminalAccessibleView?: HostPaletteDeps['terminalAccessibleView'];
+  /** Opens Settings: the window's own, or the sheet. Present, the palette offers the Settings command. */
+  readonly openSettings?: HostPaletteDeps['openSettings'];
+  readonly updates?: HostPaletteDeps['updates'];
+  readonly openReport?: HostPaletteDeps['openReport'];
+  /** Starts a session in the Terminal tool. Present, the palette offers the New terminal command. */
+  readonly newTerminal?: () => void;
+  /** Present, the palette offers the Terminal's pane commands (focus the next and the previous pane, resize a pane, equalise the panes). */
+  readonly terminalPanes?: boolean;
+  /** Present, the palette offers the command that shows and hides the extension slots. */
+  readonly slots?: HostPaletteDeps['slots'];
+  readonly filterButton?: HostPaletteDeps['filterButton'];
+  readonly actions?: HostPaletteDeps['actions'];
+  readonly bindings?: HostPaletteDeps['bindings'];
+  /** The names the window learned and the host's list that gives them: what a row of the palette says a connection by. */
+  readonly names?: ConnectionNames;
 };
 
 /** What a test holds of the palette it built: the palette and its store, the tab store, what the plugins and the published values are, and the handles that change them. */
@@ -186,7 +227,7 @@ function build(setup: Setup = {}): World {
   };
   const frames = new Published<FrameV1>();
   const nodes = new CountedNodes();
-  const contributions = createContributions({ plugins, frames });
+  const contributions = createContributions({ plugins, frames, names: setup.names });
   let counter = 0;
   const tabs = createTabsStore({
     contributions,
@@ -196,7 +237,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
   return {
     palette,
     store: palette.store,
@@ -240,6 +281,346 @@ function nameConnection(w: World, route: Route, name: string, title = 'Widgets',
 const rowsOf = (w: World, section: string) => w.store.getSnapshot().sections.find((candidate) => candidate.id === section)?.rows ?? [];
 const titlesOf = (w: World, section: string): string[] => rowsOf(w, section).map((row) => row.title.text);
 
+describe('foreground actions in the Commands source', () => {
+  const descriptor: ActionDescriptor = {
+    id: 'review', label: 'Review focused item', description: '', icon: 'box', scope: 'instance', effect: 'write', streaming: false,
+    presentation: { palette: true }, paramsSchema: { type: 'object', properties: { note: { type: 'string' } } }, keybinding: 'Alt+Shift+F7',
+  };
+
+  function fixture(setup: Pick<Setup, 'bindings' | 'openSettings' | 'platform'> = {}) {
+    const load = vi.fn(async () => [descriptor, { ...descriptor, id: 'preview', label: 'Preview focused item' }]);
+    const catalog = createActionStore(load);
+    const runner = createActionRunner(catalog);
+    const target = (id: string, connection = 'west'): ActionTargetV1 => ({
+      pluginID: 'acme', route: { connection },
+      reference: { address: { provider: 'acme', authority: 'realm', type: 'acme/item', scope: [], id } },
+    });
+    let focused = target('one');
+    const origins = new WeakMap<ActionItemV1, ActionTargetV1>();
+    let projection: { readonly target: ActionTargetV1; readonly version: number; readonly items: readonly ActionItemV1[] } | undefined;
+    let revision = 0;
+    const listeners = new Set<() => void>();
+    const publish = () => {
+      revision += 1;
+      for (const listener of listeners) {
+        listener();
+      }
+    };
+
+    const stopCatalog = catalog.subscribe(publish);
+    const actions = {
+      active: vi.fn(() => {
+        const version = catalog.snapshot();
+        if (projection?.target === focused && (projection.version === version ||
+            (projection.items.length > 0 && projection.items.every(catalog.current)))) {
+          return projection.items;
+        }
+
+        const items = catalog.items(focused);
+        for (const item of items) {
+          origins.set(item, focused);
+        }
+
+        projection = { target: focused, version, items };
+        return items;
+      }),
+      current: item => origins.get(item) === focused && catalog.current(item),
+      snapshot: () => revision, runner,
+      subscribe: listener => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener); 
+        };
+      },
+    } satisfies NonNullable<HostPaletteDeps['actions']>;
+    const w = build({ actions, ...setup });
+    let stopPalette: (() => void) | undefined = w.palette.attach();
+    function detachPalette() {
+      stopPalette?.();
+      stopPalette = undefined;
+    }
+
+    const release = catalog.retain(focused);
+    w.store.open({ kind: 'commands' });
+    w.store.setQuery('Review focused item');
+
+    return {
+      ...w, catalog, load, readActions: actions.active, runner, listeners, target, detachPalette,
+      focus(id: string, notify = true) {
+        focused = target(id);
+        if (notify) {
+          publish();
+        }
+      },
+      pick(title = descriptor.label) {
+        const row = rowsOf(w, 'commands').find(candidate => candidate.title.text === title);
+        if (row?.action.type !== 'run') {
+          throw new Error('Missing action row');
+        }
+
+        return { id: row.id, command: row.action.command };
+      },
+      dispose() {
+        detachPalette();
+        runner.dispose();
+        stopCatalog();
+        release();
+        catalog.dispose();
+      },
+    };
+  }
+
+  it('shows accepted shortcuts live, not descriptor suggestions, and opens their workspace settings', async () => {
+    const { bindings } = await memoryBindings({ platform: 'other', nativeWindow: false });
+    const key = { pluginID: 'acme', action: 'review', scope: 'instance', resourceType: 'acme/item' } as const;
+    const openSettings = vi.fn();
+    const w = fixture({ platform: 'other', bindings, openSettings });
+    try {
+      await Promise.resolve();
+      expect(rowTitled(w, descriptor.label).shortcut).toBeUndefined();
+      await bindings.setAction(key, 'Alt+Shift+F8', undefined);
+      expect(rowTitled(w, descriptor.label).shortcut).toBe('Alt+Shift+F8');
+      const revision = bindings.getSnapshot().actions[0]?.revision;
+      expect(await bindings.removeAction(key, revision)).toBeUndefined();
+      expect(rowTitled(w, descriptor.label).shortcut).toBeUndefined();
+
+      w.store.setQuery('Keymap');
+      const shortcuts = rowTitled(w, 'Keymap');
+      expect(w.store.activate(shortcuts.id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.getSnapshot().open).toBe(false);
+      expect(openSettings).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(openSettings).toHaveBeenCalledExactlyOnceWith(KEYMAP_SETTINGS_TARGET);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('asks the keymap for the chord of a command once, however often the commands are listed or the search is typed in', async () => {
+    const { bindings } = await memoryBindings({ platform: 'other', nativeWindow: false });
+    const chordOf = vi.spyOn(bindings.getSnapshot().keymap, 'chordOf');
+    const w = fixture({ platform: 'other', bindings });
+    try {
+      await Promise.resolve();
+      for (const query of ['t', 'to', 'tog', 'togg']) {
+        w.store.setQuery(query);
+      }
+
+      w.palette.commands();
+      w.palette.commands();
+      const asked = chordOf.mock.calls.map(([id]) => id);
+      expect(asked.length).toBeGreaterThan(0);
+      expect(new Set(asked).size).toBe(asked.length);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('filters warm palette actions without reading a new foreground projection', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      const review = w.pick();
+      const reads = w.readActions.mock.calls.length;
+      expect(reads).toBeGreaterThan(0);
+
+      const preview = 'Preview focused item';
+      w.store.setQuery(preview);
+      const filtered = titlesOf(w, 'commands');
+      expect(filtered).toContain(preview);
+      expect(filtered).not.toContain(descriptor.label);
+
+      w.store.setQuery(descriptor.label);
+      expect(w.pick()).toEqual(review);
+      expect(w.readActions).toHaveBeenCalledTimes(reads);
+      expect(w.load).toHaveBeenCalledExactlyOnceWith('acme', { connection: 'west' }, 'acme/item');
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('refreshes open results when the catalog arrives and replaces old picks without changing the row identity', async () => {
+    const w = fixture();
+    try {
+      expect(titlesOf(w, 'commands')).not.toContain(descriptor.label);
+      await Promise.resolve();
+      const original = w.pick();
+      w.catalog.invalidate('acme', 'west');
+      expect(titlesOf(w, 'commands')).not.toContain(descriptor.label);
+      await Promise.resolve();
+      const refreshed = w.pick();
+      expect(refreshed.id).toBe(original.id);
+      expect(w.palette.run(original.command)).toMatchObject({ ok: false });
+      expect(w.runner.getSnapshot()).toBeNull();
+      expect(w.store.activate(refreshed.id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.getSnapshot().open).toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+      expect(w.listeners.size).toBe(2);
+      w.detachPalette();
+      expect(w.listeners.size).toBe(1);
+    } finally {
+      w.dispose();
+    }
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.listeners.size).toBe(0);
+  });
+
+  it.each([false, true])('does not let Enter run a replacement target (explicit selection: %s)', async explicit => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      const original = w.pick();
+      expect(w.store.getSnapshot().active).toBe(original.id);
+      if (explicit) {
+        expect(w.store.focus(original.id)).toBe(true);
+      }
+
+      w.focus('two');
+      const replacement = w.pick();
+      expect(w.store.key({ target: 'input', key: 'Enter' }).result).toMatchObject({ status: 'refused', reason: 'none' });
+      expect(w.store.getSnapshot().open).toBe(true);
+      expect(w.store.focus(replacement.id)).toBe(true);
+      expect(w.store.key({ target: 'input', key: 'Enter' }).result).toMatchObject({ status: 'ran', outcome: 'done' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(w.runner.getSnapshot()).toMatchObject({
+        kind: 'parameters', item: { ref: { target: { reference: { address: { id: 'two' } } } } },
+      });
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('accepts a pressed action after a different connection loads its catalog before release', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      const original = w.pick();
+      const before = w.store.getSnapshot().frameRevision;
+      const releaseOther = w.catalog.retain(w.target('one', 'east'));
+      try {
+        await Promise.resolve();
+        expect(w.store.activate(original.id, undefined, before)).toMatchObject({ status: 'ran', outcome: 'done' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+      } finally {
+        releaseOther();
+      }
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('submits the same draft after a different connection loads its catalog', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      w.store.activate(w.pick().id);
+      await vi.advanceTimersByTimeAsync(0);
+      const form = w.runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      const releaseOther = w.catalog.retain(w.target('one', 'east'));
+      await Promise.resolve();
+      const input = { kind: 'map', value: { note: { kind: 'string', value: 'Keep this draft' } } } as const;
+      startPaletteAction.mockResolvedValueOnce({ id: 'admitted' });
+      form.submit(input);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(startPaletteAction).toHaveBeenCalledOnce();
+      expect(startPaletteAction.mock.calls[0]?.[0]).toMatchObject({
+        pluginID: 'acme', request: { action: 'review', route: { connection: 'west' }, input },
+      });
+      expect(w.runner.getSnapshot()).toBeNull();
+      releaseOther();
+    } finally {
+      startPaletteAction.mockReset();
+      w.dispose();
+    }
+  });
+
+  it('refuses a second action and keeps search open while a draft is active', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      w.store.activate(w.pick().id);
+      await vi.advanceTimersByTimeAsync(0);
+      const first = w.runner.getSnapshot();
+      expect(first).toMatchObject({ kind: 'parameters' });
+      w.store.open({ kind: 'commands' });
+      w.store.setQuery('Preview focused item');
+      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({ status: 'ran', outcome: 'refused' });
+      expect(w.store.getSnapshot()).toMatchObject({ open: true, notice: 'Preview focused item: Another action is already running in this window.' });
+      expect(w.runner.getSnapshot()).toBe(first);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('rechecks focus before accepting an old pick and before submitting parameters', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      const first = w.pick();
+      // The foreground changed before its notification was delivered.
+      w.focus('two', false);
+      expect(w.palette.run(first.command)).toMatchObject({ ok: false });
+      expect(w.runner.getSnapshot()).toBeNull();
+      w.focus('two');
+      const second = w.pick();
+      expect(second.id).not.toBe(first.id);
+      expect(w.store.activate(second.id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      await vi.advanceTimersByTimeAsync(0);
+      const form = w.runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      // A visit that leaves and returns to the same resource does not revive the draft.
+      w.focus('three', false);
+      w.focus('two', false);
+      form.submit({ kind: 'map', value: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(w.runner.getSnapshot()).toMatchObject({
+        kind: 'failure', message: 'This action is no longer available for the current target.',
+      });
+    } finally {
+      w.dispose();
+    }
+  });
+});
+
+it('drops retained host rows when their plugin leaves, even if it declared no search provider', () => {
+  const w = build({ entries: [ACME] });
+  const detach = w.palette.attach();
+  try {
+    w.store.registerProvider({
+      id: 'host:delayed', plugin: 'host', section: { id: 'delayed', title: 'Delayed' },
+      supports: (_scope, query) => query === 'pending',
+      search: async () => Promise.withResolvers<never>().promise,
+    });
+    w.store.open();
+    w.store.setQuery('gadgets');
+    const shown = () => w.store.getSnapshot().rows.some(row => row.title.text === 'Gadgets');
+    expect(shown()).toBe(true);
+    w.store.setQuery('pending');
+    expect(shown()).toBe(true);
+    w.set([]);
+    expect(shown()).toBe(false);
+  } finally {
+    w.store.close();
+    detach();
+  }
+});
+
+/** The tab commands (`shell/tabs/commands.ts`) the palette lists, in its order, when they can run: with the last of two tabs on screen, and with the only tab. */
+const TWO_TABS = ['Close tab', 'Close other tabs', 'Close tabs to the left', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab', 'Next tab', 'Previous tab'];
+const ONE_TAB = ['Close tab', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab'];
+/** The Close tab and Toggle panel chords the palette says. */
+const chordsOf = (w: World) => rowsOf(w, 'commands').filter((row) => ['Close tab', 'Toggle panel'].includes(row.title.text)).map((row) => [row.title.text, row.shortcut]);
+
 /** The palette says nothing matched `query`: it offers the places to start from instead, and counts no result. */
 function expectNoResults(w: World, query: string): void {
   expect(w.store.getSnapshot().note).toEqual({ type: 'no-results', query });
@@ -255,10 +636,29 @@ function rowTitled(w: World, title: string) {
   return row;
 }
 
+describe('the page search row', () => {
+  it('says the key the shell recognises', () => {
+    document.body.innerHTML = '<div data-shell-region="island"><div data-page-empty=""><input data-ov-search=""></div></div>';
+    const w = build();
+
+    w.store.open({ kind: 'commands' });
+
+    expect(rowTitled(w, 'Search this page').shortcut).toBe(PAGE_SEARCH_KEY);
+    document.body.innerHTML = '';
+  });
+});
+
 /** The pages the strip shows, left to right. */
 function stripOf(w: World): string[] {
   const state = w.tabs.getSnapshot();
-  return state.order.map((id) => `${state.tabs[id]?.location.route.plugin ?? '?'}/${state.tabs[id]?.location.route.contribution ?? '?'}`);
+  return state.order.map((id) => {
+    const route = state.tabs[id]?.location.route;
+    if (!route || route.kind !== undefined) {
+      throw new Error(`Expected an ordinary page in tab ${id}`);
+    }
+
+    return `${route.plugin}/${route.contribution}`;
+  });
 }
 
 beforeEach(() => {
@@ -284,6 +684,23 @@ describe('the pages source', () => {
     expect(titlesOf(w, 'goto')).toEqual(['Beta', 'Acme', 'Delta plugin', 'Gamma plugin']);
   });
 
+  it('draws the home of a plugin that is the product of a brand by the brand\'s mark, as the rail does, and the fault glyph of one that did not load by no mark', () => {
+    const w = build({ entries: [{ ...BETA, brand: 'postgresql' }, ACME, { ...DELTA, brand: 'postgresql' }] });
+    w.store.open();
+
+    expect(rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon, row.tile?.brand])).toEqual([['Beta', 'server', 'postgresql'], ['Acme', 'layers', undefined], ['Delta plugin', 'status-error', undefined]]);
+  });
+
+  it('draws the home of a plugin that has not loaded by the glyph of its category, and by the generic one when it names none', () => {
+    const w = build({ entries: [{ ...GAMMA, categoryGlyph: 'database' }] });
+    w.store.open();
+    expect(rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon])).toEqual([['Gamma plugin', 'database']]);
+
+    const plain = build({ entries: [GAMMA] });
+    plain.store.open();
+    expect(rowsOf(plain, 'goto').map((row) => [row.title.text, row.tile?.icon])).toEqual([['Gamma plugin', 'package']]);
+  });
+
   it('makes one row for the home of each plugin, whatever state it is in: its glyph, its words, and the page it opens; a plugin that is not ready is Degraded', () => {
     const w = build();
     w.store.open();
@@ -293,7 +710,7 @@ describe('the pages source', () => {
     ).toEqual([
       { kind: 'home', noun: 'Plugin home', title: 'Beta', context: 'Overview', icon: 'server', tone: 'neutral', word: '', route: { plugin: 'beta', contribution: 'overview', params: {} }, plugin: 'host' },
       { kind: 'home', noun: 'Plugin home', title: 'Acme', context: 'Widgets', icon: 'layers', tone: 'neutral', word: '', route: { plugin: 'acme', contribution: 'widgets', params: {} }, plugin: 'host' },
-      { kind: 'home', noun: 'Plugin home', title: 'Gamma plugin', context: '', icon: 'box', tone: 'neutral', word: 'Degraded', route: { plugin: 'gamma', contribution: HOME_PAGE, params: {} }, plugin: 'host' },
+      { kind: 'home', noun: 'Plugin home', title: 'Gamma plugin', context: '', icon: 'package', tone: 'neutral', word: 'Degraded', route: { plugin: 'gamma', contribution: HOME_PAGE, params: {} }, plugin: 'host' },
       { kind: 'home', noun: 'Plugin home', title: 'Delta plugin', context: '', icon: 'status-error', tone: 'neutral', word: 'Degraded', route: { plugin: 'delta', contribution: HOME_PAGE, params: {} }, plugin: 'host' },
     ]);
   });
@@ -322,6 +739,22 @@ describe('the pages source', () => {
     expect(racks.action).toMatchObject({ type: 'open', destination: { route: { plugin: 'beta', contribution: 'racks' } } });
   });
 
+  it('lists an entry that opens a page with parameters as that place, a row of its own beside the page\'s, and no row for one that opens a connection: the palette lists the plugin\'s connections itself (KL5)', () => {
+    const w = build();
+    w.nodes.publish('beta', [
+      { id: 'items', label: 'Items', icon: 'box' },
+      { id: 'recent', label: 'Recent items', icon: 'clock', page: 'items', params: { sort: 'recent' } },
+      { id: 'north', label: 'north', icon: 'server', connection: 'north-1' },
+    ]);
+    w.store.open({ kind: 'goto' });
+
+    expect(rowsOf(w, 'goto').filter((row) => row.route?.plugin === 'beta').map((row) => [row.kind, row.title.text, row.route?.contribution, row.route?.params])).toEqual([
+      ['home', 'Beta', 'overview', {}],
+      ['page', 'Items', 'items', {}],
+      ['page', 'Recent items', 'items', { sort: 'recent' }],
+    ]);
+  });
+
   it('opens a page of a plugin that is not on screen at the connection that plugin was last used in, as its own sidebar does, and leaves the plugin on screen to the tab model', () => {
     const w = build({ remembered: (plugin) => (plugin === 'acme' ? { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } } : undefined) });
     w.open(at('beta', 'items'));
@@ -334,7 +767,7 @@ describe('the pages source', () => {
     expect(rowTitled(w, 'Gadgets').route).toEqual({ plugin: 'acme', contribution: 'gadgets', params: {} });
   });
 
-  it('says only the keys that work for a place: the four open keys of the tab model, no New window (the shell has no second window), and refuses Shift+Enter with the reason', () => {
+  it('says only the keys that work for a place: in a browser tab, which has one window, the four open keys of the tab model and no New window, and Shift+Enter is refused with the reason', () => {
     const w = build();
     w.store.open({ kind: 'goto' });
     expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual(['Open', 'Here', 'New tab', 'Background tab']);
@@ -343,6 +776,16 @@ describe('the pages source', () => {
     expect(w.store.activate(undefined, { shiftKey: true })).toMatchObject({ status: 'refused', message: 'This window cannot open another one yet.' });
     expect(w.store.getSnapshot().open).toBe(true);
     expect(w.tabs.getSnapshot().order).toHaveLength(tabsBefore);
+  });
+
+  it('says New window and opens the place in a window of its own on Shift+Enter where the app has windows', () => {
+    const windows: NonNullable<TabsStore['windows']> = { others: () => [], moveUnavailable: () => undefined, moveToNew: vi.fn(), moveTo: vi.fn(), dragOut: vi.fn(), receive: vi.fn() };
+    const w = build({ tabs: (real) => ({ ...real, windows }) });
+    w.store.open({ kind: 'goto' });
+    expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual(['Open', 'Here', 'New tab', 'Background tab', 'New window']);
+
+    expect(w.store.activate(undefined, { shiftKey: true })).toMatchObject({ status: 'opened', result: { status: 'window' } });
+    expect(w.store.getSnapshot().open).toBe(false);
   });
 
   it('does not offer the leaf that opens the plugin\'s home as a second row: its label joins the home\'s context when that was empty, and the home\'s keywords in any case', () => {
@@ -428,7 +871,7 @@ describe('the pages source', () => {
 // `connectionRows`): the title is the kind, the context says where it is, `where(place) = label ? `${connectionId} · ${text}` : text` (the connection first, only when the palette offers the kind for more than one
 // connection and it is not scoped to one; else the group alone: "Workloads"), and the words a row is found by are its keywords. A destination offered twice is one row (`seen` in `gotoCandidates`: "the same destination
 // offered twice is one row that keeps the context and the keywords either one gave"), and an open tab is a row of Tabs besides (its screenshot shows one page under Tabs and again under Go to). What a plugin's own
-// keywords add is the host's: they are names for the page, and the palette ranks a name as it ranks a title (`shell/core/palette/match.ts`).
+// keywords add is the host's: they are names for the page, and the kit's text matcher ranks a name as it ranks a title.
 describe('the pages source: the plugin\'s keywords, where each page says it is, and one row for a route (C1e)', () => {
   const gotoOf = (w: World, query: string): string[] => {
     w.store.setQuery(query);
@@ -1023,6 +1466,44 @@ describe('the connection a row says: its name, and never the key a route carries
   });
 });
 
+// A connection a person renamed (LH3b): the rows of a page and of a tab say the name the host gave it, over what the lane of a page that was not drawn again published before the rename (the connection's own row reads the store, as it did).
+describe('the connection a row says after a rename (LH3b)', () => {
+  const ID = 'kind-kind-57a082bd74';
+  const ROUTE = routeAt('acme', 'widgets', ID);
+  const renamed = () => {
+    const store = connectionStore([connection('acme', ID, 'north')]);
+    const names = new ConnectionNames();
+    names.follow(store);
+    return {
+      store,
+      names,
+      rename: () => {
+        store.set({ connections: [connection('acme', ID, 'North prod')] });
+      },
+    };
+  };
+
+  it('says the name the host\'s list gives in the rows of a page and of a tab and in the chip, over what the page that is on screen published before the rename', () => {
+    const { store, names, rename } = renamed();
+    const w = build({ names });
+    nameConnection(w, ROUTE, 'north');
+    w.open({ route: ROUTE });
+    rename();
+
+    w.store.open({ kind: 'goto' });
+    expect(rowTitled(w, 'Gadgets').context.text).toBe('North prod · Group');
+    w.store.close();
+    w.store.open({ kind: 'tabs' });
+    expect(rowsOf(w, 'tabs').map((row) => row.context.text)).toEqual(['North prod · Current tab']);
+    w.store.close();
+    expect(w.palette.opening().scope).toMatchObject([{ kind: 'plugin', label: 'Acme' }, { kind: 'scope', id: ID, label: 'North prod' }]);
+
+    store.set({ connections: [] });
+    w.store.open({ kind: 'goto' });
+    expect(rowTitled(w, 'Gadgets').context.text).toBe('North prod · Group');
+  });
+});
+
 describe('the tabs source', () => {
   /** Three tabs: a page of acme in a connection, a page of beta, and a deep page of beta in a connection, whose plugin says where it is. The last is on screen. */
   function strip() {
@@ -1087,6 +1568,25 @@ describe('the tabs source', () => {
     expect(rowsOf(w, 'tabs')[0]?.route).toEqual({ plugin: 'delta', contribution: HOME_PAGE, params: {} });
   });
 
+  it('activates a mounted view by tab id without exposing it as a plugin page destination', () => {
+    const w = build();
+    const mounted = w.tabs.open({ route: { kind: 'extension-view', plugin: 'acme', point: 'tools', offer: 'beta/inspect' } }, { how: 'background' });
+    if (mounted.status !== 'done') {
+      throw new Error('Expected the background view tab to open');
+    }
+
+    w.open(at('beta', 'items'));
+    w.store.open({ kind: 'tabs' });
+    const row = rowsOf(w, 'tabs').find(({ action }) => action.type === 'activate' && action.tab === mounted.id);
+    if (!row) {
+      throw new Error('No palette row for the mounted view tab');
+    }
+
+    expect(row.route).toBeUndefined();
+    expect(w.store.activate(row.id)).toMatchObject({ status: 'opened' });
+    expect(w.tabs.getSnapshot().active).toBe(mounted.id);
+  });
+
   it('lets the user switch to a tab whose plugin is gone: its row names no destination, so it is not refused as one, and choosing it brings the tab forward', () => {
     const w = build();
     const gone = w.open(at('delta', HOME_PAGE));
@@ -1119,7 +1619,7 @@ describe('the host\'s sources', () => {
     w.open(at('delta', HOME_PAGE));
 
     // Each kind lists whole what its source offers, so the model reads every candidate.
-    for (const [kind, section, count] of [['goto', 'goto', 7], ['tabs', 'tabs', 3], ['commands', 'commands', 5]] as const) {
+    for (const [kind, section, count] of [['goto', 'goto', 7], ['tabs', 'tabs', 3], ['commands', 'commands', 14]] as const) {
       w.store.open({ kind });
       expect(rowsOf(w, section)).toHaveLength(count);
       expect(w.store.getSnapshot().sources).toEqual([]);
@@ -1150,7 +1650,7 @@ describe('the host\'s sources', () => {
       ['Omniview · Pages', 'Pages: Unavailable'],
       ['Omniview · Tabs', 'Tabs: Unavailable'],
     ]);
-    expect(titlesOf(w, 'commands')).toEqual(['Close tab', 'Next tab', 'Previous tab']);
+    expect(titlesOf(w, 'commands')).toContain('Close tab');
   });
 });
 
@@ -1161,12 +1661,24 @@ describe('the commands', () => {
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'commands' });
 
-    expect(rowsOf(w, 'commands').map((row) => ({ title: row.title.text, context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, command: row.action.type === 'run' ? row.action.command.id : row.action.type, kind: row.kind, state: row.availability.state }))).toEqual([
-      { title: 'Close tab', context: 'Tabs', icon: 'close', shortcut: '⌘W', command: 'host.tab.close', kind: 'command', state: 'available' },
+    const rows = rowsOf(w, 'commands').map((row) => ({ title: row.title.text, context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, command: row.action.type === 'run' ? row.action.command.id : row.action.type, kind: row.kind, state: row.availability.state }));
+    expect(rows.filter((row) => row.context !== 'Tabs')).toEqual([
+      { title: 'Toggle maximized panel', context: 'Panel', icon: 'external-link', shortcut: '⌘⇧J', command: 'host.panel.maximize', kind: 'command', state: 'available' },
       { title: 'Toggle panel', context: 'Panel', icon: 'panel-bottom', shortcut: '⌘J', command: 'host.panel.toggle', kind: 'command', state: 'available' },
+      { title: 'Toggle sidebar', context: 'Sidebar', icon: 'panel-left', shortcut: '⌘B', command: 'host.sidebar.toggle', kind: 'command', state: 'available' },
+      { title: 'Reset sidebar width', context: 'Sidebar', icon: 'panel-left', shortcut: undefined, command: 'host.sidebar.resetWidth', kind: 'command', state: 'available' },
       { title: 'Close window', context: 'Window', icon: 'close', shortcut: '⌘⇧W', command: 'host.window.close', kind: 'command', state: 'available' },
-      { title: 'Next tab', context: 'Tabs', icon: 'arrow-right', shortcut: undefined, command: 'host.tab.next', kind: 'command', state: 'available' },
-      { title: 'Previous tab', context: 'Tabs', icon: 'arrow-left', shortcut: undefined, command: 'host.tab.previous', kind: 'command', state: 'available' },
+    ]);
+    expect(rows.filter((row) => row.context === 'Tabs').map((row) => [row.title, row.icon, row.shortcut, row.command])).toEqual([
+      ['Close tab', 'close', '⌘W', 'host.tab.close'],
+      ['Close other tabs', 'close', undefined, 'host.tab.close-others'],
+      ['Close tabs to the left', 'close', undefined, 'host.tab.close-left'],
+      ['Close all but pinned', 'close', undefined, 'host.tab.close-unpinned'],
+      ['Duplicate tab', 'copy', undefined, 'host.tab.duplicate'],
+      ['Pin tab', 'pin', undefined, 'host.tab.pin'],
+      ['Reload tab', 'refresh', undefined, 'host.tab.reload'],
+      ['Next tab', 'arrow-right', '⌃Tab', 'host.tab.next'],
+      ['Previous tab', 'arrow-left', '⌃⇧Tab', 'host.tab.previous'],
     ]);
   });
 
@@ -1178,7 +1690,7 @@ describe('the commands', () => {
     expectNoResults(w, 'window');
 
     w.store.setQuery('');
-    expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([
+    expect(chordsOf(w)).toEqual([
       ['Close tab', 'Ctrl+W'],
       ['Toggle panel', 'Ctrl+J'],
     ]);
@@ -1189,7 +1701,7 @@ describe('the commands', () => {
       const w = build({ platform, panel: createPanelStore() });
       w.open(at('acme', 'widgets'));
       w.store.open({ kind: 'commands' });
-      expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.shortcut]).slice(0, 2)).toEqual([['Close tab', close], ['Toggle panel', toggle]]);
+      expect(chordsOf(w)).toEqual([['Close tab', close], ['Toggle panel', toggle]]);
     }
   });
 
@@ -1198,32 +1710,34 @@ describe('the commands', () => {
     none.open(at('acme', 'widgets'));
     none.open(at('beta', 'items'));
     none.store.open({ kind: 'commands' });
-    expect(titlesOf(none, 'commands')).toEqual(['Close tab', 'Next tab', 'Previous tab']);
+    expect(titlesOf(none, 'commands')).toEqual(TWO_TABS);
 
     const panel = build({ platform: 'mac', panel: createPanelStore(), onCloseWindow: undefined });
     panel.open(at('acme', 'widgets'));
     panel.open(at('beta', 'items'));
     panel.store.open({ kind: 'commands' });
-    expect(titlesOf(panel, 'commands')).toEqual(['Close tab', 'Toggle panel', 'Next tab', 'Previous tab']);
+    expect(titlesOf(panel, 'commands')).toEqual([...TWO_TABS, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
 
     const window = build({ platform: 'mac', onCloseWindow: vi.fn() });
     window.open(at('acme', 'widgets'));
     window.open(at('beta', 'items'));
     window.store.open({ kind: 'commands' });
-    expect(titlesOf(window, 'commands')).toEqual(['Close tab', 'Close window', 'Next tab', 'Previous tab']);
+    expect(titlesOf(window, 'commands')).toEqual([...TWO_TABS, 'Close window']);
   });
 
   it('keeps a command the state forbids, with its reason, until a query reaches it', () => {
     const w = build();
     w.store.open({ kind: 'commands' });
-    // With no tab on screen none of the three can run, and an empty list leaves them out.
+    // With no tab on screen none of them can run, and an empty list leaves them out.
     expect(titlesOf(w, 'commands')).toEqual([]);
 
     w.store.setQuery('tab');
     expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.availability, row.word])).toEqual([
-      ['Close tab', { state: 'unavailable', reason: 'There is no tab to close.' }, 'Unavailable'],
+      ...['Close tab', 'Close other tabs', 'Close tabs to the right', 'Close tabs to the left', 'Duplicate tab', 'Pin tab', 'Reload tab'].map((title) => [title, { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable']),
+      ['Reopen closed tab', { state: 'unavailable', reason: 'There are no recently closed tabs' }, 'Unavailable'],
       ['Next tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
       ['Previous tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
+      ['Close all but pinned', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
     ]);
 
     // One tab: it can be closed, and there is no other to go to.
@@ -1231,13 +1745,15 @@ describe('the commands', () => {
     w.store.refresh();
     expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.availability.state])).toEqual([
       ['Close tab', 'available'],
-      ['Next tab', 'unavailable'],
-      ['Previous tab', 'unavailable'],
+      ...['Close other tabs', 'Close tabs to the right', 'Close tabs to the left'].map((title) => [title, 'unavailable']),
+      ...['Duplicate tab', 'Pin tab', 'Reload tab'].map((title) => [title, 'available']),
+      ...['Reopen closed tab', 'Next tab', 'Previous tab'].map((title) => [title, 'unavailable']),
+      ['Close all but pinned', 'available'],
     ]);
 
     w.open(at('beta', 'items'));
     w.store.refresh();
-    expect(rowsOf(w, 'commands').map((row) => row.availability.state)).toEqual(['available', 'available', 'available']);
+    expect(rowsOf(w, 'commands').filter((row) => ['Close tab', 'Next tab', 'Previous tab'].includes(row.title.text)).map((row) => row.availability.state)).toEqual(['available', 'available', 'available']);
   });
 
   it('answers while the palette is narrowed to a plugin: the host\'s commands stay reachable', () => {
@@ -1245,7 +1761,7 @@ describe('the commands', () => {
     w.open(at('acme', 'widgets'));
     w.store.open({ kind: 'commands', scope: seedChips({ plugin: 'acme', pluginName: 'Acme', scope: { id: 'north', label: 'north' } }) });
 
-    expect(titlesOf(w, 'commands')).toEqual(['Close tab', 'Toggle panel']);
+    expect(titlesOf(w, 'commands')).toEqual([...ONE_TAB, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
   });
 
   it('finds a command by the words of its title', () => {
@@ -1254,9 +1770,9 @@ describe('the commands', () => {
     w.store.open();
 
     w.store.setQuery('toggle');
-    expect(titlesOf(w, 'commands')).toEqual(['Toggle panel']);
+    expect(titlesOf(w, 'commands').sort()).toEqual(['Toggle maximized panel', 'Toggle panel', 'Toggle sidebar']);
     w.store.setQuery('panel');
-    expect(titlesOf(w, 'commands')).toEqual(['Toggle panel']);
+    expect(titlesOf(w, 'commands').sort()).toEqual(['Toggle maximized panel', 'Toggle panel']);
   });
 
   it('draws every glyph it chooses from the kit\'s own', () => {
@@ -1265,7 +1781,7 @@ describe('the commands', () => {
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'commands' });
 
-    expect(rowsOf(w, 'commands')).toHaveLength(5);
+    expect(rowsOf(w, 'commands')).toHaveLength(TWO_TABS.length + 5);
     for (const row of rowsOf(w, 'commands')) {
       expect(isIconName(row.tile?.icon ?? '')).toBe(true);
     }
@@ -1275,13 +1791,13 @@ describe('the commands', () => {
     const without = build({ platform: 'mac', panel: createPanelStore() });
     without.open(at('acme', 'widgets'));
     without.store.open({ kind: 'commands' });
-    expect(titlesOf(without, 'commands')).toEqual(['Close tab', 'Toggle panel']);
+    expect(titlesOf(without, 'commands')).toEqual([...ONE_TAB, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
 
     const w = build({ platform: 'mac', panel: createPanelStore(), terminalScreenReader: { toggle: () => true, say: vi.fn() } });
     w.open(at('acme', 'widgets'));
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'commands' });
-    expect(titlesOf(w, 'commands')).toEqual(['Close tab', 'Toggle panel', 'Terminal: Toggle Screen Reader Mode', 'Next tab', 'Previous tab']);
+    expect(titlesOf(w, 'commands')).toEqual([...TWO_TABS, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width', 'Terminal: Toggle Screen Reader Mode']);
     expect(SCREEN_READER_COMMAND).toBe('Terminal: Toggle Screen Reader Mode');
     const row = rowTitled(w, SCREEN_READER_COMMAND);
     expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, kind: row.kind, state: row.availability.state, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({
@@ -1292,6 +1808,91 @@ describe('the commands', () => {
       state: 'available',
       command: 'host.terminal.toggleScreenReader',
     });
+  });
+
+  it('opens Add filter after dismissal and never dispatches to a replaced or unreadable list', () => {
+    vi.useFakeTimers();
+    const button = document.createElement('button');
+    const open = vi.fn();
+    button.addEventListener('click', open);
+    let target: HTMLButtonElement | undefined = button;
+    const w = build({ filterButton: () => target });
+    w.store.open({ kind: 'commands' });
+    expect(titlesOf(w, 'commands')).toContain('Add filter');
+    expect(w.palette.run({ id: 'host.list.addFilter' })).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(w.palette.run({ id: 'host.list.addFilter' })).toBe(true);
+    target = undefined;
+    vi.runAllTimers();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(w.palette.run({ id: 'host.list.addFilter' })).toEqual({ ok: false, reason: 'This command is not available.' });
+    vi.useRealTimers();
+  });
+
+  it('lists the Terminal\'s accessible scrollback command only when the window has the Terminal tool, and running it opens the view one task after the palette is gone', () => {
+    vi.useFakeTimers();
+    const without = build({ platform: 'other' });
+    without.store.open({ kind: 'commands' });
+    expect(titlesOf(without, 'commands')).not.toContain(ACCESSIBLE_VIEW_COMMAND);
+
+    const open = vi.fn(() => true);
+    const w = build({ platform: 'other', terminalAccessibleView: open });
+    w.store.open({ kind: 'commands' });
+    const row = rowTitled(w, ACCESSIBLE_VIEW_COMMAND);
+    expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, kind: row.kind, state: row.availability.state, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({
+      context: 'Panel',
+      icon: TERMINAL_TOOL.icon,
+      shortcut: 'Alt+F2',
+      kind: 'command',
+      state: 'available',
+      command: 'host.terminal.accessibleView',
+    });
+    expect(w.palette.run({ id: 'host.terminal.accessibleView' })).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(open).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('offers New terminal when the window has the Terminal tool: in the tool\'s own words and glyph, in the Panel context, and with no chord, which only the app\'s menu binds', () => {
+    const without = build({ platform: 'mac', panel: createPanelStore() });
+    without.store.open({ kind: 'commands' });
+    expect(titlesOf(without, 'commands')).not.toContain(NEW_TERMINAL);
+
+    const w = build({ platform: 'mac', panel: createPanelStore(), newTerminal: vi.fn() });
+    w.store.open({ kind: 'commands' });
+    const row = rowTitled(w, NEW_TERMINAL);
+    expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({ context: 'Panel', icon: TERMINAL_TOOL.icon, shortcut: undefined, command: 'host.terminal.new' });
+  });
+
+  it('offers Report a Problem and Report Slowness when the window can open the report window, each for its category and one task after the palette closes', () => {
+    const none = build({ platform: 'mac' });
+    none.store.open({ kind: 'commands' });
+    expect(titlesOf(none, 'commands')).not.toContain('Report a Problem…');
+    expect(titlesOf(none, 'commands')).not.toContain('Report Slowness…');
+
+    vi.useFakeTimers();
+    const openReport = vi.fn();
+    const w = build({ platform: 'mac', openReport });
+    w.store.open({ kind: 'commands' });
+    const problem = rowTitled(w, 'Report a Problem…');
+    expect({ context: problem.context.text, command: problem.action.type === 'run' ? problem.action.command.id : problem.action.type }).toEqual({ context: 'Window', command: 'host.report.problem' });
+    expect(w.palette.run({ id: 'host.report.problem' })).toBe(true);
+    expect(w.palette.run({ id: 'host.report.slowness' })).toBe(true);
+    expect(openReport).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(openReport.mock.calls).toEqual([['bug'], ['slow']]);
+    vi.useRealTimers();
+  });
+
+  it('offers Settings with the mock\'s gear when the window can open it', () => {
+    const w = build({ platform: 'mac', openSettings: vi.fn() });
+    w.open(at('acme', 'widgets'));
+    w.store.open({ kind: 'commands' });
+    const row = rowTitled(w, 'Settings');
+    expect({ context: row.context.text, icon: row.tile?.icon, kind: row.kind, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({ context: 'Window', icon: 'settings', kind: 'command', command: 'host.settings.open' });
   });
 
   it('finds the screen reader switch by the words a person would type for it, and offers it whichever platform: the chords are not its own', () => {
@@ -1350,9 +1951,9 @@ describe('running a command', () => {
     const result = w.store.activate(row.id);
 
     expect(result).toMatchObject({ status: 'ran', outcome: 'refused' });
-    expect(w.store.getSnapshot().notice).toBe('Close tab: There is no tab to close.');
+    expect(w.store.getSnapshot().notice).toBe('Close tab: There is no tab');
     expect(w.store.getSnapshot().open).toBe(true);
-    expect(w.palette.announcer.getSnapshot().text).toBe('Close tab: There is no tab to close.');
+    expect(w.palette.announcer.getSnapshot().text).toBe('Close tab: There is no tab');
   });
 
   it('checks Next tab against the strip as it is now: the other tab closed after the list was made', () => {
@@ -1407,8 +2008,9 @@ describe('running a command', () => {
   });
 
   it('toggles the panel the way the chord does, the focus included: open, and the focus goes into the panel; again, and it goes back to the page', async () => {
-    document.body.innerHTML = '<div data-shell-region="island"><div id="page" tabindex="0" data-shell-focus></div></div><div data-shell-region="panel"><div id="tool" tabindex="0" data-shell-focus></div></div>';
+    document.body.innerHTML = '<main id="page" data-shell-region="island" tabindex="-1" data-shell-focus></main><div data-shell-region="panel"><div id="tool" tabindex="0" data-shell-focus></div></div>';
     const panel = createPanelStore();
+    panel.registerTool(TERMINAL_TOOL);
     const w = build({ panel });
     w.open(at('acme', 'widgets'));
     expect(panel.getSnapshot().open).toBe(false);
@@ -1463,6 +2065,120 @@ describe('running a command', () => {
     expect(say).toHaveBeenCalledTimes(1);
     expect(say).toHaveBeenCalledWith('Terminal screen reader mode off.');
   });
+
+  it('offers the extension slots command only where the window has them, says what it will do now, and toggles the overlay once and says what it came to a task later', () => {
+    expect(build({ platform: 'mac' }).palette.run({ id: 'host.extensions.slots' })).toMatchObject({ ok: false });
+    const overlay = createSlotSwitch();
+    const say = vi.fn();
+    const w = build({ platform: 'mac', slots: { overlay, say } });
+    w.store.open({ kind: 'commands' });
+    expect(w.store.activate(rowTitled(w, 'Show extension slots').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(overlay.on).toBe(true);
+    expect(say).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
+    expect(say).toHaveBeenCalledExactlyOnceWith('Extension slots shown. The list of them is at the end of the window.');
+    w.store.open({ kind: 'commands' });
+    expect(w.store.activate(rowTitled(w, 'Hide extension slots').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(overlay.on).toBe(false);
+  });
+
+  describe('Customize layout of the bars', () => {
+    /** A bar as the shell is given it, with the one thing the palette asks of it: whether it has something to arrange, and what opens its list. */
+    const barOf = (arrangeable: boolean, open: () => void): ChromeBar => ({
+      subscribe: () => () => undefined, ids: () => [], entry: () => undefined, arrangeable: () => arrangeable, activate: () => undefined, hide: () => undefined, failed: () => undefined,
+      arrangement: { subscribe: () => () => undefined, getSnapshot: () => ({ items: [], layout: undefined, unwritable: undefined }), write: () => undefined },
+      customize: { subscribe: () => () => undefined, getSnapshot: () => undefined, open, close: () => undefined },
+    });
+    const bars = (status: ChromeBar, top: ChromeBar): ChromeBindings => ({ statusBar: { bar: status, Items: () => null }, topBar: { bar: top, Items: () => null } });
+    const ids = (w: World) => w.palette.commands().map((command) => command.id).filter((id) => id.endsWith('.customize'));
+
+    it('is listed for a bar that has something to arrange once the window has drawn its bars, and for none before and none after they go: it is bindable, and bound to no chord', () => {
+      const w = build({ platform: 'mac' });
+      expect(ids(w)).toEqual([]);
+
+      w.palette.seat(bars(barOf(true, vi.fn()), barOf(false, vi.fn())));
+      expect(ids(w)).toEqual(['host.statusBar.customize']);
+      w.palette.seat(bars(barOf(true, vi.fn()), barOf(true, vi.fn())));
+      expect(ids(w)).toEqual(['host.statusBar.customize', 'host.topBar.customize']);
+      expect(w.palette.commands().filter(({ id }) => id.endsWith('.customize')).map(({ title }) => title)).toEqual(['Status bar: Customize layout', 'Top bar: Customize layout']);
+
+      w.palette.seat(undefined);
+      expect(ids(w)).toEqual([]);
+    });
+
+    it('opens the list of the bar it names a task later, when the palette is gone and the focus is where it was, and a bar that has nothing to arrange refuses', () => {
+      const status = vi.fn();
+      const top = vi.fn();
+      const w = build({ platform: 'mac' });
+      w.palette.seat(bars(barOf(true, status), barOf(true, top)));
+      w.store.open({ kind: 'commands' });
+
+      expect(w.store.activate(rowTitled(w, 'Top bar: Customize layout').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(top).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(0);
+      expect(top).toHaveBeenCalledOnce();
+      expect(status).not.toHaveBeenCalled();
+
+      w.palette.seat(bars(barOf(false, status), barOf(true, top)));
+      expect(w.palette.run({ id: 'host.statusBar.customize' })).toMatchObject({ ok: false });
+      vi.advanceTimersByTime(0);
+      expect(status).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('running a command by its id: what the app menu does', () => {
+  const UNKNOWN = { ok: false, reason: 'This command is not available.' };
+
+  it('runs it as a chosen row does, and answers in the command\'s own words when it cannot', () => {
+    const w = build({ panel: createPanelStore() });
+    w.open(at('acme', 'widgets'));
+    w.open(at('beta', 'items'));
+
+    expect(w.palette.run({ id: 'host.tab.close' })).toBe(true);
+    expect(stripOf(w)).toEqual(['acme/widgets']);
+    expect(w.palette.run({ id: 'host.tab.next' })).toEqual({ ok: false, reason: 'There is no other tab.' });
+  });
+
+  it('starts a terminal for host.terminal.new where the window has the Terminal tool, and knows no such command where it has none', () => {
+    const newTerminal = vi.fn();
+    expect(build({ newTerminal }).palette.run({ id: 'host.terminal.new' })).toBe(true);
+    expect(newTerminal).toHaveBeenCalledTimes(1);
+    expect(build().palette.run({ id: 'host.terminal.new' })).toEqual(UNKNOWN);
+  });
+
+  it('opens the palette for host.search as its chord does, on the place on screen and narrowed to it, and never lists it', () => {
+    const w = build();
+    nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
+    w.open(at('acme', 'widgets', 'north'));
+    w.store.open({ kind: 'commands' });
+    w.store.setQuery('search');
+    expect(titlesOf(w, 'commands')).toEqual([]);
+    w.store.close();
+
+    expect(w.palette.run({ id: 'host.search' })).toBe(true);
+
+    expect(w.store.getSnapshot().open).toBe(true);
+    expect(w.store.getSnapshot().chips.map((chip) => chip.label)).toEqual(['Acme', 'north']);
+  });
+
+  it('knows no command it was not given', () => {
+    expect(build().palette.run({ id: 'host.nope' })).toEqual(UNKNOWN);
+  });
+
+  it('runs every command the app menu\'s table names (backend/menus/app_v3.go): the table and the host\'s commands cannot drift apart', () => {
+    const source = readFileSync(path.join(__dirname, '../../../backend/menus/app_v3.go'), 'utf8');
+    const ids = [...source.matchAll(/\bid: "([^"]*)"/g)].map((match) => match[1] ?? '');
+    const w = build({ panel: createPanelStore(), newTerminal: vi.fn() });
+
+    expect(ids.length).toBeGreaterThan(0);
+    // The zoom items are no command of this palette: `TextZoom` runs them in every window.
+    for (const id of ids.filter((named) => !Object.hasOwn(ZOOM_COMMANDS, named))) {
+      expect(w.palette.run({ id }), id).not.toEqual(UNKNOWN);
+    }
+
+    expect(ids.filter((named) => Object.hasOwn(ZOOM_COMMANDS, named))).toEqual(Object.keys(ZOOM_COMMANDS));
+  });
 });
 
 describe('what the palette opens with', () => {
@@ -1486,7 +2202,7 @@ describe('what the palette opens with', () => {
     nameConnection(w, routeAt('plain', 'widgets', 'north'), 'north');
     w.open(at('plain', 'widgets', 'north'));
 
-    expect(w.palette.opening().scope).toMatchObject([{ kind: 'plugin', label: 'Plain', icon: 'box' }, { kind: 'scope', id: 'north' }]);
+    expect(w.palette.opening().scope).toMatchObject([{ kind: 'plugin', label: 'Plain', icon: 'package' }, { kind: 'scope', id: 'north' }]);
   });
 
   it('takes the place and no chips from a tab that has no scope', () => {
@@ -2097,7 +2813,7 @@ describe('the providers the plugins bring', () => {
 
       expect(w.tabs.getSnapshot().order).toEqual(before);
       expect(stripOf(w)).toEqual(['west/gadgets']);
-      expect(w.tabs.getSnapshot().tabs[before[0] ?? '']?.location.route.params).toEqual({ connection: 'north' });
+      expect(w.tabs.getSnapshot().tabs[before[0] ?? '']?.location.route).toEqual(routeAt('west', 'gadgets', 'north'));
       expect(w.store.getSnapshot().open).toBe(false);
       stop();
     });
@@ -2335,6 +3051,89 @@ describe('the providers the plugins bring', () => {
       expect([match.mock.calls.length, lookup.mock.calls.length]).toEqual([matched, looked]);
       expect(vi.getTimerCount()).toBe(0);
       stop();
+    });
+  });
+});
+
+// The Terminal's pane commands (#697 step 6): a terminal takes Tab and every Control chord, F6 leaves it, and a Mac browser keeps Command Option and the arrows, so the palette (F6, then Command K) is the way to the next and the previous
+// pane, to a sash and to equal panes on every platform. They are offered with the Terminal tool, and unavailable while it shows one terminal.
+describe('the Terminal\'s pane commands', () => {
+  const FOCUS_NEXT = 'Terminal: Focus Next Pane';
+  const FOCUS_PREVIOUS = 'Terminal: Focus Previous Pane';
+  const RESIZE = 'Terminal: Resize Pane…';
+  const EQUALISE = 'Terminal: Equalise Panes';
+
+  function withPanes(count: number) {
+    const panel = createPanelStore();
+    panel.registerTool(TERMINAL_TOOL);
+    panel.openSession({ tool: TERMINAL_TOOL_ID, plugin: 'host', title: 'zsh', state: 'running' });
+    for (let i = 2; i <= count; i += 1) {
+      panel.splitPane(TERMINAL_TOOL_ID, { plugin: 'host', title: `zsh ${String(i)}`, state: 'running' }, { extent: 1000 });
+    }
+
+    const w = build({ platform: 'mac', panel, terminalPanes: true });
+    w.open(at('acme', 'widgets'));
+    w.store.open({ kind: 'commands' });
+    return { w, panel };
+  }
+
+  it('are offered with the Terminal tool, in the Panel context, and are not offered without it', () => {
+    const { w } = withPanes(3);
+    for (const title of [FOCUS_NEXT, FOCUS_PREVIOUS, RESIZE, EQUALISE]) {
+      expect(titlesOf(w, 'commands')).toContain(title);
+    }
+
+    const without = build({ platform: 'mac', panel: createPanelStore() });
+    without.open(at('acme', 'widgets'));
+    without.store.open({ kind: 'commands' });
+    for (const title of [FOCUS_NEXT, FOCUS_PREVIOUS, RESIZE, EQUALISE]) {
+      expect(titlesOf(without, 'commands')).not.toContain(title);
+    }
+  });
+
+  it('are not listed while the Terminal shows one terminal: there is no pane to go to and no sash', () => {
+    const { w } = withPanes(1);
+    for (const title of [FOCUS_NEXT, FOCUS_PREVIOUS, RESIZE, EQUALISE]) {
+      expect(titlesOf(w, 'commands'), title).not.toContain(title);
+    }
+  });
+
+  it('move the keyboard to the next and the previous pane once the palette is gone: the pane is the active one', async () => {
+    const { w, panel } = withPanes(3);
+    expect(panel.getSnapshot().panes.terminal?.active).toBe('p3');
+    expect(w.store.activate(rowTitled(w, FOCUS_PREVIOUS).id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(panel.getSnapshot().panes.terminal?.active).toBe('p2');
+    w.store.open({ kind: 'commands' });
+    expect(w.store.activate(rowTitled(w, FOCUS_NEXT).id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(panel.getSnapshot().panes.terminal?.active).toBe('p3');
+  });
+});
+
+describe('the update commands', () => {
+  const at = (state: string, main = true) => {
+    const request = vi.fn();
+    const snapshot: UpdatesSnapshot = {
+      main, status: parseStatus({ state }), progress: undefined, plugins: NO_PLUGIN_UPDATES, checking: false, updating: false, step: undefined, updated: 0, refused: [], unstarted: false, restart: { phase: 'none', work: [] }, error: '', open: false,
+    };
+    const w = build({ updates: { request, getSnapshot: () => snapshot } });
+    w.store.open({ kind: 'commands' });
+    return { w, request, titles: () => w.store.getSnapshot().rows.map((row) => row.title.text) };
+  };
+
+  it('offers a check, and the restart only when an update is ready', () => {
+    expect(at('idle').titles()).toContain('Check for updates');
+    expect(at('idle').titles()).not.toContain('Restart to update');
+    expect(at('ready').titles()).toContain('Restart to update');
+    expect(at('ready', false).titles()).not.toContain('Restart to update');
+  });
+
+  it('asks after the palette has gone', async () => {
+    const { w, request } = at('ready');
+    await w.palette.run({ id: 'host.updates.restart' });
+    await vi.waitFor(() => {
+      expect(request).toHaveBeenCalledExactlyOnceWith({ restart: true });
     });
   });
 });

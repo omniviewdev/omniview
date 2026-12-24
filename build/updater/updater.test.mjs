@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, keyIdForPublicKey, signEnvelope } from './envelope.mjs';
 import { publicKeysCSV } from './public-keys.mjs';
-import { api, upload } from './publish-to-update-service.mjs';
+import { api, releaseComposition, upload } from './publish-to-update-service.mjs';
 
 const seed = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const publicKey = createPublicKey(createPrivateKey({ key: Buffer.from(`302e020100300506032b657004220420${seed}`, 'hex'), format: 'der', type: 'pkcs8' }));
@@ -25,6 +25,27 @@ test('cross-language signing vector', () => {
   assert.deepEqual(Buffer.from(envelope.payload, 'base64'), payload);
 });
 
+test('feature composition pins independent branches and keeps the source compatibility baseline', async () => {
+  const ui = { branch: 'feature/buttons', sha: 'a'.repeat(40) };
+  const sdk = { branch: 'feature/events', sha: 'b'.repeat(40) };
+  const feature = await releaseComposition('feature-work', '99.0.0-feature-work.1.1', JSON.stringify({ ui, sdk }));
+  const nightly = await releaseComposition('nightly', '0.0.0-nightly.20261215.1.1', '');
+  assert.match(nightly.baseline, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(feature, { ui, sdk, baseline: nightly.baseline });
+  const next = await releaseComposition('feature-ui-next', '1.0.0-feature-ui-next.1.1', JSON.stringify({ sdk }));
+  assert.deepEqual(next.ui, { source: 'workspace' });
+  assert.deepEqual(next.sdk, sdk);
+  const partial = await releaseComposition('feature-work', '1.0.0-feature-work.1.1', JSON.stringify({ ui }));
+  assert.deepEqual(partial.sdk, nightly.sdk);
+  assert.deepEqual(partial.ui, ui);
+  for (const channel of ['stable', 'nightly', 'feature-ui-next']) {
+    await assert.rejects(releaseComposition(channel, '1.0.0', JSON.stringify({ ui })), /invalid build override/);
+  }
+  for (const invalid of [{ ide: ui }, { ui: { ...ui, sha: 'main' } }, { sdk: { ...sdk, branch: 'feature/../bad' } }, { ui: { ...ui, url: 'other' } }, [], null]) {
+    await assert.rejects(releaseComposition('feature-work', '1.0.0', JSON.stringify(invalid)), /invalid build override/);
+  }
+});
+
 test('manifest envelope round trip and key validation', () => {
   const payload = buildManifest({ channel: 'stable', version: '1.4.0', gitSha: 'a'.repeat(40), issuedAt: '2026-11-12T00:00:00Z', releaseUrl: 'https://example.com', artifacts: [] });
   const envelope = JSON.parse(signEnvelope(payload, [seed]));
@@ -37,18 +58,18 @@ test('manifest envelope round trip and key validation', () => {
   assert.throws(() => signEnvelope(payload, ['invalid']));
 });
 
-async function fixture(t, handler, version = '1.4.0') {
+async function fixture(t, handler, version = '1.4.0', github = (_req, res) => res.writeHead(200).end('[]')) {
   const dir = await mkdtemp(join(tmpdir(), 'updater-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  for (const suffix of ['darwin_universal.zip', 'darwin_universal.dmg', 'linux_amd64', 'windows_amd64.exe']) {
+  for (const suffix of ['darwin_universal.zip', 'darwin_universal.dmg', 'linux_amd64', 'windows_amd64.exe', 'windows_amd64_setup.exe']) {
     await writeFile(join(dir, `Omniview_${version}_${suffix}`), `artifact ${suffix}`);
   }
-  const server = createServer(handler);
+  const server = createServer((req, res) => (req.url.startsWith('/repos/') ? github : handler)(req, res));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
   const args = [cli, '--channel', 'stable', '--version', version, '--dir', dir, '--git-sha', 'a'.repeat(40), '--run-url', 'https://github.com/run/1'];
-  const env = { ...process.env, UPDATER_SIGNING_KEYS: JSON.stringify([seed]), UPDATE_SERVICE_URL: base, UPDATE_SERVICE_PUBLISH_TOKEN: 'test-token' };
+  const env = { ...process.env, UPDATER_SIGNING_KEYS: JSON.stringify([seed]), UPDATE_SERVICE_URL: base, UPDATE_SERVICE_PUBLISH_TOKEN: 'test-token', GITHUB_API_URL: base, GITHUB_TOKEN: 'github-token' };
   return { base, args, env, dir };
 }
 
@@ -99,6 +120,20 @@ test('feature channel accepts only its matching version', async (t) => {
   });
 });
 
+test('an unreadable changelog warns and does not block the release', async (t) => {
+  for (const [status, reply] of [[403, '{"message":"rate limited"}'], [200, 'not json'], [200, '{}']]) {
+    const { args, env } = await fixture(t, async (req, res) => {
+      await body(req);
+      res.writeHead(409).end(JSON.stringify({ error: 'release exists', status: 'active' }));
+    }, '1.4.0', (_req, res) => res.writeHead(status).end(reply));
+    await assert.rejects(run(process.execPath, args, { env }), (error) => {
+      assert.match(error.stderr, /without a changelog/);
+      assert.match(error.stderr, /409.*active/);
+      return true;
+    });
+  }
+});
+
 test('public key configuration requires a non-empty array of lowercase keys', () => {
   const key = 'ab'.repeat(32);
   assert.equal(publicKeysCSV(JSON.stringify([key, '01'.repeat(32)])), `${key},${'01'.repeat(32)}`);
@@ -135,6 +170,19 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
   let finalized = false;
   let base;
   let retried = false;
+  const commit = (sha, message, ...parents) => ({ sha: sha.repeat(40), commit: { message }, parents: parents.map((p) => ({ sha: p.repeat(40) })) });
+  const github = (req, res) => {
+    assert.equal(req.url, `/repos/omniviewdev/omniview/commits?sha=${'a'.repeat(40)}&per_page=100`);
+    assert.equal(req.headers.authorization, 'Bearer github-token');
+    res.writeHead(200).end(JSON.stringify([
+      // Date order: the merged branch (d, e) interleaves with the first-parent chain a, b, c.
+      commit('a', '  fix:\ttabs\u0007 and bells  \r\n\r\nbody', 'b', 'd'),
+      commit('d', 'branch tip', 'e'),
+      commit('b', '\n\nno subject', 'c'),
+      commit('e', 'branch base', 'c'),
+      commit('c', `${'x'.repeat(199)}\u{1F600}tail`, 'f'),
+    ]));
+  };
   const fixtureData = await fixture(t, async (req, res) => {
     const data = await body(req);
     if (req.method === 'POST' && req.url === '/v1/publish/releases') {
@@ -160,14 +208,14 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
       uploads.set(name, Buffer.concat(chunks));
       res.writeHead(200).end('{}');
     } else if (req.method === 'POST' && req.url.endsWith('/finalize')) {
-      assert.equal(uploads.size, 5);
+      assert.equal(uploads.size, 6);
       finalized = true;
       res.writeHead(202).end('{}');
     } else {
       assert.ok(finalized);
       res.writeHead(200).end(JSON.stringify({ status: 'active' }));
     }
-  });
+  }, '1.4.0', github);
   base = fixtureData.base;
   await writeFile(join(fixtureData.dir, 'Omniview_1.4.0_linux_amd64'), Buffer.alloc((16 * 1024 * 1024) + 3, 7));
   const result = await run(process.execPath, fixtureData.args, { env: fixtureData.env });
@@ -176,7 +224,15 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
   const payload = Buffer.from(envelope.payload, 'base64');
   assert.ok(verify(null, payload, publicKey, Buffer.from(envelope.signatures[0].signature, 'base64')));
   const manifest = JSON.parse(payload);
-  assert.equal(manifest.artifacts.length, 4);
+  assert.equal(manifest.artifacts.length, 5);
+  assert.deepEqual(manifest.changes, [
+    { sha: 'a'.repeat(40), subject: 'fix:tabs and bells' },
+    { sha: 'c'.repeat(40), subject: `${'x'.repeat(199)}\u{1F600}` },
+  ]);
+  assert.deepEqual(manifest.artifacts.filter((a) => a.platform === 'windows').map((a) => [a.kind, a.filename]), [['update', 'Omniview_1.4.0_windows_amd64.exe'], ['installer', 'Omniview_1.4.0_windows_amd64_setup.exe']]);
+  assert.equal(manifest.composition.baseline, '1.4.0');
+  assert.match(manifest.composition.ui.version, /^\d+\.\d+\.\d+/);
+  assert.match(manifest.composition.sdk.version, /^v\d+\.\d+\.\d+/);
   assert.equal(manifest.releaseUrl, 'https://github.com/omniviewdev/omniview/releases/tag/v1.4.0');
   for (const artifact of manifest.artifacts) {
     assert.equal(uploads.get(artifact.filename).length, artifact.size);

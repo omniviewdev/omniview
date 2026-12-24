@@ -27,6 +27,34 @@ instead of adopting or deleting changed output. Tasks select the Wails CLI from
 the root Go pin rather than trusting an ambient `wails3`. Never run raw binding
 generation or build Vite-plugin shims before the runtime package.
 
+## Linking a history provider
+
+The graph history (`backend/pkg/graphhistory`) has no implementation in this repository. A build records and reads history only when it links a **history provider**: a Go module whose root package registers an implementation with `graphhistory.Provide` from its `init`. A build without one works as it always did (no history, and the pages and Settings say so). Linking one records every connection while it is connected, with no visit to Settings: **Settings → Resource history → Recorded connections** has a mode (**All**, the default, or **Chosen**, which records only the connections turned on) and a switch for each connection (in All it leaves one out), and a profile that chose connections before the mode existed keeps recording only those. **Settings → Resource history → Enabled** (drawn by the new UI, as is the page) turns the whole history off, whatever else is set: nothing is recorded or read, the history files are left alone, and the switches of the connections are drawn off. It is on until a person turns it off, and it is the only way to turn the history on again.
+
+No tracked file names a provider (`main_historyprovider_guard_test.go` holds the tree to it), so a clone with nothing configured builds, tests and lints exactly as it always did. A build that wants one names it, and `scripts/hostmod` links it from outside the tree.
+
+| Variable | Meaning |
+| --- | --- |
+| `OMNIVIEW_HISTORY_PROVIDER_DIR` | The absolute path of a checkout of the provider module. Its `go.mod` names the module. The `replace` directives of that `go.mod` that point at local directories (a provider developed beside its libraries) apply too, because Go ignores them outside the main module; one that replaces the framework, the plugin SDK, a module this host replaces, or a module this `go.mod` requires (unless this `go.mod` replaces it by the same directory) is refused. |
+| `OMNIVIEW_HISTORY_PROVIDER` and `OMNIVIEW_HISTORY_PROVIDER_VERSION` | The module path, and the version, commit or branch to download with the Go toolchain's own settings and credentials: `GOPRIVATE`, `GONOSUMDB` and `GONOPROXY` for a private module, and your git configuration and agent for SSH. The module's own `go.mod` must resolve without its `replace` directives. |
+
+Name them in the environment of the build, or write `KEY=value` lines in the untracked file `.local/history-provider.env` of the host checkout. `scripts/hostmod` and the development supervisor read that file, and only those three keys of it: nothing else in it reaches a task, a build or a test. A variable of the environment wins over the file, and an empty variable is a choice: `OMNIVIEW_HISTORY_PROVIDER_DIR= task build` builds without the provider the file names. With none named nothing changes. The builds that link one are `task build` and the tasks built on it (`task package`, `task dev:native-next`) and `task dev`. The checks (`task check:*`) and the bindings never link one. A build that links one says so in a line of its output, for example `hostmod: history provider: linking the checkout /path/to/provider`, and ends with two proofs about the binary it made: that it lists the provider among its dependencies, and, when this machine can run it, that the provider registered itself. For the second the binary is run once with `OMNIVIEW_HISTORY_SELF_CHECK=1`, which makes `main` print `history-in-build=true` or `history-in-build=false` and end before it starts anything. `go run ./scripts/hostmod/main.go --root "$PWD" --verify-binary bin/Omniview` makes both proofs for any binary, with the same variables in its environment.
+
+A development workspace builds the host in a checkout of its own (a Git worktree of the collection). The file is read from that checkout, and a file there makes `workspace remove` refuse the checkout for its ignored changes: for a workspace, name the provider in the environment of `task dev`, which the supervisor and everything it starts inherit, and keep the file for the checkout you run `task build` in.
+
+How it is linked, and what that means for you:
+
+- `go run ./scripts/hostmod/main.go --root "$PWD" --link-history-provider` writes `history-provider.mod`, `.sum`, `.overlay.json` and `.go.txt` beside the plain files in `.local/hostmod` (or the output directory of the workspace) and prints the module file. A build passes it as `-modfile` and the overlay beside it, under the same stem, as `-overlay`; the overlay adds one file to the root package, a blank import of the provider. Nothing is written into the tree, `go.mod` and `go.sum` stay as they are, and `GOFLAGS`, `GOWORK` and the tags are left alone. A tree that holds a file `history_provider_link.go` at its root is refused: that is the place of the link.
+- `go mod tidy` runs with the overlay in view, so the requirements and checksums cover every platform: the build is `-mod=readonly` and cross-compiles as the host does. A provider may add modules to the build and may not change the version of one this `go.mod` requires, nor its Go version, nor the code of one: the host is tested in public with exactly that set. If the provider needs a newer module, require it here.
+- The provider is compiled against the seam of **this tree** (`backend/pkg/graphhistory`), not against the commit of the host its own `go.mod` was developed with: that requirement names the main module, and Go ignores it. A change of the seam that the provider has not followed fails the build of whoever links it, and nobody else's.
+- A provider from a checkout, or from a version that can move (a branch), is not fingerprinted by the supervisor, so `task dev` builds the host again each time it starts instead of reusing the last binary; the Go build cache decides what that costs.
+
+### Official desktop releases
+
+Stable, nightly and promoted feature builds require graph history. The shared desktop workflow checks out a pinned provider after frontend generation, links it into the desktop only, and verifies the dependency before packaging. Native binaries must also pass the registration self-check. On macOS the workflow inspects both slices and runs the native one. Local builds, bindings, the developer CLI and public PR checks do not need private access.
+
+The `desktop-history` GitHub environment restricts access to approved release refs. Set `HISTORY_REPOSITORY` to the owner/repository, `HISTORY_COMMIT` to the full commit SHA, `HISTORY_ADAPTER` to the adapter module directory, and `HISTORY_CHECKOUT_KEY` to a dedicated read-only deploy key. Approve only trusted release branches and version tags. A missing pin, checkout, overlay or registration must block publication; do not retry without the provider. When rotating the pin, keep the previous revision available until running builds finish.
+
 ## Canonical Linux E2E prerequisites and payloads
 
 Linux native CI jobs run on fresh GitHub-hosted Ubuntu 24.04 runners inside
@@ -69,9 +97,9 @@ case/drain/canonical-cleanup evidence separate.
 
 ## Application E2E feedback in GitHub Actions
 
-`PR Validation` calls `.github/workflows/e2e-runner.yml` for the canonical
-application suite. The stable `e2e-tests` check accepts only the reusable job's
-success, including an explicitly proven prose-only skip. Browser results alone
+`Nightly validation` (`.github/workflows/pr.yml`, at night and on request) calls
+`.github/workflows/e2e-runner.yml` for the full canonical application suite. The
+`e2e-tests` check accepts only the reusable job's success. Browser results alone
 do not prove canonical preparation, acceptance and cleanup succeeded.
 
 Canonical CI and whole-app profiling resolve the SDK checkout commit from the
@@ -203,7 +231,7 @@ alone.
 
 ## Declared npm Call settlement patch
 
-`pnpm-workspace.yaml` declares `patches/@wailsio__runtime@3.1.0.patch` for the exact published npm package. The patch makes its Call response callbacks settle only their own still-registered resolver record. Cancellation removes that ownership while still sending the existing native CancelCall request; a later response cannot reject an already-canceled promise or touch a newly reused call ID. Ordinary errors and successful void results remain unchanged. The generic CancellablePromise late-rejection policy is not weakened.
+`pnpm-workspace.yaml` declares `patches/@wailsio__runtime@3.1.0.patch` for the exact published npm package. The patch makes its Call response callbacks settle only their own still-registered resolver record. Cancellation removes that ownership while still sending the existing native CancelCall request; a later response cannot reject an already-canceled promise or touch a newly reused call ID. Ordinary errors and successful void results remain unchanged. The generic CancellablePromise late-rejection policy is not weakened. Cancellation also hangs up on the cancelled call's own request: the default transport's `fetch` takes the call's `AbortSignal`, which is aborted after the CancelCall has been sent (the host cancels a call only on that CancelCall; a hung-up request does not cancel it). The host answers a cancelled call with an error, HTTP 422 with code CANCELLED, that nothing reads, and a browser reports an answered 422 as a response and a console error. An aborted fetch is neither a response nor a console error, but it is a `requestfailed` event (`net::ERR_ABORTED` in Chromium, `cancelled` in WebKit), so a 422 CANCELLED that an audit sees is not an answer to a call the page cancelled, and an audit that counts `requestfailed` for `/wails/runtime` meets the page's own cancellations there. None of ours does: the seam and the Pods check read `response` events, and the application e2e fixture only records `requestfailed` into its attached `browser-errors.json`.
 
 Native pnpm 12.14.0 generates and verifies the patch hash in `pnpm-lock.yaml`. Managed composition rebases and fingerprints the declared patch through its existing policy/source-hash path; never edit installed packages, caches or generated receipts. The post-install `node --test scripts/wails-call.test.mjs` regression imports the actual resolved package and uses strict isolated processes, not a Call clone or global rejection filter. Keep the patch until a genuinely corrected upstream release is selected and verified.
 

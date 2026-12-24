@@ -3,13 +3,26 @@ package activity
 import (
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+func cloneOrigin(origin *access.Origin) *access.Origin {
+	if origin == nil {
+		return nil
+	}
+	return new(*origin)
+}
+
 func cloneRecord(record sdk.Record) sdk.Record {
+	return cloneProjectedRecord(record, false)
+}
+
+func cloneProjectedRecord(record sdk.Record, omitProposals bool) sdk.Record {
 	record.Source = cloneSource(record.Source)
-	record.Presentation = clonePresentation(record.Presentation)
+	record.Presentation = cloneProjectedPresentation(record.Presentation, omitProposals)
 	if record.Task != nil {
 		task := *record.Task
 		record.Task = &task
@@ -18,6 +31,11 @@ func cloneRecord(record sdk.Record) sdk.Record {
 		alert := *record.Alert
 		record.Alert = &alert
 	}
+	if record.Action != nil {
+		action := *record.Action
+		record.Action = &action
+	}
+	record.Data = cloneValuePointer(record.Data)
 	return record
 }
 
@@ -29,22 +47,95 @@ func cloneSource(source sdk.Source) sdk.Source {
 	return source
 }
 
-func cloneChange(change sdk.Change) sdk.Change {
-	if change.Record != nil {
-		record := cloneRecord(*change.Record)
-		change.Record = &record
+func cloneTypeTarget(target *resourcev2.TypeActionTarget) *resourcev2.TypeActionTarget {
+	if target == nil {
+		return nil
 	}
-	change.RemovedIDs = slices.Clone(change.RemovedIDs)
-	return change
+	out := *target
+	out.Scope = slices.Clone(target.Scope)
+	for i, constraint := range out.Scope {
+		if constraint.Values != nil {
+			out.Scope[i].Values = new(slices.Clone(*constraint.Values))
+		}
+	}
+	return &out
 }
 
-func clonePresentation(presentation sdk.Presentation) sdk.Presentation {
+// audience says who a view of a record is made for.
+type audience uint8
+
+const (
+	// asReply is the view that answers the call of one caller: a snapshot, the end of an attachment, the record that a presentation control or a stop returns. It goes to the
+	// caller that asked and to no other, so that it may show what only that caller's own window may see.
+	asReply audience = iota
+	// asEvent is the view of a change that a subscription is sent. The application's emit delivers it to every window and every socket that listens, whichever subscription it was
+	// built for, so that it shows nothing that only a window of the host may see: a window of the host reads that in a snapshot.
+	asEvent
+)
+
+func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Principal, who audience) Record {
+	omitProposals := stored.Record.Alert != nil && s.producerUnavailableLocked(stored.Owner)
+	out := Record{
+		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil, Origin: cloneOrigin(stored.Origin),
+		RetryRootID: "", Attempt: 0, RetryEligible: false, RetrySuperseded: false, TypeTarget: nil,
+		BatchSize: 0, BatchChild: false, BatchSkipped: false,
+	}
+	if out.Origin != nil {
+		out.Origin.EvidenceHash = ""
+	}
+	if actor := stored.Actor; actor != nil {
+		out.Actor = &Actor{Kind: actor.Kind, SessionLabel: ""}
+		// Only a reply to the host's own window names the agent session or automation grant.
+		// A change event can be heard by other windows and sockets.
+		if who == asReply && actor.SessionID != "" && s.hostWindows != nil && s.hostWindows.HostWindow(principal) {
+			out.Actor.SessionLabel = actor.SessionID[:actorLabelBytes]
+		}
+	}
+	if meta := stored.NativeAction; meta != nil {
+		out.RetryRootID, out.Attempt = meta.RetryRootID, meta.Attempt
+		out.RetryEligible, out.RetrySuperseded = retryEligible(stored), meta.Superseded
+		out.TypeTarget = cloneTypeTarget(meta.TypeTarget)
+		out.BatchSize, out.BatchChild, out.BatchSkipped = meta.BatchSize, meta.BatchChild, meta.BatchSkipped
+		if !meta.BatchChild && active(stored.Record) {
+			cancel := s.cancellations[out.ID]
+			if cancel.actionState != "" && cancel.matchesWindow(principal) {
+				out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
+			} else if meta.BatchSize != 0 && !cancel.matchesWindow(principal) {
+				out.Task.Cancellation, out.Task.CancelEffect = cancellationUnsupported, ""
+			}
+		}
+	}
+	return out
+}
+
+// viewChangeLocked is the change a subscription is sent as an event, in the view of the principal that subscribed: the same for every window that hears it, but for what the
+// principal alone is told of stopping a task.
+func (s *Service) viewChangeLocked(principal invocation.Principal, records []*storedRecord, removed []string) Change {
+	out := Change{Revision: s.state.Revision, Records: nil, RemovedIDs: slices.Clone(removed)}
+	if len(records) != 0 {
+		out.Records = make([]Record, len(records))
+		for i, stored := range records {
+			out.Records[i] = s.viewRecordLocked(*stored, principal, asEvent)
+		}
+	}
+	return out
+}
+
+func clonePresentation(presentation resourcev2.ActivityPresentation) resourcev2.ActivityPresentation {
+	return cloneProjectedPresentation(presentation, false)
+}
+
+func cloneProjectedPresentation(presentation resourcev2.ActivityPresentation, omitProposals bool) resourcev2.ActivityPresentation {
 	if presentation.Progress != nil {
 		progress := *presentation.Progress
 		presentation.Progress = &progress
 	}
 	presentation.Metrics = slices.Clone(presentation.Metrics)
-	presentation.Actions = slices.Clone(presentation.Actions)
+	if omitProposals {
+		presentation.Actions = actionsWithoutProposals(presentation.Actions)
+	} else {
+		presentation.Actions = slices.Clone(presentation.Actions)
+	}
 	for i := range presentation.Actions {
 		action := &presentation.Actions[i]
 		if action.Target != nil {
@@ -60,13 +151,32 @@ func clonePresentation(presentation sdk.Presentation) sdk.Presentation {
 	return presentation
 }
 
+func actionsWithoutProposals(actions []resourcev2.ActivityAction) []resourcev2.ActivityAction {
+	var kept []resourcev2.ActivityAction
+	for _, action := range actions {
+		if !isResourceProposal(action) {
+			kept = append(kept, action)
+		}
+	}
+	return kept
+}
+
+func isResourceProposal(action resourcev2.ActivityAction) bool {
+	return action.Kind == "resource-action"
+}
+
 func cloneNavigationIntent(intent resourcev2.ResourceNavigationIntent) resourcev2.ResourceNavigationIntent {
 	intent.Reference = cloneReference(intent.Reference)
 	return intent
 }
 
 func cloneReference(reference resourcev2.ResourceReference) resourcev2.ResourceReference {
-	reference.Address.Scope = slices.Clone(reference.Address.Scope)
+	// Match ResourceAddress's persisted empty-array shape for unscoped targets.
+	if reference.Address.Scope == nil {
+		reference.Address.Scope = []resourcev2.ScopeEntry{}
+	} else {
+		reference.Address.Scope = slices.Clone(reference.Address.Scope)
+	}
 	if reference.Incarnation != nil {
 		incarnation := *reference.Incarnation
 		reference.Incarnation = &incarnation
@@ -89,12 +199,18 @@ func cloneActionRequest(request resourcev2.ActionRequest) resourcev2.ActionReque
 		request.TypeTarget = &target
 	}
 	if request.ExpectedDescriptor != nil {
-		descriptor := *request.ExpectedDescriptor
-		descriptor.ParamsSchema = cloneSchema(descriptor.ParamsSchema)
-		descriptor.OutputSchema = cloneSchema(descriptor.OutputSchema)
+		descriptor := request.ExpectedDescriptor.Clone()
 		request.ExpectedDescriptor = &descriptor
 	}
 	return request
+}
+
+func cloneValuePointer(value *resourcev2.Value) *resourcev2.Value {
+	if value == nil {
+		return nil
+	}
+	cloned := cloneValue(*value)
+	return &cloned
 }
 
 func cloneValue(value resourcev2.Value) resourcev2.Value {
@@ -113,36 +229,4 @@ func cloneValue(value resourcev2.Value) resourcev2.Value {
 		value.Map = values
 	}
 	return value
-}
-
-func cloneSchema(schema *resourcev2.Schema) *resourcev2.Schema {
-	if schema == nil {
-		return nil
-	}
-	return &resourcev2.Schema{
-		Properties: cloneSchemaProperties(schema.Properties),
-		Required:   slices.Clone(schema.Required),
-	}
-}
-
-func cloneSchemaProperties(properties map[string]resourcev2.SchemaProperty) map[string]resourcev2.SchemaProperty {
-	if properties == nil {
-		return nil
-	}
-	result := make(map[string]resourcev2.SchemaProperty, len(properties))
-	for key, property := range properties {
-		property.Enum = slices.Clone(property.Enum)
-		property.Required = slices.Clone(property.Required)
-		property.Properties = cloneSchemaProperties(property.Properties)
-		if property.Minimum != nil {
-			minimum := *property.Minimum
-			property.Minimum = &minimum
-		}
-		if property.Maximum != nil {
-			maximum := *property.Maximum
-			property.Maximum = &maximum
-		}
-		result[key] = property
-	}
-	return result
 }

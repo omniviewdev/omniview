@@ -1,0 +1,15 @@
+# settings-h4: page view, groups, slot registry
+
+Branch `wip/settings-h4` (on `wip/settings-int`).
+
+- `view/Page.tsx`: header (breadcrumb of the page's ancestors as links, title, `title-aside` slots, "Revert changes", description), full-bleed `Divider`, then slots and the declared groups. No `page.id` comparison remains.
+- `view/Sections.tsx` + `view/sectionTree.ts`: the page's `SectionSpec`s become a tree. Own rows have no header; each group is a kit `GroupHeader` (nested groups inside their parent, collapsible and folded only when the host declares `collapsed`; opens for a modified row or a search jump; a folded group drops typed secrets). A group with no visible row draws nothing.
+- `view/slots.ts`: typed registry. Page slots answer to the page's declared `page`, a `host:` editor it owns (`SettingsPage.editors`, new, from the adapter) or a field id it draws, at `replace | before-rows | after-rows | title-aside`. Editor slots draw a declared `editor` in its own row. Row policies (capability locks) and group slots (an action at the end of a group) complete it. `view/coreSlots.tsx` registers the host's own (keymap, layout, resource visuals, plugin registry, privacy summary and level lock, resource history, theme picker, material and appearance policies, theme and material group actions). `SettingsSlots` context carries the registry; plugins register `plugin:<pluginId>:<id>` slots through the same API (X1 wires the import).
+- Landing page: a page with no rows or slot and child pages lists its children. The adapter now offers a category with no settings when another category names it as `parent`.
+- Plugin child pages: `Body` pushes every page a plugin declares. The root keeps `plugin.id`; others are `${plugin.id}/${declaredId}` with `parent` set to their declared parent's page id (root when none). The "plugin" suffix of the title applies to a root only. `Body` reads the selected nav row as `nav [role=treeitem][aria-selected=true]` / `data-ov-id` (H3Nav's contract).
+- Revert hook: `Page` takes `changes` and `onRevert`; the link shows only when both are present. `Body` passes neither (H6 supplies the baseline).
+- Removed: `AppearanceGroups.tsx`, the old `PrivacySettings` page (now `PrivacySummary` + `usePrivacyRules`; one shared subscription to the level), `Page.css.test.ts` (pinned the removed nested-body rule).
+- Fixtures: `model/testing.ts` telemetry has the declared `sharing` and `export` (collapsed) groups; `plugin()` takes optional child pages and root meta; the probe fixture has `plugins=pages`.
+- For integration: H5's `SettingRow` takes `divider` (pass it on all rows but the last in `Sections.tsx` `Rows`); Surface/Privacy/Appearance tests that follow a search result into a page need H3Nav's tree rows (the jump selector).
+
+Checks: `pnpm vitest run ui-next/shell/settings`, `tsc -p tsconfig.app.json`, `tsc -p tsconfig.test.json`, eslint on the touched files. Evidence: `/tmp/settings-evidence/H4-*.png` (appearance, privacy, plugin child page, plugin root; dark and light; `H4-vs-jetbrains-*.png`).

@@ -1,7 +1,6 @@
 // Handwritten projection of plugin-sdk/pkg/resource/v2/ancillary_types.go.
-import type { AccessRoute, ResourceReference, ScopeEntry, Value } from './domain';
+import type { ScopeEntry } from './domain';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
-import type { ActivityPresentation } from '../../activity/types';
 
 /** Ancillary transport traits; finite support comes only from the qualified catalog. */
 export type Feature =
@@ -15,6 +14,7 @@ export type Feature =
   | 'relationships'
   | 'health'
   | 'actionCatalog'
+  | 'actionPreview'
   | 'streamingActions'
   | 'sourceSessions';
 export interface FeatureSet {
@@ -61,40 +61,6 @@ export interface ResourceLink {
   scopeAccessors: readonly ScopeExtractor[];
   displayId: boolean;
 }
-export type SchemaType = 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array';
-export interface SchemaProperty {
-  type: SchemaType;
-  description?: string;
-  enum?: readonly string[];
-  default?: unknown;
-  minimum?: number;
-  maximum?: number;
-  properties?: { [key: string]: SchemaProperty };
-  required?: readonly string[];
-}
-/** Retained action schema subset, not a normalized resource schema. */
-export interface Schema {
-  properties?: { [key: string]: SchemaProperty };
-  required?: readonly string[];
-}
-export type ActionScope = 'instance' | 'type';
-export interface ActionDescriptor {
-  id: string;
-  label: string;
-  description: string;
-  icon: string;
-  scope: ActionScope;
-  streaming: boolean;
-  paramsSchema?: Schema;
-  outputSchema?: Schema;
-  dangerous?: boolean;
-}
-export interface ActionEvent {
-  type: string;
-  data: Value;
-  error?: ResourceOperationError;
-  activity?: ActivityPresentation;
-}
 export interface ResourceOperationError {
   code: string;
   title: string;
@@ -127,11 +93,25 @@ export interface ResourceEvent {
   firstSeen: string;
   lastSeen: string;
 }
-export type RelationshipType =
-  'owns' | 'runs_on' | 'uses' | 'exposes' | 'manages' | 'member_of' | 'selects';
-export type EdgeDirection = '' | 'incoming';
+export type CoreRelationshipType =
+  | 'owns'
+  | 'runs_on'
+  | 'uses'
+  | 'exposes'
+  | 'manages'
+  | 'member_of'
+  | 'selects'
+  | 'same_resource'
+  | 'backed_by'
+  | 'authenticates_with'
+  | 'issued_by';
+/** A core type, or a plugin's own relation named `<plugin>.<name>`. */
+export type RelationshipType = CoreRelationshipType | `${string}.${string}`;
+/** '' is outgoing; `same_resource` alone is 'symmetric'. */
+export type EdgeDirection = '' | 'incoming' | 'symmetric';
+export type ExtractorMethod = 'fieldPath' | 'labelSelector' | 'labelSelectorObject';
 export interface RelationshipExtractor {
-  method: string;
+  method: ExtractorMethod;
   fieldPath?: string;
   labelSelector?: { [key: string]: string };
 }
@@ -149,13 +129,4 @@ export interface RelationshipDescriptor {
   extractor?: RelationshipExtractor;
   targetScope: readonly ScopeEntry[];
   scopeExtractors: readonly ScopeExtractor[];
-}
-export interface RelationshipTarget {
-  reference: ResourceReference;
-  route: AccessRoute;
-  displayName?: string;
-}
-export interface ResolvedRelationship {
-  descriptor: RelationshipDescriptor;
-  targets: readonly RelationshipTarget[];
 }

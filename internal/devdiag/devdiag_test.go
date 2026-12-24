@@ -42,6 +42,16 @@ func TestRedactRemovesCredentialsAndKeepsTheDiagnostic(t *testing.T) {
 	}
 }
 
+func TestRedactLinesRemovesWhatRedactRemoves(t *testing.T) {
+	text := "Authorization: Bearer abc123def456ghi789\nGET https://example.com/a?access_token=abc123secret ok\n" +
+		"key AKIAIOSFODNN7EXAMPLE rejected\n"
+	out := RedactLines(text)
+	for _, secret := range []string{"abc123def456ghi789", "abc123secret", "AKIAIOSFODNN7EXAMPLE"} {
+		require.NotContains(t, out, secret)
+	}
+	require.Equal(t, 3, strings.Count(out, "\n"))
+}
+
 func TestRedactLeavesOrdinaryDiagnosticsAlone(t *testing.T) {
 	for _, text := range []string{
 		"./pkg/main.go:12:3: undefined: sdk.Removed",
@@ -51,6 +61,65 @@ func TestRedactLeavesOrdinaryDiagnosticsAlone(t *testing.T) {
 	} {
 		require.Equal(t, text, Redact(text))
 	}
+}
+
+// A chunk can end in the middle of a line: the stdout copy of a plugin's output is written
+// as it arrives, and a Write is not a line. A newline made up for the end of such a chunk
+// would end a line that is still being written, and the next chunk would begin another.
+// Each line keeps the ending it had, and the last one, which has none, keeps none, whether
+// it changes or not and whether a line before it did.
+func TestRedactLinesKeepsTheEndingOfEachLine(t *testing.T) {
+	for name, test := range map[string]struct{ in, want string }{
+		"an earlier line and the last one change": {
+			"a password=x\nb password=y", "a password=[REDACTED]\nb password=[REDACTED]",
+		},
+		"an earlier line changes and the last one does not": {
+			"a password=x\nb done", "a password=[REDACTED]\nb done",
+		},
+		"the last line changes and no earlier one does": {
+			"a done\nb password=y", "a done\nb password=[REDACTED]",
+		},
+		"one line that changes, with no ending": {"b password=y", "b password=[REDACTED]"},
+		"a last line with an ending keeps it": {
+			"a password=x\nb password=y\n", "a password=[REDACTED]\nb password=[REDACTED]\n",
+		},
+		"carriage returns and blank lines are kept": {
+			"a password=x\r\n\r\n\nb password=y\r\nc", "a password=[REDACTED]\r\n\r\n\nb password=[REDACTED]\r\nc",
+		},
+		"a last line that is empty after an ending": {"a password=x\n", "a password=[REDACTED]\n"},
+		"nothing to redact":                         {"a\r\n\nb", "a\r\n\nb"},
+		"an empty text":                             {"", ""},
+		"only newlines":                             {"\n\n", "\n\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, test.want, RedactLines(test.in))
+			require.Equal(t, []byte(test.want), RedactLines([]byte(test.in)))
+		})
+	}
+}
+
+// A line that ends in a key does not take the first word of the next line for its value.
+func TestRedactLinesDoesNotReachAcrossALine(t *testing.T) {
+	text := "refreshing token:\nnext line\nretry password=x\n"
+	require.Equal(t, "refreshing token:\nnext line\nretry password=[REDACTED]\n", RedactLines(text))
+}
+
+type namedText string
+
+func TestRedactLinesKeepsTheKindOfItsText(t *testing.T) {
+	require.Equal(t, namedText("a password=[REDACTED]\nb"), RedactLines(namedText("a password=x\nb")))
+	require.Equal(t, []byte("a password=[REDACTED]\nb"), RedactLines([]byte("a password=x\nb")))
+}
+
+// A text with nothing to redact is returned as it is, not copied: the log sinks and the
+// agent output call this for every chunk and every reply.
+func TestRedactLinesReturnsATextWithNothingToRedactUncopied(t *testing.T) {
+	clean := []byte("2024-01-15T10:30:00.000Z [DEBUG] alpha: pulled image in 2s\nsecond line\n")
+	got := RedactLines(clean)
+	require.Same(t, &clean[0], &got[0])
+
+	text := string(clean)
+	require.Zero(t, testing.AllocsPerRun(10, func() { _ = RedactLines(text) }))
 }
 
 // A cut through the middle of a URL leaves a credential without the scheme that

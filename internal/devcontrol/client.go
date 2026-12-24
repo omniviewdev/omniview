@@ -154,6 +154,6 @@ func errorExit(code string) int {
 	case "stale_target", "conflict", "operation_capacity", "shutting_down":
 		return 4
 	default:
-		return 5
+		return credentialExit(code)
 	}
 }

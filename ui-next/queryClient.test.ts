@@ -42,4 +42,23 @@ describe('createQueryClient', () => {
   it('is what the setting is for: a bare QueryClient does refetch on focus (the negative control)', async () => {
     expect(await fetchesAfterFocus(new QueryClient())).toBe(2);
   });
+
+  it('tells onQueryError of a query that failed, with its key, once its retries are spent', async () => {
+    const heard: Array<[unknown, unknown]> = [];
+    const client = createQueryClient({ onQueryError: (error, key) => heard.push([error, key]) });
+    const failure = new Error('boom');
+
+    await expect(client.fetchQuery({ queryKey: ['resource', 'list'], queryFn: async () => Promise.reject(failure), retry: false })).rejects.toBe(failure);
+
+    expect(heard).toEqual([[failure, ['resource', 'list']]]);
+  });
+
+  it('keeps the query\'s own failure when onQueryError throws', async () => {
+    const client = createQueryClient({ onQueryError: () => {
+      throw new Error('listener');
+    } });
+    const failure = new Error('boom');
+
+    await expect(client.fetchQuery({ queryKey: ['k'], queryFn: async () => Promise.reject(failure), retry: false })).rejects.toBe(failure);
+  });
 });

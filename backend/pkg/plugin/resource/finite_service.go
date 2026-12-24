@@ -6,29 +6,43 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// These host envelopes add acquisition membership, never a second resource
-// identity. Source cursors remain native cursors, not host query continuations.
-type HostRecord struct {
-	Key        string                 `json:"key"`
-	AddressKey string                 `json:"addressKey"`
-	TargetID   string                 `json:"targetId"`
-	Record     resourcev2.Record      `json:"record"`
-	Route      resourcev2.AccessRoute `json:"route"`
-}
 type HostSourcePage struct {
-	Records    []HostRecord       `json:"records"`
-	SourcePage SourcePageMetadata `json:"sourcePage"`
+	Records    []viewdata.HostRecord `json:"records"`
+	SourcePage SourcePageMetadata    `json:"sourcePage"`
 }
+
+// WindowSourcePage is a [HostSourcePage] as the window that read it is told it.
+type WindowSourcePage struct {
+	Records    []viewdata.ReadRecord `json:"records"`
+	SourcePage SourcePageMetadata    `json:"sourcePage"`
+}
+
+func windowPage(page HostSourcePage, err error) (WindowSourcePage, error) {
+	if err != nil {
+		return WindowSourcePage{}, err
+	}
+	told := WindowSourcePage{Records: make([]viewdata.ReadRecord, len(page.Records)), SourcePage: page.SourcePage}
+	for i, record := range page.Records {
+		if told.Records[i], err = viewdata.NewReadRecord(record); err != nil {
+			return WindowSourcePage{}, err
+		}
+	}
+	return told, nil
+}
+
 type SourcePageMetadata struct {
 	NextCursor     *string             `json:"nextCursor,omitempty"`
 	Count          resourcev2.Count    `json:"count"`
@@ -66,27 +80,43 @@ type HostNativeQueryRequest struct {
 }
 
 type finiteState struct {
-	mu          sync.Mutex
-	authorities map[string]*AuthorityResolver
+	mu            sync.Mutex
+	authorities   map[string]*AuthorityResolver
+	activeQueries atomic.Int32
 }
 
 func (c *controller) getLifecycle(ctx context.Context, pluginID string) (resourcev2.ConnectionLifecycle, error) {
-	provider, err := c.getProvider(pluginID)
-	if err != nil {
-		return nil, err
+	_, lifecycle, err := c.lifecycleGeneration(ctx, pluginID)
+	return lifecycle, err
+}
+
+// lifecycleGeneration is getLifecycle with the generation that the lifecycle belongs to, read together, so that a
+// failure of a call on it is reported of the process that was called.
+func (c *controller) lifecycleGeneration(
+	ctx context.Context, pluginID string,
+) (*pluginState, resourcev2.ConnectionLifecycle, error) {
+	c.pluginsMu.RLock()
+	generation := c.plugins[pluginID]
+	var provider ResourceProvider
+	if generation != nil {
+		provider = generation.provider
+	}
+	c.pluginsMu.RUnlock()
+	if provider == nil {
+		return nil, nil, apperror.PluginNotFound(pluginID)
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !features.Has(resourcev2.FeatureConnections) {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
+		return nil, nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
 	}
 	lifecycle, ok := provider.(resourcev2.ConnectionLifecycle)
 	if !ok {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
+		return nil, nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
 	}
-	return lifecycle, nil
+	return generation, lifecycle, nil
 }
 
 func (c *controller) Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (_result resourcev2.Catalog, retErr error) {
@@ -94,7 +124,7 @@ func (c *controller) Catalog(ctx context.Context, pluginID string, request resou
 		ctx,
 		"resource.Catalog",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.Catalog", invocation.Target{Provider: pluginID, Connection: request.Route.Connection})
@@ -102,8 +132,14 @@ func (c *controller) Catalog(ctx context.Context, pluginID string, request resou
 		return _result, err
 	}
 	defer finishResource(ctx, &retErr)
-	_, catalog, err := c.routeCatalog(ctx, pluginID, request.Route)
-	return catalog, err
+	admission, catalog, err := c.routeCatalogExpected(ctx, pluginID, request, nil, nil)
+	if err != nil {
+		return _result, err
+	}
+	if err = c.observePublicCatalog(ctx, pluginID, request.Route, catalog, admission); err != nil {
+		return _result, err
+	}
+	return c.admitPresentations(ctx, pluginID, request.Route, admission, catalog), nil
 }
 
 // ResolveTarget makes missing query dimensions explicit as route-local any.
@@ -113,7 +149,7 @@ func (c *controller) ResolveTarget(ctx context.Context, pluginID string, request
 		ctx,
 		"resource.ResolveTarget",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Type),
 	)
 	defer end(&retErr)
@@ -136,32 +172,39 @@ func (c *controller) ResolveTarget(ctx context.Context, pluginID string, request
 	if descriptor == nil {
 		return _result, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
 	}
-	scope, err := normalizeQueryScope(*descriptor, request.Scope)
+	scope, representation, err := resolveTargetBinding(*descriptor, request)
 	if err != nil {
 		return _result, err
-	}
-	representation := request.Representation
-	if representation == "" {
-		representation = descriptor.DefaultRepresentation
-	}
-	found := false
-	for _, candidate := range descriptor.Representations {
-		if candidate.ID == representation {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return _result, resourcev2.NewError("INVALID_REQUEST", "Select an explicit catalog representation.")
 	}
 	authority, err := c.resolveAuthority(ctx, pluginID, request.Route, catalog, generation, request.Type)
 	if err != nil {
 		return _result, err
 	}
-	if err := ctx.Err(); err != nil {
-		return _result, err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return _result, ctxErr
 	}
-	return ResolvedTarget{TargetID: uuid.NewString(), Target: resourcev2.ReadTarget{Route: request.Route, Provider: catalog.Provider, Authority: authority.Authority, Type: request.Type, Scope: scope, Representation: representation}, Authority: AuthorityEvidence{Continuity: authority.Continuity, Limitations: authority.Limitations}, CatalogRevision: catalog.Revision}, nil
+	return resolvedReadTarget(request, catalog, authority, scope, representation), nil
+}
+
+func resolveTargetBinding(descriptor resourcev2.ResourceType, request ResolveTargetRequest) (resourcev2.QueryScope, string, error) {
+	scope, err := normalizeQueryScope(descriptor, request.Scope)
+	if err != nil {
+		return nil, "", err
+	}
+	representation := request.Representation
+	if representation == "" {
+		representation = descriptor.DefaultRepresentation
+	}
+	for _, candidate := range descriptor.Representations {
+		if candidate.ID == representation {
+			return scope, representation, nil
+		}
+	}
+	return nil, "", resourcev2.NewError("INVALID_REQUEST", "Select an explicit catalog representation.")
+}
+
+func resolvedReadTarget(request ResolveTargetRequest, catalog resourcev2.Catalog, authority AuthorityResolution, scope resourcev2.QueryScope, representation string) ResolvedTarget {
+	return ResolvedTarget{TargetID: uuid.NewString(), Target: resourcev2.ReadTarget{Route: request.Route, Provider: catalog.Provider, Authority: authority.Authority, Type: request.Type, Scope: scope, Representation: representation}, Authority: AuthorityEvidence{Continuity: authority.Continuity, Limitations: authority.Limitations}, CatalogRevision: catalog.Revision}
 }
 
 // normalizeQueryScope makes every declared query dimension explicit, defaulting
@@ -265,22 +308,29 @@ func validateTargetLabel(id string) error {
 }
 
 func rowIdentity(generationID, owner, targetID string, target resourcev2.ReadTarget, reference resourcev2.ResourceReference) (string, string, error) {
-	addressKey, err := registry.CanonicalAddressKey(reference.Address)
+	addressKey, err := resourcev2.AddressKey(reference.Address)
 	if err != nil {
 		return "", "", err
 	}
-	membership, err := json.Marshal([]any{generationID, owner, targetID, target.Route, target.Representation, addressKey, reference.Incarnation})
-	if err != nil {
-		return "", "", err
-	}
-	digest := sha256.Sum256(membership)
-	return "row:" + hex.EncodeToString(digest[:]), addressKey, nil
+	key, err := rowMembershipKey(generationID, owner, targetID, target, addressKey, reference.Incarnation)
+	return key, addressKey, err
 }
 
-func envelopeRecord(generationID, owner, targetID string, target resourcev2.ReadTarget, record resourcev2.Record) (HostRecord, error) {
+func rowMembershipKey(generationID, owner, targetID string, target resourcev2.ReadTarget, addressKey string, incarnation *string) (string, error) {
+	membership, err := json.Marshal([]any{generationID, owner, targetID, target.Route, target.Representation, addressKey, incarnation})
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(membership)
+	return "row:" + hex.EncodeToString(digest[:]), nil
+}
+
+func envelopeRecord(generationID, owner, targetID string, target resourcev2.ReadTarget, record resourcev2.Record) (viewdata.HostRecord, error) {
 	key, addressKey, err := rowIdentity(generationID, owner, targetID, target, record.Reference)
 	if err != nil {
-		return HostRecord{}, err
+		return viewdata.HostRecord{}, err
 	}
-	return HostRecord{Key: key, AddressKey: addressKey, TargetID: targetID, Record: record, Route: target.Route}, nil
+	facts := record.Derived
+	record.Derived = nil
+	return viewdata.NewHostRecord(key, addressKey, targetID, record, target.Route, facts), nil
 }

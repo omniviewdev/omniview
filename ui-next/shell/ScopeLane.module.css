@@ -1,26 +1,44 @@
-/* The scope lane (ch16 S10): 40 px above the page's scroll owner, 28 px faces 8 px apart after a 12 px inset. A face keeps the mock's box (an inside
-   1 px border and 12 px padding, a 16 px glyph, a 4 px gap, 28 px at least and taller with the text size) so its text sits where the mock puts it.
-   A face is text and has no chevron; a face the host made a control (HM1, `.control`) is one native button in the same box, with a 12 px chevron. */
+/* Scope sits in the window header's scope track (`TopRow.module.css`), a size the window gives it and the page cannot change. The group uses its contents' width up to the track, at the track's end.
+   When the track is full the cue gives its text up first, then the longest names truncate: the tabs never lose their room to the faces. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
 @layer ov.shell {
   .lane {
-    display: flex;
-    flex: 0 0 40px;
+    /* stylelint-disable-next-line property-disallowed-list -- scope pickers and their popovers must not drag the native window */
+    --wails-draggable: no-drag;
+    /* The room is shared by the grid's own track sizing. A face's track starts at its floor (its glyphs and 18 px of its value) and all of them grow by the same amount until each holds its whole value, or 320 px: a short value is
+       whole before a long one takes more than its share, and two long ones have the same room. A cue's track is a fraction with no floor: it gets only what the faces leave. */
+    --_face: fit-content(320px);
+    --_cue: minmax(0, 1fr);
+    /* The faces' and the cues' tracks in the order they are drawn, from the component. */
+    --_columns: none;
+    display: grid;
+    flex: 0 1 auto;
+    grid-template-columns: var(--_columns);
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: 40px;
-    padding-inline: var(--ov-spacing-12);
-    overflow: hidden;
+    max-inline-size: 100%;
+    block-size: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
   }
 
-  .face {
-    display: flex;
-    flex: 0 1 auto;
+  .lane::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Only the value's track gives way: the glyphs and the chevron have their own size in every face. */
+  .face,
+  .control {
+    display: grid;
+    grid-template-columns: 16px minmax(18px, max-content);
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
     align-items: center;
     gap: var(--ov-spacing-4);
     box-sizing: border-box;
-    min-inline-size: 0;
     min-block-size: 28px;
     padding-block: var(--ov-spacing-4);
     padding-inline: var(--ov-spacing-12);
@@ -31,7 +49,6 @@
 
   .glyph {
     display: grid;
-    flex: 0 0 16px;
     place-items: center;
     inline-size: 16px;
     block-size: 16px;
@@ -57,24 +74,11 @@
   /* A face with a picker: ONE native button (a Tab stop) in the box of a face, the mock's `.scope-account`: transparent at rest, the toolbar fill under the pointer, the pressed fill while its picker is open, 320 px at most, its
      value cut with an ellipsis. */
   .control {
-    display: flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: var(--ov-spacing-4);
-    box-sizing: border-box;
-    min-inline-size: 0;
-    max-inline-size: 320px;
-    min-block-size: 28px;
     margin: 0;
-    padding-block: var(--ov-spacing-4);
-    padding-inline: var(--ov-spacing-12);
-    border: 1px solid transparent;
-    border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
     font: inherit;
     text-align: start;
-    white-space: nowrap;
     cursor: default;
   }
 
@@ -88,16 +92,26 @@
   }
 
   .control:focus-visible {
-    outline: 2px solid var(--ov-accent);
-    outline-offset: 2px;
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
   }
 
   .chevron {
     display: grid;
-    flex: 0 0 12px;
     place-items: center;
     inline-size: 12px;
     block-size: 12px;
     color: var(--ov-icon);
+  }
+
+  /* One muted line after a face: 12 px, cut with an ellipsis before it takes the room of the faces and the tabs. */
+  .cue {
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

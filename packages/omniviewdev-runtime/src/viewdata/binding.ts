@@ -1,0 +1,202 @@
+import type { GraphPageChangesRequest } from '../ui/graphHost';
+import type { QueryScope, TypeActionTarget, Value } from '../resource/v2/domain';
+import type {
+  GraphChanges, GraphChangesReadRequest, GraphCoverageRequest, GraphCoverageResult, GraphDiffRequest, GraphExplainRequest, GraphExplanation, GraphFindRequest, GraphHistoryInfo,
+  GraphHistoryInfoRequest, GraphHistoryRequest, GraphHistoryResult, GraphLinked, GraphLinkedRequest, GraphMatches, GraphNeighbourhood, GraphNeighbourhoodRequest, GraphPath, GraphPathRequest, GraphWatchDelta,
+} from '../resource/v2/graph-history';
+import type { AccessRoute, ResourceReference } from '../resource/v2/reference';
+
+/** The version of the binding format: the value of the `binding` member of every binding. */
+export const BINDING_VERSION = 'omniview.binding/v1';
+
+/**
+ * A collection of resources of one type of one connection. The host resolves the plugin's target itself, so the binding names neither a provider nor an authority. A dimension that `scope` leaves out means any
+ * value of it; `representation` left out asks for the plugin's catalog default; `updates` left out is `ifSupported`, which follows the source when the plugin can and reads one snapshot when it cannot.
+ * `first` defaults to `none`: the rows come with the snapshot. `page` asks for the first staged rows of that same snapshot, in arrival order, without another provider read. The reader can receive one page of up to
+ * 256 records and one batch of bytes after projection. Its state is `loading` with `partial` coverage and `truncated: 'limit'` if the page was cut. A page carries no display names, facts or visuals. The committed
+ * snapshot replaces it whole. A reader that joins a ready upstream or whose snapshot finishes before the page arrives receives only the snapshot. This choice does not change which upstream the binding shares.
+ */
+export interface ResourcesBinding {
+  readonly source: 'resources';
+  readonly plugin: string;
+  readonly connection: string;
+  readonly type: string;
+  readonly scope?: QueryScope;
+  readonly representation?: string;
+  readonly updates?: 'ifSupported' | 'none';
+}
+
+/**
+ * One resource, named by its route and its reference. A reference that names an incarnation reads that one: another object at the same address answers `replaced`, and an address that holds nothing answers
+ * `not-found`. When the type declares the dimension that selects its ID, the host reads that one record from the plugin (a point read). Otherwise it reads the collection that holds
+ * the object, and serves it from a list of that collection that the window already holds when one does.
+ */
+export interface ObjectBinding {
+  readonly source: 'object';
+  readonly plugin: string;
+  readonly subject: { readonly route: AccessRoute; readonly reference: ResourceReference };
+  readonly representation?: string;
+  /**
+   * What the type must be for the host to read, as the host's own catalog says at every open. `'pointNotSensitive'`: the object is read by its ID alone, and the type declares no sensitive history. The host refuses a type that reads through its
+   * collection and a sensitive one (`UNSUPPORTED`), and ends a view whose type stops being either.
+   */
+  readonly require?: 'pointNotSensitive';
+}
+
+/**
+ * One resource of the plugin's own, named by the handle of a linked row that the plugin's view was given ([ObjectBinding] otherwise). The host opens the handle for the plugin and window it was given to and reads the object it names as an
+ * object binding does; a handle that is not theirs answers `not-found`.
+ */
+export interface HandleBinding {
+  readonly source: 'object';
+  readonly plugin: string;
+  readonly handle: string;
+  readonly representation?: string;
+  /** As [ObjectBinding.require]. */
+  readonly require?: ObjectBinding['require'];
+}
+
+/** What a read action runs on: a route and a reference for an instance action, a route and a type target for a type action, a route for a connection action and nothing for a plugin action. */
+export interface ReadActionTarget {
+  readonly route?: AccessRoute;
+  readonly reference?: ResourceReference;
+  readonly typeTarget?: TypeActionTarget;
+}
+
+/**
+ * The answer of one read action: its output, as the tagged resource value that every action output is. The host runs the action once when the first reader of the binding attaches, and again only when something the
+ * action follows changes (the action's own `follows` and `minIntervalMs`), when a reader asks for a refresh (`refresh`, at most once in 5 s), or never: it runs nothing on a timer, and shares one run with every reader of
+ * the binding in the person's windows; an action that follows types runs once for each window that holds it, and the views of one window share that run.
+ * A failed run retains the last answer, except that `not-found` clears it. Loss of access also clears the answer. Extension views cannot open these bindings.
+ * The host refuses non-read, streaming and confirmation actions (`UNSUPPORTED`, naming `action`). `params` is the action's input, and the null value when left out.
+ */
+export interface ReadBinding {
+  readonly source: 'read';
+  readonly plugin: string;
+  /** The id of the action. */
+  readonly action: string;
+  readonly target: ReadActionTarget;
+  readonly params?: Value;
+}
+
+/**
+ * The schema of a type of a connection, or of one field of it. The host reads the type's default representation, as a list does, and resolves the schema through the resource catalog once for every reader of the
+ * binding, and again when the plugin's catalog changes revision. With no `path` the answer is the document of the whole type; with a `path`, an RFC 6901 pointer into the body of a record of the type, it is the field that the
+ * pointer names and the fields one tier below it. A list never opens one: a panel opens a schema binding when it needs a schema, as an editor does when it opens.
+ */
+export interface SchemaBinding {
+  readonly source: 'schema';
+  readonly plugin: string;
+  readonly connection: string;
+  readonly type: string;
+  readonly path?: string;
+}
+
+/**
+ * How many resources a connection has of each of some types, in one binding. `scope` selects by the dimensions that say where a resource lives (its namespace): it narrows the types that have the dimension, and a type that does not
+ * have it is counted whole. The host counts what it holds and tells the answer again when that changes, within a quarter of a second. It opens no stream for a count: a type that nobody holds is asked of the plugin once.
+ */
+export interface CountsBinding {
+  readonly source: 'counts';
+  readonly plugin: string;
+  readonly connection: string;
+  /** At most 256. The rows of the answer are in the order of their names, each once. */
+  readonly types: readonly string[];
+  readonly scope?: QueryScope;
+}
+
+/** The answer of a `counts` binding: one row for each type. */
+export interface CountsAnswer { readonly rows: readonly TypeCount[] }
+
+/** How many resources of one type there are, or why nobody can say. A row has a `count` or a `reason`. */
+export interface TypeCount {
+  readonly type: string;
+  readonly count?: number;
+  /** The number is the plugin's estimate, or the size of a listing that is not known to be whole. */
+  readonly approximate?: boolean;
+  /** `loading`: the number follows by itself. `noAccess`: the reader may not list the type. `unavailable`: the connection does not serve the type, or could not count it. */
+  readonly reason?: 'loading' | 'noAccess' | 'unavailable';
+}
+
+/**
+ * What a panel reads, as a plain value (`omniview.binding/v1`). It never holds a URL, a script or an expression. The host refuses a field that its source does not define, and a source that no arm
+ * reads yet, and says which field; the runtime writes the version of the format itself.
+ */
+export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding;
+
+/** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. The host's own sections read them all (`useGraphBinding`); a plugin's page reads six (`PluginGraphBinding`). */
+export interface GraphRequests {
+  readonly neighbourhood: GraphNeighbourhoodRequest;
+  readonly linked: GraphLinkedRequest;
+  readonly find: GraphFindRequest;
+  readonly coverage: GraphCoverageRequest;
+  readonly info: GraphHistoryInfoRequest;
+  readonly path: GraphPathRequest;
+  readonly explain: GraphExplainRequest;
+  readonly diff: GraphDiffRequest;
+  readonly changes: GraphChangesReadRequest;
+  readonly history: GraphHistoryRequest;
+}
+
+/** What the hub answers to each read. A feed (`changes` and `history`) answers its first page, and then the deltas of its watch. */
+export interface GraphAnswers {
+  readonly neighbourhood: GraphNeighbourhood;
+  readonly linked: GraphLinked;
+  readonly find: GraphMatches;
+  readonly coverage: GraphCoverageResult;
+  readonly info: GraphHistoryInfo;
+  readonly path: GraphPath;
+  readonly explain: GraphExplanation;
+  readonly diff: GraphChanges;
+  readonly changes: GraphChanges;
+  readonly history: GraphHistoryResult;
+}
+
+export type GraphRead = keyof GraphRequests;
+/** The reads that are told as a feed: the first page, then each delta of the hub's watch, in order. */
+export type GraphFeedRead = 'changes' | 'history';
+
+/**
+ * One read of the graph hub, kept current by a watch of the hub: the verb, and the hub's own request for it. The host reads it again when the hub says that what it depends on changed, and tells the reader only an answer that differs from the last.
+ * The host holds one watch for every reader of one binding in a window, and reads the hub as that window does. The runs of an action are not told through a binding. It is no `Binding`: the host's own sections read it, and a plugin's page reads the
+ * six reads of `PluginGraphBinding`, in which the runtime writes `plugin`.
+ */
+export type GraphBinding = {
+  readonly [Read in GraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: GraphRequests[Read]; readonly plugin?: string };
+}[GraphRead];
+
+/** The reads of the graph hub that the page of a plugin may bind. */
+export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info' | 'history' | 'changes';
+
+/**
+ * One read of the graph hub by the page of a plugin, through `useBinding`: the neighbourhood of a resource, a find (with its count mode), the coverage of a connection, the info of one, or the history or the changes of one resource. It is served only under
+ * a plugin's own page, and the runtime writes the plugin of the page into it. The host holds it to the connections of that plugin (any other plugin's name in a target is refused, whether that plugin exists or not), tells it no links between connections,
+ * no stubs and no runs, and keeps the upstream of it apart from the window's own and from any other plugin's. `changes` names one resource: the changes of whole connections are not a page's.
+ *
+ * The plugin of the binding is an attribution, not a proof: a page shares the JavaScript realm of its window and so has the reach of the window until the permissions phase gives pages an identity the host can prove. The narrowing is hygiene and a
+ * stable contract, and becomes enforcement then.
+ *
+ * What follows: `history` and `changes` (feeds: the first page, then each delta the history records, a run of an action included, told as a delta with no run in it) and `info` are followed and their state is `live`. `neighbourhood`, `find` and
+ * `coverage` can depend on a live source and are snapshots: their state is not `live`, nothing wakes them, and they are read again when you call `refresh`. To keep one of those current, read it again (`ctx.graph`) when a feed or `info` that you bind moves.
+ */
+export type PluginGraphBinding = { readonly [Read in PluginGraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: Read extends 'changes' ? GraphPageChangesRequest : GraphRequests[Read] } }[PluginGraphRead];
+
+/**
+ * What a feed holds: its first page, and each delta of the watch since, in the order the watch told them. A delta can repeat a change that the first page holds: a change is in the page when its instant is not after the page's `settled`. When the host
+ * reads the first page again (a reset, or more deltas than it keeps), `first` is the new page and `deltas` starts again.
+ */
+export interface GraphFeed<Read extends GraphFeedRead = GraphFeedRead> {
+  readonly first: GraphAnswers[Read];
+  readonly deltas: readonly GraphWatchDelta[];
+}
+
+/**
+ * What a reader takes of each record that its binding delivers: the fields of the body that it draws, as JSON pointers, the facts it draws and whether it draws the display name. It belongs to the reader, and never
+ * changes which upstream the binding shares. A reader that names nothing takes whole records. A reader that says `noBody` takes of a body only the `fields` it names, and each record has an empty body when it names none.
+ */
+export interface BindingProjection {
+  readonly fields?: readonly string[];
+  readonly noBody?: boolean;
+  readonly facts?: readonly string[];
+  readonly displayName?: boolean;
+}

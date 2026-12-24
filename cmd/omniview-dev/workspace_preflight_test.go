@@ -17,6 +17,9 @@ func TestWorkspacePreflightAggregatesMissingInputsAfterSourceOnlyCreation(t *tes
 	t.Setenv("HOME", sdktest.Home(t))
 	t.Setenv(devcontract.WorkspaceEnvironment, "")
 	t.Setenv("OMNIVIEW_STATE_DIR", "")
+	// The missing host module should block create before a probe. Keep the
+	// registry unreachable even if launch planning regresses.
+	unreachableRegistry(t)
 	root := t.TempDir()
 	source := t.TempDir()
 	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.name", "Fixture"}, {"config", "user.email", "fixture@example.invalid"}} {

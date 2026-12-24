@@ -32,3 +32,15 @@ func ValidatePrivateDirectory(path string) error {
 	}
 	return checkPrivatePath(path, info)
 }
+
+// StatPrivateHandle checks privacy on an already opened file or directory.
+func StatPrivateHandle(file *os.File) (os.FileInfo, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err = checkPrivateHandle(file, info); err != nil {
+		return nil, err
+	}
+	return info, nil
+}

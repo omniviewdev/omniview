@@ -1,0 +1,2373 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { ActionConfirm as CurrentActionConfirm } from '../ui/consent/ActionConfirm';
+import { ActionConfirm as NextActionConfirm } from '../ui-next/consent/ActionConfirm';
+import { ConsentPage, type ActionConfirmProps } from './ConsentPage';
+
+// jsdom has no modal top layer. Keep its open state so the real controls can receive focus.
+HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(document, 'fonts');
+  vi.useRealTimers();
+});
+
+const challenge = 'private-answer-challenge';
+const inert = '<img src=x onerror=globalThis.injected=true>';
+const parameters = `{
+  "integer": 9007199254740993,
+  "decimal": 0.123456789012345678900,
+  "negativeZero": -0,
+  "text": "${inert}"
+}`;
+const request: ActionConfirmProps['request'] = {
+  id: 'host-request-id',
+  stage: 'exact',
+  providerDeclared: true,
+  incarnation: 'object-incarnation',
+  title: `Detail ${inert}`,
+  // This provider prose must not make an exact approval look like a group gate.
+  message: 'This is only a preliminary request to start the connection.',
+  effect: 'destructive',
+  kind: 'agent',
+  sessionID: 'host-agent-session',
+  credentialID: 'host-credential',
+  mcpName: 'remove_object',
+  pluginName: 'Sample plugin',
+  connectionName: 'Sample connection',
+  argumentsJSON: parameters,
+  target: {
+    Provider: 'sample-plugin', Connection: 'connection-42', ResourceType: 'objects/v1',
+    Object: inert, Action: 'remove', Scope: { scope: 'test-scope' },
+  },
+};
+
+function privateChannel(response: Response) {
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(response)
+    .mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+const requestURL = '/__omniview_consent/request';
+const answerURL = '/__omniview_consent/answer';
+const renderedURL = '/__omniview_consent/rendered';
+const resizeURL = '/__omniview_consent/resize';
+// The page tells the host it drew the prompt, and how tall it is; those calls are not part of the decision exchange.
+const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL);
+const findLegacyDialog = async () => screen.findByRole('dialog', { name: 'Allow action request?' });
+// The next consent page is the window itself. Its technical rows sit in a disclosure that starts collapsed.
+const findPrompt = async () => screen.findByRole('alertdialog');
+// The lane takes the focus in a passive effect, which React runs after the commit that shows the prompt: the prompt can be found before the focus is there.
+const focused = async (control: HTMLElement) => waitFor(() => {
+  expect(control).toHaveFocus();
+});
+// The command that approves is armed 500 ms after the page is first drawn. A test that presses it runs on a fake clock from before the page is rendered, and lets that moment pass once the page is up. Only `setTimeout` is
+// faked, because Testing Library polls by interval; it drains its own waits through `jest.advanceTimersByTime` when it finds fake timers, and user-event is told not to wait on the clock.
+const ARMING_MS = 500;
+const fakeClock = () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+};
+
+const armed = async () => act(async () => {
+  vi.advanceTimersByTime(ARMING_MS);
+});
+
+const person = () => userEvent.setup({ delay: null });
+async function findDialog() {
+  const prompt = await findPrompt();
+  await person().click(within(prompt).getByRole('button', { name: 'Details' }));
+  return prompt;
+}
+
+function expectDecision(fetch: Mock<typeof globalThis.fetch>, approved: boolean) {
+  const calls = exchange(fetch);
+  expect(calls.map(([url]) => url)).toEqual([requestURL, answerURL]);
+  expect(calls[0]).toEqual([requestURL, expect.objectContaining({ credentials: 'omit', cache: 'no-store', redirect: 'error' })]);
+  expect(calls[1]).toEqual([answerURL, {
+    method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ challenge, approved }),
+  }]);
+}
+
+type Flavour = {
+  readonly flavour: string;
+  readonly Confirm: typeof CurrentActionConfirm;
+  readonly denyLabel: string;
+  readonly allowLabel: string;
+  readonly find: () => Promise<HTMLElement>;
+  readonly open: () => Promise<HTMLElement>;
+  readonly escape: (prompt: HTMLElement) => Promise<void>;
+};
+
+for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
+  {
+    flavour: 'current', Confirm: CurrentActionConfirm, denyLabel: 'Deny', allowLabel: 'Allow', find: findLegacyDialog, open: findLegacyDialog,
+    escape: async prompt => {
+      fireEvent(prompt, new Event('cancel', { cancelable: true })); 
+    },
+  },
+  {
+    flavour: 'next', Confirm: NextActionConfirm, denyLabel: 'Cancel', allowLabel: 'Restart Pods', find: findPrompt, open: findDialog,
+    escape: async () => {
+      await userEvent.setup().keyboard('{Escape}'); 
+    },
+  },
+] satisfies readonly Flavour[]) {
+  describe(`${flavour} consent`, () => {
+    it('puts the host-bound action, actor and target before potentially provider-supplied prose', async () => {
+      const fetch = privateChannel(Response.json({ request, challenge }));
+      render(<ConsentPage Confirm={Confirm} />);
+      const prompt = within(await open());
+      const prose = prompt.getByRole('region', { name: 'Request details (may include provider text)' });
+      const boundTarget = prompt.getByLabelText('Target');
+      const rawParameters = prompt.getByLabelText('Parameters');
+      const stage = prompt.getByText('Exact action');
+      const actionID = prompt.getByText('Action ID').nextElementSibling;
+      const requestID = prompt.getByText(request.id);
+      const actor = prompt.getByText('External agent');
+      const session = prompt.getByText(request.sessionID);
+      const effect = prompt.getByText('Effect').nextElementSibling;
+      const incarnation = prompt.getByText('Incarnation').nextElementSibling;
+      expect(actionID).toHaveTextContent('remove');
+      expect(effect).toHaveTextContent('Provider-declared hint (unverified): destructive');
+      expect(incarnation).toHaveTextContent('object-incarnation');
+      for (const fact of [stage, actionID, requestID, actor, session, effect, incarnation, boundTarget, rawParameters]) {
+        expect(fact).toBeVisible();
+        expect(fact!.compareDocumentPosition(prose) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+      }
+
+      expect(within(prose).getByText(request.title)).toBeVisible();
+      expect(within(prose).getByText(request.message)).toBeVisible();
+      expect(boundTarget.textContent).toBe(JSON.stringify(request.target, null, 2));
+      expect(rawParameters.textContent).toBe(parameters);
+      expect(prompt.queryByRole('img')).toBeNull();
+      expect(exchange(fetch)).toHaveLength(1);
+    });
+
+    it('exposes hidden characters in identifiers, prose and raw parameters without rounding', async () => {
+      const hidden = '\u202Edorp\u202C\u200B\u{E0100}⟦U+202E⟧';
+      const visible = '⟦U+202E⟧dorp⟦U+202C⟧⟦U+200B⟧⟦U+E0100⟧⟦U+27E6⟧U+202E⟧';
+      privateChannel(Response.json({
+        challenge,
+        request: {
+          ...request,
+          title: `Label ${hidden}\u0007`,
+          target: { ...request.target, Action: `remove${hidden}`, Object: hidden },
+          argumentsJSON: `{"n":9007199254740993,"d":0.123456789012345678900,"z":-0,"text":"${hidden}","escape":"\\u202E"}`,
+        },
+      }));
+      render(<ConsentPage Confirm={Confirm} />);
+      const prompt = within(await open());
+      expect(prompt.getByText('Action ID').nextElementSibling).toHaveTextContent(`remove${visible}`);
+      expect(prompt.getByLabelText('Target').textContent).toContain(`"Object": "${visible}"`);
+      expect(prompt.getAllByText(`Label ${visible}⟦U+0007⟧`).length).toBeGreaterThan(0);
+      expect(prompt.getByLabelText('Parameters').textContent).toBe(
+        `{"n":9007199254740993,"d":0.123456789012345678900,"z":-0,"text":"${visible}","escape":"\\u202E"}`,
+      );
+    });
+
+    it('focuses denial for an agent request even for a read, so Enter cannot approve', async () => {
+      const fetch = privateChannel(Response.json({ request: { ...request, effect: 'read' }, challenge }));
+      render(<ConsentPage Confirm={Confirm} />);
+      const dialog = await find();
+      await focused(within(dialog).getByRole('button', { name: denyLabel }));
+      await userEvent.setup().keyboard('{Enter}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+    });
+
+    it('warns about copying the bearer credential before the request details', async () => {
+      const credentialCopy = {
+        ...request,
+        stage: 'credential',
+        kind: 'window',
+        providerDeclared: false,
+        title: 'Copy MCP relay credential',
+        message: 'The clipboard will contain a credential.',
+        effect: 'write',
+        argumentsJSON: '{"format":"MCP client configuration (JSON)"}',
+        target: { Provider: '', Connection: '', ResourceType: '', Object: '', Action: 'relay.settings.copy-credential', Scope: null },
+        pluginName: '',
+        connectionName: '',
+        incarnation: '',
+      } satisfies ActionConfirmProps['request'];
+      privateChannel(Response.json({ request: credentialCopy, challenge }));
+      render(<ConsentPage Confirm={Confirm} />);
+      // Both pages start on denial.
+      await focused(within(await find()).getByRole('button', { name: denyLabel }));
+      const prompt = within(await open());
+      const stage = prompt.getByText('Approval stage').nextElementSibling;
+      expect(stage).toHaveTextContent('Copy bearer credential to clipboard');
+      expect(stage).toHaveTextContent('Anyone with the copied credential can use the relay as allowed by its policy.');
+      expect(stage!.compareDocumentPosition(prompt.getByLabelText('Parameters')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+      expect(prompt.queryByText('Host settings change')).toBeNull();
+    });
+
+    it('denies on Escape, not just via the deny control', async () => {
+      const fetch = privateChannel(Response.json({ request, challenge }));
+      render(<ConsentPage Confirm={Confirm} />);
+      const dialog = await open();
+      await escape(dialog);
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+    });
+
+    it('requires the explicit approval control and submits at most one answer', async () => {
+      fakeClock();
+      const fetch = privateChannel(Response.json({
+        request: { ...request, kind: 'window', sessionID: 'human-window', label: 'Restart Pods', effect: 'write' },
+        challenge,
+      }));
+      render(<ConsentPage Confirm={Confirm} />);
+      const prompt = within(await open());
+      await armed();
+      expect(prompt.getByText('You (IDE window, including its plugins)')).toBeVisible();
+      expect(prompt.getByText('human-window')).toBeVisible();
+      const allow = prompt.getByRole('button', { name: allowLabel });
+      const deny = prompt.getByRole('button', { name: denyLabel });
+      act(() => {
+        fireEvent.click(allow);
+        fireEvent.click(deny);
+      });
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, true);
+      expect(screen.queryByRole(flavour === 'next' ? 'alertdialog' : 'dialog')).toBeNull();
+    });
+  });
+}
+
+it.each([
+  { stage: 'group', label: 'Connection and resolution', description: 'It does not approve an exact action.', proseHeading: 'Request details (may include provider text)' },
+  { stage: 'exact', label: 'Exact action', description: 'Allows the requested action on the target shown below.', proseHeading: 'Request details (may include provider text)' },
+  { stage: 'settings', label: 'Host settings change', description: 'Allows the specified change to host settings.', proseHeading: 'Host details' },
+])('distinguishes $stage effect classification from prose provenance', async ({ stage, label, description, proseHeading }) => {
+  privateChannel(Response.json({ request: { ...request, stage, providerDeclared: false }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  const prompt = within(await findDialog());
+  const stageRow = prompt.getByText('Approval stage').nextElementSibling;
+  expect(stageRow).toHaveTextContent(label);
+  expect(stageRow).toHaveTextContent(description);
+  expect(prompt.getByText('Effect').nextElementSibling).toHaveTextContent('Host classification: destructive');
+  expect(within(prompt.getByRole('region', { name: proseHeading })).getByText(request.title)).toBeVisible();
+  if (stage !== 'settings') {
+    expect(prompt.queryByRole('region', { name: 'Host details' })).toBeNull();
+  }
+});
+
+// The host's question before it installs a package file a person picked: its words, the package as the subject, and the verb of the button.
+it.each([
+  ['the current page', CurrentActionConfirm, 'dialog'],
+  ['the new page', NextActionConfirm, 'alertdialog'],
+] as const)('draws a package installation on %s', async (_name, Confirm, role) => {
+  const installation = {
+    ...request,
+    stage: 'plugin-install',
+    kind: 'window',
+    providerDeclared: false,
+    title: 'Downgrade Flux to 1.0.0?',
+    message: 'Version 2.0.0 is installed and this file is older.',
+    label: 'Downgrade',
+    effect: 'write',
+    argumentsJSON: '{"id":"flux","version":"1.0.0"}',
+    subject: { name: 'Flux', kind: 'Plugin package', meta: 'flux.tar.gz' },
+    target: { Provider: '', Connection: '', ResourceType: '', Object: 'flux', Action: 'plugin.install-file', Scope: null },
+    pluginName: '',
+    connectionName: '',
+    incarnation: '',
+  } satisfies ActionConfirmProps['request'];
+  privateChannel(Response.json({ request: installation, challenge }));
+  render(<ConsentPage Confirm={Confirm} />);
+  const dialog = await screen.findByRole(role);
+  // The current shell's page words its button itself; the new one takes the verb the host names.
+  expect(within(dialog).getByRole('button', { name: role === 'dialog' ? 'Allow' : 'Downgrade' })).toBeVisible();
+  expect(dialog).toHaveTextContent('Version 2.0.0 is installed and this file is older.');
+  if (role === 'alertdialog') {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
+  }
+
+  const stage = within(dialog).getByText('Approval stage').nextElementSibling;
+  expect(stage).toHaveTextContent('Plugin installation from a file');
+  expect(stage).toHaveTextContent('Allows this package to be installed and its code to run.');
+});
+
+it.each([
+  { missing: 'agent session', fields: { sessionID: '' } },
+  { missing: 'approval stage', fields: { stage: undefined } },
+  { missing: 'effect provenance', fields: { providerDeclared: undefined } },
+])('offers no approval without $missing', async ({ fields }) => {
+  const fetch = privateChannel(Response.json({ request: { ...request, ...fields }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+function batchTarget(index: number) {
+  return {
+    reference: {
+      address: {
+        provider: 'sample-plugin',
+        authority: 'host-resource-authority',
+        type: 'objects/v1',
+        scope: [{ dimension: 'scope', value: index === 50 ? '\u202Eremote' : 'test-scope' }],
+        id: `object-${index}`,
+      },
+      incarnation: `incarnation-${index}`,
+    },
+  };
+}
+
+function deleteTarget(index: number) {
+  return { ...batchTarget(index), expectedRevision: `revision-${index}` };
+}
+
+const batchTargets = [
+  { reference: { address: batchTarget(1).reference.address } },
+  ...Array.from({ length: 49 }, (_, index) => batchTarget(index + 2)),
+];
+const batchInput = '{"kind":"double","value":-0}';
+const nativeBatch = {
+  ...request,
+  stage: 'action-batch',
+  kind: 'window',
+  pluginID: 'routing-plugin',
+  credentialID: '',
+  mcpName: '',
+  incarnation: '',
+  target: { ...request.target, Provider: 'routing-plugin', Object: '', Scope: null, Action: 'restart' },
+};
+
+function batchArguments(targets: readonly unknown[]) {
+  return `{"route":{"connection":"connection-42"},"input":${batchInput},"targets":${JSON.stringify(targets)}}`;
+}
+
+it('shows all 50 pinned batch targets and exact common input in one native approval', async () => {
+  fakeClock();
+  const argumentsJSON = batchArguments(batchTargets);
+  const fetch = privateChannel(Response.json({ request: { ...nativeBatch, argumentsJSON }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.getByText('Exact action batch')).toBeVisible();
+  expect(dialog.getByText('You (IDE window, including its plugins)')).toBeVisible();
+  const targets = within(dialog.getByRole('list', { name: 'Affected targets' })).getAllByRole('listitem');
+  expect(targets).toHaveLength(50);
+  expect(targets[0]).toHaveTextContent('object-1');
+  expect(within(targets[0]).getByText('Not pinned')).toBeVisible();
+  expect(targets[49]).toHaveTextContent('object-50');
+  expect(targets[49]).toHaveTextContent('host-resource-authority');
+  expect(targets[49]).toHaveTextContent('⟦U+202E⟧remote');
+  expect(targets[49]).toHaveTextContent('incarnation-50');
+  expect(dialog.queryByText('Expected revision')).toBeNull();
+  expect(dialog.getByLabelText('Parameters')).toHaveTextContent(batchInput);
+  const user = person();
+  await armed();
+  // A destructive question that names no subject asks for a word of the host's own.
+  await user.type(dialog.getByRole('textbox', { name: 'Type delete to confirm' }), 'delete');
+  await user.click(dialog.getByRole('button', { name: 'Allow' }));
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, true);
+});
+
+it.each([
+  { problem: '51 targets', overrides: { argumentsJSON: batchArguments([...batchTargets, batchTarget(51)]) } },
+  { problem: 'no targets', overrides: { argumentsJSON: batchArguments([]) } },
+  { problem: 'duplicate targets', overrides: { argumentsJSON: batchArguments([batchTarget(1), batchTarget(1)]) } },
+  { problem: 'an unsupported revision', overrides: { argumentsJSON: batchArguments([deleteTarget(1)]) } },
+  { problem: 'conflicting IDs inside one address', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"id":', '"id":"different-id","id":') } },
+  { problem: 'invalid JSON', overrides: { argumentsJSON: '{"targets":[' } },
+  { problem: 'unknown input tag', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"double"', '"unknown"') } },
+  { problem: 'missing object identity', overrides: { argumentsJSON: batchArguments([{ reference: { address: { id: 'impostor' } } }]) } },
+  { problem: 'wrong access route', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('connection-42', 'foreign') } },
+  { problem: 'foreign provider', overrides: { pluginID: 'foreign', argumentsJSON: batchArguments([batchTarget(1)]) } },
+  { problem: 'foreign kind', overrides: { kind: 'agent', argumentsJSON: batchArguments([batchTarget(1)]) } },
+  { problem: 'false host effect provenance', overrides: { providerDeclared: false, argumentsJSON: batchArguments([batchTarget(1)]) } },
+])('fails closed on a batch with $problem', async ({ overrides }) => {
+  const fetch = privateChannel(Response.json({ request: { ...nativeBatch, ...overrides }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+const nativeDelete = {
+  ...nativeBatch,
+  stage: 'resource-delete',
+  providerDeclared: false,
+  target: { ...nativeBatch.target, Action: 'omniview/resource.delete.v1' },
+};
+
+function deleteArguments(targets: readonly unknown[]) {
+  return JSON.stringify({ route: { connection: 'connection-42' }, input: { kind: 'null' }, targets });
+}
+
+it('shows readable exact identities for deletions with the same ID in different scopes', async () => {
+  const id = `same-${inert}\u202E`;
+  const type = 'objects/v1\u200D';
+  const dimension = `region${'x'.repeat(120)}`;
+  const affected = ['west\u200B', 'east'].map((region, index) => {
+    const target = deleteTarget(index + 1);
+    return {
+      ...target,
+      reference: {
+        ...target.reference,
+        address: {
+          ...target.reference.address, id, type,
+          scope: [
+            { dimension: `${dimension}\u2067`, value: region },
+            { dimension: 'partition', value: index === 0 ? '' : inert },
+          ],
+        },
+      },
+    };
+  });
+  privateChannel(Response.json({
+    challenge,
+    request: {
+      ...nativeDelete,
+      target: { ...nativeDelete.target, ResourceType: type },
+      argumentsJSON: deleteArguments(affected),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  const entries = dialog.getByRole('list', { name: 'Affected targets' }).children;
+  expect(entries).toHaveLength(2);
+  for (const [index, { reference, expectedRevision }] of affected.entries()) {
+    const entry = within(entries[index] as HTMLElement);
+    const expectedID = `same-${inert}⟦U+202E⟧`;
+    const expectedType = 'objects/v1⟦U+200D⟧';
+    const expectedDimension = `${dimension}⟦U+2067⟧`;
+    const expectedRegion = index === 0 ? 'west⟦U+200B⟧' : 'east';
+
+    expect(entry.getByText('Resource ID').nextElementSibling?.querySelector('bdi')).toBeVisible();
+    expect(entry.getByText('Resource ID').nextElementSibling?.querySelector('bdi')?.textContent).toBe(expectedID);
+    expect(entry.getByText('Resource type').nextElementSibling?.querySelector('bdi')).toBeVisible();
+    expect(entry.getByText('Resource type').nextElementSibling?.querySelector('bdi')?.textContent).toBe(expectedType);
+
+    const region = entry.getByText(expectedDimension, { selector: 'dt > bdi' });
+    expect(region).toBeVisible();
+    const regionValue = region.parentElement?.nextElementSibling?.querySelector('bdi');
+    expect(regionValue).toBeVisible();
+    expect(regionValue?.textContent).toBe(expectedRegion);
+    const partition = entry.getByText('partition', { selector: 'dt > bdi' });
+    expect(partition).toBeVisible();
+    const partitionValue = partition.parentElement?.nextElementSibling;
+    if (index === 0) {
+      expect(partitionValue).toHaveTextContent(/^Empty value$/);
+    } else {
+      expect(partitionValue?.querySelector('bdi')?.textContent).toBe(inert);
+    }
+
+    expect(partitionValue).toBeVisible();
+
+    const exactAddress = entries[index].querySelector('pre');
+    expect(exactAddress).toBeVisible();
+    expect(exactAddress?.textContent).toBe(JSON.stringify({
+      ...reference.address,
+      id: expectedID,
+      type: expectedType,
+      scope: [
+        { dimension: expectedDimension, value: expectedRegion },
+        reference.address.scope[1],
+      ],
+    }, null, 2));
+    expect(entry.getByText('Incarnation').nextElementSibling?.textContent).toBe(reference.incarnation);
+    expect(entry.getByText('Expected revision').nextElementSibling?.textContent).toBe(expectedRevision);
+  }
+
+  expect(dialog.queryByRole('img')).toBeNull();
+});
+
+it('shows native deletion warnings and exact dependents without implying missing evidence is safe', async () => {
+  const warning = `${inert}\u202E`;
+  const boundDependent = batchTarget(3).reference;
+  const affected = [
+    { ...deleteTarget(1), evidence: {
+      propagation: 'Foreground',
+      finalizers: ['pending-finalizer'],
+      dependents: [boundDependent],
+      warnings: [warning],
+    } },
+    deleteTarget(2),
+  ];
+  privateChannel(Response.json({ challenge, request: { ...nativeDelete, argumentsJSON: deleteArguments(affected) } }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.getByText('Resource deletion')).toBeVisible();
+  expect(dialog.getByText('Effect').nextElementSibling).toHaveTextContent('Host classification: destructive');
+  const targets = dialog.getByRole('list', { name: 'Affected targets' }).children;
+  expect(targets).toHaveLength(2);
+  expect(targets[0]).toHaveTextContent('revision-1');
+  expect(targets[0]).toHaveTextContent('incarnation-1');
+  expect(targets[0]).toHaveTextContent('Foreground');
+  expect(targets[0]).toHaveTextContent('pending-finalizer');
+  expect(targets[0]).toHaveTextContent('object-3');
+  expect(targets[0]).toHaveTextContent('incarnation-3');
+  expect(targets[0]).toHaveTextContent(warning.replace('\u202E', '⟦U+202E⟧'));
+  expect(targets[1]).toHaveTextContent('Deletion evidence unavailable.');
+  expect(dialog.queryByRole('img')).toBeNull();
+});
+
+const singleNativeDelete = {
+  ...nativeDelete,
+  target: {
+    ...nativeDelete.target,
+    Object: 'object-1',
+    Scope: { authority: 'host-resource-authority', 'resource-scope': '[{"dimension":"scope","value":"test-scope"}]' },
+  },
+  incarnation: 'incarnation-1',
+};
+
+it('supports a single deletion when its exact pins match the native summary', async () => {
+  privateChannel(Response.json({
+    challenge,
+    request: { ...singleNativeDelete, argumentsJSON: deleteArguments([deleteTarget(1)]) },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  const target = dialog.getByRole('listitem');
+  expect(target).toHaveTextContent('object-1');
+  expect(target).toHaveTextContent('incarnation-1');
+  expect(target).toHaveTextContent('revision-1');
+});
+
+it('matches the singleton deletion scope by dimension, not by order', async () => {
+  const target = deleteTarget(1);
+  const scope = [{ dimension: 'location', value: 'one' }, { dimension: 'scope', value: 'test-scope' }];
+  privateChannel(Response.json({
+    challenge,
+    request: {
+      ...singleNativeDelete,
+      target: {
+        ...singleNativeDelete.target,
+        Scope: { ...singleNativeDelete.target.Scope, 'resource-scope': JSON.stringify([...scope].reverse()) },
+      },
+      argumentsJSON: deleteArguments([{ ...target, reference: { ...target.reference, address: { ...target.reference.address, scope } } }]),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const entry = within(await findDialog()).getByRole('listitem');
+  expect(entry).toHaveTextContent('location');
+  expect(entry).toHaveTextContent('test-scope');
+});
+
+it('matches a nil Go routing scope to the SDK’s empty canonical address scope', async () => {
+  const target = deleteTarget(1);
+  privateChannel(Response.json({
+    challenge,
+    request: {
+      ...singleNativeDelete,
+      target: {
+        ...singleNativeDelete.target,
+        Scope: { ...singleNativeDelete.target.Scope, 'resource-scope': 'null' },
+      },
+      argumentsJSON: deleteArguments([{ ...target, reference: { ...target.reference, address: { ...target.reference.address, scope: [] } } }]),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const entry = within(await findDialog()).getByRole('listitem');
+  const scope = within(entry).getByText('Scope').nextElementSibling;
+  expect(scope).toBeVisible();
+  expect(scope).toHaveTextContent(/^No scope dimensions$/);
+  expect(entry).toHaveTextContent('"scope": []');
+});
+
+it.each([
+  { problem: 'a contradictory authority', scope: { ...singleNativeDelete.target.Scope, authority: 'foreign' } },
+  { problem: 'a contradictory scope value', scope: { ...singleNativeDelete.target.Scope, 'resource-scope': '[{"dimension":"scope","value":"foreign"}]' } },
+  { problem: 'duplicate scope fields', scope: { ...singleNativeDelete.target.Scope, 'resource-scope': '[{"dimension":"scope","value":"foreign","value":"test-scope"}]' } },
+])('refuses singleton deletion with $problem', async ({ scope }) => {
+  const fetch = privateChannel(Response.json({
+    challenge,
+    request: {
+      ...singleNativeDelete,
+      target: { ...singleNativeDelete.target, Scope: scope },
+      argumentsJSON: deleteArguments([deleteTarget(1)]),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+// The old delete id is written in two parts so that a search for the old prefix finds only the migration note.
+it.each(['@' + 'host/delete', 'delete', 'omniview/resource.apply.v1', 'omniview/resource.delete.v2', ''])('refuses a native deletion whose action is %j', async (action) => {
+  const fetch = privateChannel(Response.json({
+    challenge,
+    request: {
+      ...singleNativeDelete,
+      target: { ...singleNativeDelete.target, Action: action },
+      argumentsJSON: deleteArguments([deleteTarget(1)]),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+it('preserves legacy exact deletion requests with an explicitly unpinned incarnation', async () => {
+  privateChannel(Response.json({
+    challenge,
+    request: { ...request, target: { ...request.target, Action: 'delete' }, incarnation: '' },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.getByText('Exact action')).toBeVisible();
+  expect(dialog.getByText('Incarnation').nextElementSibling).toHaveTextContent('Not pinned');
+});
+
+it.each([
+  { problem: 'an invalid warning list', argumentsJSON: deleteArguments([{ ...deleteTarget(1), evidence: { warnings: { hidden: 'Not a list' } } }]) },
+  { problem: 'duplicate warning fields', argumentsJSON: deleteArguments([{ ...deleteTarget(1), evidence: { warnings: ['visible'] } }]).replace('"warnings":', '"warnings":["hidden"],"warn\\u0069ngs":') },
+  { problem: 'a missing revision', argumentsJSON: deleteArguments([batchTarget(1)]) },
+  { problem: 'a missing incarnation', argumentsJSON: deleteArguments([{ ...deleteTarget(1), reference: { address: batchTarget(1).reference.address } }]) },
+  { problem: 'a different incarnation in its summary', argumentsJSON: deleteArguments([deleteTarget(1)]), incarnation: 'different' },
+  ...['label', 'displayName', 'kind', 'qualifier'].map(field => ({
+    problem: `an injected ${field}`,
+    argumentsJSON: deleteArguments([{ ...deleteTarget(1), [field]: `Wrong target ${inert}` }]),
+    incarnation: undefined,
+  })),
+])('does not offer native deletion approval with $problem', async ({ argumentsJSON, incarnation }) => {
+  const request = {
+    ...singleNativeDelete,
+    incarnation: incarnation ?? singleNativeDelete.incarnation,
+    argumentsJSON,
+  };
+  const fetch = privateChannel(Response.json({ challenge, request }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+const commandParameters = `{"fraction":0.123456789012345678900,"number":9007199254740993,"nested":{"input":{"different":true}},"text":"${inert}"}`;
+const nativeCommand = {
+  ...nativeBatch,
+  stage: 'command',
+  pluginID: 'sample-plugin',
+  providerDeclared: true,
+  effect: 'write',
+  label: `Purge ${inert}\u202E`,
+  target: {
+    Provider: 'sample-plugin', Action: 'sample-plugin/run-editor', Connection: 'connection-42',
+    ResourceType: '', Object: '', Scope: null,
+  },
+  argumentsJSON: `{"point":"owner-plugin/focus","offer":"sample-plugin/run-editor","label":"Run editor command","target":{"subject":"opaque-subject","scopeKey":"opaque-scope","connection":"connection-42","label":"Visible target"},"input":${commandParameters}}`,
+};
+
+it('shows the native command identity and exact parameters without disclosing opaque target keys', async () => {
+  privateChannel(Response.json({ request: nativeCommand, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const prompt = await findDialog();
+  const dialog = within(prompt);
+  expect(dialog.getByText('Extension command')).toBeVisible();
+  expect(dialog.getByText('owner-plugin/focus')).toBeVisible();
+  expect(dialog.getByText('Action ID').nextElementSibling).toHaveTextContent('sample-plugin/run-editor');
+  expect(dialog.getByText('Run editor command')).toBeVisible();
+  expect(dialog.getByText(`Purge ${inert}⟦U+202E⟧`, { selector: 'dd bdi' })).toBeVisible();
+  expect(dialog.getByRole('button', { name: `Purge ${inert}⟦U+202E⟧` })).toBeVisible();
+  expect(dialog.getByText('Visible target')).toBeVisible();
+  expect(dialog.getByLabelText('Parameters').textContent).toBe(commandParameters);
+  expect(prompt).not.toHaveTextContent(/opaque-subject|opaque-scope/);
+  expect(dialog.queryByRole('img')).toBeNull();
+});
+
+it('can approve an exact command from a context without a connection or display label', async () => {
+  fakeClock();
+  const fetch = privateChannel(Response.json({
+    challenge,
+    request: {
+      ...nativeCommand,
+      target: { ...nativeCommand.target, Connection: '' },
+      argumentsJSON: nativeCommand.argumentsJSON.replace(',"connection":"connection-42","label":"Visible target"', ''),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.queryByText('Context label')).toBeNull();
+  await armed();
+  await person().click(dialog.getByRole('button', { name: `Purge ${inert}⟦U+202E⟧` }));
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, true);
+});
+
+it.each([
+  { problem: 'mismatched offer', overrides: { argumentsJSON: nativeCommand.argumentsJSON.replace('sample-plugin/run-editor', 'different-offer') } },
+  { problem: 'duplicate input', overrides: { argumentsJSON: nativeCommand.argumentsJSON.replace('"input":', '"input":{},"input":') } },
+  { problem: 'false host effect provenance', overrides: { providerDeclared: false } },
+])('fails closed on a command with $problem', async ({ overrides }) => {
+  const fetch = privateChannel(Response.json({ request: { ...nativeCommand, ...overrides }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+it('fails closed without offering a retry when the child rejects the decision', async () => {
+  const fetch = privateChannel(Response.json({ request, challenge })).mockResolvedValue(new Response(null, { status: 403 }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  const dialog = await findPrompt();
+  expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify delivery');
+  expectDecision(fetch, false);
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+});
+
+describe('next consent window', () => {
+  const userRequest = {
+    ...request,
+    kind: 'window',
+    sessionID: 'human-window',
+    effect: 'write',
+    title: 'Restart Deployment grafana?',
+    message: 'The pods of this deployment restart one by one.',
+    label: 'Restart Pods',
+  } satisfies ActionConfirmProps['request'];
+
+  async function show(overrides: Partial<ActionConfirmProps['request']> = {}) {
+    const fetch = privateChannel(Response.json({ request: { ...userRequest, ...overrides }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    return { fetch, prompt: within(await findPrompt()) };
+  }
+
+  it('leads with the declared wording and keeps the technical rows behind Details', async () => {
+    const { prompt } = await show();
+    expect(prompt.getByRole('heading', { level: 1, name: 'Restart Deployment grafana?' })).toBeVisible();
+    expect(prompt.getByText('The pods of this deployment restart one by one.')).toBeVisible();
+    expect(prompt.getByRole('button', { name: 'Restart Pods' })).toBeVisible();
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(prompt.queryByText('Approval stage')).toBeNull();
+    expect(prompt.queryByText(userRequest.id)).toBeNull();
+    expect(prompt.queryByLabelText('Target')).toBeNull();
+
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getByText('Approval stage')).toBeVisible();
+    expect(prompt.getByText(userRequest.id)).toBeVisible();
+    expect(prompt.getByLabelText('Target')).toBeVisible();
+  });
+
+  it('falls back to the action and to Allow when the action declares no wording', async () => {
+    const { prompt } = await show({ title: '', message: '', label: undefined });
+    expect(prompt.getByRole('heading', { level: 1, name: 'Run remove?' })).toBeVisible();
+    expect(prompt.getByText('Approval applies only to this request. Canceling or closing the window denies it.')).toBeVisible();
+    expect(prompt.getByRole('button', { name: 'Allow' })).toBeVisible();
+  });
+
+  it('exposes hidden characters in the headline and the confirm label', async () => {
+    const { prompt } = await show({ title: 'Delete \u202Efdp', label: 'Run\u200B' });
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent('Delete ⟦U+202E⟧fdp');
+    expect(prompt.getByRole('button', { name: 'Run⟦U+200B⟧' })).toBeVisible();
+  });
+
+  it('shows the danger tone only for a destructive effect', async () => {
+    const { prompt } = await show();
+    expect(prompt.getByRole('button', { name: 'Restart Pods' })).toHaveAttribute('data-ov-tone', 'neutral');
+    cleanup();
+
+    privateChannel(Response.json({ request: { ...userRequest, effect: 'destructive' }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    const destructive = within(await findPrompt());
+    expect(destructive.getByRole('button', { name: 'Restart Pods' })).toHaveAttribute('data-ov-tone', 'danger');
+    expect(destructive.getByRole('button', { name: 'Cancel' })).toHaveAttribute('data-ov-tone', 'neutral');
+  });
+
+  it('starts every question on Cancel, so that Enter is the safe answer', async () => {
+    for (const overrides of [{}, { kind: 'agent' }] as const) {
+      const { fetch, prompt } = await show(overrides);
+      await focused(prompt.getByRole('button', { name: 'Cancel' }));
+      await userEvent.setup().keyboard('{Enter}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+      cleanup();
+    }
+  });
+
+  it('asks for the word delete before it takes a destructive request that names no subject, as an agent’s names none', async () => {
+    for (const overrides of [{ effect: 'destructive' }, { kind: 'agent', effect: 'destructive' }] as const) {
+      const { fetch, prompt } = await show({ ...overrides, label: 'ok' });
+      const field = prompt.getByRole('textbox', { name: 'Type delete to confirm' });
+      await focused(field);
+      await userEvent.setup().keyboard('{Enter}');
+      expect(exchange(fetch)).toHaveLength(1);
+      await userEvent.setup().keyboard('{Escape}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+      cleanup();
+    }
+  });
+
+  it('keeps the command off for 500 ms after the page is first drawn, and then lets it be pressed', async () => {
+    fakeClock();
+    const { fetch, prompt } = await show();
+    const allow = prompt.getByRole('button', { name: 'Restart Pods' });
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    expect(allow).toHaveAccessibleDescription('Wait a moment to enable Restart Pods');
+    await person().click(allow);
+    act(() => {
+      vi.advanceTimersByTime(ARMING_MS - 1);
+    });
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await person().click(allow);
+    expect(exchange(fetch)).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    await person().click(allow);
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('never keeps Cancel off, nor Escape', async () => {
+    fakeClock();
+    const { fetch, prompt } = await show();
+    await person().click(prompt.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, false);
+  });
+
+  it('says an external agent asked', async () => {
+    const { prompt } = await show({ kind: 'agent' });
+    expect(prompt.getByText('Requested by an external agent.')).toBeVisible();
+  });
+
+  it('has no close control, no inner modal and no card', async () => {
+    await show();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  });
+});
+
+// A page as the tree it is made of, one element to a line, so that two pages are equal when their trees are. A generated id is named by the order in which
+// it comes, and ids that refer to each other keep referring to each other; a hashed class name is its local name. A glyph is the kit's own drawing, and
+// not the page's.
+const referring: Readonly<Record<string, true>> = { id: true, 'aria-labelledby': true, 'aria-describedby': true, 'aria-controls': true, for: true };
+function outline(root: Element) {
+  const named = new Map<string, string>();
+  const name = (token: string) => {
+    if (!named.has(token)) {
+      named.set(token, `id-${String(named.size + 1)}`);
+    }
+
+    return named.get(token)!;
+  };
+
+  const value = (attribute: string, text: string) => {
+    if (Object.hasOwn(referring, attribute)) {
+      return text.split(' ').map(name).join(' ');
+    }
+
+    return attribute === 'class' ? text.split(' ').map(token => token.replace(/_[\w-]{6}$/, '')).join(' ') : text;
+  };
+
+  const lines: string[] = [];
+  const walk = (element: Element, depth: number) => {
+    const attributes = [...element.attributes].sort((a, b) => a.name.localeCompare(b.name))
+      .map(attribute => `${attribute.name}=${JSON.stringify(value(attribute.name, attribute.value))}`);
+    lines.push(`${'  '.repeat(depth)}${[element.localName, ...attributes].join(' ')}`);
+    if (element.localName === 'svg') {
+      return;
+    }
+
+    for (const child of element.childNodes) {
+      if (child instanceof Element) {
+        walk(child, depth + 1);
+      } else {
+        lines.push(`${'  '.repeat(depth + 1)}${JSON.stringify(child.textContent)}`);
+      }
+    }
+  };
+
+  walk(root, 0);
+  return lines.join('\n');
+}
+
+// What a question that has none of the members a fix run adds (a subject, an origin, a context) looked like on main, before the page had a place for
+// them. Each tree below was written from that page, not from this one, and none is to change with it.
+describe('a question with none of the new members', () => {
+  const person = {
+    ...request, kind: 'window', sessionID: 'human-window', effect: 'write', label: 'Restart Pods',
+    title: 'Restart Deployment grafana?', message: 'The pods of this deployment restart one by one.',
+  } satisfies ActionConfirmProps['request'];
+
+  it('draws the page of a person as it did, with the details closed', async () => {
+    privateChannel(Response.json({ request: person, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(outline(await findPrompt())).toMatchInlineSnapshot(`
+      "div aria-describedby="id-1" aria-labelledby="id-2" class="_root" role="alertdialog"
+        header class="_header"
+          div class="_title" id="id-2"
+            h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
+              bdi
+                "Restart Deployment grafana?"
+          div class="_message" id="id-1"
+            p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
+              bdi
+                "The pods of this deployment restart one by one."
+        div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region"
+          div class="Disclosure-module_root" data-ov-part="disclosure"
+            div class="Disclosure-module_bar" data-ov-part="bar"
+              h3 class="Disclosure-module_heading" data-ov-part="heading"
+                button aria-expanded="false" class="Disclosure-module_trigger" id="id-3" type="button"
+                  svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="chevron-right" data-ov-size="16" viewBox="0 0 24 24"
+                  span class="Disclosure-module_title"
+                    "Details"
+        footer class="_footer"
+          div class="FormActions-module_root" data-ov-part="actions" role="group"
+            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+              "Cancel"
+            button aria-describedby="id-4" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
+              "Restart Pods"
+              span hidden="" id="id-4"
+                "Wait a moment to enable Restart Pods""
+    `);
+  });
+
+  it('draws the page and the details of an agent as they were', async () => {
+    privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(outline(await findDialog())).toMatchInlineSnapshot(`
+      "div aria-describedby="id-1" aria-labelledby="id-2" class="_root" role="alertdialog"
+        header class="_header"
+          div class="_title" id="id-2"
+            h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
+              bdi
+                "Detail <img src=x onerror=globalThis.injected=true>"
+          div class="_message" id="id-1"
+            p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
+              bdi
+                "This is only a preliminary request to start the connection."
+            p class="Text-module_root" data-ov-tone="muted" data-ov-variant="caption"
+              "Requested by an external agent."
+        div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
+          div class="Disclosure-module_root" data-ov-open="true" data-ov-part="disclosure"
+            div class="Disclosure-module_bar" data-ov-part="bar"
+              h3 class="Disclosure-module_heading" data-ov-part="heading"
+                button aria-controls="id-3" aria-expanded="true" class="Disclosure-module_trigger" id="id-4" type="button"
+                  svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="chevron-right" data-ov-size="16" viewBox="0 0 24 24"
+                  span class="Disclosure-module_title"
+                    "Details"
+            div aria-labelledby="id-4" class="Disclosure-module_body" data-ov-part="body" id="id-3" role="region"
+              div class="_details"
+                dl
+                  dt
+                    "Approval stage"
+                  dd
+                    strong
+                      "Exact action"
+                    br
+                    "Allows the requested action on the target shown below."
+                  dt
+                    "Action ID"
+                  dd
+                    bdi
+                      "remove"
+                  dt
+                    "Request ID"
+                  dd
+                    bdi
+                      "host-request-id"
+                  dt
+                    "Actor"
+                  dd
+                    "External agent"
+                  dt
+                    "Session"
+                  dd
+                    bdi
+                      "host-agent-session"
+                  dt
+                    "Effect"
+                  dd
+                    "Provider-declared hint (unverified): "
+                    bdi
+                      "destructive"
+                  dt
+                    "Credential"
+                  dd
+                    bdi
+                      "host-credential"
+                    " (authenticates access, not a person or client name)"
+                  dt
+                    "Tool ID"
+                  dd
+                    bdi
+                      "remove_object"
+                  dt
+                    "Incarnation"
+                  dd
+                    bdi
+                      "object-incarnation"
+                h2
+                  "Target"
+                pre aria-label="Target" data-ov-selectable="" dir="ltr"
+                  "{\\n  \\"Provider\\": \\"sample-plugin\\",\\n  \\"Connection\\": \\"connection-42\\",\\n  \\"ResourceType\\": \\"objects/v1\\",\\n  \\"Object\\": \\"<img src=x onerror=globalThis.injected=true>\\",\\n  \\"Action\\": \\"remove\\",\\n  \\"Scope\\": {\\n    \\"scope\\": \\"test-scope\\"\\n  }\\n}"
+                h2
+                  "Parameters"
+                pre aria-label="Parameters" data-ov-selectable="" dir="ltr"
+                  "{\\n  \\"integer\\": 9007199254740993,\\n  \\"decimal\\": 0.123456789012345678900,\\n  \\"negativeZero\\": -0,\\n  \\"text\\": \\"<img src=x onerror=globalThis.injected=true>\\"\\n}"
+                p
+                  "⟦U+…⟧ shows a character by its code point."
+                section aria-label="Request details (may include provider text)"
+                  h2
+                    "Request details (may include provider text)"
+                  p
+                    bdi
+                      "Detail <img src=x onerror=globalThis.injected=true>"
+                  p
+                    bdi
+                      "This is only a preliminary request to start the connection."
+                  dl
+                    dt
+                      "Provider name"
+                    dd
+                      bdi
+                        "Sample plugin"
+                    dt
+                      "Connection name"
+                    dd
+                      bdi
+                        "Sample connection"
+        footer class="_footer"
+          div class="_typed"
+            div class="Field-module_root" data-ov-layout="stacked"
+              label class="Field-module_label" data-ov-part="label" for="id-5" id="id-6"
+                "Type delete to confirm"
+              input autocapitalize="off" autocomplete="off" class="control-module_face TextInput-module_input" data-ov-mono="true" data-ov-width="fill" id="id-5" spellcheck="false" type="text" value=""
+          div class="FormActions-module_root" data-ov-part="actions" role="group"
+            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+              "Cancel"
+            button aria-describedby="id-7" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
+              "Allow"
+              span hidden="" id="id-7"
+                "Wait a moment to enable Allow""
+    `);
+  });
+
+  it('draws the dialog of an agent in the current window as it was', async () => {
+    privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={CurrentActionConfirm} />);
+    expect(outline(await findLegacyDialog())).toMatchInlineSnapshot(`
+      "dialog aria-describedby="id-1" aria-labelledby="id-2" class="_dialog" open=""
+        h1 class="_title" id="id-2"
+          "Allow action request?"
+        section aria-label="Request details" class="_details" tabindex="0"
+          p id="id-1"
+            "Approval applies only to this request. Canceling or closing the window denies it."
+          dl
+            dt
+              "Approval stage"
+            dd
+              strong
+                "Exact action"
+              br
+              "Allows the requested action on the target shown below."
+            dt
+              "Action ID"
+            dd
+              bdi
+                "remove"
+            dt
+              "Request ID"
+            dd
+              bdi
+                "host-request-id"
+            dt
+              "Actor"
+            dd
+              "External agent"
+            dt
+              "Session"
+            dd
+              bdi
+                "host-agent-session"
+            dt
+              "Effect"
+            dd
+              "Provider-declared hint (unverified): "
+              bdi
+                "destructive"
+            dt
+              "Credential"
+            dd
+              bdi
+                "host-credential"
+              " (authenticates access, not a person or client name)"
+            dt
+              "Tool ID"
+            dd
+              bdi
+                "remove_object"
+            dt
+              "Incarnation"
+            dd
+              bdi
+                "object-incarnation"
+          h2
+            "Target"
+          pre aria-label="Target" data-ov-selectable="" dir="ltr"
+            "{\\n  \\"Provider\\": \\"sample-plugin\\",\\n  \\"Connection\\": \\"connection-42\\",\\n  \\"ResourceType\\": \\"objects/v1\\",\\n  \\"Object\\": \\"<img src=x onerror=globalThis.injected=true>\\",\\n  \\"Action\\": \\"remove\\",\\n  \\"Scope\\": {\\n    \\"scope\\": \\"test-scope\\"\\n  }\\n}"
+          h2
+            "Parameters"
+          pre aria-label="Parameters" data-ov-selectable="" dir="ltr"
+            "{\\n  \\"integer\\": 9007199254740993,\\n  \\"decimal\\": 0.123456789012345678900,\\n  \\"negativeZero\\": -0,\\n  \\"text\\": \\"<img src=x onerror=globalThis.injected=true>\\"\\n}"
+          p
+            "⟦U+…⟧ shows a character by its code point."
+          section aria-label="Request details (may include provider text)"
+            h2
+              "Request details (may include provider text)"
+            p
+              bdi
+                "Detail <img src=x onerror=globalThis.injected=true>"
+            p
+              bdi
+                "This is only a preliminary request to start the connection."
+            dl
+              dt
+                "Provider name"
+              dd
+                bdi
+                  "Sample plugin"
+              dt
+                "Connection name"
+              dd
+                bdi
+                  "Sample connection"
+        footer class="_actions"
+          button class="_Root_kqq5i_1" data-ov-color="neutral" data-ov-size="md" data-ov-variant="outline" tabindex="0" type="button"
+            "Deny"
+          button class="_Root_kqq5i_1" data-ov-color="danger" data-ov-size="md" data-ov-variant="solid" tabindex="0" type="button"
+            "Allow""
+    `);
+  });
+});
+
+// A fix as the host asks for it, as Go encodes access.Confirmation: the members that name the subject, the origin and the context. The host's own questions have them; the relay's and the settings' do not.
+const fixRun = {
+  ...request,
+  kind: 'window',
+  sessionID: 'human-window',
+  effect: 'write',
+  label: 'Scale up',
+  title: 'Scale Deployment grafana?',
+  message: 'The Deployment gets 5 replicas.',
+  mcpName: '',
+  credentialID: '',
+  incarnation: 'incarnation-1',
+  target: { Provider: 'sample-plugin', Connection: 'connection-42', ResourceType: 'apps/Deployment', Object: 'grafana', Action: 'scale', Scope: { namespace: 'monitoring' } },
+  subject: { name: 'grafana', kind: 'Deployment', meta: 'Production (connection-42)' },
+  origin: { kind: 'fix', checkID: 'fixture-check', checkVersion: '1.2.0', findingID: 'finding-1', fixID: 'scale-up', evidenceHash: '9f2c0d' },
+  context: {
+    checkID: 'fixture-check',
+    checkTitle: 'Replicas below the minimum',
+    message: 'The Deployment runs 3 of the 5 replicas it needs.',
+    evidence: [{ label: 'Replicas', value: '3' }, { label: 'Minimum', value: '5' }],
+    verification: 'The check runs again when the rollout is done.',
+    changes: [
+      { path: '/spec/replicas', op: 'replace', before: '3', after: '5' },
+      { path: '/metadata/annotations/note', op: 'add', after: '"scaled"' },
+      { path: '/spec/paused', op: 'remove', before: 'true' },
+    ],
+    omittedChanges: 2,
+    previewedAt: '2026-12-15T13:00:05.123456789Z',
+  },
+};
+
+// The same question without what a fix adds: a person's own destructive request that names its subject.
+const removal = {
+  ...fixRun, effect: 'destructive', label: 'Delete', title: 'Delete Deployment grafana?', message: 'Deleting it cannot be undone.', origin: undefined, context: undefined,
+};
+
+async function showWire(wire: Record<string, unknown>) {
+  const fetch = privateChannel(Response.json({ request: wire, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  return { fetch, prompt: within(await findPrompt()) };
+}
+
+const follows = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+describe('the next window for a question that names its subject', () => {
+  it('names what is acted on in the header, ahead of the message and of the commands', async () => {
+    const { prompt } = await showWire(removal);
+    const subject = prompt.getByRole('group', { name: 'Subject' });
+    expect(subject.closest('header')).not.toBeNull();
+    expect(within(subject).getByText('grafana')).toBeVisible();
+    expect(within(subject).getByText('Deployment · Production (connection-42)')).toBeVisible();
+    expect(follows(prompt.getByRole('heading', { level: 1 }), subject)).toBe(true);
+    expect(follows(subject, prompt.getByText('Deleting it cannot be undone.'))).toBe(true);
+    expect(follows(subject, prompt.getByRole('button', { name: 'Delete' }))).toBe(true);
+  });
+
+  it('says who asks with a mark, in the place of the sentence an agent had', async () => {
+    const { prompt } = await showWire(removal);
+    expect(within(prompt.getByRole('group', { name: 'Subject' })).getByText('IDE window')).toBeVisible();
+    cleanup();
+
+    const agent = await showWire({ ...removal, kind: 'agent' });
+    expect(within(agent.prompt.getByRole('group', { name: 'Subject' })).getByText('External agent')).toBeVisible();
+    expect(agent.prompt.queryByText('Requested by an external agent.')).toBeNull();
+  });
+
+  it('names a batch by its count and keeps one target by its name', async () => {
+    const wire = {
+      ...nativeDelete, label: 'Delete', title: 'Delete resources', message: 'Deleting these resources cannot be undone.',
+      subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
+    };
+    const { prompt } = await showWire(wire);
+    expect(within(prompt.getByRole('group', { name: 'Subject' })).getByText('2 resources of Widget')).toBeVisible();
+  });
+
+  it('draws a subject with no kind and no connection as its name alone', async () => {
+    const { prompt } = await showWire({ ...removal, subject: { name: 'grafana', kind: '', meta: '' } });
+    const subject = within(prompt.getByRole('group', { name: 'Subject' }));
+    expect(subject.getByText('grafana')).toBeVisible();
+    expect(subject.queryByText('·', { exact: false })).toBeNull();
+  });
+
+  it('puts the subject and the origin in the details, whole', async () => {
+    const { prompt } = await showWire(fixRun);
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    const details = within(prompt.getByRole('region', { name: 'Details' }));
+    const row = (name: string) => details.getByText(name, { selector: 'dt' }).nextElementSibling;
+    expect(row('Subject')).toHaveTextContent('grafana');
+    expect(row('Subject type')).toHaveTextContent('Deployment');
+    expect(row('Subject connection')).toHaveTextContent('Production (connection-42)');
+    expect(row('Origin')).toHaveTextContent('Fix');
+    expect(row('Check')).toHaveTextContent('fixture-check');
+    expect(row('Check version')).toHaveTextContent('1.2.0');
+    expect(row('Finding')).toHaveTextContent('finding-1');
+    expect(row('Fix')).toHaveTextContent('scale-up');
+    expect(row('Offer')).toHaveTextContent('9f2c0d');
+    expect(details.queryByText('Rolls back run')).toBeNull();
+  });
+
+  it('names the run that a rollback undoes', async () => {
+    const { prompt } = await showWire({ ...fixRun, origin: { ...fixRun.origin, kind: 'rollback', ofRun: 'run-9', evidenceHash: undefined, checkVersion: '' } });
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    const details = within(prompt.getByRole('region', { name: 'Details' }));
+    expect(details.getByText('Origin', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Rollback');
+    expect(details.getByText('Rolls back run', { selector: 'dt' }).nextElementSibling).toHaveTextContent('run-9');
+    expect(details.queryByText('Check version')).toBeNull();
+    expect(details.queryByText('Offer')).toBeNull();
+  });
+
+  it('gives the current window the same rows, and no why block', async () => {
+    privateChannel(Response.json({ request: fixRun, challenge }));
+    render(<ConsentPage Confirm={CurrentActionConfirm} />);
+    const dialog = within(await findLegacyDialog());
+    expect(dialog.getByText('Origin', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Fix');
+    expect(dialog.getByText('Subject', { selector: 'dt' }).nextElementSibling).toHaveTextContent('grafana');
+    expect(dialog.queryByText('Why')).toBeNull();
+  });
+});
+
+describe('the next window for a destructive request that names its subject', () => {
+  // The page is up and its command armed, unless the test says it wants to see the moment before.
+  async function typing(wire: Record<string, unknown> = removal, settle = true) {
+    fakeClock();
+    const shown = await showWire(wire);
+    if (settle) {
+      await armed();
+    }
+
+    return { ...shown, user: person(), field: shown.prompt.getByRole('textbox'), allow: shown.prompt.getByRole('button', { name: 'Delete' }) };
+  }
+
+  it('keeps the command off until the name is typed, and says why', async () => {
+    const { prompt, field, allow, user, fetch } = await typing(removal, false);
+    expect(field).toHaveAccessibleName('Type grafana to confirm');
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    // The command is not armed yet, and says so; once it is, it says what is left to do.
+    expect(allow).toHaveAccessibleDescription('Wait a moment to enable Delete');
+    await armed();
+    expect(allow).toHaveAccessibleDescription('Type grafana to enable Delete');
+    expect(prompt.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-disabled');
+
+    for (const miss of ['', 'grafan', 'Grafana', 'grafanaa', 'grafana-2', 'xgrafana', 'gra fana']) {
+      await user.clear(field);
+      if (miss !== '') {
+        await user.type(field, miss);
+      }
+
+      await user.click(allow);
+      expect(allow).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    // A command that was pressed with the name wrong has sent nothing.
+    expect(exchange(fetch)).toHaveLength(1);
+    await user.clear(field);
+    await user.type(field, 'grafana');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    await user.click(allow);
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('takes the name with spaces around it, as the kit’s own confirmation does', async () => {
+    const { field, allow, user } = await typing();
+    await user.type(field, '  grafana ');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('starts on the field, and Enter in it never approves, even with the name typed', async () => {
+    const { prompt, field, allow, user, fetch } = await typing();
+    await focused(field);
+    await user.keyboard('{Enter}');
+    await user.keyboard('grafana');
+    expect(field).toHaveValue('grafana');
+    await user.keyboard('{Enter}');
+    expect(exchange(fetch)).toHaveLength(1);
+
+    // The command is pressed by the person, on the command: Tab to it.
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    await user.tab();
+    expect(prompt.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab();
+    expect(allow).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('does nothing when the command is pressed from the keyboard before the name is typed', async () => {
+    const { prompt, allow, user, fetch } = await typing();
+    await focused(prompt.getByRole('textbox'));
+    await user.tab();
+    await user.tab();
+    expect(allow).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(exchange(fetch)).toHaveLength(1);
+  });
+
+  it('denies on Escape from the field, with the name typed or not', async () => {
+    for (const typed of ['', 'grafana']) {
+      const { field, user, fetch } = await typing();
+      if (typed !== '') {
+        await user.type(field, typed);
+      }
+
+      await user.keyboard('{Escape}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+      cleanup();
+    }
+  });
+
+  it('denies from Cancel without any name', async () => {
+    const { prompt, user, fetch } = await typing();
+    await user.click(prompt.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, false);
+  });
+
+  it('asks for the verb of a batch, in lower case, and not for a name', async () => {
+    const wire = {
+      ...nativeDelete, label: 'Delete', title: 'Delete resources', message: 'Deleting these resources cannot be undone.',
+      subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
+    };
+    const { field, allow, user, fetch } = await typing(wire);
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+    for (const miss of ['Delete', 'delet', '2 resources of Widget']) {
+      await user.clear(field);
+      await user.type(field, miss);
+      expect(allow).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    await user.clear(field);
+    await user.type(field, 'delete');
+    await user.click(allow);
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('asks for the name of a single deletion', async () => {
+    const wire = {
+      ...singleNativeDelete, label: 'Delete', title: 'Delete resource', message: 'Deleting this resource cannot be undone.',
+      subject: { name: 'object-1', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([deleteTarget(1)]),
+    };
+    const { field } = await typing(wire);
+    expect(field).toHaveAccessibleName('Type object-1 to confirm');
+  });
+
+  it('asks for the verb of the command when the name is too long to be read whole', async () => {
+    const name = `${'n'.repeat(99)}x${'y'.repeat(10)}`;
+    const { prompt, field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name } });
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+    expect(prompt.getByText('…10 more characters')).toBeVisible();
+    await user.type(field, name);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await user.clear(field);
+    await user.type(field, 'delete');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('asks for the verb of the command when the name is blank', async () => {
+    const { field } = await typing({ ...removal, subject: { ...removal.subject, name: '   ' } });
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+  });
+
+  it('asks for the host’s word, and not the name, when the name has a character that the page can only mark', async () => {
+    const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name: 'a\u202Eb' } });
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+    await user.type(field, 'a⟦U+202E⟧b');
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await user.clear(field);
+    await user.type(field, 'delete');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('takes a name typed in another normal form of the same text', async () => {
+    const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name: 'cafe\u0301' } });
+    await user.type(field, 'caf\u00E9');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('asks for nothing when the request is not destructive', async () => {
+    const { prompt } = await showWire(fixRun);
+    expect(prompt.queryByRole('textbox')).toBeNull();
+    // Nothing is to be typed: the command is held only for the moment before it is armed.
+    expect(prompt.getByRole('button', { name: 'Scale up' })).toHaveAccessibleDescription('Wait a moment to enable Scale up');
+  });
+
+  it('asks for the host’s word delete when the host names no subject', async () => {
+    const { field, allow, user } = await typing({ ...removal, subject: undefined });
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await user.type(field, 'delete');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('never asks for a word that a plugin wrote, whatever the label of its command', async () => {
+    const batch = {
+      ...nativeDelete, label: 'ok', subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
+    };
+    const wires = [
+      batch,
+      { ...removal, label: 'ok', subject: undefined },
+      { ...removal, label: 'ok', subject: { ...removal.subject, name: 'n'.repeat(101) } },
+      { ...removal, label: 'ok', subject: { ...removal.subject, name: 'a\u202Eb' } },
+    ];
+    for (const wire of wires) {
+      const { prompt } = await showWire(wire);
+      expect(prompt.getByRole('textbox')).toHaveAccessibleName('Type delete to confirm');
+      cleanup();
+    }
+  });
+});
+
+// An apply as the host asks for it: the change list is the host's own diff of the stored object and the edited copy, which the server has not checked.
+const applyRun = {
+  ...fixRun,
+  label: 'Apply',
+  title: 'Apply changes',
+  message: 'This replaces the resource with the edited copy.',
+  origin: undefined,
+  target: { ...fixRun.target, Action: 'update' },
+  context: {
+    checkID: '',
+    changes: [{ path: '/spec/replicas', op: 'replace', before: '1', after: '3' }, { path: '/metadata/labels/a\u202eb', op: 'add', after: '"x"' }],
+    previewedAt: '2026-12-15T13:00:05.123456789Z',
+    unchecked: true,
+  },
+};
+
+describe('the next window for an apply', () => {
+  it('says the server has not checked the change list, and lists the changes as quoted data', async () => {
+    const { prompt } = await showWire(applyRun);
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByText('Not checked')).toHaveAttribute('data-ov-role', 'attention');
+    expect(why.getByText('The server has not checked this change.')).toBeVisible();
+    expect(why.queryByText('Previewed')).toBeNull();
+    const [replace, add] = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(replace).toHaveTextContent('Replace/spec/replicasBefore1After3');
+    // A character a person would not see is shown as what it is, not obeyed.
+    expect(add.textContent).not.toContain('\u202e');
+    expect(why.queryByText('Check', { selector: 'dt' })).toBeNull();
+    expect(prompt.getByRole('button', { name: 'Apply' })).toBeVisible();
+  });
+
+  it('says when a page of a plugin asked, names the plugin as text, and keeps the window\'s own apply as it was', async () => {
+    const { prompt } = await showWire({ ...applyRun, title: 'A page of sample-plugin asks to apply changes', pageOf: 'sample\u202eplugin' });
+    expect(prompt.getByRole('heading', { level: 1, name: 'A page of sample-plugin asks to apply changes' })).toBeVisible();
+    const asks = prompt.getByRole('group', { name: 'Asked by' });
+    expect(asks).toHaveTextContent('A page of sample⟦U+202E⟧plugin asks.');
+    expect(prompt.getByText('Plugin page')).toBeVisible();
+    expect(prompt.queryByText('IDE window')).toBeNull();
+    cleanup();
+
+    const own = await showWire(applyRun);
+    expect(own.prompt.queryByRole('group', { name: 'Asked by' })).toBeNull();
+    expect(own.prompt.getByText('IDE window')).toBeVisible();
+  });
+
+  it('draws a question whose list the server checked as before', async () => {
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByText('Previewed')).toHaveAttribute('data-ov-role', 'info');
+    expect(why.queryByText('Not checked')).toBeNull();
+    expect(why.queryByText('The server has not checked this change.')).toBeNull();
+    expect(why.queryByRole('list', { name: 'The server would also change, or would not keep' })).toBeNull();
+  });
+
+  it('lists what the server would store instead beside what was asked for, as quoted data', async () => {
+    const serverChanges = [
+      { path: '/spec/injected', op: 'add', after: '"x\u202ey"' },
+      { path: '/spec/dropped', op: 'remove', before: '"kept"' },
+      { path: '/spec/replicas', op: 'replace', before: '3', after: '1' },
+    ];
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined, serverChanges } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (3)' })).toBeVisible();
+    const [also, dropped, instead] = within(why.getByRole('list', { name: 'The server would also change, or would not keep' })).getAllByRole('listitem');
+    expect(also).toHaveTextContent('Also adds/spec/injectedServer would store');
+    expect(also.textContent).not.toContain('\u202e');
+    expect(dropped).toHaveTextContent('Would not keep/spec/droppedYou asked for"kept"');
+    expect(instead).toHaveTextContent('Stores instead/spec/replicasYou asked for3Server would store1');
+    // What was asked for stays a list of its own.
+    expect(within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('counts the differences of the server it does not list, with and without listed ones', async () => {
+    const context = { ...applyRun.context, unchecked: undefined };
+    const some = await showWire({ ...applyRun, context: { ...context, serverChanges: [{ path: '/a', op: 'add', after: '1' }], omittedServerChanges: 5 } });
+    let why = within(some.prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (6)' })).toBeVisible();
+    expect(why.getByText('+5 more not shown')).toBeVisible();
+    cleanup();
+
+    const none = await showWire({ ...applyRun, context: { ...context, omittedServerChanges: 2 } });
+    why = within(none.prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (2)' })).toBeVisible();
+    expect(why.getByText('+2 more not shown')).toBeVisible();
+    expect(why.queryByRole('list', { name: 'The server would also change, or would not keep' })).toBeNull();
+  });
+});
+
+describe('the next window for a fix that says why', () => {
+  it('names the check, quotes its sentences and lists its evidence in a section of its own', async () => {
+    const { prompt } = await showWire(fixRun);
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 2, name: 'Why' })).toBeVisible();
+    const row = (name: string) => why.getByText(name, { selector: 'dt' }).nextElementSibling as HTMLElement;
+    expect(row('Check')).toHaveTextContent('Replicas below the minimum');
+    expect(row('Check')).toHaveTextContent('fixture-check');
+    expect(within(row('Finding')).getByText('The Deployment runs 3 of the 5 replicas it needs.').closest('blockquote')).not.toBeNull();
+    expect(within(row('Verification')).getByText('The check runs again when the rollout is done.').closest('blockquote')).not.toBeNull();
+    expect(within(row('Check')).getByText('Replicas below the minimum').closest('blockquote')).not.toBeNull();
+    expect(why.getByText('Replicas', { selector: 'dt bdi' }).closest('dd, dt')?.nextElementSibling).toHaveTextContent('3');
+    expect(why.getByText('Minimum', { selector: 'dt bdi' }).closest('dd, dt')?.nextElementSibling).toHaveTextContent('5');
+    // The section is a place in the scroller, ahead of the details, and the details stay closed.
+    expect(follows(why.getByRole('heading', { level: 2 }), prompt.getByRole('button', { name: 'Details' }))).toBe(true);
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(prompt.queryByText('Approval stage')).toBeNull();
+  });
+
+  it('puts the changes first, ahead of everything the check wrote, and boxes each long text', async () => {
+    const evidence = Array.from({ length: 16 }, (_, index) => ({ label: `Label ${String(index)}`, value: 'e'.repeat(512) }));
+    const context = { ...fixRun.context, checkTitle: 't'.repeat(256), message: 'm'.repeat(4096), verification: 'v'.repeat(4096), evidence };
+    const { prompt } = await showWire({ ...fixRun, context });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    const changes = why.getByRole('heading', { level: 3, name: 'Changes (5)' });
+    // The changes, with the mark, come before every word of the check.
+    expect(follows(why.getByRole('heading', { level: 2 }), changes)).toBe(true);
+    expect(follows(changes, why.getByText('Previewed'))).toBe(true);
+    expect(follows(why.getByRole('list', { name: 'Changes' }), why.getByText('Check', { selector: 'dt' }))).toBe(true);
+    for (const later of ['Finding', 'Evidence', 'Verification']) {
+      expect(follows(why.getByText('Check', { selector: 'dt' }), why.getByText(later, { selector: 'dt' }))).toBe(true);
+    }
+
+    // Each long text scrolls in a box of its own that a keyboard can reach. The commands are in the footer, and the changes are in the scroller, which no check can make taller than the window.
+    for (const name of ['Check title', 'Finding', 'Evidence rows', 'Verification']) {
+      expect(why.getByLabelText(name)).toHaveAttribute('tabindex', '0');
+    }
+
+    expect(prompt.getByRole('button', { name: 'Scale up' }).closest('footer')).not.toBeNull();
+    expect(prompt.getByRole('button', { name: 'Cancel' }).closest('footer')).not.toBeNull();
+    expect(changes.closest('footer')).toBeNull();
+    expect(changes.closest('header')).toBeNull();
+  });
+
+  it('lists each change by its op, its path and its two values, and counts those it was not shown', async () => {
+    const { prompt } = await showWire(fixRun);
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'Changes (5)' })).toBeVisible();
+    const [replace, add, remove] = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(replace).toHaveTextContent('Replace/spec/replicasBefore3After5');
+    expect(add).toHaveTextContent('Add/metadata/annotations/noteAfter"scaled"');
+    expect(remove).toHaveTextContent('Remove/spec/pausedBeforetrue');
+    expect(within(add).queryByText('Before')).toBeNull();
+    expect(within(remove).queryByText('After')).toBeNull();
+    expect(why.getByText('+2 more not shown')).toBeVisible();
+  });
+
+  it('marks the changes as previewed, with the time of the preview in the viewer’s own clock', async () => {
+    for (const [zone, clock] of [['Europe/Paris', '14:00:05'], ['America/New_York', '08:00:05']]) {
+      vi.stubEnv('TZ', zone);
+      const { prompt } = await showWire(fixRun);
+      const mark = prompt.getByText('Previewed');
+      expect(mark).toHaveAttribute('data-ov-role', 'info');
+      expect(prompt.queryByText('No preview')).toBeNull();
+      const time = prompt.getByText(clock);
+      expect(time.tagName).toBe('TIME');
+      expect(time).toHaveAttribute('datetime', '2026-12-15T13:00:05.123Z');
+      cleanup();
+    }
+  });
+
+  it('marks a fix that was not previewed, and lists no change', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, changes: undefined, omittedChanges: undefined, previewedAt: undefined } });
+    const mark = prompt.getByText('No preview');
+    expect(mark).toHaveAttribute('data-ov-role', 'attention');
+    expect(prompt.getByRole('heading', { level: 3, name: 'Changes' })).toBeVisible();
+    expect(prompt.queryByText('Previewed')).toBeNull();
+    expect(prompt.queryByRole('list', { name: 'Changes' })).toBeNull();
+    expect(prompt.queryByRole('time')).toBeNull();
+  });
+
+  it('marks a preview that found nothing to change as previewed, which is not the same as none', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, changes: undefined, omittedChanges: undefined } });
+    expect(prompt.getByText('Previewed')).toHaveAttribute('data-ov-role', 'info');
+    expect(prompt.getByRole('heading', { level: 3, name: 'Changes (0)' })).toBeVisible();
+    expect(prompt.queryByRole('list', { name: 'Changes' })).toBeNull();
+    expect(prompt.queryByText('No preview')).toBeNull();
+  });
+
+  it('shows a value the host withheld as missing, and not as empty', async () => {
+    const changes = [{ path: '/data/token', op: 'replace' }, { path: '/data/key', op: 'remove' }, { path: '/data/new', op: 'add' }];
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, changes, omittedChanges: undefined } });
+    const items = within(prompt.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(within(items[0]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(2);
+    expect(within(items[1]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(1);
+    expect(within(items[2]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(1);
+  });
+
+  it('draws only what the context holds', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { checkID: 'fixture-check' } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByText('Check', { selector: 'dt' }).nextElementSibling).toHaveTextContent('fixture-check');
+    for (const absent of ['Finding', 'Evidence', 'Verification']) {
+      expect(why.queryByText(absent, { selector: 'dt' })).toBeNull();
+    }
+
+    expect(why.getByText('No preview')).toBeVisible();
+  });
+
+  it('keeps a scroller that holds the section reachable from the keyboard, with the details closed', async () => {
+    const { prompt } = await showWire(fixRun);
+    expect(prompt.getByRole('region', { name: 'Why' }).parentElement).toHaveAttribute('tabindex', '0');
+  });
+
+  it('starts on Cancel, so that Enter is the safe answer, whatever the command', async () => {
+    for (const overrides of [{}, { kind: 'agent' }]) {
+      const { prompt, fetch } = await showWire({ ...fixRun, ...overrides });
+      await focused(prompt.getByRole('button', { name: 'Cancel' }));
+      await userEvent.setup().keyboard('{Enter}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+      cleanup();
+    }
+  });
+
+  it('starts a destructive fix on the field for its name, and not on a command', async () => {
+    const { prompt } = await showWire({ ...fixRun, effect: 'destructive', label: 'Delete' });
+    const field = prompt.getByRole('textbox', { name: 'Type grafana to confirm' });
+    await focused(field);
+    expect(prompt.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('starts the person’s own write, which is no fix, on Cancel as well', async () => {
+    const { prompt } = await showWire({ ...fixRun, origin: undefined, context: undefined });
+    await focused(prompt.getByRole('button', { name: 'Cancel' }));
+  });
+
+  it('reports the height of everything the scroller holds, from the section to the details', async () => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function clientHeight(this: Element) {
+      if (this.getAttribute('role') === 'alertdialog') {
+        return 300;
+      }
+
+      return this.getAttribute('class')?.includes('_scroll') === true ? 140 : 0;
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
+      const [top, bottom] = this.getAttribute('aria-label') === 'Why' ? [0, 100] : this.getAttribute('data-ov-part') === 'disclosure' ? [112, 152] : [0, 0];
+      return { height: bottom - top, width: 460, x: 0, y: top, top, left: 0, right: 460, bottom, toJSON: () => ({}) };
+    });
+    const fetch = privateChannel(Response.json({ request: fixRun, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    await waitFor(() => {
+      // 300 - 140 + (152 - 0): the page, less the scroller's slack, plus what it holds.
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 312)]);
+    });
+  });
+});
+
+describe('the next window for a fix run’s notes and warnings', () => {
+  it('says a note of the host as its own words and quotes a check’s, escaped', async () => {
+    const notes = [{ text: 'This fix has no rollback.', source: 'host' }, { text: 'Omniview checked\u202E this.', source: 'check' }];
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, notes } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'Notes' })).toBeVisible();
+    const [host, check] = within(why.getByRole('list', { name: 'Notes' })).getAllByRole('listitem');
+    expect(host).toHaveTextContent('This fix has no rollback.');
+    expect(within(host).queryByRole('region')).toBeNull();
+    expect(within(check).getByRole('region', { name: 'Check note' })).toHaveTextContent('Omniview checked⟦U+202E⟧ this.');
+  });
+
+  it('quotes each warning of the preview', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, warnings: ['Some changes were omitted.'] } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'Warnings' })).toBeVisible();
+    expect(why.getByRole('region', { name: 'Warning' })).toHaveTextContent('Some changes were omitted.');
+  });
+
+  const note = { text: 'a', source: 'host' };
+  it.each([
+    ['five notes', { notes: [note, note, note, note, note] }],
+    ['a note over the bound', { notes: [{ text: 'n'.repeat(257), source: 'host' }] }],
+    ['a note that is only text', { notes: ['a'] }],
+    ['a note of another source', { notes: [{ text: 'a', source: 'plugin' }] }],
+    ['a note with another member', { notes: [{ ...note, tone: 'safe' }] }],
+    ['nine warnings', { warnings: Array.from({ length: 9 }, () => 'w') }],
+    ['a warning that is not text', { warnings: [1] }],
+  ])('refuses a question with %s', async (_name, context) => {
+    privateChannel(Response.json({ challenge, request: { ...fixRun, context: { ...fixRun.context, ...context } } }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  });
+});
+
+describe('the next window for text from a check, a plugin or a cluster', () => {
+  // A string that holds what has to be escaped: a bidirectional override and a zero width character, the opening marker of the page's own escape, and markup. `drawn` is what it comes out as.
+  // The long one is for the texts that scroll, and the short one for the ones that are cut where they are long.
+  const text = (name: string) => ({
+    raw: `${name}\u202E\u200B⟦U+202E⟧ <img src=x onerror=globalThis.injected=true> <a href="javascript:globalThis.injected=true">link</a> аdmin`,
+    drawn: `${name}⟦U+202E⟧⟦U+200B⟧⟦U+27E6⟧U+202E⟧ <img src=x onerror=globalThis.injected=true> <a href="javascript:globalThis.injected=true">link</a> аdmin`,
+  });
+  const short = (name: string) => ({ raw: `${name}\u202E\u200B⟦U+202E⟧ аdmin`, drawn: `${name}⟦U+202E⟧⟦U+200B⟧⟦U+27E6⟧U+202E⟧ аdmin` });
+  const hiddenCharacters = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+  // Every text node and every attribute the document holds. A line feed is the one control a pre block is allowed to keep.
+  function hiddenIn(root: Node) {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const content = node.textContent ?? '';
+      if (hiddenCharacters.test(content.replaceAll('\n', ''))) {
+        found.push(content);
+      }
+    }
+
+    for (const element of (root as Element).querySelectorAll('*')) {
+      for (const { name, value } of element.attributes) {
+        if (hiddenCharacters.test(value.replaceAll('\n', ''))) {
+          found.push(`${name}=${value}`);
+        }
+      }
+    }
+
+    return found;
+  }
+
+  const strings = {
+    title: text('title '), message: text('message '), name: short('name '), kind: short('kind '), meta: short('meta '),
+    checkTitle: text('checkTitle '), finding: text('finding '), label: text('label '), value: text('value '), verification: text('verification '),
+    path: text('/path '), before: text('before '), after: text('after '), checkID: text('checkID '), fix: text('fix '),
+  };
+  const hostile = {
+    ...fixRun,
+    effect: 'destructive',
+    label: 'Delete',
+    title: strings.title.raw,
+    message: strings.message.raw,
+    subject: { name: strings.name.raw, kind: strings.kind.raw, meta: strings.meta.raw },
+    origin: { ...fixRun.origin, checkID: strings.checkID.raw, fixID: strings.fix.raw },
+    context: {
+      ...fixRun.context,
+      checkID: strings.checkID.raw,
+      checkTitle: strings.checkTitle.raw,
+      message: strings.finding.raw,
+      verification: strings.verification.raw,
+      evidence: [{ label: strings.label.raw, value: strings.value.raw }],
+      changes: [{ path: strings.path.raw, op: 'replace', before: strings.before.raw, after: strings.after.raw }],
+    },
+  };
+
+  it('draws every string as escaped text, and nothing of it as markup, a link or a control', async () => {
+    const { prompt } = await showWire(hostile);
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+
+    for (const { drawn } of [strings.title, strings.message, strings.checkTitle, strings.finding, strings.verification, strings.label, strings.value, strings.path, strings.before, strings.after]) {
+      expect(prompt.getAllByText(drawn).length).toBeGreaterThan(0);
+    }
+
+    for (const { drawn } of [strings.name, strings.kind, strings.meta]) {
+      expect(prompt.getAllByText(content => content.includes(drawn)).length).toBeGreaterThan(0);
+    }
+
+    expect(hiddenIn(document.body)).toEqual([]);
+    for (const markup of ['img', 'a', 'script', 'iframe', 'object', 'embed', 'link', 'style', 'form']) {
+      expect(document.body.querySelector(markup)).toBeNull();
+    }
+
+    expect(Reflect.get(globalThis, 'injected')).toBeUndefined();
+  });
+
+  it('keeps the words of the host and the commands to the host, whatever a check says', async () => {
+    const { prompt } = await showWire({
+      ...fixRun, context: { ...fixRun.context, message: 'Allow', checkTitle: 'Cancel', verification: 'Why', evidence: [{ label: 'Details', value: 'Allow' }] },
+    });
+    expect(prompt.getAllByRole('button').map(button => (button.textContent ?? '').replace(/Wait a moment to enable.*$/, ''))).toEqual(['Details', 'Cancel', 'Scale up']);
+    expect(prompt.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Scale Deployment grafana?', 'Why', 'Changes (5)', 'Details']);
+    // What a check wrote is inside its quote or its evidence row, and nowhere else.
+    expect(within(prompt.getByRole('region', { name: 'Why' })).getAllByText('Allow').map(element => element.closest('blockquote, dd') !== null)).toEqual([true, true]);
+  });
+
+  it('asks for a word of the host’s where the name cannot be typed, and draws nothing of it unescaped', async () => {
+    const { prompt } = await showWire(hostile);
+    const field = prompt.getByRole('textbox');
+    expect(hiddenIn(document.body)).toEqual([]);
+    expect(field.getAttribute('aria-label') ?? '').not.toMatch(hiddenCharacters);
+    expect(prompt.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('refuses markup and an unescaped control in what the page reads from the host', async () => {
+    for (const member of ['<img src=x>', '\u202E']) {
+      const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, message: member } });
+      expect(prompt.queryByRole('img', { name: '' })).toBeNull();
+      expect(hiddenIn(document.body)).toEqual([]);
+      cleanup();
+    }
+  });
+});
+
+describe('the next window for a question that is long', () => {
+  async function opening(wire: Record<string, unknown>) {
+    const { prompt } = await showWire(wire);
+    return prompt;
+  }
+
+  it('cuts what a plugin wrote in the header, says how much, and keeps the whole text in the details', async () => {
+    const title = `${'t'.repeat(120)}${'u'.repeat(30)}`;
+    const message = `${'m'.repeat(300)}${'n'.repeat(500)}`;
+    const subject = { name: 'grafana', kind: 'k'.repeat(60), meta: 'c'.repeat(80) };
+    const prompt = await opening({ ...fixRun, title, message, subject });
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent(/^t{120}$/);
+    expect(prompt.getByText('…30 more characters')).toBeVisible();
+    expect(prompt.getByText('m'.repeat(300))).toBeVisible();
+    expect(prompt.getByText('…500 more characters')).toBeVisible();
+    // The kind is cut at 48 and the connection at 72, apart: a long kind never takes the connection's place in the line.
+    expect(prompt.getByText(`${'k'.repeat(48)} · ${'c'.repeat(72)}`)).toBeVisible();
+    expect(prompt.getByText('…20 more characters')).toBeVisible();
+
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getAllByText(title).length).toBeGreaterThan(0);
+    expect(prompt.getAllByText(message).length).toBeGreaterThan(0);
+    expect(prompt.getByText('Subject type', { selector: 'dt' }).nextElementSibling).toHaveTextContent('k'.repeat(60));
+    expect(prompt.getByText('Subject connection', { selector: 'dt' }).nextElementSibling).toHaveTextContent('c'.repeat(80));
+  });
+
+  it('never cuts in the middle of a pair', async () => {
+    const prompt = await opening({ ...fixRun, title: `${'t'.repeat(119)}😀${'u'.repeat(5)}` });
+    const heading = prompt.getByRole('heading', { level: 1 });
+    // A cut at 120 would leave the first half of the pair: the pair stays out, and is counted as the two units it is.
+    expect(heading).toHaveTextContent(/^t{119}$/);
+    expect(prompt.getByText('…7 more characters')).toBeVisible();
+    expect(heading.textContent).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+    expect(heading.textContent).not.toContain('⟦');
+  });
+
+  it('draws a question that names no subject, an origin or a context in full, as it always was', async () => {
+    const message = 'm'.repeat(1200);
+    privateChannel(Response.json({ request: { ...request, kind: 'window', effect: 'write', title: 't'.repeat(300), message }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    const prompt = within(await findPrompt());
+    expect(prompt.getByText(message)).toBeVisible();
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent('t'.repeat(300));
+    expect(document.querySelector('[data-cut]')).toBeNull();
+  });
+});
+
+it.each([
+  { problem: 'a subject that is not an object', overrides: { subject: 'grafana' } },
+  { problem: 'a subject that is null', overrides: { subject: null } },
+  { problem: 'a subject that is a list', overrides: { subject: ['grafana', 'Deployment', ''] } },
+  { problem: 'a subject without a name', overrides: { subject: { name: '', kind: 'Deployment', meta: '' } } },
+  { problem: 'a subject without a kind', overrides: { subject: { name: 'grafana', meta: '' } } },
+  { problem: 'a subject with a member of another type', overrides: { subject: { name: 'grafana', kind: 7, meta: '' } } },
+  { problem: 'a subject with a member the page does not know', overrides: { subject: { name: 'grafana', kind: 'Deployment', meta: '', href: 'https://example.test' } } },
+  { problem: 'an origin of a kind the page does not know', overrides: { origin: { ...fixRun.origin, kind: 'automation' } } },
+  { problem: 'an origin without its check', overrides: { origin: { kind: 'fix', checkVersion: '', findingID: 'f', fixID: 'x' } } },
+  { problem: 'an origin with a hash of another type', overrides: { origin: { ...fixRun.origin, evidenceHash: 1 } } },
+  { problem: 'an origin with a member the page does not know', overrides: { origin: { ...fixRun.origin, grant: 'g' } } },
+  { problem: 'a context without its check', overrides: { context: { message: 'm' } } },
+  { problem: 'a context with a title of another type', overrides: { context: { ...fixRun.context, checkTitle: 3 } } },
+  { problem: 'a context with a member the page does not know', overrides: { context: { ...fixRun.context, risk: 'low' } } },
+  { problem: 'evidence that is not a list', overrides: { context: { ...fixRun.context, evidence: 'Replicas' } } },
+  { problem: 'an evidence row of another type', overrides: { context: { ...fixRun.context, evidence: [{ label: 'Replicas', value: 3 }] } } },
+  { problem: 'an evidence row with a member the page does not know', overrides: { context: { ...fixRun.context, evidence: [{ label: 'a', value: 'b', link: 'c' }] } } },
+  { problem: 'changes that are not a list', overrides: { context: { ...fixRun.context, changes: {} } } },
+  { problem: 'a change with an op the page does not know', overrides: { context: { ...fixRun.context, changes: [{ path: '/a', op: 'move', before: '1' }] } } },
+  { problem: 'a change with a value of another type', overrides: { context: { ...fixRun.context, changes: [{ path: '/a', op: 'replace', before: 1, after: '2' }] } } },
+  { problem: 'a change without a path', overrides: { context: { ...fixRun.context, changes: [{ op: 'add', after: '1' }] } } },
+  { problem: 'a change with a member the page does not know', overrides: { context: { ...fixRun.context, changes: [{ path: '/a', op: 'add', after: '1', note: 'n' }] } } },
+  { problem: 'a negative count of omitted changes', overrides: { context: { ...fixRun.context, omittedChanges: -1 } } },
+  { problem: 'a fraction for a count of omitted changes', overrides: { context: { ...fixRun.context, omittedChanges: 1.5 } } },
+  { problem: 'a text for a count of omitted changes', overrides: { context: { ...fixRun.context, omittedChanges: '2' } } },
+  { problem: 'a preview time that is not an instant', overrides: { context: { ...fixRun.context, previewedAt: 'yesterday' } } },
+  { problem: 'a preview time that is a number', overrides: { context: { ...fixRun.context, previewedAt: 1765803605123 } } },
+  { problem: 'a preview time that is not a date', overrides: { context: { ...fixRun.context, previewedAt: '2026-13-45T25:61:61Z' } } },
+  { problem: 'changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined } } },
+  { problem: 'omitted changes that no preview made', overrides: { context: { ...fixRun.context, changes: undefined, previewedAt: undefined } } },
+  { problem: 'an unchecked mark that is false', overrides: { context: { ...fixRun.context, unchecked: false } } },
+  { problem: 'an unchecked mark of another type', overrides: { context: { ...fixRun.context, unchecked: 'yes' } } },
+  { problem: 'server changes that are not a list', overrides: { context: { ...fixRun.context, serverChanges: {} } } },
+  { problem: 'a negative count of server changes', overrides: { context: { ...fixRun.context, omittedServerChanges: -1 } } },
+  { problem: 'a count of server changes that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, omittedServerChanges: 1 } } },
+  { problem: 'server changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, serverChanges: [{ path: '/a', op: 'add' }] } } },
+  { problem: 'server changes beside a mark that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, serverChanges: [{ path: '/a', op: 'add' }] } } },
+  { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
+  { problem: 'an empty page origin', overrides: { pageOf: '' } },
+  { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },
+  { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
+])('offers no approval for a question with $problem', async ({ overrides }) => {
+  const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Scale up' })).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+it('reads an instant with any number of digits of fraction, and an offset', async () => {
+  for (const [at, clock] of [['2026-12-15T13:00:05Z', '13:00:05'], ['2026-12-15T13:00:05.1Z', '13:00:05'], ['2026-12-15T15:00:05.999999999+02:00', '13:00:05']]) {
+    vi.stubEnv('TZ', 'UTC');
+    privateChannel(Response.json({ request: { ...fixRun, context: { ...fixRun.context, previewedAt: at } }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(within(await findPrompt()).getByText(clock)).toBeVisible();
+    cleanup();
+  }
+});
+
+describe('the next window for what depends on the target of a destructive request', () => {
+  const counted = { total: { n: 5 }, byType: [{ type: 'Pod', n: 3 }, { type: 'ReplicaSet', n: 2 }] };
+  const section = async (counts: unknown, wire: Record<string, unknown> = removal) => {
+    const { prompt } = await showWire({ ...wire, dependentCounts: counts });
+    return { prompt, dependents: within(prompt.getByRole('region', { name: 'Dependents' })) };
+  };
+
+  it('says how many resources depend on the one target, by type, in a section ahead of the details', async () => {
+    const { prompt, dependents } = await section(counted);
+    expect(dependents.getByRole('heading', { level: 2, name: 'Dependents' })).toBeVisible();
+    expect(dependents.getByText('The graph counted 5 dependency links to this.')).toBeVisible();
+    expect(dependents.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+    const types = within(dependents.getByLabelText('Dependents by type')).getByRole('list');
+    expect(types).toHaveTextContent('Pod: 3');
+    expect(types).toHaveTextContent('ReplicaSet: 2');
+    expect(dependents.queryByText('Not counted')).toBeNull();
+    expect(follows(dependents.getByRole('heading', { level: 2 }), prompt.getByRole('button', { name: 'Details' }))).toBe(true);
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('says that the graph gave no count, and never that nothing depends on the target', async () => {
+    const { dependents } = await section({ reason: 'notCounted' });
+    expect(dependents.getByText('The graph gave no count of what depends on this, so nothing can be said about it.')).toBeVisible();
+    expect(dependents.getByText('Not counted')).toBeVisible();
+    expect(dependents.queryByText(/counted no dependency/)).toBeNull();
+    expect(dependents.queryByText(/not checked again/)).toBeNull();
+    expect(dependents.queryByRole('list')).toBeNull();
+  });
+
+  it('says none only for a graph that read everything, and never for one that did not', async () => {
+    const exact = await section({ total: { n: 0 } });
+    expect(exact.dependents.getByText('The graph counted no dependency links to this.')).toBeVisible();
+    expect(exact.dependents.queryByText('Partly counted')).toBeNull();
+    cleanup();
+    const partial = await section({ total: { n: 0 }, partial: true });
+    expect(partial.dependents.getByText('The graph counted no dependency links to this. The graph does not cover everything that could depend on this.')).toBeVisible();
+    expect(partial.dependents.getByText('Partly counted')).toBeVisible();
+  });
+
+  it('says at least when a bound stopped the count, for the total and for a type', async () => {
+    const { dependents } = await section({ total: { n: 50000, atLeast: true }, byType: [{ type: 'Pod', n: 50000, atLeast: true }], omittedTypes: 2 });
+    expect(dependents.getByText('The graph counted at least 50000 dependency links to this.')).toBeVisible();
+    expect(dependents.getByLabelText('Dependents by type')).toHaveTextContent('Pod: at least 50000');
+    expect(dependents.getByText('+2 more not shown')).toBeVisible();
+  });
+
+  it('draws a type name as quoted data, escaped, and never inside a sentence of the host', async () => {
+    const { dependents } = await section({ total: { n: 1 }, byType: [{ type: `Pod\u202E${inert}`, n: 1 }] });
+    const quoted = dependents.getByLabelText('Dependents by type').closest('blockquote');
+    expect(quoted).not.toBeNull();
+    expect(quoted).toHaveTextContent(`Pod⟦U+202E⟧${inert}: 1`);
+    expect(document.body.querySelector('img')).toBeNull();
+    expect(dependents.getByText('The graph counted 1 dependency link to this.')).toBeVisible();
+  });
+
+  it('draws the question as it was when the member is absent', async () => {
+    const { prompt } = await showWire(removal);
+    expect(prompt.queryByRole('region', { name: 'Dependents' })).toBeNull();
+    await person().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.queryByText('Counted by the graph')).toBeNull();
+  });
+
+  it('puts the same counts in the rows of the details', async () => {
+    const { prompt } = await section(counted);
+    await person().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getByText('Counted by the graph', { selector: 'dt' }).nextElementSibling).toHaveTextContent('The graph counted 5 dependency links to this.');
+  });
+
+  it.each([
+    { member: 'a negative total', counts: { total: { n: -1 } } },
+    { member: 'a fractional total', counts: { total: { n: 1.5 } } },
+    { member: 'a total and a reason', counts: { total: { n: 1 }, reason: 'notCounted' } },
+    { member: 'neither a total nor a reason', counts: {} },
+    { member: 'a reason the page does not know', counts: { reason: 'pending' } },
+    { member: 'types with no total', counts: { reason: 'notCounted', byType: [{ type: 'Pod', n: 1 }] } },
+    { member: 'a member it does not know', counts: { total: { n: 1 }, names: ['pod-1'] } },
+    { member: 'a type with a member it does not know', counts: { total: { n: 1 }, byType: [{ type: 'Pod', n: 1, name: 'pod-1' }] } },
+    { member: 'a type with no count', counts: { total: { n: 1 }, byType: [{ type: 'Pod', n: 0 }] } },
+    { member: 'an empty type name', counts: { total: { n: 1 }, byType: [{ type: '', n: 1 }] } },
+    { member: 'more types than the host lists', counts: { total: { n: 17 }, byType: Array.from({ length: 17 }, (_, index) => ({ type: `Type${String(index)}`, n: 1 })) } },
+    { member: 'a partial that is not a flag', counts: { total: { n: 1 }, partial: 'yes' } },
+    { member: 'an exact zero with a type under it', counts: { total: { n: 0 }, byType: [{ type: 'Pod', n: 1 }] } },
+    { member: 'types that add up to more than an exact total', counts: { total: { n: 2 }, byType: [{ type: 'Pod', n: 2 }, { type: 'Node', n: 1 }] } },
+    { member: 'a type that is bounded under an exact total', counts: { total: { n: 2 }, byType: [{ type: 'Pod', n: 2, atLeast: true }] } },
+    { member: 'a type listed twice', counts: { total: { n: 4 }, byType: [{ type: 'Pod', n: 2 }, { type: 'Pod', n: 2 }] } },
+    { member: 'more types left out than the total leaves room for', counts: { total: { n: 3 }, byType: [{ type: 'Pod', n: 3 }], omittedTypes: 1 } },
+  ])('refuses a question that carries $member', async ({ counts }) => {
+    const fetch = privateChannel(Response.json({ request: { ...removal, dependentCounts: counts }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+  });
+
+  it.each([
+    { question: 'a write', wire: { ...removal, effect: 'write' } },
+    { question: 'an agent’s', wire: { ...request } },
+    { question: 'a batch', wire: { ...nativeBatch, argumentsJSON: batchArguments([batchTarget(1)]) } },
+  ])('refuses the count on $question question, which the host never counts', async ({ wire }) => {
+    const fetch = privateChannel(Response.json({ request: { ...wire, dependentCounts: counted }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+  });
+
+  describe('in a deletion', () => {
+    const evidence = (counts: unknown, index = 1) => ({ ...deleteTarget(index), evidence: { dependentCounts: counts } });
+    const single = (counts: unknown) => ({ ...singleNativeDelete, argumentsJSON: deleteArguments([evidence(counts)]) });
+
+    it('shows the count of the one target beside its exact list, outside the details as well', async () => {
+      const { prompt } = await showWire(single(counted));
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('The graph counted 5 dependency links to this.')).toBeVisible();
+      await person().click(prompt.getByRole('button', { name: 'Details' }));
+      expect(prompt.getByText('Counted by the graph', { selector: 'dt' }).nextElementSibling).toHaveTextContent('The graph counted 5 dependency links to this.');
+    });
+
+    it('says the graph gave no count for a target that has none, and never reads it as none', async () => {
+      const { prompt } = await showWire(single({ reason: 'notCounted' }));
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText(/gave no count/)).toBeVisible();
+      expect(prompt.queryByText(/counted no dependency/)).toBeNull();
+    });
+
+    it('keeps the counts of each target of several with the target, in the details', async () => {
+      const { prompt } = await showWire({
+        ...nativeDelete,
+        argumentsJSON: deleteArguments([evidence(counted), { ...deleteTarget(2), evidence: { dependentCounts: { reason: 'notCounted' } } }]),
+      });
+      await person().click(prompt.getByRole('button', { name: 'Details' }));
+      const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
+      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
+      expect(targets[1]).toHaveTextContent('The graph gave no count of what depends on this');
+    });
+
+    it('says, ahead of the details, how many of several targets have dependents, and never adds an uncounted target up as none', async () => {
+      const { prompt } = await showWire({
+        ...nativeDelete,
+        argumentsJSON: deleteArguments([
+          evidence(counted),
+          { ...deleteTarget(2), evidence: { dependentCounts: { reason: 'notCounted' } } },
+          evidence({ total: { n: 0 } }, 3),
+          evidence({ total: { n: 0 }, partial: true }, 4),
+        ]),
+      });
+      const section = within(prompt.getByRole('region', { name: 'Dependents' }));
+      expect(section.getByText('At least 1 of 4 targets have dependency links; 2 not counted in full.')).toBeVisible();
+      expect(section.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+      expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('says that no target could be assessed, and not that none has dependents', async () => {
+      const { prompt } = await showWire({
+        ...nativeDelete,
+        argumentsJSON: deleteArguments([evidence({ reason: 'notCounted' }), evidence({ reason: 'notCounted' }, 2)]),
+      });
+      const section = within(prompt.getByRole('region', { name: 'Dependents' }));
+      expect(section.getByText('No targets could be assessed.')).toBeVisible();
+      expect(section.queryByText(/0 of 2/)).toBeNull();
+    });
+
+    it('says everything that was counted as it is, without a mark for what was not', async () => {
+      const { prompt } = await showWire({ ...nativeDelete, argumentsJSON: deleteArguments([evidence(counted), evidence({ total: { n: 2 } }, 2)]) });
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('2 of 2 targets have dependency links.')).toBeVisible();
+    });
+
+    it('still says the plugin gave no evidence when only the graph counted', async () => {
+      const { prompt } = await showWire({ ...nativeDelete, argumentsJSON: deleteArguments([evidence(counted), evidence({ total: { n: 1 } }, 2)]) });
+      await person().click(prompt.getByRole('button', { name: 'Details' }));
+      const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
+      expect(targets[0]).toHaveTextContent('Deletion evidence unavailable.');
+      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
+    });
+
+    it('refuses evidence whose count is malformed', async () => {
+      const fetch = privateChannel(Response.json({ request: single({ total: { n: 1 }, reason: 'notCounted' }), challenge }));
+      render(<ConsentPage Confirm={NextActionConfirm} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+    });
+  });
+
+  describe('in a batch of a destructive action', () => {
+    const destructiveBatch = (targets: readonly unknown[], effect = 'destructive') => ({ ...nativeBatch, effect, argumentsJSON: batchArguments(targets) });
+
+    it('shows the count that each target carries', async () => {
+      const { prompt } = await showWire(destructiveBatch([
+        { ...batchTarget(1), dependentCounts: counted },
+        { ...batchTarget(2), dependentCounts: { reason: 'notCounted' } },
+      ]));
+      await person().click(prompt.getByRole('button', { name: 'Details' }));
+      const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
+      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
+      expect(targets[1]).toHaveTextContent('The graph gave no count of what depends on this');
+      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('At least 1 of 2 targets have dependency links; 1 not counted in full.')).toBeVisible();
+    });
+
+    it('refuses a count on the target of a batch that is not destructive', async () => {
+      const fetch = privateChannel(Response.json({ request: destructiveBatch([{ ...batchTarget(1), dependentCounts: counted }], 'write'), challenge }));
+      render(<ConsentPage Confirm={NextActionConfirm} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+    });
+  });
+});
+
+// What the page sends the host about its window, in order.
+const sizeCall = (url: string, height?: number) => [url, {
+  method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+  headers: { 'Content-Type': 'application/json' }, body: height === undefined ? '{}' : JSON.stringify({ height }),
+}];
+const windowCalls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url === renderedURL || url === resizeURL);
+const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url);
+
+it('tells the host once that the prompt is drawn, and not before there is a prompt', async () => {
+  const fetch = privateChannel(Response.json({ request, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(urls(fetch)).toEqual([requestURL]);
+  await findPrompt();
+  await vi.waitFor(() => {
+    expect(urls(fetch)).toEqual([requestURL, renderedURL]); 
+  });
+  // jsdom has no layout, so the page has no height to give.
+  expect(fetch).toHaveBeenLastCalledWith(...sizeCall(renderedURL));
+  await userEvent.setup().keyboard('{Escape}');
+  await screen.findByText('Decision sent.');
+  expect(urls(fetch).filter(url => url === renderedURL)).toHaveLength(1);
+});
+
+it('still offers the decision when the host rejects the rendered signal', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+    url === requestURL ? Response.json({ request, challenge })
+      : new Response(null, { status: url === renderedURL || url === resizeURL ? 410 : 204 })
+  ));
+  vi.stubGlobal('fetch', fetch);
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  await userEvent.setup().click(within(await findPrompt()).getByRole('button', { name: 'Details' }));
+  await userEvent.setup().keyboard('{Escape}');
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, false);
+});
+
+describe('window height', () => {
+  const reporter: { say?: ActionConfirmProps['onContentHeight'] } = {};
+  // A page that reports 333 as soon as it is drawn, and whatever else the test says later.
+  function Reports({ onContentHeight, onDecision }: ActionConfirmProps) {
+    useLayoutEffect(() => {
+      reporter.say = onContentHeight;
+      onContentHeight?.(333);
+    }, [onContentHeight]);
+    return <button type="button" onClick={() => {
+      onDecision(false); 
+    }}>Cancel</button>;
+  }
+
+  async function drawn(Confirm: typeof Reports | typeof NextActionConfirm | typeof CurrentActionConfirm = Reports) {
+    const fetch = privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={Confirm} />);
+    await waitFor(() => {
+      expect(urls(fetch)).toContain(renderedURL); 
+    });
+    return fetch;
+  }
+
+  it('gives the host the content height with the rendered signal', async () => {
+    const fetch = await drawn();
+    expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 333)]);
+  });
+
+  it('sends each later height as a resize, once, in order', async () => {
+    const fetch = await drawn();
+    reporter.say?.(333);
+    reporter.say?.(480);
+    reporter.say?.(480);
+    reporter.say?.(260);
+    await waitFor(() => {
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 333), sizeCall(resizeURL, 480), sizeCall(resizeURL, 260)]);
+    });
+  });
+
+  it('holds a resize until the host has answered the rendered signal', async () => {
+    let answerRendered: () => void = () => undefined;
+    const fetch = vi.fn<typeof globalThis.fetch>(async url => {
+      if (url === requestURL) {
+        return Response.json({ request, challenge });
+      }
+
+      if (url === renderedURL) {
+        await new Promise<void>(resolve => {
+          answerRendered = () => {
+            resolve();
+          };
+        });
+      }
+
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<ConsentPage Confirm={Reports} />);
+    await waitFor(() => {
+      expect(urls(fetch)).toEqual([requestURL, renderedURL]); 
+    });
+    reporter.say?.(480);
+    // A page that did not wait would have sent it by now, or one tick later.
+    await act(async () => undefined);
+    expect(urls(fetch)).toEqual([requestURL, renderedURL]);
+    answerRendered();
+    await waitFor(() => {
+      expect(urls(fetch)).toEqual([requestURL, renderedURL, resizeURL]); 
+    });
+    expect(fetch.mock.calls.at(-1)).toEqual(sizeCall(resizeURL, 480));
+  });
+
+  it('puts the height it has when fonts are ready into the rendered signal', async () => {
+    let fontsReady: () => void = () => undefined;
+    Object.defineProperty(document, 'fonts', {
+      configurable: true, value: { ready: new Promise<void>(resolve => {
+        fontsReady = () => {
+          resolve();
+        };
+      }) },
+    });
+    const fetch = privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={Reports} />);
+    await screen.findByRole('button', { name: 'Cancel' });
+    // Fonts change where lines break: the page says so before they are in, and the host hears only the last.
+    reporter.say?.(350);
+    expect(windowCalls(fetch)).toEqual([]);
+    fontsReady();
+    await waitFor(() => {
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 350)]); 
+    });
+  });
+
+  it('has no height to give for a page that never reports one', async () => {
+    for (const Confirm of [CurrentActionConfirm, NextActionConfirm]) {
+      const fetch = await drawn(Confirm);
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL)]);
+      cleanup();
+    }
+  });
+
+  it('still takes the decision when the host refuses a resize', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+      url === requestURL ? Response.json({ request, challenge })
+        : new Response(null, { status: url === resizeURL ? 410 : 204 })
+    ));
+    vi.stubGlobal('fetch', fetch);
+    render(<ConsentPage Confirm={Reports} />);
+    await waitFor(() => {
+      expect(urls(fetch)).toContain(renderedURL); 
+    });
+    reporter.say?.(480);
+    await waitFor(() => {
+      expect(urls(fetch)).toContain(resizeURL); 
+    });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, false);
+  });
+
+  describe('of the next page', () => {
+    // A 300 px window in which the header, the footer and the gaps leave the scroller 140 px: it holds the details
+    // or the bare bar of the disclosure, whatever fits. The content is as tall as it is, not as tall as its scroller.
+    function layout(content: { collapsed: number; open: number }) {
+      const isDisclosure = (element: Element) => element.getAttribute('data-ov-part') === 'disclosure';
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function clientHeight(this: Element) {
+        if (this.getAttribute('role') === 'alertdialog') {
+          return 300;
+        }
+
+        return this.firstElementChild && isDisclosure(this.firstElementChild) ? 140 : 0;
+      });
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
+        const height = !isDisclosure(this) ? 0 : this.getAttribute('data-ov-open') === 'true' ? content.open : content.collapsed;
+        return { height, width: 460, x: 0, y: 0, top: 0, left: 0, right: 460, bottom: height, toJSON: () => ({}) };
+      });
+    }
+
+    it('reports the height its content needs, and a new one each time the details open or close', async () => {
+      layout({ collapsed: 40, open: 400.4 });
+      const fetch = await drawn(NextActionConfirm);
+      // 300 - 140 + 40: the page, less the scroller's slack.
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 200)]);
+
+      const user = userEvent.setup();
+      const details = within(await findPrompt()).getByRole('button', { name: 'Details' });
+      await user.click(details);
+      // The details do not fit the scroller: the window needs the page's height plus what the scroller cannot show.
+      await waitFor(() => {
+        expect(windowCalls(fetch).at(-1)).toEqual(sizeCall(resizeURL, 561)); 
+      });
+      await user.click(details);
+      await waitFor(() => {
+        expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 200), sizeCall(resizeURL, 561), sizeCall(resizeURL, 200)]);
+      });
+    });
+  });
+});

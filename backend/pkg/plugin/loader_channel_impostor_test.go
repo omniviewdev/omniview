@@ -119,6 +119,8 @@ func TestCreateBackendRefusesServerThatDoesNotHoldItsAdvertisedCertificate(t *te
 	backend, err := pm.createBackend("impostor-test", config.PluginMeta{ID: "impostor-test"}, root)
 	require.NoError(t, err, "go-plugin dials lazily; the refusal comes with the first call")
 	defer backend.Kill()
+	// The rejected channel cannot carry a graceful shutdown. End the child before reaping it.
+	defer pm.quit.cancel()
 	external, ok := backend.(*types.ExternalBackend)
 	require.True(t, ok)
 	raw, err := external.Dispense("lifecycle")

@@ -1,0 +1,72 @@
+@layer ov.components {
+  /* One lane of controls in a pane: a flex line centred on its height, the controls 2 px apart as a quiet row of squares, the end group at the end. It paints
+     nothing and has no margin: the gap around it is the view's. */
+  .root {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+    min-height: var(--ov-control-height);
+    margin: 0;
+    padding: 0;
+  }
+
+  .root[data-ov-size='compact'] {
+    min-height: var(--ov-row-target);
+  }
+
+  .end {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+    margin-inline-start: auto;
+  }
+
+  /* The focused control is above its neighbours, 2 px away, whose fill would paint over its ring. */
+  .root > :focus-visible,
+  .end > :focus-visible {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Between two groups: a 1 px rule as high as the glyph slot, with 4 px of air on each side. */
+  .separator {
+    flex: none;
+    align-self: center;
+    box-sizing: border-box;
+    inline-size: 1px;
+    block-size: var(--ov-glyph-size);
+    margin-inline: var(--ov-spacing-4);
+    background-color: var(--ov-border-subtle);
+  }
+
+  /* The toggle draws its corner marks over its own square. */
+  .toggle {
+    position: relative;
+  }
+
+  /* A count rides on the corner: it takes no room, so a pressed and an unpressed toggle are the same box. */
+  .badge {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    display: inline-flex;
+    transform: translate(25%, -25%);
+    pointer-events: none;
+  }
+
+  /* The dot: the accent says the control is doing something. 6 px, on the corner. */
+  .dot {
+    position: absolute;
+    inset-block-start: var(--ov-spacing-4);
+    inset-inline-end: var(--ov-spacing-4);
+    box-sizing: border-box;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background-color: var(--ov-accent);
+    pointer-events: none;
+  }
+}

@@ -23,13 +23,14 @@ import { defineConfig, loadConfigFromFile, type UserConfig } from 'vite';
 import path from 'node:path';
 
 import { benchBootstrap, instrumentEntry, recordResolvedConfig, servePluginAssets } from './harness-plugins.mjs';
-import { pluginAssetDirectory, pluginMetadataFile } from './plugin-bundle.mjs';
+import { pluginAssetDirectory, pluginMetadataFile, pluginMetadataModule } from './plugin-bundle.mjs';
 import { wailsBindingIndex } from '../vite/wails-binding-index';
 
 const here = import.meta.dirname;
 const harnessRoot = path.resolve(here, '../..');
 const root = process.env.OV_BENCH_APP_ROOT ? path.resolve(process.env.OV_BENCH_APP_ROOT) : harnessRoot;
 const archiveSmoke = process.env.OV_PLUGIN_ARCHIVE_SMOKE === '1';
+const nextArchive = archiveSmoke && process.env.OMNIVIEW_UI === 'next';
 
 function selectedReact(): 'normal' | 'profiling' {
   if (archiveSmoke) return 'normal';
@@ -40,7 +41,7 @@ function selectedReact(): 'normal' | 'profiling' {
 const react = selectedReact();
 
 function selectedMinify(): UserConfig['build'] {
-  const value = process.env.OV_BENCH_MINIFY ?? 'app';
+  const value = archiveSmoke ? 'app' : process.env.OV_BENCH_MINIFY ?? 'app';
   if (value === 'app') return {};
   if (value === 'on') return { minify: 'esbuild' };
   if (value === 'off') return { minify: false };
@@ -77,14 +78,20 @@ export default defineConfig(async () => {
   const outDir = process.env.OV_BENCH_DIST ? path.resolve(process.env.OV_BENCH_DIST) : path.join(here, 'dist');
   return {
     ...app,
-    root,
+    // The next production build serves ui-next/index.html, not the repository's index.html.
+    root: nextArchive ? app.root : root,
     // The app's Vitest settings mean nothing here.
     test: undefined,
     // A checkout other than the harness's must not receive the optimizer cache either.
     ...(root === harnessRoot ? {} : { cacheDir: path.join(outDir, '..', 'vite-cache') }),
     plugins: [
       benchBootstrap(),
-      instrumentEntry({ root, here, react }),
+      {
+        name: 'ov-bench-plugin-metadata',
+        resolveId: (id: string) => (id === 'virtual:bench-kubernetes-plugin' ? '\0bench-kubernetes-plugin' : null),
+        load: (id: string) => (id === '\0bench-kubernetes-plugin' ? pluginMetadataModule(pluginMetadata) : null),
+      },
+      instrumentEntry({ root, here, react, nextArchive }),
       wailsBindingIndex(bindingsRoot),
       servePluginAssets(pluginAssetDirs),
       recordResolvedConfig(),
@@ -96,7 +103,6 @@ export default defineConfig(async () => {
       // share that checkout's single copy of these packages, never this one's.
       dedupe: [...new Set([...(app.resolve?.dedupe ?? []), 'react', 'react-dom', '@wailsio/runtime'])],
       alias: [
-        { find: 'virtual:bench-kubernetes-plugin', replacement: pluginMetadata },
         ...(react === 'profiling' ? [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] : []),
         ...alias,
       ],

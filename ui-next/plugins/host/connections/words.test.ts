@@ -1,7 +1,11 @@
-import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v1';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
-import type { ConnectionState } from './types';
-import { faceOf, failureOf, nameOf, outcomeOfStatus, safeReason, stateOfReadiness, type FailedState } from './words';
+import { NAME_MAX } from '../connectionName';
+import type { ConnectionBusy, ConnectionState, HostConnection } from './types';
+import { DETAIL_MAX, detailOf, faceOf, failureOf, isCredentialRefusal, labelsOf, nameOf, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, type FailedState } from './words';
 
 // The words of a connection (words.ts): what each state is called, what the host's answers (a readiness word, an `apperror` envelope, a status) come to, and the one line a person may be shown about a failure.
 // No runtime and no host: the envelopes are the ones the host sends, and the errors are delivered the way the runtime delivers them.
@@ -46,11 +50,12 @@ const wails = (body: Body): Error => Object.assign(new Error(JSON.stringify(body
 const FALLBACKS: Readonly<Record<FailedState, string>> = {
   unauthorized: 'The connection needs you to sign in.',
   forbidden: 'You do not have access to this connection.',
+  certificate: 'The certificate of the server could not be verified.',
   unreachable: 'The server did not answer.',
   failed: 'The connection did not start.',
 };
 
-/** Every way an envelope can say what class a failure is, and what class that is. The checks run in order: sign-in, then access, then a server that does not answer. */
+/** Every way an envelope can say what class a failure is, and what class that is. The checks run in order: sign-in, then access, then a certificate, then a server that does not answer. */
 const CLASSES: Array<[name: string, state: FailedState, patch: Partial<AppError>]> = [
   ['a 401', 'unauthorized', { status: 401 }],
   ['the code UNAUTHORIZED', 'unauthorized', { code: 'UNAUTHORIZED' }],
@@ -58,6 +63,7 @@ const CLASSES: Array<[name: string, state: FailedState, patch: Partial<AppError>
   ['a 403', 'forbidden', { status: 403 }],
   ['the code FORBIDDEN', 'forbidden', { code: 'FORBIDDEN' }],
   ['the type of a forbidden resource', 'forbidden', { type: 'omniview:resource/forbidden' }],
+  ['the code CERTIFICATE_ERROR, on the envelope the host sends for it (a failed connection, a 502, reconnect)', 'certificate', { code: 'CERTIFICATE_ERROR', type: 'omniview:connection/failed', status: 502, recovery: 'reconnect' }],
   ['a recovery of reconnect', 'unreachable', { recovery: 'reconnect' }],
   ['the type of a failed connection', 'unreachable', { type: 'omniview:connection/failed' }],
   ['the type of a timeout', 'unreachable', { type: 'omniview:resource/timeout' }],
@@ -83,6 +89,7 @@ describe('faceOf', () => {
     ['disconnected', 'stopped', 'Disconnected'],
     ['unauthorized', 'attention', 'Needs sign-in'],
     ['forbidden', 'error', 'Access denied'],
+    ['certificate', 'error', 'Certificate problem'],
     ['unreachable', 'error', 'Not responding'],
     ['failed', 'error', 'Connection failed'],
   ] as const)('says %s with the role %s and the word "%s"', (state, role, word) => {
@@ -90,7 +97,7 @@ describe('faceOf', () => {
   });
 
   it('has one word for each state, so that no two states are told apart by their glyph alone', () => {
-    const everyState: Readonly<Record<ConnectionState, true>> = { connected: true, connecting: true, disconnected: true, unauthorized: true, forbidden: true, unreachable: true, failed: true };
+    const everyState: Readonly<Record<ConnectionState, true>> = { connected: true, connecting: true, disconnected: true, unauthorized: true, forbidden: true, certificate: true, unreachable: true, failed: true };
     const states = Object.keys(everyState) as ConnectionState[];
 
     const words = states.map((state) => faceOf(state).word);
@@ -176,6 +183,50 @@ describe('nameOf', () => {
 
     expect(nameOf(connection)).toBe('Unnamed connection');
   });
+
+  // N2 of the review of HM3b: the host's own list is one of the two places a name comes in (the other is a page's lane, `connectionName.test.ts`), and Home's rows, the picker's options and the palette's rows all draw what this says.
+  it('is clipped to NAME_MAX characters, the cut said by an ellipsis, so that a name of a million characters never reaches a row, an option or a heading', () => {
+    expect(nameOf({ name: 'n'.repeat(1_000_000) })).toBe(`${'n'.repeat(NAME_MAX - 1)}…`);
+    expect(nameOf({ name: `  ${'n'.repeat(NAME_MAX + 1)}  ` })).toHaveLength(NAME_MAX);
+  });
+
+  it('keeps a name whole that a person could have given a connection: up to NAME_MAX characters, a hundred and ten among them', () => {
+    for (const length of [1, 24, 25, 110, NAME_MAX]) {
+      const name = `a${'b'.repeat(length - 1)}`;
+      expect(nameOf({ name }), String(length)).toBe(name);
+    }
+  });
+});
+
+describe('detailOf', () => {
+  it('is the plugin\'s secondary text, as the plugin gave it', () => {
+    expect(detailOf({ description: 'EKS \u00b7 us-east-1' })).toBe('EKS \u00b7 us-east-1');
+  });
+
+  it('is one line: the whitespace between the words is one space and the ends are trimmed', () => {
+    expect(detailOf({ description: '  EKS \n\t us-east-1  \r\n' })).toBe('EKS us-east-1');
+  });
+
+  it.each([
+    ['none', {}],
+    ['undefined', { description: undefined }],
+    ['empty', { description: '' }],
+    ['blank', { description: ' \n\t ' }],
+    ['not text', { description: 42 as unknown as string }],
+  ])('is undefined when the description is %s: the row has no second line', (_name, connection) => {
+    expect(detailOf(connection)).toBeUndefined();
+  });
+
+  it('is cut at DETAIL_MAX characters, the cut said by an ellipsis, so that a long text a person wrote never grows the row', () => {
+    const text = detailOf({ description: 'w'.repeat(DETAIL_MAX + 50) });
+
+    expect(text).toHaveLength(DETAIL_MAX);
+    expect(text?.endsWith('\u2026')).toBe(true);
+  });
+
+  it('keeps a text of exactly DETAIL_MAX characters whole', () => {
+    expect(detailOf({ description: 'w'.repeat(DETAIL_MAX) })).toBe('w'.repeat(DETAIL_MAX));
+  });
 });
 
 describe('stateOfReadiness', () => {
@@ -212,6 +263,70 @@ describe('stateOfReadiness', () => {
 
     expect(withError).toEqual(without);
     expect(withError.reason).toBeUndefined();
+  });
+
+  // The host's sentences for a refusal of a credential are longer than a line that is safe to show, so the window words the refusal by its code, which it keeps beside the line; the class's sentence stands for any other code.
+  it('keeps the host\'s code for a failure it classified, and the class\'s sentence for a line that is too long', () => {
+    const refused = stateOfReadiness('FAILED', envelope({ type: 'omniview:resource/provider', status: 500, code: 'PROVIDER_ERROR', detail: `The provider failed. ${'It said so at length. '.repeat(12)}` }));
+    expect(refused).toEqual({ state: 'failed', reason: FALLBACKS.failed, code: 'PROVIDER_ERROR' });
+    expect(stateOfReadiness('FAILED', envelope(UNAUTHORIZED))).toMatchObject({ state: 'unauthorized', code: 'UNAUTHORIZED' });
+  });
+
+  it('keeps no code for an error the host gave none for, for one that is not an identifier, and for a readiness that is not FAILED', () => {
+    expect(stateOfReadiness('FAILED', envelope({}))).not.toHaveProperty('code');
+    expect(stateOfReadiness('FAILED')).not.toHaveProperty('code');
+    for (const code of ['lowercase', 'WITH SPACE', 'X'.repeat(65), '1_LEADING_DIGIT', 'CODE\nLINE', '<img>']) {
+      expect(stateOfReadiness('FAILED', envelope({ code }))).not.toHaveProperty('code');
+    }
+
+    expect(stateOfReadiness('CONNECTED', envelope({ code: 'CREDENTIAL_AUDIENCE_MISMATCH' }))).not.toHaveProperty('code');
+  });
+});
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+/** What the host says of a start it refused on the connection's credential (`backend/pkg/apperror/resource.go`): its type, status and recovery with the code, and a sentence far longer than a line that is safe to show. */
+const refusal = (code: string, patch: Partial<AppError> = {}): AppError =>
+  envelope({ type: 'omniview:credential/store-unavailable', title: 'Credential not valid for this server', status: 424, code, recovery: 'none', detail: `The credential was not sent. ${'It is not valid for the server. '.repeat(8)}`, ...patch });
+
+const REFUSED = [
+  'CREDENTIAL_TARGET_MISMATCH',
+  'CREDENTIAL_AUDIENCE_MISMATCH',
+  'CREDENTIAL_ISSUER_UNAVAILABLE',
+  'CREDENTIAL_RECORD_DAMAGED',
+  'CREDENTIAL_UNUSABLE',
+  'CREDENTIAL_STORE_UNREADABLE',
+  'CREDENTIAL_REMOVAL_LIST_UNUSABLE',
+] as const;
+
+describe('a start the host refused on the connection\'s credential', () => {
+  it.each(REFUSED)('says why for %s in one line of the window\'s words, as a connection that failed and not as a sign-in, and keeps the code', (code) => {
+    const failed = stateOfReadiness('FAILED', refusal(code));
+
+    expect(failed).toMatchObject({ state: 'failed', code });
+    expect(failed.reason).not.toBe(FALLBACKS.failed);
+    expect(failed.reason).not.toBe(FALLBACKS.unauthorized);
+    expect(failed.reason?.length).toBeLessThanOrEqual(60);
+    expect(failureOf(delivered(refusal(code)))).toEqual({ state: 'failed', reason: failed.reason });
+    expect(isCredentialRefusal(code)).toBe(true);
+  });
+
+  it('is told apart by its code, whatever class the rest of the envelope names: an issuer that is not running says reconnect, and is still no server that does not answer', () => {
+    expect(stateOfReadiness('FAILED', refusal('CREDENTIAL_ISSUER_UNAVAILABLE', { recovery: 'reconnect' })).state).toBe('failed');
+    expect(stateOfReadiness('FAILED', refusal('CREDENTIAL_TARGET_MISMATCH', { status: 401, type: 'omniview:resource/unauthorized' })).state).toBe('failed');
+  });
+
+  it('holds its codes to the codes the host spells, and leaves every other code to the class it names', () => {
+    const host = readFileSync(path.join(repo, 'backend/pkg/apperror/resource.go'), 'utf8');
+    for (const code of REFUSED) {
+      expect({ code, spelledByHost: host.includes(`"${code}"`) }).toEqual({ code, spelledByHost: true });
+    }
+
+    for (const code of ['UNAUTHORIZED', 'FORBIDDEN', 'CREDENTIAL_TIMEOUT', 'constructor', '__proto__', 'toString', undefined]) {
+      expect(isCredentialRefusal(code)).toBe(false);
+    }
+
+    expect(stateOfReadiness('FAILED', envelope({ ...UNAUTHORIZED, code: 'constructor' }))).toMatchObject({ state: 'unauthorized', reason: UNAUTHORIZED.detail });
   });
 });
 
@@ -310,5 +425,56 @@ describe('outcomeOfStatus', () => {
 
   it('says the sentence of the class when neither the error nor the details is one to show', () => {
     expect(outcomeOfStatus({ status: 'FORBIDDEN', error: 'denied\nat check (/srv/auth.js:1:2)', details: 'x'.repeat(201) })).toEqual({ status: 'failed', state: 'forbidden', reason: FALLBACKS.forbidden });
+  });
+});
+
+describe('unhealthyReason', () => {
+  it.each([
+    ['CONNECTED', {}, undefined],
+    ['UNAUTHORIZED', {}, FALLBACKS.unauthorized],
+    ['FORBIDDEN', { error: 'The role may not connect.' }, 'The role may not connect.'],
+    ['DISCONNECTED', { error: 'ignored' }, 'The connection is not connected.'],
+    ['PENDING', {}, 'The connection is still connecting.'],
+    ['NOT_FOUND', { details: 'The context is gone.' }, 'The context is gone.'],
+    ['SOMETHING_THE_HOST_ADDS_LATER', { error: 'first line\nsecond line' }, 'The connection is not healthy.'],
+  ])('says what a check that answered %s %j means for the connection: %s', (status, text, reason) => {
+    expect(unhealthyReason({ status, ...text })).toBe(reason);
+  });
+});
+
+describe('verbFailure', () => {
+  it('says the host\'s line when it is one to show, and the verb\'s own sentence when it is not', () => {
+    expect(verbFailure(wails(envelope({ detail: 'The profile is read only.' })), 'The connection was not removed.')).toBe('The profile is read only.');
+    expect(verbFailure(wails(envelope({ detail: 'first line\nsecond line' })), 'The connection was not removed.')).toBe('The connection was not removed.');
+  });
+});
+
+describe('labelsOf', () => {
+  it('is the labels whose value is text, in the order the host gave them, and nothing for a backend that put none: the host\'s JSON says null for it', () => {
+    expect(labelsOf({ labels: { env: 'prod', 'team/name': 'core', replicas: 3, on: true, nested: { a: 'b' }, empty: '' } })).toEqual({ env: 'prod', 'team/name': 'core', empty: '' });
+    expect(Object.keys(labelsOf({ labels: { b: '1', a: '2' } }) ?? {})).toEqual(['b', 'a']);
+    for (const none of [null, undefined, {}, { replicas: 3 }, ['text'], 'text']) {
+      expect(labelsOf({ labels: none }), JSON.stringify(none)).toBeUndefined();
+    }
+  });
+});
+
+describe('refusalOf', () => {
+  const north = (over: Partial<HostConnection>): HostConnection => ({ plugin: 'acme', key: 'n', name: 'north', state: 'connected', reason: undefined, ...over });
+
+  it.each([
+    ['connecting', 'north is connecting. Try again when it has finished.'],
+    ['checking', 'north is being checked. Try again when it has finished.'],
+    ['disconnecting', 'north is disconnecting. Try again when it has finished.'],
+    ['removing', 'north is being removed. Try again when it has finished.'],
+  ] satisfies ReadonlyArray<readonly [ConnectionBusy, string]>)('names the connection and what is being done to it: %s', (busy, sentence) => {
+    expect(refusalOf(north({ busy }))).toBe(sentence);
+  });
+
+  it('refuses a connection that the host says is connecting although this window is doing nothing to it, and no other state', () => {
+    expect(refusalOf(north({ state: 'connecting' }))).toBe('north is connecting. Try again when it has finished.');
+    for (const state of ['connected', 'disconnected', 'unauthorized', 'forbidden', 'certificate', 'unreachable', 'failed'] satisfies ConnectionState[]) {
+      expect(refusalOf(north({ state })), state).toBeUndefined();
+    }
   });
 });

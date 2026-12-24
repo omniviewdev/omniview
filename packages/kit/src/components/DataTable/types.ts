@@ -25,6 +25,27 @@ export type DataTableSort = {
   readonly direction: DataTableDirection;
 };
 
+/**
+ * What the person chose for a table's columns, kept by whoever owns the table: the kit draws what it says and holds nothing of it. A
+ * layout lists the columns the person has *seen*, so that a column that is new to them (a plugin added it) is not mistaken for one they
+ * chose to hide or to show: it takes the default its declaration gives, and joins the person's order after the column declared before it.
+ */
+export type DataTableLayout = {
+  /**
+   * The ids of the columns the person has seen, in the order they chose. Ids that name no declared column are kept by the owner and
+   * ignored here. The identity column stays first and a trailing commands column stays last, whatever this says.
+   */
+  readonly order?: readonly string[] | undefined;
+  /** Among the ids in `order`, the ones the person hid. An id that is not in `order` is a column they have not seen: this does not apply to it. A `required` column and the identity column are never hidden. */
+  readonly hidden?: readonly string[] | undefined;
+  /**
+   * A column's width in px, its padding included (the unit of `DataTableColumn.width`). A column without an entry takes the width the table
+   * plans for it. A width is never under what the column needs: 160 px for the identity column, 72 for the others, its header, and for a
+   * `fixed` column the width it declares. The handles of the table give a width of 800 px at the most, and the identity column one at which it is still pinned.
+   */
+  readonly widths?: Readonly<Record<string, number>> | undefined;
+};
+
 /** One column of a table of `TRow`. A list of columns keeps its identity across renders: build it once, or memoize it. */
 export type DataTableColumn<TRow> = {
   /** Names the column in the sort state; unique in the table. */
@@ -34,10 +55,17 @@ export type DataTableColumn<TRow> = {
   /**
    * The header names the column for assistive technology and draws nothing: a column of commands (an inspect button, a row menu's
    * trigger) has no word to show, and a word cut by a narrow column is worse than none. A column that can be sorted always shows its word:
-   * its button is the header, so this has no effect there.
+   * its button is the header, so this has no effect there. The last column, when it is `fixed` and has no word, is the row's commands: while the
+   * table scrolls sideways it stays at the end edge, so the buttons of a row stay in reach when the page is narrowed (by a quick view beside it).
    */
   readonly hideHeader?: boolean | undefined;
   readonly fit: DataTableFit;
+  /** The person cannot hide this column. The identity column (the first with `fit: 'id'`) and the trailing commands column are required without saying so. */
+  readonly required?: boolean | undefined;
+  /** The column is not drawn until the person shows it. It applies to a column they have not seen yet (see `DataTableLayout.order`): once they have, what they chose holds. */
+  readonly defaultHidden?: true | undefined;
+  /** `false`: the table takes no width of the person's for this column, whatever the layout holds, and draws no handle on its header. Spare room goes to another column while there is one. */
+  readonly resizable?: false | undefined;
   /** The width of a `fixed` column's cell in px, its padding included: the mock's fitted widths (a ready count 59, a status 157). */
   readonly width?: number | undefined;
   readonly align?: DataTableAlign | undefined;
@@ -72,17 +100,44 @@ export type DataTableSelection<TRow> = {
       readonly onToggle: () => void;
     }
     | undefined;
+  /**
+   * Why the checkboxes cannot be used now (the rows may be out of date). The column and every checkbox stay where they are, so that nothing moves when selecting goes and comes back: each is `aria-disabled` and still a Tab stop, with the reason as its description and its tip, and a press
+   * or Space changes nothing and does not call `onToggle`. A blank reason is no reason. Print the same reason where the user reads the page (design 14 P2).
+   */
+  readonly disabledReason?: string | undefined;
 };
 
 export type DataTableProps<TRow> = {
   /** Names the scroll region: the table's own name ("Items"). */
   readonly label: string;
+  /** The previous content's measured slot and UI font (CSS pixels). A first-render hint only; the table checks its own box and font before paint. */
+  readonly initialFit?: { readonly width: number; readonly fontFamily: string; readonly fontSize: number } | undefined;
   readonly rows: readonly TRow[];
   /** The identity of a row: stable across updates, never a field a person edits. */
   readonly getRowKey: (row: TRow) => string;
+  /** The columns the table declares, those the person hid included: `layout` chooses which are drawn, so showing or hiding one does not change this list, and a hidden column still sorts when `sort` names it. */
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
+  /**
+   * The person's choice of columns: which are shown, in what order and how wide. A change of what is shown renders each row in view once; a change of widths alone, or a new object that makes
+   * the same choice, renders none. Without it the table draws every column that is not `defaultHidden`, in the order declared, at the widths it plans.
+   */
+  readonly layout?: DataTableLayout | undefined;
+  /**
+   * Called with the whole next layout when the person changes it through a control of the table: the width of a column, by dragging the end edge of its header or with the keys of the
+   * handle that stands there (Left and Right, Shift for more; Enter, Home or a double click fit the column to its content and drop the width), and the place of a column, by dragging its header
+   * to another place between the identity column and the trailing commands (a header has no key to move it, the chooser is the keyboard's way). Either way the layout told holds the whole `order` and `hidden` as the column
+   * chooser writes them: a width is never a place, and one told with no order would make its column the first the person has seen. A drag tells the owner once, when the pointer is let go, and Escape ends it
+   * with nothing told. The owner applies the layout it is told in the same event, to the `layout` it
+   * gives back (state, or a store that notifies at once): the table draws the dragged width until the commit that follows and then draws the layout, so a layout that is kept for later or
+   * refused shows the table as it was. A table without it draws no such control, and `layout` is only read.
+   */
+  readonly onLayoutChange?: ((next: DataTableLayout) => void) | undefined;
   /** Two-line rows (an identity with a line under it) are 40 px; one-line rows 24 px. Compact density takes 2 px off each. */
   readonly lines?: 1 | 2 | undefined;
+  /**
+   * The size in px of the tile that leads the identity cell, when it is taller than a row's text: rows are then as tall as the tile and the cell padding (28 px for the mock's 20 px tile at the default density), and the table's probe, its placeholders and its windowed rows all read that one height. Absent: rows are the density's own height (24 px), whatever a column's `lead` is.
+   */
+  readonly rowGlyph?: 20 | undefined;
   /** The sort in force. Sortable columns show a button in their header when `onSortChange` is given. */
   readonly sort?: DataTableSort | undefined;
   readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
@@ -90,10 +145,33 @@ export type DataTableProps<TRow> = {
   /** A plain click on a row. Controls inside the row keep their own clicks. Rows are not Tab stops: expose the same action in a control. */
   readonly onRowActivate?: ((row: TRow, event: MouseEvent<HTMLElement>) => void) | undefined;
   /**
+   * Reports the row and its existing key when a control takes focus or a mouse press lands in the row.
+   * A focus or press elsewhere in the table reports `undefined` for both, except when a dialog restores focus to the region
+   * that held a pressed row which is still mounted and unchanged. Leaving the table does not report.
+   * This does not activate or select the row and adds no Tab stops.
+   */
+  readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined;
+  /**
    * The caller never changes a row object after giving it: a changed row is a new object and an unchanged row keeps its identity, and sort
    * keys are pure. Then a sparse update costs near-linear sorting work instead of a full sort (about 10 times fewer comparisons).
    */
   readonly rowsAreImmutable?: boolean | undefined;
   /** The height at which the region starts to scroll, in px. Without it the region fills what its parent gives it (a data view's body). */
   readonly maxHeight?: number | undefined;
+  /**
+   * The id `useMenu` returned for the owning view. Each row becomes a context trigger (secondary click, Shift+F10, the Menu key) keyed by
+   * `getRowKey(row)`: the table marks rows and registers nothing, so the view's one resolver builds the items when a menu opens and returns
+   * none for a key that no longer names a row.
+   */
+  readonly rowMenu?: string | undefined;
+  /**
+   * The rows are on their way and there are none to show yet: the header stays as it will be (the columns, the sort, the selection column), and the body draws static placeholder rows as tall as real rows, so nothing around the table moves when the rows arrive.
+   * The placeholders appear 250 ms after they mount (at once under reduced motion), so a fast read never flashes them. Ignored while `rows` holds rows: a refresh keeps the rows it has. A `DataView` sets it while its state is `loading`.
+   */
+  readonly pending?: boolean | undefined;
+  /**
+   * Whether a row is the first of a group of rows that belong together (the mounts of one volume): each group after the first draws a rule above its first row, inside the row's own height, so the rows stay one
+   * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
+   */
+  readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;

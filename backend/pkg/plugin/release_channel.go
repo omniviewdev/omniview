@@ -1,15 +1,22 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
+	coresettings "github.com/omniviewdev/omniview/internal/settings"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
 )
@@ -58,107 +65,279 @@ func (pm *pluginManager) GetPluginChannelVersions(pluginID, channel string) ([]r
 	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, channel)
 }
 
-func (pm *pluginManager) InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error) {
-	valid := releasechannel.IsFeature(channel) && releasechannel.ValidVersion(channel, version)
+func validChannelVersion(channel, version string) bool {
 	if channel == releasechannel.Stable {
-		_, prerelease, hasPrerelease := strings.Cut(version, "-")
-		valid = !hasPrerelease || !strings.HasPrefix(prerelease, "feature-")
+		prerelease := semver.Prerelease("v" + strings.TrimPrefix(version, "v"))
+		return !strings.HasPrefix(prerelease, "-feature-")
 	}
-	if !valid {
+	return releasechannel.IsFeature(channel) && releasechannel.ValidVersion(channel, version)
+}
+
+func (pm *pluginManager) InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error) {
+	return pm.installPluginChannelVersion(pluginID, channel, version, true)
+}
+
+func (pm *pluginManager) installPluginChannelVersion(pluginID, channel, version string, allowPrivate bool) (*config.PluginMeta, error) {
+	if !validChannelVersion(channel, version) {
 		return nil, errors.New("invalid channel or version")
 	}
 	installMu := pm.installOpsLock(pluginID)
 	installMu.Lock()
 	defer installMu.Unlock()
-	return pm.installPluginVersionLocked(pluginID, version, channel)
+	return pm.installPluginVersionLocked(pluginID, version, channel, nil, allowPrivate)
 }
 
+type hostChannelCandidate struct{ id, version, revision string }
+
+func followsHostChannel(record *plugintypes.PluginRecord) bool {
+	return record != nil && record.Enabled && record.Origin != builtinPluginOrigin && !record.DevMode &&
+		record.ReleaseChannel == "" && record.ArchiveProvenance.Kind != plugintypes.ArchiveLocal
+}
+
+func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string, plugin hostChannelCandidate) error {
+	installed := "v" + strings.TrimPrefix(plugin.version, "v")
+	if !semver.IsValid(installed) {
+		return nil // Automatic updates require a comparable installed version.
+	}
+	client, origin, err := pm.registryClientForPlugin(ctx, plugin.id)
+	if errors.Is(err, registry.ErrRegistryChanged) {
+		return nil // The registry it came from is no longer configured: no update source.
+	}
+	if err != nil {
+		return err
+	}
+	channels, err := client.ListChannels(ctx, plugin.id)
+	if regclient.IsNotFound(err) {
+		return nil // The registry publishes nothing for this plugin.
+	}
+	if err != nil || !slices.ContainsFunc(channels, func(channel regclient.PluginChannel) bool {
+		return channel.Channel == host && channel.Status == "active"
+	}) {
+		return err
+	}
+	version, err := client.LatestChannelRelease(ctx, plugin.id, host)
+	if regclient.IsNotFound(err) {
+		return nil // No compatible release, not even a stable fallback.
+	}
+	if err != nil {
+		return err
+	}
+	if version.Channel != host || !version.Compatible || !validChannelVersion(host, version.Version) ||
+		semver.Compare("v"+version.Version, installed) <= 0 {
+		return nil
+	}
+	if version.RegistrySource != origin.Source || !registry.IsArtifactChecksum(version.ArtifactChecksum) {
+		return registry.ErrRegistryChanged // Retry the newest compatible release, never a lower one.
+	}
+	return pm.installHostChannelRelease(ctx, plugin, version)
+}
+
+func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin hostChannelCandidate, version registry.VersionInfo) error {
+	installMu := pm.installOpsLock(plugin.id)
+	if !installMu.TryLock() {
+		return nil // A user operation already owns this installation. Check again next launch.
+	}
+	defer installMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Discovery and earlier downloads take time: the person may have turned it off.
+	if !pm.installsUpdatesAutomatically() {
+		return nil
+	}
+
+	pm.recordsMu.RLock()
+	selection, eligible := plugin.selection(pm.records[plugin.id], version)
+	pm.recordsMu.RUnlock()
+	if !eligible {
+		return nil
+	}
+	_, err := pm.installPluginVersionLocked(plugin.id, version.Version, "", &selection, true)
+
+	pm.recordHostChannelInstall(plugin, version.Version, err)
+	return err
+}
+
+// recordHostChannelInstall keeps what an install of the start-up pass did.
+// Failed lookups are not kept: ListPluginUpdates asks the registry again.
+func (pm *pluginManager) recordHostChannelInstall(plugin hostChannelCandidate, version string, err error) {
+	pm.recordsMu.RLock()
+	name, applied := plugin.id, false
+	if record := pm.records[plugin.id]; record != nil {
+		name = cmp.Or(record.Metadata.Name, plugin.id)
+		// An install can commit and still report unfinished cleanup.
+		applied = record.Metadata.Version == version
+	}
+	pm.recordsMu.RUnlock()
+	switch {
+	case applied:
+		pm.syncResults.recordApplied(PluginAutoUpdate{PluginID: plugin.id, Name: name, FromVersion: plugin.version, Version: version})
+	case err != nil && !errors.Is(err, context.Canceled):
+		pm.syncResults.recordFailed(PluginUpdateFailure{PluginID: plugin.id, Name: name, Message: pluginUpdateMessage(err)})
+	}
+}
+
+// Automatic updates have no per-release review. Bind the execution boundary
+// to the same installed revision as the update, not to the registry listing.
+func (plugin hostChannelCandidate) selection(current *plugintypes.PluginRecord, version registry.VersionInfo) (RegistryRelease, bool) {
+	if !followsHostChannel(current) || current.Revision != plugin.revision || current.Metadata.Version != plugin.version {
+		var none RegistryRelease
+		return none, false
+	}
+	return RegistryRelease{
+		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: "",
+		Version: version.Version, Channel: version.Channel, PinChannel: false,
+		RegistrySource: version.RegistrySource, ArtifactChecksum: version.ArtifactChecksum,
+		RequireDataOnly: current.Metadata.IsDataOnly(), Unreviewed: true,
+	}, true
+}
+
+// Nothing is downloaded unless the person turned automatic updates on.
+func (pm *pluginManager) installsUpdatesAutomatically() bool {
+	if pm.settingsProvider == nil {
+		return false
+	}
+	mode, err := pm.settingsProvider.GetString("general.update_mode")
+	return err == nil && mode == coresettings.UpdateModeAutomatic
+}
+
+// Run once in the background after each successful startup. The old profile
+// marker cannot say which plugins were installed or which builds exist today.
 func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 	if pm.registryClient == nil {
 		return
 	}
 	host := pm.registryClient.HostReleaseChannel()
-	if !releasechannel.IsFeature(host) {
+	if !releasechannel.IsFeature(host) || !pm.installsUpdatesAutomatically() {
 		return
 	}
-	path := pm.stateRoot.ResolvePath("plugin-channel-sync.json")
-	var marker struct {
-		HostChannel string `json:"hostChannel"`
-	}
-	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &marker) == nil && marker.HostChannel == host {
-		return
-	}
-	type candidate struct{ id, version string }
 	pm.recordsMu.RLock()
-	var candidates []candidate
+	var candidates []hostChannelCandidate
+	borrows := make(map[string][]string)
 	for id, record := range pm.records {
-		if record != nil && record.Origin != "builtin" && !record.DevMode && record.ReleaseChannel == "" {
-			candidates = append(candidates, candidate{id, record.Metadata.Version})
+		borrows[id] = ownersOf(record.Metadata)
+		if followsHostChannel(record) {
+			candidates = append(candidates, hostChannelCandidate{id: id, version: record.Metadata.Version, revision: record.Revision})
 		}
 	}
 	pm.recordsMu.RUnlock()
-	pm.syncRegistryURL()
-	failed := false
-	for _, plugin := range candidates {
-		if ctx.Err() != nil {
-			return
-		}
-		channels, err := pm.registryClient.ListChannels(ctx, plugin.id)
-		if err == nil {
-			found := false
-			for _, channel := range channels {
-				if channel.Channel == host && channel.Status == "active" {
-					found = true
-					break
-				}
-			}
-			if !found {
-				continue
-			}
-			var versions []registry.VersionInfo
-			versions, err = pm.registryClient.GetPluginVersions(ctx, plugin.id, host)
-			if err == nil {
-				for _, version := range versions {
-					if version.Channel == host && version.Compatible {
-						if version.Version != plugin.version {
-							installMu := pm.installOpsLock(plugin.id)
-							installMu.Lock()
-							pm.recordsMu.RLock()
-							current := pm.records[plugin.id]
-							eligible := current != nil && current.Origin != "builtin" && !current.DevMode &&
-								current.ReleaseChannel == "" && current.Metadata.Version == plugin.version
-							pm.recordsMu.RUnlock()
-							if eligible {
-								_, err = pm.installPluginVersionLocked(plugin.id, version.Version, "")
-							}
-							installMu.Unlock()
-						}
-						break
-					}
-				}
-			}
-		}
-		if err != nil {
-			failed = true
-			pm.logger.Warnw(ctx, "failed to sync plugin release channel", "pluginID", plugin.id, "error", err)
-		}
-	}
-	if failed || ctx.Err() != nil {
+	if len(candidates) == 0 {
 		return
 	}
-	marker.HostChannel = host
-	data, err := json.Marshal(marker)
-	if err == nil {
-		tmp := filepath.Join(filepath.Dir(path), ".plugin-channel-sync.json.tmp")
-		err = os.WriteFile(tmp, data, 0o600)
-		if err == nil {
-			err = os.Rename(tmp, path)
+	// The order of the offered updates: a borrower's new version may need its owner's.
+	slices.SortFunc(candidates, func(a, b hostChannelCandidate) int { return strings.Compare(a.id, b.id) })
+	candidates = ownersFirst(candidates, func(plugin hostChannelCandidate) string { return plugin.id }, borrows)
+
+	// Bound discovery across the whole pass, not per plugin. A signed install
+	// uses the manager lifetime and normal transaction limits.
+	const discoveryBudget = 30 * time.Second
+	install := ctx
+	ctx, cancel := context.WithTimeout(ctx, discoveryBudget)
+	defer cancel()
+	pm.syncDiscovered(ctx, install, host, candidates)
+	if pm.syncResults.takeChanged() {
+		pm.emitter.Emit(EventUpdatesChanged)
+	}
+}
+
+// syncDiscovered asks each registry once about its plugins, then installs one at
+// a time. A registry without the batch check is asked plugin by plugin.
+func (pm *pluginManager) syncDiscovered(ctx, install context.Context, host string, plugins []hostChannelCandidate) {
+	candidates := make([]pluginUpdateCandidate, 0, len(plugins))
+	for _, plugin := range plugins {
+		if semver.IsValid("v" + strings.TrimPrefix(plugin.version, "v")) {
+			candidates = append(candidates, pluginUpdateCandidate{
+				id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: "", revision: plugin.revision, dataOnly: false,
+			})
+		}
+	}
+	warn := func(err error, key string, value any) {
+		telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "failed to sync plugin release channel", registryReadError(err), key, value)
+	}
+	pm.syncRegistryURL()
+	groups, unresolved := pm.groupByRegistry(ctx, candidates, true)
+	for id, err := range unresolved {
+		warn(err, "pluginID", id)
+	}
+
+	found := pm.discoverBatch(ctx, groups, warn)
+
+	for _, plugin := range plugins {
+		if !pm.installsUpdatesAutomatically() {
+			return
+		}
+		answer, ok := found[plugin.id]
+		var err error
+		switch {
+		case !ok:
+			continue
+		case errors.Is(answer.err, regclient.ErrUpdateCheckUnsupported):
+			if ctx.Err() != nil {
+				continue
+			}
+			err = pm.syncHostChannelPlugin(ctx, host, plugin)
+		case answer.err == nil:
+			err = pm.installDiscoveredRelease(install, host, plugin, answer.group, answer.answers[plugin.id])
 		}
 		if err != nil {
-			_ = os.Remove(tmp)
+			warn(err, "pluginID", plugin.id)
 		}
 	}
-	if err != nil {
-		pm.logger.Warnw(ctx, "failed to save plugin channel sync", "error", err)
+}
+
+// hostDiscovery is what one registry answered for the group of one plugin.
+type hostDiscovery struct {
+	group   *pluginUpdateGroup
+	answers map[string]regclient.PluginUpdate
+	err     error
+}
+
+// discoverBatch checks the registries in parallel and returns the answer by plugin id.
+func (pm *pluginManager) discoverBatch(
+	ctx context.Context, groups []*pluginUpdateGroup, warn func(error, string, any),
+) map[string]hostDiscovery {
+	found := make(map[string]hostDiscovery)
+	var (
+		mu   sync.Mutex
+		wait sync.WaitGroup
+	)
+	slots := make(chan struct{}, pluginUpdateLookups)
+	for _, group := range groups {
+		slots <- struct{}{}
+		wait.Add(1)
+		go func() {
+			defer func() { <-slots; wait.Done() }()
+			answers, err := pm.checkRegistryUpdates(ctx, group)
+			if err != nil && !errors.Is(err, regclient.ErrUpdateCheckUnsupported) && !errors.Is(err, registry.ErrRegistryChanged) {
+				warn(err, "count", len(group.plugins))
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, plugin := range group.plugins {
+				found[plugin.id] = hostDiscovery{group: group, answers: answers, err: err}
+			}
+		}()
 	}
+	wait.Wait()
+	return found
+}
+
+// installDiscoveredRelease holds a batch answer to what syncHostChannelPlugin
+// requires. A stable release offered as a fallback is never installed.
+func (pm *pluginManager) installDiscoveredRelease(
+	ctx context.Context, host string, plugin hostChannelCandidate, group *pluginUpdateGroup, update regclient.PluginUpdate,
+) error {
+	target, offered := offeredTarget(group.client, pluginUpdateCandidate{
+		id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: host, revision: plugin.revision, dataOnly: false,
+	}, update)
+	if !offered || !update.ChannelActive || target.Channel != host {
+		return nil
+	}
+	if !registry.IsArtifactChecksum(target.Checksum) {
+		return registry.ErrRegistryChanged // Retry the newest compatible release, never a lower one.
+	}
+	return pm.installHostChannelRelease(ctx, plugin, registry.VersionInfo{ //nolint:exhaustruct // Only what an install reads.
+		Version: target.Version, Channel: target.Channel,
+		ArtifactChecksum: target.Checksum, RegistrySource: group.source,
+	})
 }

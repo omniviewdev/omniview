@@ -53,9 +53,32 @@ export class AppError {
     "suggestions"?: string[];
     "actions"?: Action[];
     "code"?: string;
+
+    /**
+     * Class says what the failure asks of whoever meets it. Only [ForResource] sets it.
+     */
+    "class"?: Class;
     "requestId"?: string;
     "recovery"?: string;
     "location"?: Location | null;
+
+    /**
+     * NotDispatched is a host attestation, never copied from provider errors.
+     */
+    "notDispatched"?: boolean;
+
+    /**
+     * ProviderAccess is set when a plugin said that the person's own credential does not allow the action. It is the
+     * structured home of the plugin's sentence: FORBIDDEN shows the class's words in Detail, whatever a plugin says.
+     */
+    "providerAccess"?: ProviderAccessDenial | null;
+
+    /**
+     * Fields is what a plugin said is wrong with the input of its action: a JSON Pointer into it, and one sentence
+     * the plugin wrote, cleaned by [PublicText]. It is plugin text: show it at its place in a form, attributed to the plugin, never
+     * as the host's prose. Only [WithFields] sets it, for the person who gave the input; nothing logs or spans it.
+     */
+    "fields"?: { [_ in string]?: string };
 
     /** Creates a new AppError instance. */
     constructor($$source: Partial<AppError> = {}) {
@@ -81,7 +104,9 @@ export class AppError {
     static createFrom($$source: any = {}): AppError {
         const $$createField5_0 = $$createType0;
         const $$createField6_0 = $$createType2;
-        const $$createField10_0 = $$createType4;
+        const $$createField11_0 = $$createType4;
+        const $$createField13_0 = $$createType6;
+        const $$createField14_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField5_0($$parsedSource["suggestions"]);
@@ -90,11 +115,60 @@ export class AppError {
             $$parsedSource["actions"] = $$createField6_0($$parsedSource["actions"]);
         }
         if ("location" in $$parsedSource) {
-            $$parsedSource["location"] = $$createField10_0($$parsedSource["location"]);
+            $$parsedSource["location"] = $$createField11_0($$parsedSource["location"]);
+        }
+        if ("providerAccess" in $$parsedSource) {
+            $$parsedSource["providerAccess"] = $$createField13_0($$parsedSource["providerAccess"]);
+        }
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField14_0($$parsedSource["fields"]);
         }
         return new AppError($$parsedSource as Partial<AppError>);
     }
 }
+
+/**
+ * Class says what a failure of the data plane asks of whoever meets it. It is for deciding what to do next, where the code says what happened: every code has one class, in the one
+ * table below, and the runtime decides by the class whether it asks again and what it tells the person.
+ */
+export enum Class {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The classes. They are declared together, in one block of one file, because the binding generator orders the members of an enum by where they are declared.
+     *
+     * ClassDenied means the person may not read this, and asking again does not change it.
+     */
+    ClassDenied = "denied",
+
+    /**
+     * ClassOffline means the source cannot be reached now.
+     */
+    ClassOffline = "offline",
+
+    /**
+     * ClassRetrying means what the answer stood on changed while it was made: asking again answers.
+     */
+    ClassRetrying = "retrying",
+
+    /**
+     * ClassBusy means the host has no place for the request now. It says nothing of the request, and a place comes free by itself.
+     */
+    ClassBusy = "busy",
+
+    /**
+     * ClassInvalid means the request can never be answered as it is. It is the one class that may ask the person to change something.
+     */
+    ClassInvalid = "invalid",
+
+    /**
+     * ClassInternal means the host or the plugin failed at something that the person has no part in.
+     */
+    ClassInternal = "internal",
+};
 
 /**
  * Location uses zero-based, half-open UTF-8 byte offsets. Only host authoring
@@ -129,9 +203,43 @@ export class Location {
     }
 }
 
+/**
+ * ProviderAccessDenial is what a plugin's "denied" answer comes to for one run or one batch. Reason is the plugin's own
+ * sentence, cleaned by [PublicText] and at most 200 characters: show it as quoted data under the plugin's name, never as
+ * the host's prose. Denied and Targets are the host's counts: a run is 1 of 1, a batch N of M.
+ */
+export class ProviderAccessDenial {
+    "reason"?: string;
+    "denied": number;
+    "targets": number;
+
+    /** Creates a new ProviderAccessDenial instance. */
+    constructor($$source: Partial<ProviderAccessDenial> = {}) {
+        if (!("denied" in $$source)) {
+            this["denied"] = 0;
+        }
+        if (!("targets" in $$source)) {
+            this["targets"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProviderAccessDenial instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProviderAccessDenial {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ProviderAccessDenial($$parsedSource as Partial<ProviderAccessDenial>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = Action.createFrom;
 const $$createType2 = $Create.Array($$createType1);
 const $$createType3 = Location.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = ProviderAccessDenial.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = $Create.Map($Create.Any, $Create.Any);

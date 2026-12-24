@@ -27,6 +27,13 @@
     align-items: center;
   }
 
+  /* A value with a detail is a tooltip target in the tab order: it draws the ring as a control does. */
+  .item:focus-visible {
+    border-radius: var(--ov-radius-control);
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
   .item b {
     font-weight: 600;
   }

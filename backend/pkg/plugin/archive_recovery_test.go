@@ -22,7 +22,9 @@ func archiveRecoveryFixture(t *testing.T, previous bool) (*pluginManager, *archi
 	if previous {
 		require.NoError(t, pm.pluginsRoot.MkdirAll("flux", 0755))
 		require.NoError(t, pm.pluginsRoot.WriteFile("flux/survivor", []byte("complete original"), 0600))
-		record := plugintypes.NewPluginRecord("flux", config.PluginMeta{ID: "flux", Version: "1.0.0"}, lifecycle.PhaseRunning)
+		record := plugintypes.NewPluginRecord("flux", config.PluginMeta{
+			ID: "flux", Version: "1.0.0", Accent: config.PluginTheme{Colors: config.PluginThemeColors{Primary: "#112233"}},
+		}, lifecycle.PhaseRunning)
 		record.Enabled, record.DevMode, record.DevPath = false, true, "/original/source"
 		snapshot := record.ToStateRecord()
 		state = &snapshot
@@ -31,10 +33,35 @@ func archiveRecoveryFixture(t *testing.T, previous bool) (*pluginManager, *archi
 	require.NoError(t, err)
 	require.NoError(t, pm.pluginsRoot.MkdirAll(filepath.Join(stage, "candidate"), 0755))
 	require.NoError(t, pm.pluginsRoot.WriteFile(filepath.Join(stage, "candidate", "bundle"), []byte("candidate bytes"), 0600))
-	recovery, err := pm.prepareArchiveRecovery("flux", stage, state, config.PluginMeta{ID: "flux", Version: "2.0.0"})
+	recovery, err := pm.prepareArchiveRecovery("flux", stage, state, config.PluginMeta{
+		ID: "flux", Version: "2.0.0", Accent: config.PluginTheme{Colors: config.PluginThemeColors{Primary: "#445566"}},
+	})
 	require.NoError(t, err)
 	require.NotNil(t, recovery)
 	return pm, recovery
+}
+
+// Restore the host's retired branding key and historical load timestamp.
+// Ownership evidence and the commit/disposal byte still come from the real writer.
+func writeLegacyRecoveryMarker(t *testing.T, pm *pluginManager, name string) []byte {
+	t.Helper()
+	current, err := pm.stateRoot.ReadFile(name)
+	require.NoError(t, err)
+	proof := string(current)
+	const oldKey = `"installedAt":`
+	const newKey = `"archiveInstalledAt":`
+	require.NotContains(t, proof, oldKey)
+	legacy := strings.Replace(proof, newKey, oldKey, 1)
+	if legacy == proof {
+		legacy = strings.Replace(proof, `"errorCount":0`, `"errorCount":0,`+oldKey+`"2026-01-05T02:04:06Z"`, 1)
+	}
+	require.Contains(t, legacy, oldKey)
+	require.NotContains(t, legacy, newKey)
+	const branding = `"accent":{"colors":`
+	require.Contains(t, legacy, branding)
+	wire := []byte(strings.ReplaceAll(legacy, branding, `"theme":{"colors":`))
+	require.NoError(t, pm.stateRoot.WriteFile(name, wire, 0600))
+	return wire
 }
 
 func TestArchiveRecovery_ValidatesMovedAndRemovedOwnedDirectories(t *testing.T) {
@@ -203,8 +230,82 @@ func TestArchiveRecovery_RejectsRewrittenMarkerWithSameFilesystemIdentity(t *tes
 	assert.Equal(t, rewritten, after)
 }
 
+func TestArchiveRecovery_RejectsRewrittenLegacyBrandingProof(t *testing.T) {
+	pm, _ := archiveRecoveryFixture(t, true)
+	name := archiveRecoveryName("flux")
+	legacy := writeLegacyRecoveryMarker(t, pm, name)
+	read, err := pm.readArchiveRecovery("flux")
+	require.NoError(t, err)
+	require.Equal(t, "#112233", read.Previous.Metadata.Accent.Colors.Primary)
+	require.Equal(t, "#445566", read.Candidate.Accent.Colors.Primary)
+	require.NoError(t, pm.validateArchiveRecovery(read))
+	// The two spellings produce identical metadata, but are not the same proof.
+	rewritten := []byte(strings.Replace(string(legacy), `"theme":{"colors":`, `"accent":{"colors":`, 1))
+	require.NoError(t, pm.stateRoot.WriteFile(name, rewritten, 0o600))
+	require.Error(t, pm.validateArchiveRecovery(read))
+	require.Error(t, pm.removeArchiveRecoveryMarker(read))
+	retained, err := pm.stateRoot.ReadFile(name)
+	require.NoError(t, err)
+	require.Equal(t, rewritten, retained)
+}
+
+func TestRecovery_RejectsUnknownMetadataInAllSnapshots(t *testing.T) {
+	for _, which := range []string{"candidate", "previous", "uninstall"} {
+		t.Run(which, func(t *testing.T) {
+			pm, _ := archiveRecoveryFixture(t, true)
+			name, field := archiveRecoveryName("flux"), `"candidate":{`
+			if which == "uninstall" {
+				record := plugintypes.NewPluginRecord("flux", config.PluginMeta{ID: "flux"}, lifecycle.PhaseRunning)
+				_, err := pm.prepareUninstallRecovery("flux", record)
+				require.NoError(t, err)
+				name = uninstallRecoveryName("flux")
+			}
+			if which != "candidate" {
+				field = `"metadata":{`
+			}
+			wire, err := pm.stateRoot.ReadFile(name)
+			require.NoError(t, err)
+			for _, branding := range []string{"accent", "theme"} {
+				proof := strings.ReplaceAll(string(wire), `"accent":{"colors":`, `"`+branding+`":{"colors":`)
+				require.Contains(t, proof, field)
+				proof = strings.Replace(proof, field, field+`"unexpected":true,`, 1)
+				require.NoError(t, pm.stateRoot.WriteFile(name, []byte(proof), 0o600))
+				if which == "uninstall" {
+					_, err = pm.readUninstallRecovery("flux")
+				} else {
+					_, err = pm.readArchiveRecovery("flux")
+				}
+				require.ErrorContains(t, err, "unexpected", "unknown metadata member in %s", branding)
+			}
+		})
+	}
+}
+
+func TestUninstallRecovery_TrailingLegacyDataCannotAuthorizeDisposal(t *testing.T) {
+	pm := newTestManager(t)
+	require.NoError(t, pm.pluginsRoot.MkdirAll("flux", 0o755))
+	require.NoError(t, pm.pluginsRoot.WriteFile("flux/survivor", []byte("installed bytes"), 0o600))
+	record := plugintypes.NewPluginRecord("flux", config.PluginMeta{ID: "flux"}, lifecycle.PhaseRunning)
+	recovery, err := pm.prepareUninstallRecovery("flux", record)
+	require.NoError(t, err)
+	staged := filepath.Join(recovery.Stage, "plugin")
+	require.NoError(t, pm.pluginsRoot.RenameDirectoryNoReplace("flux", staged))
+	require.NoError(t, pm.beginUninstallDisposal(recovery))
+	name := uninstallRecoveryName("flux")
+	legacy := writeLegacyRecoveryMarker(t, pm, name)
+	require.NoError(t, pm.stateRoot.WriteFile(name, append(legacy, '{', '}'), 0o600))
+
+	blocked, err := pm.restoreUninstallRecoveries()
+	require.NoError(t, err)
+	require.True(t, blocked["flux"])
+	require.Len(t, quarantined(t, pm, name), 1)
+	survivor, err := pm.pluginsRoot.ReadFile(filepath.Join(staged, "survivor"))
+	require.NoError(t, err)
+	require.Equal(t, "installed bytes", string(survivor))
+}
+
 func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
-	for _, change := range []string{"trailing", "unknown", "phase", "empty", "foreign", "mode"} {
+	for _, change := range []string{"trailing", "unknown", "unknown_previous", "corrupt_old_time", "phase", "empty", "mode"} {
 		t.Run(change, func(t *testing.T) {
 			pm, _ := archiveRecoveryFixture(t, true)
 			name := ".archive-recovery-flux.json"
@@ -215,13 +316,14 @@ func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
 				proof = append(proof, []byte("{}")...)
 			case "unknown":
 				proof = []byte(strings.Replace(string(proof), "\"version\":1", "\"unknown\":true,\"version\":1", 1))
+			case "unknown_previous":
+				proof = []byte(strings.Replace(string(proof), `"errorCount":0`, `"errorCount":0,"unknown":true`, 1))
+			case "corrupt_old_time":
+				proof = []byte(strings.Replace(string(proof), `"errorCount":0`, `"errorCount":0,"installedAt":{"unix":0}`, 1))
 			case "phase":
-				proof = []byte(strings.Replace(string(proof), "\"committed\":0", "\"committed\":2", 1))
+				proof = []byte(strings.Replace(string(proof), "\"committed\":0", "\"committed\":3", 1))
 			case "empty":
 				proof = nil
-			case "foreign":
-				other := newTestManager(t)
-				pm = other
 			case "mode":
 				if runtime.GOOS == "windows" {
 					t.Skip("Unix file mode semantics")
@@ -242,11 +344,33 @@ func TestArchiveRecovery_RejectsInvalidAndForeignProfileProofs(t *testing.T) {
 	}
 }
 
+// A marker that reads well but was written over other directories is a person's to judge: it holds its plugin back where it is.
+func TestArchiveRecovery_AProofOfOtherDirectoriesHoldsThePluginWhereItIs(t *testing.T) {
+	pm, _ := archiveRecoveryFixture(t, true)
+	name := ".archive-recovery-flux.json"
+	proof, err := pm.stateRoot.ReadFile(name)
+	require.NoError(t, err)
+	other := newTestManager(t)
+	require.NoError(t, other.stateRoot.WriteFile(name, proof, 0600))
+
+	blocked, err := other.reconcileArchiveRecoveries()
+
+	require.NoError(t, err)
+	assert.True(t, blocked["flux"])
+	assert.FileExists(t, other.stateRoot.ResolvePath(name), "the proof is not moved aside")
+	require.Error(t, other.guardArchiveRecovery("flux"))
+	recovery, err := other.readArchiveRecovery("flux")
+	require.NoError(t, err)
+	require.ErrorIs(t, other.validateArchiveRecovery(recovery), errForeignRecovery)
+	require.NotNil(t, other.records["flux"])
+	assert.Equal(t, plugintypes.InterruptedRemovable, other.records["flux"].Interrupted, "there is no version before here to put back")
+}
+
 func TestArchiveRecovery_PrepareRefusesUnknownCanonicalAndExistingMarker(t *testing.T) {
 	pm, recovery := archiveRecoveryFixture(t, true)
 	proof, err := pm.stateRoot.ReadFile(".archive-recovery-flux.json")
 	require.NoError(t, err)
-	_, err = pm.prepareArchiveRecovery("flux", recovery.Stage, recovery.Previous, recovery.Candidate)
+	_, err = pm.prepareArchiveRecovery("flux", recovery.Stage, &recovery.Previous.PluginStateRecord, recovery.Candidate)
 	assert.Error(t, err, "a transaction must never adopt an existing recovery marker")
 	after, err := pm.stateRoot.ReadFile(".archive-recovery-flux.json")
 	require.NoError(t, err)

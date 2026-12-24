@@ -50,35 +50,111 @@ Omniview is a groundbreaking Integrated Development Environment (IDE) tailored s
 
 ### MCP resource tools
 
-Settings → AI Tools controls the loopback MCP relay. Resource tools expose provider action
-labels, descriptions and danger notices. Actions and mutations require consent unless the
-tool's confirm override is set to false.
+In the current shell, Settings → AI Tools controls the loopback MCP relay. The next shell
+supports private approval but does not have an AI Tools settings page. Resource tools expose
+provider action labels, descriptions and danger notices. Policy controls which tools an agent
+can use and when Omniview asks for approval. Destructive operations, actions that explicitly require
+confirmation, and the connection and plugin actions that a plugin opted in to agents still require approval with confirmation turned off
+in a tool override.
 The global tool list shows each tool once and edits its global policy.
 Select a plugin connection to see and edit its connection policy.
 Search the tool list by name, description, plugin, or route. Resource tools show a
 readable title and their MCP name; the MCP name remains the policy and client identifier.
 
-For configured Kubernetes connections, five generic resource tools remain available while
-the cluster is disconnected: `kubernetes_resource_discover`, `kubernetes_resource_read`,
-`kubernetes_resource_write`, `kubernetes_resource_action`, and `kubernetes_resource_telemetry`.
-The first call starts the selected connection. Use the `catalog` operation of
-`kubernetes_resource_discover` to find live operations and their argument schemas.
-The catalog includes action descriptors for resource types that support actions.
-Each tool uses an `operation` argument to select an operation. Unsupported operations
-return an error.
+For every plugin that has resources and a configured connection, five grouped resource tools
+remain available while the connection is disconnected: `<plugin>_resource_discover`,
+`<plugin>_resource_read`, `<plugin>_resource_write`, `<plugin>_resource_action`, and
+`<plugin>_resource_telemetry` (`kubernetes_resource_discover` and so on for the Kubernetes
+plugin). The relay can start the selected connection on a call, after any required group
+approval. Use the `catalog` operation of `<plugin>_resource_discover` to find live resource
+types, operations and their argument schemas. The catalog includes action descriptors for
+resource types that support actions.
+Each tool uses an `operation` argument to select an operation: `catalog` and `scope_values`
+(discover); `get`, `enumerate` and `native_query` (read); `create`, `update` and
+`delete` (write); `action` (action); `events`, `health`, `metrics` and `logs` (telemetry).
+Unsupported operations return an error.
 
-AI Tools applies policy to each generic group and connection, not to individual Kubernetes
-resource types. Existing resource-specific overrides and saved presets do not grant or deny
-the new tools. The current preset and its defaults apply to the new tool names.
-Review the new policies: the read-only preset can enable reads that an old override denied.
-Write and action calls require consent by default.
+AI Tools applies policy to each grouped tool and connection, not to individual resource
+types. A provider other than Kubernetes used to be offered one tool for each resource type
+and connection, under a generated name; those are now operations of the grouped tools, and
+existing resource-specific overrides and saved presets do not grant or deny them. The
+current preset and its defaults apply to the tool names. Review the new policies: the
+read-only preset can enable reads that an old override denied. Write and action calls
+require approval by default. A mixed group is not read-only. MCP resource actions return
+one result and do not support streaming.
 
-For other providers, the read-only preset includes per-resource metrics and route-level
-events, health and related resources. Each route-level tool accepts a resource type from
-its advertised enum. Health can return `null` when the provider has no assessment.
-Related resources contain references, not resource bodies. The relay returns at most 1000
-edges and sets `truncated` when more edges exist. Route-level policy is plugin- and
-connection-scoped; disabling one type's get tool does not disable these separate read tools.
+When a call needs approval, look for the separate **Action Confirmation** window in the
+native desktop app. It shows the full session identifier issued by Omniview and the
+credential identifier, not the credential itself or an agent name supplied by the client.
+A group can ask before connecting, then ask again for the exact operation and target.
+Approving the group does not approve the exact target.
+
+You can decline or close the window. Requests expire, and approval no longer applies if
+the call is cancelled or its access is revoked. If the private window is unavailable,
+the relay denies the call without running it. Browser/server mode and native builds
+with the optional Wails MCP inspector cannot approve. Neither an MCP client nor a plugin
+can read the pending approval or answer it through an API.
+
+Enabling the relay, broadening access, reducing optional confirmation, and copying the
+relay credential or a client setup that includes it also require native approval.
+Restricting access, turning off the relay, and rotating the credential do not require
+approval. A saved revocation takes effect immediately, including for pending approvals;
+it does not undo work that already ran.
+
+Known reads do not add an Activity entry, even when they require approval. Admitted
+changes can appear there as denied without running, labeled with the trusted agent
+session. The relay keeps separate redacted security audit records, including for reads.
+
+The `health` operation can return `null` when the provider has no assessment.
+
+Omniview's own tools are listed as `omniview_<area>_<verb>`. Plugin IDs cannot be `omniview`
+or start with `omniview_`. These names stay reserved even when no host tools are available.
+
+The recorded graph of your resources is read with twelve tools: `omniview_graph_neighbourhood`,
+`omniview_graph_linked`, `omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`,
+`omniview_graph_changes`, `omniview_graph_history`, `omniview_graph_find`, `omniview_graph_catalog`,
+`omniview_graph_coverage`, `omniview_graph_statement` and `omniview_graph_action_runs`.
+`omniview_graph_statement` runs one read-only statement over the connections the session may read.
+The host refuses comments, procedures, writes, `PROFILE` and inline `EXPLAIN`. For refused keywords,
+put property and variable names in backticks and rename matching parameters.
+The hub refuses a plan over the agent's budget (2 rounds, 6 reads of the history,
+50 starting resources and 500 rows) before running it. Set `explain` to read the plan and its cost
+beside the budget. Credential-like values are withheld. Withholding by column name is best-effort:
+an alias can rename a sensitive attribute and hide its original name. `omniview_graph_linked` lists, for up
+to 50 resources of one connection, the resources of the kinds you name that they are related to,
+and how many there are in all. The neighbourhood, history, find and linked tools can return the
+recorded facts you name, and the neighbourhood, history and find tools can count instead of list.
+`omniview_graph_changes` reads what changed over a window and
+follows changes. The last page of a window ending now gives a `follow` cursor. Pass it with
+the same target or connections. Call again immediately only when `more` is true; otherwise
+wait for the next change (`wait_seconds` defaults to 20, maximum 30). A cut follow includes
+a new `follow` cursor and `settled` at the last change shown. Use that cursor to continue.
+Turn on **Graph reads** in AI Tools to allow these tools. The switch
+is off by default, including for existing relays and every built-in preset. A connection must
+also allow agent access, have a preset other than `none` and allow its resource read group.
+For `omniview_graph_changes`, both windows and follows read the permitted connections in
+a list, regardless of order. The answer says if some were left out, not why. If none is
+readable, the call is refused. Blocked, unknown and disconnected connections look alike.
+Answers are trimmed for agents: no relationship that is made by a
+key, no facts recorded with a relationship, and only action runs with proven readable targets, without who ran them or with what.
+An answer fits one reply of the size the person set (8 KiB to 256 KiB, 32 KiB by default), with the text and the structured content both counted, so it holds about half of what one copy would, and says when entries were withheld. The audit records the
+session, tool and admitted connections, never arguments or answers. A resource whose
+name looks like a credential is left out of an answer with its relationships. The tools declare no
+output schema, because the schema check of the relay cannot hold a graph answer to one: the text
+and the structured content of an answer are the same JSON. The relay no longer has a `related`
+operation; `omniview_graph_neighbourhood` takes its place.
+
+While at least one plugin is linked for development from a checkout, the relay offers `omniview_dev_plugins`,
+`omniview_dev_load`, `omniview_dev_unload`, `omniview_dev_reload`, `omniview_dev_rebuild`,
+`omniview_dev_logs` and `omniview_dev_problems`: they list the linked plugins with their state
+and the actions each offers now, start, stop, reload and rebuild one, and read the output and
+the compiler and bundler problems of its source. They are the service the Dev plugins page
+drives. Unload is destructive and always asks for approval. The relay does not pass a
+plugin's own tool error text to an agent. Development tools are the exception: their answers
+include build output and compiler messages, with checkout paths, that agents need to fix a build.
+The per-plugin AI Tools switch applies here too: a plugin switched off for agents is not
+listed by `omniview_dev_plugins`, and the other development tools report that it is off
+instead of reading or acting on it.
 
 Plugins may declare access to selected resource types exported by another installed
 plugin. The host checks both manifests and routes each call through the owning plugin;
@@ -177,6 +253,12 @@ provider registration alone must not release resource pages while startup can
 still retire persisted catalog authority. This ordering preserves source-epoch
 fences without replaying stale queries. Source inventory can continue syncing
 after the connection becomes ready; readiness is not a network-health probe.
+
+### Continuous profiling in the UI Next release
+
+In **Privacy & Diagnostics**, choose **Crashes, errors and performance** and turn on **Continuous profiling** in advanced settings. No restart, separate endpoint or Grafana credentials are required. The packaged UI Next host sends CPU, memory and goroutine profiles through the same authenticated Omniview gateway as performance telemetry. A custom collector, a policy that prohibits profiling, or a lower sharing level disables hosted profiling.
+
+Allow a minute for the first upload. Look for `service_name="omniview"` in Pyroscope. CPU samples can link to sampled Go spans; short spans may have no samples. Browser and plugin processes are not part of the host profile. Turn off continuous profiling before taking a local CPU profile.
 
 ### Host profiling
 

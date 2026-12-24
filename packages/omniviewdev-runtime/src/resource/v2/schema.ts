@@ -66,6 +66,39 @@ export interface EditorSchemaResult {
 /** Host-rendered draft-07 editor document. */
 export interface EditorSchemaDocument { documentId: string; schema: unknown }
 
+export interface TargetEditorSchemaRequest {
+  request: SchemaRequest;
+  provider: string;
+  authority: string;
+  catalogRevision: string;
+  knownObservation?: string;
+}
+export type TargetEditorSchemaResult = EditorSchemaResult & { unchanged?: boolean };
+
+/**
+ * What the host tells of the schema that a `schema` binding names (`viewdata.SchemaPayload`). A binding with no path asks for the whole type: the answer carries `root` and `document`, the editor's draft-07 document rooted at
+ * `root`. A binding with a path asks for one field: the answer carries `field` (what the catalog lists of it among the fields of its parent; none for the root), the `fields` one tier below it, what the host can check of the
+ * type (`overlay`), and whether the list was cut short. `status` says what the catalog found, and the binding's `DataState` says how far to trust it.
+ */
+export interface SchemaAnswer {
+  type: string;
+  target: SchemaTarget;
+  /** Names this read of the schema: two reads that find the same schema in the same state have the same observation. */
+  observation: string;
+  status: EditorSchemaStatus;
+  /** The reviewed machine code of a status that is not `available`. */
+  code?: string;
+  schemaRevision?: string;
+  dialect?: string;
+  root?: string;
+  document?: EditorSchemaDocument;
+  field?: FieldInfo;
+  fields?: readonly FieldInfo[];
+  overlay?: TypeOverlay;
+  truncated?: boolean;
+  truncationReason?: string;
+}
+
 /** Stable editor identity. Revisions describe enrichment or content, never a model. */
 export interface ResourceEditorModelIdentity {
   pluginID: string;

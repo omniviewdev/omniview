@@ -5,14 +5,32 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-var errAuthority = errors.New("external invocation is no longer permitted")
+var (
+	errAuthority     = errors.New("external invocation is no longer permitted")
+	errResultRetired = errors.New("external invocation result was retired")
+)
+
+const toolCallOperation = "tools.call"
+
+// accessAuthorizationsPerPreflight is what one preflight allows: the admission of the question, and the one recheck that the hub
+// makes of it when the provider has answered. Authorize is not told which admission it is asked for, so the preflight allows no more.
+const accessAuthorizationsPerPreflight = 2
+
+// hubActionOperation is the operation the hub admits a run of a connection or plugin action under. The call of an action
+// tool the relay builds from the hub's catalog (agent_actions.go) is bound to it and to the exact target the hub admits.
+const hubActionOperation = "resource.Action"
 
 type authorityContextKey struct{}
 type authorityCall struct {
@@ -27,11 +45,26 @@ type authorityCall struct {
 	arguments               []byte
 	operation               string
 	target                  invocation.Target
+	incarnation             string
 	bound, dispatched       bool
 	confirm, approved       bool
-	graphRootAdmitted       bool
-	config                  Config
-	delegation              *invocation.Delegation
+	// accessPreflighted is set when the call's one provider access preflight began; accessOpen only while the relay asks it.
+	accessPreflighted, accessOpen bool
+	accessAuthorizations          int
+	config                        Config
+	delegation                    *invocation.Delegation
+	// delegated says the call has registered its delegation. It is never cleared: the retirement of a grant does not let the same
+	// admitted call hold another.
+	delegated          bool
+	sessionLifetime    context.Context
+	generationLifetime context.Context
+	// pinned are the lifetimes of what the person was asked about besides the tool's own generation: the plugin instance that runs the
+	// action and the owner's connection it borrows. The call ends when any of them does.
+	pinned []context.Context
+	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
+	read *readBinding
+	// native holds only the distinct routes the native boundary admitted.
+	native []access.Key
 }
 
 // Authority owns the relay's credential epoch and immutable call observations.
@@ -45,15 +78,26 @@ type authorityCall struct {
 // admission prevents dispatch. An update after admission cancels accepted work
 // and fences its result; native side effects already started cannot be undone.
 // No authority lock is held across a provider call or native resource lock.
+//
+// The authority is the port that says which connections the session of an agent may read ([access.AgentPolicy], see [Authority.Reads]). The access policy asks it for each connection of a
+// call, holding no lock of its own, so mu is a leaf for that question: nothing that holds it calls the access policy or the hub, and it is held for map lookups and a few comparisons.
 type Authority struct {
 	mu                     sync.Mutex
 	cfg                    Config
 	credential             string
 	epoch, policy, catalog uint64
-	tools                  []ToolInfo
-	calls                  map[string]*authorityCall
-	audit                  func(AuditEvent)
-	sessions               map[*mcp.ServerSession]*authoritySession
+	// views counts the views of the connections that changed what a bound read answers with no new revision of the policy.
+	views    uint64
+	tools    []ToolInfo
+	calls    map[string]*authorityCall
+	audit    func(AuditEvent)
+	sessions map[*mcp.ServerSession]*authoritySession
+	// sessionIDs holds the same sessions by the id the host issued them, which is what an agent's principal names as its session ([access.AgentPolicy]). A session is in it from the first
+	// call it makes until the SDK says that it ended, as it is in sessions.
+	sessionIDs map[string]*authoritySession
+	observers  map[access.AgentObserver]struct{}
+	// sessionEnd is told that a session ended, once for each (see [Authority.OnSessionEnd]).
+	sessionEnd func(session string)
 }
 
 func NewAuthority() *Authority {
@@ -65,10 +109,11 @@ func NewAuthority() *Authority {
 func (a *Authority) Authenticate(ctx context.Context) context.Context {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	scope := invocation.NewScope(invocation.ExternalAgent)
+	session := uuid.NewString()
+	scope := invocation.ForAgent(session)
 	callCtx, cancel := context.WithCancel(scope.Context(ctx))
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
-		credential: a.credential, session: uuid.NewString(), id: uuid.NewString(), epoch: a.epoch}
+		credential: a.credential, session: session, id: uuid.NewString(), epoch: a.epoch}
 	a.calls[c.principal.Owner()] = c
 	context.AfterFunc(callCtx, func() { a.forget(c) })
 	return context.WithValue(callCtx, authorityContextKey{}, c)
@@ -82,25 +127,34 @@ func (a *Authority) forget(c *authorityCall) {
 	a.mu.Unlock()
 }
 
-func (a *Authority) retireLocked() {
+func (a *Authority) retireLocked() []string {
 	a.epoch++
 	a.credential = uuid.NewString()
 	for _, c := range a.calls {
 		c.cancel()
 	}
+	var ended []string
 	for _, session := range a.sessions {
+		if len(a.observers) != 0 && session.ctx.Err() == nil {
+			ended = append(ended, session.id)
+		}
 		session.cancel()
 	}
 	a.calls = map[string]*authorityCall{}
+	return ended
 }
 
 // Retire revokes listener, credential and all outstanding consent ownership.
-func (a *Authority) Retire() { a.mu.Lock(); a.retireLocked(); a.mu.Unlock() }
+func (a *Authority) Retire() {
+	a.mu.Lock()
+	ended := a.retireLocked()
+	a.unlockAndNotify(ended)
+}
 
 func (a *Authority) UpdatePolicy(cfg Config) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if reflect.DeepEqual(a.cfg, cfg) {
+		a.mu.Unlock()
 		return
 	}
 	a.policy++
@@ -109,10 +163,14 @@ func (a *Authority) UpdatePolicy(cfg Config) {
 			c.cancel()
 		}
 	}
+	var changed []string
 	if a.cfg.Token != cfg.Token || a.cfg.Port != cfg.Port || a.cfg.Enabled != cfg.Enabled {
-		a.retireLocked()
+		changed = a.retireLocked()
+	} else if len(a.observers) != 0 && !sameGraphAccess(a.cfg, cfg) {
+		changed = []string{""}
 	}
 	a.cfg = cfg.clone()
+	a.unlockAndNotify(changed)
 }
 
 func (a *Authority) UpdateCatalog(tools []ToolInfo) {
@@ -133,6 +191,18 @@ func (a *Authority) UpdateCatalog(tools []ToolInfo) {
 func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if c.ctx.Err() != nil || c.epoch != a.epoch || !a.cfg.Enabled || a.calls[c.principal.Owner()] != c {
 		return false
+	}
+	if retiredLifetime(c.sessionLifetime) || retiredLifetime(c.generationLifetime) {
+		return false
+	}
+	for _, lifetime := range c.pinned {
+		if retiredLifetime(lifetime) {
+			return false
+		}
+	}
+	if c.read != nil {
+		// A read holds while its session, the epoch and the policy it was admitted under do; the tool catalog does not apply to it.
+		return c.policy == a.policy
 	}
 	if !c.bound {
 		return true
@@ -156,8 +226,40 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	return a.cfg.GlobalEnabled(c.tool)
 }
 
-// Bind captures arguments and target before consent. Callers must pass the
-// returned context unchanged to both consent and actual native dispatch.
+func retiredLifetime(lifetime context.Context) bool {
+	return lifetime != nil && lifetime.Err() != nil
+}
+
+func (c *authorityCall) watchGeneration(lifetime context.Context) {
+	if lifetime == nil {
+		return
+	}
+	c.generationLifetime = lifetime
+	stop := context.AfterFunc(lifetime, c.cancel)
+	context.AfterFunc(c.ctx, func() { stop() })
+}
+
+// WatchLifetimes ends a bound call when one of the lifetimes ends: a call that waits for the person's answer is bound to the
+// instance of what it was asked about, and a replacement of it is no instance that the person agreed to. A nil lifetime is none.
+func (a *Authority) WatchLifetimes(ctx context.Context, lifetimes ...context.Context) {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return
+	}
+	for _, lifetime := range lifetimes {
+		if lifetime == nil {
+			continue
+		}
+		a.mu.Lock()
+		c.pinned = append(c.pinned, lifetime)
+		a.mu.Unlock()
+		stop := context.AfterFunc(lifetime, c.cancel)
+		context.AfterFunc(c.ctx, func() { stop() })
+	}
+}
+
+// Bind captures arguments and target before consent. Callers must preserve
+// the returned context's ownership through consent and native dispatch.
 func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, args []byte) (context.Context, error) {
 	parent, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
@@ -168,43 +270,59 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 		return ctx, errAuthority
 	}
 	target := invocation.Target{Provider: tool.PluginID, Connection: connection, Action: tool.Name}
-	operation := "tools.call"
+	operation := toolCallOperation
+	if len(tool.nativeOperations) > 0 {
+		operation = tool.nativeOperations[0]
+	}
+	if tool.actionPin != nil {
+		operation = hubActionOperation
+	}
 	if tool.BuiltIn {
 		operation = "resource.ListConnections"
 		target = invocation.Target{Provider: tool.PluginID}
 	}
+	var incarnation string
 	if tool.Resource != nil {
-		var err error
-		target, err = tool.Resource.InvocationTarget(args)
+		decoded, readTarget, err := tool.Resource.arguments(args)
 		if err != nil {
+			a.refuseTool(ctx, tool)
 			return ctx, err
 		}
+		target = tool.Resource.invocationTarget(decoded, readTarget)
+		incarnation = decoded.incarnation()
 		operation = tool.Resource.Operation
 		if connection != "" && connection != target.Connection {
+			a.refuseTool(ctx, tool)
 			return ctx, errAuthority
 		}
 		connection = target.Connection
 	}
 	if tool.Resource == nil && tool.Scope == ScopeConnection && connection == "" {
+		a.refuseTool(ctx, tool)
 		return ctx, errAuthority
 	}
 	a.mu.Lock()
-	if !a.allowedLocked(parent) || session.epoch != a.epoch {
+	if !a.allowedLocked(parent) || session.epoch != a.epoch || session.ctx.Err() != nil {
 		a.mu.Unlock()
 		a.Record(ctx, "admission-denied")
 		return ctx, errAuthority
 	}
-	scope := invocation.NewScope(invocation.ExternalAgent)
+	scope := invocation.ForAgent(session.id)
 	callCtx, cancel := context.WithCancel(scope.Context(ctx))
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
 		credential: parent.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch,
 		policy: a.policy, catalog: a.catalog, tool: tool, connection: connection,
-		arguments: append([]byte(nil), args...), operation: operation, target: target, bound: true}
-	c.confirm = a.cfg.Confirm(tool.PluginID, connection, tool)
+		arguments: append([]byte(nil), args...), operation: operation, target: target, incarnation: incarnation, bound: true}
+	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.Confirm(tool.PluginID, connection, tool)
 	// Authority replaces its document on update; the captured maps remain
 	// immutable and share the exact revision used to bind consent.
 	c.config = a.cfg
 	c.target.Scope = maps.Clone(target.Scope)
+	c.sessionLifetime = session.ctx
+	if tool.Resource != nil {
+		_, lifetime := tool.Resource.Observation.Generation()
+		c.watchGeneration(lifetime)
+	}
 	a.calls[c.principal.Owner()] = c
 	if !a.allowedLocked(c) {
 		delete(a.calls, c.principal.Owner())
@@ -216,49 +334,102 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	context.AfterFunc(callCtx, func() { a.forget(c) })
 	boundCtx := context.WithValue(callCtx, authorityContextKey{}, c)
 	a.mu.Unlock()
-	a.Record(boundCtx, "admitted")
+	a.Record(boundCtx, auditAdmitted)
 	return boundCtx, nil
 }
 
-// resolveKubernetes binds a discovered operation to the already admitted call.
-// The catalog observation on the resource binding fences provider generations.
-func (a *Authority) resolveKubernetes(ctx context.Context, tool ToolInfo, args []byte) (bool, error) {
+// resolveResourceGroup binds the operation a grouped resource call resolved
+// to to the already admitted call. The catalog observation on the resource
+// binding fences provider generations.
+func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw []byte) (resourceInvocation, bool, error) {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok || tool.Resource == nil {
-		return false, errAuthority
+		return resourceInvocation{}, false, errAuthority
 	}
-	target, err := tool.Resource.InvocationTarget(args)
+	args, readTarget, err := tool.Resource.arguments(raw)
 	if err != nil {
-		return false, err
+		return resourceInvocation{}, false, err
 	}
+	target := tool.Resource.invocationTarget(args, readTarget)
+	if descriptor := tool.Resource.ActionDescriptor; descriptor != nil {
+		tool.descriptorDigest, err = sdkaction.DescriptorDigest(*descriptor)
+		if err != nil {
+			return resourceInvocation{}, false, err
+		}
+	}
+	_, lifetime := tool.Resource.Observation.Generation()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.dispatched || !isGenericKubernetesTool(c.tool) || c.resolved != nil ||
-		!a.allowedLocked(c) || tool.Status != StatusOK || tool.PluginID != c.tool.PluginID ||
+	if !c.dispatched || c.tool.Group == "" || c.resolved != nil ||
+		ctx.Err() != nil || !a.allowedLocked(c) || retiredLifetime(lifetime) ||
+		tool.Status != StatusOK || tool.PluginID != c.tool.PluginID ||
 		target.Provider != c.tool.PluginID || target.Connection != c.connection {
-		return false, errAuthority
+		return resourceInvocation{}, false, errAuthority
 	}
 	c.resolved = &tool
 	c.operation = tool.Resource.Operation
 	c.target = target
-	c.target.Scope = maps.Clone(target.Scope)
-	c.arguments = append([]byte(nil), args...)
-	c.confirm = a.cfg.confirmWithDefault(c.tool.PluginID, c.connection, c.tool, tool.Destructive)
+	c.incarnation = args.incarnation()
+	c.arguments = append([]byte(nil), raw...)
+	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
-	return c.confirm, nil
+	c.watchGeneration(lifetime)
+	return resourceInvocation{args: args, target: readTarget}, c.confirm, nil
 }
 
-func (a *Authority) approveResolvedKubernetes(ctx context.Context) error {
+// beginAccessPreflight opens the one window in which the relay may ask the provider about the action this call resolved, before the person
+// is asked. It is bound to the resolved descriptor's id and the target's incarnation, it opens once for a call, and the function it returns
+// closes it: the same principal cannot ask again during or after dispatch.
+func (a *Authority) beginAccessPreflight(ctx context.Context, request resourcev2.ActionRequest) (func(), error) {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return nil, errAuthority
+	}
+	incarnation := ""
+	if request.Reference.Incarnation != nil {
+		incarnation = *request.Reference.Incarnation
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	resolved := c.resolved
+	if !c.dispatched || resolved == nil || resolved.Resource == nil || resolved.Resource.ActionDescriptor == nil || c.accessPreflighted ||
+		ctx.Err() != nil || !a.allowedLocked(c) || request.ExpectedDescriptor == nil ||
+		request.ExpectedDescriptor.ID != resolved.Resource.ActionDescriptor.ID || request.Action != request.ExpectedDescriptor.ID ||
+		request.Action != c.target.Action || incarnation != c.incarnation {
+		return nil, errAuthority
+	}
+	c.accessPreflighted, c.accessOpen = true, true
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		c.accessOpen = false
+	}, nil
+}
+
+func (a *Authority) approveResolvedResource(ctx context.Context) error {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
 		return errAuthority
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.dispatched || c.resolved == nil || !a.allowedLocked(c) {
+	if !c.dispatched || c.resolved == nil || c.approved || ctx.Err() != nil || !a.allowedLocked(c) {
 		return errAuthority
 	}
 	c.approved = true
+	return nil
+}
+
+func (a *Authority) verifyResolvedResource(ctx context.Context) error {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return errAuthority
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c.resolved == nil || (c.confirm && !c.approved) || ctx.Err() != nil || !a.allowedLocked(c) {
+		return errAuthority
+	}
 	return nil
 }
 
@@ -267,13 +438,14 @@ func (a *Authority) approveResolvedKubernetes(ctx context.Context) error {
 // Completion cancels the bound context to release ownership. Callers must use
 // the returned error, not that context's post-completion Err, to classify native
 // failure; only the original transport context can establish caller cancellation.
+// The relay audits the terminal operation separately from authority retirement.
 func (a *Authority) Dispatch(ctx context.Context, fn func(context.Context) error) error {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
 		return errAuthority
 	}
 	a.mu.Lock()
-	if !c.bound || c.dispatched || (c.confirm && !c.approved) || !a.allowedLocked(c) {
+	if !c.bound || c.dispatched || (c.confirm && !c.approved) || ctx.Err() != nil || !a.allowedLocked(c) {
 		a.mu.Unlock()
 		a.Record(ctx, "dispatch-denied")
 		return errAuthority
@@ -283,18 +455,18 @@ func (a *Authority) Dispatch(ctx context.Context, fn func(context.Context) error
 	a.Record(ctx, "dispatched")
 	err := fn(ctx)
 	a.mu.Lock()
-	valid := a.allowedLocked(c)
+	valid := ctx.Err() == nil && a.allowedLocked(c)
 	delete(a.calls, c.principal.Owner())
 	a.mu.Unlock()
 	c.cancel()
 	if !valid {
 		a.Record(ctx, "result-retired")
-		return errAuthority
-	}
-	if err != nil {
-		a.Record(ctx, "failed")
-	} else {
-		a.Record(ctx, "succeeded")
+		// A pre-dispatch refusal has no result to fence.
+		var refused consentError
+		if errors.As(err, &refused) {
+			return err
+		}
+		return errResultRetired
 	}
 	return err
 }
@@ -307,11 +479,12 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 	}
 	request, ok := invocation.FromContext(ctx)
 	if !ok || !request.OwnedBy(ctx) || request.Principal() != c.principal ||
-		request.Operation() != "tools.call" || !reflect.DeepEqual(request.Target(), c.target) {
+		request.Operation() != c.operation || !reflect.DeepEqual(request.Target(), c.target) {
 		return nil, errAuthority
 	}
 	a.mu.Lock()
-	if !a.allowedLocked(c) || !c.dispatched || c.delegation != nil ||
+	// A read hint can restrict an existing grant, never create one.
+	if !a.allowedLocked(c) || !c.dispatched || c.delegation != nil || c.delegated ||
 		c.tool.PluginID != grant.Consumer || c.tool.ConnectionOwner == "" ||
 		c.tool.ConnectionOwner != grant.Owner || c.connection != grant.Connection ||
 		(c.tool.ReadOnly && !grant.ReadOnly) {
@@ -320,6 +493,7 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 	}
 	retained := grant
 	c.delegation = &retained
+	c.delegated = true
 	a.mu.Unlock()
 	return func() {
 		a.mu.Lock()
@@ -330,48 +504,64 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 	}, nil
 }
 
-func delegatedAllowed(grant *invocation.Delegation, operation string, target invocation.Target) bool {
-	if grant == nil || target.Provider != grant.Owner || target.Connection != grant.Connection {
+func unfilteredLocalPrincipal(p invocation.Principal) bool {
+	return p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow
+}
+
+// Unconditional certifies the branch of Authorize that admits a principal whatever it asks.
+func (*Authority) Unconditional(p invocation.Principal) bool {
+	return unfilteredLocalPrincipal(p)
+}
+
+// CoversResourceGets describes the same unconditional local policy branch as
+// Authorize. It certifies no plugin, connection credential or backend rights.
+func (*Authority) CoversResourceGets(p invocation.Principal, _ invocation.Target) bool {
+	return unfilteredLocalPrincipal(p)
+}
+
+// CoversGraphPopulation certifies only the unconditional local branch and native graph tools, whose
+// authorization is by connection. An object-specific grant must never certify an aggregate.
+func (a *Authority) CoversGraphPopulation(p invocation.Principal, operation string, target invocation.Target) bool {
+	if unfilteredLocalPrincipal(p) {
+		return true
+	}
+	if p.Kind() != invocation.KindAgent || operation == "" {
 		return false
 	}
-	var right string
-	switch operation {
-	case "resource.Catalog":
-		// Catalog remains filtered by the invocation-scoped broker.
-		return target.ResourceType == "" && target.Action == ""
-	case "resource.ResolveTarget", "resource.ResolveSchema", "resource.GetSchemaDocument":
-		if target.ResourceType == "" || target.Action != "" {
-			return false
-		}
-		right = "catalog"
-	case "resource.Get":
-		right = "get"
-	case "resource.Enumerate":
-		right = "enumerate"
-	case "resource.Mutate":
-		if grant.ReadOnly || target.Action != "update" {
-			return false
-		}
-		right = "update"
-	default:
-		return false
-	}
-	return grant.Grant.Allows(right, target.ResourceType)
+	a.mu.Lock()
+	c := a.calls[p.Owner()]
+	native := c != nil && c.bound && c.dispatched && slices.Contains(c.tool.nativeOperations, operation)
+	a.mu.Unlock()
+	// Authorize checks the live grant under the lock again and records the connection for revocation.
+	return native && a.Authorize(p, operation, target) == nil
 }
 
 // Authorize is the single native invocation authorizer. Relay policy is checked
 // here against the actual operation and target, not against an MCP tool hint.
+// The calls of an automation are the grant's to say, not the relay's, and so are
+// the calls of a plugin's backend: it reads the graph of its own plugin through
+// the operations that [access.PluginOperations] lists, and nothing else.
 func (a *Authority) Authorize(p invocation.Principal, operation string, target invocation.Target) error {
-	if p.Origin() == invocation.Host || p.Origin() == invocation.TrustedUI {
+	if unfilteredLocalPrincipal(p) {
 		return nil
 	}
-	if p.Origin() != invocation.ExternalAgent {
+	if p.Kind() == invocation.KindAutomation {
+		return access.AuthorizeAutomation(p, operation, target)
+	}
+	if p.Kind() == invocation.KindPlugin {
+		return access.AuthorizePlugin(p, operation, target)
+	}
+	if p.Kind() != invocation.KindAgent {
 		return errAuthority
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c := a.calls[p.Owner()]
 	if c == nil || c.principal != p || !a.allowedLocked(c) {
+		return errAuthority
+	}
+	if c.read != nil {
+		// A provider reads host stores as the host and the graph through the hub; the agent's own authority admits nothing for it.
 		return errAuthority
 	}
 	if !c.bound {
@@ -387,7 +577,7 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 		}
 		return errAuthority
 	}
-	if c.dispatched && isGenericKubernetesTool(c.tool) && c.resolved == nil {
+	if c.dispatched && c.tool.Group != "" && c.resolved == nil {
 		switch operation {
 		case "resource.StartConnection", "resource.Catalog":
 			if reflect.DeepEqual(target, invocation.Target{Provider: c.tool.PluginID, Connection: c.connection}) {
@@ -410,30 +600,38 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 		}
 		return errAuthority
 	}
+	// The provider's advisory answer about exactly the action this call resolved may be asked before the person is: it
+	// changes nothing, and a denial then spares the person a question for what the provider says cannot be done.
+	if c.dispatched && c.accessOpen && c.accessAuthorizations < accessAuthorizationsPerPreflight && c.resolved != nil &&
+		operation == actions.ProviderAccessOperation && c.operation == opResourceAction &&
+		reflect.DeepEqual(target, actions.ProviderAccessTarget(c.target, c.incarnation)) {
+		c.accessAuthorizations++
+		return nil
+	}
 	if c.resolved != nil && c.confirm && !c.approved {
 		return errAuthority
 	}
-	if c.dispatched && delegatedAllowed(c.delegation, operation, target) {
+	if c.dispatched && actions.DelegatedResourceAllowed(c.delegation, operation, target) {
+		return nil
+	}
+	if len(c.tool.nativeOperations) > 0 {
+		if !c.dispatched || !slices.Contains(c.tool.nativeOperations, operation) {
+			return errAuthority
+		}
+		if target.Provider == "" && target.Connection == "" {
+			return nil // The service expands this through the session's reach.
+		}
+		if target.Provider == "" || target.Connection == "" || !a.connectionReadableLocked(target.Provider, target.Connection) {
+			return errAuthority
+		}
+		key := access.Key{Plugin: target.Provider, Connection: target.Connection}
+		if !slices.Contains(c.native, key) {
+			c.native = append(c.native, key)
+		}
 		return nil
 	}
 	// Health reads the bound object before assessing it; the Get stays exact.
 	if !c.dispatched || (operation != c.operation && (c.operation != opGetHealth || operation != opGet)) {
-		return errAuthority
-	}
-	// Graph output admission re-admits each cited node under the bound operation.
-	// Policy is plugin/connection-granular and results carry references only.
-	if c.operation == opGraphRelated && operation == opGraphRelated {
-		// The first admission is the bound root reference; only later citations relax.
-		if !c.graphRootAdmitted {
-			if !reflect.DeepEqual(target, c.target) {
-				return errAuthority
-			}
-			c.graphRootAdmitted = true
-			return nil
-		}
-		if target.Provider == c.target.Provider && target.Connection == c.target.Connection && target.Action == "" {
-			return nil
-		}
 		return errAuthority
 	}
 	// The native boundary alone derives query-scope after validating an exact
@@ -446,19 +644,4 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 		return errAuthority
 	}
 	return nil
-}
-
-// Confirmation binds presentation to the same immutable record used at dispatch.
-func (a *Authority) Confirmation(ctx context.Context, payload PendingConfirmation) PendingConfirmation {
-	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
-	if !ok || !c.bound {
-		return payload
-	}
-	payload.Origin = string(c.principal.Origin())
-	payload.CredentialID, payload.SessionID, payload.InvocationID = c.credential, c.session, c.id
-	payload.PolicyRevision, payload.CatalogRevision = c.policy, c.catalog
-	payload.Target = c.target
-	payload.Target.Scope = maps.Clone(c.target.Scope)
-	payload.ArgumentsJSON = string(c.arguments)
-	return payload
 }

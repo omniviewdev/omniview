@@ -4,22 +4,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -34,17 +41,31 @@ type PluginReloader interface {
 	ReloadPlugin(id string) error
 }
 
+// developable reports whether a source declares anything development serves:
+// a UI (Vite), a backend (the Go watcher), or declarative data read by the host.
+func developable(metadata *config.PluginMeta) bool {
+	return metadata.HasUICapabilities() || metadata.HasBackendCapabilities() || metadata.IsDataOnly()
+}
+
 // DevServerManager manages dev server instances for plugins in development mode.
 // It is exposed as a Wails binding. All public methods are callable from the frontend.
 type DevServerManager struct {
-	app                       *application.App
-	ctx                       context.Context
-	logger                    logging.Logger
-	mu                        sync.RWMutex
-	instances                 map[string]*DevServerInstance // pluginID -> instance
+	app       *application.App
+	ctx       context.Context
+	logger    logging.Logger
+	mu        sync.RWMutex
+	instances map[string]*DevServerInstance // pluginID -> instance
+	// stop stops an instance (inst.Stop): a field so that a test can look at the manager while a stop is in progress.
+	stop     func(*DevServerInstance) error
+	stopping map[string]*DevServerInstance // pluginID -> an instance that StopDevServer is stopping: not in instances, its servers may still answer
+	// retired is the last instance of each plugin that stopped or failed to
+	// start: its output and the problems of a failed start stay readable, and
+	// the plugin's next instance numbers its lines after its last.
+	retired                   map[string]*DevServerInstance
 	ports                     *PortAllocator
 	pluginRef                 PluginRef
 	pluginReloader            PluginReloader
+	themeProblems             func(string) []Problem
 	settingsProvider          pkgsettings.Provider
 	pluginsRoot               *appstate.ScopedRoot // scoped to ~/.omniview/plugins
 	stateRoot                 *appstate.ScopedRoot
@@ -54,7 +75,21 @@ type DevServerManager struct {
 	operations                sync.Map
 	pnpmCommands              map[string]PNPMCommand
 	processSupervisor         *devsession.ProcessBridgeClient
+
+	// Log lines travel to the windows in batches (flushLogs): pendingLogs waits
+	// for logTimer, and logEmitMu keeps the batches in the order they were taken.
+	logMu       sync.Mutex
+	logEmitMu   sync.Mutex
+	pendingLogs []LogEntry
+	logTimer    *time.Timer
 }
+
+const (
+	// logBatchWindow is how long a log line waits for others to travel with.
+	logBatchWindow = 50 * time.Millisecond
+	// logBatchMax sends a batch at once when it holds this many lines.
+	logBatchMax = 500
+)
 
 // NewDevServerManager creates a new DevServerManager. Call Initialize() with the Wails
 // context before using any other methods.
@@ -72,6 +107,9 @@ func NewDevServerManager(
 		logger:           logger.Named("DevServerManager"),
 		mu:               sync.RWMutex{},
 		instances:        make(map[string]*DevServerInstance),
+		stopping:         make(map[string]*DevServerInstance),
+		retired:          make(map[string]*DevServerInstance),
+		stop:             (*DevServerInstance).Stop,
 		ports:            NewPortAllocator(stateRoot),
 		pluginRef:        pluginRef,
 		pluginReloader:   pluginReloader,
@@ -112,10 +150,8 @@ func (m *DevServerManager) ServiceShutdown() error {
 	for _, id := range ids {
 		if err := m.StopDevServer(id); err != nil {
 			shutdownErr = errors.Join(shutdownErr, err)
-			m.logger.Errorw(context.Background(), "error stopping dev server during shutdown",
-				"pluginID", id,
-				"error", err,
-			)
+			telemetryutil.LogError(context.Background(), m.logger, logging.LevelError, "error stopping dev server during shutdown", err,
+				"pluginID", id)
 		}
 	}
 
@@ -188,8 +224,63 @@ func (m *DevServerManager) StartDevServerForPath(pluginID, devPath string) (DevS
 	return m.startDevServer(pluginID, devPath)
 }
 
+// errLinkedInstallationMissing is what a saved development link answers once its
+// installation is gone: the source cannot stand in for it, so the plugin is linked again.
+var errLinkedInstallationMissing = errors.New("the installation of this linked plugin is missing; link the plugin's source folder again")
+
+// Pin theme links and all data-only links to their installed declarations.
+// Edits to source data must not grant permission to start a producer.
+func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta, error) {
+	root, err := m.pluginsRoot.OpenRoot(id)
+	if err == nil {
+		defer root.Close()
+		manifest, loadErr := themepack.ReadInstalled(root)
+		if loadErr != nil {
+			return config.PluginMeta{}, loadErr
+		}
+		installed := manifest.Meta
+		if installed.DeclaresThemes() || installed.IsDataOnly() {
+			return installed, nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return config.PluginMeta{}, err
+	} else if m.pluginRef != nil {
+		// A saved link whose installation disappeared is not a new source.
+		if linked, _, _ := m.pluginRef.GetDevPluginInfo(id); linked {
+			return config.PluginMeta{}, errLinkedInstallationMissing
+		}
+	}
+	return themepack.LoadPluginMetadata(source)
+}
+
+// errFolderNameTaken is the refusal of an ID that differs from an installed plugin's only in letter case. On a file system that ignores case the two share one folder, and the watcher would overwrite the installed
+// plugin's manifest and remove its binary.
+var errFolderNameTaken = apperror.New(apperror.TypeValidation, http.StatusConflict,
+	"Plugin folder name is taken", "Another installed plugin uses this folder name. Uninstall it first.")
+
+// guardCaseAlias refuses an ID that is another installed plugin's up to letter case, before anything is read, built or written.
+func (m *DevServerManager) guardCaseAlias(pluginID string) error {
+	entries, err := os.ReadDir(m.pluginsRoot.ResolvePath(""))
+	if err != nil {
+		return nil //nolint:nilerr // No plugin directory yet: no other installation to alias.
+	}
+	for _, entry := range entries {
+		if entry.Name() != pluginID && strings.EqualFold(entry.Name(), pluginID) {
+			return errFolderNameTaken
+		}
+	}
+	return nil
+}
+
 // startDevServer is the shared implementation for StartDevServer and StartDevServerForPath.
 func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerState, error) {
+	// Every start meets the plugin ID rule here, before the source is read or anything is built or started: a plugin that the rule refuses is linked, listed and removable, and never run.
+	if err := ident.CheckPluginID(pluginID); err != nil {
+		return DevServerState{}, err
+	}
+	if err := m.guardCaseAlias(pluginID); err != nil {
+		return DevServerState{}, err
+	}
 	lock := m.operationLock(pluginID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -203,14 +294,24 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	if err != nil {
 		return DevServerState{}, err
 	}
-	metadata, err := sdktypes.LoadPluginMetadata(devPath)
+	// A running dev server reports its state whatever became of its installation.
+	m.mu.Lock()
+	if inst, exists := m.instances[pluginID]; exists {
+		m.mu.Unlock()
+		if inst.devPath != devPath {
+			return DevServerState{}, fmt.Errorf("plugin %q is still managed from %s; stop/unload before rebinding source", pluginID, inst.devPath)
+		}
+		return inst.State(), nil
+	}
+	m.mu.Unlock()
+	metadata, err := m.startupMetadata(pluginID, devPath)
 	if err != nil {
-		return DevServerState{}, fmt.Errorf("load source metadata: %w", err)
+		return DevServerState{}, fmt.Errorf("load development metadata: %w", err)
 	}
 	if metadata.ID != pluginID {
 		return DevServerState{}, fmt.Errorf("source plugin ID %q does not match %q", metadata.ID, pluginID)
 	}
-	if !metadata.HasUICapabilities() && !metadata.HasBackendCapabilities() {
+	if !developable(&metadata) {
 		return DevServerState{}, fmt.Errorf("plugin has no supported development capabilities")
 	}
 	if _, err = m.ValidateManagedSource(pluginID, devPath); err != nil {
@@ -218,6 +319,7 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	}
 	m.mu.Lock()
 	if inst, exists := m.instances[pluginID]; exists {
+		// A stop that failed put its instance back while the source was validated.
 		m.mu.Unlock()
 		if inst.devPath != devPath {
 			return DevServerState{}, fmt.Errorf("plugin %q is still managed from %s; stop/unload before rebinding source", pluginID, inst.devPath)
@@ -274,18 +376,22 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 		m.pluginsRoot,
 		m.emitStatus,
 		m.emitLogs,
-		m.emitErrors,
+		m.emitProblems,
 	)
 	inst.hasUI, inst.hasBackend = metadata.HasUICapabilities(), metadata.HasBackendCapabilities()
 	inst.buildOpts.Generation = inst.generation
 	inst.buildOpts.DisableDependencyWatching = m.disableDependencyWatching
 
+	if previous := m.retired[pluginID]; previous != nil {
+		inst.seq = previous.lastSeq()
+		delete(m.retired, pluginID)
+	}
 	m.instances[pluginID] = inst
 	m.mu.Unlock()
 
 	// Initial compilation is synchronous; Vite is probed before a successful
 	// start result, while backend readiness awaits the actual loader callback.
-	if err = inst.Start(); err != nil {
+	if err = inst.start(metadata); err != nil {
 		stopErr := inst.Stop()
 		failure := &StartupError{Err: errors.Join(err, stopErr), Logs: inst.GetLogs(200)}
 		if stopErr != nil {
@@ -294,6 +400,7 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 		}
 		m.mu.Lock()
 		delete(m.instances, pluginID)
+		m.retired[pluginID] = inst
 		m.mu.Unlock()
 		m.ports.Release(port)
 		return DevServerState{}, apperror.Wrap(
@@ -343,15 +450,22 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 		)
 	}
 	delete(m.instances, pluginID)
+	m.stopping[pluginID] = inst // its servers may answer until Stop returns
 	m.mu.Unlock()
 
-	if err := inst.Stop(); err != nil {
+	if err := m.stop(inst); err != nil {
 		m.mu.Lock()
 		m.instances[pluginID] = inst
+		delete(m.stopping, pluginID)
 		m.mu.Unlock()
 		m.emitStatus(pluginID, inst.State())
 		return err
 	}
+	inst.clearProblems()
+	m.mu.Lock()
+	delete(m.stopping, pluginID)
+	m.retired[pluginID] = inst
+	m.mu.Unlock()
 	m.ports.ReleaseByPlugin(pluginID)
 	m.ports.SavePIDs()
 
@@ -369,6 +483,8 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 		GRPCConnected:     false,
 	}
 	m.emitStatus(pluginID, state)
+	// A stopped source has no tool to say what is wrong with it.
+	m.emitProblems(pluginID, nil)
 
 	l.Infow(context.Background(), "dev server stopped")
 	return nil
@@ -422,17 +538,55 @@ func (m *DevServerManager) ListDevServerStates() []DevServerState {
 	return states
 }
 
+// readable is the instance whose output and problems a reader sees: the live
+// one, else the last that stopped or failed to start.
+func (m *DevServerManager) readable(pluginID string) *DevServerInstance {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if inst, exists := m.instances[pluginID]; exists {
+		return inst
+	}
+	return m.retired[pluginID]
+}
+
 // GetDevServerLogs returns the most recent log entries for a plugin's dev server.
 func (m *DevServerManager) GetDevServerLogs(pluginID string, count int) []LogEntry {
-	m.mu.RLock()
-	inst, exists := m.instances[pluginID]
-	m.mu.RUnlock()
-
-	if !exists {
+	inst := m.readable(pluginID)
+	if inst == nil {
 		return nil
 	}
-
 	return inst.GetLogs(count)
+}
+
+// GetDevServerLogsAfter returns at most limit log entries written after the
+// line numbered after (0: from the oldest kept), and whether more remain.
+func (m *DevServerManager) GetDevServerLogsAfter(pluginID string, after uint64, limit int) ([]LogEntry, bool) {
+	inst := m.readable(pluginID)
+	if inst == nil {
+		return nil, false
+	}
+	return inst.LogsAfter(after, limit)
+}
+
+// ConnectThemeProblems supplies the source watcher's current problems and returns
+// its change notifier. Connect it before the development service starts.
+func (m *DevServerManager) ConnectThemeProblems(read func(string) []Problem) func(string) {
+	m.themeProblems = read
+	return func(pluginID string) { m.emitProblems(pluginID, m.serverProblems(pluginID)) }
+}
+
+// GetDevServerProblems returns the source problems from the dev server and
+// from the linked theme watcher. None for a plugin that was stopped.
+func (m *DevServerManager) GetDevServerProblems(pluginID string) []Problem {
+	return m.withThemeProblems(pluginID, m.serverProblems(pluginID))
+}
+
+func (m *DevServerManager) serverProblems(pluginID string) []Problem {
+	inst := m.readable(pluginID)
+	if inst == nil {
+		return nil
+	}
+	return inst.Problems()
 }
 
 // IsManaged returns true if the plugin's dev server is currently managed by this manager,
@@ -510,16 +664,85 @@ func (m *DevServerManager) emitStatus(pluginID string, state DevServerState) {
 	m.app.Event.Emit(EventDevServerStatus, state)
 }
 
+// emitLogs queues lines for the windows: they travel in one event with the
+// lines written in the same window of time (a build or a Vite start writes
+// hundreds in a burst), and at once when the batch is full.
 func (m *DevServerManager) emitLogs(_ string, entries []LogEntry) {
 	if m.app == nil || len(entries) == 0 {
 		return
 	}
-	m.app.Event.Emit(EventDevServerLog, entries)
+	m.logMu.Lock()
+	m.pendingLogs = append(m.pendingLogs, entries...)
+	full := len(m.pendingLogs) >= logBatchMax
+	if !full && m.logTimer == nil {
+		m.logTimer = time.AfterFunc(logBatchWindow, m.flushLogs)
+	}
+	m.logMu.Unlock()
+	if full {
+		m.flushLogs()
+	}
 }
 
-func (m *DevServerManager) emitErrors(pluginID string, errors []BuildError) {
-	if m.app == nil || len(errors) == 0 {
+// flushLogs sends the queued lines. Taking a batch and sending it happen under
+// logEmitMu, so batches reach the windows in the order the lines were written.
+func (m *DevServerManager) flushLogs() {
+	m.logEmitMu.Lock()
+	defer m.logEmitMu.Unlock()
+	m.logMu.Lock()
+	batch := m.pendingLogs
+	m.pendingLogs = nil
+	if m.logTimer != nil {
+		m.logTimer.Stop()
+		m.logTimer = nil
+	}
+	m.logMu.Unlock()
+	if len(batch) > 0 {
+		m.app.Event.Emit(EventDevServerLog, batch)
+	}
+}
+
+func (m *DevServerManager) emitProblems(pluginID string, problems []Problem) {
+	if m.app == nil {
 		return
 	}
-	m.app.Event.Emit(EventDevServerError, DevServerErrorPayload{PluginID: pluginID, Errors: errors})
+	problems = m.withThemeProblems(pluginID, problems)
+	if problems == nil {
+		problems = []Problem{}
+	}
+	m.app.Event.Emit(EventDevServerProblems, DevServerProblemsPayload{PluginID: pluginID, Problems: problems})
+}
+
+func (m *DevServerManager) withThemeProblems(pluginID string, problems []Problem) []Problem {
+	if m.themeProblems == nil {
+		return problems
+	}
+	themes := m.themeProblems(pluginID)
+	if len(themes) == 0 {
+		return problems
+	}
+	for i := range themes {
+		themes[i].Message = clipProblem(themes[i].Message)
+	}
+	if len(problems) == 0 {
+		problems = themes
+	} else {
+		problems = append(problems, themes...)
+	}
+	sortProblems(problems)
+	return problems
+}
+
+// ListenAddresses are the addresses of the Vite servers of the instances, as host:port: servers of this machine that the host started.
+func (m *DevServerManager) ListenAddresses() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]string, 0, len(m.instances)+len(m.stopping))
+	for _, group := range []map[string]*DevServerInstance{m.instances, m.stopping} {
+		for _, inst := range group {
+			if inst.vitePort > 0 {
+				out = append(out, net.JoinHostPort("127.0.0.1", strconv.Itoa(inst.vitePort)))
+			}
+		}
+	}
+	return out
 }

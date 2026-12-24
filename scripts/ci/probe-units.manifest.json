@@ -1,4 +1,16 @@
 {
+  "packages/kit/probes/brand-mark-probe.mjs": {
+    "probe": true,
+    "controls": ["light-shows-dark-version", "image-stretched"]
+  },
+  "packages/kit/probes/editor-presentation-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/editor-probe.mjs": {
+    "probe": true,
+    "controls": ["hover-fade", "hover-thumb-frame", "find-small-close-glyph"]
+  },
   "packages/kit/probes/fonts-probe.mjs": {
     "probe": true,
     "controls": []
@@ -16,6 +28,17 @@
       "step-tab-stop",
       "select-unblocked",
       "secret-attribute",
+      "area-enter",
+      "area-size",
+      "area-grows",
+      "area-paste",
+      "area-undo",
+      "area-refuse",
+      "secret-area-attribute",
+      "secret-ax-leak",
+      "secret-copyable",
+      "secret-refuse",
+      "secret-transpose",
       "row-glyph-gutter",
       "row-slot-held",
       "row-clamp",
@@ -23,7 +46,19 @@
       "row-tip-missing",
       "row-title-weight",
       "row-unavailable-title",
-      "row-reset-ring"
+      "row-reset-ring",
+      "rich-tab-stop",
+      "rich-closed-typing",
+      "rich-open-typing",
+      "cards-tab-stop",
+      "cards-arrows",
+      "cards-enter",
+      "cards-ring",
+      "cards-focus",
+      "cards-stay",
+      "cards-row",
+      "cards-unavailable",
+      "cards-unavailable-tip"
     ]
   },
   "packages/kit/probes/kit-probe-bc.mjs": {
@@ -46,6 +81,22 @@
       "axe",
       "source-tip"
     ]
+  },
+  "packages/kit/probes/ring-clip-parts-a-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/ring-clip-parts-b-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/ring-clip-parts-c-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/ring-clip-probe.mjs": {
+    "probe": true,
+    "controls": ["clip-zero-gutter", "covered-ring", "scroll-region-ring", "huge-ring"]
   },
   "packages/kit/probes/row-menu-probe.mjs": {
     "probe": true,
@@ -70,7 +121,19 @@
     "probe": true,
     "controls": []
   },
+  "packages/kit/probes/theme-gallery-probe.mjs": {
+    "probe": true,
+    "controls": ["unpainted-axis", "missing-axis-witness"]
+  },
+  "packages/kit/probes/theme-surface-probe.mjs": {
+    "probe": true,
+    "controls": ["opaque-sticky"]
+  },
   "packages/kit/probes/tooltip-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/tree-probe.mjs": {
     "probe": true,
     "controls": []
   },
@@ -81,6 +144,20 @@
   "ui-next/page/probes/page-probe.mjs": {
     "probe": true,
     "controls": []
+  },
+  "ui-next/shell/probes/credentials-probe.mjs": {
+    "probe": true,
+    "controls": ["detail-wide", "list-overflow", "tall-row", "state-hidden", "off-centre", "chatty", "kind-cut", "line-cut", "id-wrap", "chain-hidden", "refusal-hidden", "delete-hidden", "secret-shown", "replace-stale", "key-shown", "key-narrow", "now-silent", "now-open", "holds-silent", "change-named", "moved-silent", "choose-hidden", "key-drawn", "unserved-open", "candidates-hidden", "invalid-silent", "no-name", "extra-stop", "poll", "focus-read", "hidden-listener", "hidden-reads", "visible-silent", "reset-everywhere", "dialog-wide", "tab-escape", "gate-open", "reset-twice", "result-hidden", "reset-chatty", "rail-floating", "rail-narrow", "rail-no-tip", "rail-no-current", "rail-no-stop", "rail-dead", "rail-stays", "result-covers", "toast-silent", "ask-silent", "used-connected", "used-bare", "used-invented", "marks-hidden", "actions-touch", "raw-type", "raw-label", "secret-word", "rows-uneven", "actions-lonely", "origin-hidden", "slot-raw", "issuer-raw", "label-nowrap", "format-silent", "reason-hidden", "groups-hidden", "issued-misfiled", "new-hidden", "plugin-asked", "revoke-green", "until-hidden", "notice-hidden", "notice-over", "orphan-unnamed", "delete-silent"]
+  },
+  "ui-next/shell/probes/home-perf-probe.mjs": {
+    "probe": true,
+    "controls": [
+      "late-change",
+      "second-row",
+      "key-commits",
+      "idle-timer",
+      "push-out"
+    ]
   },
   "ui-next/shell/probes/logs-open-probe.mjs": {
     "probe": true,
@@ -110,9 +187,28 @@
       "clear-miscount",
       "state-lost",
       "more-missing",
+      "wrap-ignored",
       "pause-commits",
-      "toolbar-timer"
+      "toolbar-timer",
+      "chips-thrash",
+      "picker-stale-response",
+      "picker-unbounded-pages",
+      "failed-hidden",
+      "empty-level-only",
+      "order-arrival",
+      "order-source-swap",
+      "reopen-loses-filters",
+      "previous-skipped",
+      "export-origin-lost"
     ]
+  },
+  "ui-next/shell/probes/logs-sources-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/mask-picture-probe.mjs": {
+    "probe": true,
+    "controls": []
   },
   "ui-next/shell/probes/notices-probe.mjs": {
     "probe": true,
@@ -236,7 +332,130 @@
       "focus-lost"
     ]
   },
+  "ui-next/shell/probes/ports-a-probe.mjs": {
+    "probe": true,
+    "controls": [
+      "columns-swapped",
+      "header-tall",
+      "row-tall",
+      "padding-mapping",
+      "mapping-face",
+      "actions-gap",
+      "footer-count",
+      "word-edited",
+      "icon-swapped",
+      "reason-text",
+      "reason-muted",
+      "names-ids",
+      "long-wraps",
+      "layout-mapping-wide",
+      "layout-status-wide",
+      "names-fitted",
+      "names-greedy",
+      "long-uncapped"
+    ]
+  },
+  "ui-next/shell/probes/ports-b-probe.mjs": {
+    "probe": true,
+    "controls": [
+      "button-nameless",
+      "glyph-wrong",
+      "disabled-native",
+      "udp-open",
+      "open-twice",
+      "open-wrong",
+      "copy-twice",
+      "announce-twice",
+      "close-twice",
+      "close-other",
+      "menu-item-missing",
+      "trigger-keys-lost",
+      "escape-blurs",
+      "confirm-stale"
+    ]
+  },
+  "ui-next/shell/probes/ports-c-probe.mjs": {
+    "probe": true,
+    "controls": [
+      "tabstop-extra",
+      "arrows-swallowed",
+      "focus-dropped",
+      "forward-button",
+      "loading-count",
+      "retry-twice",
+      "hint-size",
+      "footer-singular",
+      "footer-suffix-stuck",
+      "section-timeout",
+      "hosts-guessed",
+      "exposed-copy-label",
+      "exposed-line-dropped"
+    ]
+  },
+  "ui-next/shell/probes/ports-d-probe.mjs": {
+    "probe": true,
+    "controls": [
+      "idle-timer",
+      "idle-commits",
+      "hidden-leak",
+      "names-leak",
+      "list-eager",
+      "flood-sync",
+      "idle-uncounted",
+      "flood-uncounted",
+      "hidden-stale",
+      "reconnect-ignored",
+      "wake-leak"
+    ]
+  },
+  "ui-next/shell/probes/ports-e-probe.mjs": {
+    "probe": true,
+    "controls": [
+      "axe-table",
+      "axe-states",
+      "axe-menu",
+      "axe-unstaged",
+      "reach-unstated",
+      "endpoint-guessed",
+      "exposed-copy-address"
+    ]
+  },
+  "ui-next/shell/probes/problems-operations-probe.mjs": {
+    "probe": true,
+    "controls": [
+      "per-record",
+      "all-rows",
+      "hidden-mounted",
+      "leaky-model",
+      "no-detach",
+      "tiny-rows",
+      "no-scroll",
+      "tall-rows",
+      "footer-up",
+      "footer-words",
+      "dot-down",
+      "dot-tone",
+      "count-colour",
+      "clip-off",
+      "spill",
+      "clear-cover",
+      "rail-moved",
+      "fit-overflow",
+      "no-name",
+      "no-stop",
+      "open-twice",
+      "cells-twice",
+      "long-one",
+      "shift-other",
+      "render-loop",
+      "scene-throws"
+    ]
+  },
   "ui-next/shell/probes/rail-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/selection-probe.mjs": {
     "probe": true,
     "controls": []
   },
@@ -310,16 +529,60 @@
   },
   "ui-next/shell/probes/shell-probe.mjs": {
     "probe": true,
-    "controls": []
+    "controls": [
+      "inspector-overlay",
+      "inspector-unfocused"
+    ]
   },
   "ui-next/shell/probes/strip-probe.mjs": {
     "probe": true,
     "controls": [
       "slot-width",
-      "slot-undeclared"
+      "slot-undeclared",
+      "lane-content"
     ]
   },
+  "ui-next/shell/probes/terminal-accessible-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-apply-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-copy-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
   "ui-next/shell/probes/terminal-data-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-filelinks-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-find-a-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-find-b-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-find-c-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-find-d-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-gutter-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-panes-probe.mjs": {
     "probe": true,
     "controls": []
   },
@@ -364,24 +627,207 @@
       "busy-always",
       "busy-nameless",
       "unknown-idle",
+      "children-idle",
       "ask-never",
       "code-less",
       "start-typed",
       "axe-failed",
       "hidden-burn",
+      "hidden-long-task",
       "hidden-rest",
       "draw-hidden",
       "swap-held",
       "early-size",
       "size-off",
-      "arrival-order",
-      "resize-refused",
+      "resize-dropped",
+      "webgl-every-show",
       "input-serial",
-      "seq-gap",
-      "legacy-write",
       "focus-close-button",
-      "focus-delete-swallowed"
+      "focus-delete-swallowed",
+      "cap-in-url",
+      "cap-in-state",
+      "cap-forgotten",
+      "no-session",
+      "replay-gap",
+      "replay-unacked",
+      "unmuted-reply",
+      "modes-lost",
+      "resize-ignored",
+      "no-taken-over",
+      "lease-never",
+      "list-ghost",
+      "leave-lost",
+      "tombstone-adopted",
+      "detached-axe",
+      "restore-forgets-open",
+      "restore-forgets-closed",
+      "taker-gone-ignored",
+      "take-back-twice",
+      "free-axe",
+      "rejoin-from-zero",
+      "reconnect-drops-missed",
+      "reconnect-replay-unacked",
+      "gap-hidden",
+      "gone-keeps-attaching",
+      "keys-dropped",
+      "replies-as-keys",
+      "ack-stale-restore",
+      "takeback-unguarded",
+      "refresh-skipped",
+      "bfcache-no-listener",
+      "bfcache-persisted-ignored",
+      "bfcache-gone-transient",
+      "bfcache-ended-code-lost",
+      "find-chord-lost",
+      "find-pushes-grid",
+      "find-button-unpressed",
+      "find-button-dead",
+      "known-short",
+      "count-case-ignored",
+      "count-word-ignored",
+      "count-regex-ignored",
+      "step-stuck",
+      "find-escape-stuck",
+      "find-f3-lost",
+      "find-escape-terminal-stuck",
+      "find-ctrl-f-lost",
+      "find-tab-stop-lost",
+      "reopen-forgets",
+      "search-eager",
+      "find-replay-gap",
+      "find-mounted",
+      "idle-commits",
+      "cap-unlimited",
+      "cap-short",
+      "decorations-leak",
+      "find-axe",
+      "menu-item-missing",
+      "menu-shortcut-drawn",
+      "paste-lost",
+      "trigger-lost",
+      "clipboard-dropped",
+      "mouse-never",
+      "mouse-reporting-lost",
+      "shift-menu-blocked",
+      "menu-axe",
+      "links-hover-never",
+      "links-leave-never",
+      "links-plain-follows",
+      "open-twice",
+      "open-given",
+      "tooltip-axe",
+      "gutter-covers-text",
+      "gutter-alt-shown",
+      "gutter-marks-never",
+      "gutter-tip-stuck",
+      "gutter-tip-never",
+      "gutter-jump-lost",
+      "gutter-clipboard-dropped",
+      "gutter-reload-forgets",
+      "gutter-axe",
+      "where-menu-default-unmarked",
+      "where-menu-focus-lost",
+      "where-menu-wrong-shell",
+      "where-title-kept",
+      "where-title-raw",
+      "where-rename-unpinned",
+      "where-restart-hidden",
+      "where-restart-transcript-lost",
+      "where-axe",
+      "settings-not-live",
+      "settings-recreate",
+      "settings-scrollback-lost",
+      "settings-font-unloaded-open",
+      "settings-font-unloaded-live",
+      "settings-cell-unmeasured",
+      "panes-unequal",
+      "panes-wrong-directory",
+      "panes-focus-stays",
+      "panes-min-lost",
+      "panes-reset-lost",
+      "panes-keys-lost",
+      "panes-sash-not-a-stop",
+      "panes-fit-lost",
+      "panes-full-enabled",
+      "panes-gl-every-show",
+      "panes-axe",
+      "panes-order-lost",
+      "panes-remounted",
+      "apply-blink-unfocused",
+      "apply-blink-off",
+      "apply-scrollback-not-live",
+      "apply-meta-not-live",
+      "apply-meta-layout-wrong",
+      "apply-bell-mark-lost",
+      "apply-bell-mark-stuck",
+      "apply-bell-off-fades",
+      "apply-bell-beeps",
+      "panes-chords-lost",
+      "panes-chords-sent-to-shell",
+      "panes-reload-forgets-layout",
+      "panes-gone-kept",
+      "panes-ended-closed",
+      "panes-sash-unfocusable",
+      "panes-attach-never",
+      "copy-click-copies",
+      "copy-off-copies",
+      "paste-bracketed-asks",
+      "paste-not-modal",
+      "paste-preview-unbounded",
+      "renderer-off-context",
+      "renderer-kill-not-live",
+      "renderer-context-per-show",
+      "renderer-no-release",
+      "renderer-not-sticky",
+      "accessible-editable",
+      "accessible-escape-swallowed",
+      "accessible-rows-not-joined",
+      "accessible-unlabelled"
     ]
+  },
+  "ui-next/shell/probes/terminal-reattach-b-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-reattach-c-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-reattach-d-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-reattach-e-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-reattach-f-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-reattach-g-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-reattach-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-renderer-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-settings-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-urls-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "ui-next/shell/probes/terminal-where-probe.mjs": {
+    "probe": true,
+    "controls": []
   },
   "ui-next/shell/probes/tour-probe.mjs": {
     "probe": true,

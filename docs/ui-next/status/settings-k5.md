@@ -1,0 +1,9 @@
+# settings K5: SettingsRow
+
+- Worktree: `~/Repos/omniviewdev/worktrees/settings-k5`, branch `wip/settings-k5` (from `wip/settings-kit`).
+- 2026-12-20: red tests committed first; `SettingsRow` added (composes `Field` and `Divider`): layouts `aligned` (label column `--ov-settings-label-col`, control capped by `--ov-settings-control-max`, help and lane under the control), `inline` (Field `row`, reset in its trailing slot), `stacked`; `depth` 0/1/2 on the indent scale; `modified` start bar; `onReset` button in a reserved 24 px slot (held modified or not); one message lane (`message`, else `restart` info); `disabledReason`; `flash`; `matcher`; `divider` (bleed end, inset = depth). Examples, tests, API report, kit-docs guidance.
+- `Field` gained optional `matcher` (marks label and help through `Highlight`), the only way a row can mark them without a ReactNode label.
+- Deviations from the plan's prop list: `children` instead of `control` (as `Field`), no `id` (Field owns the control id), `help` is a string (Field's), `divider` boolean added. The aligned label column shrinks to 96 px in a narrow pane.
+- Real-browser geometry (WebKit, parts page rows cloned into a 760 px pane): aligned label at row start, control column 420, reset slot at 628 + 8 in every aligned row, divider reaches the pane edge, nested rows start 20/40 px in.
+- Not verified: kit probes, real host, JetBrains pixel parity of the lane height (row is 67 px without help, 88 with the lane held).
+- 2026-12-20: density pass. Divergence from the mock's S126: the message lane and the help line are NOT reserved; a row with neither is 32 px (28 px control plus 2 px each side), and a message or help makes it taller (owner prefers space efficiency). The help stands `--ov-spacing-2` under the control box. `inline` layout removed: switches stand in the control column, labels are regular weight, the label is centred on the control's first line.

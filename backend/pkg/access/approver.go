@@ -1,0 +1,266 @@
+package access
+
+import (
+	"context"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+)
+
+// Origin identifies the finding behind a fix or rollback. Only a rollback names an earlier run.
+// The host supplies the origin independently of both the caller's identity and the action input.
+type Origin struct {
+	Kind         string `json:"kind"`
+	CheckID      string `json:"checkID"`
+	CheckVersion string `json:"checkVersion"`
+	FindingID    string `json:"findingID"`
+	FixID        string `json:"fixID"`
+	EvidenceHash string `json:"evidenceHash,omitempty"`
+	OfRun        string `json:"ofRun,omitempty"`
+}
+
+// Validate applies the journal's bounds before a run is admitted.
+func (o Origin) Validate() error {
+	return graphhistory.ActionOrigin(o).Validate()
+}
+
+// Subject names the admitted target for display. Only Target carries authority.
+type Subject struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Meta string `json:"meta"`
+}
+
+// EvidenceRow is one observation behind a finding, not an action argument.
+type EvidenceRow struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// Change is a redacted change shown to the approver. Values are JSON text.
+type Change struct {
+	Path   string `json:"path"`
+	Op     string `json:"op"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+}
+
+// The sources of a Note: the host's own words, which the consent window says as its own, and a check pack's, which it quotes.
+const (
+	NoteFromHost  = "host"
+	NoteFromCheck = "check"
+)
+
+// Note is one thing more that the person is told of a fix or a rollback.
+type Note struct {
+	Text   string `json:"text"`
+	Source string `json:"source"`
+}
+
+// RunContext explains a fix or rollback. The host supplies the finding. Only
+// the hub supplies the changes, omitted count and time of its own preview.
+// A nil PreviewedAt means no preview, not a preview with no changes.
+type RunContext struct {
+	CheckID        string        `json:"checkID"`
+	CheckTitle     string        `json:"checkTitle,omitempty"`
+	Message        string        `json:"message,omitempty"`
+	Evidence       []EvidenceRow `json:"evidence,omitempty"`
+	Verification   string        `json:"verification,omitempty"`
+	Changes        []Change      `json:"changes,omitempty"`
+	OmittedChanges int           `json:"omittedChanges,omitempty"`
+	PreviewedAt    *time.Time    `json:"previewedAt,omitempty"`
+	// Unchecked says the host computed the changes itself, from the stored object and an edited copy, with no answer from the plugin's server.
+	// It is set only with PreviewedAt, and absent from every other question.
+	Unchecked bool `json:"unchecked,omitempty"`
+	// ServerChanges is where what the plugin's dry run would store differs from the edit: Before is what was asked for and After what the server would
+	// store. It is set only for a checked apply. OmittedServerChanges counts the differences that are not listed.
+	ServerChanges        []Change `json:"serverChanges,omitempty"`
+	OmittedServerChanges int      `json:"omittedServerChanges,omitempty"`
+	// Notes is what else the person is told of a fix or a rollback.
+	Notes []Note `json:"notes,omitempty"`
+	// Warnings is what the dry run of a fix said beside its changes: the plugin's text and the host's notices of what it left out.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// DependentsNotCounted is the reason of a count the graph did not give. It is the one reason, whatever kept the graph from answering: no history, an index that is not ready, a connection the
+// person may not read or a read that ran out of time. A person is told that the graph gave no count and is never told which of these it was.
+const DependentsNotCounted = "notCounted"
+
+// MaxDependentTypes is how many resource types a [DependentCounts] lists. A target that has dependents of more types says how many are left out.
+const MaxDependentTypes = 16
+
+// DependentNumber is a number the graph counted. N is exact unless AtLeast is set: then a bound stopped the count, and there are N or more.
+type DependentNumber struct {
+	N       int  `json:"n"`
+	AtLeast bool `json:"atLeast,omitempty"`
+}
+
+// DependentCount is how many resources of one resource type depend on the target. The type is a name that the plugin of the target chose: it is drawn as data and never as the host's words.
+type DependentCount struct {
+	Type string `json:"type"`
+	DependentNumber
+}
+
+// DependentCounts is what the graph counted of the resources that depend on the target of a destructive action, as the person who is asked can read them. It counts, and never names a resource.
+// Exactly one of Total and Reason is set. A zero Total with no Partial is a count of none; a zero Total that is Partial is not a claim that nothing depends on the target.
+type DependentCounts struct {
+	// Total is every dependent the graph counted, and is absent when it gave no count.
+	Total *DependentNumber `json:"total,omitempty"`
+	// ByType partitions Total by resource type, at most [MaxDependentTypes] of them, in order of type.
+	ByType []DependentCount `json:"byType,omitempty"`
+	// OmittedTypes is how many types ByType leaves out.
+	OmittedTypes int `json:"omittedTypes,omitempty"`
+	// Partial says that the graph did not read everything that could depend on the target: a population was not observed, or a bound cut the read.
+	Partial bool `json:"partial,omitempty"`
+	// Reason is [DependentsNotCounted] when the graph gave no count.
+	Reason string `json:"reason,omitempty"`
+}
+
+// NotCounted is the answer of a graph that gave no count.
+func NotCounted() DependentCounts {
+	return DependentCounts{Total: nil, ByType: nil, OmittedTypes: 0, Partial: false, Reason: DependentsNotCounted}
+}
+
+// Consistent says whether the counts can be true of one target. The consent window refuses a question that holds counts that cannot, so the host must never send one: a count has a total or the
+// reason there is none and not both; no type is listed twice, and none with no count; the types of an exact total never add up to more than it, and what it has over them is at least one for each type
+// that is left out; no type is bounded under a total that is exact; and nothing is left out of a list that is not there to say it.
+func (c DependentCounts) Consistent() bool {
+	if c.Total == nil {
+		return c.Reason == DependentsNotCounted && len(c.ByType) == 0 && c.OmittedTypes == 0 && !c.Partial
+	}
+	if c.Reason != "" || c.Total.N < 0 || c.OmittedTypes < 0 || len(c.ByType) > MaxDependentTypes {
+		return false
+	}
+	seen := make(map[string]struct{}, len(c.ByType))
+	sum := 0
+	for _, one := range c.ByType {
+		if _, twice := seen[one.Type]; twice || one.Type == "" || one.N <= 0 || (one.AtLeast && !c.Total.AtLeast) {
+			return false
+		}
+		seen[one.Type] = struct{}{}
+		sum += one.N
+	}
+	return c.Total.AtLeast || (sum <= c.Total.N && c.Total.N-sum >= c.OmittedTypes)
+}
+
+// The bounds of a [LinkedEvidence]: how many linked resources it lists, and the bytes of each string of one. A resource with a longer string is not listed, and is counted as left out.
+const (
+	MaxLinkedEvidence     = 8
+	maxLinkedRelationship = 64
+	maxLinkedWord         = 128
+	maxLinkedName         = 256
+)
+
+// LinksNotCheckedReason is the reason of a [LinkedEvidence] that was not read. It is the one reason, whatever kept the graph from answering.
+const LinksNotCheckedReason = "notChecked"
+
+// LinkedEvidence is the resources that keys link to the target of a destructive action, as the person who is asked can read them. It is information: it changes no button and blocks nothing. A question of a target that was read whole and has no
+// link has none.
+type LinkedEvidence struct {
+	// Items is at most [MaxLinkedEvidence] of the linked resources.
+	Items []LinkedResource `json:"items,omitempty"`
+	// Omitted is how many linked resources Items leaves out.
+	Omitted int `json:"omitted,omitempty"`
+	// Partial says that not every linked resource was read.
+	Partial bool `json:"partial,omitempty"`
+	// Reason is [LinksNotCheckedReason] when nothing was read, and then there is no other member.
+	Reason string `json:"reason,omitempty"`
+}
+
+// LinkedResource is one resource that a key links to the target. Every string but the direction is a plugin's: it is drawn as data and never as the host's words.
+type LinkedResource struct {
+	// Direction is "from", "to" or "same", seen from the target. A hidden resource has none: the graph gives no direction of a link to what it does not show.
+	Direction    string `json:"direction,omitempty"`
+	Relationship string `json:"relationship"`
+	Plugin       string `json:"plugin"`
+	Type         string `json:"type"`
+	Connection   string `json:"connection,omitempty"`
+	Name         string `json:"name,omitempty"`
+	// Hidden is a resource the person cannot read: its plugin and type are told, and no name or connection.
+	Hidden bool `json:"hidden,omitempty"`
+}
+
+// LinksNotChecked is the answer of a graph that read nothing.
+func LinksNotChecked() LinkedEvidence {
+	return LinkedEvidence{Items: nil, Omitted: 0, Partial: false, Reason: LinksNotCheckedReason}
+}
+
+// Consistent says whether the evidence can be true of one target. The consent window refuses a question that holds one that cannot, so the host must never send one: it has a reason and nothing else, or it lists, leaves out or did not read
+// something; it lists no more than the bound; each listed resource has its relationship, plugin and type within their bounds; and it has a direction and a name, or it is hidden and has no direction, name or connection.
+func (e LinkedEvidence) Consistent() bool {
+	if e.Reason != "" {
+		return e.Reason == LinksNotCheckedReason && len(e.Items) == 0 && e.Omitted == 0 && !e.Partial
+	}
+	if e.Omitted < 0 || len(e.Items) > MaxLinkedEvidence || (len(e.Items) == 0 && e.Omitted == 0 && !e.Partial) {
+		return false
+	}
+	within := func(text string, limit int) bool { return text != "" && len(text) <= limit }
+	for _, one := range e.Items {
+		if !within(one.Relationship, maxLinkedRelationship) || !within(one.Plugin, maxLinkedWord) || !within(one.Type, maxLinkedWord) ||
+			len(one.Connection) > maxLinkedWord || len(one.Name) > maxLinkedName {
+			return false
+		}
+		if one.Hidden {
+			if one.Direction != "" || one.Name != "" || one.Connection != "" {
+				return false
+			}
+		} else if (one.Direction != "from" && one.Direction != "to" && one.Direction != "same") || one.Name == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
+// field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
+// automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
+type Confirmation struct {
+	ID             string `json:"id"`
+	MCPName        string `json:"mcpName"`
+	PluginID       string `json:"pluginID"`
+	PluginName     string `json:"pluginName"`
+	ConnectionID   string `json:"connectionID"`
+	ConnectionName string `json:"connectionName"`
+	// ArgumentsJSON stays text so JavaScript cannot round numbers before display.
+	ArgumentsJSON    string            `json:"argumentsJSON"`
+	RequestedAt      time.Time         `json:"requestedAt"`
+	Kind             string            `json:"kind"`
+	CredentialID     string            `json:"credentialID"`
+	SessionID        string            `json:"sessionID"`
+	InvocationID     string            `json:"invocationID"`
+	Target           invocation.Target `json:"target"`
+	PolicyRevision   uint64            `json:"policyRevision"`
+	CatalogRevision  uint64            `json:"catalogRevision"`
+	Stage            string            `json:"stage"` // group, exact, settings, credential, plugin-install, command, action-batch or resource-delete
+	Title            string            `json:"title"`
+	Message          string            `json:"message"`
+	Label            string            `json:"label"`
+	Effect           string            `json:"effect"`
+	ProviderDeclared bool              `json:"providerDeclared"`
+	DescriptorDigest string            `json:"descriptorDigest"`
+	Generation       string            `json:"generation"`
+	Incarnation      string            `json:"incarnation"`
+	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
+	// absent from every other question, so that the JSON of those is what it always was.
+	GrantID string   `json:"grantID,omitempty"`
+	Subject *Subject `json:"subject,omitempty"`
+	Origin  *Origin  `json:"origin,omitempty"`
+	// PageOf is the plugin whose page asked the question, when a page started the run (a page's apply). The host sets it from the lane the call came
+	// on, never from the request; empty for every other question.
+	PageOf  string      `json:"pageOf,omitempty"`
+	Context *RunContext `json:"context,omitempty"`
+	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
+	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
+	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
+	// LinkedEvidence is the resources that keys link to that one target, set on the same questions as DependentCounts and no others. A batch carries it for each target with the target.
+	LinkedEvidence *LinkedEvidence `json:"linkedEvidence,omitempty"`
+}
+
+// Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,
+// which shows the question to the person who is at the host; a build with no native surface has none. An automation has its own: the approver
+// of its grant answers where a person cannot, and is never asked the person's questions. Approve stops when ctx ends and never returns approved
+// together with an error: an answer that did not come is a no.
+type Approver interface {
+	Approve(ctx context.Context, c Confirmation) (approved bool, err error)
+}

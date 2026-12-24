@@ -25,7 +25,7 @@ function member(key: string, incarnation = 'incarnation-1'): HostRecord {
     key, targetId: 'host-target', addressKey: key, route: { connection: 'tenant' },
     record: {
       reference: { incarnation, address: { provider: 'inventory', authority: 'admitted-authority', type: 'machines', id: key, scope: [] } },
-      body: { kind: 'map', value: {} }, coverage: { kind: 'complete', paths: [] },
+      body: {}, coverage: { kind: 'complete', paths: [] },
       representation: { id: 'json', revision: '1' },
     },
   };
@@ -615,23 +615,23 @@ it('publishes touches every 50ms at the maximum wait after the first, not later'
   expect(transport.leases).toHaveLength(1);
 });
 
-it('arms at most two timers and clears none during a burst of cells', () => {
+it('arms one timer and clears none during a burst of cells', () => {
   fakeClock();
   const { result } = renderTable();
   const set = vi.spyOn(window, 'setTimeout');
   const clear = vi.spyOn(window, 'clearTimeout');
   act(() => { burst(result, 49); result.current.register(first); });
-  expect(set.mock.calls.length).toBeLessThanOrEqual(2);
+  expect(set).toHaveBeenCalledTimes(1);
   expect(clear).not.toHaveBeenCalled();
   act(() => { vi.advanceTimersByTime(120); });
   expect(transport.leases).toHaveLength(1);
 });
 
-it('clears both timers when the owner detaches while pending, and re-arms QUIET_MS after it attaches again', () => {
+it('clears its timer when the owner detaches while pending, and re-arms QUIET_MS after it attaches again', () => {
   fakeClock();
   const view = render(<StrictMode><Table options={base} rows={[firstRow]} /></StrictMode>);
   // The StrictMode replay detached the owner with demand pending, then attached it again.
-  expect(vi.getTimerCount()).toBe(2);
+  expect(vi.getTimerCount()).toBe(1);
   act(() => { vi.advanceTimersByTime(119); });
   expect(transport.leases).toHaveLength(0);
   act(() => { vi.advanceTimersByTime(1); });
@@ -641,4 +641,27 @@ it('clears both timers when the owner detaches while pending, and re-arms QUIET_
   expect(vi.getTimerCount()).toBeGreaterThan(0);
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('asks the host for each cell\'s latest value by default, and for its trend over the window it is given', () => {
+  const current = renderTable();
+  act(() => { current.result.current.register(first); vi.advanceTimersByTime(120); });
+  expect(transport.leases[transport.leases.length - 1].spec).toMatchObject({ shape: 'current', duration_ms: 0, step_ms: 0 });
+  current.unmount();
+  const trend = renderTable({ ...base, shape: 'range', durationMs: 10_800_000, stepMs: 300_000 });
+  act(() => { trend.result.current.register(first); vi.advanceTimersByTime(120); });
+  expect(transport.leases[transport.leases.length - 1].spec).toMatchObject({ shape: 'range', duration_ms: 10_800_000, step_ms: 300_000 });
+});
+
+it('loads a cell answered without a sample again when the window changes: an answer over one window says nothing of another', () => {
+  const hour = { ...base, shape: 'range', durationMs: 3_600_000, stepMs: 60_000 } as const;
+  const { result, rerender } = renderTable(hour);
+  act(() => { result.current.register(first); vi.advanceTimersByTime(120); });
+  act(() => transport.leases[0].receive(frame([])));
+  expect(result.current.isLoadingFor(first, 'cpu')).toBe(false);
+  rerender({ ...hour, durationMs: 10_800_000, stepMs: 300_000 });
+  expect(transport.leases[transport.leases.length - 1].spec).toMatchObject({ shape: 'range', duration_ms: 10_800_000, step_ms: 300_000 });
+  expect(result.current.isLoadingFor(first, 'cpu')).toBe(true);
+  act(() => transport.leases[transport.leases.length - 1].receive(frame([])));
+  expect(result.current.isLoadingFor(first, 'cpu')).toBe(false);
 });

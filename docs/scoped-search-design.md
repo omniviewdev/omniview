@@ -161,7 +161,7 @@ Use installed Node entrypoints rather than ambient `pnpm exec`, which can implic
 
 ## Cross-plugin audit and acceptance
 
-The public contract and authoring requirements are documented in [plugin development](plugin-development.md#scoped-global-search). Search does not impose Kubernetes object metadata, namespace display labels, action components, or plugin routes on other resource plugins.
+The public contract is the `SearchProviderV1` and `SearchRouteHandleV1` types the runtime exports (`packages/omniviewdev-runtime/src/search.ts`); the SDK [quickstart](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/quickstart.md) is the entry to plugin authoring. Search does not impose Kubernetes object metadata, namespace display labels, action components, or plugin routes on other resource plugins.
 
 | Scenario | Required behavior and regression coverage |
 | --- | --- |

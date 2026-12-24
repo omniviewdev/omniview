@@ -13,11 +13,31 @@ describe('classify', () => {
     expect(failure.detail).toContain('@omniviewdev/base-ui, react-router');
   });
 
+  it('an incompatible bundle says at most 8 names, each cut at 128 characters, and how many it left out', () => {
+    const names = ['x'.repeat(200), ...Array.from({ length: 10 }, (_, index) => `n${String(index)}`)];
+
+    const failure = classify(new IncompatibleBundleError(names));
+
+    expect(failure.detail).toBe(`The bundle imports ${'x'.repeat(128)}…, n0, n1, n2, n3, n4, n5, n6 and 3 more, which this version does not serve`);
+  });
+
   it('a name SystemJS cannot resolve is incompatible too', () => {
     const failure = classify(new Error('(SystemJS Error#8 https://github.com/systemjs/systemjs/blob/main/docs/errors.md#8) Unable to resolve bare specifier \'@omniviewdev/editors\' from http://localhost/_/plugins/x/assets/entry.js'));
 
     expect(failure.kind).toBe('incompatible');
     expect(failure.detail).toBe('It imports @omniviewdev/editors, which this version does not serve');
+  });
+
+  it.each([
+    ['an oversized name', 'x'.repeat(100_000), `${'x'.repeat(128)}…`],
+    ['a bidi override and a newline', 'a\u202e\nb', 'a\\u{202e}\\u{a}b'],
+    ['a name that begins with an apostrophe', '\'a\u202e', '\'a\\u{202e}'],
+    ['a name that holds the words after it', 'a\' from b\n', 'a\' from b\\u{a}'],
+    ['an empty name', '', ''],
+  ])('what SystemJS says of %s is cut and escaped', (_, name, shown) => {
+    const failure = classify(new Error(`(SystemJS Error#8 https://github.com/systemjs/systemjs/blob/main/docs/errors.md#8) Unable to resolve bare specifier '${name}' from http://localhost/_/plugins/x/assets/entry.js`));
+
+    expect(failure.detail).toBe(`It imports ${shown}, which this version does not serve`);
   });
 
   it('a file the host could not serve is missing', () => {
@@ -47,6 +67,20 @@ describe('classify', () => {
       kind: 'contract',
       detail: 'home "x" is not one of the pages; sidebar needs a label and a title',
     });
+  });
+
+  it('a contract failure says which page was refused and by what rule, from the first problem that names a page', () => {
+    const failure = classify(new ContractError(['sidebar needs a label and a title', 'pages.widget.resourceType is not the key of a type', 'pages.other.usePage is not a function']));
+
+    expect(failure.message).toBe('This plugin does not describe its pages in a way this version understands. pages.widget.resourceType is not the key of a type');
+  });
+
+  it('a contract failure bounds the problem it says, and says none for a problem that names no page', () => {
+    const long = classify(new ContractError([`pages.widget ${'x'.repeat(5000)}`]));
+
+    expect(long.message.length).toBeLessThan(340);
+    expect(long.message.endsWith('…')).toBe(true);
+    expect(classify(new ContractError(['home "x" is not one of the pages'])).message).toBe('This plugin does not describe its pages in a way this version understands.');
   });
 
   it('never puts the plugin\'s own words in the sentence a person reads', () => {
@@ -130,6 +164,28 @@ describe('canRetry', () => {
     for (const kind of ['missing', 'incompatible', 'broken', 'timeout', 'contract'] as const) {
       expect(canRetry({ kind, message: 'x' })).toBe(true);
     }
+  });
+});
+
+describe('a refused resource wire', () => {
+  const wire = { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, wire: true };
+
+  it('is read as such, and says the sentence with no numbers: the protocol is one this Omniview runs', () => {
+    const facts = readIncompatibility(wire);
+
+    expect(facts).toEqual(wire);
+    expect(facts === undefined ? undefined : incompatibleFailure(facts).message).toBe(SENTENCE);
+  });
+});
+
+describe('a plugin that waits for another', () => {
+  const waiting = { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, waitsFor: 'cedar' };
+
+  it('is read with the owner it waits for, and says so', () => {
+    const facts = readIncompatibility(waiting);
+
+    expect(facts).toEqual(waiting);
+    expect(facts === undefined ? undefined : incompatibleFailure(facts).message).toBe('Waits for cedar, which needs an update.');
   });
 });
 

@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,9 +37,8 @@ func (c *controller) ResolveReference(ctx context.Context, pluginID string, inpu
 		ctx,
 		"resource.ResolveReference",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Route.Connection),
+		telemetryutil.ConnectionID(input.Route.Connection),
 		attribute.String("resource_type", input.Type),
-		attribute.String("resource_id", input.ID),
 	)
 	defer end(&retErr)
 	// Scope entries contain only strings, so JSON marshaling cannot fail.
@@ -53,13 +53,15 @@ func (c *controller) ResolveReference(ctx context.Context, pluginID string, inpu
 		return _result, err
 	}
 	defer cleanup()
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: input.Route})
+	defer c.beginCatalogRead()()
+	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: input.Route, Refresh: false})
 	if err != nil {
 		return _result, err
 	}
 	if err := resourcev2.ValidateCatalog(catalog); err != nil {
 		return _result, err
 	}
+	c.observeReadCatalog(ctx, pluginID, input.Route, captureCatalogAdmission(ctx, generation), catalog, read)
 	var descriptor *resourcev2.ResourceType
 	for i := range catalog.Types {
 		if catalog.Types[i].Type == input.Type {
@@ -84,7 +86,8 @@ func (c *controller) ResolveReference(ctx context.Context, pluginID string, inpu
 	if !found {
 		return _result, resourcev2.NewError("INVALID_REQUEST", "Select an explicit catalog representation.")
 	}
-	authority, err := c.resolveAuthority(ctx, pluginID, input.Route, catalog, captureCatalogAdmission(ctx, generation), descriptor.Type)
+	admission := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, generation), read: read}
+	authority, err := c.resolveAuthority(ctx, pluginID, input.Route, catalog, admission, descriptor.Type)
 	if err != nil {
 		return _result, err
 	}

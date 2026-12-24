@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { restoreTabs, STATE_VERSION } from '../../shell/core/tabs';
-import { createTabsStore, type Face, type Route, type ShellScopeFace } from '../../shell';
-import type { FrameV1 } from '../contract/v1';
+import { clip, createTabsStore, LIMITS, type Face, type Route, type ShellScopePicker } from '../../shell';
+import type { FrameV1, ScopeDimensionV1, ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
-import { ConnectionNames, laneFor, laneNameOf, pathSaid, restoredFace, said } from './connectionName';
+import { ConnectionNames, connectionNameOf, DEFAULT_FACE_ICON, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeControls } from './connectionName';
 import { createContributions, routeKey, type PluginSource } from './contributions';
+import { connection, connectionStore } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 
@@ -17,6 +18,9 @@ import { Published } from './published';
 const KEY = 'kind-kind-57a082bd74';
 const NAME = 'kind-kind';
 const OTHER_KEY = 'other-0123456789';
+// Names longer than a scope's label (`LIMITS.scopeLabel`): a saved face holds such a name whole in its crumb and qualifier and clipped in its scope.
+const LONG_OLD = 'North harbour, the long quay';
+const LONG_NEW = 'South harbour, the short quay';
 
 const face = (label: string, text: string, role?: 'connection'): ShellScopeFace => ({ label, icon: 'server', text, ...(role === undefined ? {} : { role }) });
 
@@ -79,6 +83,211 @@ describe('the names a window has learned', () => {
   });
 });
 
+describe('hearing that a learned name changed', () => {
+  it('tells a listener when a connection is named, and when its name is another, and not when it is learned again as it is', () => {
+    const names = new ConnectionNames();
+    let told = 0;
+    names.subscribe(() => {
+      told += 1;
+    });
+    names.learn('acme', KEY, NAME);
+    expect(told).toBe(1);
+    names.learn('acme', KEY, NAME);
+    names.learn('acme', KEY, `  ${NAME}  `);
+    expect(told).toBe(1);
+    names.learn('acme', KEY, 'renamed');
+    expect(told).toBe(2);
+    expect(names.get('acme', KEY)).toBe('renamed');
+  });
+
+  it('tells it with the name already there to be read', () => {
+    const names = new ConnectionNames();
+    let heard: string | undefined;
+    names.subscribe(() => {
+      heard = names.get('acme', KEY);
+    });
+    names.learn('acme', KEY, NAME);
+    expect(heard).toBe(NAME);
+  });
+
+  it('tells nobody of a name that is empty: an empty name is none', () => {
+    const names = new ConnectionNames();
+    let told = 0;
+    names.subscribe(() => {
+      told += 1;
+    });
+    names.learn('acme', KEY, '  ');
+    expect(told).toBe(0);
+  });
+
+  it('is a subscription for each call: one that was taken off is not told, and the one made with the same function is, until it is taken off too', () => {
+    const names = new ConnectionNames();
+    let told = 0;
+    const listener = (): void => {
+      told += 1;
+    };
+
+    const first = names.subscribe(listener);
+    const second = names.subscribe(listener);
+    names.learn('acme', KEY, NAME);
+    expect(told).toBe(2);
+    first();
+    names.learn('acme', KEY, 'renamed');
+    expect(told).toBe(3);
+    second();
+    names.learn('acme', KEY, 'again');
+    expect(told).toBe(3);
+  });
+});
+
+describe('the names the host\'s list gives', () => {
+  const listed = (...rows: ReadonlyArray<readonly [string, string, string]>) => connectionStore(rows.map(([plugin, key, name]) => connection(plugin, key, name)));
+
+  it('are what the list says for each plugin\'s connection now, and none for one it does not list: what the window learned is another thing, and stays', () => {
+    const names = new ConnectionNames();
+    const store = listed(['acme', KEY, 'North prod']);
+    names.learn('acme', KEY, NAME);
+    expect(names.listed('acme', KEY)).toBeUndefined();
+
+    names.follow(store);
+
+    expect(names.listed('acme', KEY)).toBe('North prod');
+    expect(names.listed('beta', KEY)).toBeUndefined();
+    expect(names.listed('acme', OTHER_KEY)).toBeUndefined();
+    expect(names.get('acme', KEY)).toBe(NAME);
+    store.set({ connections: [connection('acme', KEY, 'North')] });
+    expect(names.listed('acme', KEY)).toBe('North');
+  });
+
+  it('tell a listener when the list gives a connection another name, names one, or drops one, and not when only its state changes', () => {
+    const names = new ConnectionNames();
+    const store = listed(['acme', KEY, NAME]);
+    names.follow(store);
+    const heard: Array<string | undefined> = [];
+    names.onListed(() => {
+      heard.push(names.listed('acme', KEY));
+    });
+
+    store.set({ connections: [connection('acme', KEY, NAME, 'connecting')] });
+    expect(heard).toEqual([]);
+
+    store.set({ connections: [connection('acme', KEY, NAME, 'connecting'), connection('acme', OTHER_KEY, 'other')] });
+    store.set({ connections: [connection('acme', KEY, 'North prod'), connection('acme', OTHER_KEY, 'other')] });
+    store.set({ connections: [connection('acme', OTHER_KEY, 'other')] });
+
+    expect(heard).toEqual([NAME, 'North prod', undefined]);
+  });
+
+  it('are no longer followed once the list is let go', () => {
+    const names = new ConnectionNames();
+    const store = listed(['acme', KEY, NAME]);
+    const stop = names.follow(store);
+    let told = 0;
+    names.onListed(() => {
+      told += 1;
+    });
+
+    stop();
+    store.set({ connections: [connection('acme', KEY, 'North prod')] });
+
+    expect(told).toBe(0);
+    expect(names.listed('acme', KEY)).toBeUndefined();
+  });
+
+  it('are none for a connection the host gave no name: the placeholder it is listed by says nothing of what a page calls it', () => {
+    const names = new ConnectionNames();
+    const store = connectionStore([{ ...connection('acme', KEY, 'Unnamed connection'), unnamed: true }]);
+    names.follow(store);
+    const heard: Array<string | undefined> = [];
+    names.onListed(() => {
+      heard.push(names.listed('acme', KEY));
+    });
+    expect(names.listed('acme', KEY)).toBeUndefined();
+
+    store.set({ connections: [connection('acme', KEY, 'North prod')] });
+
+    expect(heard).toEqual(['North prod']);
+  });
+
+  it('are told to a listener until it takes itself off', () => {
+    const names = new ConnectionNames();
+    const store = listed(['acme', KEY, NAME]);
+    names.follow(store);
+    const told = vi.fn();
+    const off = names.onListed(told);
+
+    store.set({ connections: [connection('acme', KEY, 'North prod')] });
+    off();
+    store.set({ connections: [connection('acme', KEY, 'North')] });
+
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('connectionNameOf', () => {
+  const learned = (): ConnectionNames => {
+    const names = new ConnectionNames();
+    names.learn('acme', KEY, 'learned');
+    return names;
+  };
+
+  it('is the name the page\'s own lane says, whatever the window has learned', () => {
+    expect(connectionNameOf([face('Cluster', NAME, 'connection')], learned(), 'acme', KEY)).toBe(NAME);
+  });
+
+  it('is the name the window has learned for the connection when the lane says none of it', () => {
+    expect(connectionNameOf(undefined, learned(), 'acme', KEY)).toBe('learned');
+    expect(connectionNameOf([face('Zone', 'All zones')], learned(), 'acme', KEY)).toBe('learned');
+  });
+
+  it('is none when the lane says it has none, though the window learned one: a marked face with no text', () => {
+    expect(connectionNameOf([face('Cluster', ' ', 'connection')], learned(), 'acme', KEY)).toBeUndefined();
+  });
+
+  it('is the name the host gave when the lane says it has none: the lane\'s silence does not take the host\'s name back', () => {
+    const names = learned();
+    names.give('acme', KEY, 'North prod');
+
+    expect(connectionNameOf([face('Cluster', ' ', 'connection')], names, 'acme', KEY)).toBe('North prod');
+  });
+
+  it('is none when nothing says it: no lane and no connection, or a connection the window has not learned the name of', () => {
+    expect(connectionNameOf(undefined, learned(), 'acme', undefined)).toBeUndefined();
+    expect(connectionNameOf(undefined, learned(), 'acme', OTHER_KEY)).toBeUndefined();
+  });
+
+  it('is the lane\'s name for a route that names no connection: a plugin that chose its first connection itself says which', () => {
+    expect(connectionNameOf([face('Connection', NAME)], learned(), 'acme', undefined)).toBe(NAME);
+  });
+});
+
+describe('the name the host gave a connection', () => {
+  it('stays the name the window says the connection by when the list drops it, and no lane replaces it: a lane is the name only until the host has given one', () => {
+    const names = new ConnectionNames();
+    const store = connectionStore([connection('acme', KEY, 'North prod')]);
+    names.follow(store);
+    names.learn('acme', KEY, NAME);
+    names.give('acme', KEY, 'North prod');
+    store.set({ connections: [] });
+
+    expect(names.listed('acme', KEY)).toBeUndefined();
+    expect(names.named('acme', KEY)).toBe('North prod');
+    names.learn('acme', KEY, NAME);
+    expect(names.get('acme', KEY, NAME)).toBe('North prod');
+    expect(connectionNameOf([face('Cluster', NAME, 'connection')], names, 'acme', KEY)).toBe('North prod');
+  });
+
+  it('is none for a connection the host never named: the lane says it, the latest is the one, and an empty text gives nothing', () => {
+    const names = new ConnectionNames();
+    names.learn('acme', KEY, 'one');
+    names.give('acme', KEY, '  ');
+
+    expect(names.get('acme', KEY, 'two')).toBe('two');
+    expect(names.get('acme', KEY)).toBe('one');
+    expect(names.named('acme', KEY)).toBeUndefined();
+  });
+});
+
 describe('said', () => {
   it('puts the name where the LAST qualifier is the key, leaves the rest as they are, and leaves the key out when no name is known', () => {
     expect(said(['east', KEY], KEY, NAME)).toEqual(['east', NAME]);
@@ -126,6 +335,8 @@ describe('a face a saved tab comes back with', () => {
 
     expect(restoredFace(saved, at(KEY), names)).toBe(saved);
     expect(names.get('acme', KEY)).toBe(NAME);
+    names.learn('acme', KEY, 'the name its source gave');
+    expect(names.get('acme', KEY, 'the name its source gave')).toBe(NAME);
   });
 
   it('puts the name a window has learned where a crumb or a facet is the key', () => {
@@ -136,6 +347,89 @@ describe('a face a saved tab comes back with', () => {
     expect(restored.scope).toEqual({ id: KEY, label: NAME });
     expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', NAME, 'Widgets']);
     expect(restored.facets).toEqual([NAME]);
+  });
+
+  it('says the name the host\'s list gives where the face holds another (a rename made while the tab was kept), in its scope, its crumb and its qualifier, and is the same face once it says it', () => {
+    const names = new ConnectionNames();
+    names.follow(connectionStore([connection('acme', KEY, 'North prod')]));
+    const saved = keyed({
+      scope: Object.freeze({ id: KEY, label: NAME }),
+      path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: NAME }), Object.freeze({ label: 'Widgets' })]),
+      facets: Object.freeze([NAME]),
+    });
+
+    const restored = restoredFace(saved, at(KEY), names);
+
+    expect(restored.scope).toEqual({ id: KEY, label: 'North prod' });
+    expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', 'North prod', 'Widgets']);
+    expect(restored.facets).toEqual(['North prod']);
+    expect(names.named('acme', KEY)).toBe('North prod');
+    expect(restoredFace(restored, at(KEY), names)).toBe(restored);
+  });
+
+  it('says the name the host\'s list gives where the face says no connection (it was saved before the connection had one), keeping the scope\'s id, and is the same face once it says it', () => {
+    const names = new ConnectionNames();
+    const nameless = restoredFace(keyed(), at(KEY), names);
+    expect(nameless.scope).toEqual({ id: KEY, label: '' });
+    expect(restoredFace(nameless, at(KEY), names)).toBe(nameless);
+
+    names.follow(connectionStore([connection('acme', KEY, 'North prod')]));
+    const restored = restoredFace(nameless, at(KEY), names);
+
+    expect(restored.scope).toEqual({ id: KEY, label: 'North prod' });
+    expect(names.named('acme', KEY)).toBe('North prod');
+    expect(restoredFace(restored, at(KEY), names)).toBe(restored);
+  });
+
+  it('says the name the list gives in the crumb and the qualifier that hold a long name whole while the scope holds it clipped, clips it in the scope as the tab model does, and leaves the other labels', () => {
+    const names = new ConnectionNames();
+    names.follow(connectionStore([connection('acme', KEY, LONG_NEW)]));
+    const saved = keyed({
+      scope: Object.freeze({ id: KEY, label: clip(LONG_OLD, LIMITS.scopeLabel) }),
+      path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: LONG_OLD }), Object.freeze({ label: 'Widgets' })]),
+      facets: Object.freeze(['eu-west-1', LONG_OLD]),
+    });
+
+    const restored = restoredFace(saved, at(KEY), names);
+
+    expect(restored.scope).toEqual({ id: KEY, label: clip(LONG_NEW, LIMITS.scopeLabel) });
+    expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', LONG_NEW, 'Widgets']);
+    expect(restored.facets).toEqual(['eu-west-1', LONG_NEW]);
+    expect(restoredFace(restored, at(KEY), names)).toEqual(restored);
+  });
+
+  it('is the face as it was saved when the list gives the long name it already says, and clips in the scope the long name a window has learned where the face says the key', () => {
+    const names = new ConnectionNames();
+    names.follow(connectionStore([connection('acme', KEY, LONG_OLD)]));
+    const saved = keyed({
+      scope: Object.freeze({ id: KEY, label: clip(LONG_OLD, LIMITS.scopeLabel) }),
+      path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: LONG_OLD }), Object.freeze({ label: 'Widgets' })]),
+      facets: Object.freeze([LONG_OLD]),
+    });
+    expect(restoredFace(saved, at(KEY), names)).toEqual(saved);
+
+    const learned = new ConnectionNames();
+    learned.learn('acme', KEY, LONG_OLD);
+    const restored = restoredFace(keyed(), at(KEY), learned);
+    expect(restored.scope).toEqual({ id: KEY, label: clip(LONG_OLD, LIMITS.scopeLabel) });
+    expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', LONG_OLD, 'Widgets']);
+    expect(restored.facets).toEqual([LONG_OLD]);
+  });
+
+  it('says a name that is the clip of the long name the face holds whole in its crumb and qualifier, though its scope already holds that clip', () => {
+    const clipped = clip(LONG_OLD, LIMITS.scopeLabel);
+    const names = new ConnectionNames();
+    names.follow(connectionStore([connection('acme', KEY, clipped)]));
+    const saved = keyed({
+      scope: Object.freeze({ id: KEY, label: clipped }),
+      path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: LONG_OLD }), Object.freeze({ label: 'Widgets' })]),
+      facets: Object.freeze([LONG_OLD]),
+    });
+
+    const restored = restoredFace(saved, at(KEY), names);
+
+    expect(restored.path.map((crumb) => crumb.label)).toEqual(['Acme', clipped, 'Widgets']);
+    expect(restored.facets).toEqual([clipped]);
   });
 
   it('is the same face when the route names no connection or the face holds no key', () => {
@@ -176,12 +470,12 @@ describe('through the tab model, with a key that is not a name', () => {
     for (const id of state.order) {
       const identity = w.tabs.selectors.identity(state, id);
       if (identity !== undefined) {
-        out.push(identity.title, identity.qualifier, identity.label, identity.name, identity.tip, ...identity.parts, ...identity.path.map((crumb) => crumb.label));
+        out.push(identity.title, identity.qualifier, identity.label, identity.name, identity.shortTitle, ...identity.place, ...identity.parts, ...identity.path.map((crumb) => crumb.label));
       }
     }
 
     for (const item of w.tabs.selectors.strip(state)) {
-      out.push(item.scope, item.identity.label, item.identity.name, item.identity.tip);
+      out.push(item.scope, item.identity.label, item.identity.name, ...item.identity.place, item.context.plugin?.name ?? '', item.context.connection?.name ?? '', item.context.resource?.name ?? '');
     }
 
     return out;
@@ -230,7 +524,8 @@ describe('through the tab model, with a key that is not a name', () => {
     expect(keysIn(strings)).toEqual([]);
     expect(strings.filter((text) => text.includes(NAME)).length).toBeGreaterThan(2);
     const state = w.tabs.getSnapshot();
-    expect(state.order.map((id) => w.tabs.selectors.identity(state, id)?.tip)).toEqual([`Acme › ${NAME} › Widgets`, `Acme › ${NAME} › Gadgets`]);
+    expect(state.order.map((id) => w.tabs.selectors.identity(state, id)?.place)).toEqual([['Widgets'], ['Gadgets']]);
+    expect(state.order.map((id) => w.tabs.selectors.stripItem(state, id)?.context.connection?.name)).toEqual([NAME, NAME]);
   });
 
   it('says nothing of the key while its plugin is loading, for a tab that was just opened at it', () => {
@@ -260,12 +555,18 @@ describe('the files that read a route\'s connection parameter', () => {
   const SKIP = /(?:\.test\.tsx?|\.d\.ts)$|[\\/](?:probes|e2e|fixture|testing)[\\/]|[\\/]testing\.tsx?$/;
 
   const ALLOWED: Readonly<Record<string, string>> = {
+    'graph/route.ts': 'reads the connection the Graph page is about from its route and writes it back: the key is the plugin\'s id for it, sent to the graph history and compared with the window\'s list, and never drawn (the page says the connection\'s name, which the list gives)',
     'plugins/host/connectionName.ts': 'the naming module: a saved face holds the key of its route, and the key is taken out of it here',
     'plugins/host/connections/actions.ts': 'changes a tab\'s connection and opens a plugin\'s first page in one: the route it makes carries the key the person chose, and a tab already in that connection is left alone',
-    'plugins/host/contributions.ts': 'makes a face from a route: the key is the scope\'s id and never a label; `complete` opens a page in the connection of the tab it is opened from',
+    'plugins/host/connections/reach.ts': 'counts the tabs and the live sessions of the bottom panel that are in one connection, for the question a disconnect asks: the number is drawn, never the key',
+    'plugins/host/connections/recents.ts': 'remembers which connection a tab was in: the list of connections used last (Home\'s Recent, and the connection a plugin opens in when none is named) is made from the routes of the tabs the window came back with and of the tab on screen; it is never drawn',
+    'plugins/host/context/connection.ts': 'resolves the connection of the page on screen once: the key its route names, the key it is read in and the key the loaded list proves, for the window\'s record and its readers; the key is compared, never displayed',
+    'plugins/host/contributions.ts': 'makes a face from a route: the key is the scope\'s id and never a label; `complete` opens a page in the connection of the tab it is opened from; `panelConnectionOf` says the connection a page is read in for the bottom panel',
+    'plugins/host/extensionMenuNavigation.ts': 'checks that a terminal menu opens or selects the detail in the originating connection; the key is compared, never displayed',
     'plugins/host/PluginHost.tsx': 'tells a page\'s hook the connection it is read in, opens a link, and carries the connection of the plugin a sidebar was last shown for',
     'plugins/host/palette.ts': 'opens a place in the connection it was last used in, and compares a chip\'s id with the key: what is drawn is the name',
     'plugins/host/panel.ts': 'addresses a route a session of the bottom panel can open again',
+    'plugins/host/sidebarMount.ts': 'checks an owner sidebar against the connected inventory; a view face shows the connection name if known, never the route key',
   };
 
   function sources(directory: string, out: string[] = []): string[] {
@@ -342,6 +643,14 @@ describe('what a plugin\'s lane and a saved face can hold that is not a name (C1
     expect(pathSaid(['Acme', 'Widgets'], undefined, NAME)).toEqual(['Acme', 'Widgets']);
     const saved = keyed({ path: Object.freeze([Object.freeze({ label: 'Acme' }), Object.freeze({ label: 'Widgets' })]) });
     expect(restoredFace(saved, at('Widgets'), new ConnectionNames()).path.map((crumb) => crumb.label)).toEqual(['Acme', 'Widgets']);
+  });
+
+  it('puts the name where the second crumb is the name the page itself gave the connection, and in no other crumb: a resource or a list may be called like it', () => {
+    expect(pathSaid(['Acme', 'north', 'Widgets'], KEY, 'North prod', 'north')).toEqual(['Acme', 'North prod', 'Widgets']);
+    expect(pathSaid(['Acme', 'north', 'Gadgets', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'North prod', 'Gadgets', 'north']);
+    expect(pathSaid(['Acme', 'Clusters', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'Clusters', 'north']);
+    expect(pathSaid(['Acme', 'north'], KEY, 'North prod', 'north')).toEqual(['Acme', 'north']);
+    expect(pathSaid(['Acme', 'north', 'Widgets'], KEY, 'North prod')).toEqual(['Acme', 'north', 'Widgets']);
   });
 
   it('does not take a label clipped to fit for a name: a key longer than a label may be is the key still', () => {
@@ -497,5 +806,207 @@ describe('the lane the shell draws', () => {
     expect(laneFor([{ label: 'x' } as unknown as ShellScopeFace, { label: 'Connection', icon: 'server', text: 'a', role: 'connection' }], undefined)?.length).toBe(1);
     expect(laneFor([{ label: 'Connection', icon: 'server', text: 'a', role: 'connection' }], undefined)?.[0]?.picker).toBeUndefined();
     expect(laneFor(undefined, () => picker)).toBeUndefined();
+  });
+
+  it('says the name the host\'s list gives in the face that says the connection, and in no other face, and makes the picker from it: a lane that was published before a rename says the new name at once', () => {
+    const seen: string[] = [];
+    const lane = laneFor([face('Zone', 'All zones'), face('Cluster', NAME, 'connection')], (made) => {
+      seen.push(made.text);
+      return picker;
+    }, 'North prod');
+
+    expect(lane?.map((each) => each.text)).toEqual(['All zones', 'North prod']);
+    expect(seen).toEqual(['North prod']);
+    expect(laneFor([face('Connection', NAME)], undefined, 'North prod')?.map((each) => each.text)).toEqual(['North prod']);
+    expect(laneFor([face('Zone', 'All zones')], undefined, 'North prod')?.map((each) => each.text)).toEqual(['All zones']);
+    expect(laneFor([face('Cluster', NAME, 'connection')], undefined, undefined)?.map((each) => each.text)).toEqual([NAME]);
+  });
+});
+
+// The faces of a lane that are the control of a scope dimension (SC1): a face names a dimension, and when the window says it is one its plugin declared, the host writes the face's text from what is chosen and gives it the picker of the dimension's values (what the window makes of a name: `ScopeControls`).
+// A face that names no dimension the window makes a control of is text, as the plugin wrote it.
+describe('the faces that are the control of a scope dimension (SC1)', () => {
+  const zones: ScopeDimensionV1 = { dimension: 'zone', label: 'Zones', icon: 'layers', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } };
+  const tiers: ScopeDimensionV1 = { dimension: 'tier', label: 'Tiers', icon: 'layers', words: { all: 'All tiers', other: 'tiers', search: 'Search tiers', empty: 'No tiers' }, select: 'one' };
+  const picker: ShellScopePicker = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones', icon: 'layers', options: [], current: undefined, onChoose: () => undefined };
+  const connectionPicker: ShellScopePicker = { ...picker, title: 'Connections' };
+  /** What the window makes of the dimensions its plugin declared: the face of a zone says `north` and opens `picker`, the face of a tier says `gold`; a name that is none of them is made nothing of. `asked` lists the names it was asked for. */
+  const scoped = (asked: string[] = [], declared: readonly ScopeDimensionV1[] = [zones]): ScopeControls => (name) => {
+    asked.push(name);
+    const found = declared.find((each) => each.dimension === name);
+    return found === undefined ? undefined : { text: found.dimension === 'zone' ? 'north' : 'gold', picker: found.dimension === 'zone' ? picker : { ...picker, title: 'Tiers' } };
+  };
+
+  const zoneFace = (patch: Record<string, unknown> = {}): ShellScopeFace => ({ label: 'Zones', icon: 'layers', text: 'All zones', dimension: 'zone', cue: 'Does not filter Nodes', ...patch });
+
+  it('makes the face of a declared dimension a control: its text is the one the window made, its dimension and its cue are kept, and its picker is the one made for it', () => {
+    const lane = laneFor([face('Cluster', NAME, 'connection'), zoneFace()], () => connectionPicker, undefined, scoped());
+
+    expect(lane?.[1]).toEqual({ label: 'Zones', icon: 'layers', text: 'north', dimension: 'zone', cue: 'Does not filter Nodes', picker });
+    // The connection face keeps its own picker, as it always had.
+    expect(lane?.[0]).toEqual({ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', picker: connectionPicker });
+  });
+
+  it('makes a control of each declared dimension a face names, each with the text and the picker made for it, in the order of the faces', () => {
+    const asked: string[] = [];
+    const lane = laneFor([zoneFace({ label: 'Tiers', dimension: 'tier', cue: undefined }), zoneFace()], undefined, undefined, scoped(asked, [zones, tiers]));
+
+    expect(lane?.map((each) => [each.label, each.dimension, each.text, each.picker?.title])).toEqual([['Tiers', 'tier', 'gold', 'Tiers'], ['Zones', 'zone', 'north', 'Zones']]);
+    expect(asked).toEqual(['tier', 'zone']);
+  });
+
+  it('leaves a face that names a dimension the plugin did not declare as the plugin wrote it, text: no control, no dimension, no cue', () => {
+    const lane = laneFor([zoneFace({ dimension: 'band' }), zoneFace({ dimension: 'Zone' }), zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: '' })], undefined, undefined, scoped());
+
+    for (const each of lane ?? []) {
+      expect(each).toEqual({ label: 'Zones', icon: 'layers', text: 'All zones' });
+      expect(Object.keys(each)).toEqual(['label', 'icon', 'text']);
+    }
+
+    expect(lane).toHaveLength(5);
+  });
+
+  it('draws the default glyph for a face whose glyph the kit does not have, as the rail does for an entry: a plain face and the control of a dimension, so that no face can make the kit throw where the lane draws it', () => {
+    const lane = laneFor([{ label: 'Cluster', icon: 'nowhere', text: 'north' } as unknown as ShellScopeFace, zoneFace({ icon: 'nowhere' }), zoneFace({ icon: 'layers' })], undefined, undefined, scoped());
+
+    expect(lane?.map((each) => each.icon)).toEqual([DEFAULT_FACE_ICON, DEFAULT_FACE_ICON, 'layers']);
+    expect(lane?.[1]).toMatchObject({ dimension: 'zone', label: 'Zones' });
+  });
+
+  it('asks the window for the name of a dimension and for nothing else: a face that names none, or names what is no text, is no question', () => {
+    const asked: string[] = [];
+    laneFor([zoneFace({ dimension: 7 }), zoneFace({ dimension: undefined }), zoneFace({ dimension: null }), zoneFace({ dimension: 'zone' })], undefined, undefined, scoped(asked));
+
+    expect(asked).toEqual(['zone']);
+  });
+
+  it('leaves a face that names a dimension as the plugin wrote it when the window makes none: a route that names no connection, a window with no scope, a plugin that declares none', () => {
+    const lane = laneFor([zoneFace()], undefined, undefined, undefined);
+
+    expect(lane).toEqual([{ label: 'Zones', icon: 'layers', text: 'All zones' }]);
+    expect(Object.keys(lane?.[0] ?? {})).toEqual(['label', 'icon', 'text']);
+    expect(laneFor([zoneFace()], undefined, undefined, scoped([], []))).toEqual([{ label: 'Zones', icon: 'layers', text: 'All zones' }]);
+  });
+
+  it('never gives the connection face a dimension, though a plugin writes one on it: it is the connection, and keeps its picker exactly', () => {
+    const asked: string[] = [];
+    const lane = laneFor([{ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', dimension: 'zone', cue: 'Not a cue' } as unknown as ShellScopeFace, face('Connection', 'other')], (shown) => ({ ...connectionPicker, title: shown.text }), undefined, scoped(asked));
+
+    expect(lane?.[0]).toEqual({ label: 'Cluster', icon: 'server', text: NAME, role: 'connection', picker: { ...connectionPicker, title: NAME } });
+    expect(Object.keys(lane?.[0] ?? {})).toEqual(['label', 'icon', 'text', 'role', 'picker']);
+    expect(asked).toEqual([]);
+  });
+
+  it('bounds the cue: trimmed and clipped to 40 characters as the shell clips; a cue that is no text or says nothing is none', () => {
+    const cueOf = (cue: unknown) => laneFor([zoneFace({ cue })], undefined, undefined, scoped())?.[0]?.cue;
+
+    expect(cueOf('  Does not filter Nodes  ')).toBe('Does not filter Nodes');
+    expect(cueOf('c'.repeat(100))).toBe(clip('c'.repeat(100), 40));
+    expect(cueOf('c'.repeat(100))).toHaveLength(40);
+    expect(cueOf('c'.repeat(40))).toBe('c'.repeat(40));
+    for (const cue of ['', '   ', 7, null, undefined, {}, ['x']]) {
+      const made = laneFor([zoneFace({ cue })], undefined, undefined, scoped())?.[0];
+      expect(made?.dimension, JSON.stringify(cue)).toBe('zone');
+      expect(made !== undefined && 'cue' in made, JSON.stringify(cue)).toBe(false);
+    }
+  });
+
+  it('clips the text the window made as it clips every face\'s text, and never hands on a member the plugin added: the picker and the text are the host\'s', () => {
+    const huge: ScopeControls = () => ({ text: 'n'.repeat(1_000), picker });
+    const smuggled = zoneFace({ picker: { ...picker, title: 'Mine' }, extra: 1, onClick: () => undefined });
+    const lane = laneFor([smuggled], undefined, undefined, huge);
+
+    expect(lane?.[0]?.text).toBe(`${'n'.repeat(NAME_MAX - 1)}…`);
+    expect(lane?.[0]?.picker).toBe(picker);
+    expect(Object.keys(lane?.[0] ?? {}).sort()).toEqual(['cue', 'dimension', 'icon', 'label', 'picker', 'text']);
+  });
+
+  it('keeps the label of the face, which is the face\'s key in the lane: what the face says does not change it', () => {
+    const labels = (text: string) => laneFor([zoneFace()], undefined, undefined, () => ({ text, picker }))?.map((each) => each.label);
+
+    expect(labels('north')).toEqual(['Zones']);
+    expect(labels('All zones')).toEqual(['Zones']);
+    expect(labels('3 zones')).toEqual(['Zones']);
+  });
+});
+
+// N2 of the review of HM3b: a connection NAME of 1,000,000 characters stalled WebKit for more than 45 s in the heading of the overview (the tab clipped it at `LIMITS.scopeLabel`, the heading did not). A name is clipped ONCE, where it comes in, so that no surface of the
+// window (a heading, a path, a tab, a Home row, a picker option) can draw an unclipped one: here the lane a page publishes and the names a window learns. The host's own list is held in `connections/words.test.ts` and `store.test.ts`.
+describe('a name too long to read (N2)', () => {
+  const HUGE = 'n'.repeat(1_000_000);
+  const CLIPPED = `${'n'.repeat(NAME_MAX - 1)}…`;
+
+  it('is clipped where the lane says it, with an ellipsis, whichever way the lane marks the face: nothing made from the name can be longer', () => {
+    expect(laneNameOf([face('Zone', HUGE, 'connection')])).toBe(CLIPPED);
+    expect(laneNameOf([face('Connection', HUGE)])).toBe(CLIPPED);
+    expect(connectionNameOf([face('Zone', HUGE, 'connection')], new ConnectionNames(), 'acme', KEY)).toBe(CLIPPED);
+  });
+
+  it('is clipped where a window learns it, and what it gives back is the clipped one', () => {
+    const names = new ConnectionNames();
+
+    names.learn('acme', KEY, HUGE);
+
+    expect(names.get('acme', KEY)).toBe(CLIPPED);
+    expect(connectionNameOf(undefined, names, 'acme', KEY)).toBe(CLIPPED);
+  });
+
+  it('is clipped in the face the shell draws, and the picker is made from the clipped text: the name and the face say one thing', () => {
+    const seen: string[] = [];
+    const lane = laneFor([face('Zone', HUGE, 'connection'), face('Region', HUGE)], (made) => {
+      seen.push(made.text);
+      return undefined;
+    });
+
+    expect(lane?.map((each) => each.text)).toEqual([CLIPPED, CLIPPED]);
+    expect(seen).toEqual([CLIPPED]);
+  });
+
+  it('does not touch a name a person could have given a connection: up to NAME_MAX characters are kept whole, and the white space round a name is trimmed as it was', () => {
+    for (const length of [1, 24, 25, 110, NAME_MAX]) {
+      const name = `a${'b'.repeat(length - 1)}`;
+      expect(laneNameOf([face('Zone', `  ${name} `, 'connection')]), String(length)).toBe(name);
+      const names = new ConnectionNames();
+      names.learn('acme', KEY, name);
+      expect(names.get('acme', KEY), String(length)).toBe(name);
+      expect(laneFor([face('Zone', name, 'connection')], undefined)?.[0]?.text, String(length)).toBe(name);
+    }
+  });
+
+  it('clips the first name that is too long and no other: one more than NAME_MAX is clipped, to NAME_MAX', () => {
+    const over = 'c'.repeat(NAME_MAX + 1);
+
+    expect(laneNameOf([face('Zone', over, 'connection')])).toBe(`${'c'.repeat(NAME_MAX - 1)}…`);
+    expect(laneNameOf([face('Zone', over, 'connection')])?.length).toBe(NAME_MAX);
+  });
+
+  it('is the same name however it is read: a name that was clipped is not clipped again', () => {
+    const once = laneNameOf([face('Zone', HUGE, 'connection')]);
+    const names = new ConnectionNames();
+    names.learn('acme', KEY, once ?? '');
+
+    expect(names.get('acme', KEY)).toBe(once);
+    expect(laneNameOf([face('Zone', once ?? '', 'connection')])).toBe(once);
+  });
+
+  it('tells a listener once for a name of a million characters learned twice: what is compared, stored and told is the clipped name', () => {
+    const names = new ConnectionNames();
+    let told = 0;
+    names.subscribe(() => {
+      told += 1;
+    });
+
+    names.learn('acme', KEY, HUGE);
+    names.learn('acme', KEY, HUGE);
+    names.learn('acme', KEY, `  ${HUGE}  `);
+
+    expect(told).toBe(1);
+    expect(names.get('acme', KEY)).toBe(CLIPPED);
+
+    // Another name is another name, and is told; so is a long one that clips to something else.
+    names.learn('acme', KEY, `x${HUGE}`);
+    expect(told).toBe(2);
+    names.learn('acme', KEY, `x${HUGE}`);
+    expect(told).toBe(2);
   });
 });

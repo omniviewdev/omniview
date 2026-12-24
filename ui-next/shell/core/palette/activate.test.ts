@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { pageTabOf } from '../tabs/testing';
 import type { CommandOutcome, KeyInput, PaletteState, Provider } from './types';
-import { command, makePalette, page, type Fixture } from './testing';
+import { command, makePalette, page, tabsProvider, type Fixture } from './testing';
 
 // What a row does when it is chosen (ch16 S64, S65, S70) and what the keys do. A place opens through the tab model and nothing else, so these tests run the real tab store beside the
 // palette; a command runs through the host's registry and ignores the modifiers. Tests that port the design lab's harness are in `oracle.test.ts`.
@@ -152,21 +153,144 @@ describe('choosing a place', () => {
   it('records a tab the user switched to, when the host says so', () => {
     const f = makePalette();
     f.tabs.open({ route: { plugin: 'cloud', contribution: 'volumes' } });
-    const state0 = f.tabs.state();
-    const tab = state0.tabs[f.tabs.current()];
-    f.palette.record({ route: tab?.location.route ?? { plugin: '', contribution: '' } });
+    f.palette.record({ route: pageTabOf(f.tabs, f.tabs.current()).location.route });
     expect(f.palette.serialise().recents[0]).toMatchObject({ title: 'Volumes', context: 'Cloud · Compute' });
   });
 });
 
-describe('choosing a tab', () => {
-  const tabsProvider = (f: Fixture): Provider => ({
-    id: 'host:tabs',
-    plugin: 'host',
-    section: 'tabs',
-    match: () => f.tabs.state().order.map((id) => ({ id, kind: 'tab' as const, title: f.tabs.state().tabs[id]?.face.title ?? '?', tab: id, route: f.tabs.state().tabs[id]?.location.route })),
+describe('opening a deferred result', () => {
+  const observed: Provider = {
+    id: 'host:results', plugin: 'host', section: 'goto',
+    match: () => [{ id: 'observed', kind: 'resource', title: 'Observed object', openRef: 'ref' }],
+  };
+
+  it('dismisses without publishing the replacement frame after its own tab navigation', async () => {
+    const ready = Promise.withResolvers<void>();
+    const route = { plugin: 'cloud', contribution: 'instances', params: {} };
+    const f: Fixture = makePalette({
+      openDeferred: async (_ref, options) => {
+        await ready.promise;
+        return () => f.tabs.store.open({ route }, options);
+      },
+    });
+    f.palette.registerProvider({
+      ...observed,
+      match: () => f.tabs.ids().length === 0
+        ? [{ id: 'observed', kind: 'resource', title: 'Observed object', openRef: 'ref' }]
+        : [{ id: 'replacement', kind: 'resource', title: 'Observed object', openRef: 'other' }],
+    });
+    f.tabs.store.subscribe(() => {
+      f.palette.refresh({ route });
+    });
+    f.palette.open({ query: 'observed' });
+    const result = f.palette.activate();
+    expect(result.status).toBe('resolving');
+    const repainted: string[] = [];
+    f.palette.subscribe(() => {
+      if (state(f).open) {
+        repainted.push(state(f).active);
+      }
+    });
+    ready.resolve();
+    await expect(result.status === 'resolving' ? result.done : undefined).resolves.toMatchObject({ status: 'done' });
+    expect(state(f).open).toBe(false);
+    expect(repainted).toEqual([]);
+    expect(f.tabs.ids()).toHaveLength(1);
+    expect(f.announced).toEqual([]);
   });
 
+  it.each(['navigation', 'authorization'])('cancels a pending open on %s and ignores its late dispatch', async (boundary) => {
+    const ready = Promise.withResolvers<void>();
+    let signal: AbortSignal | undefined;
+    const f: Fixture = makePalette({
+      openDeferred: async (_ref, options, opening) => {
+        signal = opening;
+        await ready.promise;
+        return () => f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options);
+      },
+    });
+    f.palette.registerProvider(observed);
+    f.palette.open({ query: 'observed' });
+    const result = f.palette.activate();
+    expect(result.status).toBe('resolving');
+    if (boundary === 'navigation') {
+      f.palette.refresh({ route: { plugin: 'cloud', contribution: 'volumes', params: {} } });
+    } else {
+      f.palette.invalidate();
+    }
+
+    expect(signal?.aborted).toBe(true);
+    ready.resolve();
+    await expect(result.status === 'resolving' ? result.done : undefined).resolves.toBeUndefined();
+    expect(state(f)).toMatchObject({ open: true, running: '', notice: '' });
+    expect(f.tabs.ids()).toEqual([]);
+  });
+
+  it('does not dispatch a result that a poll replaced with a lookalike during resolution', async () => {
+    const ready = Promise.withResolvers<void>();
+    let ref = 'original';
+    const f: Fixture = makePalette({
+      openDeferred: async (_ref, options) => {
+        await ready.promise;
+        return () => f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options);
+      },
+    });
+    f.palette.registerProvider({
+      id: 'host:observed', plugin: 'host', section: { id: 'observed', title: 'Resources' }, local: true,
+      search: async () => [{ id: ref, kind: 'resource', title: 'Observed object', openRef: ref }],
+    });
+    f.palette.open({ query: 'observed' });
+    await f.clock.advance(0);
+    const result = f.palette.activate();
+    expect(result.status).toBe('resolving');
+
+    ref = 'lookalike';
+    expect(f.palette.refreshSource('host:observed')).toBe(true);
+    await f.clock.flush();
+    expect(rows(f).map((row) => row.action)).toEqual([{ type: 'resolve', ref: 'lookalike' }]);
+
+    ready.resolve();
+    await expect(result.status === 'resolving' ? result.done : undefined).resolves.toBeUndefined();
+    expect(state(f)).toMatchObject({ open: true, active: '', running: '', notice: '' });
+    expect(f.tabs.ids()).toEqual([]);
+  });
+
+  it.each(['resolution', 'dispatch'])('keeps the row selected and retryable when %s fails', async (stage) => {
+    const error = new Error('Open failed');
+    let attempts = 0;
+    const f: Fixture = makePalette({
+      openDeferred: async (_ref, options) => {
+        const first = ++attempts === 1;
+        if (first && stage === 'resolution') {
+          throw error;
+        }
+
+        return () => {
+          if (first) {
+            throw error;
+          }
+
+          return f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options);
+        };
+      },
+    });
+    f.palette.registerProvider(observed);
+    f.palette.open({ query: 'observed' });
+    const active = state(f).active;
+    const first = f.palette.activate();
+    await expect(first.status === 'resolving' ? first.done : undefined).resolves.toBeUndefined();
+    expect(state(f)).toMatchObject({ open: true, active, running: '', notice: 'This observed resource is no longer available.' });
+    expect(f.errors.map((failure) => failure.error)).toEqual([error]);
+    expect(f.tabs.ids()).toEqual([]);
+
+    const retry = f.palette.activate();
+    await expect(retry.status === 'resolving' ? retry.done : undefined).resolves.toMatchObject({ status: 'done' });
+    expect(state(f).open).toBe(false);
+    expect(pageTabOf(f.tabs, f.tabs.current()).location.route.contribution).toBe('instances');
+  });
+});
+
+describe('choosing a tab', () => {
   it('activates it, and opens its place in another tab for the other keys', () => {
     const f = makePalette();
     const a = f.tabs.open({ route: { plugin: 'cloud', contribution: 'instances' } });
@@ -245,6 +369,21 @@ describe('running a command (S64: Enter, and nothing else)', () => {
     release.resolve(true);
     await (first.status === 'ran' ? first.done : undefined);
     expect(state(f)).toMatchObject({ open: false, running: '' });
+  });
+
+  it('does not disclose a late command refusal from before a privacy boundary', async () => {
+    const release = Promise.withResolvers<CommandOutcome>();
+    const f = makePalette({ run: async () => release.promise });
+    world(f);
+    f.palette.open({ kind: 'commands', query: 'toggle' });
+    const result = f.palette.activate();
+    expect(result).toMatchObject({ status: 'ran', outcome: 'pending' });
+
+    f.palette.invalidate();
+    release.resolve({ ok: false, reason: 'Private details' });
+    await (result.status === 'ran' ? result.done : undefined);
+    expect(state(f)).toMatchObject({ open: true, running: '', notice: '' });
+    expect(f.announced).toEqual([]);
   });
 
   it('contains a command that throws: the palette stays open and says so', () => {

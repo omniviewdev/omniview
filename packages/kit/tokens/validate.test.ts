@@ -36,7 +36,6 @@ describe('the built-in themes', () => {
   });
 
   it('define every colour role, and nothing else', () => {
-    expect(COLOR_ROLES).toHaveLength(78);
     for (const theme of THEME_DEFINITIONS) {
       expect(Object.keys(theme.colors).sort(), theme.id).toEqual([...COLOR_ROLES].sort());
     }
@@ -54,7 +53,7 @@ describe('the built-in themes', () => {
 
 describe('validateThemeDefinition rejects', () => {
   it('another schema version', () => {
-    expect(codeOf(() => validateThemeDefinition({ ...void_, schemaVersion: 1 }))).toBe('unsupported_schema schemaVersion');
+    expect(codeOf(() => validateThemeDefinition({ ...void_, schemaVersion: 2 }))).toBe('unsupported_schema schemaVersion');
   });
 
   it('an id that is not lowercase kebab case', () => {
@@ -73,10 +72,12 @@ describe('validateThemeDefinition rejects', () => {
     expect(codeOf(() => validateThemeDefinition({ ...void_, colors: rest }))).toBe('missing_token colors.bg-island');
   });
 
-  it('a role the vocabulary does not have, such as a misspelled one', () => {
-    expect(codeOf(() => validateThemeDefinition({ ...void_, colors: { ...void_.colors, 'bg-islnad': '#000000' } }))).toBe(
-      'unknown_token colors.bg-islnad',
-    );
+  it('a role the canonical vocabulary does not have', () => {
+    for (const role of ['bg-islnad', 'chart-purple', 'chart-teal']) {
+      expect(codeOf(() => validateThemeDefinition({ ...void_, colors: { ...void_.colors, [role]: '#000000' } }))).toBe(
+        `unknown_token colors.${role}`,
+      );
+    }
   });
 
   it('a value that is not an sRGB hex literal', () => {

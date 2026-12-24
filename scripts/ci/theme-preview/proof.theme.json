@@ -1,0 +1,79 @@
+{
+  "schema": "omniview.theme/v1",
+  "contract": 3,
+  "id": "preview-proof",
+  "name": "Preview Proof",
+  "variants": [
+    {
+      "id": "dark",
+      "name": "Proof Dark",
+      "scheme": "dark",
+      "extends": "builtin:void",
+      "colors": {
+        "fg-secondary": "#98A4B0",
+        "border-control": "#808A98",
+        "terminal-bg": "#141B24"
+      },
+      "syntaxStyle": { "syntax-comment": "italic" },
+      "presets": { "shape": "sharp" }
+    },
+    {
+      "id": "light",
+      "name": "Proof Light",
+      "scheme": "light",
+      "extends": "builtin:light",
+      "colors": {
+        "fg-secondary": "#606870",
+        "border-control": "#68717D",
+        "error-control": "#B5283B",
+        "terminal-bg": "#FEF6EC"
+      },
+      "presets": { "shape": "round" }
+    },
+    {
+      "id": "hc-dark",
+      "name": "Proof High Contrast Dark",
+      "scheme": "dark",
+      "contrast": "high",
+      "extends": "builtin:high-contrast-dark",
+      "colors": {
+        "fg-secondary": "#C4CFE0",
+        "error-control": "#FFA3B3",
+        "icon-active": "#757575",
+        "accent": "#F8FFFF",
+        "selection-active": "#283A68",
+        "selection-inactive": "#000008",
+        "status-healthy": "#BDE6C6",
+        "status-running": "#A2EFE3",
+        "status-error": "#FFBDC6",
+        "status-info": "#BCDCFF",
+        "syntax-comment": "#B1C4D8",
+        "terminal-bg": "#05040D"
+      }
+    },
+    {
+      "id": "hc-light",
+      "name": "Proof High Contrast Light",
+      "scheme": "light",
+      "contrast": "high",
+      "extends": "builtin:high-contrast-light",
+      "colors": {
+        "fg-secondary": "#3C4654",
+        "error-control": "#931B2E",
+        "icon-active": "#757575",
+        "accent": "#000013",
+        "selection-active": "#CED9FF",
+        "selection-inactive": "#FAFEFF",
+        "data-purple": "#612B91",
+        "data-cyan": "#0A535D",
+        "ansi-black": "#344050",
+        "syntax-string": "#145117",
+        "syntax-number": "#594719",
+        "syntax-comment": "#3E4960",
+        "syntax-function": "#234779",
+        "syntax-annotation": "#70295E",
+        "terminal-bg": "#FFFCF4"
+      }
+    }
+  ]
+}

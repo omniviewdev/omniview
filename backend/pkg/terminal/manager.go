@@ -12,8 +12,10 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -24,6 +26,9 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/terminal/linkresolve"
+	"github.com/omniviewdev/omniview/backend/pkg/terminal/marks"
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/version"
@@ -59,9 +64,15 @@ type Manager struct {
 	// base is the environment a shell starts from (shellenv.LaunchEnvironment), resolve picks the shell
 	// (shellenv.Resolve) and probe says how the host's login-environment probe went (shellenv.Probe):
 	// fields, so that a test can state a machine. Nothing else changes them.
-	base    func() []string
+	base    func() ([]string, error)
 	resolve func(command []string) (string, []string, error)
 	probe   func() shellenv.ProbeResult
+
+	// integrationOn says whether the user has the shell integration on (the setting `terminal.shellIntegration`):
+	// SetIntegration sets it before sessions start, and it is on until then.
+	integrationOn func() (bool, error)
+	// bashVersion asks a bash which version it is (the integration needs 4.1 or later): a field, so that a test can state a machine.
+	bashVersion func(path string) (major, minor int, err error)
 
 	ctx  context.Context
 	log  logging.Logger
@@ -77,9 +88,25 @@ type Manager struct {
 	// flowStall is how long a pause on the transport's credit waits before the watchdog steps
 	// (flowControl); a field so that a test can state it. SetFlowStall sets it before sessions start.
 	flowStall time.Duration
+	// closeWait is how long a close waits for the sessions to be gone (the const closeWait): a field, so that a
+	// test can state a short one. Nothing else changes it, and a test sets it before it starts a terminal.
+	closeWait time.Duration
+	// drainCap bounds the post-exit drain. Tests may shorten it before starting a session.
+	drainCap time.Duration
 	// replayBytes is how much of a terminal's output its replay ring keeps (ReplayBytes): a field, so that a test
 	// can state it.
 	replayBytes int
+	// channel are the numbers of a channel terminal's ring and pacing (ChannelRingBytes and the others): a field, so
+	// that a test can state them. Nothing else changes them, and a test sets them before it starts a terminal.
+	channel channelLimits
+	// tee is a seam of the tests. When it is set (before any terminal starts: nothing else sets it) it is given, in order and before
+	// anything else of the host has seen them, the bytes of every read of a pty master with the id of the session: what the kernel gave
+	// the host, which a test can hold the host's delivery to. It must not keep the slice it is given. It is nil in the host.
+	tee func(id string, data []byte)
+	// links resolves the candidate links of the channel terminals' output (links.go): one cache for the host, bounded.
+	links *linkresolve.Resolver
+	// linkSlots bound the stuck questions of where a shell is, that a link resolution asks first (links.go).
+	linkSlots chan struct{}
 	// offsets is the sink as an OffsetSink when it is one: a terminal with a page key is delivered through it.
 	offsets OffsetSink
 	// detachments is the sink as a DetachmentSink when it is one: it is told when a page lost its terminal.
@@ -96,7 +123,16 @@ type Manager struct {
 	tombs []*tombstone
 	// tombTimer waits for the tombstone that expires first, to free it: nil when there is none, and once the host
 	// shuts down.
-	tombTimer *time.Timer
+	tombTimer timer
+	// clock is the time that the leases and the tombstones are kept in: the wall clock, unless a test sets another
+	// before it starts a terminal (clock.go).
+	clock clock
+	// ladders are the close ladders that run.
+	ladders *ladderBook
+	// onLadderWait, when set, is called each time Shutdown begins to wait for the ladders that run (the tests' view of it).
+	onLadderWait func()
+	// onAppliedLook, when set, is called between a sender's two looks at whether it owes an applied frame (a test's hook).
+	onAppliedLook func()
 }
 
 // endedMemory is how many ended sessions' ids the manager remembers.
@@ -111,6 +147,10 @@ func (m *Manager) rememberEnded(id string) {
 	}
 }
 
+// SetIntegration sets how the manager asks whether the user has the shell integration on, once for every terminal that
+// starts. It is called before any terminal starts.
+func (m *Manager) SetIntegration(on func() (bool, error)) { m.integrationOn = on }
+
 // NewManager makes a manager whose events go to sink. Its sessions end when ctx ends, the way a close
 // ends them (Shutdown): the host's application context is cancelled first when it quits.
 func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
@@ -118,10 +158,10 @@ func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
 	offsets, _ := sink.(OffsetSink)
 	detachments, _ := sink.(DetachmentSink)
 	m := &Manager{
-		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe,
-		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall,
-		replayBytes: ReplayBytes, offsets: offsets, detachments: detachments,
-		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil,
+		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe, integrationOn: func() (bool, error) { return true, nil }, bashVersion: probeBashVersion,
+		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait, drainCap: drainCap,
+		replayBytes: ReplayBytes, channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), offsets: offsets, detachments: detachments,
+		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil, onAppliedLook: nil,
 	}
 	go m.forwardSignals()
 	go m.shutdownWhenDone()
@@ -155,9 +195,25 @@ type session struct {
 	pageKey string
 	lease   time.Duration
 
+	// nonce is the secret of the session's shell integration: the host keeps it (the scanner of step 4 believes the marks that
+	// carry it) and it is in no answer, event, log or error. Zero when the shell has no integration.
+	nonce marks.Nonce
+	// injection is the host's directory and channel of the session's integration while they exist: the end of the session
+	// removes what is left of it.
+	injection *injection
+	// reaped has the result of the shell's Wait, once: the reaper of the shell runs from its start.
+	reaped <-chan error
+
 	cmd    *exec.Cmd
 	master *os.File
 	cancel context.CancelFunc
+	// shellStart is the shell's start time as the system tells it, taken at the spawn (0 where the host cannot tell): with its pid it names
+	// the shell for good, which the ladder needs when the pid may have been reused.
+	shellStart uint64
+	// ladderDone is closed when the close ladder has nothing more to do; ladders is the manager's book of the ladders that run.
+	ladderOnce sync.Once
+	ladderDone chan struct{}
+	ladders    *ladderBook
 	// outMu orders the output: the offset of a read, the replay ring and the credit counted for the read are one
 	// step under it, and an attach takes its snapshot under it, so the snapshot and the events that follow it
 	// meet at one offset.
@@ -198,12 +254,17 @@ type session struct {
 	owner      Owner
 	detached   bool
 	leaseGen   uint64
-	leaseTimer *time.Timer
+	leaseTimer timer
 	leaseEnd   time.Time
 	leaseLen   time.Duration
+	// clock is the manager's: a lease runs on it.
+	clock clock
 	// attachment numbers the attachments of the terminal: 0 for the window that opened it, and one more for
 	// every attach (Attached.Attachment).
 	attachment uint64
+	// channel is set for a terminal opened with Options.Channel: the capability that reaches it, who holds it and what the host
+	// counted of its output (channel.go). A channel terminal has no owner, no window and no event of the events lane.
+	channel *channelState
 }
 
 func (s *session) decide(f fate) bool {
@@ -214,6 +275,18 @@ func (s *session) decide(f fate) bool {
 	}
 	s.fate = f
 	return true
+}
+
+// decideReadFailure records that a read of the pty failed. A shell that was reaped before the reader got there has recorded its own
+// exit (a fate with nothing in it): the pty failing was what killed it (the kernel hangs the shell up when the master closes),
+// so the failure stands over that. A close the host asked for stands over it. (No failure exists before this one: settle is the first to record one.)
+func (s *session) decideReadFailure(failure *Failure) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fate.set && s.fate.closedBy != "" {
+		return
+	}
+	s.fate = fate{set: true, closedBy: "", failure: failure}
 }
 
 func (s *session) settled() fate {
@@ -239,62 +312,105 @@ func (s *session) startClose() {
 	// to finish exiting (on macOS a process cannot exit while the pty it holds has output nobody reads, and
 	// the host closes the master only after the shell has exited), so the pacing stops for good.
 	s.flow.release()
-	go s.hangup(HangupGrace)
+	s.ladders.add(s.ladderDone)
+	go s.hangup(HangupTerm, HangupGrace)
 }
 
-// hangup ends the shell the way closing a real terminal does. The foreground program and the shell get
-// SIGHUP (the kernel sends it to both when the master of a pty closes; the host sends it itself so that
-// the shell's own jobs are hung up too: an interactive bash or zsh that gets SIGHUP sends it on to its
-// background jobs before it exits, so a job the user did not nohup or disown ends with its terminal, as in
-// VS Code and in a terminal window that is closed). What ignored the hangup is killed once the grace has
-// passed: the shell, and the foreground group THAT IS THERE THEN: a shell that ignores the hangup may have
-// started something since, and the group the hangup found is gone.
-func (s *session) hangup(grace time.Duration) {
-	s.signalForeground(syscall.SIGHUP)
-	_ = s.cmd.Process.Signal(syscall.SIGHUP)
-	timer := time.NewTimer(grace)
-	defer timer.Stop()
-	select {
-	case <-s.exited:
-		return
-	case <-timer.C:
+// hangup ends the shell the way closing a real terminal does, and what it started with it: the ladder of ladder.go. Every process of
+// the terminal gets SIGHUP (the kernel sends it to the foreground program and the shell when the master of a pty closes; the host
+// sends it itself, to the jobs too, so that a job the user did not nohup or disown ends with its terminal, as in VS Code and in a
+// terminal window that is closed), SIGTERM at HangupTerm to what ignored it and SIGKILL at HangupGrace to what ignored both. A process
+// of the terminal is a member of its session, or a descendant of one: a process that called setsid or setpgid is still found. What
+// was not found when the shell started a process of its own after the hangup began is found at the next step.
+func (s *session) hangup(term, grace time.Duration) {
+	// The closures hold what the ladder needs and not the session: its ring is not kept in memory while the ladder looks for survivors.
+	cmd, master, exited, cancel := s.cmd, s.master, s.exited, s.cancel
+	ladderDone, once, book := s.ladderDone, &s.ladderOnce, s.ladders
+	l := newLineage(cmd.Process.Pid, s.shellStart, master)
+	shellLives := func() bool {
+		select {
+		case <-exited:
+			return false
+		default:
+			return true
+		}
 	}
-	s.signalForeground(syscall.SIGKILL)
-	s.cancel()
-}
-
-// foreground is the pty's foreground process group, and whether the system said.
-func (s *session) foreground() (int, bool) {
-	group, err := foregroundGroup(s.master)
-	return group, err == nil && group > 0
-}
-
-// signalForeground sends sig to the pty's foreground process group, read now, when that is a group of this
-// session other than the shell's own (the shell is signalled through its handle).
-func (s *session) signalForeground(sig syscall.Signal) {
-	group, ok := s.foreground()
-	if !ok {
-		return
+	lad := &ladder{
+		clock: s.clock, term: term, grace: grace,
+		signal: func(sig syscall.Signal, skipGroup int) bool {
+			// What holds the pts is looked for from the terminate on, and at the hangup only once the shell is gone: while it lives the
+			// session is what holds the terminal, and the pass over every descriptor of the user's processes is the dear half.
+			return l.signalWith(sig, shellLives(), sig != syscall.SIGKILL, sig != syscall.SIGHUP || !shellLives(), sig == syscall.SIGHUP, skipGroup)
+		},
+		fallback: func(sig syscall.Signal) int {
+			return fallbackGroupAndShell(cmd, master, sig, sig != syscall.SIGKILL)
+		},
+		prime:   func() { _, _ = l.scanWith(shellLives(), false, true) },
+		empty:   func() bool { return l.empty(shellLives()) },
+		kill:    cancel,
+		finish:  func() { once.Do(func() { close(ladderDone); book.remove(ladderDone) }) },
+		arrived: nil, terminate: newTermGate(), delivery: sync.Mutex{}, mu: sync.Mutex{},
+		timers:  nil,
+		stopped: false,
 	}
-	shellGroup, err := syscall.Getpgid(s.cmd.Process.Pid)
-	if err != nil || group == shellGroup || !s.owns(group) {
-		return
-	}
-	_ = syscall.Kill(-group, sig)
+	lad.run(exited)
 }
 
-// owns reports whether a process group belongs to this session. The foreground group of the session's pty
-// always does (the kernel lets only a session's own groups be the foreground of its terminal); this asks
-// again, through the session id of the group's leader when the leader is still there, so that a group the
-// session does not own is never signalled. The host's own group, and the groups 0 and 1, never are.
-func (s *session) owns(group int) bool {
+// fallbackGroupAndShell signals the pty's foreground process group, read now, when that is a group of the shell's session other than the
+// shell's own, and the shell (through its handle, which knows when it has been reaped). A stopped process handles neither the hangup nor
+// the terminate until it continues, so cont, true for those two steps and not for the kill, continues them after, as the listing path does.
+// It says which group it signalled (zero: none).
+func fallbackGroupAndShell(cmd *exec.Cmd, master *os.File, sig syscall.Signal, cont bool) int {
+	send := func(target int, signal syscall.Signal) {
+		if target == cmd.Process.Pid {
+			_ = cmd.Process.Signal(signal)
+			return
+		}
+		_ = syscall.Kill(target, signal)
+	}
+	group := ownForegroundOf(cmd, master)
+	fallbackSignals(cmd.Process.Pid, group, sig, cont, send)
+	return group
+}
+
+// ownForegroundOf is the foreground group of the pty when it is a group of the shell's session other than the shell's own, or zero.
+func ownForegroundOf(cmd *exec.Cmd, master *os.File) int {
+	group, err := foregroundGroup(master)
+	if err != nil || group <= 0 {
+		return 0
+	}
+	shellGroup, err := syscall.Getpgid(cmd.Process.Pid)
+	if err != nil || group == shellGroup || !owns(cmd.Process.Pid, group) {
+		return 0
+	}
+	return group
+}
+
+// fallbackSignals sends sig to the group (when there is one, as a negative target) and to the shell, each followed by a continue when cont.
+func fallbackSignals(shell, group int, sig syscall.Signal, cont bool, send func(target int, sig syscall.Signal)) {
+	for _, target := range []int{-group, shell} {
+		if target == 0 {
+			continue
+		}
+		send(target, sig)
+		if cont {
+			send(target, syscall.SIGCONT)
+		}
+	}
+}
+
+// owns reports whether a process group belongs to the session of the shell with this pid. The foreground group of the session's pty
+// always does (the kernel lets only a session's own groups be the foreground of its terminal); this asks again, through the session
+// id of the group's leader when the leader is still there, so that a group the session does not own is never signalled. The host's
+// own group, and the groups 0 and 1, never are.
+func owns(shell, group int) bool {
 	if group <= 1 || group == syscall.Getpgrp() {
 		return false
 	}
 	sid, err := unix.Getsid(group)
 	switch {
 	case err == nil:
-		return sid == s.cmd.Process.Pid
+		return sid == shell
 	case errors.Is(err, syscall.ESRCH):
 		// The leader is gone and the group lives on: it is the pty's foreground group.
 		return true
@@ -344,7 +460,7 @@ func (m *Manager) live(id string) (*session, error) {
 	m.mu.RLock()
 	s := m.sessions[id]
 	m.mu.RUnlock()
-	if s == nil || s.ending.Load() {
+	if s == nil || s.ending.Load() || s.channel != nil {
 		return nil, apperror.SessionNotFound(id)
 	}
 	return s, nil
@@ -364,7 +480,7 @@ func (m *Manager) ListSessions() []*sdkexec.Session {
 	m.mu.RLock()
 	sessions := make([]*sdkexec.Session, 0, len(m.sessions))
 	for _, s := range m.sessions {
-		if !s.ending.Load() {
+		if !s.ending.Load() && s.channel == nil {
 			sessions = append(sessions, s.snapshot())
 		}
 	}
@@ -389,11 +505,21 @@ func (m *Manager) Start(opts Options, owner Owner) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
+	if err = checkLaunchEnv(opts.Env); err != nil {
+		return Session{}, err
+	}
+	if opts.Channel && owner != nil {
+		return Session{}, invalidError("a channel terminal belongs to no window: it takes no owner.")
+	}
+	secret, err := mintCapability(opts.Channel)
+	if err != nil {
+		return Session{}, startError(err)
+	}
 	id, err := m.reserve(opts.ID, owner)
 	if err != nil {
 		return Session{}, err
 	}
-	s, err := m.launch(id, opts, cols, rows, owner, lease)
+	s, err := m.launch(id, opts, cols, rows, owner, lease, secret)
 	if err != nil {
 		m.mu.Lock()
 		delete(m.starting, id)
@@ -404,6 +530,9 @@ func (m *Manager) Start(opts Options, owner Owner) (Session, error) {
 	delete(m.starting, id)
 	m.sessions[id] = s
 	m.mu.Unlock()
+	// A channel terminal that no stream holds is on its lease from the moment it is made: a page that is gone before it
+	// opens the stream leaves no shell behind.
+	s.beginLease()
 	go m.wait(s)
 	go m.pump(s)
 	if m.closing.Load() {
@@ -411,7 +540,10 @@ func (m *Manager) Start(opts Options, owner Owner) (Session, error) {
 		s.beginClose(ClosedByShutdown)
 	}
 	m.log.Debugw(context.Background(), "session started", "session", id, "shell", s.info.Shell.Path, "cols", cols, "rows", rows)
-	return s.info, nil
+	// The capability is in this answer and in no other: it is not part of what the session says of itself.
+	info := s.info
+	info.Cap = secret.reveal()
+	return info, nil
 }
 
 // reserve takes an id for a session that is about to start, so that two starts cannot share it.
@@ -441,7 +573,9 @@ func (m *Manager) reserve(requested string, owner Owner) (string, error) {
 }
 
 // startDirectory is where a shell starts: the directory the caller named, which has to be an absolute
-// path to a directory that exists, or the user's home.
+// path to a directory that exists, or the user's home. The path comes back as it was validated, byte for
+// byte: a cleaned form is another path when a component is a link (`/work/link/..` is the parent of what the
+// link points at, and its cleaned form is `/work`).
 func startDirectory(requested string) (string, error) {
 	if requested == "" {
 		home, err := os.UserHomeDir()
@@ -457,11 +591,11 @@ func startDirectory(requested string) (string, error) {
 	if err != nil || !info.IsDir() {
 		return "", invalidError("cwd must be a directory that exists; " + strconv.Quote(requested) + " is not one.")
 	}
-	return filepath.Clean(requested), nil
+	return requested, nil
 }
 
 // launch starts the process on a pty that already has its size.
-func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner, lease time.Duration) (*session, error) {
+func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner, lease time.Duration, secret capability) (*session, error) {
 	path, args, err := m.resolve(opts.Command)
 	if err != nil {
 		return nil, shellError(err)
@@ -470,10 +604,139 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 	if err != nil {
 		return nil, err
 	}
-	env, err := instance.RestoreNativeChildEnvironment(m.base())
+	launched, err := m.base()
+	if err != nil {
+		return nil, launchEnvironmentError(err)
+	}
+	env, err := instance.RestoreNativeChildEnvironment(launched)
 	if err != nil {
 		return nil, startError(err)
 	}
+	env = withLaunchEnv(env, opts.Env)
+	size := &pty.Winsize{Rows: rows, Cols: cols, X: 0, Y: 0}
+	started, err := m.spawnIntegrated(id, path, args, dir, env, size)
+	if err != nil {
+		return nil, err
+	}
+	cmd, polled := started.cmd, started.master
+	requested := requestedShell(opts.Command, path)
+	abs, absErr := filepath.Abs(path)
+	if absErr != nil {
+		abs = path
+	}
+	shellStart, _ := processStart(cmd.Process.Pid)
+	s := &session{
+		id: id, shellStart: shellStart, command: slices.Clone(opts.Command), labels: maps.Clone(opts.Labels), params: maps.Clone(opts.Params),
+		pageKey: opts.PageKey, lease: lease, clock: m.clock,
+		info: Session{
+			ID: id, CreatedAt: time.Now(), PID: cmd.Process.Pid, Shell: Shell{Path: abs, Name: shellenv.Name(path), Requested: requested},
+			Cwd: dir, Cols: int(cols), Rows: int(rows), Limits: m.limits(), Environment: environmentOf(m.probe()),
+			Integration: started.fact, LeaseMs: int(lease / time.Millisecond), Cap: "",
+		},
+		nonce: started.nonce, injection: started.pending, reaped: started.reaped,
+		cmd: cmd, master: polled, cancel: started.cancel, ladderDone: make(chan struct{}), ladders: m.ladders, outMu: sync.Mutex{}, emitMu: sync.Mutex{},
+		ring:  newReplayRing(m.ringLimit(opts), Size{Cols: int(cols), Rows: int(rows)}),
+		queue: nil, flow: m.newCredit(id),
+		ending: atomic.Bool{}, exited: make(chan struct{}), status: exitStatus{code: 0, signal: 0, coreDumped: false, err: nil},
+		drainEnd: atomic.Int64{}, capped: false, dropped: 0, done: make(chan struct{}),
+		mu: sync.Mutex{}, fate: fate{set: false, closedBy: "", failure: nil}, attached: false,
+		owner: owner, detached: false, leaseGen: 0, leaseTimer: nil, leaseEnd: time.Time{}, leaseLen: 0, attachment: 0, channel: newChannelState(opts.Channel, secret),
+	}
+	if !started.nonce.IsZero() {
+		s.ring.marks = newMarkStore(started.nonce)
+	}
+	if opts.Channel {
+		s.ring.title = newTitleTracker()
+	}
+	s.queue = newInputQueue(ptyDevice{master: polled, applied: s.noteSize}, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes, ahead: MaxSeqAhead, gapWait: GapWait})
+	return s, nil
+}
+
+// process is a shell that was started on a pty: the host reaps it on its own goroutine from the moment it starts, so that
+// the start of a shell with the integration can see it end.
+type process struct {
+	cmd    *exec.Cmd
+	master *os.File
+	cancel context.CancelFunc
+	// reaped has the result of the shell's Wait, once.
+	reaped chan error
+}
+
+// discard ends a shell that has already been reaped and lets its pty go.
+func (p *process) discard() {
+	p.cancel()
+	_ = p.master.Close()
+}
+
+// launched is a shell that was started and what the host did around it.
+type launched struct {
+	*process
+	// fact is what the create answer says of the integration.
+	fact Integration
+	// nonce is the session's, zero when the shell has no integration.
+	nonce marks.Nonce
+	// pending is the injection that still has a directory to remove when the session ends: nil when it has been removed
+	// (the shell said it is ready, or there is none).
+	pending *injection
+}
+
+// spawnIntegrated starts the shell with the integration the user's setting and the shell allow, and says what became of it.
+// A shell that has the integration and ends before it says it is ready is started once more, without it: once, whatever
+// happens to that one.
+func (m *Manager) spawnIntegrated(id, path string, args []string, dir string, env []string, size *pty.Winsize) (launched, error) {
+	on, settingErr := m.integrationOn()
+	kind, fact := integrationPlan(on, path, args, env)
+	if settingErr != nil {
+		// Not a yes: the user's shell is left alone.
+		m.log.Warnw(m.ctx, "the shell integration setting could not be read: the shell starts without it", "session", id)
+		kind, fact = kindNone, skipped(SkipSettingUnreadable)
+	}
+	if kind == kindBash {
+		if reason := m.bashSkip(path); reason != "" {
+			kind, fact = kindNone, skipped(reason)
+		}
+	}
+	var inj *injection
+	if kind != kindNone {
+		var err error
+		if inj, err = prepareInjection(kind, env); err != nil {
+			telemetryutil.LogError(m.ctx, m.log, logging.LevelWarn, "the shell integration could not be prepared: the shell starts without it", err,
+				"session", id)
+			fact = Integration{State: IntegrationFailed, Reason: FailSetup}
+		}
+	}
+	first, err := m.spawn(id, path, args, dir, env, size, inj)
+	if err != nil {
+		inj.close()
+		return launched{}, err
+	}
+	if inj == nil {
+		return launched{process: first, fact: fact, nonce: marks.Nonce{}, pending: nil}, nil
+	}
+	result, _ := inj.await(m.ctx, first.reaped)
+	switch result {
+	case outcomeReady:
+		// Every startup file has run: the directory has done its work.
+		inj.close()
+		return launched{process: first, fact: fact, nonce: inj.nonce, pending: nil}, nil
+	case outcomeSlow:
+		// Not ready and not gone: the host does not know whether the script ran, so it does not say `on`.
+		fact = Integration{State: IntegrationUnconfirmed, Reason: NoReady}
+		return launched{process: first, fact: fact, nonce: inj.nonce, pending: inj}, nil
+	case outcomeGone:
+	}
+	first.discard()
+	inj.close()
+	m.log.Debugw(m.ctx, "the shell ended within moments of its start with the integration: started once more without it", "session", id)
+	second, err := m.spawn(id, path, args, dir, env, size, nil)
+	if err != nil {
+		return launched{}, err
+	}
+	return launched{process: second, fact: Integration{State: IntegrationFailed, Reason: FailExitedEarly}, nonce: marks.Nonce{}, pending: nil}, nil
+}
+
+// spawn starts the shell on a pty of the given size, with the injection's variables and channel when it has one.
+func (m *Manager) spawn(id, path string, args []string, dir string, env []string, size *pty.Winsize, inj *injection) (*process, error) {
 	// The shell's context is not the host's: when the host's context ends the sessions are closed the way a
 	// close does it (Shutdown), with a hangup the shell can pass on to its jobs. The context kills the shell
 	// outright, and only at the end of the grace.
@@ -481,11 +744,43 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = dir
 	cmd.Env = terminalEnvironment(env, path, dir, version.Version)
+	if inj != nil && inj.args != nil {
+		cmd.Args = append([]string{path}, inj.args...)
+	}
+	if inj != nil {
+		cmd.Env = replaceEnvironment(cmd.Env, inj.env)
+		cmd.ExtraFiles = []*os.File{inj.child}
+	}
 
-	// The size is set on the pty before the process starts, so the shell's first prompt is laid out for it.
-	master, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: rows, Cols: cols, X: 0, Y: 0})
+	// The pty is made ready before the process starts: its size, so the shell's first prompt is laid out for it, and its UTF-8 flag. A shell
+	// changes the terminal's modes from its first moments (an `stty` of its own, readline), and the flag is set by reading the modes and
+	// writing them back: done while the shell runs, that loses a change the shell made in between, or falls between an `stty`'s write and
+	// the read it makes to check it, and `stty` then says on the terminal that it could not do all it was asked. This is pty.StartWithSize,
+	// with the flag set before the start.
+	master, tty, err := pty.Open()
+	if err == nil {
+		err = pty.Setsize(master, size)
+	}
+	if err == nil {
+		if utf8Err := utf8Input(master); utf8Err != nil {
+			m.log.Debugw(m.ctx, "could not mark the pty as UTF-8", "session", id, "error", utf8Err)
+		}
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+		err = cmd.Start()
+	}
+	// The shell has its end of the terminal now, and of the channel; the host's copies are not its to keep.
+	if tty != nil {
+		_ = tty.Close()
+	}
+	if inj != nil {
+		_ = inj.child.Close()
+	}
 	if err != nil {
 		cancel()
+		if master != nil {
+			_ = master.Close()
+		}
 		return nil, startError(err)
 	}
 	polled, err := pollable(master)
@@ -495,44 +790,47 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 		_ = cmd.Wait()
 		return nil, startError(err)
 	}
-	if utf8Err := utf8Input(polled); utf8Err != nil {
-		m.log.Debugw(m.ctx, "could not mark the pty as UTF-8", "session", id, "error", utf8Err)
+	reaped := make(chan error, 1)
+	go func() { reaped <- cmd.Wait() }()
+	return &process{cmd: cmd, master: polled, cancel: cancel, reaped: reaped}, nil
+}
+
+// replaceEnvironment is env with the entries of set in place of the ones that have the same names.
+func replaceEnvironment(env, set []string) []string {
+	out := make([]string, 0, len(env)+len(set))
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if !slices.ContainsFunc(set, func(replacement string) bool { return strings.HasPrefix(replacement, name+"=") }) {
+			out = append(out, entry)
+		}
 	}
-	requested := requestedShell(opts.Command, path)
-	abs, absErr := filepath.Abs(path)
-	if absErr != nil {
-		abs = path
+	return append(out, set...)
+}
+
+// withLaunchEnv is the environment a shell starts from with the caller's names set: a name already there takes the
+// value given. It is the base of terminalEnvironment and of the shell integration, which hands a ZDOTDIR or an
+// XDG_DATA_DIRS given here back to the shell as the user's.
+func withLaunchEnv(env []string, extra map[string]string) []string {
+	if len(extra) == 0 {
+		return env
 	}
-	s := &session{
-		id: id, command: slices.Clone(opts.Command), labels: maps.Clone(opts.Labels), params: maps.Clone(opts.Params),
-		pageKey: opts.PageKey, lease: lease,
-		info: Session{
-			ID: id, CreatedAt: time.Now(), PID: cmd.Process.Pid, Shell: Shell{Path: abs, Name: shellenv.Name(path), Requested: requested},
-			Cwd: dir, Cols: int(cols), Rows: int(rows), Limits: defaultLimits(), Environment: environmentOf(m.probe()),
-			LeaseMs: int(lease / time.Millisecond),
-		},
-		cmd: cmd, master: polled, cancel: cancel, outMu: sync.Mutex{}, emitMu: sync.Mutex{},
-		ring:  newReplayRing(m.replayBytes, Size{Cols: int(cols), Rows: int(rows)}),
-		queue: nil, flow: m.newCredit(id),
-		ending: atomic.Bool{}, exited: make(chan struct{}), status: exitStatus{code: 0, signal: 0, coreDumped: false, err: nil},
-		drainEnd: atomic.Int64{}, capped: false, dropped: 0, done: make(chan struct{}),
-		mu: sync.Mutex{}, fate: fate{set: false, closedBy: "", failure: nil}, attached: false,
-		owner: owner, detached: false, leaseGen: 0, leaseTimer: nil, leaseEnd: time.Time{}, leaseLen: 0, attachment: 0,
+	set := make([]string, 0, len(extra))
+	for _, name := range slices.Sorted(maps.Keys(extra)) {
+		set = append(set, name+"="+extra[name])
 	}
-	s.queue = newInputQueue(ptyDevice{master: polled, applied: s.noteSize}, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes, ahead: MaxSeqAhead, gapWait: GapWait})
-	return s, nil
+	return replaceEnvironment(env, set)
 }
 
 // wait reaps the shell and tells the reader the shell is gone.
 func (m *Manager) wait(s *session) {
-	s.status = statusOf(s.cmd.Wait())
+	s.status = statusOf(<-s.reaped)
 	if m.ctx.Err() != nil || m.closing.Load() {
 		s.decide(fate{set: true, closedBy: ClosedByShutdown, failure: nil})
 	} else {
 		s.decide(fate{set: true, closedBy: "", failure: nil})
 	}
 	now := time.Now()
-	s.drainEnd.Store(now.Add(drainCap).UnixNano())
+	s.drainEnd.Store(now.Add(m.drainCap).UnixNano())
 	s.ending.Store(true)
 	close(s.exited)
 	// What the shell wrote before it exited is still in the pty: the reader gets drainWait to read it.
@@ -568,7 +866,11 @@ func (m *Manager) pump(s *session) {
 func (m *Manager) read(s *session) error {
 	buf := make([]byte, DefaultReadBufferSize)
 	for {
-		s.flow.wait(s.exited)
+		if s.channel != nil {
+			m.waitChannelRoom(s)
+		} else {
+			s.flow.wait(s.exited)
+		}
 		var end time.Time
 		if s.hasExited() {
 			// The shell is gone: keep reading while bytes come, stop when none have for drainWait, and in
@@ -587,10 +889,13 @@ func (m *Manager) read(s *session) error {
 		}
 		n, err := s.master.Read(buf)
 		if n > 0 {
+			if m.tee != nil {
+				m.tee(s.id, buf[:n])
+			}
 			// The event owns its bytes: the read buffer is reused.
 			data := slices.Clone(buf[:n])
 			m.deliver(s, data)
-			if !m.reported {
+			if s.channel == nil && !m.reported {
 				// A sink that returns when the transport has taken the bytes has delivered them.
 				s.flow.delivered(n)
 			}
@@ -641,13 +946,20 @@ func (m *Manager) finish(s *session, readErr error) {
 	// What a page that comes back needs of a terminal that ended by itself is kept before its CLOSE goes out and
 	// before its id is free.
 	m.keepTombstone(s, end)
-	m.sink.Closed(s.id, end)
+	if s.channel != nil {
+		m.channelEnded(s, end)
+	} else {
+		m.sink.Closed(s.id, end)
+	}
 	m.mu.Lock()
 	delete(m.sessions, s.id)
-	m.rememberEnded(s.id)
+	if s.channel == nil {
+		m.rememberEnded(s.id)
+	}
 	m.mu.Unlock()
 	s.stopLease()
 	s.cancel()
+	s.injection.close()
 	close(s.done)
 	m.log.Debugw(context.Background(), "session terminated", "session", s.id, "reason", end.Reason)
 }
@@ -656,7 +968,7 @@ func (m *Manager) finish(s *session, readErr error) {
 // read that failed, ends the session: the shell is killed.
 func (m *Manager) settle(s *session, readErr error) End {
 	if !readEnded(readErr) {
-		s.decide(fate{set: true, closedBy: "", failure: &Failure{Stage: StageRead, Message: readErr.Error()}})
+		s.decideReadFailure(&Failure{Stage: StageRead, Message: readErr.Error()})
 	}
 	exited := s.awaitExit(exitGrace)
 	if !exited {
@@ -749,6 +1061,9 @@ func (m *Manager) Ack(sessionID string, n int) error {
 	}
 	m.mu.RLock()
 	s := m.sessions[sessionID]
+	if s != nil && s.channel != nil {
+		s = nil // a channel terminal is nobody's by its id: the call is told what an id that never was is told
+	}
 	ended := s == nil && slices.Contains(m.ended, sessionID)
 	m.mu.RUnlock()
 	switch {
@@ -774,35 +1089,48 @@ func (m *Manager) newCredit(id string) *flowControl {
 	})
 }
 
+// Credit is the right to credit the output of one session: the one that was running under the id when the sink
+// asked for it. It is bound to that session itself, not to its id, so a late report of a session that ended
+// never reaches a new session that took the id. The zero Credit credits nothing.
+type Credit struct{ flow *flowControl }
+
 // Delivered tells the host that the transport has taken n bytes of the session's output on their way to the
-// client. A sink that implements DeliveryReporter calls it, possibly from another goroutine and later than
-// Output returned; it credits the session unless the client has taken over the credit (Ack).
-func (m *Manager) Delivered(sessionID string, n int) {
-	m.mu.RLock()
-	s := m.sessions[sessionID]
-	m.mu.RUnlock()
-	if s != nil && n > 0 {
-		s.flow.delivered(n)
+// client. It may be called from another goroutine and later than Output returned, and after the session ended
+// (it then changes nothing); it credits the session unless the client has taken over the credit (Ack).
+func (c Credit) Delivered(n int) {
+	if c.flow != nil && n > 0 {
+		c.flow.delivered(n)
 	}
 }
 
-// Busy says whether a program other than the shell holds the terminal's foreground: the foreground
-// process group of the pty (TIOCGPGRP on its master) against the shell's own. A background job does
-// not hold it. Nothing polls: the answer is read when it is asked for.
+// DeliveryCredit is what a sink that implements DeliveryReporter asks for, from inside Output, to report the
+// delivery of what Output was handed: the Credit of the session that is running under sessionID now. Output is
+// called for a session before its Closed, and the id is free only after that, so inside Output the id is that of
+// the session whose output it is. A session that is not running has a Credit that credits nothing.
+func (m *Manager) DeliveryCredit(sessionID string) Credit {
+	m.mu.RLock()
+	s := m.sessions[sessionID]
+	m.mu.RUnlock()
+	if s == nil {
+		return Credit{flow: nil}
+	}
+	return Credit{flow: s.flow}
+}
+
+// Busy says whether the terminal holds something a close would end, and why (holding): a program in the foreground process group of
+// the pty (TIOCGPGRP on its master, against the shell's own), a command the shell said is running, or a live child of the shell in a
+// group of its own (a job that is stopped or in the background). Nothing polls: the answer is read when it is asked for.
 func (m *Manager) Busy(sessionID string) (Foreground, error) {
 	s, err := m.live(sessionID)
 	if err != nil {
 		return Foreground{}, err
 	}
-	shell, group, known := s.groups()
+	fg := s.holding()
 	if s.ending.Load() {
 		// The session ended while it was asked: the descriptor is closed, or about to be.
 		return Foreground{}, apperror.SessionNotFound(sessionID)
 	}
-	if !known {
-		return UnknownForeground(ReasonQueryFailed), nil
-	}
-	return foregroundOf(shell, group), nil
+	return fg, nil
 }
 
 // groups reads the shell's process group and the pty's foreground group. It reports false when the
@@ -816,9 +1144,9 @@ func (s *session) groups() (int, int, bool) {
 // foregroundOf compares the foreground group with the shell's.
 func foregroundOf(shellGroup, foreground int) Foreground {
 	if foreground == shellGroup {
-		return Foreground{State: StateIdle, Name: "", PGID: 0, Reason: ""}
+		return Foreground{State: StateIdle, Cause: CauseIdle, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
 	}
-	return Foreground{State: StateBusy, Name: processName(foreground), PGID: foreground, Reason: ""}
+	return Foreground{State: StateBusy, Cause: CauseForeground, Name: processName(foreground), PGID: foreground, Jobs: 0, Stopped: 0, Reason: ""}
 }
 
 // Cwd says which directory the shell is in now: its own current working directory, read from the system
@@ -836,10 +1164,57 @@ func (m *Manager) Cwd(sessionID string) (Directory, error) {
 	return Directory{Path: path, Reason: reason}, nil
 }
 
+// namesTheShellsDirectory says whether path, which exists and is the directory `info`, is where the shell is. Only Linux
+// names a removed directory with a ` (deleted)` suffix, and a sibling may be literally named so: there the path is the
+// shell's own only when it is the very inode the process's cwd link follows to (`live`). Elsewhere the system's answer
+// is taken as it is: a live directory whose name ends so is a real one.
+func namesTheShellsDirectory(path string, info os.FileInfo, goos string, live func() (os.FileInfo, error)) bool {
+	if goos != "linux" || !strings.HasSuffix(path, " (deleted)") {
+		return true
+	}
+	cwd, err := live()
+	return err == nil && os.SameFile(cwd, info)
+}
+
+// directory is where the shell is: the directory it said it is in with the session's nonce, when its integration is on and that is a directory
+// here, and otherwise what the system says of the shell's process.
 func (s *session) directory() (string, UnknownReason) {
+	pulled, reason := s.pulledDirectory()
+	tracked, ok := s.trackedDirectory()
+	switch {
+	case !ok:
+		return pulled, reason
+	case reason == ReasonUnsupported:
+		// The system cannot say where the shell is: what the shell proved is all there is.
+		return tracked, ""
+	case pulled == "":
+		return pulled, reason
+	}
+	// The shell proved a directory; the system says where its process is. A shell that was replaced (`exec zsh` has no integration) or that moved
+	// while a command ran has left it: the proof is believed only where it names the very directory the process is in, in the shell's own spelling.
+	trackedInfo, trackedErr := os.Stat(tracked)
+	pulledInfo, pulledErr := os.Stat(pulled)
+	if trackedErr == nil && pulledErr == nil && os.SameFile(trackedInfo, pulledInfo) {
+		return tracked, ""
+	}
+	return pulled, reason
+}
+
+func (s *session) pulledDirectory() (string, UnknownReason) {
 	path, err := processCwd(s.cmd.Process.Pid)
 	switch {
 	case err == nil:
+		// The system still names a directory that was removed under the shell (Linux reads `<path> (deleted)`), and a
+		// terminal cannot start in it: a path that is not a directory now is not a fact worth passing on.
+		info, statErr := os.Stat(path)
+		if statErr != nil || !info.IsDir() {
+			return "", ReasonQueryFailed
+		}
+		if !namesTheShellsDirectory(path, info, runtime.GOOS, func() (os.FileInfo, error) {
+			return os.Stat("/proc/" + strconv.Itoa(s.cmd.Process.Pid) + "/cwd")
+		}) {
+			return "", ReasonQueryFailed
+		}
 		return path, ""
 	case errors.Is(err, errors.ErrUnsupported):
 		return "", ReasonUnsupported
@@ -880,8 +1255,9 @@ func (m *Manager) DetachSession(sessionID string) (*sdkexec.Session, error) {
 	return s.snapshot(), nil
 }
 
-// CloseSession ends a session at its caller's request. When it returns the session is gone: the shell
-// is reaped, no event follows the CLOSE and the id is free.
+// CloseSession ends a session at its caller's request. When it returns nil the session is gone: the shell
+// is reaped, no event follows the CLOSE and the id is free. When the wait for that ended first (a sink that
+// holds the last output) it answers CLOSE_TIMEOUT: the session is still ending, and its CLOSE may still come.
 func (m *Manager) CloseSession(sessionID string) error {
 	s, err := m.live(sessionID)
 	if err != nil {
@@ -892,7 +1268,9 @@ func (m *Manager) CloseSession(sessionID string) error {
 		return err
 	}
 	s.beginClose(ClosedByRequest)
-	m.awaitGone([]*session{s})
+	if m.awaitGone([]*session{s}) != nil {
+		return closeTimeoutError(sessionID, m.closeWait)
+	}
 	return nil
 }
 
@@ -907,7 +1285,7 @@ func (m *Manager) Shutdown() {
 	m.closing.Store(true)
 	// The host is quitting: no page comes back for the end of a terminal, and no timer is left to free it.
 	m.tombs = nil
-	m.armTombstoneTimerLocked(time.Now())
+	m.armTombstoneTimerLocked(m.clock.Now())
 	m.mu.Unlock()
 	m.awaitLaunches()
 	m.mu.RLock()
@@ -920,6 +1298,32 @@ func (m *Manager) Shutdown() {
 		s.beginClose(ClosedByShutdown)
 	}
 	m.awaitGone(sessions)
+	m.awaitLadders()
+}
+
+// awaitLadders waits, for at most closeWait in all, for every close ladder that runs: a process that ignored the hangup and outlived its
+// shell is killed at the end of the grace, and a host that is gone by then never kills it. The ladders are the book's, not the
+// sessions': a session whose output has been read to the end is not in the table while its ladder still waits for its kill.
+func (m *Manager) awaitLadders() {
+	deadline := time.NewTimer(m.closeWait)
+	defer deadline.Stop()
+	for {
+		running := m.ladders.pending()
+		if len(running) == 0 {
+			return
+		}
+		if m.onLadderWait != nil {
+			m.onLadderWait()
+		}
+		for _, done := range running {
+			select {
+			case <-done:
+			case <-deadline.C:
+				m.log.Warnw(m.ctx, "a terminal's close ladder was still running when the host stopped waiting")
+				return
+			}
+		}
+	}
 }
 
 // admitLaunch counts a start in progress, unless the host is shutting down: Shutdown waits for the starts it
@@ -941,7 +1345,7 @@ func (m *Manager) awaitLaunches() {
 		m.launching.Wait()
 		close(handed)
 	}()
-	deadline := time.NewTimer(closeWait)
+	deadline := time.NewTimer(m.closeWait)
 	defer deadline.Stop()
 	select {
 	case <-handed:
@@ -955,25 +1359,28 @@ func (m *Manager) shutdownWhenDone() {
 	m.Shutdown()
 }
 
-// awaitGone waits, for at most closeWait in all, until the sessions are gone.
-func (m *Manager) awaitGone(sessions []*session) {
-	deadline := time.NewTimer(closeWait)
+// awaitGone waits, for at most closeWait in all, until the sessions are gone. It returns the first session that
+// was not gone when the wait ended, or nil when all were.
+func (m *Manager) awaitGone(sessions []*session) *session {
+	deadline := time.NewTimer(m.closeWait)
 	defer deadline.Stop()
 	for _, s := range sessions {
 		select {
 		case <-s.done:
 		case <-deadline.C:
 			m.log.Warnw(m.ctx, "a terminal session was still ending after a close", "session", s.id)
-			return
+			return s
 		}
 	}
+	return nil
 }
 
 // forwardSignals listens for host-process signals once and forwards them to all active terminal child
-// processes. Runs for the lifetime of the Manager.
+// processes. Runs for the lifetime of the Manager. SIGQUIT is not among them: a host that is sent it must dump its goroutines and
+// exit, as Go does when no one asks for the signal (B-90). The shell's Ctrl+\ is the pty's, not the host's.
 func (m *Manager) forwardSignals() {
 	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, syscall.SIGTERM, syscall.SIGINT, syscall.SIGQUIT)
+	signal.Notify(ch, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(ch)
 
 	for {

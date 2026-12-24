@@ -7,8 +7,9 @@ import (
 	"io"
 	"time"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/devsession"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 // startRemote is called with vp.mu held. The outer supervisor owns the real
@@ -82,19 +83,16 @@ func (vp *viteProcess) startRemoteTask(kind string, port int) (*devsession.Remot
 			return nil, err
 		}
 	}
-	vp.remoteStartUnconfirmed = true
 	// Cancelling a build must not discard an accepted Start response/handle. Once
 	// the bounded start finishes, the ordinary context watcher stops its real Cmd.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	process, err := vp.buildOpts.ProcessSupervisor.Start(ctx, request)
 	if err != nil {
-		var failure *devcontract.Error
-		if errors.As(err, &failure) {
-			switch failure.Code {
-			case "unauthorized", "invalid_request", "invalid_process_source", "invalid_process_port", "invalid_process_override", "composition_not_installed", "process_start_failed":
-				vp.remoteStartUnconfirmed = false
-			}
+		var refusal *devsession.ProcessStartRefusalError
+		// A later refusal cannot resolve a previous lost start.
+		if !errors.As(err, &refusal) {
+			vp.remoteStartUnconfirmed = true
 		}
 		return nil, err
 	}
@@ -163,7 +161,7 @@ func (vp *viteProcess) remoteObservationFailed(err error) {
 	vp.observationErr = err
 	vp.setStatus(DevProcessStatusError)
 	vp.mu.Unlock()
-	vp.logger.Warnw(context.Background(), "retained frontend observation failed", "pluginID", vp.pluginID, "error", err)
+	telemetryutil.LogError(context.Background(), vp.logger, logging.LevelWarn, "retained frontend observation failed", err, "pluginID", vp.pluginID)
 	vp.appendLog(newLogEntry(logSourceVite, logLevelError, fmt.Sprintf("Retained frontend observation failed: %v", err)))
 	select {
 	case vp.observationError <- fmt.Errorf("retained frontend observation failed: %w", err):

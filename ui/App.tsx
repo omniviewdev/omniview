@@ -36,7 +36,6 @@ import BottomDrawerProvider from './providers/BottomDrawer/provider';
 import { SettingsProvider } from '@omniviewdev/runtime';
 import { EXTENSION_REGISTRY } from './features/extensions/store';
 import { ConfirmationModalProvider } from './contexts/ConfirmationModalContext';
-import { McpConfirmationProvider } from './providers/McpConfirmationProvider';
 import { ConnectionStateProvider } from './features/connectionState';
 import { ActivityProvider } from '@omniviewdev/runtime';
 import { PluginServiceProvider } from '@/features/plugins';
@@ -62,11 +61,9 @@ function WindowApplication() {
           <BottomDrawerProvider>
             <RightDrawerProvider>
               <WorkspaceActivitySurfaces />
-              <McpConfirmationProvider>
-                <WindowTabDragProvider>
-                  {currentWindow.kind === 'panel' ? <PanelWindowShell /> : <WorkspaceShell />}
-                </WindowTabDragProvider>
-              </McpConfirmationProvider>
+              <WindowTabDragProvider>
+                {currentWindow.kind === 'panel' ? <PanelWindowShell /> : <WorkspaceShell />}
+              </WindowTabDragProvider>
             </RightDrawerProvider>
           </BottomDrawerProvider>
         </ConnectionStateProvider>

@@ -206,8 +206,8 @@ function civil(time: number, zone: string): string {
   return format.format(time);
 }
 
-/** Whole days from one date to a later one. */
-const daysApart = (later: string, earlier: string): number => Math.round((Date.parse(`${later}T00:00:00Z`) - Date.parse(`${earlier}T00:00:00Z`)) / DAY);
+/** Calendar day number, independent of the length of a day in the zone. */
+const dayNumber = (date: string): number => Date.parse(`${date}T00:00:00Z`) / DAY;
 
 /** The instants of a year at which the machine's clock changes: the first hour whose offset is not the hour before's. */
 function clockChanges(year: number): number[] {
@@ -248,13 +248,15 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
   it('says Today, Yesterday or the date by the zone\'s own calendar, for every record against every moment around a clock change and the end of a month or a year', () => {
     const wrong: string[] = [];
     let compared = 0;
+    const shortDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone });
     for (const middle of windows()) {
-      const times = around(middle);
-      for (const now of every(times, 3)) {
-        const today = civil(now, zone);
-        for (const time of times) {
-          const gap = daysApart(today, civil(time, zone));
-          const wanted = gap === 0 ? 'Today' : gap === 1 ? 'Yesterday' : new Date(time).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone });
+      // Only the gap depends on both instants. Format each hour once, but exercise dayLabel for every pair.
+      const hours = around(middle).map((time) => ({ time, day: dayNumber(civil(time, zone)), date: shortDate.format(time) }));
+      for (let index = 0; index < hours.length; index += 3) {
+        const { time: now, day: today } = hours[index];
+        for (const { time, day, date } of hours) {
+          const gap = today - day;
+          const wanted = gap === 0 ? 'Today' : gap === 1 ? 'Yesterday' : date;
           const got = dayLabel(time, now);
           compared += 1;
           if (got !== wanted) {
@@ -279,7 +281,7 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
           wrong.push(`${new Date(now).toISOString()}: the day starts at ${new Date(start).toISOString()}`);
         }
 
-        if (civil(next - 1, zone) !== date || daysApart(civil(next, zone), date) !== 1) {
+        if (civil(next - 1, zone) !== date || dayNumber(civil(next, zone)) - dayNumber(date) !== 1) {
           wrong.push(`${new Date(now).toISOString()}: the day ends at ${new Date(next).toISOString()}`);
         }
       }
@@ -319,9 +321,10 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
     const wrong: string[] = [];
     for (const middle of windows()) {
       const times = around(middle);
+      const records = every(times, 2);
       for (const now of every(times, 6)) {
         const next = startOfNextDay(now);
-        for (const time of every(times, 2)) {
+        for (const time of records) {
           const label = dayAge(new Date(time), now);
           if (label.text !== dayLabel(time, now) || label.changesAt !== next || next <= now || dayLabel(time, next - 1) !== label.text) {
             wrong.push(`${new Date(time).toISOString()} at ${new Date(now).toISOString()}: ${JSON.stringify(label)}`);

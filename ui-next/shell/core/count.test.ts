@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countText } from './count';
+import { countText, countValue } from './count';
 
 // The text of a count in the sidebar's 12 px slot: what a number, an approximate number and no number draw. The mock groups the thousands of every collection count (`H.count`, core.js:1874,
 // `groupedDecimal`), and the kit's footer does it with a comma whatever the locale of the window; a count that is not a whole number of at least zero is no count (a wrong count is worse than none).
@@ -53,5 +53,20 @@ describe('countText: no count is nothing', () => {
     expect(countText({ value: 3 } as never)).toBeUndefined();
     expect(countText({ approximate: true } as never)).toBeUndefined();
     expect(countText('3' as never)).toBeUndefined();
+  });
+});
+
+describe('countValue: the number the kit tree takes, never read back from text', () => {
+  it('keeps a number above a thousand whole', () => {
+    expect(countValue(1234567)).toEqual({ count: 1234567, countApproximate: false });
+  });
+
+  it('marks an estimate', () => {
+    expect(countValue({ value: 12345, approximate: true })).toEqual({ count: 12345, countApproximate: true });
+  });
+
+  it('is a slot with no number for a wrong count', () => {
+    expect(countValue(null)).toEqual({ count: null, countApproximate: false });
+    expect(countValue(-1)).toEqual({ count: null, countApproximate: false });
   });
 });

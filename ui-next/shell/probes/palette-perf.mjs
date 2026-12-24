@@ -101,8 +101,8 @@ function keyClock() {
     const input = document.querySelector('[role=combobox]');
     const snapshot = window.__palette.getSnapshot();
     const options = document.querySelectorAll('[role=option]');
-    const state = { want, value: input === null ? null : input.value, query: snapshot.query, options: options.length, rows: snapshot.rows.length };
-    if (input === null || input.value !== want || snapshot.query !== want || options.length !== snapshot.rows.length) return { shown: false, state };
+    const state = { want, value: input === null ? null : input.value, query: snapshot.query, frameQuery: snapshot.frameQuery, options: options.length, rows: snapshot.rows.length };
+    if (input === null || input.value !== want || snapshot.query !== want || !snapshot.frameCurrent || snapshot.frameQuery !== want || options.length !== snapshot.rows.length) return { shown: false, state };
     for (let index = 0; index < options.length; index += 1) {
       const label = options[index].getAttribute('aria-label') ?? '';
       const name = snapshot.rows[index].name ?? '';

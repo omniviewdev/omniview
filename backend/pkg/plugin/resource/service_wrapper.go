@@ -2,10 +2,14 @@ package resource
 
 import (
 	"context"
+	"maps"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -17,6 +21,9 @@ import (
 type ServiceWrapper struct {
 	Ctrl  Controller
 	Realm invocation.ContextScope
+
+	// Mutations cannot use the read-only gateway's fallback window; neither can the private pull of a page's views (viewdata.Service.Pull).
+	MutationWindows invocation.AuthenticatedWindows
 }
 
 func (s *ServiceWrapper) realmContext(ctx context.Context) context.Context {
@@ -54,8 +61,28 @@ func (s *ServiceWrapper) HasPlugin(ctx context.Context, pluginID string) (bool, 
 func (s *ServiceWrapper) Features(ctx context.Context, pluginID string) (resourcev2.FeatureSet, error) {
 	return s.Ctrl.Features(s.realmContext(ctx), pluginID)
 }
-func (s *ServiceWrapper) Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-	return s.Ctrl.Catalog(s.realmContext(ctx), pluginID, request)
+func (s *ServiceWrapper) Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (WindowCatalog, error) {
+	ctx = s.realmContext(ctx)
+	// The window that is answered is told when what it was served of a presentation no longer holds.
+	window, _ := ctx.Value(application.WindowKey).(application.Window)
+	answer := &catalogAnswer{window: window, writeOnly: nil}
+	catalog, err := s.Ctrl.Catalog(context.WithValue(ctx, catalogAnswerKey{}, answer), pluginID, request)
+	if err != nil {
+		var none WindowCatalog
+		return none, err
+	}
+	return WindowCatalog{Catalog: catalog, WriteOnly: answer.writeOnly}, nil
+}
+
+// CatalogType is Catalog with no type but one, for a window that holds the others and was told that this one changed (EventCatalogPresentation). A type that the catalog does not have leaves none.
+func (s *ServiceWrapper) CatalogType(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) (WindowCatalog, error) {
+	served, err := s.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	if err != nil {
+		return served, err
+	}
+	served.Catalog = validatedTypeCatalog(served.Catalog, typ)
+	maps.DeleteFunc(served.WriteOnly, func(other string, _ resourcecatalog.WriteOnly) bool { return other != typ })
+	return served, nil
 }
 func (s *ServiceWrapper) ResolveTarget(ctx context.Context, pluginID string, request ResolveTargetRequest) (ResolvedTarget, error) {
 	return s.Ctrl.ResolveTarget(s.realmContext(ctx), pluginID, request)
@@ -63,19 +90,26 @@ func (s *ServiceWrapper) ResolveTarget(ctx context.Context, pluginID string, req
 func (s *ServiceWrapper) ResolveReference(ctx context.Context, pluginID string, request ResolveReferenceRequest) (ResolvedReference, error) {
 	return s.Ctrl.ResolveReference(s.realmContext(ctx), pluginID, request)
 }
-func (s *ServiceWrapper) Get(ctx context.Context, pluginID string, request HostGetRequest) (HostRecord, error) {
-	return s.Ctrl.Get(s.realmContext(ctx), pluginID, request)
+func (s *ServiceWrapper) Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.ReadRecord, error) {
+	record, err := s.Ctrl.Get(s.realmContext(ctx), pluginID, request)
+	if err != nil {
+		return viewdata.ReadRecord{}, err
+	}
+	return viewdata.NewReadRecord(record)
 }
-func (s *ServiceWrapper) Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error) {
-	return s.Ctrl.Enumerate(s.realmContext(ctx), pluginID, request)
+func (s *ServiceWrapper) Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (WindowSourcePage, error) {
+	return windowPage(s.Ctrl.Enumerate(s.realmContext(ctx), pluginID, request))
 }
-func (s *ServiceWrapper) NativeQuery(ctx context.Context, pluginID string, encoded string) (HostSourcePage, error) {
+func (s *ServiceWrapper) NativeQuery(ctx context.Context, pluginID string, encoded string) (WindowSourcePage, error) {
 	var request HostNativeQueryRequest
 	if err := transportjson.Decode(encoded, &request, pluginID); err != nil {
 		s.h3DecodeFailure(ctx, "resource.NativeQuery", pluginID, err)
-		return HostSourcePage{}, err
+		return WindowSourcePage{}, err
 	}
-	return s.Ctrl.NativeQuery(s.realmContext(ctx), pluginID, request)
+	return windowPage(s.Ctrl.NativeQuery(s.realmContext(ctx), pluginID, request))
+}
+func (s *ServiceWrapper) QueryOnce(ctx context.Context, pluginID string, encoded string) (FiniteQueryResult, error) {
+	return s.Ctrl.QueryOnce(s.realmContext(ctx), pluginID, encoded)
 }
 func (s *ServiceWrapper) Mutate(ctx context.Context, pluginID string, encoded string) (resourcev2.Record, error) {
 	var request resourcev2.MutationRequest
@@ -83,15 +117,10 @@ func (s *ServiceWrapper) Mutate(ctx context.Context, pluginID string, encoded st
 		s.h3DecodeFailure(ctx, "resource.Mutate", pluginID, err)
 		return resourcev2.Record{}, err
 	}
-	return s.Ctrl.Mutate(s.realmContext(ctx), pluginID, request)
-}
-func (s *ServiceWrapper) Action(ctx context.Context, pluginID string, encoded string) (resourcev2.Value, error) {
-	var request resourcev2.ActionRequest
-	if err := transportjson.Decode(encoded, &request, pluginID); err != nil {
-		s.h3DecodeFailure(ctx, "resource.Action", pluginID, err)
-		return resourcev2.Value{}, err
+	if s.MutationWindows.WindowRealm == nil {
+		return resourcev2.Record{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Resource mutations require an authenticated window."), "")
 	}
-	return s.Ctrl.Action(s.realmContext(ctx), pluginID, request)
+	return s.Ctrl.Mutate(s.MutationWindows.Context(ctx), pluginID, request)
 }
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
@@ -115,7 +144,7 @@ func (s *ServiceWrapper) GetAllConnectionStates(ctx context.Context) (map[string
 	return s.Ctrl.GetAllConnectionStates(s.realmContext(ctx))
 }
 func (s *ServiceWrapper) GetConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error) {
-	return s.Ctrl.GetConnection(s.realmContext(ctx), pluginID, connectionID)
+	return s.Ctrl.GetDisplayedConnection(s.realmContext(ctx), pluginID, connectionID)
 }
 func (s *ServiceWrapper) GetConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error) {
 	return s.Ctrl.GetConnectionMetadata(s.realmContext(ctx), pluginID, connectionID)
@@ -125,6 +154,12 @@ func (s *ServiceWrapper) RefreshConnectionMetadata(ctx context.Context, pluginID
 }
 func (s *ServiceWrapper) ScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string) ([]string, error) {
 	return s.Ctrl.ScopeValues(s.realmContext(ctx), pluginID, route, dimension)
+}
+func (s *ServiceWrapper) WatchScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string) (string, error) {
+	return s.Ctrl.WatchScopeValues(s.realmContext(ctx), pluginID, route, dimension)
+}
+func (s *ServiceWrapper) CloseScopeValuesWatch(ctx context.Context, pluginID string, watchID string) error {
+	return s.Ctrl.CloseScopeValuesWatch(s.realmContext(ctx), pluginID, watchID)
 }
 func (s *ServiceWrapper) SaveConnectionProfile(ctx context.Context, pluginID string, encoded string, credentials *ConnectionProfileCredentials) (ConnectionProfileResult, error) {
 	var connection types.Connection
@@ -146,17 +181,8 @@ func (s *ServiceWrapper) ResetConnectionProfile(ctx context.Context, pluginID st
 func (s *ServiceWrapper) RemoveConnection(ctx context.Context, pluginID string, connectionID string) error {
 	return s.Ctrl.RemoveConnection(s.realmContext(ctx), pluginID, connectionID)
 }
-func (s *ServiceWrapper) OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (HostSourceViewOpened, error) {
-	return s.Ctrl.OpenSourceView(s.realmContext(ctx), pluginID, request)
-}
-func (s *ServiceWrapper) SyncSourceView(ctx context.Context, pluginID, viewID string) error {
-	return s.Ctrl.SyncSourceView(s.realmContext(ctx), pluginID, viewID)
-}
-func (s *ServiceWrapper) RefreshSourceView(ctx context.Context, pluginID, viewID string) error {
-	return s.Ctrl.RefreshSourceView(s.realmContext(ctx), pluginID, viewID)
-}
-func (s *ServiceWrapper) CloseSourceView(ctx context.Context, pluginID, viewID string) error {
-	return s.Ctrl.CloseSourceView(s.realmContext(ctx), pluginID, viewID)
+func (s *ServiceWrapper) RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error {
+	return s.Ctrl.RenameConnection(s.realmContext(ctx), pluginID, connectionID, name)
 }
 func (s *ServiceWrapper) GetSourceStates(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error) {
 	return s.Ctrl.GetSourceStates(s.realmContext(ctx), pluginID, route)
@@ -182,6 +208,9 @@ func (s *ServiceWrapper) CompletePredicate(ctx context.Context, pluginID string,
 func (s *ServiceWrapper) ResolveEditorSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (EditorSchemaResult, error) {
 	return s.Ctrl.ResolveEditorSchema(s.realmContext(ctx), pluginID, request)
 }
+func (s *ServiceWrapper) ResolveTargetEditorSchema(ctx context.Context, pluginID string, request TargetEditorSchemaRequest) (TargetEditorSchemaResult, error) {
+	return s.Ctrl.ResolveTargetEditorSchema(s.realmContext(ctx), pluginID, request)
+}
 func (s *ServiceWrapper) ResolveSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
 	return s.Ctrl.ResolveSchema(s.realmContext(ctx), pluginID, request)
 }
@@ -190,9 +219,6 @@ func (s *ServiceWrapper) GetSchemaDocument(ctx context.Context, pluginID string,
 }
 func (s *ServiceWrapper) GetRelationships(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error) {
 	return s.Ctrl.GetRelationships(s.realmContext(ctx), pluginID, route, resourceType)
-}
-func (s *ServiceWrapper) ResolveRelationships(ctx context.Context, pluginID string, request resourcev2.GetRequest) ([]resourcev2.ResolvedRelationship, error) {
-	return s.Ctrl.ResolveRelationships(s.realmContext(ctx), pluginID, request)
 }
 func (s *ServiceWrapper) GetHealth(ctx context.Context, pluginID string, encoded string) (*resourcev2.ResourceHealth, error) {
 	var args struct {
@@ -207,21 +233,4 @@ func (s *ServiceWrapper) GetHealth(ctx context.Context, pluginID string, encoded
 }
 func (s *ServiceWrapper) GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error) {
 	return s.Ctrl.GetResourceEvents(s.realmContext(ctx), pluginID, request, limit)
-}
-func (s *ServiceWrapper) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]resourcev2.ActionDescriptor, error) {
-	return s.Ctrl.GetActions(s.realmContext(ctx), pluginID, route, resourceType)
-}
-func (s *ServiceWrapper) StreamAction(ctx context.Context, pluginID string, encoded string) (string, error) {
-	var request resourcev2.ActionRequest
-	if err := transportjson.Decode(encoded, &request, pluginID); err != nil {
-		s.h3DecodeFailure(ctx, "resource.StreamAction.Open", pluginID, err)
-		return "", err
-	}
-	return s.Ctrl.StreamAction(s.realmContext(ctx), pluginID, request)
-}
-func (s *ServiceWrapper) AttachStreamAction(ctx context.Context, handleID string) (ActionSnapshot, error) {
-	return s.Ctrl.AttachStreamAction(s.realmContext(ctx), handleID)
-}
-func (s *ServiceWrapper) CancelStreamAction(ctx context.Context, handleID string) error {
-	return s.Ctrl.CancelStreamAction(s.realmContext(ctx), handleID)
 }

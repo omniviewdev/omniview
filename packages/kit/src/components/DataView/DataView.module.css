@@ -17,48 +17,99 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* Without a footer the pane stops 12 px short of its parent's bottom: the mock's content keeps `padding-block-end: 12px` unless a footer is the pane's last
-     lane (core.css `[data-layout='pane'] > .content:has(.data-view__footer)`), and the shell's pane gives none, so the inset is the pane's own. */
+  /* Without a footer the pane keeps 12 px under its body: the mock's content keeps `padding-block-end: 12px` unless a footer is the pane's last
+     lane (core.css `[data-layout='pane'] > .content:has(.data-view__footer)`), and the shell's pane gives none, so the inset is the pane's own, inside its box. */
   .root[data-ov-footless] {
-    height: calc(100% - var(--ov-spacing-12));
-  }
-
-  .header {
-    min-width: 0;
-  }
-
-  /* The gaps are the view's: 12 px under the page header, 8 px under the strip, 8 px under the toolbar, as the mock's header, strip and toolbar own them. A
-     part that is not given leaves no band. */
-  .top {
-    min-width: 0;
     padding-block-end: var(--ov-spacing-12);
+  }
+
+  /* Each lane has its own row, whatever the view draws. Placed by their order, a pane without a header put the body in the header's row, sized to its
+     rows, and the footer in the row that takes what is left: a long list pushed the footer out of the bottom of the pane, a short one left it in the
+     middle. A lane the view does not draw leaves its row empty, and an empty row of `auto` is 0 px high. */
+  .root > [data-ov-part='footer'] {
+    grid-row: 3;
+  }
+
+  /* The title takes a full line. The chip strip and the search share the next line until their content needs two. */
+  .header {
+    grid-row: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8) var(--ov-spacing-12);
+    min-width: 0;
+    padding-block-end: var(--ov-spacing-8);
+  }
+
+  .top {
+    flex-basis: 100%;
+    min-width: 0;
   }
 
   .filters {
     min-width: 0;
-    padding-block-end: var(--ov-spacing-8);
+    max-width: 100%;
+    margin-inline-end: auto;
   }
 
+  /* A search alone needs 280 px, not the whole pane. Extra commands get their intrinsic width before wrapping. */
   .toolbar {
+    width: max-content;
+    min-width: min(280px, 100%);
+    max-width: 100%;
+  }
+
+  /* Let search give width to filters before the toolbar needs a second line. A lane with an end group is the next rule's. */
+  .toolbar:has(input[type='search']):not(:has([data-ov-end])) {
+    flex: 1 1 12em;
+    min-width: min(12em, 100%);
+    max-width: min(280px, 100%);
+  }
+
+  /* A lane with an end group (a view switch, the columns) takes what the strip leaves of the line, or the whole line under it when its controls do not fit beside it: the controls
+     flow from the start, the end group sits at the end, and the lane wraps only when the pane itself is too narrow for them. Its search is 280 px at most, as everywhere. */
+  .toolbar:has([data-ov-end]) {
+    flex: 1 1 auto;
+  }
+
+  .toolbar :has(> input[type='search']) {
+    max-width: 280px;
+  }
+
+  .compactToolbar {
+    flex: 1 1 100%;
     min-width: 0;
-    padding-block-end: var(--ov-spacing-8);
+  }
+
+  /* The filters in force: a line of their own under the strip and the toolbar, the chips and then the command that clears them. */
+  .applied {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
   }
 
   /* The body holds the table, whose own region scrolls. A skeleton or a notice has no region of its own, so the body is it, and scrolls. */
   .body {
+    grid-row: 2;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
   }
 
+  /* A scroll region of its own (data-ov-scroll-region: a Tab stop with no ring). */
   .body[role='region'] {
     overflow: auto;
     overscroll-behavior: contain;
   }
 
-  .body[role='region']:focus-visible {
-    outline: 2px solid var(--ov-accent);
-    outline-offset: -2px;
+  /* Cards stand on the body's edges, so it holds their rings' 4 px gutter inside its clip without moving them. By the view, which is one from the first frame to the last, and not by
+     the state: a box that grows when a failure arrives is a layout shift. A failure's button stands inside the notice's own padding. */
+  .root[data-ov-view='cards'] > .body {
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
   }
 
   /* The table's header stays over one line that says why there are no rows: the header as tall as it is, the line under it. */
@@ -69,25 +120,10 @@
     min-height: 0;
   }
 
-  /* The first-load skeleton: static bars that hold the layout of what loads (no shimmer, no pulse). It appears 250 ms after it mounts, so a fast read never
-     flashes one, and at once when the person asked for less motion. */
+  /* The first-load skeleton: static bars that hold the layout of what loads (no shimmer, no pulse). It appears 250 ms after it mounts, with a 150 ms fade, so a fast
+     read never flashes one; under reduced motion the 250 ms stays and the fade goes. */
   .skeleton {
     min-width: 0;
-    visibility: hidden;
-    animation: reveal 0s linear 250ms forwards;
-  }
-
-  @keyframes reveal {
-    to {
-      visibility: visible;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .skeleton {
-      visibility: visible;
-      animation: none;
-    }
   }
 
   .skeletonRow {
@@ -104,12 +140,31 @@
     border-bottom: 1px solid var(--ov-border-subtle);
   }
 
-  .skeletonRow > span {
+  .skeletonRow > span,
+  .skeletonCard > span {
     display: block;
     width: var(--_w, 60%);
     height: 8px;
     border-radius: var(--ov-radius-mark);
     background-color: var(--ov-progress-track);
+  }
+
+  /* The skeleton of cards (the mock's `skeleton__cards`): blocks in the columns the card grid has, 280 px at the least, 12 px apart, each a 12 px inset
+     inside a subtle edge with its bars 12 px apart. */
+  .skeletonCards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+  }
+
+  .skeletonCard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
   }
 
   /* The empty line (the mock's empty block): a centred column, at least 96 px high, muted, with the title in the plain colour. */

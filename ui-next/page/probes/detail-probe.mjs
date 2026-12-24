@@ -1,4 +1,4 @@
-// Probes the detail page on the fixture (detailCase.tsx: the real Shell in its document layout around the real DetailPage and the kit's parts, invented data), in WebKit and
+// Probes the detail page on the fixture (detailCase.tsx: the real Shell in its pane layout around the real DetailPage and the kit's parts, invented data), in WebKit and
 // Chromium at 1440 x 900 and 1280 x 800 (decision A15), against the design mock's detail page (packages/kit/probes/mock-detail.json, made by mock-detail-measure.mjs from
 // `?page=shell/page-kit-detail&lab=1`).
 //
@@ -7,8 +7,8 @@
 //   FIXTURE_DIST=<dir>   probe an existing build         ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800      SHOTS=<dir>   a screenshot per engine and viewport
 //   QUIET=1              print only what is not ok, and the summary
 //
-// Stages: rects (the header and its parts, the strip and its faces, the summary, the columns, the Details list, the table cards, the aside, each against the mock's node of the
-// same name: 1 px, 2 px for what depends on its text; a text box whose words differ from the mock's is compared by y and height), shift (no part of the page moves by 0.001 px from
+// Stages: rects (the header and its parts, the strip and its faces, the columns, the Details list, the table cards, the aside, each against the mock's node of the
+// same name, moved by what the page does differently by design (`LIFT` and `ACROSS`, below): 1 px, 2 px for what depends on its text; a text box whose words differ from the mock's is compared by y and height), shift (no part of the page moves by 0.001 px from
 // the loading state to the ready one: the header, the identity line, the strip, the first face, the panel's top), keys (Tab reaches the strip's one stop, the arrows move and select,
 // Home and End), counts (DOM elements of the page), gone (an object that is not there, K2c-2: a plugin that titles it "deleted" has its title over its message, one that gives no title has the page's
 // "was not found", the header and the strip stay where the loading page had them, and the page never says both; the design mock words the two states, and a control swaps the expectations).
@@ -36,35 +36,43 @@ const say = (ok, where, what, detail = '') => {
 const within = (list, mock, flex) => list.filter((key) => Math.abs((mock[key] ?? 0) - (list.got?.[key] ?? 0)) > flex).length === 0;
 void within;
 
-// mock name -> where the page draws it. `keys`: which of x y w h are compared (default all); `flex`: the tolerance (default 1 px); `i`: the index among the matches.
+// mock name -> where the page draws it. `keys`: which of x y w h are compared (default all); `flex`: the tolerance (default 1 px); `i`: the index among the matches; `lift`: how many px higher than the mock's node the page draws it (`LIFT`, default
+// `ABOVE`); `across`: how many px further right (`ACROSS`, the tile is 12 px wider than the mock's).
 const section = (id) => `[data-detail-section="${id}"]`;
+
+// What the page draws differently from the mock, by design, each in px. The scope controls moved out of the page (40) and the header has no breadcrumb (16 + its 8 px gap): everything is 64 px higher. Then the owner's tightening of the
+// detail page (DHT1): the identity line stands directly under the title, where the mock has 4 px between them; the strip stands 8 px under the identity line, where the mock has 12 px and the strip's own 6; and the Overview has no summary line,
+// 24 px and the 12 px under it, so the first section is where the line was. The tile is 32 px and stands beside both lines, centred on them, so it is 8 px lower than the mock's 20 px tile and 12 px further to its right, and so are the
+// words next to it.
+const ABOVE = 64;
+const LIFT = { header: 40, tile: ABOVE - 8, identity: ABOVE + 4, below: ABOVE + 4 + 10, sections: ABOVE + 4 + 10 + 24 + 12 };
+const ACROSS = 12;
+
 const TARGETS = [
-  ['header', 'header'],
-  ['breadcrumb', 'header nav[aria-label="Breadcrumb"]'],
+  ['header', 'header', { lift: LIFT.header }],
   ['row', 'header [data-ov-row]'],
-  ['tile', 'header [data-ov-row] > svg, header [data-ov-header-tile]', { keys: 'xy' }],
-  ['title', 'header h1', { keys: 'xyh' }],
-  ['meta', 'header [data-ov-meta]', { keys: 'xyh' }],
-  ['state', 'header [data-ov-state-chip]', { keys: 'xyh' }],
+  ['tile', 'header [data-ov-row] > svg, header [data-ov-header-tile]', { keys: 'xy', lift: LIFT.tile }],
+  ['title', 'header h1', { keys: 'xyh', across: ACROSS }],
+  ['meta', 'header [data-ov-meta]', { keys: 'xyh', lift: LIFT.identity, across: ACROSS }],
+  ['state', 'header [data-ov-state-chip]', { keys: 'xyh', lift: LIFT.identity, across: ACROSS }],
   ['commands', 'header [role="group"][aria-label$=" commands"]', { keys: 'yh' }],
-  ['tabs', '[data-ov-part="tabs"]'],
-  ...[0, 1, 2, 3, 4].map((i) => [`tab${i}`, '[data-ov-part="tab"]', { keys: i === 0 ? 'xywh' : 'yh', i }]),
+  ['tabs', '[data-ov-part="tabs"]', { lift: LIFT.below }],
+  ...[0, 1, 2, 3, 4].map((i) => [`tab${i}`, '[data-ov-part="tab"]', { keys: i === 0 ? 'xywh' : 'yh', i, lift: LIFT.below }]),
   // The pair's height is its tallest column's: the mock's aside holds a Usage card of charts (a metric panel is not a section kind of this contract), so only where it starts and how wide it is are compared.
-  ['pair', '[data-detail-part="overview"]', { keys: 'xyw' }],
-  ['main', '[data-detail-part="main"]', { keys: 'xy' }],
-  ['summary', '[data-ov-part="status-summary"]', { keys: 'xyh' }],
-  ['card0', section('details'), { keys: 'xy' }],
-  ['card0Lane', `${section('details')} [data-ov-part="lane"]`, { keys: 'xyh' }],
-  ['card0Heading', `${section('details')} [data-ov-part="heading"]`, { keys: 'xyh' }],
-  ['card0Body', `${section('details')} [data-ov-part="body"]`, { keys: 'xy' }],
-  ['kv', `${section('details')} dl`, { keys: 'xyh' }],
-  ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => [`kvRow${i}`, `${section('details')} [data-ov-part="row"]`, { keys: 'xyh', i }]),
-  ['card1', section('parts'), { keys: 'xy' }],
-  ['card1Lane', `${section('parts')} [data-ov-part="lane"]`, { keys: 'xyh' }],
-  ['card1Table', `${section('parts')} table`, { keys: 'xy' }],
-  ['card1Thead', `${section('parts')} thead`, { keys: 'xyh' }],
-  ['card1Row0', `${section('parts')} tbody tr[data-ov-index]`, { keys: 'xyh', i: 0 }],
-  ['card1Row1', `${section('parts')} tbody tr[data-ov-index]`, { keys: 'xyh', i: 1 }],
+  ['pair', '[data-detail-part="overview"]', { keys: 'xyw', lift: LIFT.below }],
+  ['main', '[data-detail-part="main"]', { keys: 'xy', lift: LIFT.below }],
+  ['card0', section('details'), { keys: 'xy', lift: LIFT.sections }],
+  ['card0Lane', `${section('details')} [data-ov-part="lane"]`, { keys: 'xyh', lift: LIFT.sections }],
+  ['card0Heading', `${section('details')} [data-ov-part="heading"]`, { keys: 'xyh', lift: LIFT.sections }],
+  ['card0Body', `${section('details')} [data-ov-part="body"]`, { keys: 'xy', lift: LIFT.sections }],
+  ['kv', `${section('details')} dl`, { keys: 'xyh', lift: LIFT.sections }],
+  ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => [`kvRow${i}`, `${section('details')} [data-ov-part="row"]`, { keys: 'xyh', i, lift: LIFT.sections }]),
+  ['card1', section('parts'), { keys: 'xy', lift: LIFT.sections }],
+  ['card1Lane', `${section('parts')} [data-ov-part="lane"]`, { keys: 'xyh', lift: LIFT.sections }],
+  ['card1Table', `${section('parts')} table`, { keys: 'xy', lift: LIFT.sections }],
+  ['card1Thead', `${section('parts')} thead`, { keys: 'xyh', lift: LIFT.sections }],
+  ['card1Row0', `${section('parts')} tbody tr[data-ov-index]`, { keys: 'xyh', i: 0, lift: LIFT.sections }],
+  ['card1Row1', `${section('parts')} tbody tr[data-ov-index]`, { keys: 'xyh', i: 1, lift: LIFT.sections }],
 ];
 
 async function rects(browser, engine, viewportName, origin) {
@@ -72,11 +80,14 @@ async function rects(browser, engine, viewportName, origin) {
   const { page, context, errors } = await openCase(browser, origin, 'detail', NATIVE[viewportName], { ready: '[data-ov-part="tabs"]', extra: '&state=ready' });
   for (const error of errors) say(false, where, `page error: ${error}`);
   const read = await readRects(page, TARGETS.map(([name, sel, o]) => ({ name, sel, nth: o?.i ?? 0 })));
+  const footerPath = page.getByRole('contentinfo', { name: 'Status bar' }).getByRole('navigation', { name: 'Current resource' });
+  say((await footerPath.getByRole('listitem').allTextContents()).join(' › ') === 'Acme › north › Items › orders-api', where, 'the footer shows the detail path');
+  say((await page.locator('[data-detail-part="header"] nav').count()) === 0, where, 'the header does not repeat the footer path');
   const mock = (name) => MOCK_DETAIL.node('detail', engine, viewportName, name)?.r ?? null;
   for (const [name, , o] of TARGETS) {
-    const want = mock(name);
+    const reference = mock(name);
     const got = read[name];
-    if (want === null) {
+    if (reference === null) {
       say(false, where, `${name}: the mock has no such node`);
       continue;
     }
@@ -86,7 +97,10 @@ async function rects(browser, engine, viewportName, origin) {
       continue;
     }
 
-    // The mock's page header draws a breadcrumb row and the page's does too (path): the geometry is the same, so nothing is adjusted.
+    // The header is shorter than the mock's by the breadcrumb and its gap (24) and by the 4 px between the title and the identity line; the row holds the title and that line, so it is 4 px shorter.
+    const [x, y, w, h] = reference;
+    const lift = o?.lift ?? ABOVE;
+    const want = [x + (o?.across ?? 0), y - lift, w, name === 'header' ? h - 24 - 4 : name === 'row' ? h - 4 : h];
     const keys = (o?.keys ?? 'xywh').split('');
     const index = { x: 0, y: 1, w: 2, h: 3 };
     const tolerance = o?.flex ?? 1;
@@ -117,7 +131,19 @@ async function shift(browser, engine, viewportName, origin) {
     { name: 'panel', sel: '[role="tabpanel"][aria-labelledby]' },
   ];
   const before = await readRects(page, specs);
-  await page.evaluate(() => window.__fixture?.ready());
+  const loads = await page.evaluate(async () => {
+    // A preload can fetch a font without activating it. Observe the reveal
+    // itself: asking for the face here would mask the regression.
+    let count = 0;
+    const started = () => { count += 1; };
+    document.fonts.addEventListener('loading', started);
+    window.__fixture.ready();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await document.fonts.ready;
+    document.fonts.removeEventListener('loading', started);
+    return count;
+  });
+  say(loads === 0, where, 'revealing identifiers starts no font load', `${loads} loading events`);
   await page.waitForSelector('[data-detail-part="overview"]');
   await sleep(100);
   const after = await readRects(page, specs);

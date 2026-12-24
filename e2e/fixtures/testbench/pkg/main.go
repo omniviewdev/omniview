@@ -1,4 +1,24 @@
-// Testbench is a test-only provider. It never contacts external services.
+// Testbench is a test-only provider. It never contacts external services. It is a Go-only fixture, not a product
+// plugin: it has no UI package or peer dependencies.
+//
+// Build it from the fixture's directory:
+//
+//	GOWORK=off go build -o /tmp/omniview-testbench ./pkg
+//
+// Use it only in an isolated development workspace, through the normal managed plugin build and install flow with
+// plugin.yaml. The standalone build command does not produce a state-isolation provenance attestation. The fixture
+// refuses startup without both OMNIVIEW_WORKSPACE_FILE and OMNIVIEW_STATE_DIR; SDK validation rejects invalid
+// workspace roots before plugin startup.
+//
+// Connect to "isolated", then enumerate testbench::v1::Diagnostics or get its "diagnostics" record. The catalog
+// advertises only Enumerate and Get. Each read increments, syncs and reads back two persistent counters:
+// data/testbench-state under the installed plugin root and store/testbench through the SDK storage API. The record
+// reports capabilities, resolved paths, counter values and successful read/write access. Failures return errors, not
+// simulated success. Reads mutate only these fixture files; catalog discovery does not run the probes.
+//
+// Set OMNIVIEW_TESTBENCH_CONNECTION_DELAY=5s in the plugin process environment before startup to hold connection
+// creation in flight. The default is zero; non-negative Go durations are accepted, and cancellation interrupts the
+// delay. No network, cluster, cloud, engine or hypervisor access occurs.
 package main
 
 import (
@@ -85,7 +105,7 @@ func (p *provider) connect(ctx context.Context, connection types.Connection) (*c
 }
 
 func representation() resource.Representation {
-	return resource.Representation{ID: "native", Revision: "1", Schema: resource.SchemaBinding{State: "absent"}}
+	return resource.Representation{ID: "native", Revision: "1"}
 }
 
 func (p *provider) catalog(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
@@ -150,7 +170,7 @@ func (p *provider) diagnostics(ctx context.Context, target resource.ReadTarget) 
 		return resource.Record{}, err
 	}
 	bodyJSON, err := json.Marshal(map[string]any{
-		"testOnly": true, "pluginID": pluginID, "sdkVersion": "v0.16.0",
+		"testOnly": true, "pluginID": pluginID, "sdkVersion": "v0.69.0",
 		"capabilities": []string{"resource"}, "operations": []string{"enumerate", "get"},
 		"stateIsolationContract": config.StateIsolationCapability,
 		"stateRoot":              root, "pluginRoot": pluginRoot.Name(), "dataRoot": dataRoot.Name(), "storageRoot": storePath,

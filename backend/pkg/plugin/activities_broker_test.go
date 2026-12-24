@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -19,7 +20,9 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
@@ -35,7 +38,10 @@ import (
 // make real callback RPCs; they never synthesize reporter results or host state.
 const activityBrokerChildEnv = "OMNIVIEW_ACTIVITY_BROKER_TEST_CHILD"
 
-var activityBrokerHandshake = (&config.PluginMeta{ID: "activity-broker-test"}).GenerateHandshakeConfig()
+// activityBrokerChildIDEnv names the plugin the child says it is, where it is not the default.
+const activityBrokerChildIDEnv = "OMNIVIEW_ACTIVITY_BROKER_TEST_CHILD_ID"
+
+var activityBrokerHandshake = sdk.HandshakeConfig("activity-broker-test") //nolint:gochecknoglobals // The handshake every broker child and its host share, read-only.
 
 type activityBrokerControl interface {
 	Call(context.Context, *structpb.Struct) (*structpb.Struct, error)
@@ -55,7 +61,8 @@ func (p *activityBrokerPlugin) GRPCServer(broker *goplugin.GRPCBroker, server *g
 		// A genuine old lifecycle service has no ActivityBinding registration.
 		lifecyclepb.RegisterPluginLifecycleServer(server, &lc.Server{})
 	} else {
-		if err := (&lc.Plugin{Impl: &lc.Server{PluginID: "untrusted-child-metadata", Activities: p.binding, HostConnections: p.hostBinding}}).GRPCServer(broker, server); err != nil {
+		id := cmp.Or(os.Getenv(activityBrokerChildIDEnv), "untrusted-child-metadata")
+		if err := (&lc.Plugin{Impl: &lc.Server{PluginID: id, Activities: p.binding, HostConnections: p.hostBinding}}).GRPCServer(broker, server); err != nil {
 			return err
 		}
 	}
@@ -110,14 +117,15 @@ func (p *activityBrokerPlugin) Call(ctx context.Context, request *structpb.Struc
 		if err == nil {
 			_, err = client.Catalog(invocationContext, value.Owner, v2.CatalogRequest{Route: v2.AccessRoute{Connection: value.Connection}})
 		}
-	case "begin", "message":
+	case "begin":
+		var value sdkactivity.BeginTaskRequest
+		if err = json.Unmarshal([]byte(payload), &value); err == nil {
+			record, err = p.binding.BeginTask(ctx, value)
+		}
+	case "message":
 		var value sdkactivity.Spec
 		if err = json.Unmarshal([]byte(payload), &value); err == nil {
-			if operation == "begin" {
-				record, err = p.binding.BeginTask(ctx, value)
-			} else {
-				record, err = p.binding.PublishMessage(ctx, value)
-			}
+			record, err = p.binding.PublishMessage(ctx, value)
 		}
 	case "report":
 		var value sdkactivity.ReportTaskRequest
@@ -171,8 +179,13 @@ func TestActivityBrokerChildProcess(t *testing.T) {
 				if metadata, ok := response.(*lifecyclepb.GetInfoResponse); ok && err == nil && mode == "host-wire1" {
 					metadata.HostConnectionsVersion = 1
 				}
+				if metadata, ok := response.(*lifecyclepb.GetInfoResponse); ok && err == nil && mode == "host-wire-newer" {
+					metadata.HostConnectionsVersion = contract.HostConnectionsWire + 1
+				}
 				if _, binding := request.(*activitypb.BindRequest); binding && err == nil && bindsThenReports {
-					record, reportErr := implementation.binding.BeginTask(ctx, sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Accepted before negotiation failed"}})
+					record, reportErr := implementation.binding.BeginTask(ctx, sdkactivity.BeginTaskRequest{
+						Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Accepted before negotiation failed"}},
+					})
 					if reportErr != nil {
 						return nil, reportErr
 					}
@@ -185,7 +198,7 @@ func TestActivityBrokerChildProcess(t *testing.T) {
 					case "late-failure":
 						return nil, status.Error(codes.Internal, "negotiation failed")
 					case "wrong-version":
-						return &activitypb.BindResponse{Version: sdkactivity.Version + 1}, nil
+						return &activitypb.BindResponse{Version: contract.ActivityWire + 1}, nil
 					}
 				}
 				return response, err
@@ -200,7 +213,7 @@ type activityBrokerChild struct {
 	control *grpc.ClientConn
 }
 
-func startActivityBrokerChild(t *testing.T, mode string) activityBrokerChild {
+func startActivityBrokerChild(t *testing.T, mode string, env ...string) activityBrokerChild {
 	t.Helper()
 	binary, err := os.Executable()
 	require.NoError(t, err)
@@ -225,6 +238,7 @@ func startActivityBrokerChild(t *testing.T, mode string) activityBrokerChild {
 		activityBrokerHandshake.MagicCookieKey + "=" + activityBrokerHandshake.MagicCookieValue,
 		"PLUGIN_PROTOCOL_VERSIONS=1",
 	}
+	command.Env = append(command.Env, env...)
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: activityBrokerHandshake, SkipHostEnv: true, Cmd: command,
 		Plugins:          goplugin.PluginSet{"lifecycle": &lc.Plugin{}},
@@ -279,9 +293,11 @@ func TestActivityBrokerUnsupportedNegotiationDoesNotExhaustProducers(t *testing.
 	producer := startActivityBrokerChild(t, "supported")
 	require.NoError(t, manager.bindActivities("supported", producer.backend))
 	t.Cleanup(func() { manager.retireActivities("supported") })
-	record := producer.call(t, "begin", sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Capacity remains available"}}, false)
+	record := producer.call(t, "begin", sdkactivity.BeginTaskRequest{
+		Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Capacity remains available"}},
+	}, false)
 	require.Equal(t, "supported", record.Source.PluginID)
-	producer.call(t, "report", sdkactivity.ReportTaskRequest{ID: record.ID, Presentation: sdkactivity.Presentation{Title: "Progress"}}, false)
+	producer.call(t, "report", sdkactivity.ReportTaskRequest{ID: record.ID, Presentation: v2.ActivityPresentation{Title: "Progress"}}, false)
 	finished := producer.call(t, "finish", sdkactivity.FinishTaskRequest{ID: record.ID, State: "succeeded"}, false)
 	require.Equal(t, "succeeded", finished.Task.State)
 }
@@ -294,29 +310,33 @@ func TestActivityBrokerIdentityAndRetirement(t *testing.T) {
 	require.NoError(t, manager.bindActivities("alpha", alpha.backend))
 	require.NoError(t, manager.bindActivities("beta", beta.backend))
 	t.Cleanup(func() { manager.retireActivities("alpha"); manager.retireActivities("beta") })
-	plain := sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Real callback"}}
-	own := alpha.call(t, "begin", plain, false)
-	foreign := beta.call(t, "begin", plain, false)
+	plain := sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Real callback"}}
+	begin := sdkactivity.BeginTaskRequest{Spec: plain}
+	own := alpha.call(t, "begin", begin, false)
+	foreign := beta.call(t, "begin", begin, false)
 	require.Equal(t, "alpha", own.Source.PluginID, "child metadata cannot override host identity")
 	require.Equal(t, "beta", foreign.Source.PluginID)
 	spoof := plain
 	spoof.Source = &sdkactivity.Source{PluginID: "beta"}
-	alpha.call(t, "begin", spoof, true)
+	alpha.call(t, "begin", sdkactivity.BeginTaskRequest{Spec: spoof}, true)
 	spoof = plain
 	spoof.Source = &sdkactivity.Source{PluginID: "alpha", ConnectionID: "connection", Resource: navigationPresentation("beta").Actions[0].Target}
 	alpha.call(t, "message", spoof, true)
 	spoof = sdkactivity.Spec{Presentation: navigationPresentation("beta")}
-	alpha.call(t, "begin", spoof, true)
+	alpha.call(t, "begin", sdkactivity.BeginTaskRequest{Spec: spoof}, true)
 	navigation := navigationPresentation("beta").Actions[0].Target
-	actionSpoof := sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Foreign action", Actions: []v2.ActivityAction{{
+	actionSpoof := sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Foreign action", Actions: []v2.ActivityAction{{
 		ID: "act", Kind: "resource-action", Label: "Act",
 		Intent: &v2.ResourceActionIntent{PluginID: "beta", Request: v2.ActionRequest{
 			Route: navigation.Route, Reference: navigation.Reference, Action: "refresh", Input: v2.Value{Kind: "map", Map: map[string]v2.Value{}},
 		}},
 	}}}}
-	require.NoError(t, sdkactivity.ValidateRequest("begin-task", actionSpoof), "spoof must reach host, not fail SDK shape validation")
-	alpha.call(t, "begin", actionSpoof, true)
-	alpha.call(t, "begin", sdkactivity.Spec{Presentation: plain.Presentation, ParentID: foreign.ID}, true)
+	spoofRequest := sdkactivity.BeginTaskRequest{Spec: actionSpoof}
+	require.NoError(t, sdkactivity.ValidateRequest("begin-task", spoofRequest), "spoof must reach host, not fail SDK shape validation")
+	alpha.call(t, "begin", spoofRequest, true)
+	alpha.call(t, "begin", sdkactivity.BeginTaskRequest{
+		Spec: sdkactivity.Spec{Presentation: plain.Presentation, ParentID: foreign.ID},
+	}, true)
 	alpha.call(t, "report", sdkactivity.ReportTaskRequest{ID: foreign.ID, Presentation: plain.Presentation}, true)
 	alpha.call(t, "finish", sdkactivity.FinishTaskRequest{ID: foreign.ID, State: "succeeded"}, true)
 	alpha.call(t, "report", sdkactivity.ReportTaskRequest{ID: own.ID, Presentation: navigationPresentation("beta")}, true)
@@ -328,7 +348,7 @@ func TestActivityBrokerIdentityAndRetirement(t *testing.T) {
 		operation string
 		payload   any
 	}{
-		{"begin", plain}, {"message", plain},
+		{"begin", begin}, {"message", plain},
 		{"report", sdkactivity.ReportTaskRequest{ID: own.ID, Presentation: plain.Presentation}},
 		{"finish", sdkactivity.FinishTaskRequest{ID: own.ID, State: "succeeded"}},
 		{"upsert", alert}, {"resolve", sdkactivity.ResolveAlertRequest{Key: alert.Key, ObservedAt: "2026-11-04T00:00:01Z"}},
@@ -345,7 +365,7 @@ func TestActivityBrokerIdentityAndRetirement(t *testing.T) {
 	replacement.call(t, "report", sdkactivity.ReportTaskRequest{ID: own.ID, Presentation: plain.Presentation}, true)
 	replacement.call(t, "finish", sdkactivity.FinishTaskRequest{ID: own.ID, State: "succeeded"}, true)
 	replacement.call(t, "upsert", alert, false)
-	fresh := replacement.call(t, "begin", plain, false)
+	fresh := replacement.call(t, "begin", begin, false)
 	replacement.call(t, "finish", sdkactivity.FinishTaskRequest{ID: fresh.ID, State: "succeeded"}, false)
 	beta.call(t, "finish", sdkactivity.FinishTaskRequest{ID: foreign.ID, State: "succeeded"}, false)
 }
@@ -373,9 +393,11 @@ func TestActivityBrokerNegotiationFailureRetiresAcceptedCallbacks(t *testing.T) 
 				}
 			}
 			require.True(t, found)
-			child.call(t, "report", sdkactivity.ReportTaskRequest{ID: negotiated.ID, Presentation: sdkactivity.Presentation{Title: "Late report"}}, true)
+			child.call(t, "report", sdkactivity.ReportTaskRequest{ID: negotiated.ID, Presentation: v2.ActivityPresentation{Title: "Late report"}}, true)
 			child.call(t, "finish", sdkactivity.FinishTaskRequest{ID: negotiated.ID, State: "succeeded"}, true)
-			child.call(t, "begin", sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Late begin"}}, true)
+			child.call(t, "begin", sdkactivity.BeginTaskRequest{
+				Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Late begin"}},
+			}, true)
 		})
 	}
 }
@@ -436,7 +458,7 @@ func TestActivityBrokerDelegatedHostConnectionIsolation(t *testing.T) {
 		hostService := connshare.New(id, activityBrokerResources{}, boundary)
 		services[id] = hostService
 		t.Cleanup(hostService.Close)
-		token, stop, err := hostService.Begin(ctx, "owner", v2.AccessRoute{Connection: "cluster"}, grant, true, func() error { return nil })
+		token, stop, err := hostService.Begin(ctx, "owner", v2.AccessRoute{Connection: "cluster"}, grant, true, nil, func() error { return nil })
 		require.NoError(t, err)
 		tokens[id], stops[id] = token, stop
 		t.Cleanup(stop)
@@ -460,7 +482,7 @@ func TestActivityBrokerDelegatedHostConnectionIsolation(t *testing.T) {
 	wrongRoute := alphaRequest
 	wrongRoute.Connection = "other-cluster"
 	alpha.call(t, "host-catalog", wrongRoute, true)
-	plain := sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Independent lanes"}}
+	begin := sdkactivity.BeginTaskRequest{Spec: sdkactivity.Spec{Presentation: v2.ActivityPresentation{Title: "Independent lanes"}}}
 	// Ending a delegated invocation revokes its capability but does not
 	// revoke the process activity producer or another process's grant.
 	stops["alpha"]()
@@ -470,12 +492,12 @@ func TestActivityBrokerDelegatedHostConnectionIsolation(t *testing.T) {
 	services["alpha"].Close()
 	callbackStops["alpha"]()
 	alpha.call(t, "host-catalog", alphaRequest, true)
-	task := alpha.call(t, "begin", plain, false)
+	task := alpha.call(t, "begin", begin, false)
 	alpha.call(t, "finish", sdkactivity.FinishTaskRequest{ID: task.ID, State: "succeeded"}, false)
 	beta.call(t, "host-catalog", betaRequest, false)
 	// Retiring the activity generation must not end an independent grant.
 	manager.retireActivities("beta")
-	beta.call(t, "begin", plain, true)
+	beta.call(t, "begin", begin, true)
 	beta.call(t, "host-catalog", betaRequest, false)
 	services["beta"].Close()
 	beta.call(t, "host-catalog", betaRequest, true)

@@ -23,7 +23,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(async (root) => rm(root, { recursive: true, force: true })));
 });
 
-const FOUNDATION = ['shared/index.ts', 'theme/index.ts'];
+const FOUNDATION = ['shared/index.ts', 'signals/index.ts', 'theme/index.ts'];
 
 describe('the registries are generated from the part directories', () => {
   it('names an examples file by its public name: dots separate words of one name', () => {
@@ -35,7 +35,7 @@ describe('the registries are generated from the part directories', () => {
     const root = await tree([...FOUNDATION, 'components/Zebra/index.ts', 'components/Zebra/Zebra.examples.tsx', 'components/Alpha/index.ts', 'components/Alpha/Alpha.examples.tsx']);
     const layout = await scanLayout(root);
     expect(renderBarrel(layout)).toContain(
-      ['export * from \'./components/Alpha\';', 'export * from \'./components/Zebra\';', 'export type * from \'./shared\';', 'export * from \'./theme\';', ''].join('\n'),
+      ['export * from \'./components/Alpha\';', 'export * from \'./components/Zebra\';', 'export * from \'./shared\';', 'export * from \'./signals\';', 'export * from \'./theme\';', ''].join('\n'),
     );
     const registry = renderExamplesRegistry(layout);
     expect(registry).toContain('import * as alphaModule from \'../components/Alpha/Alpha.examples\';');
@@ -94,7 +94,7 @@ describe('the registries are generated from the part directories', () => {
   });
 
   it('refuses a foundation directory without an index.ts', async () => {
-    await expect(scanLayout(await tree(['theme/index.ts', 'shared/other.ts', 'components/A/index.ts']))).rejects.toThrow(/src\/shared has no index\.ts/);
+    await expect(scanLayout(await tree(['signals/index.ts', 'theme/index.ts', 'shared/other.ts', 'components/A/index.ts']))).rejects.toThrow(/src\/shared has no index\.ts/);
   });
 
   it('matches the committed files: this is what `generate:check` fails on in CI', async () => {

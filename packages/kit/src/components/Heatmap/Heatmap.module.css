@@ -1,0 +1,188 @@
+@layer ov.components {
+  /* The cells, the labels under them and the key, set in 12/16 in the muted colour. A cell is a square of `--_cell`, or a bar `--_tall` high. */
+  .root {
+    --_hue: var(--ov-data-blue);
+    --_cell: 16px;
+    --_tall: 16px;
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-size='micro'] {
+    --_cell: 8px;
+    --_tall: 8px;
+  }
+
+  .root[data-ov-size='tall'] {
+    --_cell: 8px;
+    --_tall: 24px;
+  }
+
+  .root[data-ov-hue='blue'] {
+    --_hue: var(--ov-data-blue);
+  }
+
+  .root[data-ov-hue='green'] {
+    --_hue: var(--ov-data-green);
+  }
+
+  .root[data-ov-hue='amber'] {
+    --_hue: var(--ov-data-amber);
+  }
+
+  .root[data-ov-hue='red'] {
+    --_hue: var(--ov-data-red);
+  }
+
+  .root[data-ov-hue='purple'] {
+    --_hue: var(--ov-data-purple);
+  }
+
+  .root[data-ov-hue='cyan'] {
+    --_hue: var(--ov-data-cyan);
+  }
+
+  .root[data-ov-hue='gray'] {
+    --_hue: var(--ov-data-gray);
+  }
+
+  /* Flowing cells, 2 px apart, wrap at the width they are given; in a box that takes their size (a table cell), they stay on one line. With columns, lines of that many. */
+  .cells {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-2);
+  }
+
+  .cells:not([data-ov-columns]) {
+    inline-size: max-content;
+    max-inline-size: 100%;
+  }
+
+  .cells:not([data-ov-columns]) > .cell {
+    flex: none;
+    inline-size: var(--_cell);
+    block-size: var(--_tall);
+  }
+
+  .cells[data-ov-columns] {
+    display: grid;
+    grid-auto-rows: var(--_tall);
+    grid-template-columns: repeat(var(--_columns, 1), var(--_cell));
+  }
+
+  /* Labelled rows: the names in the first column, as wide as the widest; the cells shrink to 4 px before the grid overflows. */
+  .grid {
+    display: grid;
+    grid-auto-rows: var(--_tall);
+    grid-template-columns: max-content repeat(var(--_columns, 1), minmax(4px, var(--_cell)));
+    align-items: center;
+    gap: var(--ov-spacing-2);
+  }
+
+  .rowLabel {
+    grid-column: 1;
+    max-inline-size: 160px;
+    padding-inline-end: var(--ov-spacing-8);
+    overflow: hidden;
+    color: var(--ov-fg-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A cell: the empty cell on the progress track; a value in the ramp's hue at the strength of its step; no data an empty outline; a state in its colour. */
+  .cell {
+    display: block;
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .cell[data-ov-step='none'] {
+    border: 1px solid var(--ov-border-subtle);
+    background-color: transparent;
+  }
+
+  :is(.cell, .swatch)[data-ov-step='1'] {
+    background-color: var(--_hue);
+    opacity: 0.24;
+  }
+
+  :is(.cell, .swatch)[data-ov-step='2'] {
+    background-color: var(--_hue);
+    opacity: 0.43;
+  }
+
+  :is(.cell, .swatch)[data-ov-step='3'] {
+    background-color: var(--_hue);
+    opacity: 0.62;
+  }
+
+  :is(.cell, .swatch)[data-ov-step='4'] {
+    background-color: var(--_hue);
+    opacity: 0.81;
+  }
+
+  :is(.cell, .swatch)[data-ov-step='5'] {
+    background-color: var(--_hue);
+  }
+
+  .cell[data-ov-tone='success'] {
+    background-color: var(--ov-success-fg);
+  }
+
+  .cell[data-ov-tone='warning'] {
+    background-color: var(--ov-warning-fg);
+  }
+
+  .cell[data-ov-tone='error'] {
+    background-color: var(--ov-error-fg);
+  }
+
+  .cell[data-ov-tone='info'] {
+    background-color: var(--ov-link);
+  }
+
+  .cell[data-ov-tone='muted'] {
+    background-color: var(--ov-fg-secondary);
+  }
+
+  .cell[data-ov-tone='neutral'] {
+    background-color: var(--ov-fg-muted);
+  }
+
+  /* A label under its column, in its own row after the last line of cells; it may run over the columns after it. */
+  .tick {
+    grid-row-start: var(--_row, 1);
+    grid-column-start: var(--_at, 1);
+    align-self: start;
+    color: var(--ov-chart-axis);
+    white-space: nowrap;
+  }
+
+  .ramp {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  /* A step of the key: a 12 px square shaded as a cell of that step is. */
+  .swatch {
+    display: block;
+    inline-size: 12px;
+    block-size: 12px;
+    border-radius: var(--ov-radius-mark);
+  }
+}

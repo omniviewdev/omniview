@@ -8,12 +8,14 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -114,6 +116,10 @@ func killAt(page *testPage, threshold *atomic.Uint64) <-chan struct{} {
 // A held flow stays paused whatever credit comes and whatever the watchdog would give; a restart lets it go and
 // forgets who gave credit and what was owed; a release, which is a close, lets it go whatever it holds.
 func TestAHeldFlowStaysPausedWhateverCreditComesAndARestartOrAReleaseLetsItGo(t *testing.T) {
+	synctest.Test(t, heldFlow)
+}
+
+func heldFlow(t *testing.T) {
 	paused := func(f *flowControl) bool {
 		done := make(chan struct{})
 		stop := make(chan struct{})
@@ -173,8 +179,12 @@ func TestAHeldFlowStaysPausedWhateverCreditComesAndARestartOrAReleaseLetsItGo(t 
 // does, in an order that varies: the host must have paused the shell with the credit window full, and the ring
 // must still hold everything the page lacks. At the end the page has every byte, once, in order.
 func TestAReloadUnderAFloodReattachesByteExactByOffset(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: 2,000,000-line flood through a real pty, with reloads")
+	}
 	const lines = 2_000_000
 	m, sink := newPageManager(t)
+	tee := teePty(m) // what the kernel gives the host, read before any code of the host sees it: the oracle of the end of this test
 	page := newTestPage(m, "flood-1")
 	var threshold atomic.Uint64
 	threshold.Store(1 << 20)
@@ -236,11 +246,20 @@ func TestAReloadUnderAFloodReattachesByteExactByOffset(t *testing.T) {
 	require.Eventually(t, func() bool { return uint64(len(page.bytes())) == end.LastOffset }, 30*time.Second, 10*time.Millisecond,
 		"the page has taken in as many bytes as the shell wrote")
 
-	want := numbered(lines)
+	// The host's delivery is held to what the kernel gave it, byte for byte, so a byte lost or repeated at a join is still a failure;
+	// what the program printed is checked against those bytes less the CRs that the terminal of macOS adds when its output queue is full
+	// between the CR and the LF of a line end (pty_cr_test.go: the kernel's own, and the reason this test no longer holds the stream to
+	// the text itself).
+	raw := tee.stream(info.ID)
 	assert.GreaterOrEqual(t, reloads, 5, "the flood was long enough to be reloaded under")
-	assert.Equal(t, uint64(len(want)), end.LastOffset, "the end says how long the output was")
-	requireSame(t, want, page.bytes(), "what the page rendered across its reloads")
-	requireSame(t, want, sink.stream(t, info.ID), "what the host emitted")
+	assert.Equal(t, uint64(len(raw)), end.LastOffset, "the end says how long the output was: every byte the host read")
+	requireSame(t, raw, page.bytes(), "what the page rendered across its reloads, against the bytes the pty gave the host")
+	requireSame(t, raw, sink.stream(t, info.ID), "what the host emitted, against the bytes the pty gave the host")
+	printed, added := withoutTheCRsOfMacOS(raw, tee.readEnds(info.ID))
+	requireSame(t, numbered(lines), printed, "what the program printed, from the bytes the pty gave the host")
+	if len(added) > 0 {
+		t.Logf("the terminal of macOS added %d CR before a CR LF in this run, the first at byte %d", len(added), added[0])
+	}
 	gaps, _, partial := page.faults()
 	assert.Zero(t, gaps, "no gap")
 	assert.Zero(t, partial, "no event that straddles what the page had")
@@ -251,6 +270,9 @@ func TestAReloadUnderAFloodReattachesByteExactByOffset(t *testing.T) {
 // events it took in across its reloads, is what the host emitted, byte for byte. (The bytes of `yes` are not a
 // pattern a check can rely on: the terminal of macOS puts an extra CR in at some block boundaries.)
 func TestTwentyReloadsUnderYesLeaveOneShellWithTheSamePIDAndEveryByteAtItsOffset(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: 20 reloads under a yes flood")
+	}
 	const step = 3 << 19
 	m, sink := newPageManager(t)
 	page := newTestPage(m, "yes-1")
@@ -298,6 +320,9 @@ func TestTwentyReloadsUnderYesLeaveOneShellWithTheSamePIDAndEveryByteAtItsOffset
 // A terminal nobody is attached to is not read: the shell blocks in its own write (it uses no CPU), the host
 // buffers nothing (the ring does not move, the heap does not grow), and when a page attaches it goes on.
 func TestADetachedTerminalHoldsItsFloodTheChildBlocksAndTheHostBuffersNothing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: floods 32 MiB through a real pty")
+	}
 	m, sink := newPageManager(t)
 	sink.discard = true
 	page := newTestPage(m, "held-1")
@@ -340,7 +365,7 @@ func TestADetachedTerminalHoldsItsFloodTheChildBlocksAndTheHostBuffersNothing(t 
 // rings in a useful time, and the test runs forty.)
 func TestTwoHundredDetachedTerminalsHoldABoundedStateAndTheirLeasesLeaveNothing(t *testing.T) {
 	if testing.Short() {
-		t.Skip("two hundred shells")
+		t.Skip("slow: two hundred real shells")
 	}
 	count := 200
 	if underRace {
@@ -424,14 +449,43 @@ func jitter(rng *rand.Rand) {
 // bytes of the stream between its offsets, and the terminal belongs to one of them, attached, not held.
 func TestAttachAgainstAttachNeverLosesOrRepeatsAByte(t *testing.T) {
 	m, sink := newPageManager(t)
-	rng := rand.New(rand.NewPCG(5, 8))
+	withFakeClock(m)
+	tee := teePty(m)
+	// Prepare the numbered lines once, including the CRs normally added by
+	// the tty. Let the real pty transfer blocks rather than process each LF.
+	burst := make([]byte, 0, 100000*7)
+	for n := 1; n <= 100000; n++ {
+		burst = strconv.AppendInt(burst, int64(n), 10)
+		burst = append(burst, '\r', '\n')
+	}
+	path := filepath.Join(t.TempDir(), "burst")
+	require.NoError(t, os.WriteFile(path, burst, 0o600))
 	for i := range 40 {
 		id := "aa-" + strconv.Itoa(i)
-		info := m.startKeyed(t, "seq 1 100000; read x", owner(0), Options{ID: id})
-		m.ReleaseOwned(owner(0), ClosedByWindow)
-		if i%2 == 0 {
-			time.Sleep(time.Duration(rng.IntN(4)) * time.Millisecond)
+		first := make(chan struct{})
+		sink.setHook(func(_ string, offset uint64, _ []byte) {
+			if offset == 0 {
+				close(first)
+			}
+		})
+		_, err := m.Start(Options{
+			ID: id, PageKey: testKey,
+			Command: []string{sh(t), "-c", `set +m; stty -opost -echo && cat "$1" && read x && test "$x" = go`, "burst", path},
+		}, owner(0))
+		require.NoError(t, err)
+		s := m.session(t, id)
+		awaitOutput := func() {
+			select {
+			case <-first:
+			case <-s.done:
+				t.Fatalf("iteration %d: shell ended before the burst: %v", i, sink.closes(id))
+			}
 		}
+		// Race at startup and with a nonempty replay.
+		if i%2 == 0 {
+			awaitOutput()
+		}
+		m.ReleaseOwned(owner(0), ClosedByWindow)
 		var wg sync.WaitGroup
 		replies := make([]*Attached, 2)
 		errs := make([]error, 2)
@@ -453,14 +507,25 @@ func TestAttachAgainstAttachNeverLosesOrRepeatsAByte(t *testing.T) {
 		}
 		// The shell waits for a line after its burst, so it is alive here: the terminal belongs to one of the two
 		// callers, attached, and its flow is not held. Then the shell is let go.
-		s := m.session(t, id)
 		stillDetached, who, _, _ := s.state()
 		assert.False(t, stillDetached, "iteration %d", i)
 		assert.Contains(t, []Owner{owner(10), owner(11)}, who, "iteration %d: the terminal belongs to one of the two", i)
 		assert.False(t, s.flow.isHeld(), "iteration %d", i)
-		require.NoError(t, m.Write(id, 0, []byte("go\n")))
-		end := sink.waitEnd(t, info.ID)
+		// The first output proves echo is off. The shell can exit before the input queue
+		// answers the write, so check that it read the right line by its exit status.
+		awaitOutput()
+		m.endTheShellWith(id, 0, "go\n")
+		<-s.done
+		ends := sink.closes(id)
+		require.Len(t, ends, 1)
+		end := ends[0]
+		require.Equal(t, EndExited, end.Reason)
+		require.NotNil(t, end.ExitCode)
+		require.Zero(t, *end.ExitCode)
 		truth := sink.stream(t, id)
+		// An interactive shell can write diagnostics too. Every byte from the pty counts.
+		require.GreaterOrEqual(t, len(truth), len(burst), "iteration %d: the shell wrote its burst", i)
+		requireSame(t, tee.stream(id), truth, "iteration "+strconv.Itoa(i)+": the pty stream")
 		assert.Equal(t, uint64(len(truth)), end.LastOffset)
 		for k, rep := range replies {
 			assert.Zero(t, rep.Replay.Start, "the whole output is in the ring")
@@ -474,6 +539,9 @@ func TestAttachAgainstAttachNeverLosesOrRepeatsAByte(t *testing.T) {
 // running (the old lease does nothing), or the lease wins, and the attach is told there is no such terminal and
 // the terminal ends as a lease ends it. Never an attach that succeeds on a terminal that ends from the old lease.
 func TestAttachAgainstLeaseExpiryHasExactlyOneWinner(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: 150 lease-expiry races on real timers")
+	}
 	m, sink := newPageManager(t)
 	rng := rand.New(rand.NewPCG(9, 9))
 	attached, expired := 0, 0

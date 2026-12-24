@@ -1,0 +1,17 @@
+/* The frame the examples stand in: a column as wide as a form needs, and the words of what the caller was asked under it. */
+@layer ov.components {
+  .frame {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    inline-size: 520px;
+  }
+
+  .note {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    white-space: pre-wrap;
+  }
+}

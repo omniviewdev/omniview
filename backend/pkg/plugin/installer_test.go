@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -17,7 +18,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -30,6 +31,8 @@ type transactionDevServers struct {
 	startErr   error
 	buildError string
 	logs       []devserver.LogEntry
+	// vitePort, when set, is the loopback port of a Vite server that is ready as soon as the server is started.
+	vitePort int
 }
 
 func (d *transactionDevServers) GetDevServerLogs(string, int) []devserver.LogEntry {
@@ -44,6 +47,13 @@ func (d *transactionDevServers) IsManaged(id string) bool {
 	return d.state.PluginID == id && d.state.Mode == devserver.DevServerModeManaged
 }
 
+func (d *transactionDevServers) GetDevServerState(id string) devserver.DevServerState {
+	if d.state.PluginID != id {
+		return devserver.DevServerState{PluginID: id, Mode: devserver.DevServerModeIdle}
+	}
+	return d.state
+}
+
 func (d *transactionDevServers) StartDevServerForPath(id, path string) (devserver.DevServerState, error) {
 	// Mirror the real manager's existing-ID fast path. A rebind that forgets
 	// to stop the old server must not pass by updating only PluginRecord.
@@ -56,6 +66,9 @@ func (d *transactionDevServers) StartDevServerForPath(id, path string) (devserve
 	d.state = devserver.DevServerState{
 		PluginID: id, Mode: devserver.DevServerModeManaged, DevPath: path,
 		GoStatus: devserver.DevProcessStatusReady, ViteStatus: devserver.DevProcessStatusRunning,
+	}
+	if d.vitePort != 0 {
+		d.state.ViteStatus, d.state.VitePort = devserver.DevProcessStatusReady, d.vitePort
 	}
 	if d.buildError != "" {
 		d.state.GoStatus = devserver.DevProcessStatusError
@@ -139,7 +152,7 @@ func TestInstallDevPluginFromPath_RebindFailureDoesNotReplaceSource(t *testing.T
 			if failure == "server-stop" {
 				servers.stopErr = errors.New("server refuses stop")
 			} else {
-				pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+				pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 			}
 
 			_, err = pm.InstallDevPluginFromPath(b)
@@ -280,11 +293,13 @@ func TestInstallPluginFromPath_RefreshesInventoryOnlyAfterDurablePublication(t *
 		}
 		t.Run(name, func(t *testing.T) {
 			pm := newTestManager(t)
+			previousDate := time.Date(2026, time.January, 5, 2, 4, 6, 0, time.UTC)
 			if replacement {
 				installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 				require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))
 				_, err := pm.LoadPlugin("flux", nil)
 				require.NoError(t, err)
+				pm.records["flux"].InstalledAt = previousDate
 				require.NoError(t, pm.writePluginStateJSON())
 			}
 			archive := writeTestTarball(t, []tarEntry{
@@ -304,6 +319,11 @@ func TestInstallPluginFromPath_RefreshesInventoryOnlyAfterDurablePublication(t *
 				require.Len(t, persisted, 1)
 				assert.Equal(t, "0.4.0", persisted[0].Metadata.Version)
 				assert.Equal(t, lifecycle.PhaseRunning, persisted[0].Phase)
+				assert.False(t, persisted[0].InstalledAt.IsZero(), "a successful package transaction records when this archive was installed")
+				assert.True(t, persisted[0].InstalledAt.Equal(visibleInventory[0].InstalledAt))
+				if replacement {
+					assert.True(t, persisted[0].InstalledAt.After(previousDate), "the replacement has its own installation date")
+				}
 				bundle, readErr := os.ReadFile(pm.pluginsRoot.ResolvePath("flux/assets/entry.js"))
 				require.NoError(t, readErr)
 				assert.Equal(t, "installed bundle", string(bundle))
@@ -381,6 +401,7 @@ func TestInstallPluginFromPath_FailedReplacementRestoresUsableInstallation(t *te
 				require.NoError(t, err)
 				require.NoError(t, pm.writePluginStateJSON())
 				before := pm.records["flux"].ToStateRecord()
+				beforeRevision := pm.records["flux"].Revision
 				beforeIdentity, err := pm.pluginsRoot.DirectoryIdentity("flux")
 				require.NoError(t, err)
 				beforeDurable, err := pm.stateRoot.ReadFile(stateFileName)
@@ -405,6 +426,7 @@ func TestInstallPluginFromPath_FailedReplacementRestoresUsableInstallation(t *te
 				require.Contains(t, pm.records, "flux")
 				restored := pm.records["flux"]
 				assert.Equal(t, before, restored.ToStateRecord(), "rejection must restore original source and inventory, not retain the candidate")
+				assert.Equal(t, beforeRevision, restored.Revision, "rollback must preserve the review identity of unchanged bytes")
 				if assert.NotNil(t, restored.Backend, "the original runtime must be usable again") {
 					resource, dispenseErr := restored.Backend.Dispense("resource")
 					require.NoError(t, dispenseErr)
@@ -731,7 +753,7 @@ func TestInstallPluginFromPath_UnloadConflictPreservesInstallationAndArchive(t *
 	require.NoError(t, os.MkdirAll(filepath.Join(pm.pluginsRoot.ResolvePath("flux"), "assets"), 0755))
 	_, err := pm.LoadPlugin("flux", nil)
 	require.NoError(t, err)
-	pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+	pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 	installedPath := filepath.Join(pm.pluginsRoot.ResolvePath("flux"), "plugin.yaml")
 	before, err := os.ReadFile(installedPath)
 	require.NoError(t, err)
@@ -917,7 +939,7 @@ func TestUninstallPlugin_DoesNotPublishInventorySuccessOnFailure(t *testing.T) {
 			}}
 			switch failure {
 			case "unload":
-				pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+				pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 			case "remove":
 				if runtime.GOOS == "windows" {
 					t.Skip("moving the plugins directory the service holds open is refused by Windows (os.Root is opened without FILE_SHARE_DELETE); the host never does this")
@@ -1201,11 +1223,6 @@ func TestUninstallPlugin_RejectsRecoveryProofFromAnotherProfile(t *testing.T) {
 	// This is well-formed, private, same-user proof, but it belongs to a
 	// different profile/root capability and must never authorize deletion.
 	require.NoError(t, other.stateRoot.WriteFile(uninstallRecoveryName("flux"), proof, 0600))
-	_, err = other.UninstallPlugin("flux")
-	require.Error(t, err)
-	asset, err := other.pluginsRoot.ReadFile("flux/assets/entry.js")
-	require.NoError(t, err)
-	assert.Equal(t, "other profile asset", string(asset))
 
 	restarted := newTestManager(t)
 	restarted.stateRoot, restarted.pluginsRoot = other.stateRoot, other.pluginsRoot
@@ -1214,8 +1231,8 @@ func TestUninstallPlugin_RejectsRecoveryProofFromAnotherProfile(t *testing.T) {
 	held, err := restarted.GetPlugin("flux")
 	require.NoError(t, err)
 	assert.Equal(t, "Failed", held.Phase, "a foreign proof must still keep its plugin from loading")
-	assert.NoFileExists(t, other.stateRoot.ResolvePath(uninstallRecoveryName("flux")), "the foreign proof must be moved aside")
-	asset, err = other.pluginsRoot.ReadFile("flux/assets/entry.js")
+	assert.FileExists(t, other.stateRoot.ResolvePath(uninstallRecoveryName("flux")), "the foreign proof stays where it is")
+	asset, err := other.pluginsRoot.ReadFile("flux/assets/entry.js")
 	require.NoError(t, err)
 	assert.Equal(t, "other profile asset", string(asset))
 }
@@ -1413,7 +1430,7 @@ func TestInstallPluginFromPath_ExtractedMetadataControlsPreflightBeforeTeardown(
 	}
 }
 
-func TestMarketplaceArchive_WrongIdentityLeavesBothInstallationsUntouched(t *testing.T) {
+func TestRegistryArchive_WrongIdentityLeavesBothInstallationsUntouched(t *testing.T) {
 	pm := newTestManager(t)
 	for _, id := range []string{"flux", "other"} {
 		installPluginFixture(t, pm, id, []string{"ui"}, false)
@@ -1433,7 +1450,7 @@ func TestMarketplaceArchive_WrongIdentityLeavesBothInstallationsUntouched(t *tes
 	})
 	lock := pm.installOpsLock("flux")
 	lock.Lock()
-	_, err = pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "")
+	_, err = pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.ErrorContains(t, err, "identity mismatch")
 	assert.Same(t, flux, pm.records["flux"])
@@ -1444,23 +1461,23 @@ func TestMarketplaceArchive_WrongIdentityLeavesBothInstallationsUntouched(t *tes
 	assert.Equal(t, stateBefore, stateAfter)
 }
 
-func TestMarketplaceArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testing.T) {
+func TestRegistryArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testing.T) {
 	pm := newTestManager(t)
 	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.1.0\ncapabilities: [ui]\ncustom-field: preserved\n"},
-		{name: "assets/entry.js", mode: 0644, body: "marketplace bytes"},
+		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.14.0\ncapabilities: [ui]\ndescription: preserved\n"},
+		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	archiveBefore, err := os.ReadFile(archive)
 	require.NoError(t, err)
 	lock := pm.installOpsLock("flux")
 	lock.Lock()
-	metadata, err := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "")
+	metadata, err := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.NoError(t, err)
 	assert.Equal(t, "0.14.0", metadata.Version)
 	data, err := pm.pluginsRoot.ReadFile("flux/plugin.yaml")
 	require.NoError(t, err)
-	assert.Contains(t, string(data), "custom-field: preserved")
+	assert.Contains(t, string(data), "description: preserved")
 	archiveAfter, err := os.ReadFile(archive)
 	require.NoError(t, err)
 	assert.Equal(t, archiveBefore, archiveAfter, "signed archive must remain unchanged")
@@ -1474,7 +1491,7 @@ func TestMarketplaceArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *tes
 	assert.Equal(t, "0.14.0", states[0].Metadata.Version)
 
 	// The next local transaction owns its own manifest version. A completed
-	// marketplace operation has no deferred record override to relabel it.
+	// registry operation has no deferred record override to relabel it.
 	local := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.15.0\ncapabilities: [ui]\n"},
 		{name: "assets/entry.js", mode: 0644, body: "new local bytes"},
@@ -1491,11 +1508,11 @@ func TestMarketplaceArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *tes
 	assert.Equal(t, "0.15.0", states[0].Metadata.Version)
 }
 
-func TestMarketplaceArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
+func TestRegistryArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
 	pm := newTestManager(t)
 	archive := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: uiOnlyYaml},
-		{name: "assets/entry.js", mode: 0644, body: "marketplace bytes"},
+		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	lock := pm.installOpsLock("flux")
 	lock.Lock()
@@ -1507,7 +1524,7 @@ func TestMarketplaceArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "")
+	_, installErr := pm.installPluginArchive(context.Background(), archive, "flux", "0.3.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)
@@ -1518,11 +1535,11 @@ func TestMarketplaceArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
 	assert.Empty(t, states)
 }
 
-func TestMarketplaceArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
+func TestRegistryArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
 	pm := newTestManager(t)
-	marketplace := writeTestTarball(t, []tarEntry{
+	fromRegistry := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: uiOnlyYaml},
-		{name: "assets/entry.js", mode: 0644, body: "marketplace bytes"},
+		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	local := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.15.0\ncapabilities: [ui]\n"},
@@ -1538,7 +1555,7 @@ func TestMarketplaceArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), marketplace, "flux", "0.14.0", "")
+	_, installErr := pm.installPluginArchive(context.Background(), fromRegistry, "flux", "0.3.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)

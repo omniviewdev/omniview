@@ -41,6 +41,17 @@ var (
 	homePath = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.-])(?:/Users/|/home/|~[/\\])|(?i:[a-z]:[/\\]users[/\\])|(?i:\$HOME\b|\$\{HOME\}|%USERPROFILE%|%HOMEPATH%|file://)`)
 )
 
+// CleanDisplayText applies the display normalization shared by PublicText
+// and admitted target identifiers. Opaque identifiers are not prose: the
+// person may need to type one in full. This alone is not a secret filter;
+// use PublicText for provider-authored sentences.
+func CleanDisplayText(value string) string {
+	if len(value) > maxPublicTextBytes || !utf8.ValidString(value) {
+		return ""
+	}
+	return cleanText(terminalEscape.ReplaceAllString(value, ""))
+}
+
 // PublicText admits one string of provider-authored text into an error shown to a
 // user. It returns the text cleaned for display and true, or "" and false when the
 // text must not be shown at all; the caller then uses its own words.
@@ -61,10 +72,11 @@ var (
 // never for denial classes, never to an agent) and that it is bounded. PublicText is
 // the last gate in front of the user, not the only one.
 func PublicText(value string, maxRunes int) (string, bool) {
-	if maxRunes < 2 || len(value) > maxPublicTextBytes || !utf8.ValidString(value) {
+	const minRunes = 2 // Keep at least one rune before the ellipsis.
+	if maxRunes < minRunes {
 		return "", false
 	}
-	cleaned := cleanText(terminalEscape.ReplaceAllString(value, ""))
+	cleaned := CleanDisplayText(value)
 	if !strings.ContainsFunc(cleaned, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
 		return "", false
 	}

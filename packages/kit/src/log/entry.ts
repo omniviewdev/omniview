@@ -4,15 +4,10 @@
 import { paintedRuns } from './ansiHue';
 import { detectLevel } from './detectLevel';
 import { parseAnsi } from './parseAnsi';
-import type { LineEntry, LogFeedLevel, LogFeedLine, LogLevel } from './types';
+import type { LineEntry, LogFeedLine } from './types';
 
-/** A level the feed gave, as the view tells it: the five levels it keeps, a `fatal` being an `error`. */
-function levelOfFeed(level: LogFeedLevel): LogLevel {
-  return level === 'fatal' ? 'error' : level;
-}
-
-/** The entry of a feed line, numbered `n` in its view. */
-export function makeLineEntry(line: LogFeedLine, n: number): LineEntry {
+/** The entry of a feed line, numbered `n` in its view; `sourceIndex` is the interned index of the line's source (undefined for a line that names none). */
+export function makeLineEntry(line: LogFeedLine, n: number, sourceIndex?: number): LineEntry {
   // The fast path of the parser returns the input and no segments for a line with no escape.
   const parsed = parseAnsi(line.text);
   const text = parsed.plain;
@@ -22,8 +17,11 @@ export function makeLineEntry(line: LogFeedLine, n: number): LineEntry {
     seq: line.seq,
     source: line.source,
     timestamp: line.timestamp,
+    atUs: line.atUs,
     text,
-    level: line.level === undefined ? detectLevel(text) : levelOfFeed(line.level),
+    level: line.level ?? detectLevel(text),
     runs: parsed.hasAnsi ? paintedRuns(parsed.segments) : undefined,
+    sourceIndex,
+    system: line.origin === 'system' ? true : undefined,
   };
 }

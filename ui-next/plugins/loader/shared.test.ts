@@ -1,5 +1,5 @@
 import * as kit from '@omniviewdev/kit';
-import * as runtime from '@omniviewdev/runtime/ui/v1';
+import * as runtime from '@omniviewdev/runtime/ui/v2';
 import * as React from 'react';
 import { describe, expect, it } from 'vitest';
 import { SHARED_V1, registerShared, sharedId } from './shared';
@@ -21,7 +21,7 @@ describe('the shared list', () => {
   });
 
   it('shares the runtime as its curated entry and never as the whole barrel, which would bring the old UI library into the build', () => {
-    expect(SHARED_SPECIFIERS_V1).toContain('@omniviewdev/runtime/ui/v1');
+    expect(SHARED_SPECIFIERS_V1).toContain('@omniviewdev/runtime/ui/v2');
     expect(SHARED_SPECIFIERS_V1).not.toContain('@omniviewdev/runtime');
     expect(Object.keys(SHARED_V1)).not.toContain('@omniviewdev/runtime');
   });
@@ -45,11 +45,14 @@ describe('registered in SystemJS', () => {
     expect(served.useTheme).toBe(kit.useTheme);
   });
 
-  it('serves the runtime\'s curated entry as the instance the host holds, so a plugin\'s hook reads the host\'s query client and connection store', async () => {
-    const served = await systemJs.import<typeof runtime>('@omniviewdev/runtime/ui/v1');
+  it('shares the host hooks but leaves the calls that are bound to an owner to plugin page loads', async () => {
+    const served = await systemJs.import<typeof runtime>('@omniviewdev/runtime/ui/v2');
 
-    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).sort());
-    expect(served.useResources).toBe(runtime.useResources);
+    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'callAction' && name !== 'runAction').sort());
+    expect(served.callAction).toBeUndefined();
+    expect(served.runAction).toBeUndefined();
+    expect(served).not.toHaveProperty('useResources');
+    expect(served.useBinding).toBe(runtime.useBinding);
     expect(served.useConnections).toBe(runtime.useConnections);
     expect(served.parseAppError).toBe(runtime.parseAppError);
   });

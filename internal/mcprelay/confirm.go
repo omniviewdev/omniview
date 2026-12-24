@@ -3,104 +3,97 @@ package mcprelay
 import (
 	"context"
 	"errors"
-	"maps"
-	"sort"
-	"time"
+	"strings"
 
-	"github.com/google/uuid"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-const confirmationTimeout = 2 * time.Minute
+const toolAuthorizationExpired = "tool authorization expired"
 
-type pendingEntry struct {
-	payload  PendingConfirmation
-	decision chan bool
-}
+var errToolCallTimedOut = errors.New("MCP tool call timed out")
 
-// awaitConfirmation publishes the request and blocks until the user decides,
-// the caller gives up, or the timeout passes.
-func (r *Relay) awaitConfirmation(ctx context.Context, payload PendingConfirmation) (approved bool, reason string) {
-	if ctx.Err() != nil {
-		return false, "cancelled"
-	}
-	// Consent must be reachable before the caller is allowed to wait for it.
-	// No window manager (or a failed focus request) is not implicit consent.
-	if r.showConfirmation == nil || r.showConfirmation() != nil {
-		if r.authority != nil {
-			r.authority.Record(ctx, "consent-unavailable")
-		}
-		return false, "unavailable"
-	}
-	if r.authority != nil {
-		payload = r.authority.Confirmation(ctx, payload)
-		r.authority.Record(ctx, "consent-requested")
-	}
-	payload.Target.Scope = maps.Clone(payload.Target.Scope)
-	payload.ID = uuid.NewString()
-	payload.RequestedAt = time.Now()
-	entry := &pendingEntry{payload: payload, decision: make(chan bool, 1)}
+type consentError string
 
-	r.confirmMu.Lock()
-	r.pending[payload.ID] = entry
-	r.confirmMu.Unlock()
+const (
+	errConsentCancelled   consentError = "cancelled"
+	errConsentTimedOut    consentError = "timeout"
+	errConsentUnavailable consentError = "unavailable"
+)
 
-	r.emit(EventConfirmationRequested, payload)
+func (failure consentError) Error() string { return failure.message() }
 
-	timer := time.NewTimer(confirmationTimeout)
-	defer timer.Stop()
-
-	select {
-	case approved = <-entry.decision:
-		if approved {
-			reason = "approved"
-		} else {
-			reason = "denied"
-		}
-	case <-ctx.Done():
-		reason = "cancelled"
-	case <-timer.C:
-		reason = "timeout"
-	}
-
-	r.confirmMu.Lock()
-	delete(r.pending, payload.ID)
-	r.confirmMu.Unlock()
-
-	r.emit(EventConfirmationResolved, ConfirmationResolved{ID: payload.ID, Approved: approved, Reason: reason})
-	if r.authority != nil {
-		r.authority.Record(ctx, "consent-"+reason)
-	}
-	return approved, reason
-}
-
-// ResolveConfirmation records the user's decision for a pending call.
-func (r *Relay) ResolveConfirmation(id string, approved bool) error {
-	r.confirmMu.Lock()
-	entry, ok := r.pending[id]
-	if ok {
-		delete(r.pending, id)
-	}
-	r.confirmMu.Unlock()
-	if !ok {
-		return errors.New("no pending confirmation " + id)
-	}
-	select {
-	case entry.decision <- approved:
+func (failure consentError) message() string {
+	switch failure {
+	case errConsentCancelled:
+		return toolAuthorizationExpired
+	case errConsentTimedOut:
+		return "confirmation timed out after 2 minutes"
+	case errConsentUnavailable:
+		return "confirmation window is unavailable"
 	default:
+		return "the user denied this call"
 	}
-	return nil
 }
 
-// ListPendingConfirmations returns the open requests, oldest first.
-func (r *Relay) ListPendingConfirmations() []PendingConfirmation {
-	r.confirmMu.Lock()
-	out := make([]PendingConfirmation, 0, len(r.pending))
-	for _, entry := range r.pending {
-		payload := entry.payload
-		payload.Target.Scope = maps.Clone(payload.Target.Scope)
-		out = append(out, payload)
+func (failure consentError) outcome() sdkaction.Outcome {
+	if failure == errConsentCancelled {
+		return sdkaction.OutcomeCancelled
 	}
-	r.confirmMu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].RequestedAt.Before(out[j].RequestedAt) })
-	return out
+	return sdkaction.OutcomeDenied
+}
+
+// askConsent applies the private broker decision to this admission only. The
+// authority checks the current stage, lifetime and policy again on approval.
+func (r *Relay) askConsent(ctx context.Context, req access.Confirmation, approve func(context.Context) error) error {
+	r.authority.Record(ctx, "consent-requested")
+	approved, reason := r.broker.Ask(ctx, req)
+	if approved {
+		if err := approve(ctx); err == nil {
+			r.authority.Record(ctx, "consent-approved")
+			return nil
+		}
+		reason = string(errConsentCancelled)
+	}
+	if reason == string(errConsentCancelled) && errors.Is(context.Cause(ctx), errToolCallTimedOut) {
+		reason = string(errConsentTimedOut)
+	}
+	r.authority.Record(ctx, "consent-"+reason)
+	return consentError(reason)
+}
+
+func consentEffect(tool ToolInfo) string {
+	switch {
+	case tool.ReadOnly:
+		return string(sdkaction.EffectRead)
+	case tool.Destructive && tool.Group == "":
+		return string(sdkaction.EffectDestructive)
+	default:
+		return string(sdkaction.EffectWrite)
+	}
+}
+
+func setConsentText(req *access.Confirmation, tool ToolInfo) {
+	req.Title = tool.Title
+	if req.Title == "" {
+		req.Title = tool.MCPName
+	}
+	if tool.Group != "" {
+		req.Label = "Continue"
+		req.Message = "Allow the agent to start the selected connection and resolve this request. This does not approve an exact resource operation."
+		return
+	}
+
+	req.Label = "Run"
+	question := tool.confirmation
+	if tool.isResourceAction() {
+		question = tool.Resource.ActionDescriptor.Confirmation
+	}
+	if question != nil {
+		req.Title = strings.ReplaceAll(question.Title, "{name}", req.Target.Object)
+		req.Message = strings.ReplaceAll(question.Message, "{name}", req.Target.Object)
+		req.Label = question.Label
+	} else if req.Effect == string(sdkaction.EffectDestructive) {
+		req.Message = "The agent asks to run a destructive operation. This can delete data or disrupt workloads."
+	}
 }

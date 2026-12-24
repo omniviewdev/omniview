@@ -19,3 +19,26 @@ diff --git a/esm/vs/editor/contrib/wordHighlighter/browser/wordHighlighter.js b/
              }
          }));
          this.toUnhook.add(editor.onDidChangeModelContent((e) => {
+diff --git a/esm/vs/editor/standalone/browser/standaloneCodeEditor.js b/esm/vs/editor/standalone/browser/standaloneCodeEditor.js
+--- a/esm/vs/editor/standalone/browser/standaloneCodeEditor.js
++++ b/esm/vs/editor/standalone/browser/standaloneCodeEditor.js
+@@ -16,7 +16,7 @@
+ import { ICodeEditorService } from '../../browser/services/codeEditorService.js';
+ import { CodeEditorWidget } from '../../browser/widget/codeEditor/codeEditorWidget.js';
+ import { InternalEditorAction } from '../../common/editorAction.js';
+-import { StandaloneKeybindingService, updateConfigurationService } from './standaloneServices.js';
++import { StandaloneKeybindingService, StandaloneServices, updateConfigurationService } from './standaloneServices.js';
+ import { IStandaloneThemeService } from '../common/standaloneTheme.js';
+ import { MenuId, MenuRegistry } from '../../../platform/actions/common/actions.js';
+ import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
+@@ -74,7 +74,9 @@
+             this._standaloneKeybindingService = null;
+         }
+         createAriaDomNode(options.ariaContainerElement);
+-        setHoverDelegateFactory((placement, enableInstantHover) => instantiationService.createInstance(WorkbenchHoverDelegate, placement, enableInstantHover, {}));
++        // The global delegate factory must outlive a diff editor's child services.
++        const hoverInstantiationService = StandaloneServices.get(IInstantiationService);
++        setHoverDelegateFactory((placement, enableInstantHover) => hoverInstantiationService.createInstance(WorkbenchHoverDelegate, placement, enableInstantHover, {}));
+         setBaseLayerHoverDelegate(hoverService);
+     }
+     addCommand(keybinding, handler, context) {

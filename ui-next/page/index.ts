@@ -1,24 +1,24 @@
-// The public surface of the page package: the list page and the detail page, and the types a screen states them with. Everything else here is internal to them.
+// The host's list and detail page components, with their support types and helpers.
 export { ListPage } from './ListPage';
 export type { ListPageProps } from './ListPage';
 export type { PageMemory } from './memory';
-export type { ListPageDefinition, ListQuickFilter, ListQuickFilters, ListSource, ListSourceState } from './definition';
-export { DetailPage } from './DetailPage';
+export { PlacementBoundary, PlacementReportContext } from './PlacementBoundary';
+export type { PlacementReport } from './PlacementBoundary';
+export { MAX_OFFERED_LISTS, recallOffered, rememberOffered } from './offered';
+export type { OfferedAction } from './offered';
+export {
+  EMPTY_LIST_FILTER,
+  checkListFilterMemory,
+  clearListFilterMemory,
+  compileListFilter,
+  listFilterValueLabel,
+  matchListFilter,
+  prepareListFilterMemory,
+  restoreListFilterMemory,
+  startListFilterOptions,
+} from './listFilters';
+export type { AppliedListFilter, CompiledListFilter, ListFilterMatch, ListFilterMemoryChange, ListFilterOptions } from './listFilters';
+export { DetailPage, PageLayer } from './DetailPage';
 export type { DetailPageProps } from './DetailPage';
-export type {
-  DetailIdentity,
-  DetailKvSection,
-  DetailListSection,
-  DetailPageDefinition,
-  DetailPlacement,
-  DetailSection,
-  DetailSource,
-  DetailState,
-  DetailTab,
-  DetailTableSection,
-  DetailTabContent,
-  DetailTagsSection,
-  DetailView,
-} from './detailDefinition';
-export { facetsOf, nameOf, titleOf } from './detailIdentity';
+export { facetsOf, headingOf, nameOf, titleOf } from './detailIdentity';
 export type { RouteParams } from './detailIdentity';

@@ -1,0 +1,209 @@
+import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol, type OutletTests, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
+import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v2';
+import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
+import type { StaticGraph } from './static';
+
+/** Shared consts form a DAG. Stop an oversized expansion before JSON.stringify materializes it.
+ * These are lower bounds; the canonical decoder still checks the exact encoded bytes. */
+function wireJSON(value: DataObject): string {
+  let nodes = 0, bytes = 0;
+  return JSON.stringify(value, function (key: string, item: Data) {
+    if (!Array.isArray(this)) {
+      bytes += Buffer.byteLength(key);
+    }
+
+    if (typeof item === 'string') {
+      bytes += Buffer.byteLength(item);
+    }
+
+    if (++nodes > 256 * 1024 || bytes > 256 * 1024) {
+      fail('manifest exceeds 256 KiB');
+    }
+
+    return item;
+  });
+}
+
+function protocol(value: Data): DataObject {
+  const p = object(value, 'protocol');
+  closed(p, 'protocol', ['id', 'kind', 'published', 'fields', 'schema', 'optional']);
+  const { id, kind, published, ...definition } = p;
+  if (published === true) {
+    // What the host publishes is the catalogue's: the data must be the SDK's own, and the wire form is its id and kind, since the host holds the definition.
+    const known = typeof id === 'string' ? publishedProtocol(id) : undefined;
+    if (known === undefined || !equal(p, sdkData(known))) {
+      fail('protocol: unknown SDK publication');
+    }
+
+    return { protocol: id, kind };
+  }
+
+  if (published !== false) {
+    fail('protocol: expected a private definition or SDK publication');
+  }
+
+  if (definition.optional !== undefined && !list(definition.optional, 'protocol.optional').length) {
+    delete definition.optional;
+  }
+
+  return { protocol: id, kind, ...definition };
+}
+
+function comparable(p: DataObject): DataObject {
+  return Array.isArray(p.optional) ? { ...p, optional: [...p.optional].sort() } : p;
+}
+
+/** The builder of the offers of each kind of protocol. */
+const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer' };
+
+/** The reference of a point the host declares, proven by being the SDK's own data and not by what it says it is. Its wire form is its target, `host/<id>`, and it has no contract locator. */
+function hostPointRef(p: DataObject): { ref: string; shape: DataObject; placement: Placement } | undefined {
+  const known = Object.values(hostPoints).find(candidate => equal(p, sdkData(candidate)));
+  return known && { ref: `${text(p.owner, 'point.owner')}/${text(p.id, 'point.id')}`, shape: protocol(p.protocol), placement: known.placement };
+}
+
+/** A test as the manifest writes it: the selectors of `type` and `serves` are a list, also where an author wrote the one. */
+function written(test: Data): Data {
+  if (typeof test !== 'object' || Array.isArray(test)) {
+    return test;
+  }
+
+  const out: DataObject = { ...test };
+  for (const member of ['type', 'serves']) {
+    if (Object.hasOwn(out, member) && !Array.isArray(out[member])) {
+      out[member] = [out[member]];
+    }
+  }
+
+  return out;
+}
+
+/** Lower only proven point references. The canonical decoder validates external point definitions too:
+ * their placement and authority never come from a contributor's guess about a qualified ID. */
+export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests): { json: string; roles: Role[] } {
+  closed(descriptor, 'plugin', ['id', 'points', 'offers']);
+  if (descriptor.id !== installedId) {
+    fail('plugin.id must match plugin.yaml');
+  }
+
+  const points: DataObject[] = [], offers: DataObject[] = [], bindings: DataObject[] = [];
+  const verified = new WeakMap<DataObject, DataObject>();
+  const definitions = new Map<string, DataObject>();
+
+  function point(value: Data): { ref: string; wire: DataObject; shape: DataObject; placement: Placement } {
+    const p = object(value, 'point');
+    const locator = graph.locators.get(p);
+    if (!locator) {
+      fail('point: expected the actual named export of a pinned public contract package');
+    }
+
+    const owner = text(p.owner, 'point.owner'), ref = `${owner}/${text(p.id, 'point.id')}`;
+    const shape = protocol(p.protocol);
+    let wire = verified.get(p);
+    if (!wire) {
+      closed(p, 'point', ['id', 'owner', 'protocol', 'label', 'placement']);
+      const { owner: _owner, protocol: _protocol, ...options } = p;
+      wire = { ...options, ...shape, contract: { ...locator } };
+      decodeExtensionManifest(owner, wireJSON({ schemaVersion: 2, id: owner, points: [wire], offers: [], bindings: [] }), outlet);
+      const contract = { placement: p.placement, ...comparable(shape) };
+      const previous = definitions.get(ref);
+      if (previous && !equal(previous, contract)) {
+        fail('target: conflicting definitions of the same published point');
+      }
+
+      definitions.set(ref, contract);
+      verified.set(p, wire);
+    }
+
+    // The decoder above holds the point's placement to the catalogue's.
+    return { ref, wire, shape, placement: p.placement as Placement };
+  }
+
+  /** The point an offer is bound to: one the host declares, or one of a contract package. */
+  function reference(value: Data): { ref: string; shape: DataObject; placement: Placement } {
+    return hostPointRef(object(value, 'point')) ?? point(value);
+  }
+
+  for (const imported of graph.importedPoints) {
+    point(imported);
+  }
+
+  if (Object.hasOwn(descriptor, 'points')) {
+    for (const value of list(descriptor.points, 'points')) {
+      if (object(value, 'point').owner !== installedId) {
+        fail('points: cannot publish another owner’s point');
+      }
+
+      points.push(point(value).wire);
+    }
+  }
+
+  const declared = Object.hasOwn(descriptor, 'offers') ? object(descriptor.offers, 'offers') : {};
+  for (const [id, value] of Object.entries(declared)) {
+    const offer = object(value, 'offer');
+    const shape = protocol(offer.protocol);
+    const { targets, protocol: _protocol, action, ...options } = offer;
+    const expected = typeof shape.kind === 'string' ? BUILDERS[shape.kind] : undefined;
+    if (expected === undefined || graph.built.get(offer) !== expected) {
+      fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
+    }
+
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'order']);
+    const wire: DataObject = { id, ...options, ...shape };
+    if (action !== undefined) {
+      const a = object(action, 'offer.action');
+      if (a.kind === 'openView') {
+        const dest = reference(a.point);
+        if (dest.shape.kind !== 'view') {
+          fail('action.point: expected a published view point');
+        }
+
+        wire.action = { ...a, point: dest.ref };
+      } else {
+        wire.action = a;
+      }
+    }
+
+    for (const item of list(targets, 'targets')) {
+      const target = object(item, 'target');
+      const wrapper = Object.hasOwn(target, 'point');
+      if (wrapper) {
+        closed(target, 'target', ['point', 'when']);
+        if (!Object.hasOwn(target, 'when')) {
+          fail('target.when: expected a literal conjunction');
+        }
+      }
+
+      const p = reference(wrapper ? target.point : target);
+      if (!equal(comparable(p.shape), comparable(shape))) {
+        fail('target.protocol must match the complete offer protocol');
+      }
+
+      const when = wrapper ? list(target.when, 'target.when').map(written) : undefined;
+      for (const [i, test] of (when ?? []).entries()) {
+        // Only here is the placement of a point of another plugin known.
+        const without = typeof test === 'object' && !Array.isArray(test) ? outlet.untestable(test, p.ref, p.placement) : undefined;
+        if (without !== undefined) {
+          fail(`condition ${String(i + 1)} of offer "${id}": expected ${without}`);
+        }
+      }
+
+      bindings.push({ offer: id, target: p.ref, ...(when ? { when } : {}) });
+    }
+
+    offers.push(wire);
+  }
+
+  const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings });
+  const manifest = decodeExtensionManifest(installedId, json, outlet);
+  const features: Role = { source: 'features.ts', asset: 'extensions.js', exports: [] };
+  const views: Role = { source: 'views.tsx', asset: 'views.js', exports: [] };
+  for (const offer of manifest.offers) {
+    const role = extensionOfferRole(offer);
+    if (role !== undefined) {
+      (role === 'features' ? features : views).exports.push(...offerExports(offer).map(name => ({ name, offer: offer.id })));
+    }
+  }
+
+  return { json, roles: [features, views].filter(role => role.exports.length > 0) };
+}

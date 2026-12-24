@@ -64,6 +64,7 @@ type Node struct {
 	Additional   AdditionalKind
 	AdditionalOf NodeID // valid when Additional == AdditionalSchema
 	Items        NodeID // 0 = items unconstrained
+	pointerEdges *pointerEdges
 	AllOf        []NodeID
 	AnyOf        []NodeID
 	OneOf        []NodeID
@@ -71,8 +72,10 @@ type Node struct {
 	Enum         []resourcev2.Value
 	Const        *resourcev2.Value
 	Format       string
-	// Sensitive marks annotations that forbid host public-scalar projection.
-	// This is projection policy, not a resource admission constraint.
+	// Sensitive marks annotations that forbid host public-scalar projection:
+	// writeOnly, x-sensitive, or a password, binary or byte format, read even
+	// beside a $ref whose siblings the dialect ignores. This is projection
+	// policy, not a resource admission constraint.
 	Sensitive bool `json:"-"`
 
 	Minimum          *big.Rat
@@ -92,10 +95,51 @@ type Node struct {
 	UniqueItems bool
 	Title       string
 	Description string
+
+	// Annotations. They describe a field for readers and forms. Admission,
+	// CEL and navigation never enforce or apply them. Each is dropped whole when
+	// it is malformed or over its bound (see annotations in normalize.go).
+	// Default and Examples are compact JSON text, never decoded trees, so what
+	// retention charges is what the document holds. A node that is sensitive
+	// (Sensitive, or a password, binary or byte format) keeps neither.
+	Default    json.RawMessage
+	Examples   []json.RawMessage // at most MaxAnnotationExamples
+	ReadOnly   bool
+	WriteOnly  bool
+	Deprecated bool
+	ListKeys   []string // member names that identify an entry of a list
+	// ListKind and ObjectKind are the merge kinds the node's list type and
+	// map type name. Navigation uses the one that fits the field's types.
+	ListKind   string
+	ObjectKind string
+
+	// sensitiveWithin is set when this node, or a node it reaches through any
+	// edge ($ref, allOf, anyOf, oneOf, properties, patterns, map values and
+	// items), is sensitive: a structured value checked against the node may
+	// hold a sensitive one. It is computed after normalization.
+	sensitiveWithin bool
+
 	// Unvalidated lists constraints present on this node that admission does
 	// not enforce.
 	Unvalidated []Constraint
 }
+
+// These edges support navigation only. They are not homogeneous array items or literal property declarations;
+// admission and CEL continue to treat the corresponding constraints as unvalidated.
+type pointerEdges struct {
+	patterns []patternEdge
+	prefix   []NodeID
+	tail     NodeID
+}
+
+type patternEdge struct {
+	pattern *regexp.Regexp
+	node    NodeID
+}
+
+// Positional says that the node describes items of a list by their position (prefixItems), so that no one schema
+// describes every item of the list.
+func (n *Node) Positional() bool { return n.pointerEdges != nil && n.pointerEdges.prefix != nil }
 
 // Document is one immutable normalized schema document. It is shared by every
 // snapshot whose binding carries byte-identical bytes under the same dialect.
@@ -116,6 +160,21 @@ type Document struct {
 	// maxDocumentBytes is the policy MaxDocumentBytes the document was
 	// normalized under; it also bounds the rendered editor JSON (editor.go).
 	maxDocumentBytes int
+	// hintsWithheld says that no field of the document serves a default or
+	// examples (see withholdsHints in hint_gate.go).
+	hintsWithheld bool
+	// scopeUnmodelled says that the document carries a keyword the scope does not model, so that no pointer's privacy is known (see
+	// PointerPrivacy and unmodelledScope in hint_gate.go).
+	scopeUnmodelled bool
+	// marksSensitive says that some part of the document marks values sensitive. unplacedMark says that one of its
+	// marks stands where no node does, and openDiscriminators are the nodes whose discriminator may name a subtype the
+	// walk of a schema does not take (see Schema.Sensitive).
+	marksSensitive     bool
+	unplacedMark       bool
+	openDiscriminators []NodeID
+	// marksWriteOnly says that some part of the document says writeOnly, and refsElsewhere that some reference of it
+	// leaves the document (see Schema.WriteOnly).
+	marksWriteOnly, refsElsewhere bool
 
 	// views holds lazily built branch views, one slot per union node
 	// (branchview.go). Admission and CEL never create views.

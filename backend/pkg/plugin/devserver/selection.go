@@ -1,10 +1,6 @@
 package devserver
 
-import (
-	"fmt"
-
-	"github.com/omniviewdev/omniview/internal/devcontract"
-)
+import "github.com/omniviewdev/omniview/internal/devcontract"
 
 // ValidateManagedSource reports whether workspace selection is authoritative and
 // rejects an unselected or rebound development source. ConfigureWorkspace is the
@@ -29,16 +25,16 @@ func (manager *DevServerManager) ValidateManagedSource(id, source string) (bool,
 			return true, err
 		}
 		if source == "" {
-			return true, fmt.Errorf("plugin %s has no selected development source; workspace edit/relink required", id)
+			return true, &devcontract.PluginSelectionError{ID: id, Reason: devcontract.PluginSourceMissing}
 		}
 		actual, err := devcontract.CanonicalPath(source)
 		if err != nil {
 			return true, err
 		}
 		if actual != expected {
-			return true, fmt.Errorf("plugin %s development source differs from workspace selection %s; workspace edit/relink required", id, expected)
+			return true, &devcontract.PluginSelectionError{ID: id, Reason: devcontract.PluginSourceMismatch}
 		}
 		return true, nil
 	}
-	return true, fmt.Errorf("development plugin %s is not selected by this workspace; workspace edit required before link or start", id)
+	return true, &devcontract.PluginSelectionError{ID: id, Reason: devcontract.PluginNotSelected}
 }

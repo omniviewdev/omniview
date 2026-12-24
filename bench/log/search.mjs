@@ -2,6 +2,7 @@
 // "a literal and a simple regex finish within 250 ms in total, and no slice holds a frame longer than 8 ms").
 //
 //   node bench/log/search.mjs --engine webkit --rounds 10 --tag m1-webkit-search
+//   node bench/log/search.mjs --engine webkit --wrap --rounds 10 --tag s8-webkit-search-wrap     # the view mounted with `wrap` (LOGS-MS S8); with `--text mixed` its lines are 80 to 2,000 characters
 //
 // A trial is a fresh page of the kit's LogView, the buffer filled to its cap (100,000 lines from the seeded source, nothing streaming), a second of rest, then:
 //   literal  `connection reset`, as pasted (one input event), the find field's count lane read until it says `N of N`, N being what the page computed by
@@ -26,6 +27,8 @@ const { values: args } = parseArgs({
     tag: { type: 'string' },
     dist: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
+    wrap: { type: 'boolean', default: false },
+    text: { type: 'string', default: 'normal' },
   },
 });
 
@@ -37,7 +40,7 @@ if (!(engine in ENGINES)) {
 const rounds = Number(args.rounds);
 const maxLoad = Number(args['max-load']);
 const height = Number(args.height);
-const tag = args.tag ?? `${engine}-search`;
+const tag = args.tag ?? `${engine}-search${args.wrap ? '-wrap' : ''}${args.text === 'mixed' ? '-mixed' : ''}`;
 const out = path.join(here, 'results', tag);
 mkdirSync(out, { recursive: true });
 const dist = path.resolve(args.dist ?? path.join(here, '.dist-matrix'));
@@ -46,7 +49,11 @@ if (!args['no-build']) {
 }
 
 const server = await serve(dist);
-const url = `${server.url}?${new URLSearchParams({ variant: 'kit', rate: '0', height: String(height) })}`;
+if (args.text !== 'normal' && args.text !== 'mixed') {
+  throw new Error(`--text must be normal or mixed, not ${args.text}`);
+}
+
+const url = `${server.url}?${new URLSearchParams({ variant: 'kit', rate: '0', height: String(height), ...(args.wrap ? { wrap: '1' } : {}), ...(args.text === 'mixed' ? { text: 'mixed' } : {}) })}`;
 const round1 = (value) => Math.round(value * 10) / 10;
 
 const QUERIES = {

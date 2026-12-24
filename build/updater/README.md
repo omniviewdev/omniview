@@ -1,7 +1,15 @@
 # Desktop update publishing
 
-The release workflows publish signed feeds and payloads to the self-hosted update service. GitHub Releases and Homebrew remain separate distribution channels. Nightly and promoted feature releases activate automatically after validation; stable releases require approval in the update portal. Feature releases do not create GitHub Releases or Homebrew casks.
+The release workflows publish signed feeds and payloads to the self-hosted update service. Nightly and promoted feature releases activate automatically after validation; stable releases require approval in the update portal. Stable and nightly Homebrew casks use GitHub Releases. Feature casks use the signed desktop feed directly and do not require a GitHub Release.
 Release builds require `UPDATER_PUBLIC_KEYS` to be a non-empty JSON array of lowercase 64-hex Ed25519 public keys. Invalid trust configuration fails the build.
+
+The signed manifest records the IDE revision, compatibility baseline and dependency inputs. Stable and Nightly use the SDK pin from `go.mod` and the root Base UI pin from `pnpm-lock.yaml`. Feature builds can replace either pin with a reviewed branch and commit through the Update Portal. UI Next comes from the IDE workspace and cannot take a Base UI override. The manifest does not list dynamically installed Marketplace plugins.
+
+The manifest also lists `changes`: the commit SHA and subject line of the first-parent chain from the release revision, newest first, limited to what the newest 100 reachable commits from the public GitHub API cover. The publisher sends `GITHUB_TOKEN` when it is set, which avoids the unauthenticated rate limit on a shared runner address. If the commits cannot be read, the publisher warns and publishes an empty list; the release continues.
+
+The feature workflow checks selected branch heads once at the start. If a branch has already moved, review its new commit and dispatch again. Later pushes do not change the running build. All platforms and the signed manifest use the same reviewed commits without changing the repository's dependency files.
+
+The desktop has three update modes in Settings → Updates (`general.update_mode`). Check only, the default, checks at startup and every six hours and reports an available update; nothing is downloaded until the user asks. Automatic checks on the same schedule and downloads the update in the background. A downloaded file waits in `updates/` in the profile folder, which only the updater writes to, and is deleted once the running version has reached it or a check finds another release. Nothing appears beside the app until a restart, when a hidden `wails-update-*` folder holds the unpacked update for a few seconds. Manual checks only when the user asks, also from the native "Check for Updates…" menu item. A change to Automatic or Check only starts a check at once; a change to Manual does not. A downloaded update applies only at an explicit restart; if a newer release appears first, it is offered instead. If terminals, log streams, port forwards, or running tasks exist, the restart asks for confirmation and lists them. Server builds, macOS apps that run translocated or from a disk image, and executables in a folder that the user cannot write to cannot replace themselves. The app still checks for updates there, and the Updates page shows why it cannot install them. `internal/updater.feedBaseURL` sets the feed origin. Override it with `-ldflags -X` only for local lifecycle tests.
 
 Run with Node.js and these environment variables:
 
@@ -16,9 +24,22 @@ node build/updater/publish-to-update-service.mjs \
   --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 ```
 
-Use `nightly` and a version of the form `0.0.0-nightly.YYYYMMDD.run_number.run_attempt` for nightly releases. The directory must contain exactly the four expected filenames for the version: `Omniview_<version>_darwin_universal.zip`, `Omniview_<version>_darwin_universal.dmg`, `Omniview_<version>_linux_amd64`, and `Omniview_<version>_windows_amd64.exe`. Other files in the directory are ignored.
+Use `nightly` and a version of the form `0.0.0-nightly.YYYYMMDD.run_number.run_attempt` for nightly releases. The directory must contain exactly the five expected filenames for the version: `Omniview_<version>_darwin_universal.zip`, `Omniview_<version>_darwin_universal.dmg`, `Omniview_<version>_linux_amd64`, `Omniview_<version>_windows_amd64.exe`, and `Omniview_<version>_windows_amd64_setup.exe`. Other files in the directory are ignored. The desktop updater installs only the `update` artifacts; the macOS `.dmg` and the Windows setup are there for download.
 
 For a promoted feature branch, use channel `feature-<slug>` and version `X.Y.Z-feature-<slug>.<run>.<attempt>`. The slug has 2–32 lowercase letters, digits, or hyphens. It starts with a letter and ends with a letter or digit. Each channel has its own data directory. A user can copy data from the current channel when the target directory does not exist.
+
+On macOS, install the separate app with `brew install --cask omniviewdev/tap/omniview-feature-<slug>`, replacing `<slug>` with the promoted branch's slug. For example:
+
+```sh
+brew install --cask omniviewdev/tap/omniview-feature-ui-next
+open -n '/Applications/Omniview (feature-ui-next).app'
+```
+
+Use `open -n` with the full path when another channel is running: the signed bundles share a macOS identifier. To upgrade, run `brew update` and `brew upgrade --cask omniviewdev/tap/omniview-feature-ui-next`. The casks deliberately do not declare `auto_updates true`, so `brew upgrade` keeps working for installed builds that show no update prompt, including nightly and feature builds whose versions Homebrew could not compare with the installed app. When both update, the app updates in place, a later `brew upgrade` reinstalls the cask's version, and the app updates again if that version is older. The feature cask never links `omniview-dev` into your PATH. Uninstalling with `--zap` removes only that channel's data directory.
+
+After publishing the desktop update, **Feature Channel Build** starts **Publish feature Homebrew casks** on the default branch and waits for it. Follow the Homebrew link in the build summary. A stale public index fails the handoff after bounded retries rather than treating the previous cask as current. A Homebrew failure does not roll back the desktop feed. To retry without rebuilding, run the cask workflow on the default branch with the channel and version, or leave both blank to reconcile all active channels. Build completion and the hourly schedule also trigger reconciliation.
+
+The publisher requires the same `UPDATER_PUBLIC_KEYS` variable as the host and `HOMEBREW_TAP_TOKEN` with Contents write access to `omniviewdev/homebrew-tap`. It verifies the signed release and the universal DMG before advancing a cask. A changed checksum for an existing version, an older release or manual cask edits require review. Archiving a channel stops updates; it does not uninstall the app or delete the cask.
 
 On a feature host channel, plugins follow the same channel when a compatible release exists. A user's explicit plugin channel selection takes precedence. Stable plugin releases remain available when no matching feature release exists.
 

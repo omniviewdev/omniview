@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { deferred, manualClock, SENTINEL, type ManualClock } from '../../core/fields/testing';
+import { committed, deferred, manualClock, SENTINEL, type ManualClock } from '../../core/fields/testing';
 import type { FieldState } from '../../core/fields';
-import { createSettingsSession, type SettingsSession } from './session';
-import { fakeHost, hostSnapshot, type FakeHost } from './testing';
-import type { HostCommit, HostSnapshot, SettingsClient } from './types';
+import { createSettingsSession, type ScopeSession, type SettingsSession } from './session';
+import { category, fakeHost, hostSnapshot, setting, type FakeHost } from './testing';
+import { HOST_SCOPE, type HostCommit, type HostSetting, type HostSnapshot, type SettingsClient } from './types';
 
 // The session is the sheet's whole dealing with the host: it reads the snapshot, makes the form from it, sends what the person changes (one setting at a time, as it is changed), asks the host about a typed value,
 // and follows what changes elsewhere. These tests run the REAL form model over a host that answers from memory (`testing.ts`); nothing here is a mock of the model.
@@ -18,7 +18,7 @@ async function rig(initial: Record<string, unknown> = {}, stored: Record<string,
   return { session, host, clock };
 }
 
-function ready(session: SettingsSession) {
+function ready(session: ScopeSession) {
   const state = session.getState();
   if (state.phase !== 'ready') {
     throw new Error(`the session is ${state.phase}`);
@@ -86,6 +86,174 @@ describe('loading', () => {
     await clock.flush();
     expect(host.calls.snapshot).toBe(2);
   });
+
+  it('still retries a failed replacement read of Core without publishing the superseded snapshot', async () => {
+    const host = fakeHost();
+    const first = deferred<HostSnapshot>();
+    host.next.snapshot = async () => first.promise;
+    const clock = manualClock();
+    const session = createSettingsSession({ client: host.client, scheduler: clock.scheduler });
+    host.change('editor.fontSize', 20);
+    host.next.snapshot = async () => {
+      throw new Error('Offline');
+    };
+
+    first.resolve(hostSnapshot());
+    await clock.flush();
+    expect(session.getState().phase).toBe('failed');
+    await clock.advance(500);
+    expect(fieldOf(session, 'editor.fontSize').value).toBe(20);
+    expect(host.calls.snapshot).toBe(3);
+    session.dispose();
+  });
+});
+
+describe('plugin snapshot handoff', () => {
+  const provider = { id: 'provider', name: 'Provider', description: '', icon: '' };
+  const name = setting('name', 'text', 'Name', '', 'original');
+  const enabled = setting('enabled', 'toggle', 'Enabled', '', false);
+  const scope = { kind: 'plugin', pluginId: provider.id } as const;
+  const snapshot = (...fields: HostSetting[]): HostSnapshot => ({ categories: { plugin: category('plugin', 'Plugin', '', '', fields) } });
+
+  async function open(fields: HostSetting[], customize: (client: SettingsClient) => Partial<SettingsClient>) {
+    const host = fakeHost();
+    host.plugin(provider, fields);
+    const clock = manualClock();
+    const session = createSettingsSession({ client: { ...host.client, ...customize(host.client) }, scheduler: clock.scheduler });
+    await clock.flush();
+    const entry = session.plugins.getSnapshot().entries.find((item) => item.pluginId === provider.id);
+    if (!entry) {
+      throw new Error('Expected the plugin page.');
+    }
+
+    return { session, page: entry.session, clock, host };
+  }
+
+  it('acknowledges a persisted write without confirming the draft, and retries only the snapshot', async () => {
+    const warning = 'Settings were saved, but the provider is reloading. Its current view is unavailable.';
+    const readback = deferred<HostSnapshot>();
+    const writes: Array<Readonly<Record<string, unknown>>> = [];
+    let reads = 0;
+    const { session, page, clock } = await open([name], (client) => ({
+      commit: async (_scope, values) => {
+        writes.push(values);
+        // No changed event arrives. The missing readback alone requires another read.
+        return { snapshot: { categories: {} }, applied: true, uncertain: false, message: warning };
+      },
+      snapshot: async (which) => {
+        if (which.kind === 'plugin' && ++reads > 1) {
+          return reads === 2 ? readback.promise : snapshot({ ...name, value: 'canonical' });
+        }
+
+        return client.snapshot(which);
+      },
+    }));
+    const { form } = ready(page);
+    const confirmed: unknown[] = [];
+    form.subscribe(() => {
+      const field = form.field('name')!;
+      if (!field.dirty) {
+        confirmed.push(field.value);
+      }
+    });
+    form.setValue('name', SENTINEL);
+    expect(await form.commit('name')).toEqual({ status: 'applied' });
+    expect(confirmed).not.toContain(SENTINEL);
+    expect(page.getState()).toEqual({ phase: 'loading', warning });
+    expect(reads).toBe(2);
+    expect(form.setValue('name', 'stale')).toEqual({ status: 'refused', reason: 'disposed' });
+    expect(session.getState().phase).toBe('ready');
+
+    readback.reject(new Error('Provider restarting.'));
+    await clock.flush();
+    expect(page.getState()).toEqual({ phase: 'failed', warning });
+    page.load();
+    expect(page.getState()).toEqual({ phase: 'loading', warning });
+    await clock.flush();
+    expect(ready(page).form.field('name')).toMatchObject({ value: 'canonical', dirty: false });
+    expect(writes).toEqual([{ name: SENTINEL }]);
+    expect(reads).toBe(3);
+    session.dispose();
+  });
+
+  it('finishes the accepted save before replacing a reloaded schema, without waiting for another read', async () => {
+    const accepted = deferred<HostCommit>();
+    const writes: Array<Readonly<Record<string, unknown>>> = [];
+    const { session, page, host } = await open([enabled], () => ({
+      commit: async (_scope, values) => {
+        writes.push(values);
+        return accepted.promise;
+      },
+    }));
+    const { form } = ready(page);
+    const order: string[] = [];
+    form.subscribeTo((state) => state.fields.some((field) => field.busy), (busy) => {
+      if (!busy) {
+        order.push('settled');
+      }
+    });
+    page.subscribe(() => {
+      if (page.getState().phase === 'ready') {
+        order.push('replaced');
+      }
+    });
+    const first = committed(form.setValue('enabled', true));
+    const queued = committed(form.reset('enabled'));
+    accepted.resolve({ snapshot: snapshot({ ...enabled, value: true }, name), applied: true, uncertain: false, message: '' });
+    expect(await first).toEqual({ status: 'applied' });
+    expect(await queued).toEqual({ status: 'refused', reason: 'disposed' });
+    expect(order).toEqual(['settled', 'replaced']);
+    expect(form.setValue('enabled', false)).toEqual({ status: 'refused', reason: 'disposed' });
+    const next = ready(page);
+    expect(next.form.field('enabled')).toMatchObject({ value: true, dirty: false });
+    expect(next.form.field('name')?.value).toBe('original');
+    expect(writes).toEqual([{ enabled: true }]);
+    expect(host.pluginCalls.snapshot).toEqual([provider.id]);
+    session.dispose();
+  });
+
+  it('never publishes an initial schema superseded by a change, even while its replacement fails and retries', async () => {
+    const first = deferred<HostSnapshot>();
+    const second = deferred<HostSnapshot>();
+    let reads = 0;
+    const { session, page, host, clock } = await open([name], (client) => ({
+      snapshot: async (which) => {
+        if (which.kind === 'plugin') {
+          reads += 1;
+          if (reads === 1) {
+            return first.promise;
+          }
+
+          if (reads === 2) {
+            return second.promise;
+          }
+        }
+
+        return client.snapshot(which);
+      },
+    }));
+    const published: string[][] = [];
+    page.subscribe(() => {
+      const state = page.getState();
+      if (state.phase === 'ready') {
+        published.push(state.form.getSnapshot().fields.map((field) => field.id));
+      }
+    });
+    await host.client.commit(scope, { name: 'fresh' });
+    first.resolve(snapshot(enabled));
+    await clock.flush();
+    expect(reads).toBe(2);
+    expect(page.getState().phase).toBe('loading');
+    expect(published).toEqual([]);
+    second.reject(new Error('Provider restarting.'));
+    await clock.flush();
+    expect(page.getState().phase).toBe('failed');
+    page.load();
+    await clock.flush();
+    expect(published).toEqual([['name']]);
+    expect(ready(page).form.field('name')?.value).toBe('fresh');
+    session.dispose();
+  });
 });
 
 describe('a setting that applies when it is chosen', () => {
@@ -110,21 +278,94 @@ describe('a setting that applies when it is chosen', () => {
   });
 });
 
+describe('material reset', () => {
+  it('serializes one group transaction, without locking unrelated settings or sending a second reset', async () => {
+    const host = fakeHost({ 'appearance.windowMaterial': 'glass', 'appearance.menuOpacity': 55 });
+    const clock = manualClock();
+    const release = deferred<void>();
+    const client: SettingsClient = {
+      ...host.client,
+      commit: async (scope, values) => {
+        if (Object.keys(values).length > 1) {
+          await release.promise;
+        }
+
+        return host.client.commit(scope, values);
+      },
+    };
+    const session = createSettingsSession({ client, scheduler: clock.scheduler });
+    await clock.flush();
+    const { form } = ready(session);
+    const reset = session.resetMaterial();
+    expect(form.setValue('appearance.menuOpacity', 61)).toEqual({ status: 'refused', reason: 'locked' });
+    expect(await session.resetMaterial()).toBe(false);
+    form.setValue('appearance.density', 'compact');
+    await clock.flush();
+    release.resolve();
+    expect(await reset).toBe(true);
+    await clock.flush();
+    expect(host.calls.commit).toEqual([
+      { 'appearance.density': 'compact' },
+      { 'appearance.windowMaterial': 'opaque', 'appearance.glassStyle': 'regular', 'appearance.chromeOpacity': 62, 'appearance.contentOpacity': 94, 'appearance.menuOpacity': 90, 'appearance.sheetOpacity': 96 },
+    ]);
+    expect(fieldOf(session, 'appearance.density').value).toBe('compact');
+    expect(fieldOf(session, 'appearance.windowMaterial').value).toBe('opaque');
+    expect(await session.resetMaterial()).toBe(false);
+    expect(host.calls.commit).toHaveLength(2);
+    session.dispose();
+  });
+
+  it('leaves the applied values intact after a refusal, and restores the controls for another attempt', async () => {
+    const { session, host } = await rig({ 'appearance.windowMaterial': 'translucent', 'appearance.contentOpacity': 32 });
+    host.next.commit = async () => {
+      throw new Error('unreachable');
+    };
+
+    expect(await session.resetMaterial()).toBe(false);
+    expect(fieldOf(session, 'appearance.contentOpacity')).toMatchObject({ value: 32, enabled: true, dirty: false });
+    expect(await session.resetMaterial()).toBe(true);
+    expect(fieldOf(session, 'appearance.contentOpacity')).toMatchObject({ value: 94, enabled: false });
+    session.dispose();
+  });
+});
+
+describe('revert to what the window opened with', () => {
+  it('writes every changed setting back in one commit, and counts only the ones the host holds differently', async () => {
+    const { session, host, clock } = await rig({ 'appearance.density': 'comfortable' });
+    const ids = ['appearance.density', 'appearance.windowMaterial'];
+    expect(session.changedSinceOpen(ids)).toEqual([]);
+    const { form } = ready(session);
+    form.setValue('appearance.density', 'compact');
+    await clock.flush();
+    form.setValue('appearance.windowMaterial', 'translucent');
+    await clock.flush();
+    expect(session.changedSinceOpen(ids)).toEqual(ids);
+    const commits = host.calls.commit.length;
+    expect(await session.revertToOpen(ids)).toBe(true);
+    await clock.flush();
+    expect(host.calls.commit).toHaveLength(commits + 1);
+    expect(host.calls.commit.at(-1)).toEqual({ 'appearance.density': 'comfortable', 'appearance.windowMaterial': 'opaque' });
+    expect(session.changedSinceOpen(ids)).toEqual([]);
+    expect(await session.revertToOpen(ids)).toBe(false);
+    session.dispose();
+  });
+});
+
 describe('a setting that is typed', () => {
   it('is asked of the host when it is committed, and then sent', async () => {
     const { session, host, clock } = await rig();
     const { form } = ready(session);
-    form.setValue('developer.marketplace_url', 'https://mkt.example.com');
+    form.setValue('developer.registry_url', 'https://mkt.example.com');
     expect(host.calls.commit).toEqual([]);
-    await form.commit('developer.marketplace_url');
+    await form.commit('developer.registry_url');
     await clock.flush();
-    expect(host.calls.validate).toEqual([['developer.marketplace_url', 'https://mkt.example.com']]);
-    expect(host.calls.commit).toEqual([{ 'developer.marketplace_url': 'https://mkt.example.com' }]);
-    expect(fieldOf(session, 'developer.marketplace_url')).toMatchObject({ dirty: false, validation: 'valid' });
+    expect(host.calls.validate).toEqual([['developer.registry_url', 'https://mkt.example.com']]);
+    expect(host.calls.commit).toEqual([{ 'developer.registry_url': 'https://mkt.example.com' }]);
+    expect(fieldOf(session, 'developer.registry_url')).toMatchObject({ dirty: false, validation: 'valid' });
   });
 
   it('says the host\'s own words when it refuses the value, keeps what was typed, and sends nothing', async () => {
-    const { session, host, clock } = await rig();
+    const { session, host, clock } = await rig({ 'developer.pprof_enabled': true });
     host.next.validate = () => ({ valid: false, code: 'port_range', message: 'Enter a whole-number port from 0 to 65535.' });
     const { form } = ready(session);
     form.setValue('developer.pprof_port', '70000');
@@ -169,12 +410,12 @@ describe('a setting that is typed', () => {
 
   it('takes the value the host says it stored when that is not what was sent', async () => {
     const { session, host, clock } = await rig();
-    host.next.commit = async () => ({ snapshot: hostSnapshot({ 'developer.marketplace_url': 'https://canonical.example.com' }), applied: true, uncertain: false, message: '' });
+    host.next.commit = async () => ({ snapshot: hostSnapshot({ 'developer.registry_url': 'https://canonical.example.com' }), applied: true, uncertain: false, message: '' });
     const { form } = ready(session);
-    form.setValue('developer.marketplace_url', ' https://canonical.example.com ');
-    await form.commit('developer.marketplace_url');
+    form.setValue('developer.registry_url', ' https://canonical.example.com ');
+    await form.commit('developer.registry_url');
     await clock.flush();
-    expect(fieldOf(session, 'developer.marketplace_url')).toMatchObject({ value: 'https://canonical.example.com', dirty: false });
+    expect(fieldOf(session, 'developer.registry_url')).toMatchObject({ value: 'https://canonical.example.com', dirty: false });
   });
 });
 
@@ -201,7 +442,7 @@ describe('refresh', () => {
 
 describe('what a screen reader is told', () => {
   it('is a new error raised on commit, once, as "Field: message" (S127), in the session\'s own live message', async () => {
-    const { session, host, clock } = await rig();
+    const { session, host, clock } = await rig({ 'developer.pprof_enabled': true });
     expect(session.announcements.getSnapshot()).toEqual({ text: '', serial: 0 });
     const heard: string[] = [];
     session.announcements.subscribe(() => heard.push(session.announcements.getSnapshot().text));
@@ -210,7 +451,7 @@ describe('what a screen reader is told', () => {
     form.setValue('developer.pprof_port', '70000');
     await form.commit('developer.pprof_port');
     await clock.flush();
-    expect(heard).toEqual(['Host profiling port: Enter a whole-number port from 0 to 65535.']);
+    expect(heard).toEqual(['Profiling port: Enter a whole-number port from 0 to 65535.']);
     expect(session.announcements.getSnapshot().serial).toBe(1);
   });
 });
@@ -269,6 +510,53 @@ describe('a change made elsewhere while the sheet is open', () => {
     expect(session.elsewhere.getSnapshot()).toEqual({});
   });
 
+  it('does not ask the host again for a commit that wrote only to categories it draws no setting of: the layout page is one command, and the layout document is the window\'s own', async () => {
+    const layout = category('layout', 'Layout', '', 'LuLayoutTemplate', [setting('document', 'text', 'Layout', '', '{"version":1,"revision":0}', { editor: 'host:layout' })]);
+    const host = fakeHost();
+    const clock = manualClock();
+    const client: SettingsClient = { ...host.client, snapshot: async (scope) => {
+      const answer = await host.client.snapshot(scope);
+      return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, layout } } : answer;
+    } };
+    const session = createSettingsSession({ client, scheduler: clock.scheduler });
+    await clock.flush();
+    expect(ready(session).model.pages.map((page) => page.id)).toContain('layout');
+    expect(host.calls.snapshot).toBe(1);
+
+    host.change('layout.document', '{"version":1,"revision":1}');
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(1);
+    host.change('editor.fontSize', 16);
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(2);
+    await host.client.commit(HOST_SCOPE, { 'layout.document': '{"version":1,"revision":2}', 'terminal.fontSize': 18 });
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(3);
+    expect(fieldOf(session, 'editor.fontSize')).toMatchObject({ value: 16, dirty: false });
+  });
+
+  it('does not ask the host again for a commit of the keyboard bindings, which the Keyboard page edits itself: the form draws no setting of that category', async () => {
+    const keymap = category('keymap', 'Keyboard', '', 'LuKeyboard', [setting('bindings', 'text', 'Keyboard bindings', '', '{"version":2,"revision":0,"active":"omniview","schemes":[]}', { editor: 'host:keymap' })]);
+    const host = fakeHost();
+    const clock = manualClock();
+    const client: SettingsClient = { ...host.client, snapshot: async (scope) => {
+      const answer = await host.client.snapshot(scope);
+      return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, keymap } } : answer;
+    } };
+    const session = createSettingsSession({ client, scheduler: clock.scheduler });
+    await clock.flush();
+    expect(ready(session).model.pages.find((page) => page.id === 'keymap')).toMatchObject({ title: 'Keyboard', fields: [] });
+    expect(host.calls.snapshot).toBe(1);
+
+    host.change('keymap.bindings', '{"version":2,"revision":1,"active":"omniview","schemes":[]}');
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(1);
+    host.change('editor.fontSize', 16);
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(2);
+    expect(fieldOf(session, 'editor.fontSize')).toMatchObject({ value: 16, dirty: false });
+  });
+
   it('leaves a field that has a draft as the person typed it, and says it changed', async () => {
     const { session, host, clock } = await rig();
     const { form } = ready(session);
@@ -318,52 +606,53 @@ describe('a change made elsewhere while the sheet is open', () => {
     host.next.snapshot = async () => stale.promise;
     host.change('editor.fontSize', 12);
     // The person commits another value while the host's answer is on its way.
-    form.setValue('developer.marketplace_url', 'https://mkt.example.com');
-    await form.commit('developer.marketplace_url');
+    form.setValue('developer.registry_url', 'https://mkt.example.com');
+    await form.commit('developer.registry_url');
     await clock.flush();
     stale.resolve(hostSnapshot({ 'editor.fontSize': 12 }));
     await clock.flush();
-    expect(fieldOf(session, 'developer.marketplace_url').value).toBe('https://mkt.example.com');
-    expect(host.values.get('developer.marketplace_url')).toBe('https://mkt.example.com');
+    expect(fieldOf(session, 'developer.registry_url').value).toBe('https://mkt.example.com');
+    expect(host.values.get('developer.registry_url')).toBe('https://mkt.example.com');
     expect(fieldOf(session, 'editor.fontSize').value).toBe(12);
   });
 });
 
 describe('secrets', () => {
   it('start from the host\'s fact that one is saved, and a snapshot never carries what it is', async () => {
-    const { session } = await rig({}, { 'telemetry.auth_value': true });
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'set', changed: false });
-    expect(fieldOf(session, 'telemetry.loki_auth_value').secret).toEqual({ presence: 'unset', changed: false });
+    const { session } = await rig({}, { 'telemetry.endpoint_header': true });
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'set', changed: false });
+    const none = await rig();
+    expect(fieldOf(none.session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'unset', changed: false });
   });
 
   it('are sent once, as typed, and the host\'s fact then says one is saved; the form holds no copy of it', async () => {
     const { session, host, clock } = await rig();
     const { form } = ready(session);
-    form.setValue('telemetry.auth_value', SENTINEL);
-    await form.commit('telemetry.auth_value');
+    form.setValue('telemetry.endpoint_header', SENTINEL);
+    await form.commit('telemetry.endpoint_header');
     await clock.flush();
-    expect(host.calls.commit).toEqual([{ 'telemetry.auth_value': SENTINEL }]);
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'set', changed: false });
+    expect(host.calls.commit).toEqual([{ 'telemetry.endpoint_header': SENTINEL }]);
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'set', changed: false });
     expect(JSON.stringify(form.getSnapshot())).not.toContain(SENTINEL);
     expect(JSON.stringify(form.serialise())).not.toContain(SENTINEL);
     expect(form.stats().secrets).toBe(0);
   });
 
   it('are cleared by saving nothing, and then the host says none is saved', async () => {
-    const { session, host, clock } = await rig({}, { 'telemetry.auth_value': true });
+    const { session, host, clock } = await rig({}, { 'telemetry.endpoint_header': true });
     const { form } = ready(session);
-    form.setValue('telemetry.auth_value', '');
-    await form.commit('telemetry.auth_value');
+    form.setValue('telemetry.endpoint_header', '');
+    await form.commit('telemetry.endpoint_header');
     await clock.flush();
-    expect(host.calls.commit).toEqual([{ 'telemetry.auth_value': '' }]);
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'unset', changed: false });
+    expect(host.calls.commit).toEqual([{ 'telemetry.endpoint_header': '' }]);
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'unset', changed: false });
   });
 
   it('follow the host when another window sets or clears one', async () => {
     const { session, host, clock } = await rig();
-    await host.client.commit({ 'telemetry.loki_auth_value': 'x' });
+    await host.client.commit(HOST_SCOPE, { 'telemetry.endpoint_header': 'x' });
     await clock.flush();
-    expect(fieldOf(session, 'telemetry.loki_auth_value').secret?.presence).toBe('set');
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret?.presence).toBe('set');
   });
 });
 
@@ -396,30 +685,30 @@ describe('disposing', () => {
 describe('a secret typed while the other window changes it', () => {
   // The other window sets or clears the secret: only the host's fact about it moves (`stored`), there is no value to compare. What is typed stays, and the field says so without saying any text.
   const otherWindowClears = async (host: FakeHost, id: string): Promise<void> => {
-    await host.client.commit({ [id]: '' });
+    await host.client.commit(HOST_SCOPE, { [id]: '' });
     host.change(id, '');
   };
 
   it('keeps what was typed and says so, with no text in the note, until the draft goes', async () => {
-    const { session, host, clock } = await rig({}, { 'telemetry.auth_value': true });
+    const { session, host, clock } = await rig({}, { 'telemetry.endpoint_header': true });
     const { form } = ready(session);
-    form.setValue('telemetry.auth_value', SENTINEL);
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'set', changed: true });
-    await otherWindowClears(host, 'telemetry.auth_value');
+    form.setValue('telemetry.endpoint_header', SENTINEL);
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'set', changed: true });
+    await otherWindowClears(host, 'telemetry.endpoint_header');
     await clock.flush();
     const notes = session.elsewhere.getSnapshot();
-    expect(Object.hasOwn(notes, 'telemetry.auth_value')).toBe(true);
+    expect(Object.hasOwn(notes, 'telemetry.endpoint_header')).toBe(true);
     expect(JSON.stringify(notes)).not.toContain(SENTINEL);
-    expect(fieldOf(session, 'telemetry.auth_value').secret).toEqual({ presence: 'unset', changed: true });
-    form.revert('telemetry.auth_value');
+    expect(fieldOf(session, 'telemetry.endpoint_header').secret).toEqual({ presence: 'unset', changed: true });
+    form.revert('telemetry.endpoint_header');
     await clock.flush();
     expect(session.elsewhere.getSnapshot()).toEqual({});
     expect(form.stats().secrets).toBe(0);
   });
 
   it('says nothing when the host\'s fact about the secret did not change', async () => {
-    const { session, host, clock } = await rig({}, { 'telemetry.auth_value': true });
-    ready(session).form.setValue('telemetry.auth_value', SENTINEL);
+    const { session, host, clock } = await rig({}, { 'telemetry.endpoint_header': true });
+    ready(session).form.setValue('telemetry.endpoint_header', SENTINEL);
     host.change('editor.fontSize', 18);
     await clock.flush();
     expect(session.elsewhere.getSnapshot()).toEqual({});
@@ -435,7 +724,7 @@ describe('a question the host did not answer', () => {
     let asks = 0;
     const client: SettingsClient = {
       ...host.client,
-      snapshot: async () => {
+      snapshot: async (scope) => {
         asks += 1;
         if (down.hang) {
           return new Promise<HostSnapshot>(() => undefined);
@@ -445,7 +734,7 @@ describe('a question the host did not answer', () => {
           throw new Error('the host did not answer');
         }
 
-        return host.client.snapshot();
+        return host.client.snapshot(scope);
       },
     };
     const session = createSettingsSession({ client, scheduler: clock.scheduler });

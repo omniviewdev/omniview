@@ -6,8 +6,8 @@ import type { SyntheticFeed } from '../../../../packages/kit/src/components/LogV
 import type { Probe } from '../harness';
 import Kit, { probe } from './Kit';
 
-/** `profiled` wraps the kit in a Profiler that counts its commits into `window.__benchProfileCommits` (the cross-check of the DevTools hook's count). */
-export function mountKit(stage: HTMLElement, feed: SyntheticFeed, profiled: boolean, toolbar: boolean): { probe: Probe; unmount: () => void } {
+/** `profiled` wraps the kit in a Profiler that counts its commits into `window.__benchProfileCommits` (the cross-check of the DevTools hook's count). `host` mounts it where the order cells drive it (see Kit.tsx). `wrap` makes the list wrap its lines. */
+export function mountKit(stage: HTMLElement, feed: SyntheticFeed, profiled: boolean, toolbar: boolean, host: boolean, wrap: boolean): { probe: Probe; unmount: () => void } {
   const root = createRoot(stage);
   root.render(
     profiled ? (
@@ -17,10 +17,10 @@ export function mountKit(stage: HTMLElement, feed: SyntheticFeed, profiled: bool
           window.__benchProfileCommits = (window.__benchProfileCommits ?? 0) + 1;
         }}
       >
-        <Kit feed={feed} toolbar={toolbar} />
+        <Kit feed={feed} toolbar={toolbar} host={host} wrap={wrap} />
       </Profiler>
     ) : (
-      <Kit feed={feed} toolbar={toolbar} />
+      <Kit feed={feed} toolbar={toolbar} host={host} wrap={wrap} />
     ),
   );
   return {

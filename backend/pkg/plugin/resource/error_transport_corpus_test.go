@@ -7,10 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Optional artifact is consumed by the runtime parser transport acceptance test.
+// Optional artifact is consumed by the runtime parser transport acceptance test. The first cases are what a provider says, and the host
+// tells back; the last are what the host itself refuses a start with (credential_hook.go), which no provider can say: the corpus holds
+// them so that the parser's reading of their words is held to what the host says.
 func TestC02ErrorTransportCorpus(t *testing.T) {
 	cases := []struct {
 		code, uri string
@@ -21,9 +24,9 @@ func TestC02ErrorTransportCorpus(t *testing.T) {
 		t.Run(tc.code, func(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
 			provider := &mockProvider{}
-			provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 				return resource.Catalog{}, &resource.ResourceOperationError{Code: tc.code, Title: "secret-title", Message: "secret-detail"}
-			}
+			})
 			registerMockPlugin(ctrl, "neutral", setupGRPCProvider(t, provider))
 			_, err := ctrl.Catalog(testInvocationContext(), "neutral", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "route"}})
 			app := requireAppError(t, err)
@@ -33,7 +36,25 @@ func TestC02ErrorTransportCorpus(t *testing.T) {
 			if (tc.code == "FORBIDDEN" || tc.code == "UNAUTHORIZED" || tc.code == "PROVIDER_ERROR") && strings.Contains(app.Error(), "secret") {
 				t.Fatal("unsafe actual transport error")
 			}
-			corpus = append(corpus, map[string]any{"wire": app.Error(), "code": tc.code, "type": tc.uri, "status": tc.status})
+			corpus = append(corpus, map[string]any{"wire": app.Error(), "code": tc.code, "class": apperror.ClassOf(tc.code), "type": tc.uri, "status": tc.status})
+		})
+	}
+	for _, host := range []struct {
+		code    string
+		refusal CredentialRefusalError
+	}{
+		{apperror.CodeCredentialStoreUnreadable, ErrCredentialStoreUnreadable},
+		{apperror.CodeCredentialRecordDamaged, ErrCredentialRecordDamaged},
+		{apperror.CodeCredentialRemovalListUnusable, ErrCredentialRemovalListUnusable},
+		{apperror.CodeCredentialIssuerUnavailable, ErrCredentialIssuerUnavailable},
+		{apperror.CodeCredentialUnusable, ErrCredentialUnusable},
+	} {
+		t.Run(host.code, func(t *testing.T) {
+			app := apperror.ForResource(credentialRefusal(t.Context(), host.refusal), "host-request")
+			if app.Code != host.code || app.Type != apperror.TypeCredentialStoreUnavailable || app.Status != 424 || app.RequestID == "" {
+				t.Fatalf("lost the host's own refusal: %s", app.Error())
+			}
+			corpus = append(corpus, map[string]any{"wire": app.Error(), "code": host.code, "class": app.Class, "type": app.Type, "status": app.Status})
 		})
 	}
 	if path := os.Getenv("C02_ERROR_CORPUS"); path != "" {

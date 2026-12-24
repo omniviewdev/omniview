@@ -8,6 +8,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,23 +49,28 @@ func TestFatalSourceTransportRetiresOnlyOwnedActivityProducer(t *testing.T) {
 	pm.activities = &activityBinding{service: service, processes: make(map[string]activityProcess)}
 	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{})
 	old := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{})
+	signals := &trackingController{}
+	pm.connlessControllers = make(map[capability.Capability]plugintypes.Controller)
+	pm.connlessControllers[capability.Signals] = signals
 	pm.records["p"] = &plugintypes.PluginRecord{ID: "p", Backend: backend, Phase: lifecycle.PhaseRunning}
 	reporter := service.Reporter("p", "generation")
 	stopped := false
 	pm.activities.processes["p"] = activityProcess{generation: "generation", stop: func() { stopped = true }}
-	spec := sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Work"}}
-	_, err := reporter.BeginTask(context.Background(), spec)
+	request := sdkactivity.BeginTaskRequest{Spec: sdkactivity.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Work"}}}
+	_, err := reporter.BeginTask(context.Background(), request)
 	require.NoError(t, err)
 
 	pm.markFatalSourceTransport("p", old, func(commit func()) bool { commit(); return true })
 	pm.markFatalSourceTransport("p", backend, func(func()) bool { return false })
 	require.False(t, stopped)
-	_, err = reporter.BeginTask(context.Background(), spec)
+	require.Empty(t, signals.stopCalls, "a report of a replaced process, or of one the reporter no longer owns, takes no provider")
+	_, err = reporter.BeginTask(context.Background(), request)
 	require.NoError(t, err)
 
 	pm.markFatalSourceTransport("p", backend, func(commit func()) bool { commit(); return true })
 	require.True(t, stopped)
-	_, err = reporter.BeginTask(context.Background(), spec)
+	require.Equal(t, []string{"p"}, signals.stopCalls)
+	_, err = reporter.BeginTask(context.Background(), request)
 	require.Error(t, err)
 }
 

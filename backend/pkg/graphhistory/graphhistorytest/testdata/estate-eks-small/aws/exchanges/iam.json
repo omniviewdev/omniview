@@ -1,0 +1,60 @@
+[
+  {
+    "service": "iam",
+    "region": "eu-west-1",
+    "operation": "ListRoles",
+    "origin": "floci",
+    "request": {
+      "method": "POST",
+      "path": "/",
+      "contentType": "application/x-www-form-urlencoded",
+      "body": [
+        "Action=ListRoles&",
+        "Version=2010-05-08"
+      ]
+    },
+    "response": {
+      "status": 200,
+      "contentType": "application/xml",
+      "body": [
+        "<ListRolesResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\">",
+        "<ListRolesResult>",
+        "<Roles>",
+        "<member>",
+        "<Path>/</Path>",
+        "<RoleName>estate-eks-small-cluster</RoleName>",
+        "<RoleId>AROA0A1B2C3D4E5F60001</RoleId>",
+        "<Arn>arn:aws:iam::111122223333:role/estate-eks-small-cluster</Arn>",
+        "<CreateDate>2026-12-01T09:00:00.000Z</CreateDate>",
+        "<MaxSessionDuration>3600</MaxSessionDuration>",
+        "<AssumeRolePolicyDocument>{&quot;Version&quot;:&quot;2012-10-17&quot;,&quot;Statement&quot;:[{&quot;Effect&quot;:&quot;Allow&quot;,&quot;Principal&quot;:{&quot;Service&quot;:&quot;eks.amazonaws.com&quot;},&quot;Action&quot;:&quot;sts:AssumeRole&quot;}]}</AssumeRolePolicyDocument>",
+        "</member>",
+        "<member>",
+        "<Path>/</Path>",
+        "<RoleName>estate-eks-small-nodes</RoleName>",
+        "<RoleId>AROA0A1B2C3D4E5F60002</RoleId>",
+        "<Arn>arn:aws:iam::111122223333:role/estate-eks-small-nodes</Arn>",
+        "<CreateDate>2026-12-01T09:00:00.000Z</CreateDate>",
+        "<MaxSessionDuration>3600</MaxSessionDuration>",
+        "<AssumeRolePolicyDocument>{&quot;Version&quot;:&quot;2012-10-17&quot;,&quot;Statement&quot;:[{&quot;Effect&quot;:&quot;Allow&quot;,&quot;Principal&quot;:{&quot;Service&quot;:&quot;eks.amazonaws.com&quot;},&quot;Action&quot;:&quot;sts:AssumeRole&quot;}]}</AssumeRolePolicyDocument>",
+        "</member>",
+        "<member>",
+        "<Path>/</Path>",
+        "<RoleName>shop-web-irsa</RoleName>",
+        "<RoleId>AROA0A1B2C3D4E5F60003</RoleId>",
+        "<Arn>arn:aws:iam::111122223333:role/shop-web-irsa</Arn>",
+        "<CreateDate>2026-12-01T09:00:00.000Z</CreateDate>",
+        "<MaxSessionDuration>3600</MaxSessionDuration>",
+        "<AssumeRolePolicyDocument>{&quot;Version&quot;:&quot;2012-10-17&quot;,&quot;Statement&quot;:[{&quot;Effect&quot;:&quot;Allow&quot;,&quot;Principal&quot;:{&quot;Federated&quot;:&quot;arn:aws:iam::111122223333:oidc-provider/oidc.eks.eu-west-1.amazonaws.com/id/0A1B2C3D4E5F60718293A4B5C6D7E8F9&quot;},&quot;Action&quot;:&quot;sts:AssumeRoleWithWebIdentity&quot;}]}</AssumeRolePolicyDocument>",
+        "</member>",
+        "</Roles>",
+        "<IsTruncated>false</IsTruncated>",
+        "</ListRolesResult>",
+        "<ResponseMetadata>",
+        "<RequestId>11111111-1111-4111-8111-111111111111</RequestId>",
+        "</ResponseMetadata>",
+        "</ListRolesResponse>"
+      ]
+    }
+  }
+]

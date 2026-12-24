@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -92,6 +93,36 @@ func (pm *pluginManager) GetPluginProfilingStatuses() []PluginProfilingStatus {
 		}
 	}
 	return statuses
+}
+
+// PluginProfilingURL returns the base URL of the profiler of the running plugin pluginID, such as
+// http://127.0.0.1:41233/debug/pprof/. It fails, with the reason, when the plugin does not run,
+// has an SDK without the profiling RPC, or was not started with plugin profiling.
+func (pm *pluginManager) PluginProfilingURL(ctx context.Context, pluginID string) (string, error) {
+	pm.recordsMu.RLock()
+	record := pm.records[pluginID]
+	var snapshot profilingBackendSnapshot
+	running := record != nil && record.Phase == lifecycle.PhaseRunning && record.Backend != nil
+	if running {
+		snapshot = profilingBackendSnapshot{id: pluginID, record: record, backend: record.Backend}
+	}
+	pm.recordsMu.RUnlock()
+	if !running {
+		return "", fmt.Errorf("plugin %q is not running", pluginID)
+	}
+	ctx, cancel := context.WithTimeout(ctx, pluginProfilingTimeout)
+	defer cancel()
+	result := queryPluginProfiling(ctx, snapshot)
+	switch {
+	case !result.Supported:
+		return "", fmt.Errorf("the plugin's SDK has no profiling RPC: %s", result.Error)
+	case result.Running && result.URL != "":
+		return result.URL, nil
+	case result.Error != "":
+		return "", fmt.Errorf("the plugin's profiler is not running: %s", result.Error)
+	default:
+		return "", errors.New("the plugin's profiler is not running (plugin profiling is off)")
+	}
 }
 
 func queryPluginProfiling(ctx context.Context, snapshot profilingBackendSnapshot) PluginProfilingStatus {

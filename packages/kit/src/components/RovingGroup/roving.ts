@@ -46,8 +46,13 @@ export function applyStop(items: readonly HTMLElement[], at: number): void {
   });
 }
 
-/** Puts the tab stop of a group where it belongs now. */
-export function settle(host: HTMLElement, remembered: number | null): void {
+/**
+ * Puts the tab stop of a group where it belongs now, and answers which item to remember. The item that has the focus is the stop, wherever it stands: a list that is reordered while a person is in it (a rail, the Columns chooser) moves the
+ * items under the index the group remembered, and the focus goes with the item, so the index would name a neighbour. With the focus elsewhere the stop is where `remembered` says, else where the states say (`stopIndex`).
+ */
+export function settle(host: HTMLElement, remembered: number | null): number | null {
   const items = rovingItems(host);
-  applyStop(items, stopIndex(items, remembered));
+  const focused = items.findIndex((item) => item === host.ownerDocument.activeElement);
+  applyStop(items, focused >= 0 ? focused : stopIndex(items, remembered));
+  return focused >= 0 ? focused : remembered;
 }

@@ -3,16 +3,18 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
-import { KindTile, type KindTileTone } from '../KindTile';
-import { menuTrigger, useMenu } from '../Menu';
-import { Status, type StatusRole } from '../Status';
+import type { KindTileTone } from '../KindTile';
+import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
+import { ResourceGlyph } from '../ResourceGlyph';
+import { StaleIndicator } from '../StaleIndicator';
+import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { laneMode } from './lane';
-import { overflowItems, type MenuEntry } from './overflow';
+import { isDisabled, overflowItems, withAdded, type OverflowEntry } from './overflow';
 import type { PageOperation } from './operation';
 import styles from './PageHeader.module.css';
 import { PageOperationView } from './PageOperation';
 
-/** A command of the header: a native button named by its label. */
+/** A command of the header: a native button named by its label, or, with targets, a menu button. */
 export type PageHeaderCommand = {
   /** Names the command among the others, stably. An overflow item with the same id is dropped: a menu never repeats a button. */
   readonly id: string;
@@ -25,10 +27,17 @@ export type PageHeaderCommand = {
   readonly disabledReason?: string | undefined;
   /** The command's own request is in flight: `aria-busy` at once, and the loader after a second. */
   readonly busy?: boolean | undefined;
+  /**
+   * The targets the command can act on, when it acts on one of several: the kit Menu's items, so that a target has its glyph, a state text (`metadata`) and, when it cannot be used, the reason as a `disabled` string (its tip), set in groups
+   * and apart by separators as a menu draws them. With at least one item the command is a menu button: its label, a chevron after it, and the window's `MenuHost` opens these items when it is pressed. The press does not call `onSelect`;
+   * the chosen target's own `onSelect` runs once the menu has closed. `onSelect` stays: it is what the command does without targets. A command with a `disabledReason` draws the chevron and opens nothing. No `menu`, or an empty one, is the plain
+   * button. A secondary command that goes into the overflow menu goes in as a submenu of its targets. The utility is icon-only and does not read it.
+   */
+  readonly menu?: readonly MenuItem[] | undefined;
 };
 
-/** An item of the overflow menu. */
-export type PageHeaderMenuItem = MenuEntry;
+/** An entry of the overflow menu: one that runs (the kit Menu's action fields: `icon`, `disabled` as a flag or a reason, `destructive`, `onSelect`) or, with `items` and no `onSelect`, one that opens a submenu of the caller's own kit Menu items; with an optional separator before it. */
+export type PageHeaderMenuItem = OverflowEntry;
 
 /** The commands of the header, in the one order the design allows (design 12 PH2): they are drawn in this order and no other. */
 export type PageHeaderCommands = {
@@ -40,7 +49,7 @@ export type PageHeaderCommands = {
   readonly danger?: PageHeaderCommand | undefined;
   /** One icon-only command, Refresh, before the overflow. */
   readonly utility?: PageHeaderCommand | undefined;
-  /** The overflow menu's items. The trigger is always the last control; with no item left there is no trigger. */
+  /** The overflow menu's entries, each one that runs or one that opens a submenu. The trigger is always the last control; with no entry left there is no trigger. */
   readonly menu?: readonly PageHeaderMenuItem[] | undefined;
 };
 
@@ -51,11 +60,11 @@ export type PageHeaderCrumb = {
   readonly onSelect?: (() => void) | undefined;
 };
 
-type PageHeaderProgressState = { readonly role: 'progress'; readonly queued?: boolean | undefined };
+type PageHeaderProgressState = { readonly role: 'progress'; readonly queued?: boolean | undefined; readonly motion?: 'auto' | 'still' | undefined };
 type PageHeaderStaticState = { readonly role: Exclude<StatusRole, 'progress'> };
 
 /** The lifecycle state, first in the identity line: the platform's own word and the role that chooses its glyph (design 13 SR1). */
-export type PageHeaderState = { readonly label: string } & (PageHeaderProgressState | PageHeaderStaticState);
+export type PageHeaderState = { readonly label: string; readonly refinement?: StatusRefinement | undefined } & (PageHeaderProgressState | PageHeaderStaticState);
 
 /** A fact of the identity line: its text, optionally a glyph before it and a Copy button after it. */
 export type PageHeaderFact = {
@@ -76,8 +85,16 @@ export type PageHeaderProps = {
   readonly level?: 1 | 2 | 3 | 4 | undefined;
   /** The back path: a breadcrumb above the title. */
   readonly path?: readonly PageHeaderCrumb[] | undefined;
-  /** The tile of the page's kind, 20 px before the title: it differs by kind (design 13 GL1). */
-  readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined } | undefined;
+  /**
+   * The tile of the page's kind, before the title: it differs by kind (design 13 GL1). It is 32 px and stands beside the title and the identity line both when the header has an identity line (a state, a fact, a reason or a note), and the
+   * 20 px glyph beside the title when it has none. `visual` and `type` are the keys of the object's and its type's resolved visuals (`ResourceGlyph`); the glyph and tone are the fallback, and the tile's geometry never changes with them.
+   */
+  readonly tile?: {
+    readonly icon: IconName;
+    readonly tone?: KindTileTone | undefined;
+    readonly visual?: string | undefined;
+    readonly type?: string | undefined;
+  } | undefined;
   /** The lifecycle state, first in the identity line. */
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a kind, a group, an age); more are not drawn. */
@@ -85,12 +102,31 @@ export type PageHeaderProps = {
   /** One plain muted line instead of facts (a flow's "Name and group · step 1 of 3"). */
   readonly note?: string | undefined;
   readonly commands?: PageHeaderCommands | undefined;
+  /** Change when open command menus belong to a retired scope. Dismisses them without remounting the header. */
+  readonly menuRevision?: string | undefined;
+  /**
+   * What a caller adds to the overflow menu: after every item of the header's own and behind one separator, so that it can neither reorder nor remove them. `present` is known while the header renders and says that `items` has something to add, so that a
+   * header with no item of its own still draws its trigger for these alone. `items` is called each time the menu opens, with the header's own items to read (a label not to repeat), and answers the items to add or a source of them that keeps the open menu current.
+   * Its `data-*` go to the trigger (a probe, an overlay of the places a menu can be extended) and never replace the trigger's own.
+   */
+  readonly extendMenu?: ({
+    readonly present: boolean;
+    readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+  } & DataAttributes) | undefined;
   /**
    * The operation slot. Absent: there is no slot. `null`: the slot, at rest: no width and no line of its own, the anchor at the end of the identity
    * line (of the title row when the header has none). A record: its presenter shows in the slot, 360 px wide (480 px from 1000 px of page width), and
    * nothing below the header moves when it starts, ends, fails, retries or clears.
    */
   readonly operation?: PageOperation | null | undefined;
+  /**
+   * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, in the lane before Refresh, which is how the person asks again. The mark appears once `stale` has stayed set for `graceMs`
+   * (`STALE_GRACE_MS` when absent) and goes with it, so a change that is current again within the grace is never seen. `label` is its accessible name and its tip: what may be out of date and what to do about it.
+   * The lane's mode is decided without the mark, in its grace and after it, so that it does not change when the mark comes and goes (a Refresh would move the header at every narrow width): where the lane is full, the mark takes its 28 px from the title, which clips. From the moment `stale` is
+   * set the labelled commands and the overflow entries are unavailable for `label`: they act on what may be out of date, and they keep their place and their face, so nothing moves when they go or come back. That reason is the mark's to say, so it is not written in the identity line,
+   * where a line that came and went with it would move the page. Refresh is the page's own and is left as it is given.
+   */
+  readonly stale?: { readonly label: string; readonly graceMs?: number | undefined } | undefined;
   /** Names the group of commands; "<title> commands" when it is not given. */
   readonly label?: string | undefined;
 } & DataAttributes;
@@ -100,42 +136,76 @@ const MAX_FACTS = 4;
 
 type OverflowProps = {
   readonly title: string;
-  readonly entries: readonly MenuEntry[];
+  readonly entries: readonly OverflowEntry[];
   readonly visible: ReadonlySet<string>;
+  readonly extend: PageHeaderProps['extendMenu'];
+  readonly menuRevision: PageHeaderProps['menuRevision'];
 };
 
 /** Overflow registers its own commands; the window's menu host opens and draws them. */
-function Overflow({ title, entries, visible }: OverflowProps) {
+function Overflow({ title, entries, visible, extend, menuRevision }: OverflowProps) {
   const name = `More actions for ${title}`;
   const latest = useRef({ entries, visible });
   useLayoutEffect(() => {
     latest.current = { entries, visible };
   }, [entries, visible]);
 
+  // Invalidate an open snapshot when the drawn entries, extension availability, or owning scope changes.
   const revision = JSON.stringify([
     title,
-    entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, disabled, destructive, separatorBefore }) => [id, label, disabled === true, destructive === true, separatorBefore === true]),
+    menuRevision,
+    extend?.present === true,
+    entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, icon, disabled, destructive, separatorBefore, items }) => [id, label, icon ?? null, disabled ?? false, destructive === true, separatorBefore === true, items ?? null]),
   ]);
   const id = useMenu(
-    () => overflowItems(entries, visible, (key) => {
-      const current = latest.current;
-      if (current.visible.has(key)) {
-        return;
-      }
+    () => {
+      const own = overflowItems(entries, visible, (key) => {
+        const current = latest.current;
+        if (current.visible.has(key)) {
+          return;
+        }
 
-      const entry = current.entries.find((candidate) => candidate.id === key);
-      if (entry !== undefined && entry.disabled !== true) {
-        entry.onSelect();
-      }
-    }),
+        const entry = current.entries.find((candidate) => candidate.id === key);
+        if (entry !== undefined && entry.items === undefined && !isDisabled(entry)) {
+          entry.onSelect();
+        }
+      });
+      return extend?.present === true ? withAdded(own, extend.items(own)) : own;
+    },
     revision,
   );
-  return <IconButton icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
+  return <IconButton {...dataAttributes(extend ?? {})} icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
 }
 
-function Labelled({ command, variant, tone }: { readonly command: PageHeaderCommand; readonly variant: 'primary' | 'secondary'; readonly tone?: 'danger' }) {
+/** Whether a command acts on one of several targets: it has items to choose from. */
+const hasTargets = (command: PageHeaderCommand): command is PageHeaderCommand & { readonly menu: readonly MenuItem[] } => command.menu !== undefined && command.menu.length > 0;
+
+const NO_TARGETS: readonly MenuItem[] = [];
+
+/** A labelled command. With targets it is a menu button: it registers its items with the window's menu host and opens them as a dropdown instead of running. */
+function Labelled({ command, variant, tone, menuRevision }: {
+  readonly command: PageHeaderCommand;
+  readonly variant: 'primary' | 'secondary';
+  readonly tone?: 'danger';
+  readonly menuRevision: PageHeaderProps['menuRevision'];
+}) {
+  const targets = hasTargets(command) ? command.menu : undefined;
+  // A reason takes the menu away and keeps the face: the button does nothing, as any command that cannot be used. An empty reason is no reason, as the button reads it.
+  const opens = targets !== undefined && (command.disabledReason?.trim() ?? '') === '';
+  // Dismiss the snapshotted targets when their presentation or owning scope changes.
+  const id = useMenu(targets ?? NO_TARGETS, targets === undefined ? undefined : JSON.stringify([command.label, targets, menuRevision]));
   return (
-    <Button variant={variant} tone={tone} icon={command.icon} busy={command.busy} disabledReason={command.disabledReason} onClick={command.onSelect}>
+    <Button
+      {...dataAttributes(opens ? menuTrigger(id) : {})}
+      variant={variant}
+      tone={tone}
+      icon={command.icon}
+      chevron={targets !== undefined}
+      busy={command.busy}
+      disabledReason={command.disabledReason}
+      aria-haspopup={opens ? 'menu' : undefined}
+      onClick={opens ? undefined : command.onSelect}
+    >
       {command.label}
     </Button>
   );
@@ -158,10 +228,12 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
 /**
  * The header of a page (design 12 PH1 to PH3; the mock's `H.pageHeader`): a breadcrumb, a row with the kind tile, the one h1 and the commands,
  * and one identity line that holds the state, at most four facts, the first reason a command cannot be used and the operation slot. The commands
- * are in one fixed order, primary, at most two secondaries, danger, the Refresh utility, the overflow menu last; the identity line is one 28 px
- * line that never wraps. Overflow commands use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * are in one fixed order, primary, at most two secondaries, danger, the stale mark when the page is stale, the Refresh utility, the overflow menu last; the identity line is one 28 px
+ * line that never wraps, directly under the title, and the tile stands beside the two of them. Overflow commands, and the commands that have targets, use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Page structure
+ * @icon heading
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, operation, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, stale, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
@@ -174,15 +246,23 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const secondary = commands?.secondary ?? [];
   const drawn = secondary.slice(0, MAX_SECONDARY);
   const visible = new Set([primary, ...drawn, danger, utility].flatMap((command) => (command === undefined ? [] : [command.id])));
-  const moved = secondary.slice(MAX_SECONDARY).map((command): MenuEntry => ({ id: command.id, label: command.label, onSelect: command.onSelect, disabled: command.disabledReason !== undefined }));
-  const entries = [...moved, ...(commands?.menu ?? [])];
+  // While the page is stale nothing it offers acts on current data: the labelled commands and the overflow entries stay where they are, unavailable for the mark's label.
+  const held = stale?.label;
+  const holding = (command: PageHeaderCommand): PageHeaderCommand => (held === undefined ? command : { ...command, disabledReason: held });
+  const moved = secondary.slice(MAX_SECONDARY).map((command): OverflowEntry => hasTargets(command)
+    ? { id: command.id, label: command.label, icon: command.icon, items: command.menu, disabled: held ?? command.disabledReason }
+    : { id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: held ?? command.disabledReason });
+  const entries = [...moved, ...(held === undefined ? commands?.menu ?? [] : (commands?.menu ?? []).map((entry): OverflowEntry => ({ ...entry, disabled: held })))];
   const hasOverflow = entries.some((entry) => !visible.has(entry.id));
+  const hasMenu = hasOverflow || extendMenu?.present === true;
 
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
-  const icons = (utility === undefined ? 0 : 1) + (hasOverflow ? 1 : 0);
-  const hasLane = labelled.length + icons > 0;
-  const mode = laneMode({
+  const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
+  // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
+  const hasLane = labelled.length + icons > 0 || stale !== undefined;
+  const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: labelled.map((command) => command.label),
+    chevrons: labelled.filter(hasTargets).length,
     icons,
     titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
     hasTile: tile !== undefined,
@@ -193,6 +273,8 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const plainNote = note !== undefined && note.trim() !== '' ? note : undefined;
   const identity = state !== undefined || shownFacts.length > 0 || reason !== undefined;
   const hasMeta = identity || plainNote !== undefined;
+  // With two lines the tile stands beside both, centred on them (32 px); with the title alone it is the 20 px glyph beside it. Whether there is an identity line is known from the props, so it does not change when the object arrives.
+  const tall = tile !== undefined && hasMeta;
   const declared = operation !== undefined;
   const open = operation !== undefined && operation !== null;
   const slot = declared ? (
@@ -228,8 +310,11 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
           </ol>
         </nav>
       )}
-      <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : ''} data-ov-slot-row={inRow ? '' : undefined}>
-        {tile === undefined ? null : <KindTile data-ov-header-tile="" icon={tile.icon} tone={tile.tone} size={20} />}
+      <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''} data-ov-slot-row={inRow ? '' : undefined}>
+        {tile === undefined ? null : (
+          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20}
+            label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
+        )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">
           {title}
           {subtitle === undefined ? null : (
@@ -244,11 +329,11 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
             {state === undefined ? null : (
               <span className={styles.state} data-ov-state-chip="">
                 {state.role === 'progress' ? (
-                  <Status role="progress" queued={state.queued}>
+                  <Status role="progress" queued={state.queued} refinement={state.refinement} motion={state.motion}>
                     {state.label}
                   </Status>
                 ) : (
-                  <Status role={state.role}>{state.label}</Status>
+                  <Status role={state.role} refinement={state.refinement}>{state.label}</Status>
                 )}
               </span>
             )}
@@ -277,11 +362,12 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
         {inRow ? slot : null}
         {hasLane ? (
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
-            {primary === undefined ? null : <Labelled command={primary} variant="primary" />}
+            {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} />}
             {drawn.map((command) => (
-              <Labelled key={command.id} command={command} variant="secondary" />
+              <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} />
             ))}
-            {danger === undefined ? null : <Labelled command={danger} variant="secondary" tone="danger" />}
+            {danger === undefined ? null : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} />}
+            {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
             {utility === undefined ? null : (
               <IconButton
                 icon={utility.icon ?? 'refresh'}
@@ -292,7 +378,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
                 data-ov-tip={utility.label}
               />
             )}
-            {hasOverflow ? <Overflow title={title} entries={entries} visible={visible} /> : null}
+            {hasMenu ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} menuRevision={menuRevision} /> : null}
           </div>
         ) : null}
       </div>

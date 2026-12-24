@@ -208,7 +208,7 @@ func TestBootstrapRefusesWailsReplacementBeforeLoadingDevcli(t *testing.T) {
 	t.Setenv("OMNIVIEW_STATE_DIR", "")
 	var output, diagnostics bytes.Buffer
 	err = bootstrap(context.Background(), bootstrapOptions{root: root}, &output, &diagnostics)
-	if err == nil || !strings.Contains(diagnostics.String(), "Wails replacements are forbidden") {
+	if err == nil || !strings.Contains(diagnostics.String(), "replacing Wails is forbidden") {
 		t.Fatalf("framework replacement reached CLI compilation: %v\n%s", err, &diagnostics)
 	}
 	if output.Len() != 0 {

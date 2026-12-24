@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeNotices } from './testing';
+import { makeNotices, savedOperation } from './testing';
 import { LIMITS, TIMING } from './types';
 
 // Messages: something that happened, as one record (ch16 S74, S75, S79, S80, S81, S82, S85; the mock's `Shell.notify`, shell-notify.js:15-17, 168-200, 306-380, 620-690). A repeating failure updates
@@ -18,6 +18,20 @@ describe('posting a message', () => {
     expect(handle.record).toBe(record);
     expect(store.getSnapshot().counts).toEqual({ all: 1, active: 0, attention: 0, unread: 1 });
     expect(store.getSnapshot().bell).toMatchObject({ dot: 'info', unread: 1, label: 'Notifications, 1 unread' });
+  });
+
+  it('treats operation-shaped data sent through notify as an ordinary message', () => {
+    const { store } = makeNotices();
+    const input = { title: 'Job report', kind: 'operation', state: 'running', progress: 'indeterminate' };
+    const notice = store.forSource('cloud').notify(input);
+
+    expect(store.getSnapshot().active).toEqual([]);
+    expect(store.getSnapshot().recent[0]).toMatchObject({
+      id: notice.id,
+      kind: 'message',
+      state: 'succeeded',
+      progress: undefined,
+    });
   });
 
   it('lists the newest first', () => {
@@ -73,7 +87,6 @@ describe('posting a message', () => {
     const { store } = makeNotices();
     const producer = store.forSource('   ');
     expect(producer.notify({ title: 'x' }).refused).not.toBe('');
-    expect(producer.begin({ title: 'x' }).refused).not.toBe('');
     expect(store.getSnapshot().recent).toEqual([]);
   });
 
@@ -167,18 +180,6 @@ describe('the bounded history (S74)', () => {
     expect(store.getSnapshot().counts.all).toBe(500);
   });
 
-  it('never drops work that is still running, however many messages come after it', () => {
-    const { store } = makeNotices();
-    const handle = store.begin({ title: 'Restoring a backup' });
-    for (let index = 1; index <= 600; index += 1) {
-      store.forSource(`p${String(index % 120)}`).notify({ title: `Notice ${String(index)}` });
-    }
-
-    expect(handle.active).toBe(true);
-    expect(store.getSnapshot().active.map((record) => record.id)).toEqual([handle.id]);
-    expect(store.getSnapshot().recent).toHaveLength(500);
-  });
-
   it('is told its own bound: the decision of B7 is two numbers', () => {
     const { store } = makeNotices({ history: { max: 3 } });
     for (let index = 1; index <= 5; index += 1) {
@@ -260,32 +261,27 @@ describe('remove, clear and undo (S80)', () => {
     expect(store.getSnapshot().recent.map((record) => record.name)).toEqual(['b']);
   });
 
-  it('removes nothing that is still running, and nothing that is not there', () => {
+  it('leaves the history alone when the record to remove is missing', () => {
     const { store } = makeNotices();
-    const op = store.begin({ title: 'Working' });
-    expect(store.remove(op.id).removed).toBe(0);
+    const notice = store.notify({ title: 'A' });
     expect(store.remove('gone').removed).toBe(0);
-    expect(op.active).toBe(true);
+    expect(store.getSnapshot().recent.map((record) => record.id)).toEqual([notice.id]);
   });
 
-  it('clears the finished and keeps the active, with Undo', () => {
+  it('clears ordinary notifications and can undo the clear', () => {
     const { store } = makeNotices();
-    const op = store.begin({ title: 'Working' });
     store.notify({ title: 'a' });
     store.notify({ title: 'b' });
     const result = store.clear();
     expect(result.removed).toBe(2);
     expect(store.getSnapshot().recent).toEqual([]);
-    expect(store.getSnapshot().active.map((record) => record.id)).toEqual([op.id]);
     expect(result.undo()).toBe(true);
-    expect(store.getSnapshot().recent).toHaveLength(2);
+    expect(store.getSnapshot().recent.map((record) => record.name)).toEqual(['b', 'a']);
     expect(store.clear().removed).toBe(2);
   });
 
-  it('clears only the kind or the source it is told (the Operations tool\'s "Clear finished" leaves the messages)', () => {
-    const { store } = makeNotices();
-    const op = store.begin({ title: 'Working' });
-    op.succeed();
+  it('clears only the kind or the source it is told, leaving messages when clearing legacy operations', () => {
+    const { store } = makeNotices({ initial: { records: [savedOperation()], muted: {} } });
     store.notify({ title: 'a' });
     store.forSource('cloud').notify({ title: 'b' });
     expect(store.clear({ kind: 'operation' }).removed).toBe(1);

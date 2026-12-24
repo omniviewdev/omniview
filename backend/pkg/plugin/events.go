@@ -28,13 +28,22 @@ func init() {
 	application.RegisterEvent[UpdateErrorPayload](EventUpdateError)
 	application.RegisterEvent[UpdatePayload](EventUpdateComplete)
 	application.RegisterEvent[application.Void](EventInitComplete)
-	application.RegisterEvent[application.Void](EventInventoryChanged)
+	application.RegisterEvent[InventoryChangedPayload](EventInventoryChanged)
+	application.RegisterEvent[string](EventThemesChanged)
+	application.RegisterEvent[application.Void](EventRailChanged)
+	application.RegisterEvent[application.Void](EventUpdatesChanged)
 	application.RegisterEvent[PluginErrorPayload](EventCrash)
 	application.RegisterEvent[PluginErrorPayload](EventCrashRecoveryFailed)
 	application.RegisterEvent[PluginErrorPayload](EventRecovered)
 	application.RegisterEvent[StateWriteErrorPayload](EventStateWriteError)
 	application.RegisterEvent[DeprecatedProtocolPayload](EventDeprecatedProtocol)
 	application.RegisterEvent[pluginlog.LogEntry](EventProcessLog)
+	application.RegisterEvent[CredentialChangedPayload](EventCredentialChanged)
+	application.RegisterEvent[CredentialBindingChangedPayload](EventCredentialBindingChanged)
+	application.RegisterEvent[CredentialStoreStatus](EventCredentialStoreStatusChanged)
+	application.RegisterEvent[application.Void](EventCredentialStoreReset)
+	application.RegisterEvent[CredentialLeaseChangedPayload](EventCredentialLeaseChanged)
+	application.RegisterEvent[CredentialRevocationChangedPayload](EventCredentialRevocationChanged)
 }
 
 // Plugin event constants.
@@ -66,11 +75,20 @@ const (
 	EventUpdateError    = "plugin/update_error"
 	EventUpdateComplete = "plugin/update_complete"
 
+	// What ListPluginUpdates reports of the start-up sync changed. It carries nothing.
+	EventUpdatesChanged = "plugin/updates_changed"
+
 	// Initialization.
 	EventInitComplete = "plugin/init_complete"
 
 	// Durable installed-inventory changes.
 	EventInventoryChanged = "plugin/inventory_changed"
+
+	// Theme catalog invalidation carries the affected owner's plugin ID.
+	EventThemesChanged = "themes/changed"
+
+	// The order of the window's rail, or which plugins are off it, changed (manager_rail.go): a plugin was placed, moved, hidden or shown. It carries nothing; the next GetRailLayout says the order.
+	EventRailChanged = "plugin/rail_changed"
 
 	// Crash recovery.
 	EventCrash               = "plugin/crash"
@@ -86,6 +104,12 @@ const (
 	// Process logging.
 	EventProcessLog = "plugin/process/log"
 )
+
+// InventoryChangedPayload invalidates only the affected source; the next
+// inventory read, never the event, supplies its authoritative contents.
+type InventoryChangedPayload struct {
+	PluginID string `json:"pluginID"`
+}
 
 // StateChangePayload is sent with EventStateChange.
 type StateChangePayload struct {
@@ -117,6 +141,9 @@ const (
 	// UnloadIncompatible: the plugin's process speaks a plugin protocol this host does not run. Decided from the NUMBER the handshake negotiated (admitProtocol), never from go-plugin's text, before the host dispenses anything
 	// from the plugin. Retrying cannot help: the window offers no Retry for it, and the crash recovery does not try again. The two numbers ride the event and the plugin's inventory entry (types.Incompatibility).
 	UnloadIncompatible UnloadCause = "incompatible"
+	// UnloadIDRefused: the plugin's ID breaks the plugin ID rule (ident.CheckPluginID). Decided by the loader from the ID alone, before anything of the plugin is read or started. Retrying cannot help. The event carries the code
+	// and nothing else: a window that does not word this cause holds no failed entry for the plugin (so it offers no Retry), and learns the rule from the plugin's inventory entry (types.PluginInfo.IDRefused).
+	UnloadIDRefused UnloadCause = "refused"
 )
 
 // UnloadedPayload is sent with EventUnloaded: the plugin and why it stopped. Its only other member is the facts of a refusal by protocol number (Incompatibility, set for the cause `incompatible` and for no other): two public-safe

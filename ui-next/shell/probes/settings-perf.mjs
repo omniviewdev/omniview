@@ -48,16 +48,18 @@ const OPEN_SAMPLE = async ([settle, rowsSelector]) => {
   await Promise.race([arrived, new Promise((resolve) => setTimeout(resolve, 8000))]);
   const rows = document.querySelectorAll(rowsSelector).length;
   const painted = await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now()))));
-  const atPaint = commits.length - from;
+  // What is counted is the commits that drew rows: the navigation's own tree measures itself after it mounts, which is not the answer's cost.
+  const drawn = () => commits.slice(from).filter((commit) => commit.rows.length > 0).length;
+  const atPaint = drawn();
   await new Promise((resolve) => setTimeout(resolve, settle));
   cancelAnimationFrame(window.__beating);
-  return { ms: painted - started, atPaint, settled: commits.length - from, rows };
+  return { ms: painted - started, atPaint, settled: drawn(), rows };
 };
 
 async function openPart(env) {
   const where = `${env.engine}@${env.viewportName}`;
   const load = os.loadavg()[0];
-  const { page, context, errors } = await openFixture(env, 'case=sheet', { init: [script(commitCounter)], fonts: 'none' });
+  const { page, context, errors } = await openFixture(env, 'case=sheet', { init: [script(commitWalker)], fonts: 'none' });
   try {
     await sleep(500);
     await plant(env, page, 'start');
@@ -97,10 +99,10 @@ async function openPart(env) {
  * once and lives as long as the app, so this is what a person waits for when the window is first opened, after its page has loaded.
  */
 async function openWindowPart(env) {
-  const where = `${env.engine}@1060x640 window`;
+  const where = `${env.engine}@preferred window`;
   const samples = [];
   for (let index = 0; index < 5; index += 1) {
-    const { page, context } = await openFixture(env, `case=window&host=held&request=${enc({ requestId: 1, target: '/settings?category=appearance', visible: true })}`, { viewport: WINDOW_SIZES['1060x640'], init: [script(commitCounter)], fonts: 'none' });
+    const { page, context } = await openFixture(env, `case=window&host=held&request=${enc({ requestId: 1, target: '/settings?category=appearance', visible: true })}`, { viewport: WINDOW_SIZES.preferred, init: [script(commitWalker)], fonts: 'none' });
     try {
       await page.waitForSelector('[data-settings-part="window"] [data-settings-state="loading"]', { timeout: WAIT });
       await sleep(200);
@@ -147,9 +149,9 @@ const SHOW_SAMPLE = async (settle) => {
 };
 
 async function showPart(env) {
-  const where = `${env.engine}@1060x640 window`;
+  const where = `${env.engine}@preferred window`;
   const load = os.loadavg()[0];
-  const { page, context } = await openFixture(env, `case=window&request=${enc({ requestId: 1, target: '/settings?category=appearance', visible: true })}`, { viewport: WINDOW_SIZES['1060x640'], init: [script(commitCounter)], fonts: 'none' });
+  const { page, context } = await openFixture(env, `case=window&request=${enc({ requestId: 1, target: '/settings?category=appearance', visible: true })}`, { viewport: WINDOW_SIZES.preferred, init: [script(commitCounter)], fonts: 'none' });
   try {
     await page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]', { timeout: WAIT });
     await sleep(500);
@@ -180,7 +182,7 @@ const COMMITS_SINCE = (from) => window.__commits.slice(from).map((commit) => ({ 
 
 async function keyPart(env) {
   const where = `${env.engine}@${env.viewportName}`;
-  const { page, context } = await openFixture(env, 'case=sheet', { init: [script(commitWalker)], fonts: 'none' });
+  const { page, context } = await openFixture(env, `case=sheet&values=${encodeURIComponent(JSON.stringify({ 'developer.pprof_enabled': true }))}`, { init: [script(commitWalker)], fonts: 'none' });
   try {
     await sleep(300);
     await openSheet(page);
@@ -189,8 +191,8 @@ async function keyPart(env) {
     await plant(env, page);
     const selectAll = (await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta+a' : 'Control+a';
     const fields = [
-      ['a text', page.getByRole('textbox', { name: 'Marketplace URL' }), 'developer.marketplace_url', ['x', 'y', 'Backspace']],
-      ['a number', page.getByRole('spinbutton', { name: 'Host profiling port' }), 'developer.pprof_port', ['7', '1', 'Backspace']],
+      ['a text', page.getByRole('textbox', { name: 'Registry URL' }), 'developer.registry_url', ['x', 'y', 'Backspace']],
+      ['a number', page.getByRole('spinbutton', { name: 'Profiling port' }), 'developer.pprof_port', ['7', '1', 'Backspace']],
     ];
     const seen = {};
     for (const [label, field, id, keys] of fields) {
@@ -214,7 +216,9 @@ async function keyPart(env) {
     // A secret, which has the same cost and a secret's own rules: nothing but the typed row renders.
     await goToPage(page, 'telemetry');
     await sleep(200);
-    const secret = page.locator('[data-settings-row="telemetry.loki_auth_value"] input');
+    // The endpoint header, the host's one secret, is under the Export Endpoint group on the Privacy & diagnostics page.
+    await page.getByRole('button', { name: 'Export Endpoint' }).click();
+    const secret = page.locator('[data-settings-row="telemetry.endpoint_header"] input');
     await secret.click();
     const secretKeys = [];
     for (const key of ['a', 'b', 'Backspace']) {
@@ -226,7 +230,7 @@ async function keyPart(env) {
       secretKeys.push({ key, commits: made.length, rows: touched });
       // A secret is not held by the page: its first key says the field has one (the row draws), and the keys after it change nothing the row shows, so the row need not draw at all. At most one commit, and no row but its own.
       check(made.length <= 1, where, 'perf.key.commits', `a secret field: the key ${key} cost ${made.length} commits, wanted one at most`);
-      check(touched.every((id) => id === 'telemetry.loki_auth_value') && (key !== 'a' || touched.length === 1), where, 'perf.key.rows', `a secret field: the key ${key} rendered ${touched.length} rows (${touched.slice(0, 4).join(', ')}), wanted its own row and no other (the first key draws it)`);
+      check(touched.every((id) => id === 'telemetry.endpoint_header') && (key !== 'a' || touched.length === 1), where, 'perf.key.rows', `a secret field: the key ${key} rendered ${touched.length} rows (${touched.slice(0, 4).join(', ')}), wanted its own row and no other (the first key draws it)`);
     }
     seen.secret = secretKeys;
     note('perf', `key ${where}`, seen);
@@ -283,7 +287,7 @@ async function idlePart(env) {
     await openSheet(page);
   });
   if (!env.first) return;
-  const size = WINDOW_SIZES['1060x640'];
+  const size = WINDOW_SIZES.preferred;
   const request = enc({ requestId: 1, target: '/settings?category=appearance', visible: true });
   await idleOf(env, 'window shown', `case=window&request=${request}`, size, { selector: '[data-settings-part="window"][data-visible="true"] [data-settings-row]' });
   await idleOf(env, 'window hidden', `case=window&request=${request}`, size, { selector: '[data-settings-part="window"][data-visible="true"] [data-settings-row]' }, async (page) => {
@@ -318,8 +322,8 @@ async function closedPart(env) {
     for (let cycle = 0; cycle < 3; cycle += 1) {
       await openSheet(page);
       await goToPage(page, 'terminal');
-      await page.getByRole('switch', { name: 'Cursor Blink' }).click();
-      await page.getByRole('textbox', { name: 'Default Shell' }).click();
+      await page.getByRole('switch', { name: 'Shell integration' }).click();
+      await page.getByRole('textbox', { name: 'Startup shell' }).click();
       await page.keyboard.type('x');
       await sleep(250);
       if (cycle === 0) heldWhileOpen = (await page.evaluate(TAKE)).watch.held.length;
@@ -344,8 +348,8 @@ async function closedPart(env) {
     check(added.length === 0, where, 'perf.closed.listeners', `${added.length} registrations on the window or the document stayed after the sheet closed: ${added.map((entry) => `${entry.key} ${entry.source.slice(0, 80)}`).join('; ')}`);
     check(removed.length === 0, where, 'perf.closed.listeners', `${removed.length} registrations that were there before the first open are gone: ${removed.map((entry) => entry.key).join('; ')}`);
     check(later.observers.join() === before.observers.join(), where, 'perf.closed.listeners', `observers held after the sheet closed: ${later.observers.join(', ') || 'none'}; before the first open: ${before.observers.join(', ') || 'none'}`);
-    const host = await page.evaluate(() => window.__host.listeners());
-    check(host === 0, where, 'perf.closed.listeners', `the host still has ${host} listeners of Settings after the sheet closed: it must be told to stop`);
+    const host = await page.evaluate(() => ({ settings: window.__host.listeners(), inventory: window.__host.inventoryListeners(), reconnect: window.__host.reconnectListeners() }));
+    check(Object.values(host).every((count) => count === 0), where, 'perf.closed.listeners', `the host still has listeners after close: ${JSON.stringify(host)}`);
     const stillHeld = outstanding(later.watch) - outstanding(before.watch);
     check(stillHeld <= 0, where, 'perf.closed.timers', `${stillHeld} timers, intervals or frames are outstanding after the sheet closed: ${KINDS.flatMap((kind) => later.watch[kind]).slice(0, 3).map(describe).join('; ')}`);
     check(later.ran - ranBefore === 0, where, 'perf.closed.timers', `${later.ran - ranBefore} timer or frame callbacks ran in a second with the sheet closed: ${later.watch.timeouts.slice(0, 2).map(describe).join('; ')}`);

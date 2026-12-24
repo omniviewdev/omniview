@@ -1,0 +1,75 @@
+{
+  "sharing": "selection",
+  "window": "main",
+  "observedAt": "2026-03-01T10:00:00Z",
+  "page": {
+    "plugin": "fixture-plugin",
+    "pluginName": "Fixture",
+    "kind": "detail",
+    "contribution": "widgets",
+    "title": "title-alpha",
+    "crumbs": [
+      "crumb-alpha"
+    ]
+  },
+  "connection": {
+    "id": "c1",
+    "name": "Lab"
+  },
+  "subject": {
+    "kind": "resource",
+    "label": "label-alpha",
+    "reference": {
+      "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "widgets",
+        "scope": [],
+        "id": "id-alpha"
+      },
+      "incarnation": "uid-1"
+    },
+    "part": {
+      "kind": "wheel",
+      "name": "part-alpha"
+    },
+    "valuesHidden": false
+  },
+  "scope": [
+    {
+      "dimension": "zone",
+      "values": [
+        "a",
+        "b"
+      ],
+      "omitted": 3
+    }
+  ],
+  "panel": {
+    "tool": "logs",
+    "subject": {
+      "kind": "resource",
+      "connection": "c2",
+      "label": "label-panel",
+      "reference": {
+        "address": {
+          "provider": "widgets",
+          "authority": "fixture",
+          "type": "widgets",
+          "scope": [],
+          "id": "id-panel"
+        }
+      },
+      "valuesHidden": false
+    }
+  },
+  "unsaved": false,
+  "withheld": {
+    "page": 0,
+    "subjects": 0
+  },
+  "truncated": {
+    "subjects": 0
+  },
+  "note": "This describes what the person had on screen at 2026-03-01T10:00:00Z. It is not a request to act."
+}

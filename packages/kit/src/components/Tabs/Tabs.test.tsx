@@ -2,11 +2,13 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { TabPanel, Tabs, type TabPanelProps, type TabsItem, type TabsProps } from './Tabs';
 import * as examples from './Tabs.examples';
+import { SearchField } from '../SearchField';
+import { WorkspaceToolbar } from '../WorkspaceToolbar';
 
 const TABS: readonly TabsItem[] = [
   { id: 'overview', label: 'Overview' },
@@ -109,15 +111,17 @@ describe('Tabs', () => {
       }
     });
 
-    it('draws a count as a muted span after the label, with a leading space, and the tab reads as both', () => {
+    it('draws a count in the box of the kit after the label, with a space between, and the tab reads as both', () => {
       render(<Harness />);
       const face = tab('Items 3');
-      const countSpan = face.querySelector('[data-ov-part="tab-count"]');
-      expect(countSpan?.tagName).toBe('SPAN');
-      expect(countSpan?.textContent).toBe(' 3');
+      const counted = face.querySelector('[data-ov-part="count-box"]');
+      expect(counted?.tagName).toBe('SPAN');
+      expect(counted?.textContent).toBe('3');
       expect(face.firstChild?.textContent).toBe('Items');
-      expect(face.querySelectorAll('[data-ov-part="tab-count"]')).toHaveLength(1);
-      expect(tab('Overview').querySelector('[data-ov-part="tab-count"]')).toBeNull();
+      expect(face.lastElementChild).toBe(counted);
+      expect(face.querySelectorAll('[data-ov-part="count-box"]')).toHaveLength(1);
+      expect(tab('Overview').querySelector('[data-ov-part="count-box"]')).toBeNull();
+      expect(face.querySelector('[data-ov-part="tab-count"]')).toBeNull();
     });
 
     it('prints a count of zero: zero is a value', () => {
@@ -298,6 +302,59 @@ describe('Tabs', () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
+    it('keeps arrows on the strip and enters the active toolbar without taking an incidental field', () => {
+      function Sections() {
+        const [selected, select] = useState('overview');
+        return (
+          <>
+            <Tabs id="record" label="Record" tabs={TABS} selected={selected} onSelect={select} />
+            <TabPanel id="record" selected={selected}>
+              <input aria-label="Rename" />
+              <div hidden><button type="button" data-page-entry="">Unavailable</button></div>
+              <WorkspaceToolbar label="Find">
+                <SearchField label="Filter rows" value="" onValueChange={() => undefined} />
+              </WorkspaceToolbar>
+            </TabPanel>
+          </>
+        );
+      }
+
+      render(<Sections />);
+      tab('Overview').focus();
+      press(tab('Overview'), 'ArrowRight');
+      expect(document.activeElement).toBe(tab('Items 3'));
+      press(tab('Items 3'), 'Enter');
+      expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+      fireEvent.click(tab('Events'));
+      expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+    });
+
+    it('enters a delayed panel only while the initiating tab still owns the keyboard', async () => {
+      function Sections({ ready }: { readonly ready: boolean }) {
+        const [selected, select] = useState('overview');
+        return (
+          <>
+            <Tabs id="lazy" label="Record" tabs={TABS} selected={selected} onSelect={select} />
+            <TabPanel id="lazy" selected={selected}>
+              {ready ? <input data-page-entry="" aria-label="Search" /> : null}
+            </TabPanel>
+          </>
+        );
+      }
+
+      const page = render(<Sections ready={false} />);
+      fireEvent.click(tab('Events'));
+      page.rerender(<Sections ready />);
+      await Promise.resolve();
+      expect(document.activeElement).toBe(screen.getByRole('textbox'));
+      page.rerender(<Sections ready={false} />);
+      fireEvent.click(tab('Overview'));
+      press(tab('Overview'), 'ArrowRight');
+      page.rerender(<Sections ready />);
+      await Promise.resolve();
+      expect(document.activeElement).toBe(tab('Items 3'));
+    });
+
     it('scrolls the tab that took the focus into view', () => {
       render(<Harness />);
       const scroll = vi.fn();
@@ -390,6 +447,76 @@ describe('Tabs', () => {
     expect(root.getAttribute('style')).toBe(before);
     expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
+
+  describe('the segmented variant', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    // jsdom lays nothing out: every box is 0 by 0. A layout is given here as the faces' offsets, 80 px each, the first 2 px in from the
+    // strip's padding edge (its inset), so the thumb has a face to follow.
+    const layOut = () => {
+      const faceIndex = (element: HTMLElement) => (element.getAttribute('role') === 'tab' ? [...(element.parentElement?.querySelectorAll('[role="tab"]') ?? [])].indexOf(element) : -1);
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return faceIndex(this) >= 0 ? 80 : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+        const at = faceIndex(this);
+        return at >= 0 ? 2 + at * 80 : 0;
+      });
+    };
+
+    function Segmented({ initial = 'overview' }: { readonly initial?: string }) {
+      const [selected, setSelected] = useState(initial);
+      return <Tabs id="seg" label="Item sections" variant="segmented" tabs={TABS} selected={selected} onSelect={setSelected} />;
+    }
+
+    const thumb = () => screen.getByRole('tablist').querySelector<HTMLElement>('[data-ov-part="tab-thumb"]');
+
+    it('names its variant on the strip, and the plain strip names none', () => {
+      const { unmount } = render(<Segmented />);
+      expect(screen.getByRole('tablist').getAttribute('data-ov-variant')).toBe('segmented');
+      unmount();
+      render(<Harness />);
+      expect(screen.getByRole('tablist').hasAttribute('data-ov-variant')).toBe(false);
+    });
+
+    it('draws a decorative thumb under the selected face, at its offset and of its width', () => {
+      layOut();
+      render(<Segmented initial="items" />);
+      const drawn = thumb();
+      expect(drawn).not.toBeNull();
+      expect(drawn?.getAttribute('aria-hidden')).toBe('true');
+      expect(drawn?.style.getPropertyValue('--_thumb-x')).toBe('82px');
+      expect(drawn?.style.getPropertyValue('--_thumb-w')).toBe('80px');
+      expect(screen.getByRole('tablist').getAttribute('data-ov-thumb')).toBe('true');
+      // the thumb is no tab: the strip still holds one tab per item
+      expect(screen.getAllByRole('tab')).toHaveLength(4);
+    });
+
+    it('moves the thumb with the selection, by the pointer and by the arrows', () => {
+      layOut();
+      render(<Segmented />);
+      expect(thumb()?.style.getPropertyValue('--_thumb-x')).toBe('2px');
+      fireEvent.click(tab('YAML'));
+      expect(thumb()?.style.getPropertyValue('--_thumb-x')).toBe('242px');
+      tab('YAML').focus();
+      press(tab('YAML'), 'ArrowRight');
+      expect(thumb()?.style.getPropertyValue('--_thumb-x')).toBe('2px');
+    });
+
+    it('draws no thumb before there is a layout: the selected face paints itself then', () => {
+      render(<Segmented />);
+      expect(thumb()).toBeNull();
+      expect(screen.getByRole('tablist').hasAttribute('data-ov-thumb')).toBe(false);
+    });
+
+    it('draws no thumb on the plain strip, laid out or not', () => {
+      layOut();
+      render(<Harness />);
+      expect(thumb()).toBeNull();
+    });
+  });
 });
 
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a strip is shown in.
@@ -410,6 +537,8 @@ const MATRIX: Readonly<Record<string, Row>> = {
   ManyTabsInNarrowBox: { names: ['Overview', 'Items 3', 'Events', 'Servers', 'Metrics', 'YAML', 'History 7'], selected: 'Overview', id: 'tabs-narrow' },
   WithPanel: { names: COUNTED, selected: 'Overview', id: 'tabs-panel' },
   OneTab: { names: ['Overview'], selected: 'Overview', id: 'tabs-one' },
+  Segmented: { names: ['Overview', 'Items 3', 'Events', 'Servers'], selected: 'Items 3', id: 'tabs-segmented' },
+  SegmentedBesideControls: { names: ['Overview', 'Events', 'Metrics', 'YAML'], selected: 'Overview', id: 'tabs-segmented-row' },
 };
 
 describe('Tabs examples: the a11y matrix', () => {
@@ -500,7 +629,7 @@ describe('the Tabs stylesheet', () => {
     }
   });
 
-  it('is the mock\'s strip: a row of 40 px at least, 6 px of air above and below, faces 4 px apart, never wrapping, scrolling sideways', () => {
+  it('is a strip: a row of 40 px at least, 6 px of air above and below, faces 4 px apart, never wrapping, scrolling sideways', () => {
     expect(rule('.root')).toMatchObject({
       display: 'flex',
       'align-items': 'center',
@@ -516,7 +645,7 @@ describe('the Tabs stylesheet', () => {
     expect(rule('.root')).not.toHaveProperty('flex-wrap');
   });
 
-  it('draws each face as the mock does: the control height, 4 px by 12 px, a 1 px transparent edge, the tab radius, 13/16, one line, the pointer', () => {
+  it('draws each face at the control height, 4 px by 12 px, a 1 px transparent edge, the tab radius, 13/16, one line, the arrow cursor', () => {
     expect(rule('.tab')).toMatchObject({
       display: 'flex',
       'flex-shrink': '0',
@@ -533,7 +662,7 @@ describe('the Tabs stylesheet', () => {
       'font-weight': '400',
       'line-height': 'var(--ov-lh-16)',
       'white-space': 'nowrap',
-      cursor: 'pointer',
+      cursor: 'default',
     });
   });
 
@@ -550,8 +679,10 @@ describe('the Tabs stylesheet', () => {
     expect(css).not.toMatch(/\.tab:hover/);
   });
 
-  it('paints the selected face with the tab fill and the tab edge', () => {
-    expect(rule('.tab[data-ov-selected=\'true\']')).toEqual({ 'border-color': 'var(--ov-tab-border)', 'background-color': 'var(--ov-tab-bg)' });
+  it('marks the selected face of the plain strip with a 2 px accent bar and no fill, and mutes the others', () => {
+    expect(rule('.root:not([data-ov-variant=\'segmented\']) > .tab[data-ov-selected=\'true\']::after')).toMatchObject({ 'border-block-end': '2px solid var(--ov-accent)' });
+    expect(rule('.root:not([data-ov-variant=\'segmented\']) > .tab:not([data-ov-selected])')).toEqual({ color: 'var(--ov-fg-muted)' });
+    expect(css).not.toMatch(/--ov-tab-(?:bg|border)\)/);
   });
 
   it('gives the glyph of a face that is not selected the icon role', () => {
@@ -559,21 +690,53 @@ describe('the Tabs stylesheet', () => {
   });
 
   it('draws the focus ring for the keyboard only, inside the face', () => {
-    expect(rule('.tab:focus-visible')).toEqual({ outline: '2px solid var(--ov-accent)', 'outline-offset': '-2px' });
+    expect(rule('.tab:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
-  it('prints the count in the face\'s own type, muted, in tabular figures', () => {
-    expect(rule('.count')).toEqual({ color: 'var(--ov-fg-muted)', 'font-variant-numeric': 'tabular-nums' });
+  it('leaves the count to its own part: the face paints no count of its own, so that a count is one box everywhere', () => {
+    expect(css).not.toMatch(/\.count/u);
   });
 
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of ['--ov-fg', '--ov-fg-muted', '--ov-hover-toolbar', '--ov-tab-bg', '--ov-tab-border', '--ov-accent', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
+    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-accent', '--ov-segment-bg', '--ov-segment-border', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
       expect(css, token).toContain(`var(${token})`);
     }
   });
-  it('draws the focus of the panel inside it, as the face and the page region do', () => {
-    expect(rule('.panel:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-accent)', 'outline-offset': '-2px' });
+  it('draws the segmented strip as one control: the control height outside, a 2 px inset, the inactive tab well and edge, the tab radius', () => {
+    expect(rule('.root[data-ov-variant=\'segmented\']')).toMatchObject({
+      position: 'relative',
+      display: 'inline-flex',
+      gap: '0',
+      'min-height': 'var(--ov-control-height)',
+      padding: 'var(--ov-spacing-2)',
+      border: '1px solid var(--ov-tab-inactive-border)',
+      'border-radius': 'var(--ov-radius-tab)',
+      'background-color': 'var(--ov-tab-inactive-bg)',
+    });
+  });
+
+  it('fits a segmented face inside the control height: a 2 px inset and a 1 px edge on each side, the control radius nested in the tab radius', () => {
+    expect(rule('[data-ov-variant=\'segmented\'] > .tab')).toMatchObject({
+      'min-height': 'calc(var(--ov-control-height) - 6px)',
+      padding: '0 var(--ov-spacing-8)',
+      'border-radius': 'var(--ov-radius-control)',
+    });
+  });
+
+  it('paints the selection on the thumb once there is one, with the segment fill and edge, and moves it with the motion tokens', () => {
+    expect(rule('[data-ov-thumb=\'true\'] > .tab[data-ov-selected=\'true\']')).toEqual({ 'border-color': 'transparent', 'background-color': 'transparent' });
+    expect(rule('.thumb')).toMatchObject({
+      position: 'absolute',
+      'border-color': 'var(--ov-segment-border)',
+      'background-color': 'var(--ov-segment-bg)',
+      'border-radius': 'var(--ov-radius-control)',
+      width: 'var(--_thumb-w, 0)',
+      transform: 'translateX(var(--_thumb-x, 0))',
+      'transition-property': 'transform, width',
+      'transition-duration': 'var(--ov-duration-short)',
+      'transition-timing-function': 'var(--ov-easing-standard)',
+    });
   });
 });

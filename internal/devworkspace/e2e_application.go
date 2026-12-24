@@ -129,7 +129,7 @@ type ApplicationFixturePackages struct {
 // This does not install aliases, invent versions, or duplicate the linker.
 func (m *Manager) ApplicationFixturePackageCommands(ctx context.Context, target string) (ApplicationFixturePackages, error) {
 	var result ApplicationFixturePackages
-	scoped, err := m.linkCommandContext(ctx, target)
+	scoped, err := m.linkCommandContext(ctx, target, "")
 	if err != nil {
 		return result, err
 	}
@@ -205,7 +205,7 @@ func (m *Manager) BuildApplicationFixture(ctx context.Context, target, artifacts
 	if observe == nil {
 		return fmt.Errorf("application build requires an execution observer")
 	}
-	scoped, err := m.linkCommandContext(ctx, target)
+	scoped, err := m.linkCommandContext(ctx, target, "")
 	if err != nil {
 		return err
 	}
@@ -428,7 +428,7 @@ func (g *BuildGraph) applicationFixtureServer(ctx context.Context, node BuildNod
 	}
 	// Task build:server's DEV=true backend recipe, after staged bindings and
 	// frontend publication. Do not call the aggregate target and rebuild them.
-	_, err = g.run(ctx, node.Directory, "go", "build", "-tags", "server,devcontrol,e2eapplication", "-buildvcs=false", "-gcflags=all=-l", "-modfile="+path, "-o", filepath.Join(artifacts, "bin", "Omniview-server"), ".")
+	_, err = g.run(ctx, node.Directory, "go", "build", "-tags", hostUITags("server,devcontrol,e2eapplication"), "-buildvcs=false", "-gcflags=all=-l", "-modfile="+path, "-o", filepath.Join(artifacts, "bin", "Omniview-server"), ".")
 	if err != nil {
 		return err
 	}

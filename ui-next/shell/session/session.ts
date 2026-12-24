@@ -135,6 +135,14 @@ function createWriter(storage: SessionStorage, log: Log, ready: Promise<boolean>
   };
 }
 
+/**
+ * The same session with its tabs left behind (the person's `restoreSession` is off): the window starts with no tab, and keeps the rail, the panel and the Terminal's screen reader choice. What the window does from then on is saved as it is
+ * for any session, so the next start is one that has no tab to bring back unless the person opened some.
+ */
+export function withoutTabs(session: LoadedSession): LoadedSession {
+  return { ...session, restore: (options) => ({ ...session.restore(options), tabs: undefined }) };
+}
+
 /** A window that starts without a session and saves none: the place could not be read, so what it holds is not known. */
 const unsaved: LoadedSession = { restore: () => NOTHING, attach: () => () => undefined };
 

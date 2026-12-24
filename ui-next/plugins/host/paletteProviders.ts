@@ -1,6 +1,7 @@
 import type { PaletteAnswer, PaletteCandidate, PaletteCommandOutcome, PaletteScope, PaletteSource } from '../../shell';
-import { admitRows, oneLine, PALETTE_LIMITS, type AdmittedRow, type RowRules } from '../contract/paletteRows';
-import type { PaletteCommandV1, PaletteJsonV1, PaletteProviderV1, PaletteScopeV1, PanelHostV1 } from '../contract/v1';
+import { PALETTE_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/paletteLimits';
+import { admitRows, oneLine, type AdmittedRow, type RowRules } from '../contract/paletteRows';
+import type { PaletteCommandV1, PaletteJsonV1, PaletteProviderV1, PaletteScopeV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { routeInputOf } from './panel';
 import type { PluginEntry } from './pluginStore';
 
@@ -22,6 +23,8 @@ export type ProblemReport = (provider: string, message: string) => void;
 export type ProviderOptions = {
   /** The glyph of the plugin's entry in the rail: how the palette draws the plugin's chip. */
   readonly icon: string | undefined;
+  /** The brand of the plugin's entry in the rail, which its chip draws the mark of in place of the glyph. */
+  readonly brand?: string | undefined;
   readonly report: ProblemReport;
 };
 
@@ -45,7 +48,10 @@ function scopeOf(scope: PaletteScope): PaletteScopeV1 {
  * row that carries a route is a page when its provider answers from a small set it holds and a resource when it answers on demand. The plugin's name is among the words a page is found by, as the host's own pages are.
  */
 function candidateOf(plugin: string, pluginName: string, mode: 'match' | 'search', row: AdmittedRow): PaletteCandidate {
-  const base = { id: row.id, title: row.label, context: row.secondary, keywords: [pluginName, row.keywords].filter((word) => word !== '').join(' '), icon: row.icon, tone: 'neutral' } as const;
+  const base = {
+    id: row.id, title: row.label, context: row.secondary, keywords: [pluginName, row.keywords].filter((word) => word !== '').join(' '), icon: row.icon, tone: 'neutral',
+    ...(row.subject === undefined ? {} : { subject: row.subject }),
+  } as const;
   if (row.command !== undefined) {
     return { ...base, kind: 'command', command: { id: `${plugin}:${row.command.id}`, ...(row.command.arg === undefined ? {} : { arg: row.command.arg }) } };
   }
@@ -76,6 +82,7 @@ function providerOf(entry: Ready, local: string, declared: PaletteProviderV1, op
     plugin,
     pluginName,
     pluginIcon: options.icon,
+    ...(options.brand === undefined ? {} : { pluginBrand: options.brand }),
     title,
     section: { id: local, title, kind: declared.filter ?? 'goto' },
     ...(declared.supports === undefined ? {} : { supports: (scope: PaletteScope): boolean => declared.supports?.(scopeOf(scope)) !== false }),

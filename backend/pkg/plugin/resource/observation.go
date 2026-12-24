@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -18,8 +19,34 @@ type Observation struct {
 	digest    [32]byte
 	discovery *catalogDiscovery
 }
+
+// Generation returns the retained provider's opaque ID and cancellation-only
+// lifetime. Neither grants access to the provider or carries invocation values.
+func (o Observation) Generation() (string, context.Context) {
+	generation := o.admission.generation
+	if generation == nil {
+		return "", nil
+	}
+	return generation.generationID, observationLifetime{source: generation.ctx}
+}
+
+type observationLifetime struct {
+	source context.Context
+}
+
+func (l observationLifetime) Deadline() (time.Time, bool) { return l.source.Deadline() }
+func (l observationLifetime) Done() <-chan struct{}       { return l.source.Done() }
+func (l observationLifetime) Err() error                  { return l.source.Err() }
+func (l observationLifetime) Value(any) any               { return nil }
+
+func (l observationLifetime) AfterFunc(f func()) func() bool {
+	return context.AfterFunc(l.source, f)
+}
+
 type observationKey struct{}
 type discoveryKey struct{}
+
+var errAdvertisedCatalogChanged = resourcev2.NewError("RESET_REQUIRED", "Advertised resource catalog changed; discover tools again.")
 
 // DiscoveryContext enables request-scoped reuse for read-only tool discovery.
 // Call ValidateDiscovery before publishing any result built with this context.
@@ -28,50 +55,51 @@ func (o Observation) DiscoveryContext(ctx context.Context) context.Context {
 }
 
 type catalogDiscovery struct {
-	controller  *controller
-	catalog     resourcev2.Catalog
-	authorities map[string]AuthorityResolution
+	controller       *controller
+	catalog          resourcev2.Catalog
+	authorities      map[string]AuthorityResolution
+	stamp            observedSearchCatalog
+	authorityChanges uint64
 }
 
 // ValidateDiscovery fences publication after all read-only discovery calls.
-// Operations still acquire and admit their own current catalog independently.
+// An operation still admits the caller and checks its own current catalog.
 func (o Observation) ValidateDiscovery(ctx context.Context) error {
 	if o.discovery == nil {
 		return nil
 	}
-	_, _, err := o.discovery.controller.routeCatalog(WithObservation(ctx, o), o.plugin, o.route)
+	ctx = o.DiscoveryContext(ctx)
+	if _, _, err := o.discovery.controller.routeCatalog(ctx, o.plugin, o.route); err != nil {
+		return err
+	}
+	_, _, err := o.discovery.controller.discoveryCatalog(ctx, o.plugin, o.route)
 	return err
+}
+
+func retainedDiscovery(ctx context.Context) (Observation, bool) {
+	if enabled, _ := ctx.Value(discoveryKey{}).(bool); !enabled {
+		var empty Observation
+		return empty, false
+	}
+	o, _ := ctx.Value(observationKey{}).(Observation)
+	return o, o.discovery != nil
 }
 
 // discoveryCatalog reuses only the owned discovery snapshot, never operational
 // admission. Every caller must still authorize its own operation and target.
 func (c *controller) discoveryCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (Observation, bool, error) {
-	if enabled, _ := ctx.Value(discoveryKey{}).(bool); !enabled {
+	o, reused := retainedDiscovery(ctx)
+	if !reused {
 		return Observation{}, false, nil
-	}
-	o, ok := ctx.Value(observationKey{}).(Observation)
-	if !ok || o.discovery == nil {
-		return Observation{}, false, nil
-	}
-	if o.discovery.controller != c || o.plugin != pluginID || o.route != route {
-		return o, true, resourcev2.NewError("RESET_REQUIRED", "Conflicting retained source observations.")
-	}
-	if o.admission.generation == nil || o.admission.generation.ctx.Err() != nil {
-		return o, true, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
 	}
 	if epoch, present := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); present && epoch != o.admission.epoch {
-		return o, true, resourcev2.NewError("RESET_REQUIRED", "Conflicting retained source observations.")
+		return o, true, errAdvertisedCatalogChanged
 	}
-	ctx = context.WithValue(ctx, sourceEpochKey{}, o.admission.epoch)
-	if err := c.currentGeneration(ctx, pluginID, o.admission.generation); err != nil {
+	source := actionCatalogSource{ctrl: c, plugin: pluginID, route: route, provider: nil, admission: o.admission}
+	if _, err := source.stamp(ctx); err != nil {
 		return o, true, err
 	}
-	if _, present := resourcev2.CatalogRevisionForRouteFromContext(ctx, o.discovery.catalog.Provider, route); present {
-		if err := resourcev2.CheckCatalogRevisionForRoute(ctx, o.discovery.catalog, route); err != nil {
-			return o, true, err
-		}
-	}
-	return o, true, nil
+	return o, true, checkCatalogContextRevision(ctx, route, o.discovery.catalog)
 }
 
 // WithObservation retains discovery provenance until the actual native admission.
@@ -85,6 +113,14 @@ func (c *controller) ObserveCatalog(ctx context.Context, pluginID string, route 
 	if err != nil {
 		return resourcev2.Catalog{}, Observation{}, err
 	}
+	expected := catalogBindingExpectation{revision: nil, authorityChanges: nil, input: nil}
+	if c.supportsActionCatalog(admission.generation) {
+		// The wire copy normalizes containers such as nil capability scopes.
+		// Action admission compares the provider's typed catalog, like a
+		// normal load, not its presentation copy retained for discovery.
+		input := fingerprintActionCatalog(catalog)
+		expected.input = &input
+	}
 	encoded, err := json.Marshal(catalog)
 	if err != nil {
 		return resourcev2.Catalog{}, Observation{}, err
@@ -97,19 +133,32 @@ func (c *controller) ObserveCatalog(ctx context.Context, pluginID string, route 
 	if err := json.Unmarshal(encoded, &owned); err != nil {
 		return resourcev2.Catalog{}, Observation{}, err
 	}
-	resolutions, err := c.resolveCatalogAuthorities(context.WithValue(ctx, sourceEpochKey{}, admission.epoch), pluginID, route, owned, admission)
+	// A presentation is for the window's own screens. The connection broker hands this catalog to another plugin and
+	// the agent relay reads it: neither is sent one.
+	for i := range retained.Types {
+		retained.Types[i].Presentation = nil
+	}
+	set, err := c.resolveCatalogAuthoritySetWithProof(context.WithValue(ctx, sourceEpochKey{}, admission.epoch), pluginID, route, owned, admission, expected)
 	if err != nil {
 		return resourcev2.Catalog{}, Observation{}, err
 	}
-	discovery := &catalogDiscovery{controller: c, catalog: owned, authorities: resolutions}
-	return retained, Observation{admission: admission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: discovery}, nil
+	discovery := &catalogDiscovery{
+		controller: c, catalog: owned, authorities: set.byType,
+		stamp: set.stamp, authorityChanges: set.authorityChanges,
+	}
+	return retained, Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: discovery}, nil
+}
+
+func checkCatalogContextRevision(ctx context.Context, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
+	if _, present := resourcev2.CatalogRevisionForRouteFromContext(ctx, catalog.Provider, route); present {
+		return resourcev2.CheckCatalogRevisionForRoute(ctx, catalog, route)
+	}
+	return nil
 }
 
 func checkObservedCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
-	if _, present := resourcev2.CatalogRevisionForRouteFromContext(ctx, catalog.Provider, route); present {
-		if err := resourcev2.CheckCatalogRevisionForRoute(ctx, catalog, route); err != nil {
-			return err
-		}
+	if err := checkCatalogContextRevision(ctx, route, catalog); err != nil {
+		return err
 	}
 	observed, ok := ctx.Value(observationKey{}).(Observation)
 	if !ok {
@@ -120,7 +169,7 @@ func checkObservedCatalog(ctx context.Context, pluginID string, route resourcev2
 		return err
 	}
 	if observed.plugin != pluginID || observed.route != route || observed.digest != sha256.Sum256(encoded) {
-		return resourcev2.NewError("RESET_REQUIRED", "Advertised resource catalog changed; discover tools again.")
+		return errAdvertisedCatalogChanged
 	}
 	return nil
 }
@@ -152,7 +201,8 @@ func (c *controller) ResolveToolTarget(ctx context.Context, pluginID string, rou
 	if err != nil {
 		return _target, err
 	}
-	admission, catalog := observed.admission, resourcev2.Catalog{}
+	var catalog resourcev2.Catalog
+	admission := catalogAcquisition{catalogAdmission: observed.admission, read: 0}
 	if reused {
 		catalog = observed.discovery.catalog
 	} else {

@@ -2,7 +2,7 @@
   "name": "@omniviewdev/vite-plugin",
   "version": "0.7.4",
   "description": "Vite plugin for Omniview plugin development. Redirects shared dependency imports to the host app's singleton instances via window.__OMNIVIEW_SHARED__.",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "author": "Omniview",
   "type": "module",
   "main": "dist/index.cjs",
@@ -12,17 +12,22 @@
     ".": {
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
-    }
+    },
+    "./eslint": "./eslint/index.cjs",
+    "./oxlint": "./oxlint.json"
   },
   "files": [
     "dist",
-    "shims"
+    "shims",
+    "eslint/*.cjs",
+    "oxlint.json",
+    "LICENSE"
   ],
   "scripts": {
-    "build": "pnpm run generate-shims && pnpm run check-shims && node ../../scripts/build-tsup.mjs src/index.ts --format esm,cjs --dts --clean",
+    "build": "tsx scripts/check-shim-exports.ts --generate && node ../../scripts/build-tsup.mjs src/index.ts --format esm,cjs --dts --clean",
     "check-shims": "tsx scripts/check-shim-exports.ts",
     "generate-shims": "tsx scripts/generate-shims.ts",
-    "test": "tsx --test scripts/*.test.ts",
+    "test": "tsx --test scripts/*.test.ts eslint/*.test.mjs",
     "prepublishOnly": "pnpm run build"
   },
   "repository": {
@@ -40,11 +45,15 @@
     "plugin",
     "shared-dependencies"
   ],
-  "dependencies": {},
+  "dependencies": {
+    "@omniviewdev/runtime": "workspace:*",
+    "rollup": "4.65.1",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "yaml": "2.9.1"
+  },
   "devDependencies": {
     "tsup": "9.0.0",
     "tsx": "4.23.15",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "7.3.7",
     "@typescript/native": "npm:typescript@7.0.2",
     "esbuild": "0.28.2"

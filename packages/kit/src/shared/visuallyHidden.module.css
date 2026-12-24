@@ -1,0 +1,13 @@
+@layer ov.components {
+  /* A word for assistive technology that draws nothing: out of the flow, one pixel, clipped. The one rule the parts that say a word to a screen reader and not to the eye share. The part that holds
+     it holds a `position: relative` box around it, so the word is placed against that box and never makes the page scroll. */
+  .root {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+}

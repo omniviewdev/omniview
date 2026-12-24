@@ -16,12 +16,13 @@ const count = (element: ReactElement) => {
 
 describe('Chip', () => {
   describe('static', () => {
-    it('is one span that holds its text, with no role, no tab stop and no title', () => {
+    it('is a span that holds its words in a piece of their own, with no role, no tab stop and no title', () => {
       const { container } = render(<Chip>Running</Chip>);
       const chip = container.firstElementChild as HTMLElement;
       expect(chip.tagName).toBe('SPAN');
       expect(chip.textContent).toBe('Running');
-      expect(chip.children).toHaveLength(0);
+      expect([...chip.children].map((child) => child.tagName)).toEqual(['SPAN']);
+      expect(chip.firstElementChild?.hasAttribute('data-ov-clip')).toBe(true);
       expect(chip).toHaveProperty('dataset.ovShape', 'static');
       for (const attribute of ['role', 'tabindex', 'title', 'style', 'aria-pressed', 'aria-label']) {
         expect(chip.hasAttribute(attribute), attribute).toBe(false);
@@ -30,15 +31,16 @@ describe('Chip', () => {
       expect(screen.queryByRole('button')).toBeNull();
     });
 
-    it('puts a count after the text as the bold value of a key and a value, in one text', () => {
+    it('puts a count after the text in the count box of the kit, a key and its value in one text', () => {
       const { container } = render(<Chip count={80}>Running</Chip>);
       const chip = container.firstElementChild as HTMLElement;
       expect(chip.textContent).toBe('Running 80');
-      expect(chip.querySelectorAll('b')).toHaveLength(1);
-      expect(chip.querySelector('b')?.textContent).toBe('80');
-      // The text node before the value keeps its trailing space, as the mock draws it.
-      expect(chip.firstChild?.textContent).toBe('Running ');
-      expect(chip).toHaveProperty('dataset.ovCounted', 'true');
+      expect(chip.querySelectorAll('[data-ov-part="count-box"]')).toHaveLength(1);
+      expect(chip.querySelector('[data-ov-part="count-box"]')?.textContent).toBe('80');
+      expect(chip.querySelector('b')).toBeNull();
+      // The words and the box are apart by a space of their own, which a flex line does not draw and a reader hears.
+      expect(chip.firstChild?.textContent).toBe('Running');
+      expect(chip.childNodes[1]?.textContent).toBe(' ');
     });
 
     it('prints a count of zero: zero is a value, not an absent one', () => {
@@ -86,6 +88,22 @@ describe('Chip', () => {
       expect(chip.hasAttribute('aria-pressed')).toBe(false);
     });
 
+    it('can show its text in the code face and say what pressing it does in a tip of its own, and shows neither unless it is told to', () => {
+      const { rerender } = render(
+        <Chip onClick={() => undefined} mono tip="Select clause">
+          LIMIT 50
+        </Chip>,
+      );
+      const token = screen.getByRole('button', { name: 'LIMIT 50' });
+      expect(token).toHaveProperty('dataset.ovMono', 'true');
+      expect(token.getAttribute('data-ov-tip')).toBe('Select clause');
+
+      rerender(<Chip onClick={() => undefined}>LIMIT 50</Chip>);
+      const plain = screen.getByRole('button', { name: 'LIMIT 50' });
+      expect(plain.hasAttribute('data-ov-mono')).toBe(false);
+      expect(plain.hasAttribute('data-ov-tip')).toBe(false);
+    });
+
     it('calls onClick once per click, and never submits a form', () => {
       const onClick = vi.fn();
       const onSubmit = vi.fn((event: { preventDefault: () => void }) => {
@@ -114,16 +132,16 @@ describe('Chip', () => {
       expect(chip.getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('is a button, a span for its text and a b for its count: three elements', () => {
+    it('is a button, a span for its text and the count box: three elements', () => {
       const { container } = render(
         <Chip onClick={() => undefined} pressed={false} count={3}>
           Failed
         </Chip>,
       );
       const chip = screen.getByRole('button');
-      expect([...chip.querySelectorAll('*')].map((child) => child.tagName)).toEqual(['SPAN', 'B']);
+      expect([...chip.querySelectorAll('*')].map((child) => child.getAttribute('data-ov-part') ?? child.tagName)).toEqual(['SPAN', 'count-box']);
       expect(container.querySelectorAll('*')).toHaveLength(3);
-      expect(chip.querySelector('span')?.firstChild?.textContent).toBe('Failed ');
+      expect(chip.querySelector('span')?.firstChild?.textContent).toBe('Failed');
     });
   });
 
@@ -161,9 +179,9 @@ describe('Chip', () => {
     });
   });
 
-  it('has the elements it says: one, two with a count, three as a toggle with a count, five when removable', () => {
-    expect(count(<Chip>Running</Chip>)).toBe(1);
-    expect(count(<Chip count={80}>Running</Chip>)).toBe(2);
+  it('has the elements it says: two, three with a count, three as a toggle with a count, five when removable', () => {
+    expect(count(<Chip>Running</Chip>)).toBe(2);
+    expect(count(<Chip count={80}>Running</Chip>)).toBe(3);
     expect(count(<Chip onClick={() => undefined} pressed={false}>All</Chip>)).toBe(2);
     expect(count(<Chip onClick={() => undefined} pressed={false} count={3}>Failed</Chip>)).toBe(3);
     // the chip, its text, the Remove button, its glyph svg and the path of the glyph
@@ -332,30 +350,28 @@ describe('the Chip stylesheet', () => {
     expect(root['--_fg']).toBe('var(--ov-fg-muted)');
     expect(root.color).toBe('var(--_fg)');
     expect(root['white-space']).toBe('nowrap');
-    expect(root.overflow).toBe('clip');
+    expect(root.overflow).toBe('clip visible');
     expect(root['min-width']).toBe('0');
     expect(root['max-width']).toBe('100%');
     expect(root['box-sizing']).toBe('border-box');
     expect(root.gap).toBe('var(--ov-spacing-4)');
   });
 
-  it('lays a text-only static chip out as a clipped inline block, which is how its text gets an ellipsis', () => {
-    expect(rule('.root[data-ov-shape=\'static\']:not([data-ov-counted=\'true\'])')).toMatchObject({
-      display: 'inline-block',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'vertical-align': 'middle',
-    });
+  it('stands a static chip on the line of the text it is in: the context\'s type, its 12 px words aligned on the baseline of an empty line of it that takes no room, its glyph centred', () => {
+    expect(rule('.root[data-ov-shape=\'static\']')).toMatchObject({ 'align-items': 'baseline', 'font-size': 'inherit' });
+    expect(rule('.root[data-ov-shape=\'static\']::before')).toMatchObject({ 'margin-inline-end': 'calc(-1 * var(--ov-spacing-4))' });
+    expect(rule('.root[data-ov-shape=\'static\'] > *')['font-size']).toBe('var(--ov-fs-12)');
+    expect(rule('.root[data-ov-shape=\'static\'] > svg')['align-self']).toBe('center');
   });
 
-  it('gives a toggle and a removable chip the control height and the control border, and a toggle its 8 px side, its text at the start and the pointer', () => {
+  it('gives a toggle and a removable chip the control height and resting border, and a toggle its 8 px side, its text at the start and the pointer', () => {
     for (const shape of ['action', 'removable']) {
       const declarations = rule(`.root[data-ov-shape='${shape}']`);
       expect(declarations['min-height'], shape).toBe('var(--ov-control-height)');
-      expect(declarations['--_border'], shape).toBe('var(--ov-border-control)');
+      expect(declarations['--_border'], shape).toBe('var(--ov-border-rest)');
     }
 
-    expect(rule('.root[data-ov-shape=\'action\']')).toMatchObject({ 'padding-inline': 'var(--ov-spacing-8)', 'justify-content': 'flex-start', cursor: 'pointer' });
+    expect(rule('.root[data-ov-shape=\'action\']')).toMatchObject({ 'padding-inline': 'var(--ov-spacing-8)', 'justify-content': 'flex-start', cursor: 'default' });
     // the Remove button sits at the edge, so the chip keeps no side of its own there
     expect(rule('.root[data-ov-shape=\'removable\']')['padding-inline']).toBe('var(--ov-spacing-8) 0');
   });
@@ -387,8 +403,9 @@ describe('the Chip stylesheet', () => {
     expect(rule('.root[data-ov-shape=\'action\']:hover')).toEqual({ 'background-image': 'linear-gradient(var(--ov-hover-row), var(--ov-hover-row))' });
   });
 
-  it('prints a count in the plain text colour and the regular weight', () => {
-    expect(rule('.root b')).toMatchObject({ color: 'var(--ov-fg)', 'font-weight': '400' });
+  it('paints no count of its own: the count is the box of the kit, which keeps the code face off it and its size when the words are cut', () => {
+    expect(css).not.toMatch(/\.root b\b|\.root > b\b/u);
+    expect(css).toContain(':not(svg, [data-ov-part=\'count-box\'])');
   });
 
   it('lets the text of a toggle or a removable chip give way to the line with an ellipsis, inside the chip', () => {
@@ -396,8 +413,8 @@ describe('the Chip stylesheet', () => {
   });
 
   it('draws a focus ring for the keyboard only: outside the box for the chip, inside it for the Remove button', () => {
-    expect(rule('.root:focus-visible')).toEqual({ outline: '2px solid var(--ov-accent)', 'outline-offset': '2px' });
-    expect(rule('.remove:focus-visible')['outline-offset']).toBe('-2px');
+    expect(rule('.root:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '2px' });
+    expect(rule('.remove:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
@@ -412,7 +429,7 @@ describe('the Chip stylesheet', () => {
       border: '0',
       background: 'transparent',
       color: 'var(--ov-icon)',
-      cursor: 'pointer',
+      cursor: 'default',
     });
     expect(rule('.remove:hover')).toEqual({ background: 'var(--ov-hover-toolbar)' });
   });
@@ -420,7 +437,7 @@ describe('the Chip stylesheet', () => {
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
     for (const token of [
-      '--ov-border-subtle', '--ov-border-control', '--ov-border-raised', '--ov-fg', '--ov-fg-muted', '--ov-link', '--ov-icon', '--ov-accent', '--ov-bg-inline',
+      '--ov-border-subtle', '--ov-border-popup', '--ov-border-rest', '--ov-border-raised', '--ov-fg', '--ov-fg-muted', '--ov-link', '--ov-icon', '--ov-bg-inline',
       '--ov-selection-inactive', '--ov-hover-row', '--ov-hover-toolbar', '--ov-control-height', '--ov-success-fg', '--ov-warning-fg', '--ov-error-fg',
     ]) {
       expect(css, token).toContain(`var(${token})`);

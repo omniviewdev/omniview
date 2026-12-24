@@ -1,0 +1,36 @@
+/* A tool of the top row's window actions (ch16 S6; the mock's `.topbar__btn`): a 30 px face and a 20 px glyph. The chord is not drawn on it: the tip says it as a key. The window actions place it (`TopRow.module.css`). */
+@layer ov.shell {
+  /* The Wails runtime reads --wails-draggable to find the regions that move the window: this control is not one. A name outside the private `--_` scale, so the rule that closes custom
+     properties is off for this line. */
+  /* stylelint-disable property-disallowed-list */
+  .button {
+    --wails-draggable: no-drag;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    inline-size: 30px;
+    block-size: 30px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-icon);
+    cursor: default;
+  }
+  /* stylelint-enable property-disallowed-list */
+
+  .button:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .button:active {
+    background-color: var(--ov-pressed);
+  }
+
+  .button:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+}

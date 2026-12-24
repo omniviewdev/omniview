@@ -63,7 +63,7 @@ A plugin never imports `@omniviewdev/kit/styles.css`: the host loads it once and
 ### 1.3 The loader, as built
 
 - `loader/shared.ts`: a lazy loader per name, registered by `registerShared` once; `loader/importBundle.ts`: `importBundle(id)`, 30 s timeout, `clearBundle(id)`.
-- **Refused before it runs.** SystemJS loads a script with a script tag unless `System.shouldFetch` says to fetch it [`node_modules/systemjs/dist/system.js:685-720`]. The loader fetches every file under `/_/plugins/` through `System.fetch`, reads the first `System.register([...])` dependency list (`loader/preflight.ts`) and throws `IncompatibleBundleError` for a bare name the host does not serve. This is R11's "refuse on proof of mismatch, never on an unknown version", read from the artifact. It matters because an old bundle appends its stylesheet when its script is evaluated, ahead of linking (`K8S ui/vite/omniview.ts`), and an unlayered sheet in the new shell beats every layer the kit declares. [ran: the old-shell fixture's global is never set, both engines]
+- **Refused before it runs.** SystemJS loads a script with a script tag unless `System.shouldFetch` says to fetch it [`node_modules/systemjs/dist/system.js:685-720`]. The loader fetches every file under `/_/plugins/` through `System.fetch`, reads the dependency list of the `System.register` that SystemJS will link (`@omniviewdev/runtime/internal/bundle-v1`) and throws `IncompatibleBundleError` for a bare name the host does not serve. This is R11's "refuse on proof of mismatch, never on an unknown version", read from the artifact. It matters because an old bundle appends its stylesheet when its script is evaluated, ahead of linking (`K8S ui/vite/omniview.ts`), and an unlayered sheet in the new shell beats every layer the kit declares. [ran: the old-shell fixture's global is never set, both engines]
 - **Not covered:** a failing chunk (not the entry) leaves one unhandled promise rejection in SystemJS 6.15.1 (`getOrCreateLoad` keeps `L` unattended when a dependency's `I` rejects) [ran: vitest reported it, so the unit test for it was dropped]. The five plugins ship one entry chunk, so it is not on the path today; it matters when a plugin splits.
 - **`PluginStore`** (`host/pluginStore.ts`): loading, ready, failed per plugin; five loads at once; one load per plugin; a retry clears the plugin's modules first and drops the answer of a load it superseded. React reads it through `useSyncExternalStore`. The shell never waits for it.
 
@@ -159,11 +159,35 @@ The native window loads `/` and cannot take a parameter (N12a finding F1; `mainW
 
 ### 2.3 What a plugin may import
 
+The historical N19 measurements below used the first curated runtime entry. The host now serves `@omniviewdev/runtime/ui/v2` instead of `/ui/v1`; see the [action migration guide](../../actions/MIGRATING.md#presentation-and-the-ui-version). The page contribution contract stays at v1.
+
 `react`, `react/jsx-runtime`, `react/compiler-runtime`, `@omniviewdev/kit`, and `@omniviewdev/runtime/ui/v1`. The Pods list used exactly these runtime names when this was written [`ui-next/k8s/*.ts`, `ui-next/pods/PodsPage.tsx`]: `useConnectionReadiness`, `useResolvedResourceTarget`, `useResourceTypes`, `useResources`, `useConnections`, `valueToJSON`, `ErrorTypes`, `isCancelledError`, `parseAppError`, and the types `HostRecord`, `ConnectionReadinessPhase`, `HostSourceStatus` (`jsonToValue` in tests); the entry built in N19b-1 has those ten functions and the 48 types their signatures mention (`packages/omniviewdev-runtime/src/ui/v1.ts`, API report `api/ui-v1.api.md`), and the scaffolding now imports only through it. **The curated entry is its own versioned module in the runtime package**, so TypeScript rejects any other name at compile time (a curated subset served under the old main entry name would typecheck against the whole barrel and fail at run time). The host mounts the providers the hooks read: the QueryClient and the theme (the entry), the activity provider (`PluginHostScreen`, and the `?screen=pods` mount point for the scaffolding). The boundary lint's definition of what plugin code may import (`packages/kit/eslint/plugin.mjs`, `pluginViolation`) is now this list (`PLUGIN_SURFACE` in `scaffolding.mjs`, compared with `specifiers.ts` by a test): its own files, the shared names, third parties; any other `@omniviewdev/*` package, the runtime's main entry included, is a violation.
 
 ### 2.3.1 Where the contract's types live
 
 They import the kit's types (`IconName`, `DataTableColumn`, `ChipTone`) and the page and shell types, so they cannot live in the kit (D2.3: the kit knows nothing of plugins). Recommended: the same curated runtime entry, `@omniviewdev/runtime/ui/v1`, which then holds the contract's types and the data hooks together under one API report (R11). Until then they sit in `ui-next/plugins/contract/v1.ts`, which the fixture imports as types only (erased at build; the build fails on any other import out of the plugin). Owner call: whether the runtime package takes a build-time dependency on the kit's types.
+
+### 2.3.2 Observed resource search
+
+Use `typeVisualKey` from `@omniviewdev/runtime/ui/v2` with the native provider ID and exact catalog type key, not the plugin ID, page ID or display label. Set `resourceType` on a `list` or `filter-list` page that shows one resource type; omit it for mixed or non-resource pages. A `detail` page already declares its type in `definition.tile.type`. The active page's declared type is preferred only on its own plugin and connection.
+
+Set optional `palette.resourcePriorities` to give your own types `low`, `normal` or `high` priority. Unlisted types default to `normal`. Declare at most 64 entries, with keys of at most 1,024 UTF-8 bytes. An oversized map is ignored, and invalid entries have no effect. The palette uses only the scoped plugin's policy. When searching everywhere, it uses only the active route's policy, on that route's plugin and connection; without such a route it stays neutral. These are soft tie-breaks before the result limit. They do not change text match tiers, explicit filters or access.
+
+Import the contribution types from your local copy of the [V1 source contract](../../../ui-next/plugins/contract/v1.ts); the runtime package exports the key helper, not the contribution types.
+
+```ts
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
+import type { DetailPageV1, ListPageV1, PaletteV1 } from './contract/v1';
+
+const widget = typeVisualKey('inventory', 'inventory::v1::Widget');
+const audit = typeVisualKey('inventory', 'inventory::v1::AuditRecord');
+
+const listBinding = { resourceType: widget } satisfies Pick<ListPageV1<unknown>, 'resourceType'>;
+const detailTile = { icon: 'box', type: widget } satisfies DetailPageV1['definition']['tile'];
+const palette = { resourcePriorities: { [widget]: 'high', [audit]: 'low' } } satisfies PaletteV1;
+```
+
+The resource name remains the result's primary label. The kind label comes from the native catalog, or the native type key when no label is available. The palette resolves the actual observed type's glyph from the host visual store. A type with no registered visual uses the generic fallback; the ranking metadata does not set a label or override a glyph.
 
 ### 2.4 Containment and failure states
 

@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -20,7 +22,7 @@ func (c *controller) startConnectionUpdatesAfterReady(pluginID string, route res
 	go func() {
 		defer cleanup()
 		if err := c.startConnectionUpdates(work, pluginID, route); err != nil && c.currentGeneration(work, pluginID, generation) == nil {
-			c.logger.Warnw(work, "Explicit connection source acquisition failed", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(err))
+			c.logger.Warnw(work, "Explicit connection source acquisition failed", "pluginID", pluginID, "connection_id", route.Connection, "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}()
 }
@@ -31,7 +33,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 		return err
 	}
 	request, _ := invocation.FromContext(ctx)
-	if request.Principal().Origin() != invocation.Host {
+	if request.Principal().Kind() != invocation.KindHost {
 		return resourcev2.NewError("FORBIDDEN", "Connection source policy requires native lifecycle ownership.")
 	}
 	provider, err := c.getProvider(pluginID)
@@ -53,7 +55,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 	if err != nil {
 		return err
 	}
-	ctx = WithObservation(ctx, Observation{admission: admission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded)})
+	ctx = WithObservation(ctx, Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil})
 	wanted := make(map[string]struct{})
 	var first error
 	for _, descriptor := range catalog.Types {
@@ -69,7 +71,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 				return err
 			}
 			target := resourcev2.ReadTarget{Route: route, Provider: catalog.Provider, Authority: authority.Authority, Type: descriptor.Type, Scope: capability.Scope, Representation: descriptor.DefaultRepresentation}
-			admitted, err := c.admit(ctx, "resource.OpenSourceView", readTarget(pluginID, target))
+			admitted, err := c.admit(ctx, viewdata.OperationOpen, readTarget(pluginID, target))
 			if err != nil {
 				c.sources.connectionInterestFailure(pluginID, route, descriptor.Type, err)
 				if first == nil {
@@ -78,7 +80,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 				continue
 			}
 			owner, _ := invocation.FromContext(admitted)
-			key := recoveringSourceKey(pluginID, owner.Principal().Owner(), target)
+			key := recoveringSourceKey(pluginID, access.AudienceOf(owner.Principal()), target)
 			if _, exists := wanted[key]; !exists && len(wanted) >= maxSourceViews {
 				return resourcev2.NewError("RESOURCE_LIMIT", "Connection source policy interest limit reached.")
 			}
@@ -133,6 +135,9 @@ func (sc *sourceCoordinator) observeConnectionPolicies(ctx context.Context, plug
 	if catalog.Coverage.Kind != "complete" {
 		return nil
 	}
+	// The ingest plans again when the revision is not the one it planned from. It only records the revision and wakes.
+	sc.ctrl.graphIngest.Load().catalogObserved(pluginID, route, catalog.Revision)
+	sc.ctrl.checkHost.Load().catalogObserved(pluginID, route.Connection, catalog.Revision)
 	sc.mu.Lock()
 	if len(sc.connectionInterests) == 0 {
 		sc.mu.Unlock()
@@ -175,10 +180,11 @@ func (sc *sourceCoordinator) observeConnectionPolicies(ctx context.Context, plug
 }
 
 func (sc *sourceCoordinator) connectionInterestFailure(pluginID string, route resourcev2.AccessRoute, kind string, err error) {
-	status := HostSourceStatus{State: "failed", Error: &resourcev2.ResourceOperationError{Code: resourcev2.ErrorCode(err), Message: "Explicit connection source acquisition failed."}}
+	status := sourceStatusOf(sourceStateFailed, "")
+	status.Error = &resourcev2.ResourceOperationError{Code: resourcev2.ErrorCode(err), Message: "Explicit connection source acquisition failed.", Err: nil, Title: "", Suggestions: nil}
 	sc.stateMu.Lock()
 	if sc.policyFailures == nil {
-		sc.policyFailures = make(map[sourceStateKey]HostSourceStatus)
+		sc.policyFailures = make(map[sourceStateKey]viewdata.HostSourceStatus)
 	}
 	key := sourceStateKey{pluginID: pluginID, route: route, kind: kind}
 	if _, exists := sc.policyFailures[key]; !exists && len(sc.policyFailures) >= maxSourceViews {

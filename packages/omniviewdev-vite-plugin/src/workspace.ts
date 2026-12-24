@@ -1,5 +1,32 @@
 import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import type { UserConfig } from 'vite';
+
+/**
+ * Whether a module is one of the project's own: a file under it that is no installed package. Both sides are the real path with `/`, which is how Vite names a module, whatever link the project is reached by and on every system.
+ */
+export function ownModules(root: string): (id: string) => boolean {
+  const base = `${realpathSync(root).replaceAll('\\', '/')}/`;
+  return id => {
+    const file = id.replaceAll('\\', '/');
+    return file.startsWith(base) && !file.includes('/node_modules/');
+  };
+}
+
+export function configureWorkspaceOutput(config: UserConfig): void {
+  const output = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY;
+  if (!output) {
+    return;
+  }
+
+  const root = path.resolve(config.root ?? process.cwd());
+  const configured = config.build?.outDir && path.resolve(root, config.build.outDir);
+  if (configured && configured !== path.join(root, 'dist') && configured !== path.resolve(output)) {
+    throw new Error('Plugin distribution path conflicts with controlled workspace output');
+  }
+
+  config.build = { ...config.build, outDir: output };
+}
 
 /** Explicit feature directories, never a filesystem wildcard or guessed sibling. */
 export function workspaceViteRoots(raw: string | undefined): string[] | undefined {

@@ -1,0 +1,11 @@
+packages: []
+linkWorkspacePackages: false
+strictPeerDependencies: true
+# A peer the build does not load is not installed for it: one that is missing fails the install.
+autoInstallPeers: false
+pmOnFail: error
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - '@omniviewdev/*'
+allowBuilds:
+  esbuild: true

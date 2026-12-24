@@ -1,8 +1,10 @@
-import { IconButton } from '@omniviewdev/kit';
-import { useEffect } from 'react';
-import { platformOf } from '../../core/chords';
+import { IconButton, Notice } from '@omniviewdev/kit';
+import { useContext } from 'react';
+import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../../textSizeFailures';
+import { SettingsWindowShown } from '../context';
 import type { PageMemory } from '../host';
 import type { SettingsSession } from '../model/session';
+import { useSettingsWindowChord } from '../useSettingsChords';
 import { Body } from './Body';
 import styles from './WindowSurface.module.css';
 
@@ -23,35 +25,23 @@ export type WindowSurfaceProps = {
  * already used (an open picker, a field) is not taken from it. Closing hides the window and keeps this page (its drafts too, as the original did).
  */
 export function WindowSurface({ session, page, onClose, request, visible }: WindowSurfaceProps) {
-  useEffect(() => {
-    // The shell's one place that tells a Mac from the rest: `navigator.platform` first. A WebKit that is not on a Mac can name a Macintosh in its user agent, and a chord that followed that one would be a key nobody presses.
-    const mac = platformOf(navigator) === 'mac';
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing) {
-        return;
-      }
-
-      const chord = (mac ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'w';
-      if (chord || (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)) {
-        event.preventDefault();
-        onClose();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
+  useSettingsWindowChord(onClose, visible);
+  const unsavedTextSize = useContext(TextSizeFailures);
 
   return (
     <div className={styles.window} data-visible={visible} data-settings-part="window">
-      <header className={styles.caption} data-settings-part="caption">
-        <h1 className={styles.title}>Settings</h1>
-        <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
-      </header>
+      {/* One row of the window: the caption, and under it what the window has to tell. */}
+      <div>
+        <header className={styles.caption} data-settings-part="caption">
+          <h1 className={styles.title}>Settings</h1>
+          <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
+        </header>
+        {unsavedTextSize === 0 ? null : <Notice tone="warning" title={TEXT_SIZE_UNSAVED} live="alert" />}
+      </div>
       <div className={styles.body}>
-        <Body key={request} session={session} page={page} headingLevel="h2" />
+        <SettingsWindowShown value={visible}>
+          <Body key={request} session={session} page={page} headingLevel="h2" />
+        </SettingsWindowShown>
       </div>
     </div>
   );

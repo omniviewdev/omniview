@@ -3,6 +3,7 @@ package exec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 
 	"github.com/google/uuid"
@@ -10,6 +11,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 )
 
@@ -91,9 +94,11 @@ func (s localSink) OutputAt(sessionID string, offset uint64, data []byte) {
 }
 
 func (s localSink) emitOutput(event, sessionID string, offset uint64, positioned bool, data []byte) {
+	// Bound to the session whose output this is, now: the report comes later, and the id may belong to another session then.
+	credit := s.c.terminalManager.DeliveryCredit(sessionID)
 	out := &terminalOutput{
 		data: data, offset: offset, positioned: positioned,
-		delivered: func() { s.c.terminalManager.Delivered(sessionID, len(data)) }, once: sync.Once{},
+		delivered: func() { credit.Delivered(len(data)) }, once: sync.Once{},
 	}
 	if s.c.events == nil {
 		s.c.logger.Errorw(context.Background(), "event emitter is nil, cannot dispatch output")
@@ -132,23 +137,42 @@ func (c *controller) emitLocal(name string, data any) {
 // c.terminalManager starts.
 func (c *controller) startTerminals(ctx context.Context) {
 	c.terminalManager = terminal.NewManager(ctx, c.logger, localSink{c: c})
+	c.terminalManager.SetIntegration(c.shellIntegrationOn)
 }
 
-// CreateTerminal starts a shell on this machine. The session belongs to owner and ends with it.
+// shellIntegrationOn is the user's opt-out of the shell integration, asked for every terminal that starts so that a change
+// in Settings applies to the next one. The integration is on by default: with no settings to ask, or a value that cannot be
+// read, the manager is told so and leaves the shell alone.
+func (c *controller) shellIntegrationOn() (bool, error) {
+	if c.settingsProvider == nil {
+		return true, nil
+	}
+	return c.settingsProvider.GetBool("terminal.shellIntegration")
+}
+
+// CreateTerminal starts a shell on this machine. The session belongs to owner and ends with it; a channel terminal
+// (opts.Channel) belongs to no one: see createChannelTerminal.
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) CreateTerminal(
 	ctx context.Context, owner terminal.Owner, opts terminal.Options,
 ) (_ *terminal.Session, err error) {
-	ctx, end := startOp(ctx, "exec.CreateTerminal")
+	ctx, end := telemetryutil.StartOp(ctx, tracer, "exec.CreateTerminal")
 	defer end(&err)
+	if isResourceProcessID(opts.ID) {
+		return nil, invalidShellRequest()
+	}
 	if opts.ID == "" {
 		opts.ID = uuid.NewString()
+	}
+	opts.Command = withDefaultShell(opts.Command, c.defaultShellSetting)
+	if opts.Channel {
+		return c.createChannelTerminal(ctx, opts)
 	}
 	// The id is in the index before the shell starts: its output, even its CLOSE, can come before this
 	// call returns. It also keeps a terminal from taking the id of a session of a plugin.
 	c.mu.Lock()
-	if _, taken := c.sessionIndex[opts.ID]; taken {
+	if c.idHeldLocked(opts.ID) {
 		c.mu.Unlock()
 		return nil, terminal.IDInUse(opts.ID)
 	}
@@ -162,7 +186,32 @@ func (c *controller) CreateTerminal(
 		return nil, err
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attribute.String("session_id", info.ID))
-	c.logger.Infow(ctx, "exec session created", "sessionID", info.ID, "pluginID", "local")
+	c.logger.Infow(ctx, "exec session created", "sessionID", info.ID, "pluginID", localPluginID)
+	return &info, nil
+}
+
+// createChannelTerminal starts a channel terminal. It has no record in the index of the events lane, so every call that names a
+// terminal by its id finds nothing, it has no owner and no window, and nothing of it goes out as an event: the page reaches it by
+// the capability in the answer, which is never logged or put in a span. Its id is held from the check to the manager's own hold,
+// under the one lock that every lane decides an id under (idHeldLocked): an id that a session has or that is being made is
+// refused, as for any terminal.
+func (c *controller) createChannelTerminal(ctx context.Context, opts terminal.Options) (*terminal.Session, error) {
+	c.mu.Lock()
+	if c.idHeldLocked(opts.ID) {
+		c.mu.Unlock()
+		return nil, terminal.IDInUse(opts.ID)
+	}
+	c.channelMaking[opts.ID] = true
+	c.mu.Unlock()
+	info, err := c.terminalManager.Start(opts, nil)
+	c.mu.Lock()
+	delete(c.channelMaking, opts.ID)
+	c.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("session_id", info.ID))
+	c.logger.Infow(ctx, "exec channel terminal created", "sessionID", info.ID)
 	return &info, nil
 }
 
@@ -170,9 +219,8 @@ func (c *controller) CreateTerminal(
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) WriteTerminal(sessionID string, seq uint64, data []byte) (err error) {
-	_, span := tracer.Start(context.Background(), "exec.WriteTerminal")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.WriteTerminal", attribute.String("session_id", sessionID))
+	defer end(&err)
 	return c.terminalManager.Write(sessionID, seq, data)
 }
 
@@ -180,9 +228,8 @@ func (c *controller) WriteTerminal(sessionID string, seq uint64, data []byte) (e
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) ResizeTerminal(sessionID string, seq uint64, rows, cols int) (err error) {
-	_, span := tracer.Start(context.Background(), "exec.ResizeTerminal")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ResizeTerminal", attribute.String("session_id", sessionID))
+	defer end(&err)
 	return c.terminalManager.Resize(sessionID, seq, rows, cols)
 }
 
@@ -197,9 +244,8 @@ func (c *controller) AckTerminal(sessionID string, n int) error {
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) IsBusy(sessionID string) (_ terminal.Foreground, err error) {
-	_, span := tracer.Start(context.Background(), "exec.IsBusy")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.IsBusy", attribute.String("session_id", sessionID))
+	defer end(&err)
 	var none terminal.Foreground
 	index, _, ok := c.lookupSession(sessionID)
 	if !ok {
@@ -216,9 +262,8 @@ func (c *controller) IsBusy(sessionID string) (_ terminal.Foreground, err error)
 //
 //nolint:nonamedreturns // The deferred span records the returned error.
 func (c *controller) GetCwd(sessionID string) (_ terminal.Directory, err error) {
-	_, span := tracer.Start(context.Background(), "exec.GetCwd")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetCwd", attribute.String("session_id", sessionID))
+	defer end(&err)
 	var none terminal.Directory
 	index, _, ok := c.lookupSession(sessionID)
 	if !ok {
@@ -259,9 +304,8 @@ func (c *controller) CloseTerminalUnlessTakenOver(sessionID string, owner termin
 func (c *controller) AttachTerminal(
 	ctx context.Context, owner terminal.Owner, sessionID string, request terminal.AttachRequest,
 ) (_ *terminal.Attached, err error) {
-	_, span := tracer.Start(ctx, "exec.AttachTerminal")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(ctx, tracer, "exec.AttachTerminal", attribute.String("session_id", sessionID))
+	defer end(&err)
 	return c.terminalManager.Attach(sessionID, owner, request)
 }
 
@@ -271,9 +315,8 @@ func (c *controller) AttachTerminal(
 func (c *controller) DetachTerminal(
 	ctx context.Context, owner terminal.Owner, sessionID string, request terminal.DetachRequest,
 ) (_ *terminal.Detached, err error) {
-	_, span := tracer.Start(ctx, "exec.DetachTerminal")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	_, end := telemetryutil.StartOp(ctx, tracer, "exec.DetachTerminal", attribute.String("session_id", sessionID))
+	defer end(&err)
 	detached, err := c.terminalManager.Detach(sessionID, owner, request)
 	if err != nil {
 		return nil, err
@@ -285,4 +328,111 @@ func (c *controller) DetachTerminal(
 // a page asks it once as it loads.
 func (c *controller) ListTerminals(owner terminal.Owner, pageKey string) []terminal.Listed {
 	return c.terminalManager.List(owner, pageKey)
+}
+
+// ServeTerminalChannel serves one stream of the terminal channel until it ends: the stream's first frame names the
+// terminal by its capability, and the connection is the terminal's holder for as long as it lasts. It opens no span: a
+// stream lives as long as a page does.
+func (c *controller) ServeTerminalChannel(ch terminal.Channel) { c.terminalManager.ServeChannel(ch) }
+
+// CloseChannelTerminal ends the channel terminal that the capability names. The capability is never an attribute of
+// the span, and the answer for a capability that opens nothing holds nothing the caller sent.
+//
+//nolint:nonamedreturns // The deferred span records the returned error.
+func (c *controller) CloseChannelTerminal(capability string) (err error) {
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.CloseChannelTerminal")
+	defer end(&err)
+	err = c.terminalManager.CloseChannel(capability)
+	if errors.Is(err, terminal.ErrCloseTimeout) {
+		c.logger.Warnw(context.Background(), "a channel terminal was still ending when its close stopped waiting")
+	}
+	return err
+}
+
+// ChannelTerminalBusy says whether something other than the shell holds the foreground of a channel terminal.
+//
+//nolint:nonamedreturns // The deferred span records the returned error.
+func (c *controller) ChannelTerminalBusy(capability string) (_ terminal.Foreground, err error) {
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalBusy")
+	defer end(&err)
+	return c.terminalManager.ChannelBusy(capability)
+}
+
+// ChannelTerminalCwd says which directory the shell of a channel terminal is in now.
+//
+//nolint:nonamedreturns // The deferred span records the returned error.
+func (c *controller) ChannelTerminalCwd(capability string) (_ terminal.Directory, err error) {
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalCwd")
+	defer end(&err)
+	return c.terminalManager.ChannelCwd(capability)
+}
+
+// ChannelTerminalCommands reads the record of the commands the shell of a channel terminal told of.
+//
+//nolint:nonamedreturns // The deferred span records the returned error.
+func (c *controller) ChannelTerminalCommands(capability string) (_ terminal.Commands, err error) {
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalCommands")
+	defer end(&err)
+	return c.terminalManager.ChannelCommands(capability)
+}
+
+// ChannelTerminalResolveLink says what a candidate link in a channel terminal's output names on this machine. The span has no attribute and nothing is
+// logged: the text and the paths are the user's data.
+//
+//nolint:nonamedreturns // The deferred span records the returned error.
+func (c *controller) ChannelTerminalResolveLink(capability, rowDirectory, text string) (_ terminal.LinkResolution, err error) {
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalResolveLink")
+	defer end(&err)
+	return c.terminalManager.ChannelResolveLink(capability, rowDirectory, text)
+}
+
+// ChannelTerminalRevealFile shows a file the host resolved for a channel terminal in the system's file manager. The span has no attribute and nothing is logged: the path is the user's data.
+//
+//nolint:nonamedreturns // The deferred span records the returned error.
+func (c *controller) ChannelTerminalRevealFile(capability, rowDirectory, path string) (_ terminal.RevealResult, err error) {
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ChannelTerminalRevealFile")
+	defer end(&err)
+	shown, reason, err := c.terminalManager.ChannelRevealPath(capability, rowDirectory, path)
+	if err != nil || reason != "" {
+		return terminal.RevealResult{Revealed: false, Reason: reason}, err
+	}
+	switch answer := c.revealer.Reveal(shown); {
+	case answer.Revealed:
+		return terminal.RevealResult{Revealed: true, Reason: ""}, nil
+	default:
+		return terminal.RevealResult{Revealed: false, Reason: revealReasonOf(answer.Reason)}, nil
+	}
+}
+
+// revealReasonOf is the typed reason of a reveal that was refused or failed, as the terminal's answer says it.
+func revealReasonOf(reason reveal.Reason) terminal.RevealReason {
+	switch reason {
+	case reveal.ReasonServerMode:
+		return terminal.RevealServerMode
+	case reveal.ReasonUnsupported:
+		return terminal.RevealUnsupported
+	case reveal.ReasonInvalid:
+		return terminal.RevealInvalid
+	case reveal.ReasonTimeout:
+		return terminal.RevealTimeout
+	case reveal.ReasonFailed:
+		return terminal.RevealFailed
+	default:
+		return terminal.RevealFailed
+	}
+}
+
+// ListChannelTerminals lists the channel terminals of the capabilities given, and only those, in the order given. It
+// opens no span: a page asks it once as it loads.
+func (c *controller) ListChannelTerminals(capabilities []string) ([]terminal.ChannelListed, error) {
+	return c.terminalManager.ListChannels(capabilities)
+}
+
+// DismissChannelTerminal forgets the end that a channel terminal left.
+//
+//nolint:nonamedreturns // The deferred span records the returned error.
+func (c *controller) DismissChannelTerminal(capability string) (err error) {
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.DismissChannelTerminal")
+	defer end(&err)
+	return c.terminalManager.DismissChannel(capability)
 }

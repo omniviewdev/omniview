@@ -11,9 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -129,6 +133,9 @@ func (e *recordingEmitter) Reset() {
 
 // mockProvider exposes canonical operations through test closures.
 type mockProvider struct {
+	// catalogMu guards CatalogFunc once the provider is serving: a test swaps it through setCatalog while the controller's goroutines read it through currentCatalog. A test that builds the
+	// provider sets the field in its literal, which nothing reads yet.
+	catalogMu                  sync.RWMutex
 	catalogEpochOnce           sync.Once
 	catalogEpoch               string
 	catalogEpochErr            error
@@ -154,12 +161,11 @@ type mockProvider struct {
 	GetResourceGroupsFunc      func(ctx context.Context, route resource.AccessRoute) ([]resource.ResourceGroup, error)
 	GetResourceDefinitionFunc  func(ctx context.Context, route resource.AccessRoute, resourceType string) (resource.ResourceDefinition, error)
 	ScopeValuesFunc            func(ctx context.Context, route resource.AccessRoute, dimension string) ([]string, error)
-	GetActionsFunc             func(ctx context.Context, route resource.AccessRoute, resourceType string) ([]resource.ActionDescriptor, error)
-	StreamActionFunc           func(ctx context.Context, request resource.ActionRequest, stream chan<- resource.ActionEvent) error
+	GetActionsFunc             func(ctx context.Context, route resource.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error)
+	StreamActionFunc           func(ctx context.Context, request resource.ActionRequest, stream chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error
 	ResolveSchemaFunc          func(ctx context.Context, request resource.SchemaRequest) (resource.SchemaBinding, error)
 	GetSchemaDocumentFunc      func(ctx context.Context, route resource.AccessRoute, reference resource.SchemaDocumentReference) (resource.SchemaDocument, error)
 	GetRelationshipsFunc       func(ctx context.Context, route resource.AccessRoute, resourceType string) ([]resource.RelationshipDescriptor, error)
-	ResolveRelationshipsFunc   func(ctx context.Context, request resource.RelationshipResolutionRequest) ([]resource.ResolvedRelationship, error)
 	GetHealthFunc              func(ctx context.Context, request resource.GetRequest, body resource.Value) (*resource.ResourceHealth, error)
 	GetResourceEventsFunc      func(ctx context.Context, request resource.GetRequest, limit uint32) ([]resource.ResourceEvent, error)
 }
@@ -217,7 +223,7 @@ func canonicalTestRecord(provider, authority, resourceType, id string) resource.
 	}
 }
 
-func admittedReadTarget(t *testing.T, ctrl *controller, pluginID, connectionID, resourceType string) ResolvedTarget {
+func admittedReadTarget(t testing.TB, ctrl *controller, pluginID, connectionID, resourceType string) ResolvedTarget {
 	t.Helper()
 	route := resource.AccessRoute{Connection: connectionID}
 	catalog, err := ctrl.Catalog(testInvocationContext(), pluginID, resource.CatalogRequest{Route: route})
@@ -253,9 +259,29 @@ func admittedActionRequest(t *testing.T, ctrl *controller, pluginID, connectionI
 	return resource.ActionRequest{Route: request.Route, Reference: request.Reference, Action: action, Input: resource.Value{Kind: "null"}}
 }
 
+func advertiseTestActions(descriptors ...sdkaction.Descriptor) func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+	return func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+		return descriptors, nil
+	}
+}
+
+// currentCatalog is the catalog function the provider answers with now.
+func (m *mockProvider) currentCatalog() func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+	m.catalogMu.RLock()
+	defer m.catalogMu.RUnlock()
+	return m.CatalogFunc
+}
+
+// setCatalog replaces the catalog function of a provider that may be serving: a test that wraps the one it has reads it with currentCatalog first.
+func (m *mockProvider) setCatalog(catalog func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error)) {
+	m.catalogMu.Lock()
+	defer m.catalogMu.Unlock()
+	m.CatalogFunc = catalog
+}
+
 func (m *mockProvider) Catalog(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
-	if m.CatalogFunc != nil {
-		catalog, err := m.CatalogFunc(ctx, request)
+	if read := m.currentCatalog(); read != nil {
+		catalog, err := read(ctx, request)
 		if err != nil {
 			return resource.Catalog{}, err
 		}
@@ -494,15 +520,15 @@ func (m *mockProvider) ScopeValues(ctx context.Context, route resource.AccessRou
 	return zero, nil
 }
 
-func (m *mockProvider) GetActions(ctx context.Context, route resource.AccessRoute, resourceType string) ([]resource.ActionDescriptor, error) {
+func (m *mockProvider) GetActions(ctx context.Context, route resource.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error) {
 	if m.GetActionsFunc != nil {
 		return m.GetActionsFunc(ctx, route, resourceType)
 	}
-	var zero []resource.ActionDescriptor
+	var zero []sdkaction.Descriptor
 	return zero, nil
 }
 
-func (m *mockProvider) StreamAction(ctx context.Context, request resource.ActionRequest, stream chan<- resource.ActionEvent) error {
+func (m *mockProvider) StreamAction(ctx context.Context, request resource.ActionRequest, stream chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 	if m.StreamActionFunc != nil {
 		return m.StreamActionFunc(ctx, request, stream)
 	}
@@ -529,14 +555,6 @@ func (m *mockProvider) GetRelationships(ctx context.Context, route resource.Acce
 		return m.GetRelationshipsFunc(ctx, route, resourceType)
 	}
 	var zero []resource.RelationshipDescriptor
-	return zero, nil
-}
-
-func (m *mockProvider) ResolveRelationships(ctx context.Context, request resource.RelationshipResolutionRequest) ([]resource.ResolvedRelationship, error) {
-	if m.ResolveRelationshipsFunc != nil {
-		return m.ResolveRelationshipsFunc(ctx, request)
-	}
-	var zero []resource.ResolvedRelationship
 	return zero, nil
 }
 
@@ -656,13 +674,19 @@ func TestRecordingEmitter_Reset(t *testing.T) {
 
 // newTestControllerWithEmitter creates a controller with a recording emitter
 // and no-op logger. Suitable for unit tests.
-func newTestControllerWithEmitter(t *testing.T) (*controller, *recordingEmitter) {
+func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter) {
 	t.Helper()
 	emitter := newRecordingEmitter()
 	svc := appstate.NewTestService(t)
 	ctrl := NewController(logging.NewNop(), nil, svc.PluginStore, nil).(*controller)
 	ctrl.emitter = emitter
-	t.Cleanup(ctrl.actions.stopAll)
+	tellViewsTo(ctrl.sources, emitter)
+	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, ctrl.sources.delivery)
+	ctrl.countsArm = viewdata.NewCountsArm(ctrl.countViews, ctrl.sources.delivery)
+	t.Cleanup(func() { keepNoneIdle(ctrl) })
+	t.Cleanup(ctrl.Hub.Runs().StopAll)
+	// The state service closes after this cleanup: no write of the last-known metadata may be left to fire after it.
+	t.Cleanup(ctrl.lastKnown.close)
 	t.Cleanup(func() {
 		ctrl.pluginsMu.Lock()
 		defer ctrl.pluginsMu.Unlock()
@@ -699,8 +723,19 @@ func registerMockPlugin(ctrl *controller, pluginID string, provider resource.Pro
 
 func testInvocationContext() context.Context { return invocation.HostContext(context.Background()) }
 
-func actionCount(registry *actionRegistry) int {
-	registry.mu.Lock()
-	defer registry.mu.Unlock()
-	return len(registry.entries) + len(registry.pending)
+func newTestActionRecorder(t testing.TB, ctrl *controller) *hostactivity.Service {
+	t.Helper()
+	return installTestActionRecorder(t, ctrl, appstate.NewTestService(t).RootDir(), nil)
+}
+
+func installTestActionRecorder(t testing.TB, ctrl *controller, root *appstate.ScopedRoot, emit func(string, hostactivity.Change)) *hostactivity.Service {
+	t.Helper()
+	service, err := hostactivity.NewService(root, emit)
+	require.NoError(t, err)
+	ctrl.SetRecorder(actions.NewRecorder(service, nil, nil))
+	t.Cleanup(func() {
+		ctrl.Hub.Runs().StopAll()
+		require.NoError(t, service.Shutdown())
+	})
+	return service
 }

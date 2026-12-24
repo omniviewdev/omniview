@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -51,6 +52,31 @@ func TestCommitHydrationAndRestartBaseline(t *testing.T) {
 	snapshot, err = s.GetSnapshot(scope)
 	require.NoError(t, err)
 	require.False(t, snapshot.Categories["core"].Settings["name"].PendingRestart)
+}
+func TestCommitTellsEveryWindowWhichCategoriesItChanged(t *testing.T) {
+	categories := append(definitions(), pkgsettings.Category{ID: "other", Label: "Other", Settings: map[string]pkgsettings.Setting{
+		"flag": {ID: "flag", Type: pkgsettings.Toggle, Default: false},
+	}})
+	s, err := Initialize(Options{Store: openStore(t), Categories: categories})
+	require.NoError(t, err)
+	var told []Change
+	s.SetChangeHandler(func(change Change) { told = append(told, change) })
+	scope := Scope{Kind: "host"}
+
+	_, err = s.Commit(scope, map[string]any{"other.flag": true})
+	require.NoError(t, err)
+	_, err = s.Commit(scope, map[string]any{"core.sibling": "a", "other.flag": false, "core.name": "b"})
+	require.NoError(t, err)
+	_, err = s.Commit(scope, map[string]any{"core.unknown": 1})
+	require.Error(t, err)
+
+	require.Equal(t, []Change{
+		{Scope: scope, Categories: []string{"other"}},
+		{Scope: scope, Categories: []string{"core", "other"}},
+	}, told, "a commit names the category of each of its ids, once and in order; a refused one tells no one")
+	wire, err := json.Marshal(told[1])
+	require.NoError(t, err)
+	require.JSONEq(t, `{"kind":"host","categories":["core","other"]}`, string(wire), "the event the windows read")
 }
 func TestDurableApplyFailureAndRejectedPersistence(t *testing.T) {
 	store := openStore(t)

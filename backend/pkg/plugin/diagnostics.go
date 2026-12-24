@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
@@ -65,27 +65,42 @@ func (pm *pluginManager) DiagnosticsTargets() []telemetry.PluginDiagnosticsTarge
 			continue
 		}
 		backend := record.Backend
+		lifecycleClient := func(ctx context.Context) (*lc.Client, error) {
+			if backend.Exited() {
+				return nil, errors.New("plugin backend is not running")
+			}
+			raw, err := backend.Dispense("lifecycle")
+			if err != nil {
+				// Builtin in-process backends serve no lifecycle RPC; a stopped
+				// external backend ends its generation. Neither is retried.
+				if pm.logger != nil {
+					pm.logger.Debugw(ctx, "plugin lifecycle capability unavailable for diagnostics",
+						"pluginID", id, "errorClass", telemetryutil.ErrorClass(err))
+				}
+				return nil, status.Error(codes.Unimplemented, "plugin serves no lifecycle capability")
+			}
+			client, ok := raw.(*lc.Client)
+			if !ok {
+				return nil, status.Error(codes.Unimplemented, "plugin lifecycle client lacks diagnostics")
+			}
+			return client, nil
+		}
 		targets = append(targets, telemetry.PluginDiagnosticsTarget{
 			PluginID: id, Generation: backend,
 			Fetch: func(ctx context.Context) (*lifecyclepb.GetDiagnosticsResponse, error) {
-				if backend.Exited() {
-					return nil, errors.New("plugin backend is not running")
-				}
-				raw, err := backend.Dispense("lifecycle")
+				client, err := lifecycleClient(ctx)
 				if err != nil {
-					// Builtin in-process backends serve no lifecycle RPC; a stopped
-					// external backend ends its generation. Neither is retried.
-					if pm.logger != nil {
-						pm.logger.Debugw(ctx, "plugin lifecycle capability unavailable for diagnostics",
-							"pluginID", id, "errorClass", telemetryutil.ErrorClass(err))
-					}
-					return nil, status.Error(codes.Unimplemented, "plugin serves no lifecycle capability")
+					return nil, err
 				}
-				client, ok := raw.(*lc.Client)
-				if !ok {
-					return nil, status.Error(codes.Unimplemented, "plugin lifecycle client lacks diagnostics")
+				// Schema 2 is asked for; a plugin of an older SDK answers with schema 1.
+				return client.GetDiagnostics(ctx, telemetry.PluginDiagnosticsSchema)
+			},
+			Health: func(ctx context.Context) (*lifecyclepb.HealthCheckResponse, error) {
+				client, err := lifecycleClient(ctx)
+				if err != nil {
+					return nil, err
 				}
-				return client.GetDiagnostics(ctx, 1)
+				return client.HealthCheck(ctx)
 			},
 		})
 	}

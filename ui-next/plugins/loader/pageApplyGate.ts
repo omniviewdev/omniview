@@ -1,0 +1,325 @@
+import type { PageApplyHooks } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
+import type { ActionOutcome } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
+import type { ActionRequest, ResourceReference, Value } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+
+/** The host's apply (`actions.ApplyActionID` in Go): the one action of the host a page may run, and only on the record the window shows it with. */
+export const APPLY_ACTION = 'omniview/resource.apply.v1';
+
+/** The bounds of the copy of an apply's document: the request encoder's (`requestJSON.ts`), counted before each member is read or copied. */
+const MAX_VALUE_NODES = 262_144;
+const MAX_VALUE_DEPTH = 64;
+/** UTF-16 units of the document's text, keys included: the encoder's 32 MiB of UTF-8 is at least this many units' worth. */
+const MAX_VALUE_UNITS = (32 << 20) / 3;
+
+/** The members a page's apply may carry: the record, its route, the action and the document. Anything else refuses the call. */
+const APPLY_MEMBERS: Readonly<Record<string, true>> = { route: true, action: true, reference: true, input: true };
+/** The members of a run's request that the host reads: none of them may be inherited. */
+const RUN_MEMBERS = ['route', 'action', 'input', 'reference', 'typeTarget', 'expectedDescriptor'] as const;
+
+/**
+ * What a page asked to apply, as the loader read it once: the connection, the document (a deep, frozen copy made from own data, which the page holds no reference to), and `names`, which says whether the
+ * page's reference names exactly a given record (it reads the page's reference as own data only, never running a getter, and any failure is a no). The window compares it with the record it shows, and
+ * builds the request it sends from its own record and this document.
+ */
+export type PageApplyAsk = {
+  readonly connection: string;
+  readonly input: Value;
+  readonly names: (reference: ResourceReference) => boolean;
+};
+
+/**
+ * The window's admission of a page's apply: the request it built (frozen, from its own record), whether the page that asked is still the page on screen with that record (`current`), and a way to be told
+ * when that may have changed (`subscribe`).
+ */
+export type PageApplyAdmission = {
+  readonly request: ActionRequest;
+  readonly current: () => boolean;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
+/** The window's gate for its pages' applies (`host/pageApply.ts`): an admission, or `undefined` for a request it refuses. */
+export type PageApplyGate = (pluginID: string, ask: PageApplyAsk) => PageApplyAdmission | undefined;
+
+/**
+ * How a page's runs reach the host: a run of the page's own plugin (`run`), the host's apply (`apply`, which checks the page at send and says when it sent), and the withdrawal of an apply that was sent and not
+ * yet approved (`withdraw`, which answers whether the host withdrew it).
+ */
+export type PageRunTransport = {
+  readonly run: (request: ActionRequest, signal: AbortSignal) => Promise<ActionOutcome>;
+  readonly apply: (request: ActionRequest, signal: AbortSignal, hooks: PageApplyHooks) => Promise<ActionOutcome>;
+  readonly withdraw: (request: ActionRequest) => Promise<boolean>;
+};
+
+let gate: PageApplyGate | undefined;
+
+/** The window gives the gate its pages' applies are held to, while it shows pages. The function it returns takes it back. A page of a loader with no window applies nothing. */
+export function providePageApplyGate(next: PageApplyGate): () => void {
+  gate = next;
+  return () => {
+    if (gate === next) {
+      gate = undefined;
+    }
+  };
+}
+
+/** What a page handed the loader that is not plain data: an accessor, an inherited member, an exotic object, a trap that threw, or past a bound. Caught where the call is admitted, and read as a denial. */
+class NotData extends Error {}
+
+const notData = (): never => {
+  throw new NotData();
+};
+
+/** Whether `value` is a plain object (of `Object.prototype` or none) or, with `array`, a plain array. A Proxy's trap that throws throws here, and is not data. */
+function plain(value: unknown, array: boolean): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value) !== array) {
+    return false;
+  }
+
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return array ? prototype === Array.prototype : prototype === Object.prototype || prototype === null;
+}
+
+/** The own data member `key` of a plain object, or `undefined` when it has none; an accessor or an inherited member is not data, and no getter runs. */
+function member(holder: Record<string, unknown>, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(holder, key);
+  if (descriptor === undefined) {
+    return key in holder ? notData() : undefined;
+  }
+
+  return 'value' in descriptor ? descriptor.value : notData();
+}
+
+/**
+ * The own enumerable data members of a plain object, each read once, as a frozen null-prototype snapshot, holding no more than `limit` members (counted before any is read); an object that inherits one of
+ * `inheritable`'s members instead of holding it is not data.
+ */
+function snapshotOf(holder: unknown, limit: number, inheritable: readonly string[] = []): Readonly<Record<string, unknown>> {
+  if (!plain(holder, false)) {
+    return notData();
+  }
+
+  const keys = Reflect.ownKeys(holder);
+  if (keys.length > limit) {
+    return notData();
+  }
+
+  const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of keys) {
+    const descriptor = typeof key === 'string' ? Object.getOwnPropertyDescriptor(holder, key) : undefined;
+    if (typeof key !== 'string' || descriptor === undefined || !('value' in descriptor)) {
+      return notData();
+    }
+
+    if (descriptor.enumerable === true) {
+      snapshot[key] = descriptor.value;
+    }
+  }
+
+  for (const key of inheritable) {
+    if (!(key in snapshot) && key in holder) {
+      return notData();
+    }
+  }
+
+  return Object.freeze(snapshot);
+}
+
+/**
+ * A deep, frozen copy of a document made from plain data: each list and map is counted against the node bound before any of its members is read, each string against the text bound before it is kept, and the
+ * depth bounds a cycle.
+ */
+function copyValue(value: unknown): Value {
+  let nodes = 0;
+  let units = 0;
+  const text = (string: unknown): string => {
+    if (typeof string !== 'string' || (units += string.length) > MAX_VALUE_UNITS) {
+      return notData();
+    }
+
+    return string;
+  };
+
+  const copy = (node: unknown, depth: number): Value => {
+    if (++nodes > MAX_VALUE_NODES || depth > MAX_VALUE_DEPTH || !plain(node, false)) {
+      return notData();
+    }
+
+    const kind = member(node, 'kind');
+    const inner = member(node, 'value');
+    switch (kind) {
+      case 'null':
+        return inner === undefined ? Object.freeze({ kind }) : notData();
+      case 'bool':
+        return typeof inner === 'boolean' ? Object.freeze({ kind, value: inner }) : notData();
+      case 'double':
+        return typeof inner === 'number' ? Object.freeze({ kind, value: inner }) : notData();
+      case 'string':
+      case 'int64':
+      case 'uint64':
+      case 'timestamp':
+        return Object.freeze({ kind, value: text(inner) });
+      case 'list': {
+        if (!plain(inner, true)) {
+          return notData();
+        }
+
+        const length = member(inner, 'length');
+        if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0 || nodes + length > MAX_VALUE_NODES) {
+          return notData();
+        }
+
+        const items: Value[] = [];
+        for (let index = 0; index < length; index++) {
+          items.push(copy(member(inner, String(index)), depth + 1));
+        }
+
+        return Object.freeze({ kind, value: Object.freeze(items) });
+      }
+
+      case 'map': {
+        const members = snapshotOf(inner, MAX_VALUE_NODES - nodes);
+        const entries: Record<string, Value> = {};
+        for (const key of Object.keys(members)) {
+          Object.defineProperty(entries, text(key), { value: copy(members[key], depth + 1), enumerable: true });
+        }
+
+        return Object.freeze({ kind, value: Object.freeze(entries) });
+      }
+
+      default:
+        return notData();
+    }
+  };
+
+  return copy(value, 0);
+}
+
+/** Whether the page's reference (a snapshot of its own data) names exactly `shown`: the same address, scope entry by scope entry, and the same incarnation. Anything that is not data names nothing. */
+function namesRecord(asked: Readonly<Record<string, unknown>>, shown: ResourceReference): boolean {
+  try {
+    const address = snapshotOf(asked.address, 6);
+    if (asked.incarnation !== shown.incarnation || shown.incarnation === undefined
+      || (['provider', 'authority', 'type', 'id'] as const).some(key => address[key] !== shown.address[key])) {
+      return false;
+    }
+
+    const { scope } = address;
+    if (!plain(scope, true) || member(scope, 'length') !== shown.address.scope.length) {
+      return false;
+    }
+
+    return shown.address.scope.every((entry, index) => {
+      const asked = snapshotOf(member(scope, String(index)), 2);
+      return asked.dimension === entry.dimension && asked.value === entry.value;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** What the page asked to apply, from its snapshot; it refuses (throws `NotData`) a request that carries anything but the record, its route, the action and the document, or any of those in another form. */
+function applyAsk(request: Readonly<Record<string, unknown>>): PageApplyAsk {
+  const route = snapshotOf(request.route, 1);
+  const reference = snapshotOf(request.reference, 2, ['address', 'incarnation']);
+  const { connection } = route;
+  if (Object.keys(request).some(key => !Object.hasOwn(APPLY_MEMBERS, key)) || typeof connection !== 'string' || connection === '') {
+    return notData();
+  }
+
+  const input = copyValue(request.input);
+  return Object.freeze({ connection, input, names: (shown: ResourceReference) => namesRecord(reference, shown) });
+}
+
+const denied: ActionOutcome = Object.freeze({ status: 'denied' });
+
+/** The request read once: a frozen snapshot of the run, or the admitted apply. `undefined` for anything that is not plain data or past a bound: the call is denied, and nothing of the page's is said. */
+function admitRequest(pluginID: string, request: unknown): { readonly run: ActionRequest } | { readonly apply: PageApplyAdmission } | undefined {
+  try {
+    const snapshot = snapshotOf(request, 16, RUN_MEMBERS);
+    if (snapshot.action !== APPLY_ACTION) {
+      // A run of the page's own plugin: what is sent is a copy of what was classified, with its route's connection read once.
+      const { connection } = snapshotOf(snapshot.route, 1);
+      return { run: Object.freeze({ ...snapshot, route: Object.freeze({ connection }) }) as ActionRequest };
+    }
+
+    const admission = gate?.(pluginID, applyAsk(snapshot));
+    return admission === undefined ? undefined : { apply: admission };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Runs a page's request, admitted once. The members of the request are read as plain own data (an accessor, an inherited member, an exotic object or a trap that throws denies the call, and no getter runs)
+ * and the request that is sent is a copy of them: the action that is classified is the action that is sent. The host's apply is sent only as the window admits it, as the request the window built, and only
+ * while the page that asked is the page on screen with that record.
+ *
+ * What the page is told is what the host knows. When the page on screen changes before the apply is sent, nothing is sent and the page reads `denied`. When it changes after, the window asks the host to
+ * withdraw the question; the page reads the host's own answer: `denied` when the host withdrew it before the person's yes (nothing was written), and the apply's real outcome when the yes came first.
+ */
+export async function runPageRequest(pluginID: string, request: unknown, signal: AbortSignal, transport: PageRunTransport): Promise<ActionOutcome> {
+  const admitted = admitRequest(pluginID, request);
+  if (admitted === undefined) {
+    return denied;
+  }
+
+  if ('run' in admitted) {
+    return transport.run(admitted.run, signal);
+  }
+
+  const admission = admitted.apply;
+  if (!admission.current()) {
+    return denied;
+  }
+
+  // A fresh nonce names this apply: sent with it, and repeated on its withdrawal, so that a withdrawal meant for an earlier apply of the same record matches nothing.
+  const operationId = crypto.randomUUID();
+  const named: ActionRequest & { readonly operationId: string } = Object.freeze({ ...admission.request, operationId });
+  const beforeSend = new AbortController();
+  let sent = false;
+  let moved = false;
+  let withdrawing = false;
+  const watch = () => {
+    if (withdrawing || admission.current()) {
+      return;
+    }
+
+    if (!sent) {
+      moved = true;
+      beforeSend.abort(new DOMException('The page on screen changed.', 'AbortError'));
+      return;
+    }
+
+    // Sent: only the host can say whether it was written. It is asked to withdraw what the person has not approved, and the apply answers what came of it.
+    withdrawing = true;
+    const withdrawal: ActionRequest & { readonly operationId: string } = Object.freeze({ ...admission.request, input: Object.freeze({ kind: 'null' }), operationId });
+    void transport.withdraw(withdrawal).catch(() => false);
+  };
+
+  const stop = () => {
+    beforeSend.abort(signal.reason);
+  };
+
+  const unsubscribe = admission.subscribe(watch);
+  if (signal.aborted) {
+    stop();
+  } else {
+    signal.addEventListener('abort', stop, { once: true });
+  }
+
+  try {
+    const outcome = await transport.apply(named, beforeSend.signal, {
+      current: () => {
+        moved ||= !admission.current();
+        return !moved;
+      },
+      sent: () => {
+        sent = true;
+      },
+    });
+    return moved && !sent && !signal.aborted ? denied : outcome;
+  } finally {
+    unsubscribe();
+    signal.removeEventListener('abort', stop);
+  }
+}

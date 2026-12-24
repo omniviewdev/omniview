@@ -1,13 +1,15 @@
 @layer ov.components {
-  /* A section of a page (the mock's `.card`, `.cardtitle`, `.pad`): no box, no fill. The heading lane is 28 px at the least with a 6 px
-     inset above and below the 16 px title line and a 1 px rule under it (29 px with a one-line title); the title is 13/16 at weight 600, the
-     meta 12/16 muted after it, and the commands trail at the end, 8 px apart. A `row` size command has margin of its own in the mock; here
-     the group takes that padding back, so the lane keeps its height in both densities. */
+  /* A section of a page as a bounded panel: the content fill with a 1 px popup edge, which bounds it on the page's own content colour in every theme. The heading lane is a band of the
+     inline fill, 28 px at the least with a 6 px inset above and below the 16 px title line and a 1 px rule under it (29 px with a one-line title); the title is 13/16 at weight 600, the meta 12/16 muted after it on
+     the title's baseline (the two are a `Line`), and the commands trail at the end, 8 px apart. The title starts 12 px in, where the cells of a flush table and of a list start. The group of commands takes the row
+     padding of a `row` size command back, so the lane keeps its height in both densities. */
   .root {
     box-sizing: border-box;
     min-width: 0;
     margin: 0;
-    background: transparent;
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background: var(--ov-surface-content-cover);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -18,23 +20,32 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* The lane wraps: the title and what follows it take the room that is left, down to 12 rem, and the commands go under them only when less than that is left for them. A long title is clipped with an ellipsis
+     while the commands keep their place beside it; a search field and a filter of the section, which are wider than a button, go under a title in a narrow lane and stay at its end. */
   .lane {
     display: flex;
+    flex-wrap: wrap;
     box-sizing: border-box;
     align-items: center;
-    justify-content: space-between;
     gap: var(--ov-spacing-8);
     min-width: 0;
     min-height: 28px;
-    padding: var(--ov-spacing-6) 0;
+    padding: var(--ov-spacing-6) var(--ov-spacing-12);
     border-bottom: 1px solid var(--ov-border-subtle);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius inside the 1 px edge, so that the corners nest */
+    border-radius: calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px) 0 0;
+    background-color: var(--ov-bg-inline);
   }
 
-  /* The title and its fragment stay together; the commands trail. */
-  .lead {
-    display: flex;
-    align-items: center;
-    gap: var(--ov-spacing-8);
+  /* A closed section, or one with nothing under its heading, is the lane alone. */
+  .lane:last-child {
+    border-bottom: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius inside the 1 px edge, so that the corners nest */
+    border-radius: calc(var(--ov-radius-popup) - 1px);
+  }
+
+  .lane > [data-ov-part='group'] {
+    flex: 1 1 12rem;
     min-width: 0;
   }
 
@@ -63,18 +74,31 @@
 
   .actions {
     display: flex;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
+    min-width: 0;
+    justify-content: flex-end;
+    margin-inline-start: auto;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token, not a step of the spacing scale */
     margin-block: calc(-1 * var(--ov-row-pad));
   }
 
+  /* A focused command of the lane is above what starts under the lane, such as a table's sticky header, which would paint over its ring. The command is raised whole: a field raised alone would cover its own glyph. */
+  .actions > :is(:focus-visible, :has(:focus-visible)) {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* The body clips to the panel's corners, not the panel: a clip on the panel would cut the ring of a command in the lane. */
   .body {
     min-width: 0;
+    overflow: clip;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius inside the 1 px edge, so that the corners nest */
+    border-radius: 0 0 calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px);
   }
 
   .body[data-ov-pad='true'] {
-    padding: var(--ov-spacing-12) 0;
+    padding: var(--ov-spacing-12);
   }
 }

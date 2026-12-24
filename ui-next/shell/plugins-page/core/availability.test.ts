@@ -12,6 +12,9 @@ const plugin = (patch: Partial<Installed> = {}): Installed => ({
   id: 'alpha',
   name: 'Alpha Metrics',
   version: '1.8.2',
+  versionIdentity: '1.8.2',
+  revision: 'fixture-alpha',
+  installedAt: '',
   description: '',
   publisher: '',
   license: '',
@@ -19,8 +22,12 @@ const plugin = (patch: Partial<Installed> = {}): Installed => ({
   repository: '',
   website: '',
   tags: [],
-  dependencies: [],
+  requires: [],
   capabilities: [],
+  declarationsKnown: true,
+  undeclaredCapabilities: [],
+  iconUrl: '',
+  hasSettings: false,
   builtin: false,
   enabled: true,
   devMode: false,
@@ -90,6 +97,22 @@ describe('a plugin the host refused for the protocol it speaks (S4)', () => {
   });
 });
 
+describe('a plugin the host refused for its id', () => {
+  const refused = (): Actions => {
+    const installed = plugin({ phase: 'Failed', idRefusal: 'plugin id must not contain an underscore' });
+    return actionsOf(installed, stateOf({ installed, entry: undefined, removing: false }), null);
+  };
+
+  it('is not retried, and says why: the same id would be refused again', () => {
+    expect(refused().retry).toEqual({ available: false, reason: 'The id is refused; asking again cannot help. Uninstall it, or install a release whose id follows the rule.' });
+    expect(refused().reload).toMatchObject({ available: false });
+  });
+
+  it('can still be turned off and uninstalled', () => {
+    expect(refused()).toMatchObject({ disable: can, uninstall: can });
+  });
+});
+
 describe('a plugin that is stopped', () => {
   it('can be started again, which is a reload', () => {
     expect(actions(plugin({ phase: 'Stopped' }))).toMatchObject({ reload: can });
@@ -122,5 +145,13 @@ describe('a plugin the host or this page is working on', () => {
 describe('a plugin the product ships', () => {
   it('can be turned off and reloaded and cannot be uninstalled, and says why', () => {
     expect(actions(plugin({ builtin: true }))).toMatchObject({ reload: can, disable: can, uninstall: { available: false, reason: 'Built into Omniview. Disable it instead.' } });
+  });
+});
+
+describe('a plugin held back on an installation that was cut off', () => {
+  const no = { available: false, reason: 'It is held back.' };
+
+  it('can only be ended: nothing else starts, stops or retries it', () => {
+    expect(actions(plugin({ phase: 'Failed', interrupted: 'remove' }))).toEqual({ uninstall: can, retry: no, reload: no, enable: no, disable: no });
   });
 });

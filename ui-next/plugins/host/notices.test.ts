@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTabsStore } from '../../shell';
-import type { FrameV1, PaletteCommandV1 } from '../contract/v1';
+import { createTabsStore, type TabsStore } from '../../shell';
+import type { FrameV1, PaletteCommandV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { createHostNotices, failureNotice, type HostNotices } from './notices';
+import { contributorName, createHostNotices, failureNotice, toastMsOf, type HostNotices } from './notices';
+import { setting } from '../../shell/settings/model/testing';
+import type { HostCategory } from '../../shell/settings/model/types';
 import { createHostPalette, type HostPalette } from './palette';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -25,6 +27,7 @@ type World = {
   readonly palette: HostPalette;
   /** What the tab model opened. */
   readonly opened: () => number;
+  readonly tabs: TabsStore;
   readonly set: (next: readonly PluginEntry[]) => void;
   readonly stop: () => void;
 };
@@ -63,6 +66,7 @@ function build(entry: PluginEntry = west()): World {
     notices,
     palette,
     opened: () => tabs.getSnapshot().order.length,
+    tabs,
     set: (next) => {
       entries = next;
       for (const listener of [...heard]) {
@@ -148,7 +152,7 @@ describe('the Retry of that toast', () => {
     const w = build();
     failureNotice(w.notices.store, 'west', wails(TIMEOUT), again);
     const record = toastOf(w)?.record;
-    expect(record?.actions.map((action) => [action.label, action.variant, action.icon, action.disabled])).toEqual([['Retry', 'primary', 'refresh', '']]);
+    expect(record?.actions.map((action) => [action.label, action.variant, action.icon, action.disabled])).toEqual([['Retry', 'primary', 'rotate-cw', '']]);
     expect(w.notices.store.run(record?.id ?? '', 'again')).toMatchObject({ status: 'done' });
     expect(again).toHaveBeenCalledTimes(1);
     expect(w.notices.store.getSnapshot().toasts.items).toEqual([]);
@@ -249,6 +253,45 @@ describe('an action that opens a page', () => {
   });
 });
 
+describe('the page the person is on', () => {
+  const page = { plugin: 'west', contribution: 'widgets', params: {} };
+  const target = { label: 'Widgets', kind: 'page', route: page };
+  const opens = (w: World) => w.notices.store.getSnapshot().recent[0]?.actions.some((action) => action.kind === 'open');
+
+  it('is offered no Open while the tab on screen is at that page, and one once the tab moves on or another tab is on screen', () => {
+    const w = build();
+    const first = w.tabs.open({ route: page }, { how: 'new' });
+    expect(first.status).toBe('done');
+    w.notices.store.notify({ title: 'Synced', target });
+    expect(opens(w)).toBe(false);
+
+    // The tab on screen goes to another page: the notice asks again.
+    w.tabs.navigate(w.tabs.getSnapshot().active ?? '', { route: { plugin: 'west', contribution: 'gadgets', params: {} } });
+    expect(opens(w)).toBe(true);
+
+    // The page is on screen again, in another tab.
+    w.tabs.open({ route: page }, { how: 'new' });
+    expect(opens(w)).toBe(false);
+    w.tabs.activate(w.tabs.getSnapshot().order[0] ?? '');
+    expect(opens(w)).toBe(true);
+    w.stop();
+  });
+
+  it('is no longer the page on screen once a view an extension mounted is: such a view is not offered as a destination', () => {
+    const w = build();
+    const at = w.tabs.open({ route: page }, { how: 'new' });
+    w.notices.store.notify({ title: 'Synced', target });
+    expect(at.status).toBe('done');
+    expect(opens(w)).toBe(false);
+
+    const view = w.tabs.open({ route: { kind: 'extension-view', plugin: 'west', point: 'tools', offer: 'beta/inspect' } }, { how: 'new' });
+    expect(view.status).toBe('done');
+    expect(w.tabs.getSnapshot().tabs[w.tabs.getSnapshot().active ?? '']?.location.route.kind).toBe('extension-view');
+    expect(opens(w)).toBe(true);
+    w.stop();
+  });
+});
+
 describe('what the host hands the shell', () => {
   it('has a store, the window\'s live regions and a notification centre: the summary toast has its Show', () => {
     const w = build();
@@ -288,5 +331,65 @@ describe('what the host hands the shell', () => {
     expect(w.notices.store.getSnapshot().recent[0]).toMatchObject({ title: '3 notifications from West' });
     expect(w.notices.store.notify({ title: 'Hello' }).record).toMatchObject({ sourceName: 'Omniview' });
     w.stop();
+  });
+});
+
+describe('what a plugin is called wherever the host says a contributor', () => {
+  it('is its contribution\u2019s name once it is ready, else the name its manifest gave the authority (a contributor with no route), else its id', () => {
+    const authority = { sourceName: (id: string): string | undefined => (id === 'route-less' ? 'Route Less' : undefined) };
+    expect(contributorName([west()], authority, 'west')).toBe('West');
+    expect(contributorName([west()], authority, 'route-less')).toBe('Route Less');
+    expect(contributorName([west()], authority, 'nobody')).toBe('nobody');
+    expect(contributorName([west()], null, 'route-less')).toBe('route-less');
+  });
+
+  it('is what a notice from a contributor with no route says of its source', () => {
+    const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
+    const contributions = createContributions({ plugins, frames: new Published<FrameV1>() });
+    const tabs = createTabsStore({ contributions });
+    const notices = createHostNotices({ tabs, plugins, contributions, platform: 'other', authority: { sourceName: (id) => (id === 'route-less' ? 'Route Less' : undefined) } });
+    expect(notices.store.forSource('route-less').notify({ title: 'Hello' }).record).toMatchObject({ sourceName: 'Route Less' });
+  });
+});
+
+describe('the notification duration the host holds', () => {
+  const category = (value: unknown): HostCategory => ({ id: 'notifications', label: '', description: '', icon: '', settings: { toastDuration: { ...setting('toastDuration', 'integer', 'Duration', '', 8), value } } });
+
+  it('is a whole number of seconds inside the host\'s bounds, in milliseconds', () => {
+    expect(toastMsOf(category(2))).toBe(2000);
+    expect(toastMsOf(category(15))).toBe(15_000);
+    expect(toastMsOf(category(60))).toBe(60_000);
+  });
+
+  it('is eight seconds when the host has said nothing, or something outside its own bounds', () => {
+    expect(toastMsOf(undefined)).toBe(8000);
+    expect(toastMsOf({ ...category(8), settings: {} })).toBe(8000);
+    for (const bad of [1, 61, 0, -4, 2.5, '12', null, Number.NaN]) {
+      expect(toastMsOf(category(bad))).toBe(8000);
+    }
+  });
+});
+
+describe('the toast duration in the host\'s notices', () => {
+  it('is followed while the window is attached, and sets how long a calm toast stays', async () => {
+    const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
+    const contributions = createContributions({ plugins, frames: new Published<FrameV1>() });
+    const tabs = createTabsStore({ contributions });
+    const stopped = vi.fn();
+    const start = vi.fn(() => stopped);
+    const notices = createHostNotices({ tabs, plugins, contributions, platform: 'other', toastDuration: { get: () => 3000, start } });
+    expect(start).not.toHaveBeenCalled();
+
+    const detach = notices.attach({ subscribe: () => () => undefined, open: () => false });
+    expect(start).toHaveBeenCalledTimes(1);
+    notices.store.notify({ title: 'Saved' });
+    expect(notices.store.getSnapshot().toasts.items).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(notices.store.getSnapshot().toasts.items).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(notices.store.getSnapshot().toasts.items).toHaveLength(0);
+
+    detach();
+    expect(stopped).toHaveBeenCalledTimes(1);
   });
 });

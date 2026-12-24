@@ -1,0 +1,110 @@
+name: Publish feature Homebrew casks
+
+# A completed build only wakes up the reconciler. Never check out its branch,
+# download its artifacts, or run a script from the tap with the write token.
+on:
+  workflow_run:
+    workflows: [Feature Channel Build]
+    types: [completed]
+    branches: ['feature/*']
+  # Recover missed activations, delayed CDN propagation and failed tap writes.
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Published feature channel (leave both fields blank to reconcile all)'
+        type: string
+      version:
+        description: 'Minimum desktop version expected in the public index'
+        type: string
+
+permissions:
+  contents: read
+
+# Each release waits for its own run ID. Serialize tap writes without replacing
+# a pending release when a scheduled or completion-triggered check arrives.
+concurrency:
+  group: homebrew-feature-casks
+  queue: max
+
+jobs:
+  discover:
+    if: >-
+      github.repository == 'omniviewdev/omniview' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.path == '.github/workflows/feature-channel.yaml' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      channels: ${{ steps.index.outputs.channels }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            build/homebrew
+            build/updater
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.13.0'
+      - id: index
+        name: Select active, built feature channels
+        shell: bash
+        env:
+          EXPECTED_CHANNEL: ${{ inputs.channel }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          channels=$(node build/homebrew/feature-cask.mjs channels)
+          echo "channels=$channels" >> "$GITHUB_OUTPUT"
+
+  reconcile:
+    needs: discover
+    if: needs.discover.outputs.channels != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        channel: ${{ fromJSON(needs.discover.outputs.channels) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHANNEL: ${{ matrix.channel }}
+      EXPECTED_CHANNEL: ${{ inputs.channel }}
+      EXPECTED_VERSION: ${{ inputs.version }}
+      UPDATER_PUBLIC_KEYS: ${{ vars.UPDATER_PUBLIC_KEYS }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            build/homebrew
+            build/updater
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.13.0'
+      - name: Verify the signed feed and the universal DMG
+        id: generate
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node build/homebrew/feature-cask.mjs generate "$CHANNEL" > "$RUNNER_TEMP/cask.rb"
+          if [[ -s "$RUNNER_TEMP/cask.rb" ]]; then
+            ruby -c "$RUNNER_TEMP/cask.rb"
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "omniview-$CHANNEL is current"
+          fi
+      - name: Recheck the active release and update only its tap file
+        if: steps.generate.outputs.changed == 'true'
+        shell: bash
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: node build/homebrew/feature-cask.mjs publish "$CHANNEL" < "$RUNNER_TEMP/cask.rb"

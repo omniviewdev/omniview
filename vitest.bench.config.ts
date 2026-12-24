@@ -8,6 +8,8 @@ const testCaches = vitestCaches(import.meta.dirname);
 export default defineConfig({
   cacheDir: testCaches.cacheDir,
   resolve: {
+    // Kit and root have distinct Vitest peer sets. Benchmarks share the root runner.
+    dedupe: ['vitest'],
     alias: {
       '@': path.resolve(import.meta.dirname, './ui'),
     },

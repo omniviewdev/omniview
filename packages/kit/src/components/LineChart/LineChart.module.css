@@ -1,0 +1,227 @@
+@layer ov.components {
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* The value axis, the plot, and the time axis under the plot: two columns, the first as wide as the widest tick. The axes are set in the axis colour, 12/16, with the figures of a table. */
+  .chart {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: var(--ov-spacing-8);
+    row-gap: var(--ov-spacing-4);
+    min-width: 0;
+    color: var(--ov-chart-axis);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .values {
+    position: relative;
+    text-align: end;
+  }
+
+  /* The widest tick, laid out but not seen, gives the axis its width: the ticks themselves are placed on their values. */
+  .sizer {
+    display: block;
+    block-size: 0;
+    overflow: hidden;
+    visibility: hidden;
+    white-space: nowrap;
+  }
+
+  .valueTick {
+    position: absolute;
+    inset-block-start: calc((1 - var(--_at, 0)) * 100%);
+    inset-inline-end: 0;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+
+  .plot {
+    position: relative;
+    min-width: 0;
+  }
+
+  .plot[data-ov-height='120'] {
+    block-size: 120px;
+  }
+
+  .plot[data-ov-height='160'] {
+    block-size: 160px;
+  }
+
+  .plot[data-ov-height='200'] {
+    block-size: 200px;
+  }
+
+  /* A stroke on the edge of the plot is drawn whole; a sample beyond the axis or the window is cut at the plot, so it never paints over the axes or the key. */
+  .drawing {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+    clip-path: inset(calc(-1 * var(--ov-spacing-4)));
+  }
+
+  .grid {
+    stroke: var(--ov-chart-grid);
+    stroke-width: 1;
+  }
+
+  .baseline {
+    stroke: var(--ov-chart-axis);
+    stroke-width: 1;
+  }
+
+  /* A series and a threshold: the tone's paint, as a Meter part of that tone is filled. */
+  .series {
+    --_tone: var(--ov-accent);
+  }
+
+  .series[data-ov-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  .series[data-ov-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  .series[data-ov-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  .series[data-ov-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  .series[data-ov-tone='muted'] {
+    --_tone: var(--ov-fg-secondary);
+  }
+
+  .series[data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  .series[data-ov-tone='blue'] {
+    --_tone: var(--ov-data-blue);
+  }
+
+  .series[data-ov-tone='green'] {
+    --_tone: var(--ov-data-green);
+  }
+
+  .series[data-ov-tone='amber'] {
+    --_tone: var(--ov-data-amber);
+  }
+
+  .series[data-ov-tone='red'] {
+    --_tone: var(--ov-data-red);
+  }
+
+  .series[data-ov-tone='purple'] {
+    --_tone: var(--ov-data-purple);
+  }
+
+  .series[data-ov-tone='cyan'] {
+    --_tone: var(--ov-data-cyan);
+  }
+
+  .series[data-ov-tone='gray'] {
+    --_tone: var(--ov-data-gray);
+  }
+
+  .line {
+    fill: none;
+    stroke: var(--_tone);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.5;
+  }
+
+  .line[data-ov-dashed] {
+    stroke-dasharray: 4 3;
+  }
+
+  .area {
+    fill: var(--_tone);
+    fill-opacity: 0.16;
+    stroke: none;
+  }
+
+  .threshold {
+    stroke: var(--_tone);
+    stroke-dasharray: 4 4;
+    stroke-width: 1;
+  }
+
+  /* The words of a threshold, at the end of its line, above it. */
+  .thresholdLabel {
+    position: absolute;
+    inset-block-start: calc((1 - var(--_at, 0)) * 100%);
+    inset-inline-end: 0;
+    padding-inline: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+    transform: translateY(-100%);
+    white-space: nowrap;
+  }
+
+  /* The tip of an instant covers the plot from halfway to the instant before it to halfway to the next; on hover, a guide stands at the instant. */
+  .column {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--_left, 0) * 100%);
+    inline-size: calc(var(--_width, 0) * 100%);
+  }
+
+  .column::after {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--_guide, 0) * 100%);
+    inline-size: 1px;
+    background-color: var(--ov-chart-axis);
+    content: '';
+    opacity: 0;
+  }
+
+  .column:hover::after {
+    opacity: 1;
+  }
+
+  .empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--ov-fg-muted);
+  }
+
+  .times {
+    position: relative;
+    grid-column: 2;
+    block-size: 16px;
+  }
+
+  .timeTick {
+    position: absolute;
+    inset-inline-start: calc(var(--_at, 0) * 100%);
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .timeTick[data-ov-edge='start'] {
+    transform: none;
+  }
+
+  .timeTick[data-ov-edge='end'] {
+    transform: translateX(-100%);
+  }
+}

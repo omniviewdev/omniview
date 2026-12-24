@@ -5,8 +5,9 @@ import type { KeepAlive, Tab, TabId } from './types';
 // closed, with no cap. Here the model keeps the list of tabs whose page is mounted and evicts the least recently shown beyond a cap; the UI layer reads the list and decides
 // what "not mounted" means (unmount, or hide with the effects released).
 //
-// The default is a decision the design leaves open (docs/ui-next/status/S1a.md): five pages, the one on screen and four hidden. Four is the number of source views the
-// runtime lets linger for hidden and closed pages (RTM-05), so by default the two policies agree. Nothing has measured what N hidden pages cost.
+// The default is a decision the design leaves open (docs/ui-next/status/S1a.md): five pages, the one on screen and four hidden. The runtime keeps a source view for a hidden or closed page for as long as its own budget says
+// (RTM-05, measured and set by the runtime, not by this number), and a page may hold several views, so four views are not four pages: the two policies are not tied to each other. Nothing has
+// measured what N hidden pages cost.
 
 export const DEFAULT_KEEP_ALIVE: KeepAlive = Object.freeze({ cap: 5, keepUnsaved: true });
 

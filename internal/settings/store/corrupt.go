@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 // A database that cannot be read is renamed, not deleted, so that a person can

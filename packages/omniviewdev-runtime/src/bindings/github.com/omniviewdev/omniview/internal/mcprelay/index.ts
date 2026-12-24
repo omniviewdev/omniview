@@ -8,12 +8,15 @@ export {
 
 export {
     ConfigView,
-    ConfirmationResolved,
     ConnectionPolicyView,
-    PendingConfirmation,
     PresetView,
+    QuarantinedGrantView,
     Scope,
     Status,
     ToolOverride,
     ToolView
+} from "./models.js";
+
+export type {
+    ContextSharing
 } from "./models.js";

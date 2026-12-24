@@ -1,0 +1,90 @@
+@layer ov.components {
+  /* One small key per key of the chord: a 1 px edge, the inline surface as fill, the words around them as the colour. The part stands in a line of text, so the chord takes the line's own
+     baseline: a zero-width space on the context's line is the first thing in the box, and the 16 px keys hang off its baseline, so the line never grows (the static chip's trick). */
+  .chord {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: baseline;
+    min-width: 0;
+    font: inherit;
+    white-space: nowrap;
+  }
+
+  .chord::before {
+    content: '\200b';
+    content: '\200b' / '';
+  }
+
+  .caps {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-2);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .cap {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    padding-inline: var(--ov-spacing-4);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the keys' line is the box inside the 1 px edges: one line of the scale less the two edges */
+    line-height: calc(var(--ov-lh-16) - 2px);
+    white-space: nowrap;
+  }
+
+  /* The caps variant is a row's trailing slot, not a line of text: the keys are centred on the row and 20 px high (the one scale's 20 line less the two edges), 4 px apart. */
+  .chord[data-ov-variant='caps'] {
+    align-items: center;
+  }
+
+  .chord[data-ov-variant='caps']::before {
+    content: none;
+  }
+
+  .chord[data-ov-variant='caps'] .caps {
+    gap: var(--ov-spacing-4);
+  }
+
+  .chord[data-ov-variant='caps'] .cap {
+    min-inline-size: var(--ov-lh-20);
+    box-sizing: border-box;
+    padding-inline: var(--ov-spacing-4);
+    border-color: var(--ov-border-rest);
+    border-radius: var(--ov-radius-control);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the box inside the 1 px edges: one 20 line less the two edges */
+    line-height: calc(var(--ov-lh-20) - 2px);
+  }
+
+  .chords {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    white-space: nowrap;
+  }
+
+  .chords[data-ov-variant='caps'] {
+    align-items: center;
+  }
+
+  .spoken {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .pair {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-4);
+    white-space: nowrap;
+  }
+}

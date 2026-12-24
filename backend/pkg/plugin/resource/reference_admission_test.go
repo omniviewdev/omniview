@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 func TestAdmitReferencePinsMetadataWithoutGetAndKeepsRequestLifetime(t *testing.T) {
@@ -16,12 +18,12 @@ func TestAdmitReferencePinsMetadataWithoutGetAndKeepsRequestLifetime(t *testing.
 	provider := &mockProvider{}
 	registerActionTestPlugin(ctrl, "p1", provider)
 	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = "utility-admission"
 		catalog.Types[0].Capabilities = nil
 		return catalog, nil
-	}
+	})
 	var targets []invocation.Target
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 		require.Equal(t, "exec.CreateSession", operation)
@@ -71,16 +73,107 @@ func TestAdmitReferenceRejectsUnknownOperationAndUntrustedContext(t *testing.T) 
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 }
 
+// The signal service admits each reference of a read as its own operation, which the host's policy is asked about.
+func TestAdmitReferenceAdmitsASignalRead(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &mockProvider{}
+	registerActionTestPlugin(ctrl, "p1", provider)
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return canonicalTestCatalog("p1", "box"), nil
+	})
+	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "box", "restart")
+	var operations []string
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+		operations = append(operations, operation)
+		return nil
+	}))
+
+	_, err := ctrl.AdmitReference(testInvocationContext(), "signals.Read", "p1", input.Route, input.Reference)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"signals.Read", "signals.Read"}, operations)
+}
+
+// A caller that reads after it admitted asks whether what admitted the reference is still there: the same run of the plugin, with the same source behind the route.
+// A caller that keeps an admitted context lets go of what its batch read, since the context holds the batch for as long as it lives.
+func TestAReleasedAdmissionBatchKeepsNoCatalog(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &mockProvider{}
+	registerActionTestPlugin(ctrl, "p1", provider)
+	var reads atomic.Int32
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		reads.Add(1)
+		return canonicalTestCatalog("p1", "box"), nil
+	})
+	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "box", "restart")
+	// admit says how often the catalog was read for an admission in the batch.
+	admit := func(batch context.Context) int32 {
+		t.Helper()
+		before := reads.Load()
+		admitted, err := ctrl.AdmitReference(batch, "signals.Read", "p1", input.Route, input.Reference)
+		require.NoError(t, err)
+		require.NoError(t, ctrl.ReferenceCurrent(admitted))
+		return reads.Load() - before
+	}
+
+	batch, release := WithReleasableAdmissionBatch(testInvocationContext())
+	require.Positive(t, admit(batch))
+	require.Zero(t, admit(batch), "the batch shares what it read")
+	release()
+	require.Positive(t, admit(batch), "the batch still holds the catalog")
+
+	others := WithAdmissionBatch(testInvocationContext())
+	within, releaseWithin := WithReleasableAdmissionBatch(others)
+	require.Positive(t, admit(within))
+	releaseWithin()
+	require.Zero(t, admit(others), "a batch that another made is that one's to let go")
+}
+
+func TestAnAdmittedReferenceStopsBeingCurrent(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	// start is a run of the plugin.
+	start := func() {
+		provider := &mockProvider{}
+		registerActionTestPlugin(ctrl, "p1", provider)
+		provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			return canonicalTestCatalog("p1", "box"), nil
+		})
+	}
+	admit := func() context.Context {
+		t.Helper()
+		input := admittedActionRequest(t, ctrl, "p1", "conn-1", "box", "restart")
+		admitted, err := ctrl.AdmitReference(testInvocationContext(), "signals.Read", "p1", input.Route, input.Reference)
+		require.NoError(t, err)
+		require.NoError(t, ctrl.ReferenceCurrent(admitted))
+		return admitted
+	}
+
+	start()
+	beforeRetirement := admit()
+	ctrl.pluginsMu.Lock()
+	err := ctrl.invalidateSourceRoutesLocked("p1", []string{"conn-1"}, false)
+	ctrl.pluginsMu.Unlock()
+	require.NoError(t, err)
+	require.Error(t, ctrl.ReferenceCurrent(beforeRetirement), "the route's source was retired")
+
+	start()
+	beforeRestart := admit()
+	start()
+	require.Error(t, ctrl.ReferenceCurrent(beforeRestart), "the plugin started again")
+
+	require.Error(t, ctrl.ReferenceCurrent(testInvocationContext()), "nothing was admitted")
+}
+
 func TestAdmitReferenceBoundsAcceptedCatalogRevision(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{}
 	registerActionTestPlugin(ctrl, "p1", provider)
 	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = strings.Repeat("r", resourcev2.MaxCatalogRevisionBytes+1)
 		return catalog, nil
-	}
+	})
 	ctx, err := ctrl.AdmitReference(testInvocationContext(), "metric.Query", "p1", input.Route, input.Reference)
 	require.NoError(t, err)
 	revision, ok := resourcev2.CatalogRevisionFromContext(ctx)
@@ -110,12 +203,12 @@ func TestAdmitReferenceDistinguishesProviderMismatchFromRetiredAuthority(t *test
 				provider := &mockProvider{}
 				registerActionTestPlugin(ctrl, "p1", provider)
 				input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
-				acquire := provider.CatalogFunc
+				acquire := provider.currentCatalog()
 				catalogCalls := 0
-				provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 					catalogCalls++
 					return acquire(ctx, request)
-				}
+				})
 				ctx := testInvocationContext()
 				if shared {
 					ctx = WithAdmissionBatch(ctx)
@@ -138,10 +231,10 @@ func TestAdmitReferenceBatchSharesCatalogButAuthorizesEveryReference(t *testing.
 	registerActionTestPlugin(ctrl, "p1", provider)
 	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
 	catalogCalls := 0
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalogCalls++
 		return canonicalTestCatalog("p1", "pods"), nil
-	}
+	})
 	authorized := 0
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
 		authorized++
@@ -185,8 +278,8 @@ func TestAdmitReferenceBatchSharesCatalogButAuthorizesEveryReference(t *testing.
 	// the plugin process or advancing the connection epoch.
 	ctrl.finite.mu.Lock()
 	resolver := ctrl.finite.authorities["p1"]
-	_, err = resolver.ObserveCatalog("p1", input.Route.Connection, authorityTestCatalog("p1", nil))
 	ctrl.finite.mu.Unlock()
+	_, err = resolver.ObserveCatalog("p1", input.Route.Connection, authorityTestCatalog("p1", nil))
 	require.NoError(t, err)
 	_, err = ctrl.AdmitReference(batch, "metric.Query", "p1", input.Route, reference("g"))
 	require.Error(t, err)

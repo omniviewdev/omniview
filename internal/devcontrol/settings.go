@@ -4,9 +4,12 @@ package devcontrol
 
 import (
 	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -51,7 +54,7 @@ func (a *settingsAdapter) Get(p SettingsParams) (any, error) {
 	if p.ID != "" {
 		setting, ok := schema[p.ID]
 		if !ok {
-			return nil, devcontract.Fail(settingNotFoundExit, "setting_not_found", "setting is not registered")
+			return nil, new(rejectedSettings).add(p.ID)
 		}
 		return setting.Value, nil
 	}
@@ -83,12 +86,17 @@ func (a *settingsAdapter) write(
 	if err != nil {
 		return settingsservice.CommitResult{}, err
 	}
+	var rejected rejectedSettings
+	for id := range raw {
+		if _, ok := schema[id]; !ok {
+			rejected.add(id)
+		}
+	}
+	if rejected.count != 0 {
+		return settingsservice.CommitResult{}, &rejected
+	}
 	values := make(map[string]any, len(raw))
 	for id, data := range raw {
-		if _, ok := schema[id]; !ok {
-			return settingsservice.CommitResult{},
-				devcontract.Fail(settingNotFoundExit, "setting_not_found", "setting is not registered")
-		}
 		var value any
 		if decodeErr := json.Unmarshal(data, &value); decodeErr != nil {
 			return settingsservice.CommitResult{}, invalidParams()
@@ -96,4 +104,36 @@ func (a *settingsAdapter) write(
 		values[id] = value
 	}
 	return a.service.Commit(settingsScope(p), values)
+}
+
+// Keep only the first few public identifiers in lexical order. Never retain
+// malformed keys or user values, even in the operation's private diagnostic.
+type rejectedSettings struct {
+	count int
+	ids   []string
+}
+
+var publicIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`)
+
+func (r *rejectedSettings) add(id string) *rejectedSettings {
+	const limit = 12
+	r.count++
+	if len(id) <= 64 && publicIdentifier.MatchString(id) {
+		i, _ := slices.BinarySearch(r.ids, id)
+		if i < limit {
+			if len(r.ids) == limit {
+				r.ids = r.ids[:limit-1]
+			}
+			r.ids = slices.Insert(r.ids, i, id)
+		}
+	}
+	return r
+}
+
+func (r *rejectedSettings) Error() string {
+	message := fmt.Sprintf("unregistered settings: %d", r.count)
+	if len(r.ids) != 0 {
+		message += " (" + strings.Join(r.ids, ", ") + ")"
+	}
+	return message + "; check settings schema for this scope"
 }

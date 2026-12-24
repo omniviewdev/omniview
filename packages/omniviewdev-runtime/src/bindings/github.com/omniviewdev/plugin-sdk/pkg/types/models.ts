@@ -7,59 +7,10 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as link$0 from "../link/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as time$0 from "../../../../../time/models.js";
-
-/**
- * Capability represents a plugin capability as a string type.
- * Using strings allows direct matching with YAML/JSON config values
- * and makes adding new capabilities non-breaking.
- */
-export enum Capability {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * CapabilityResource enables resource discovery and operations.
-     */
-    CapabilityResource = "resource",
-
-    /**
-     * CapabilityExec enables remote command execution.
-     */
-    CapabilityExec = "exec",
-
-    /**
-     * CapabilityNetworker enables network forwarding.
-     */
-    CapabilityNetworker = "networker",
-
-    /**
-     * CapabilityLog enables log streaming.
-     */
-    CapabilityLog = "log",
-
-    /**
-     * CapabilityMetric enables metric queries.
-     */
-    CapabilityMetric = "metric",
-
-    /**
-     * CapabilitySettings enables plugin settings.
-     */
-    CapabilitySettings = "settings",
-
-    /**
-     * CapabilityTools enables tool execution.
-     */
-    CapabilityTools = "tools",
-
-    /**
-     * CapabilityUI enables frontend components without requiring a backend process.
-     */
-    CapabilityUI = "ui",
-};
 
 /**
  * Connection holds the current state (and configuration data) for an
@@ -97,6 +48,48 @@ export class Connection {
      * This is used by the host to orchestrate behaviors like auto-connect.
      */
     "lifecycle": ConnectionLifecycle;
+
+    /**
+     * Keys are the keys that identify what the connection reaches: the origin and the certificate authority of the API
+     * server of a cluster, the account of a cloud profile. The plugin reads them from its own configuration, without a
+     * call to the target, so they are known while the connection is not connected. The keys that the plugin declares in
+     * its catalog (Catalog.ConnectionKeys) come in addition, once the connection is connected. The connection holds
+     * them, as it holds its other keys: two things that hold one value of an exclusive kind are one thing seen twice.
+     * 
+     * Only core kinds (link.Core) may be listed, at most link.MaxConnectionKeys, each with a value its kind accepts
+     * and no two alike. The metadata checks refuse any other, on encode and on decode (link.ValidateConnectionKeys).
+     * A plugin sends them only to a host that announced resourcev2.FeatureConnectionKeys; a host that did not is sent
+     * the connection without them. The keys are the plugin's, not the host's: a host that overrides a connection does
+     * not set them, and the controller gives an override that keeps the client configuration of a native connection
+     * the keys of that connection.
+     * +optional
+     */
+    "keys"?: link$0.ConnectionKey[];
+
+    /**
+     * SignIn is the ways that the configuration of the connection says it signs in, at most [link.MaxSignIns]. Like
+     * Keys, it is read from the plugin's own configuration, holds no secret, is never written by a host and travels
+     * only to a host that announced the connection sign-in trait.
+     */
+    "signIn"?: link$0.SignIns;
+
+    /**
+     * FormerIDs are the ids that this same connection had before, at most [MaxFormerIDs], each at most
+     * ident.MaxConnectionIDBytes: a plugin that changes how it makes ids says what a connection was called, so that a
+     * host keeps what a person set for it. When to state resourcev2.FeatureConnectionFormerIDs, and why a missed id
+     * matters, is said there. They are the plugin's: a host never writes them, and they travel only to a host that
+     * announced the trait. An effective connection carries those of the native connection with its id, whatever an
+     * override changed, and keeps them while that connection is no longer listed.
+     * 
+     * A host is told only that each is text of a bounded size. An id may name the connection itself or be given twice
+     * (the SDK's controller leaves both out), may be another connection's present id, and may be claimed by two
+     * connections. It is about the ids of the same plugin only, and it may only narrow access, never widen it. A
+     * connection that the host added, or an override whose native connection is gone (as after a restart of the
+     * plugin), counts as if the trait were not stated. An id may hold control or bidirectional characters: clean it
+     * before it is shown.
+     * +optional
+     */
+    "formerIds"?: FormerIDs;
 
     /**
      * ID is the unique identifier for the connection that makes sense to the plugin implementation.
@@ -186,6 +179,9 @@ export class Connection {
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType3;
+        const $$createField5_0 = $$createType4;
+        const $$createField6_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("data" in $$parsedSource) {
             $$parsedSource["data"] = $$createField1_0($$parsedSource["data"]);
@@ -195,6 +191,15 @@ export class Connection {
         }
         if ("lifecycle" in $$parsedSource) {
             $$parsedSource["lifecycle"] = $$createField3_0($$parsedSource["lifecycle"]);
+        }
+        if ("keys" in $$parsedSource) {
+            $$parsedSource["keys"] = $$createField4_0($$parsedSource["keys"]);
+        }
+        if ("signIn" in $$parsedSource) {
+            $$parsedSource["signIn"] = $$createField5_0($$parsedSource["signIn"]);
+        }
+        if ("formerIds" in $$parsedSource) {
+            $$parsedSource["formerIds"] = $$createField6_0($$parsedSource["formerIds"]);
         }
         return new Connection($$parsedSource as Partial<Connection>);
     }
@@ -227,7 +232,7 @@ export class ConnectionAutoConnect {
      * Creates a new ConnectionAutoConnect instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionAutoConnect {
-        const $$createField1_0 = $$createType2;
+        const $$createField1_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("triggers" in $$parsedSource) {
             $$parsedSource["triggers"] = $$createField1_0($$parsedSource["triggers"]);
@@ -292,7 +297,7 @@ export class ConnectionLifecycle {
      * Creates a new ConnectionLifecycle instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionLifecycle {
-        const $$createField0_0 = $$createType4;
+        const $$createField0_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("auto_connect" in $$parsedSource) {
             $$parsedSource["auto_connect"] = $$createField0_0($$parsedSource["auto_connect"]);
@@ -347,7 +352,7 @@ export class ConnectionStatus {
      * Creates a new ConnectionStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionStatus {
-        const $$createField0_0 = $$createType6;
+        const $$createField0_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
@@ -431,11 +436,35 @@ export enum ConnectionStatusCode {
     ConnectionStatusRequestEntityTooLarge = "REQUEST_ENTITY_TOO_LARGE",
 };
 
+/**
+ * FormerIDs are the ids that one connection had before. Decoding them from JSON holds [MaxFormerIDs] as each is read,
+ * makes no string longer than an id may be written, and keeps only ids that are text, not empty and at most
+ * ident.MaxConnectionIDBytes.
+ */
+export type FormerIDs = string[];
+
 // Private type creation functions
 const $$createType0 = $Create.Map($Create.Any, $Create.Any);
 const $$createType1 = ConnectionLifecycle.createFrom;
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = ConnectionAutoConnect.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = Connection.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
+const $$createType2 = link$0.ConnectionKey.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+var $$createType4 = (function $$initCreateType4(...args: any[]): any {
+    if ($$createType4 === $$initCreateType4) {
+        $$createType4 = $$createType6;
+    }
+    return $$createType4(...args);
+});
+const $$createType5 = link$0.SignIn.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+var $$createType7 = (function $$initCreateType7(...args: any[]): any {
+    if ($$createType7 === $$initCreateType7) {
+        $$createType7 = $$createType8;
+    }
+    return $$createType7(...args);
+});
+const $$createType8 = $Create.Array($Create.Any);
+const $$createType9 = $Create.Array($Create.Any);
+const $$createType10 = ConnectionAutoConnect.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = Connection.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);

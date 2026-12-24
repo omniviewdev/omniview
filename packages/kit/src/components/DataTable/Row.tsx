@@ -1,13 +1,16 @@
 import { memo } from 'react';
+import { menuTrigger } from '../Menu';
 import styles from './DataTable.module.css';
 import type { DataTableColumn } from './types';
 
-/** Which columns stick to the start edge. One object for the table: a row is asked to render again only when the pins change. */
+/** Which columns stick to the start edge, and which to the end. One object for the table: a row is asked to render again only when the pins change. */
 export type Pins = {
   /** Per column slot, the selection column first when there is one. */
   readonly pinned: readonly boolean[];
   /** The slot of the last pinned column, which draws the edge line while the region is scrolled sideways; -1 when nothing is pinned. */
   readonly edge: number;
+  /** The slot of the column that sticks to the end edge (the row's commands), or -1. */
+  readonly end: number;
 };
 
 type RowProps<TRow> = {
@@ -18,21 +21,41 @@ type RowProps<TRow> = {
   readonly selected: boolean | undefined;
   /** The accessible name of the row's checkbox. */
   readonly selectLabel: string;
+  /** Why the row's checkbox cannot be used, when it cannot: it is `aria-disabled` with this as its description and its tip, and does nothing. */
+  readonly selectReason: string | undefined;
+  /** The id of the table's one element that holds the reason, for `aria-describedby`. */
+  readonly selectReasonId: string;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   readonly pins: Pins;
+  /** The id of the view's menu, when rows open one: the row is its context trigger, keyed by the row's identity. */
+  readonly menu: string | undefined;
+  /** The row's identity (`getRowKey`), the context key of the menu. */
+  readonly rowKey: string;
+  /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
+  readonly start: boolean;
 };
 
 // A controlled checkbox needs a change handler to be valid, and the table has one handler for every row: the body's. One shared function
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
-  return (
-    <tr className={styles.row} aria-rowindex={index + 2} data-ov-index={index} data-ov-selected={selected === true ? 'true' : undefined}>
+  const cells = (
+    <>
       {selected === undefined ? null : (
         <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined}>
-          <input type="checkbox" className={styles.check} checked={selected} onChange={noop} aria-label={selectLabel} data-ov-select="" />
+          <input
+            type="checkbox"
+            className={styles.check}
+            checked={selected}
+            onChange={noop}
+            aria-label={selectLabel}
+            aria-disabled={selectReason === undefined ? undefined : 'true'}
+            aria-describedby={selectReason === undefined ? undefined : selectReasonId}
+            data-ov-tip={selectReason}
+            data-ov-select=""
+          />
         </td>
       )}
       {columns.map((column, position) => {
@@ -45,13 +68,30 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins }: Row
             // The cell of a flexible column takes the width the planner gives it and clips (the mock's `.fx`). This is NOT `data-ov-clip`: that is
             // the cut signal the tip host reads (a part that cuts its own text names the text a tip may show), and a cell is not such a part.
             data-ov-flexible={column.fit === 'fixed' ? undefined : ''}
-            data-ov-pin={pins.pinned[slot] ? slot : undefined}
+            data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
             data-ov-edge={pins.edge === slot ? '' : undefined}
           >
             {column.cell(row)}
           </td>
         );
       })}
+    </>
+  );
+  const group = start ? 'start' : undefined;
+  return menu === undefined ? (
+    <tr className={styles.row} aria-rowindex={index + 2} data-ov-index={index} data-ov-selected={selected === true ? 'true' : undefined} data-ov-group={group}>
+      {cells}
+    </tr>
+  ) : (
+    <tr
+      className={styles.row}
+      aria-rowindex={index + 2}
+      data-ov-index={index}
+      data-ov-selected={selected === true ? 'true' : undefined}
+      data-ov-group={group}
+      {...menuTrigger(menu, rowKey, 'context')}
+    >
+      {cells}
     </tr>
   );
 }

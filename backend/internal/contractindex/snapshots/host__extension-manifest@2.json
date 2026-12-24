@@ -1,0 +1,252 @@
+{
+  "id": "host/extension-manifest@2",
+  "native": "extensions.v2.json",
+  "revision": 2,
+  "kind": [
+    "schema"
+  ],
+  "direction": "produced",
+  "digest": "sha256:b5f2dc5dc735c02eabd6c0ab8916d9d180b410e64d1fbb61d3abd918174c6642",
+  "items": [
+    {
+      "key": "key:bindings",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].offer",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].target",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].when",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].equals",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].field",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].includes",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].label",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].linked",
+      "since": 0
+    },
+    {
+      "key": "key:bindings[].when[].of",
+      "since": 2
+    },
+    {
+      "key": "key:bindings[].when[].serves",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].serves[].provider",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].serves[].type",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].type",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].type[].provider",
+      "since": 1
+    },
+    {
+      "key": "key:bindings[].when[].type[].type",
+      "since": 1
+    },
+    {
+      "key": "key:id",
+      "since": 0
+    },
+    {
+      "key": "key:offers",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.confirm",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.confirm.body",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.confirm.destructive",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.confirm.title",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.confirm.verb",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.id",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.kind",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.offer",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].action.point",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].fields",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].id",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].kind",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].label",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].linked",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].linked.includeWeak",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].linked.kinds",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].linked.of",
+      "since": 2
+    },
+    {
+      "key": "key:offers[].linked.relationships",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].optional",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].order",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].protocol",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].requests",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].schema",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].schema.label",
+      "since": 0
+    },
+    {
+      "key": "key:offers[].schema.value",
+      "since": 0
+    },
+    {
+      "key": "key:points",
+      "since": 0
+    },
+    {
+      "key": "key:points[].contract",
+      "since": 0
+    },
+    {
+      "key": "key:points[].contract.export",
+      "since": 0
+    },
+    {
+      "key": "key:points[].contract.package",
+      "since": 0
+    },
+    {
+      "key": "key:points[].contract.version",
+      "since": 0
+    },
+    {
+      "key": "key:points[].fields",
+      "since": 0
+    },
+    {
+      "key": "key:points[].id",
+      "since": 0
+    },
+    {
+      "key": "key:points[].kind",
+      "since": 0
+    },
+    {
+      "key": "key:points[].label",
+      "since": 0
+    },
+    {
+      "key": "key:points[].optional",
+      "since": 0
+    },
+    {
+      "key": "key:points[].placement",
+      "since": 0
+    },
+    {
+      "key": "key:points[].protocol",
+      "since": 0
+    },
+    {
+      "key": "key:points[].schema",
+      "since": 0
+    },
+    {
+      "key": "key:points[].schema.label",
+      "since": 0
+    },
+    {
+      "key": "key:points[].schema.value",
+      "since": 0
+    },
+    {
+      "key": "key:schemaVersion",
+      "since": 0
+    }
+  ]
+}

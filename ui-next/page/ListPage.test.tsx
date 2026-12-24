@@ -1,10 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { PENDING_DELAY_MS, PENDING_FADE_MS } from '@omniviewdev/kit';
 import userEvent from '@testing-library/user-event';
+import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ListPageDefinition, ListSource } from './definition';
+import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from './ListPage';
-import { FELT_MS } from './useRefreshFeedback';
+import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
+
+// The real `setTimeout`, taken at import, before any test installs a fake clock: a test that has to let REAL time go by (a slow machine) sleeps with it.
+const realSetTimeout = globalThis.setTimeout;
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -71,6 +76,28 @@ afterEach(() => {
 });
 
 describe('ListPage: the composition', () => {
+  it('copies only a valid failure trace, keeps Retry and removes diagnostics on recovery', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const traceId = '0123456789abcdef0123456789abcdef';
+    const retry = vi.fn();
+    const failed = (id: string) => page({ rows: [], state: { kind: 'failed', traceId: id, retry } });
+    const { rerender } = render(failed(traceId));
+    await user.click(screen.getByRole('button', { name: 'Copy trace ID' }));
+    expect(await navigator.clipboard.readText()).toBe(traceId);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
+    for (const invalid of [traceId + 'private', '0'.repeat(32), traceId.toUpperCase()]) {
+      rerender(failed(invalid));
+      expect(screen.queryByRole('button', { name: 'Copy trace ID' })).toBeNull();
+      expect(screen.queryByText(invalid)).toBeNull();
+    }
+
+    rerender(page({ state: { kind: 'failed', traceId, message: 'Reconnect to refresh.' } }));
+    expect(screen.getByText('Reconnect to refresh.')).toBeVisible();
+    rerender(page());
+    expect(screen.queryByText(traceId)).toBeNull();
+  });
+
   it('draws the heading, the Refresh command, the quick filters, the search, the table and the count, in one pane', () => {
     const { container } = render(page());
     expect(screen.getByRole('heading', { level: 1, name: 'Items' })).toBeInTheDocument();
@@ -82,6 +109,15 @@ describe('ListPage: the composition', () => {
     expect(screen.getByRole('region', { name: 'Items' })).toBeInTheDocument();
     expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
     expect(footer(container)).toBe('5 Items');
+  });
+
+  it('tells a page which row was clicked, for a page that shows it beside the list, and draws nothing of its own for it', () => {
+    const activated = vi.fn();
+    render(<ListPage definition={definition} source={source()} onRowActivate={activated} />);
+    fireEvent.click(within(screen.getByRole('table')).getByText('beta-one'));
+    expect(activated).toHaveBeenCalledTimes(1);
+    expect(activated.mock.calls[0]).toEqual([ITEMS[2]]);
+    expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
   });
 
   it('is a pure function of its definition and its source: another list is another page, with nothing of the first left', () => {
@@ -107,6 +143,17 @@ describe('ListPage: the composition', () => {
 });
 
 describe('ListPage: the search (applied 500 ms after the last key)', () => {
+  it('resumes an unapplied search when a tab returns before the debounce fired', () => {
+    const view = render(<Activity mode="visible">{page()}</Activity>);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'beta' } });
+    view.rerender(<Activity mode="hidden">{page()}</Activity>);
+    view.rerender(<Activity mode="visible">{page()}</Activity>);
+    act(() => {
+      vi.advanceTimersByTime(SEARCH_DELAY_MS);
+    });
+    expect(rowNames()).toEqual(['beta-one', 'beta-two']);
+  });
+
   it('shows what is typed at once and narrows the list, the counts and the footer when the delay is over', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { container } = render(page());
@@ -231,6 +278,42 @@ describe('ListPage: the states of the body', () => {
     expect(footer(container)).toBe('0 Items loaded');
   });
 
+  it('draws the rows of a load that ends with the pending delay, or before it, at once', () => {
+    vi.useFakeTimers();
+    const { rerender } = render(page({ rows: [], state: { kind: 'loading' }, complete: false }));
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    rerender(page());
+    expect(screen.queryByRole('status', { name: 'Loading Items' })).toBeNull();
+    expect(screen.getByText('alpha-one')).toBeInTheDocument();
+  });
+
+  it('keeps a skeleton that has begun to show for its fade, and then draws the rows; one that is there already goes as the rows come', () => {
+    vi.useFakeTimers();
+    const pass = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+
+    const { rerender } = render(page({ rows: [], state: { kind: 'loading' }, complete: false }));
+    pass(PENDING_DELAY_MS + 20);
+    rerender(page());
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByText('alpha-one')).toBeNull();
+    pass(PENDING_FADE_MS - 21);
+    expect(screen.queryByText('alpha-one')).toBeNull();
+    pass(1);
+    expect(screen.queryByRole('status', { name: 'Loading Items' })).toBeNull();
+    expect(screen.getByText('alpha-one')).toBeInTheDocument();
+
+    rerender(page({ rows: [], state: { kind: 'loading' }, complete: false }));
+    pass(PENDING_DELAY_MS + PENDING_FADE_MS);
+    rerender(page());
+    expect(screen.getByText('alpha-one')).toBeInTheDocument();
+  });
+
   it('says "No Items" for a whole set that is empty', () => {
     const { container } = render(page({ rows: [] }));
     expect(screen.getByText('No Items')).toBeInTheDocument();
@@ -313,14 +396,105 @@ describe('ListPage: the user\'s own Refresh is felt (in the header\'s slot, not 
   });
 });
 
+describe('ListPage: a Refresh that does not finish (S3)', () => {
+  // The source's `refresh` resolves when the read is over, and a plugin's may reject or never answer. The page is not left at "Refreshing…" with the command unavailable for as long as it is open: it says so in the slot, with a Retry.
+  beforeEach(() => {
+    // The thirty seconds are counted by the fake clock alone: with `shouldAdvanceTime` the real time a render takes is added to it, and the limit fires before 29.999 s have been advanced.
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('says "Refresh did not finish" in the slot, with a Retry, when the read rejects, and the command is available again', async () => {
+    const read = Promise.withResolvers<void>();
+    const refresh = vi.fn(async () => read.promise);
+    const { container } = render(page({ refresh }));
+    const header = container.querySelector('header')!;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+    expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+
+    await act(async () => {
+      read.reject(new Error('the read failed'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const operation = within(header).getByRole('article', { name: 'Error: Refresh Items' });
+    expect(operation).toHaveTextContent('Refresh did not finish');
+    expect(within(operation).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getAllByRole('status').map((status) => status.textContent)).toContain('Items did not refresh');
+    expect(console.error).toHaveBeenCalledWith('[page] the refresh of Items was rejected', expect.any(Error));
+  });
+
+  it('says it after thirty seconds when the read never settles, and Retry asks the read again', async () => {
+    const refresh = vi.fn(async () => new Promise<void>(() => undefined));
+    const { container } = render(page({ refresh }));
+    const header = container.querySelector('header')!;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS - 1);
+    });
+    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+    expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(within(header).getByRole('article', { name: 'Error: Refresh Items' })).toHaveTextContent('Refresh did not finish');
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(within(header).getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+  });
+
+  it('is not moved by real time passing: the thirty seconds are the fake clock\'s, so a starved machine says it at the same tick', async () => {
+    // The file's clock follows the real one (`shouldAdvanceTime`, which the user-event tests below rely on), and this test stands one millisecond from the limit: a CI machine that is starved for a few tens of
+    // milliseconds between two awaits of the test moved the clock past it, and the page had already said "did not finish" when the test looked for "Refreshing…". Real time that goes by must not matter here.
+    const refresh = vi.fn(async () => new Promise<void>(() => undefined));
+    const { container } = render(page({ refresh }));
+    const header = container.querySelector('header')!;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS - 1);
+    });
+    await new Promise<void>((resolve) => {
+      realSetTimeout(resolve, 100);
+    });
+
+    expect(within(header).getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(within(header).getByRole('article', { name: 'Error: Refresh Items' })).toHaveTextContent('Refresh did not finish');
+  });
+
+  it('does not say it for a read that answers in time', async () => {
+    const refresh = vi.fn(async () => undefined);
+    const { container } = render(page({ refresh }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FELT_MS);
+    });
+
+    expect(within(container.querySelector('header')!).getByRole('article', { name: 'Success: Refresh Items' })).toHaveTextContent('Updated');
+    expect(screen.queryByText('Refresh did not finish')).toBeNull();
+  });
+});
+
 describe('ListPage: what it draws, counted', () => {
   it('is the same few elements however many rows it lists, and the slot is there at rest (nothing moves when it fills)', () => {
     const { container } = render(page());
     const header = container.querySelector<HTMLElement>('[data-ov-part="header"]')!;
     // under the page header: the row, the h1, the commands group, the Refresh button with its glyph (svg and path) and the slot
     expect(header.querySelector('header')?.querySelectorAll('*').length).toBe(7);
-    // under the footer: the count's cluster and the count
-    expect(container.querySelector('[data-ov-part="footer"]')?.querySelectorAll('*').length).toBe(2);
+    // under the footer: the start group, the count's cluster and the count
+    expect(container.querySelector('[data-ov-part="footer"]')?.querySelectorAll('*').length).toBe(3);
     expect(container.querySelector('[data-ov-slot]')).not.toBeNull();
   });
 });

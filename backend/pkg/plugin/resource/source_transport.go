@@ -3,8 +3,8 @@ package resource
 import (
 	"context"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 // SetFatalTransportCallback reports a retired backend to its lifecycle owner.
@@ -30,13 +30,16 @@ func (c *controller) retireFatalSourceTransport(pluginID string, expected *plugi
 	}
 	provider := expected.provider
 	backend, callback := expected.backend, c.onFatalTransport
+	c.searchObservations.dropRoute(pluginID, "")
 	expected.provider = nil
-	c.schemas.DropPlugin(pluginID)
+	c.dropSchemasLocked(pluginID, "")
 	c.pluginsMu.Unlock()
 
 	expected.cancel()
 	c.retireMetadata(pluginID, expected)
-	c.actions.stopPlugin(pluginID)
+	c.Runs().StopPlugin(pluginID)
+	c.Registry().Invalidate(pluginID, "")
+	c.queueCatalogRetirement(pluginID, "")
 	c.sources.invalidate(pluginID, "")
 	c.clearAutoConnectAttempts(pluginID)
 	c.lifecycleMu.Unlock()

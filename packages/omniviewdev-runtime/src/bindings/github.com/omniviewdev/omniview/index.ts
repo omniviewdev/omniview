@@ -9,9 +9,12 @@ export {
 };
 
 export {
+    ActiveWork,
     ChannelList,
     ChannelOption,
     FileDialogOptions,
     FileFilter,
+    Sharing,
+    UpdateOpenRequest,
     UpdateStatus
 } from "./models.js";

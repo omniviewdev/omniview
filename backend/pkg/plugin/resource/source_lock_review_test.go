@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 type pausedSnapshotEmitter struct {
@@ -33,7 +35,7 @@ func TestSourceSnapshotEndDoesNotBlockOtherSessionOpen(t *testing.T) {
 	emitter := &pausedSnapshotEmitter{EventEmitter: events, entered: make(chan struct{}), release: make(chan struct{})}
 	ctrl.emitter = emitter
 	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "none"}
-	other, err := ctrl.OpenSourceView(testInvocationContext(), "p1", request)
+	other, err := ctrl.openView(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
 	sourceNextOpen(t, provider)
 	view := sourceTestOpen(t, ctrl, target)
@@ -67,15 +69,15 @@ func TestSourceSnapshotEndDoesNotBlockOtherSessionOpen(t *testing.T) {
 	// Let release contend with the snapshot boundary before opening another view.
 	time.Sleep(50 * time.Millisecond)
 	type openResult struct {
-		view HostSourceViewOpened
+		view viewdata.Opened
 		err  error
 	}
 	opened := make(chan openResult, 1)
 	go func() {
-		view, err := ctrl.OpenSourceView(testInvocationContext(), "p1", request)
-		opened <- openResult{view: view, err: err}
+		got, openErr := ctrl.openView(testInvocationContext(), "p1", request)
+		opened <- openResult{view: got, err: openErr}
 	}()
-	var second HostSourceViewOpened
+	var second viewdata.Opened
 	select {
 	case result := <-opened:
 		require.NoError(t, result.err)
@@ -90,7 +92,7 @@ func TestSourceSnapshotEndDoesNotBlockOtherSessionOpen(t *testing.T) {
 		t.Fatal("release did not complete")
 	}
 	if second.ViewID != "" {
-		require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", second.ViewID))
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", second.ViewID))
 	}
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", other.ViewID))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", other.ViewID))
 }

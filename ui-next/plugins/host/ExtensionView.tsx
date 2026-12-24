@@ -1,0 +1,388 @@
+import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
+import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
+import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensions/v2';
+// The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
+import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
+import { Component, createRef, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
+import { PlacementBoundary } from '../../page';
+import { NoticesProvider } from '../../shell/notices/context';
+import { PaletteProvider } from '../../shell/palette/context';
+import { PanelProvider } from '../../shell/panel/context';
+import { SettingsProvider } from '../../shell/settings/context';
+import { TabsProvider } from '../../shell/tabs/context';
+import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
+import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLinks } from './extensionAuthorityContext';
+import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
+import { recordKey } from './extensionDiagnostics';
+import { linkedOfferOf, pluginOf } from './extensionDeclarations';
+import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
+import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
+
+type Props = {
+  /** The foreground outlet owns both handles. Never derive either from a tab title, route or contributor prop. */
+  readonly placement: ExtensionPlacement | undefined;
+  readonly binding: ExtensionBinding | undefined;
+  /** What the Body reads the graph through (`ViewProps`), made by the page for the view's contributor and held for as long as both are what they are. */
+  readonly reads?: ViewGraphV2 | undefined;
+  /** Why the view is not here, where the host knows: said in place of the general advice. */
+  readonly why?: string | undefined;
+  /** What Retry does where the reason is one that the host can try again. */
+  readonly onReread?: (() => void) | undefined;
+} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never });
+type Visit = {
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
+  /** When the Body arrived: its render is timed from here to its first commit, which is the commit of the wait that stands for it when it suspends, so a wait for its data is never render time. Unset once timed. */
+  bodyAt?: number;
+};
+type Mount = { readonly visit: Visit; readonly Body?: ExtensionBody };
+type State = { readonly mount: Mount | null };
+
+// A view can use kit presentation, not the surrounding page's link handler. Even a copied href has no owner locator.
+const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
+
+/**
+ * The links of a view that reads what is linked, as its rows stand: a press on a row it was given opens the resource the row names, as a link to it would. A view names a row by its handle alone, so it opens nothing that the host did
+ * not tell it here, and what a press opens is what the handle names when it is pressed: a row that was taken back since it was drawn opens nothing.
+ */
+function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: OfferLinkedV2, answer: LinkedAnswer | undefined, resources: ContributorLinks | undefined): LinkHandler {
+  const contributor = pluginOf(demand.binding.offer);
+  return {
+    ...isolatedLinks,
+    trusts: resources?.trusts,
+    linked: handle => {
+      const drawn = linkedTargetOf(answer, offer, handle);
+      if (drawn === undefined) {
+        return undefined;
+      }
+
+      const href = resources?.hrefOf(drawn);
+      // The address of another plugin's resource names its connection, which the contributor is not told: the link has none, and the press opens the page.
+      return href === undefined ? 'No page shows it.' : { href: drawn.plugin === contributor ? href : '#', open: activation => {
+        const named = linkedTargetOf(authority.linkedOf(demand), offer, handle);
+        if (named !== undefined) {
+          resources!.onOpen(named, activation);
+        }
+      } };
+    },
+  };
+}
+
+/** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
+function LinkedBody({ authority, demand, offer, reads, Body }: {
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: ViewGraphV2 | undefined; readonly Body: ExtensionBody;
+}) {
+  const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
+  const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
+  const linked = useMemo(() => linkedFor(answer, offer), [answer, offer]);
+  const resources = useContext(ContributorLinksContext);
+  // Another handler when the rows change, so that every link of the view is drawn again, one that the contributor memoised too.
+  const links = linksOf(authority, demand, offer, answer, resources);
+  return <LinkProvider handler={links}><Body input={demand.input} linked={linked} {...reads} /></LinkProvider>;
+}
+
+/**
+ * The runtime's hooks tell the window's activity centre when a read fails (`useConnections` turns the failure into an empty list and says so there). For a contributor's view that failure is the contributor's: it is told under the contributor's name, and counted (`ExtensionAuthority.backendCalls`).
+ */
+function Attributed({ authority, binding, children }: { readonly authority: ExtensionAuthority; readonly binding: ExtensionBinding; readonly children: ReactNode }) {
+  const actions = useContext(ActivityActionsContext);
+  const contributor = binding.offer.slice(0, binding.offer.indexOf('/'));
+  const name = authority.sourceName(contributor) ?? contributor;
+  const attributed = useMemo(() => actions && {
+    ...actions,
+    notify: async (options: NotificationOptions) => {
+      authority.countFailure(binding);
+      return actions.notify({ ...options, title: `${name} › ${options.title}` });
+    },
+  }, [actions, authority, binding, name]);
+  return <ActivityActionsContext.Provider value={attributed}>{children}</ActivityActionsContext.Provider>;
+}
+
+/** React checks this snapshot again before a concurrent render commits. A queued parent update alone cannot fence that commit. */
+function LiveBody({ authority, demand, onCommit, body }: { readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly onCommit: (demand: ExtensionDemand) => void; readonly body: ReactElement }) {
+  const { signal } = demand;
+  const subscribe = useCallback((notify: () => void) => {
+    signal.addEventListener('abort', notify, { once: true });
+    return () => {
+      signal.removeEventListener('abort', notify);
+    };
+  }, [signal]);
+  const isWithdrawn = useSyncExternalStore(subscribe, () => signal.aborted);
+  useLayoutEffect(() => {
+    onCommit(demand);
+  }, [demand, onCommit]);
+  // Keep kit presentation. Do not lend the peer the surrounding page's stores, session controls or routes. Its data hooks read the window's query cache, in the partition of its own plugin ID (`extensionRuntime.ts`), and a plugin ID that an ancestor provides never takes the place of that one.
+  return isWithdrawn ? null : (
+    <ExtensionAuthorityContext.Provider value={null}>
+      <ExtensionMenuNavigationContext.Provider value={null}>
+        <PluginContext.Provider value={undefined}>
+          <TabsProvider store={null}>
+            <PanelProvider panel={null}>
+              <PaletteProvider palette={null}>
+                <SettingsProvider settings={null}>
+                  <NoticesProvider notices={null}>
+                    <LinkProvider handler={isolatedLinks}><Attributed authority={authority} binding={demand.binding}>{body}</Attributed></LinkProvider>
+                  </NoticesProvider>
+                </SettingsProvider>
+              </PaletteProvider>
+            </PanelProvider>
+          </TabsProvider>
+        </PluginContext.Provider>
+      </ExtensionMenuNavigationContext.Provider>
+    </ExtensionAuthorityContext.Provider>
+  );
+}
+
+function Loading({ visit, onTimeout, onShown }: { readonly visit: Visit; readonly onTimeout?: (token: ExtensionDemand) => void; readonly onShown?: (token: ExtensionDemand) => void }) {
+  const { demand } = visit;
+  // The native role read and the first suspended render share one deadline. A later suspension is a new local wait.
+  const [elapsed] = useState(() => (visit.committed ? 0 : performance.now() - visit.started));
+  const announced = usePendingVisible(true, { delayMs: Math.max(0, PENDING_DELAY_MS - elapsed) });
+  const slow = usePendingVisible(true, { delayMs: Math.max(0, SLOW_PENDING_MS - elapsed) });
+  // The wait that stands for a Body that suspended is the first commit of that Body: its render ended there.
+  useLayoutEffect(() => {
+    onShown?.(demand);
+  }, [demand, onShown]);
+  useEffect(() => {
+    if (onTimeout === undefined) {
+      return undefined;
+    }
+
+    const expire = setTimeout(() => {
+      onTimeout(demand);
+    }, Math.max(0, EXTENSION_DEADLINE_MS - elapsed));
+    return () => {
+      clearTimeout(expire);
+    };
+  }, [demand, elapsed, onTimeout]);
+  // Keep the live announcement outside the busy group: assistive technology may defer messages inside a busy subtree.
+  return <><div role="group" aria-label="View content" aria-busy="true" /><span role="status">{slow ? 'Still loading view…' : announced ? 'Loading view…' : ''}</span></>;
+}
+
+const subscribeNone = () => () => undefined;
+
+/** What the region says when it has no live view. When the contributor's view failed, the sentence that attributes the failure to it takes the place of the general advice. */
+function Unavailable({ authority, binding, surface, why, onBack, onRetry, retryReason }: {
+  readonly authority: ExtensionAuthority | null; readonly binding: ExtensionBinding | undefined; readonly surface: PlacementOf<'view'> | undefined;
+  readonly why: string | undefined; readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
+}) {
+  const diagnostics = authority?.diagnostics;
+  const key = binding && recordKey(binding);
+  const failure = useSyncExternalStore(diagnostics?.subscribe ?? subscribeNone, () => diagnostics && key ? diagnostics.getSnapshot().records.get(key)?.failure?.sentence : undefined);
+  return (
+    <Notice title="View unavailable" live="status" actions={<>
+      {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
+      <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
+    </>}>
+      {failure ?? why ?? `Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
+    </Notice>
+  );
+}
+
+/**
+ * Mounted only for the foreground tab, keyed by its visit, not by admission. Once withdrawn, only a fresh visit or Retry can run. It owns the contributor's view and the demand behind it; a view that throws while it renders is contained by the one
+ * boundary for what a placement draws (`PlacementBoundary`), which this reports to the extension diagnostics, so that the failure is told under the contributor's name.
+ */
+export class ExtensionView extends Component<Props, State> {
+  static contextType = ExtensionAuthorityContext;
+
+  declare context: ContextType<typeof ExtensionAuthorityContext>;
+  state: State = { mount: null };
+  private readonly region = createRef<HTMLElement>();
+  private recoverFocus = false;
+  private attempted = false;
+  private hidden = document.hidden;
+  private paused?: ExtensionBinding;
+  private updatedView?: ExtensionDemand;
+  private live?: Visit;
+
+  componentDidMount(): void {
+    document.addEventListener('visibilitychange', this.visibilityChanged);
+    this.start();
+  }
+
+  getSnapshotBeforeUpdate(): boolean {
+    return this.region.current?.contains(document.activeElement) === true;
+  }
+
+  componentDidUpdate(_before: Props, _state: State, hadFocus: boolean): void {
+    if ((hadFocus || this.recoverFocus) && !document.hidden && document.activeElement === document.body) {
+      this.region.current?.focus({ preventScroll: true });
+    }
+
+    this.recoverFocus = false;
+    if (this.live && !this.current(this.live.demand)) {
+      this.withdraw();
+    } else if (!this.attempted) {
+      // Cold links can arrive before either the authoritative inventory or the owner's layout lease.
+      this.start();
+    }
+  }
+
+  componentWillUnmount(): void {
+    document.removeEventListener('visibilitychange', this.visibilityChanged);
+    this.retire();
+    this.attempted = false;
+  }
+
+  render(): ReactNode {
+    if (document.hidden) {
+      return null;
+    }
+
+    const { mount } = this.state;
+    const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
+    const { onBack, binding, placement, surface, reads, why, onReread } = this.props;
+    const Body = mount?.Body;
+    const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
+    const unavailable = (
+      <Unavailable authority={this.context} binding={binding} surface={surface} why={why} onBack={onBack} onRetry={onReread ?? this.retry}
+        retryReason={onReread === undefined && (!binding || !placement) ? 'This view is not currently available.' : undefined} />
+    );
+    return (
+      <section aria-label={live ? live.demand.binding.declaration.label : 'Extension view'} ref={this.region} tabIndex={-1}>
+        {live && Body ? (
+          <PlacementBoundary placement={surface ?? 'detail-tab'} plugin={pluginOf(live.demand.binding.offer)} onError={this.failed} fallback={() => {
+            // Drawn while the DOM is still the Body's: if focus is inside it, the region takes the focus back once the Body is gone (`componentDidUpdate`).
+            this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
+            return unavailable;
+          }}>
+            <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
+              <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={linked
+                ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={reads} Body={Body} />
+                : <Body input={live.demand.input} {...reads} />} />
+            </Suspense>
+          </PlacementBoundary>
+        ) : live ? <Loading key={live.demand.generation} visit={live} /> : unavailable}
+      </section>
+    );
+  }
+
+  /** The contributor's view threw while it rendered. Its own `message`, as one line, is the one thing read of what it threw: it is recorded, attributed to `<plugin>/<offer>`, and drawn by `Unavailable`. */
+  private readonly failed = (error: unknown) => {
+    this.live?.authority.diagnostics.failed(this.live.demand.binding, 'render', error);
+    this.retire();
+    this.setState({ mount: null });
+  };
+
+  private readonly visibilityChanged = () => {
+    const hidden = document.hidden;
+    if (this.hidden === hidden) {
+      return;
+    }
+
+    this.hidden = hidden;
+    if (hidden) {
+      this.paused = this.live?.demand.binding;
+      if (this.paused) {
+        this.attempted = false;
+      }
+
+      this.retire();
+    } else {
+      // Resume only an uninterrupted selection, never an already withdrawn mount or a replacement binding.
+      if (this.paused && this.paused !== this.props.binding) {
+        this.attempted = true;
+      }
+
+      this.paused = undefined;
+    }
+
+    this.setState({ mount: null });
+  };
+
+  private current(demand: ExtensionDemand): boolean {
+    return !document.hidden && (this.props.surface ?? 'detail-tab') === demand.binding.placement &&
+      this.props.binding === demand.binding && this.props.placement === demand.placement &&
+      this.live?.demand === demand && this.context === this.live.authority && !demand.signal.aborted && this.live.authority.current(demand);
+  }
+
+  private retire(): void {
+    const live = this.live;
+    this.live = undefined;
+    if (live) {
+      live.demand.signal.removeEventListener('abort', this.withdraw);
+      live.authority.endDemand(live.demand);
+    }
+  }
+
+  private readonly withdraw = () => {
+    // The external-store fence can remove the focused child before the parent's own fallback commit.
+    this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
+    const prior = this.live?.demand;
+    this.updatedView = prior?.signal.reason === EXTENSION_INPUT_CHANGED ? prior : undefined;
+    this.retire();
+    this.attempted = this.updatedView === undefined;
+    this.setState({ mount: null });
+  };
+
+  private readonly expire = (demand: ExtensionDemand) => {
+    if (this.current(demand)) {
+      this.live?.authority.diagnostics.failed(demand.binding, 'render', undefined, `It did not finish rendering within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`);
+      this.withdraw();
+    }
+  };
+
+  private readonly retry = () => {
+    this.retire();
+    this.updatedView = undefined;
+    this.attempted = false;
+    this.start();
+    if (!this.live) {
+      this.setState({ mount: null });
+    }
+  };
+
+  private readonly rendered = (demand: ExtensionDemand) => {
+    const visit = this.live;
+    if (visit?.demand === demand && visit.bodyAt !== undefined) {
+      visit.authority.diagnostics.timed(demand.binding, 'render', performance.now() - visit.bodyAt);
+      visit.bodyAt = undefined;
+    }
+  };
+
+  private readonly committed = (demand: ExtensionDemand) => {
+    const visit = this.live;
+    if (visit?.demand === demand && !demand.signal.aborted) {
+      this.rendered(demand);
+      visit.committed = true;
+      visit.authority.viewCommitted(demand);
+    }
+  };
+
+  private start(): void {
+    const { binding, placement } = this.props;
+    const authority = this.context;
+    if (this.attempted || document.hidden || !placement || !binding || !authority) {
+      return;
+    }
+
+    this.attempted = true;
+    const surface = this.props.surface ?? 'detail-tab';
+    if (binding.placement !== surface || binding.declaration.kind !== 'view') {
+      return;
+    }
+
+    const demand = authority.beginDemand(placement, binding, this.updatedView);
+    this.updatedView = undefined;
+    if (!demand) {
+      return;
+    }
+
+    const visit: Visit = { authority, demand, started: performance.now(), committed: false };
+    this.live = visit;
+    demand.signal.addEventListener('abort', this.withdraw, { once: true });
+    this.setState({ mount: { visit } });
+    void loadExtensionBody(authority, demand, surface).then(Body => {
+      if (this.current(demand)) {
+        visit.bodyAt = performance.now();
+        this.setState({ mount: { visit, Body } });
+      }
+    }, () => {
+      if (this.current(demand)) {
+        this.withdraw();
+      }
+    });
+  }
+
+}

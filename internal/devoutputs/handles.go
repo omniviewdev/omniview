@@ -1,7 +1,7 @@
 package devoutputs
 
 import (
-	"fmt"
+	"errors"
 	"os"
 )
 
@@ -24,7 +24,7 @@ func pinDirectory(path, expected string) (*os.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, fmt.Errorf("output parent identity differs from the selected directory")
+		return nil, errors.New("output parent identity differs from the selected directory")
 	}
 	return directory, nil
 }

@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { rememberFocus, restoreFocus, type Remembered } from '../palette/focus';
 import type { SettingsSession } from './model/session';
+import { KEYMAP_PAGE_ID, pageOfTarget } from './model/target';
 import type { SettingsClient } from './model/types';
 
 // The part of Settings that is always loaded: whether the sheet is open, the page it was last on, and the loading of everything else. The sheet itself (the adapter, the session, the parts it draws) is a chunk of the build that the
@@ -41,18 +42,24 @@ export type SettingsControl = {
   readonly mode: 'sheet' | 'window';
   readonly getSnapshot: () => SettingsSheetState;
   readonly subscribe: (listener: () => void) => () => void;
-  /** Asks for Settings. As a window, the host shows it (and focuses the one that is open); as a sheet, it opens when its code has arrived. Asked again while it loads or is open, it does nothing. */
-  readonly open: () => void;
+  /**
+   * Asks for Settings, on the page `target` names (a settings address, as `pluginTarget` makes it: `model/target.ts`) or, with none, where it was left. As a window, the host shows it (and focuses the one that is open) and is given the target; as a sheet, it opens when its code has arrived, on that page. Action
+   * Shortcuts stays in a sheet in the workspace because it uses the workspace's live action context. Asked again while a sheet loads or is open, it does nothing but name the page for the sheet that has not drawn yet.
+   */
+  readonly open: (target?: string) => void;
   /** Closes the sheet, whether it is open or still loading, and gives the focus back to what had it when it was asked for. */
   readonly close: () => void;
+  readonly findMoreThemes?: (() => void) | undefined;
   readonly page: PageMemory;
 };
 
 export type SettingsControlOptions = {
   /** Fetches the sheet's code: `() => import('./surface')`. Called at most once while it succeeds. */
   readonly load: () => Promise<SurfaceModule>;
-  /** Where there are native windows: asks the host to show its Settings window (one instance: a second ask focuses it). Absent: Settings is the sheet. A host that cannot show it leaves the person with the sheet. */
-  readonly openWindow?: (() => Promise<unknown>) | undefined;
+  /** Where there are native windows: asks the host to show its Settings window (one instance: a second ask focuses it), on the page `target` names, or where it was left when it is given none. Absent: Settings is the sheet. A host that cannot show it leaves the person with the sheet. */
+  readonly openWindow?: ((target?: string) => Promise<unknown>) | undefined;
+  /** Opens theme discovery in the workspace. A successful open dismisses the sheet. */
+  readonly findMoreThemes?: (() => boolean) | undefined;
   /** The host's settings service. Absent: the sheet reads the runtime's. */
   readonly client?: SettingsClient | undefined;
   /** Hears why the code could not be loaded. The sheet stays closed and can be asked for again. Default: the console. */
@@ -61,7 +68,7 @@ export type SettingsControlOptions = {
 
 const CLOSED: SettingsSheetState = Object.freeze({ open: false });
 
-export function createSettingsControl({ load, client, openWindow, onError }: SettingsControlOptions): SettingsControl {
+export function createSettingsControl({ load, client, openWindow, findMoreThemes, onError }: SettingsControlOptions): SettingsControl {
   let state: SettingsSheetState = CLOSED;
   let loading: Promise<SurfaceModule> | undefined;
   // Somebody asked and has not closed it again: the sheet is opening or open.
@@ -108,18 +115,30 @@ export function createSettingsControl({ load, client, openWindow, onError }: Set
     );
   };
 
-  const open = (): void => {
-    if (openWindow === undefined) {
+  const open = (target?: string): void => {
+    // The page the sheet opens on is named before its code is loaded: the sheet reads where Settings was left when it draws.
+    const page = target === undefined ? undefined : pageOfTarget(target);
+    const sheet = (): void => {
+      if (page !== undefined) {
+        memory.set(page);
+      }
+
       openSheet();
+    };
+
+    // The Keyboard page is in the window too, but only the workspace's sheet has the live action catalogue (a plugin's suggested shortcuts). Once a sheet is on
+    // its way, another Settings request belongs to it, never to a second window.
+    if (wanted || openWindow === undefined || page === KEYMAP_PAGE_ID) {
+      sheet();
       return;
     }
 
     // The host's window: shown, or focused when it is open already. When the host cannot, the sheet is what is left (nothing traps the person).
-    openWindow().catch((error: unknown) => {
+    openWindow(target).catch((error: unknown) => {
       (onError ?? ((cause) => {
         console.error('[settings] the host could not show its Settings window', cause);
       }))(error);
-      openSheet();
+      sheet();
     });
   };
 
@@ -156,6 +175,11 @@ export function createSettingsControl({ load, client, openWindow, onError }: Set
     },
     open,
     close,
+    findMoreThemes: findMoreThemes === undefined ? undefined : () => {
+      if (findMoreThemes()) {
+        close();
+      }
+    },
     page: memory,
   };
 }

@@ -1,0 +1,1000 @@
+import type { ActivityRecord } from '@omniviewdev/runtime';
+import { ErrorTypes, parseAppError, type ActionDescriptor, type Value } from '@omniviewdev/runtime/ui/v2';
+import { CancellablePromise } from '@wailsio/runtime/cancellable';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/action/host';
+import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { createActionRunner, triggerAction } from './run';
+import { createActionStore, type ActionStore } from './store';
+import { HOST_DELETE_ENTRY, type ActionItemV1 } from './types';
+
+const native = vi.hoisted(() => ({
+  callHostAction: vi.fn(),
+  startResourceAction: vi.fn(),
+  StreamAction: vi.fn(),
+  AttachStreamAction: vi.fn(),
+  ListenStreamAction: vi.fn(),
+  CancelStreamAction: vi.fn(),
+  watchHostActionReadiness: vi.fn(),
+  withHostActionConnectionReady: vi.fn(),
+  runBulkAction: vi.fn(),
+  retryAction: vi.fn(),
+}));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
+const byName = vi.hoisted(() => vi.fn());
+vi.mock('@wailsio/runtime', async original => {
+  const actual = await original<{ Call: Record<string, unknown> }>();
+  return { ...actual, Call: { ...actual.Call, ByName: byName } };
+});
+
+const empty: Value = { kind: 'null' };
+const input: Value = { kind: 'map', value: { mode: { kind: 'string', value: 'selected' } } };
+const output: Value = { kind: 'map', value: { count: { kind: 'uint64', value: '18446744073709551615' } } };
+const reference = {
+  address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'item' },
+  incarnation: 'birth-1',
+};
+const route = { connection: 'work' };
+const target = { pluginID: 'fixture', route, reference };
+const revisionSchema = {
+  type: 'object', additionalProperties: false, required: ['expectedSourceRevision'],
+  properties: { expectedSourceRevision: { type: 'string' }, mode: { type: 'string' } },
+} as const;
+
+function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
+  const descriptor: ActionDescriptor = {
+    id: 'inspect', label: 'Inspect', description: '', icon: '', scope: 'instance',
+    streaming: false, effect: 'read', ...overrides,
+  };
+  return { ref: { target, action: descriptor.id }, descriptor };
+}
+
+
+function setup() {
+  const listeners = new Set<() => void>();
+  const current = vi.fn(() => true);
+  const store: ActionStore = {
+    current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
+    items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
+    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    requestAccess: () => () => undefined,
+    subscribe: listener => {
+      listeners.add(listener); return () => listeners.delete(listener); 
+    },
+  };
+  const runner = createActionRunner(store);
+  return { runner, current, changed: () => {
+    for (const listener of listeners) {
+      listener();
+    } 
+  } };
+}
+
+async function nextNativeDispatch(): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  native.watchHostActionReadiness.mockImplementation(() => {
+    resolve();
+    return () => undefined;
+  });
+  return promise;
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  native.callHostAction.mockResolvedValue(empty);
+  native.startResourceAction.mockResolvedValue({ id: 'tracked' });
+  native.CancelStreamAction.mockResolvedValue(undefined);
+  native.watchHostActionReadiness.mockReturnValue(() => undefined);
+  native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run, beforeDispatch) => {
+    await beforeDispatch?.();
+    return run();
+  });
+});
+
+describe('window action runner', () => {
+  it('reports busy while dispatch is pending, but not while its finished result is visible', async () => {
+    const { runner } = setup();
+    const answer = Promise.withResolvers<Value>();
+    native.callHostAction.mockReturnValue(answer.promise);
+    const run = runner.runAction(item());
+    expect(runner.busy()).toBe(true);
+    await expect(runner.runAction(item())).rejects.toThrow('Another action is already running in this window.');
+    answer.resolve(empty);
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result' });
+    expect(runner.busy()).toBe(false);
+    expect(native.callHostAction).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('never opens a form for a disabled item or stale context', async () => {
+    const { runner } = setup();
+    const action = item({ paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    await expect(runner.runAction({ ...action, disabledReason: 'provider words' })).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    await expect(runner.runAction(action, { current: () => false })).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    expect(native.callHostAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('rechecks the live target when a form submits, without sending its draft', async () => {
+    const { runner } = setup();
+    let live = true;
+    const run = runner.runAction(item({ paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } }), {
+      current: () => live,
+    });
+    const form = runner.getSnapshot();
+    expect(form?.kind).toBe('parameters');
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing parameter form');
+    }
+
+    live = false;
+    form.submit(input);
+    await expect(run).rejects.toThrow('This action is no longer available for the current target.');
+    expect(native.callHostAction).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    runner.dispose();
+  });
+
+  it('closes a form when the catalog replaces its item and ignores its late callbacks', async () => {
+    const { runner, current, changed } = setup();
+    const run = runner.runAction(item({ paramsSchema: { type: 'object' } }));
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing parameter form');
+    }
+
+    current.mockReturnValue(false);
+    changed();
+    await expect(run).rejects.toThrow();
+    form.submit(input);
+    expect(native.callHostAction).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    runner.dispose();
+  });
+
+  it.each(['write', 'destructive'] as const)('sends %s through tracked host admission, with exact metadata and no local approval', async effect => {
+    const { runner } = setup();
+    const action = item({ effect, confirmation: { title: 'Apply changes?', label: 'Apply' } });
+    const run = runner.runAction(action, { input });
+    expect(runner.getSnapshot()).not.toMatchObject({ kind: 'parameters' });
+    await run;
+    const sent = native.startResourceAction.mock.calls[0][0];
+    expect(sent).toEqual({
+      pluginID: 'fixture', presentation: { title: 'Inspect' },
+      request: { route, action: 'inspect', input, reference, expectedDescriptor: action.descriptor },
+    });
+    expect(sent.request.expectedDescriptor).toBe(action.descriptor);
+    expect(native.callHostAction).not.toHaveBeenCalled();
+    expect(native.StreamAction).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('marks the action pending while the host confirms and dispatches, with no dialog', async () => {
+    const { runner } = setup();
+    const action = item({ effect: 'write', confirmation: { title: 'Apply changes?', label: 'Apply' } });
+    const sibling = { ...item({ effect: 'write', id: 'other' }) };
+    const admission = Promise.withResolvers<{ id: string }>();
+    native.startResourceAction.mockReturnValue(admission.promise);
+    const changes = vi.fn();
+    runner.subscribe(changes);
+    const run = runner.runAction(action, { input });
+    expect(runner.pending(action)).toBe(true);
+    expect(runner.pending(sibling)).toBe(false);
+    expect(runner.getSnapshot()).toBeNull();
+    // A second press is dropped without a window.
+    await expect(runner.runAction(action, { input })).rejects.toThrow('Another action is already running in this window.');
+    expect(runner.getSnapshot()).toBeNull();
+    admission.resolve({ id: 'tracked' });
+    await run;
+    expect(runner.pending(action)).toBe(false);
+    expect(runner.getPending()).toBeUndefined();
+    expect(changes).toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('treats a declined confirmation as the person\'s choice: pending clears and no failure is shown', async () => {
+    const { runner } = setup();
+    const action = item({ effect: 'destructive', confirmation: { title: 'Apply changes?', label: 'Apply' } });
+    native.startResourceAction.mockRejectedValue({ code: 'DECLINED', title: 'Declined', message: 'The request was not approved.' });
+    const run = runner.runAction(action, { input });
+    expect(runner.pending(action)).toBe(true);
+    await expect(run).rejects.toThrow('The request was not approved.');
+    expect(runner.getSnapshot()).toBeNull();
+    expect(runner.pending(action)).toBe(false);
+    runner.dispose();
+  });
+
+  it('reports a refused permission as a failure, not as a decline', async () => {
+    const { runner } = setup();
+    const action = item({ effect: 'destructive', confirmation: { title: 'Apply changes?', label: 'Apply' } });
+    const refusal = { type: 'omniview:resource/forbidden', code: 'FORBIDDEN', title: 'Access denied', status: 403, detail: 'The operation is not permitted.' };
+    native.startResourceAction.mockRejectedValue(refusal);
+    const failure = await runner.runAction(action, { input }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).toMatchObject({ show: true });
+    expect((failure as Error).message).not.toBe('The request was not approved.');
+    expect(runner.pending(action)).toBe(false);
+    runner.dispose();
+  });
+
+  it('adds the exact observed revision to supplied parameters before tracked admission', async () => {
+    const { runner } = setup();
+    const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: '  /007  ' };
+    await runner.runAction(action, { input, current: () => true });
+    expect(native.startResourceAction).toHaveBeenCalledOnce();
+    expect(native.startResourceAction.mock.calls[0][0].request.input).toEqual({ kind: 'map', value: {
+      mode: { kind: 'string', value: 'selected' },
+      expectedSourceRevision: { kind: 'string', value: '  /007  ' },
+    } });
+    runner.dispose();
+  });
+
+  it('rejects a mismatched revision from direct input or form submission before admission', async () => {
+    const { runner } = setup();
+    const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: 'current' };
+    const forged: Value = { kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: 'forged' } } };
+    const current = () => true;
+    await expect(runner.runAction(action, { input: forged, current })).rejects.toThrow();
+
+    const run = runner.runAction(action, { current });
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing parameter form');
+    }
+
+    expect(() => {
+      form.validateInput(forged);
+    }).toThrow(TypeError);
+    form.submit(forged);
+    await expect(run).rejects.toThrow();
+    expect(native.withHostActionConnectionReady).not.toHaveBeenCalled();
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('requires a live displayed target guard even when the item has an observed revision', async () => {
+    const { runner } = setup();
+    const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: 'observed' };
+    await expect(runner.runAction(action, { input })).rejects.toThrow('This action is no longer available for the current target.');
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('pins supplied parameters before connection readiness settles', async () => {
+    const { runner } = setup();
+    const ready = Promise.withResolvers<void>();
+    native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run) => {
+      await ready.promise;
+      return run();
+    });
+    const body: { mode: Value } = { mode: { kind: 'string', value: 'first' } };
+    const run = runner.runAction(item({ effect: 'write' }), { input: { kind: 'map', value: body } });
+    body.mode = { kind: 'string', value: 'replaced' };
+    ready.resolve();
+    await run;
+    expect(native.startResourceAction).toHaveBeenCalledOnce();
+    expect(native.startResourceAction.mock.calls[0][0]).toMatchObject({
+      request: { input: { kind: 'map', value: { mode: { kind: 'string', value: 'first' } } } },
+    });
+    runner.dispose();
+  });
+
+  it('does not report failure when an acknowledged write outlives the readiness fence', async () => {
+    const { runner } = setup();
+    native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run) => {
+      await run();
+      throw new Error('postflight generation changed');
+    });
+    await expect(runner.runAction(item({ effect: 'write' }))).resolves.toBeUndefined();
+    expect(runner.getSnapshot()).toBeNull();
+    expect(native.startResourceAction).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('preserves a settled Wails admission before the runtime projection delivers it', async () => {
+    const { runner } = setup();
+    const actual = await vi.importActual<typeof HostRuntime>('../../../../packages/omniviewdev-runtime/src/action/host');
+    native.startResourceAction.mockImplementation(actual.startResourceAction);
+    const nativeReceipt = CancellablePromise.withResolvers<{ record: ActivityRecord }>();
+    const started = Promise.withResolvers<void>();
+    const cancel = vi.fn();
+    nativeReceipt.oncancelled = cancel;
+    let invalidate: (() => void) | undefined;
+    native.watchHostActionReadiness.mockImplementation((_plugin, _route, changed) => {
+      invalidate = changed;
+      started.resolve();
+      return () => undefined;
+    });
+    byName.mockReturnValue(nativeReceipt.promise);
+    const run = runner.runAction(item({ effect: 'write' }));
+    await started.promise;
+    nativeReceipt.resolve({ record: {
+      id: 'native-record', revision: 1, source: {}, kind: 'task', severity: 'info',
+      createdAt: '', updatedAt: '', presentation: { title: 'Inspect' },
+      visibility: { collapsed: false, toastDismissed: false, read: false },
+      task: { state: 'running', cancellation: 'unsupported' },
+    } });
+    invalidate?.();
+    await expect(run).resolves.toBeUndefined();
+    expect(byName).toHaveBeenCalledExactlyOnceWith(
+      'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run', 'fixture', 'tracked', expect.any(String),
+    );
+    expect(cancel).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('runs a targetless read once using closed empty parameters', async () => {
+    const { runner } = setup();
+    const descriptor = item({ scope: 'plugin', paramsSchema: { type: 'object', additionalProperties: false } }).descriptor;
+    const pluginRoute = { connection: '' };
+    await runner.runAction({ ref: { target: { pluginID: 'fixture', route: pluginRoute }, action: descriptor.id }, descriptor });
+    expect(native.callHostAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      pluginID: 'fixture', request: { route: pluginRoute, action: descriptor.id, input: { kind: 'map', value: {} }, expectedDescriptor: descriptor },
+    }));
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: undefined });
+    runner.dispose();
+  });
+
+  it('refuses provider open-ui commands before showing inputs or dispatching', async () => {
+    const { runner } = setup();
+    const action = item({ effect: 'open-ui', paramsSchema: { type: 'object' } });
+    await expect(runner.runAction(action)).rejects.toThrow('This action requires a local UI handler.');
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    expect(native.callHostAction).not.toHaveBeenCalled();
+    expect(native.StreamAction).not.toHaveBeenCalled();
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it.each([
+    { id: 'inspect', label: '', title: 'inspect' },
+    { id: 'inspect', label: 'é'.repeat(256), title: 'é'.repeat(256) },
+    { id: 'inspect', label: `${'é'.repeat(256)}x`, title: 'inspect' },
+    { id: 'x'.repeat(513), label: '', title: 'Resource action' },
+  ])('keeps a valid UTF-8 activity title for a tracked connection action', async ({ id, label, title }) => {
+    const { runner } = setup();
+    const descriptor = item({ id, label, scope: 'connection', effect: 'write' }).descriptor;
+    await runner.runAction({ ref: { target: { pluginID: 'fixture', route }, action: id }, descriptor });
+    expect(native.startResourceAction).toHaveBeenCalledOnce();
+    expect(native.startResourceAction.mock.calls[0][0]).toEqual({
+      pluginID: 'fixture', request: { route, action: id, input: empty, expectedDescriptor: descriptor },
+      presentation: { title },
+    });
+    runner.dispose();
+  });
+
+  it('shows an exact bounded caller result, drops it when the target is stale, and shares nothing across windows', async () => {
+    const { runner, current, changed } = setup();
+    const second = setup().runner;
+    native.callHostAction.mockResolvedValue(output);
+    await runner.runAction(item({ outputSchema: { type: 'object' } }));
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: '{"count":18446744073709551615}' });
+    expect(second.getSnapshot()).toBeNull();
+    current.mockReturnValue(false);
+    changed();
+    expect(runner.getSnapshot()).toBeNull();
+    native.callHostAction.mockResolvedValue({ kind: 'map', value: { text: { kind: 'string', value: 'x'.repeat(10_000) } } });
+    await second.runAction(item({ outputSchema: { type: 'object' } }));
+    expect(second.getSnapshot()).toMatchObject({ kind: 'result', text: undefined });
+    runner.dispose();
+    second.dispose();
+  });
+
+  it('keeps the live origin watch until its caller result is gone', async () => {
+    const { runner } = setup();
+    let live = true;
+    let notify: (() => void) | undefined;
+    const stop = vi.fn();
+    native.callHostAction.mockResolvedValue(output);
+    await runner.runAction(item({ outputSchema: { type: 'object' } }), {
+      current: () => live, watch: callback => {
+        notify = callback; return stop; 
+      },
+    });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: '{\"count\":18446744073709551615}' });
+    expect(stop).not.toHaveBeenCalled();
+    live = false;
+    notify?.();
+    expect(runner.getSnapshot()).toBeNull();
+    expect(stop).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('drops a caller result on readiness drift alone, even after the read has settled', async () => {
+    const { runner } = setup();
+    let invalidate: (() => void) | undefined;
+    const stop = vi.fn();
+    native.watchHostActionReadiness.mockImplementation((_plugin, _route, callback) => {
+      invalidate = callback; return stop; 
+    });
+    native.callHostAction.mockImplementation(async ({ current }) => {
+      if (!current()) {
+        throw new Error('Refused action');
+      }
+
+      return output;
+    });
+    await runner.runAction(item({ outputSchema: { type: 'object' } }));
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result' });
+    expect(stop).not.toHaveBeenCalled();
+    invalidate?.();
+    expect(runner.getSnapshot()).toBeNull();
+    expect(stop).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('never displays an undeclared or confirmation-gated read answer', async () => {
+    const { runner } = setup();
+    native.callHostAction.mockResolvedValue(output);
+    await runner.runAction(item());
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: undefined });
+    await runner.runAction(item({ outputSchema: { type: 'object' }, confirmation: { title: 'Reveal?', label: 'Reveal' } }));
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: undefined });
+    runner.dispose();
+  });
+
+  it('rejects with only fixed words and presents them, even through a void event handler', async () => {
+    const { runner } = setup();
+    const secret = new Error('raw provider input');
+    native.callHostAction.mockRejectedValue(secret);
+    const action = item();
+    await expect(runner.runAction(action)).rejects.toThrow('The action could not be completed.');
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action could not be completed.' });
+    triggerAction(runner, action);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action could not be completed.' }); 
+    });
+    expect(native.callHostAction).toHaveBeenCalledTimes(2);
+    runner.dispose();
+  });
+
+  it('shows a plugin’s denial as its own quoted sentence under its id, and the host’s counts for a batch', async () => {
+    const forbidden = (providerAccess: unknown) => JSON.stringify({
+      type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The operation is not permitted.',
+      code: 'FORBIDDEN', requestId: 'request-1', providerAccess,
+    });
+    const { runner } = setup();
+    native.callHostAction.mockRejectedValueOnce(forbidden({ reason: 'Your role cannot restart <b>widgets</b>. ”x“', denied: 1, targets: 1 }));
+    await expect(runner.runAction(item())).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({
+      kind: 'failure', message: 'The action was not run. fixture says: “Your role cannot restart <b>widgets</b>. "x"”',
+    });
+    // A denial with no sentence is the host's counts and the plugin's name, with nothing in quotes.
+    native.callHostAction.mockRejectedValueOnce(forbidden({ denied: 1, targets: 1 }));
+    await expect(runner.runAction(item())).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action was not run: fixture reports that your credential does not allow it.' });
+    native.callHostAction.mockRejectedValueOnce(forbidden({ denied: 2, targets: 5 }));
+    await expect(runner.runAction(item())).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({
+      kind: 'failure', message: 'The action was not run: fixture reports that 2 of 5 selected resources are not allowed for your credential.',
+    });
+    // A refusal that carries no denial stays the host's fixed words.
+    native.callHostAction.mockRejectedValueOnce(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'x', code: 'FORBIDDEN' }));
+    await expect(runner.runAction(item())).rejects.toThrow('The action could not be completed.');
+    runner.dispose();
+  });
+
+  it('subscribes before attaching and releases the handle after a terminal snapshot', async () => {
+    const { runner } = setup();
+    const initial = Promise.withResolvers<ActionSnapshot>();
+    const listening = Promise.withResolvers<(snapshot: ActionSnapshot) => void>();
+    const stop = vi.fn();
+    native.StreamAction.mockResolvedValue('owner-handle');
+    native.ListenStreamAction.mockImplementation((_handle, callback) => {
+      listening.resolve(callback); return stop; 
+    });
+    native.AttachStreamAction.mockReturnValue(Object.assign(initial.promise, { cancel: vi.fn() }));
+    const action = item({ streaming: true, outputSchema: { type: 'object' } });
+    const run = runner.runAction(action);
+    const receive = await listening.promise;
+    expect(native.ListenStreamAction.mock.invocationCallOrder[0]).toBeLessThan(native.AttachStreamAction.mock.invocationCallOrder[0]);
+    receive({ sequence: 2, terminal: true, event: { type: 'complete', data: output } });
+    initial.resolve({ sequence: 1, terminal: false, event: { type: 'ready' } });
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: '{"count":18446744073709551615}' });
+    expect(native.StreamAction).toHaveBeenCalledExactlyOnceWith('fixture', { route, action: 'inspect', input: empty, reference, expectedDescriptor: action.descriptor });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('owner-handle');
+    runner.dispose();
+  });
+
+  it('never delivers a terminal stream result after readiness changed during observation', async () => {
+    const { runner } = setup();
+    const listening = Promise.withResolvers<(snapshot: ActionSnapshot) => void>();
+    const stop = vi.fn();
+    let live = true;
+    native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run) => {
+      const result = await run(() => live);
+      if (!live) {
+        throw new Error('generation changed');
+      }
+
+      return result;
+    });
+    native.StreamAction.mockResolvedValue('owner-handle');
+    native.ListenStreamAction.mockImplementation((_handle, callback) => {
+      listening.resolve(callback); return stop; 
+    });
+    native.AttachStreamAction.mockResolvedValue({ sequence: 1, terminal: false, event: { type: 'ready' } });
+    const run = runner.runAction(item({ streaming: true, outputSchema: { type: 'object' } }));
+    const receive = await listening.promise;
+    live = false;
+    receive({ sequence: 2, terminal: true, event: { type: 'complete', data: output } });
+    await expect(run).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('owner-handle');
+    runner.dispose();
+  });
+
+  it('refreshes a retained streaming catalog but preserves uncertainty when terminal observation resets', async () => {
+    const old = item({ streaming: true }).descriptor;
+    const load = vi.fn().mockResolvedValueOnce([old]).mockResolvedValueOnce([{ ...old, label: 'Updated' }]);
+    const store = createActionStore(load);
+    const runner = createActionRunner(store);
+    store.retain(target);
+    await Promise.resolve();
+    const [selected] = store.items(target);
+    const listening = Promise.withResolvers<(snapshot: ActionSnapshot) => void>();
+    native.StreamAction.mockResolvedValue('owner-handle');
+    native.ListenStreamAction.mockImplementation((_handle, receive) => {
+      listening.resolve(receive);
+      return () => undefined;
+    });
+    native.AttachStreamAction.mockResolvedValue({ sequence: 1, terminal: false, event: { type: 'ready' } });
+
+    const run = runner.runAction(selected);
+    const receive = await listening.promise;
+    receive({
+      sequence: 2, terminal: true, event: { type: 'unknown', error: {
+        type: ErrorTypes.RESOURCE_PARTIAL, code: 'RESET_REQUIRED', status: 422,
+        title: 'Unknown', detail: 'The catalog changed while observing the action.',
+      } },
+    });
+    await expect(run).rejects.toThrow('The action outcome is unknown.');
+    expect(store.items(target)[0]?.descriptor.label).toBe('Updated');
+    await expect(runner.runAction(selected)).rejects.toThrow('This action is no longer available for the current target.');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(native.StreamAction).toHaveBeenCalledOnce();
+    expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('owner-handle');
+    runner.dispose();
+    store.dispose();
+  });
+
+  it('reports lost observation without exposing snapshot errors or launching again', async () => {
+    const { runner } = setup();
+    const stop = vi.fn();
+    native.StreamAction.mockResolvedValue('owner-handle');
+    native.ListenStreamAction.mockReturnValue(stop);
+    native.AttachStreamAction.mockRejectedValue(new Error('attach details'));
+    await expect(runner.runAction(item({ streaming: true }))).rejects.toThrow('The action outcome is unknown.');
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The action outcome is unknown.' });
+    expect(native.StreamAction).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('releases a handle that arrives after disposal without attaching or publishing it', async () => {
+    const { runner } = setup();
+    const opening = Promise.withResolvers<string>();
+    const started = nextNativeDispatch();
+    native.StreamAction.mockReturnValue(Object.assign(opening.promise, { cancel: vi.fn() }));
+    const run = runner.runAction(item({ streaming: true }));
+    await started;
+    runner.dispose();
+    await expect(run).rejects.toThrow();
+    opening.resolve('late-handle');
+    await vi.waitFor(() => {
+      expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('late-handle'); 
+    });
+    expect(native.AttachStreamAction).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
+  });
+});
+
+describe('bound action joins', () => {
+  const first = item({ effect: 'write', bulk: true });
+  const second: ActionItemV1 = {
+    ...first, ref: {
+      ...first.ref, target: {
+        ...target, reference: { ...reference, address: { ...reference.address, id: 'another-item' } },
+      },
+    },
+  };
+
+  it('collects one common input, then releases the runner on an immutable batch admission', async () => {
+    const { runner } = setup();
+    const receipt = { id: 'activity-parent', task: { state: 'running' } };
+    native.runBulkAction.mockResolvedValue(receipt);
+    const descriptor = { ...first.descriptor, paramsSchema: { type: 'object' } as const };
+    const batch = [{ ...first, descriptor }, { ...second, descriptor }];
+    const run = runner.runBulk(batch);
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing batch form');
+    }
+
+    batch.pop();
+    form.submit(input);
+    await expect(run).resolves.toBe(receipt);
+    expect(runner.busy()).toBe(false);
+    expect(native.runBulkAction).toHaveBeenCalledOnce();
+    expect(native.runBulkAction.mock.calls[0].slice(0, 2)).toEqual(['fixture', { requests: [
+      { route, reference, input, action: descriptor.id, expectedDescriptor: descriptor },
+      { route, reference: second.ref.target.reference, input, action: descriptor.id, expectedDescriptor: descriptor },
+    ] }]);
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it.each(['failed', 'unknown', 'cancelled', 'denied'] as const)('does not report a %s batch as accepted', async state => {
+    const { runner } = setup();
+    native.runBulkAction.mockResolvedValue({ task: { state } });
+    await expect(runner.runBulk([first, second])).rejects.toThrow();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    expect(native.runBulkAction).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('checks the multiplied input budget against the exact batch without closing the form', async () => {
+    const { runner } = setup();
+    const descriptor = { ...first.descriptor, paramsSchema: { type: 'object' } as const };
+    const template = { ...first, descriptor };
+    const batch = Array.from({ length: 50 }, (_, index) => ({
+      ...template,
+      ref: { ...first.ref, target: {
+        ...target, reference: { ...reference, address: { ...reference.address, id: `item-${index}` } },
+      } },
+    }));
+    const result = runner.runBulk(batch);
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing batch form');
+    }
+
+    const many: Value = { kind: 'list', value: Array.from({ length: 3000 }, () => empty) };
+    expect(() => {
+      form.validateInput({ kind: 'map', value: { many } }); 
+    }).toThrow();
+    expect(runner.getSnapshot()).toBe(form);
+    expect(native.runBulkAction).not.toHaveBeenCalled();
+    form.dismiss();
+    await expect(result).rejects.toThrow('The action was cancelled.');
+    runner.dispose();
+  });
+
+  it('never applies a shared input to a batch that needs instance-specific revisions', async () => {
+    const { runner } = setup();
+    const descriptor = { ...first.descriptor, paramsSchema: revisionSchema };
+    const batch = [
+      { ...first, descriptor, expectedSourceRevision: 'one' },
+      { ...second, descriptor, expectedSourceRevision: 'two' },
+    ];
+    await expect(runner.runBulk(batch, {
+      input: { kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: 'one' } } },
+      current: () => true,
+    })).rejects.toThrow('This set of targets cannot run the action together.');
+    expect(native.runBulkAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('rejects duplicate addresses before issuing native approval', async () => {
+    const { runner } = setup();
+    const reincarnated = {
+      ...first, ref: { ...first.ref, target: { ...target, reference: { ...reference, incarnation: 'birth-2' } } },
+    };
+    await expect(runner.runBulk([first, reincarnated])).rejects.toThrow();
+    expect(native.runBulkAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('retiring a watched batch cancels its pending host call without reporting success', async () => {
+    const { runner } = setup();
+    const pending = Promise.withResolvers<Record<string, unknown>>();
+    const started = nextNativeDispatch();
+    const cancel = vi.fn();
+    native.runBulkAction.mockReturnValue(Object.assign(pending.promise, { cancel }));
+    let notify: (() => void) | undefined;
+    let live = true;
+    const unwatch = vi.fn();
+    const run = runner.runBulk([first, second], {
+      current: () => live, watch: changed => {
+        notify = changed; return unwatch; 
+      },
+    });
+    await started;
+    live = false;
+    notify?.();
+    await expect(run).rejects.toThrow();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(unwatch).toHaveBeenCalledTimes(1);
+    pending.resolve({ task: { state: 'succeeded' } });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    runner.dispose();
+  });
+
+  it('gathers a new draft for retry and sends only a linked tracked attempt', async () => {
+    const { runner } = setup();
+    native.retryAction.mockResolvedValue({ task: { state: 'running' } });
+    const action = item({ effect: 'write', paramsSchema: { type: 'object' } });
+    const run = runner.runAction(action, { retryOf: 'prior', input: { kind: 'string', value: 'discard' } });
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing fresh retry form');
+    }
+
+    form.submit(input);
+    await run;
+    expect(native.retryAction).toHaveBeenCalledOnce();
+    expect(native.retryAction.mock.calls[0].slice(0, 2)).toEqual(['fixture', {
+      retryOf: 'prior', request: { route, reference, input, action: action.descriptor.id, expectedDescriptor: action.descriptor },
+    }]);
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('keeps a retry in native consent when its own successor supersedes the predecessor', async () => {
+    const { runner, changed } = setup();
+    const nativeReceipt = Promise.withResolvers<Record<string, unknown>>();
+    const nativeStarted = nextNativeDispatch();
+    const cancel = vi.fn();
+    native.retryAction.mockReturnValue(Object.assign(nativeReceipt.promise, { cancel }));
+    let eligible = true;
+    const run = runner.runAction(first, { retryOf: 'prior', retryCurrent: () => eligible });
+    await nativeStarted;
+    eligible = false;
+    changed();
+    expect(cancel).not.toHaveBeenCalled();
+    nativeReceipt.resolve({ task: { state: 'running' } });
+    await run;
+    runner.dispose();
+  });
+
+  it('checks predecessor eligibility again after waiting for retry readiness', async () => {
+    const { runner } = setup();
+    const ready = Promise.withResolvers<void>();
+    native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run) => {
+      await ready.promise;
+      return run();
+    });
+    let eligible = true;
+    const run = runner.runAction(first, { retryOf: 'prior', retryCurrent: () => eligible });
+    eligible = false;
+    ready.resolve();
+    await expect(run).rejects.toThrow('This action is no longer available for the current target.');
+    expect(native.retryAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('keeps item authority armed after dispatching a retry', async () => {
+    const { runner, current, changed } = setup();
+    const nativeReceipt = Promise.withResolvers<Record<string, unknown>>();
+    const nativeStarted = nextNativeDispatch();
+    const cancel = vi.fn();
+    native.retryAction.mockReturnValue(Object.assign(nativeReceipt.promise, { cancel }));
+    const run = runner.runAction(first, { retryOf: 'prior', retryCurrent: () => true });
+    await nativeStarted;
+    current.mockReturnValue(false);
+    changed();
+    await expect(run).rejects.toThrow('This action is no longer available for the current target.');
+    expect(cancel).toHaveBeenCalledTimes(1);
+    nativeReceipt.resolve({ task: { state: 'running' } });
+    runner.dispose();
+  });
+
+  it('withdraws an extension demand while native consent is pending', async () => {
+    const { runner } = setup();
+    const demand = new AbortController();
+    const pending = Promise.withResolvers<Record<string, unknown>>();
+    const started = nextNativeDispatch();
+    const cancel = vi.fn();
+    const release = vi.fn();
+    native.startResourceAction.mockReturnValue(Object.assign(pending.promise, { cancel }));
+    const run = runner.runAction(first, { signal: demand.signal, release });
+    await started;
+    demand.abort();
+    await expect(run).rejects.toThrow('The action was cancelled.');
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+    pending.resolve({ task: { state: 'running' } });
+    runner.dispose();
+  });
+
+  it.each(['dismiss', 'withdraw'] as const)('preserves caller demand for a visible read until %s', async close => {
+    const { runner, changed } = setup();
+    const demand = new AbortController();
+    const release = vi.fn(() => {
+      demand.abort(); 
+    });
+    native.callHostAction.mockResolvedValue(output);
+    await runner.runAction(item({ outputSchema: { type: 'object' } }), {
+      current: () => !demand.signal.aborted, signal: demand.signal, release,
+    });
+    changed();
+    const result = runner.getSnapshot();
+    expect(result).toMatchObject({ kind: 'result', text: '{"count":18446744073709551615}' });
+    expect(release).not.toHaveBeenCalled();
+    if (close === 'withdraw') {
+      demand.abort();
+    } else if (result?.kind === 'result') {
+      result.dismiss();
+    }
+
+    expect(runner.getSnapshot()).toBeNull();
+    expect(release).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('runs extension authorization after input and rechecks the target after authorization awaits', async () => {
+    const { runner } = setup();
+    const approved = Promise.withResolvers<boolean>();
+    const started = Promise.withResolvers<void>();
+    let live = true;
+    const authorize = vi.fn(async () => {
+      started.resolve(); return approved.promise; 
+    });
+    const run = runner.runAction(first, { current: () => live, authorize });
+    await started.promise;
+    live = false;
+    approved.resolve(true);
+    await expect(run).rejects.toThrow();
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('keeps unary demand cancellation armed until async authorization finishes', async () => {
+    const { runner } = setup();
+    const demand = new AbortController();
+    const approval = Promise.withResolvers<boolean>();
+    const authorizing = Promise.withResolvers<AbortSignal>();
+    const dispatched = vi.fn();
+    native.callHostAction.mockImplementation(async ({ signal, authorize, current }) => {
+      authorizing.resolve(signal);
+      const allowed = await authorize();
+      signal.throwIfAborted();
+      if (allowed && current()) {
+        dispatched();
+      }
+
+      return output;
+    });
+    const run = runner.runAction(item(), { signal: demand.signal, authorize: async () => approval.promise });
+    const signal = await authorizing.promise;
+    demand.abort();
+    expect(signal.aborted).toBe(true);
+    approval.resolve(true);
+    await expect(run).rejects.toThrow('The action was cancelled.');
+    expect(dispatched).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('retiring extension demand closes the parameter form without starting authorization', async () => {
+    const { runner } = setup();
+    const demand = new AbortController();
+    const authorize = vi.fn();
+    const action = item({ effect: 'write', paramsSchema: { type: 'object' } });
+    const run = runner.runAction(action, { signal: demand.signal, authorize });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+    demand.abort(new Error('private reason'));
+    await expect(run).rejects.toThrow('The action was cancelled.');
+    expect(runner.getSnapshot()).toBeNull();
+    expect(authorize).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('refuses delete as busy without replacing or sending another action draft', async () => {
+    const { runner } = setup();
+    const execute = vi.fn();
+    const deletion = item({ id: HOST_DELETE_ENTRY, effect: 'destructive' });
+    const run = runner.runAction(item({ paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } }));
+    const draft = runner.getSnapshot();
+    try {
+      await expect(runner.runDelete(deletion, {
+        request: { route, targets: [{ reference }] }, current: () => true, execute,
+      }).catch(parseAppError)).resolves.toMatchObject({
+        type: ErrorTypes.RESOURCE_LIMIT, status: 429, code: 'RESOURCE_LIMIT', notDispatched: true,
+      });
+      expect(runner.getSnapshot()).toBe(draft);
+      expect(execute).not.toHaveBeenCalled();
+      expect(native.callHostAction).not.toHaveBeenCalled();
+      if (draft?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      draft.submit(input);
+      await run;
+      expect(native.callHostAction).toHaveBeenCalledWith(expect.objectContaining({
+        request: expect.objectContaining({ input }),
+      }));
+    } finally {
+      runner.dispose();
+      await run.catch(() => undefined);
+    }
+  });
+
+  it('refuses delete as busy while another action awaits its native result', async () => {
+    const { runner } = setup();
+    const execute = vi.fn();
+    const deletion = item({ id: HOST_DELETE_ENTRY, effect: 'destructive' });
+    const started = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<Value>();
+    native.callHostAction.mockImplementation(async () => {
+      started.resolve();
+      return answer.promise;
+    });
+    const run = runner.runAction(item());
+    await started.promise;
+    const running = runner.getSnapshot();
+    try {
+      await expect(runner.runDelete(deletion, {
+        request: { route, targets: [{ reference }] }, current: () => true, execute,
+      }).catch(parseAppError)).resolves.toMatchObject({
+        type: ErrorTypes.RESOURCE_LIMIT, status: 429, code: 'RESOURCE_LIMIT', notDispatched: true,
+      });
+      expect(runner.getSnapshot()).toBe(running);
+      expect(execute).not.toHaveBeenCalled();
+      expect(native.callHostAction).toHaveBeenCalledTimes(1);
+    } finally {
+      answer.resolve(empty);
+      try {
+        await run;
+      } finally {
+        runner.dispose();
+      }
+    }
+  });
+
+  it('keeps reserved delete out of the generic action lanes and binds its adapter to the window', async () => {
+    const { runner, current, changed } = setup();
+    const deletion = item({ id: HOST_DELETE_ENTRY, effect: 'destructive' });
+    await expect(runner.runAction(deletion)).rejects.toThrow();
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    const receipt: DeleteBatchResult = {
+      record: { id: 'deleted', revision: 1, kind: 'task', severity: 'info', source: {}, createdAt: '', updatedAt: '',
+        presentation: { title: 'Delete item' }, visibility: { collapsed: false, toastDismissed: false, read: false } },
+      outcomes: [{ target: { reference }, status: 'accepted', reference }],
+    };
+    const pending = Promise.withResolvers<DeleteBatchResult>();
+    const started = Promise.withResolvers<void>();
+    const invalidated = vi.fn();
+    const execute = vi.fn(async ({ current: live, watch }: {
+      current: () => boolean;
+      watch: (changed: () => void) => () => void;
+    }) => {
+      const stop = watch(() => {
+        if (!live()) {
+          invalidated();
+        } 
+      });
+      started.resolve();
+      try {
+        return await pending.promise; 
+      } finally {
+        stop(); 
+      }
+    });
+    await expect(runner.runDelete(deletion, {
+      request: { route, targets: [{ reference: { ...reference, incarnation: 'birth-2' } }] },
+      current: () => true, execute,
+    }).catch(parseAppError)).resolves.toMatchObject({
+      type: ErrorTypes.RESOURCE_RESET_REQUIRED, status: 409, code: 'RESET_REQUIRED', notDispatched: true,
+    });
+    expect(execute).not.toHaveBeenCalled();
+    const run = runner.runDelete(deletion, {
+      request: { route, targets: [{ reference }] }, current: () => true, execute,
+    });
+    await started.promise;
+    current.mockReturnValue(false);
+    changed();
+    expect(invalidated).toHaveBeenCalledTimes(1);
+    pending.resolve(receipt);
+    await expect(run).resolves.toBe(receipt);
+    runner.dispose();
+  });
+});

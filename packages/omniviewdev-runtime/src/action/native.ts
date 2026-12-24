@@ -1,0 +1,40 @@
+import type { AccessRoute } from '../resource/v2/domain';
+import { observeResourceCall } from '../resource/v2/observeCall';
+import { encodeActionRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
+import { decodeActionCatalog, decodeActionDescriptor } from './catalogJSON';
+import type { HostActionRequest } from './hostTypes';
+import { invokeAction, runAction } from './service';
+
+export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
+  invokeAction<string>('List', pluginID, route, type).then(decodeActionCatalog);
+
+export const GetAction = (pluginID: string, route: AccessRoute, type: string, actionID: string) =>
+  invokeAction<string>('Get', pluginID, route, type, actionID).then(decodeActionDescriptor);
+
+function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'read' | 'run', request: HostActionRequest, resourceOnly: boolean) {
+  const routing = [pluginID, lane];
+  if (resourceOnly) return encodeResourceActionRequestJSON(request, routing);
+  return {
+    encoded: encodeActionRequestJSON(request, routing),
+    resourceType: request.reference?.address.type ?? request.typeTarget?.type,
+  };
+}
+
+/**
+ * One finite action. `lane` is the host lane it goes through: `unary` is a window's own run; `read` is a page's quiet read (the host runs only an action that reads); and `run` is
+ * a page's run (the host asks and records it as a window's run, and bounds the runs in flight). The page lanes take a resource target only.
+ */
+export type ActionLane = 'unary' | 'read' | 'run';
+
+export const Action = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary') => {
+  const { encoded, resourceType } = encodeAction(pluginID, lane, request, resourceOnly);
+  beforeSend?.();
+  const call = runAction(pluginID, lane, encoded).then(({ value }) => value);
+  return observeResourceCall('action', pluginID, call, resourceType);
+};
+
+export const StreamAction = (pluginID: string, request: HostActionRequest, resourceOnly = false) => {
+  const { encoded, resourceType } = encodeAction(pluginID, 'stream', request, resourceOnly);
+  const call = runAction(pluginID, 'stream', encoded).then(({ handle }) => handle);
+  return observeResourceCall('stream_action', pluginID, call, resourceType);
+};

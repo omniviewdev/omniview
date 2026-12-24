@@ -1,15 +1,10 @@
-// The paint of a log line: the closed set of hues the design allows (the mock's `.plog__a[data-hue]`) and bold. The carried parser (parseAnsi.ts,
-// HLT-14) reads every SGR code and gives hex colours; the design paints none of them as hex, because a hex is no theme's colour: red is the theme's error
-// colour, green its success colour, and so on, in every one of the nine themes. So this maps what the parser read, once per line at ingest, to a hue or
-// to nothing: black and white keep the default colour, and so does a colour of the 256 or 24-bit palettes (the mock ignores them too), and a background,
-// italic, underline, dim and strike-through are not painted. A 256 or 24-bit foreground keeps the default colour even when it resolves to the very hex of one of
-// the 16 (38;5;1 and 38;2;204;0;0 are #cc0000, as 31 is), so the map is read only for a foreground the parser did not mark `fgExtended`: the standard and bright
-// codes.
+// Map SGR foregrounds to the same theme palette as the terminal, once per line at ingest.
+// Standard black and both whites keep the default text colour, as do extended foregrounds
+// even when they resolve to the same hex as a standard or bright colour.
 import { BRIGHT_COLORS, STANDARD_COLORS, type AnsiSegment } from './parseAnsi';
-import type { LogHue, PaintedRun } from './types';
+import type { AnsiHue, PaintedRun } from './types';
 
-/** The hue of each of the 16 colours the parser names, by the colour it resolves them to; black and white are absent. */
-const HUES = new Map<string, LogHue>([
+const HUES = new Map<string, AnsiHue>([
   [STANDARD_COLORS[1], 'red'],
   [STANDARD_COLORS[2], 'green'],
   [STANDARD_COLORS[3], 'amber'],
@@ -17,19 +12,19 @@ const HUES = new Map<string, LogHue>([
   [STANDARD_COLORS[5], 'purple'],
   [STANDARD_COLORS[6], 'cyan'],
   [BRIGHT_COLORS[0], 'gray'],
-  [BRIGHT_COLORS[1], 'red'],
-  [BRIGHT_COLORS[2], 'green'],
-  [BRIGHT_COLORS[3], 'amber'],
-  [BRIGHT_COLORS[4], 'blue'],
-  [BRIGHT_COLORS[5], 'purple'],
-  [BRIGHT_COLORS[6], 'cyan'],
+  [BRIGHT_COLORS[1], 'bright-red'],
+  [BRIGHT_COLORS[2], 'bright-green'],
+  [BRIGHT_COLORS[3], 'bright-amber'],
+  [BRIGHT_COLORS[4], 'bright-blue'],
+  [BRIGHT_COLORS[5], 'bright-purple'],
+  [BRIGHT_COLORS[6], 'bright-cyan'],
 ]);
 
 /**
  * The hue of a colour the parser resolved, or undefined when the design leaves the line's own colour alone. It knows hex, not how the colour was written:
  * `paintedRuns` reads it for the standard and bright foregrounds only.
  */
-export function hueOfColor(color: string | undefined): LogHue | undefined {
+export function hueOfColor(color: string | undefined): AnsiHue | undefined {
   return color === undefined ? undefined : HUES.get(color);
 }
 

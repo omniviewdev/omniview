@@ -1,11 +1,16 @@
 import { limitsOf, MIN_HEIGHT } from './height';
-import { effectiveTool, own, patch, refuse, sessionVisible, settle, toolVisible, unchanged, type Step } from './state';
-import type { PanelResult, PanelState, Resize, SessionId, ToolId } from './types';
+import { SIDEBAR_MIN, sidebarLimits } from './sidebar';
+import { DEFAULT_SIDEBAR, effectiveTool, own, patch, refuse, sessionVisible, settle, toolVisible, unchanged, visibleSessions, type Step } from './state';
+import type { PanelResult, PanelState, Resize, SessionId, SidebarLayout, ToolId } from './types';
 
 // What the user does to the panel itself: show and hide it, size it, choose a tool, choose a session. Each is a function from a state to a state; one that changes nothing returns the
 // same state.
 
 const DONE: PanelResult = Object.freeze({ status: 'done' });
+
+export function toggleMaximized(state: PanelState): Step<PanelResult> {
+  return { state: settle(patch(state, { open: true, maximized: !state.maximized })), result: DONE };
+}
 
 /** The most a remembered height is: a sanity bound, not a limit of any window (the window clamps where the height is drawn). */
 const MAX_REMEMBERED = 10_000;
@@ -28,7 +33,7 @@ export function show(state: PanelState, options: ShowOptions = {}): Step<PanelRe
 }
 
 export function hide(state: PanelState): Step<PanelResult> {
-  return state.open ? { state: settle(patch(state, { open: false })), result: DONE } : unchanged(state);
+  return state.open ? { state: settle(patch(state, { open: false, maximized: false })), result: DONE } : unchanged(state);
 }
 
 /** Sets the remembered height, `null` for the default. */
@@ -61,6 +66,52 @@ export function fitHeight(state: PanelState, viewport: number): Step<PanelResult
   return fitted === state.height ? unchanged(state) : { state: patch(state, { height: fitted }), result: DONE };
 }
 
+function withSidebar(state: PanelState, sidebar: SidebarLayout): Step<PanelResult> {
+  if (sidebar.width === state.sidebar.width && sidebar.collapsed === state.sidebar.collapsed) {
+    return unchanged(state);
+  }
+
+  const next = sidebar.width === null && !sidebar.collapsed ? DEFAULT_SIDEBAR : Object.freeze({ ...sidebar });
+  return { state: patch(state, { sidebar: next }), result: DONE };
+}
+
+/**
+ * What the sidebar's separator says on release or by a key: a width (the sidebar is expanded at it), or collapse (it keeps the width it had, for when it is expanded again). A width is kept at the minimum
+ * at least and within the sanity bound; the window's own limit is the drawing's and `fitSidebar`'s.
+ */
+export function resizeSidebar(state: PanelState, change: Resize): Step<PanelResult> {
+  if ('collapse' in change) {
+    return withSidebar(state, { width: state.sidebar.width, collapsed: true });
+  }
+
+  if (!Number.isFinite(change.size)) {
+    return refuse(state, 'invalid', 'A width is a number of pixels.');
+  }
+
+  return withSidebar(state, { width: Math.min(MAX_REMEMBERED, Math.max(SIDEBAR_MIN, Math.round(change.size))), collapsed: false });
+}
+
+/** Collapses an expanded sidebar, or expands a collapsed one at the width it had (the toggle, its chord and its command). */
+export function toggleSidebar(state: PanelState): Step<PanelResult> {
+  return withSidebar(state, { width: state.sidebar.width, collapsed: !state.sidebar.collapsed });
+}
+
+/** The default width, expanded (a double click on the separator, Enter on it, the palette's reset). */
+export function resetSidebar(state: PanelState): Step<PanelResult> {
+  return withSidebar(state, DEFAULT_SIDEBAR);
+}
+
+/** The window changed width, or the sidebar was read in one: a remembered width that does not fit it is brought within its limits and kept so, as `fitHeight` does for the panel. */
+export function fitSidebar(state: PanelState, viewport: number): Step<PanelResult> {
+  const { width } = state.sidebar;
+  if (width === null || !(viewport > 0)) {
+    return unchanged(state);
+  }
+
+  const { min, max } = sidebarLimits(viewport);
+  return withSidebar(state, { ...state.sidebar, width: Math.min(max, Math.max(min, width)) });
+}
+
 /** Puts a tool on its tab as the one the user chose. It does not open the panel. */
 export function activateTool(state: PanelState, id: ToolId): Step<PanelResult> {
   const tool = own(state.tools, id);
@@ -91,8 +142,12 @@ export function activateSession(state: PanelState, id: SessionId): Step<PanelRes
 
 /**
  * Shows a session: the panel opens, its tool comes on screen and the session is its tool's, in one change, with its body mounted. What a press of the command that opened a session does when that session is
- * already there (the mock's `openLogsFor`, shell-panel.js:2565: `setActive` and `Shell.panel.show('logs', { focus: false })`): it is shown as a session the user starts is (S116), moves no focus (the model has
- * none: the caller decides), and starts nothing. A session that is hidden, or not there, is refused, as `activateSession` refuses it.
+ * already there (the mock's `openLogsFor`, shell-panel.js:2565: `setActive` then `Shell.panel.show('logs', { focus: false })`): it is shown as a session the user starts is (S116) and starts nothing.
+ *
+ * That `focus: false` is not "no keyboard for the session": in the mock it only says the panel's own stop does not take the keys, because the session asks for them itself, and gets them when its body is
+ * drawn — `focusWanted` set on the open, the log table focused when the view renders (shell-panel.js:2590 with 1791). `openLogsFor` shows the tab without setting that request, so the mock leaves the keys
+ * where they are on this path; the host asks, and the log view takes them (`ui-next/shell/panel/logs/LogStreams.ts` `open` → `askBodyFocus`), because a press that shows a log is a press that wants to read (S116a).
+ * The model itself moves no focus, as it never does: it has none, the caller decides. A session that is hidden, or not there, is refused, as `activateSession` refuses it.
  */
 export function revealSession(state: PanelState, id: SessionId): Step<PanelResult> {
   const session = own(state.sessions, id);
@@ -105,4 +160,26 @@ export function revealSession(state: PanelState, id: SessionId): Step<PanelResul
   }
 
   return { state: settle(patch(state, { open: true, tool: session.tool, active: Object.freeze({ ...state.active, [session.tool]: id }) })), result: DONE };
+}
+
+/**
+ * Moves a session to an index of its tool's strip, kept within it (the mock's `reorderSession`, shell-panel.js:1023). The strip is the visible sessions of the tool in `order`, so the tool's sessions take its places in that
+ * order in the new sequence and every other session, of another tool or hidden, stays where it was.
+ */
+export function reorderSession(state: PanelState, id: SessionId, to: number): Step<PanelResult> {
+  const session = own(state.sessions, id);
+  if (session === undefined || !sessionVisible(state, session)) {
+    return refuse(state, 'missing', `There is no session ${id}.`);
+  }
+
+  const strip = visibleSessions(state, session.tool).map((one) => one.id);
+  const target = Math.min(Math.max(to, 0), strip.length - 1);
+  if (target === strip.indexOf(id)) {
+    return unchanged(state);
+  }
+
+  strip.splice(target, 0, ...strip.splice(strip.indexOf(id), 1));
+  const places = new Set(strip);
+  const order = state.order.map((one) => (places.has(one) ? strip.shift() ?? one : one));
+  return { state: settle(patch(state, { order: Object.freeze(order) })), result: DONE };
 }

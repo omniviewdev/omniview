@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,18 +10,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdklifecycle "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 type sharingProcess struct {
@@ -34,18 +36,22 @@ type sharingState struct {
 	boundary  *invocation.Boundary
 }
 
-type sharingTools interface {
-	SetDelegator(func(context.Context, string, sdktools.Descriptor, string) ([]byte, func(), error))
-	InvocationBoundary() *invocation.Boundary
+// delegating is the resource controller's hub, which runs a connection action that names a ConnectionOwner and asks for the
+// grant of the borrowed connection after the person's consent, on the instance of the owner's connection the person approved.
+type delegating interface {
+	SetDelegator(actions.Delegator)
 }
 
-func (pm *pluginManager) configureConnectionSharing(resources resource.Controller, controller tools.Controller) {
-	setter, ok := controller.(sharingTools)
-	if !ok || resources == nil {
+// configureConnectionSharing lends connections between plugins through resources, with each delegated call admitted by
+// boundary. Without either nothing is lent.
+func (pm *pluginManager) configureConnectionSharing(resources resource.Controller, boundary *invocation.Boundary) {
+	if resources == nil || boundary == nil {
 		return
 	}
-	pm.sharing = &sharingState{resources: resources, boundary: setter.InvocationBoundary(), processes: make(map[string]*sharingProcess)}
-	setter.SetDelegator(pm.beginDelegation)
+	pm.sharing = &sharingState{mu: sync.Mutex{}, resources: resources, boundary: boundary, processes: make(map[string]*sharingProcess)}
+	if hub, delegates := resources.(delegating); delegates {
+		hub.SetDelegator(pm.beginPinnedDelegation)
+	}
 	if source, ok := resources.(interface{ AddConnectionChangeHook(func(string, string)) }); ok {
 		source.AddConnectionChangeHook(pm.retireConnectionRoute)
 	}
@@ -61,7 +67,79 @@ func connectionNotStarted() error {
 	return v2.NewError("CONNECTION_NOT_STARTED", "The owner connection is not started.")
 }
 
-// validateDependencies detects cycles before starting any owner. It never starts a connection.
+// codeDependencyCycle is why an optional requirement that lies on a cycle of requirements is left out.
+const codeDependencyCycle = "DEPENDENCY_CYCLE"
+
+// grantConnections is the only place a grant is made. An export of every type counts: the broker and the schema
+// withholding hold back from every borrower what is never lent ([access.Judge], connshare).
+func grantConnections(consumer, owner config.PluginMeta) (config.ConnectionGrant, error) {
+	return config.GrantConnections(consumer, owner, config.LendEveryType())
+}
+
+// ownerManifest is what the manifest of the owner id says: the host's own for a plugin it has built in.
+func (pm *pluginManager) ownerManifest(id string) (config.PluginMeta, error) {
+	if entry, builtin := pm.builtin(id); builtin {
+		return entry.Metadata, nil
+	}
+	return pm.installedMetadata(id)
+}
+
+// leftOnACycle says that an optional requirement of consumer on owner is left out because it lies on a cycle: owner
+// requires consumer, itself or through others. Starting it would wait for the start that asks. It is read from the
+// manifests alone, before any owner starts, so that every plugin of the cycle sees the same answer.
+func (pm *pluginManager) leftOnACycle(consumer string, requirement config.ConnectionRequirement) bool {
+	if !requirement.Optional {
+		return false
+	}
+	seen := map[string]bool{requirement.Plugin: true}
+	for next := []string{requirement.Plugin}; len(next) != 0; {
+		id := next[len(next)-1]
+		next = next[:len(next)-1]
+		if id == consumer {
+			return true
+		}
+		meta, err := pm.ownerManifest(id)
+		if err != nil || meta.Requires == nil {
+			continue
+		}
+		for _, further := range meta.Requires.Connections {
+			if !seen[further.Plugin] {
+				seen[further.Plugin] = true
+				next = append(next, further.Plugin)
+			}
+		}
+	}
+	return false
+}
+
+// LendingOf says what the manifests of two plugins give the windows' lending, as the two are now: nothing unless both run.
+func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
+	var lending resource.PluginLending
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		return lending
+	}
+	pm.recordsMu.RLock()
+	borrower, lender := pm.records[consumer], pm.records[owner]
+	if borrower == nil || lender == nil || borrower.Phase != lifecycle.PhaseRunning || lender.Phase != lifecycle.PhaseRunning {
+		pm.recordsMu.RUnlock()
+		return lending
+	}
+	borrowing, lends := borrower.Metadata, lender.Metadata
+	pm.recordsMu.RUnlock()
+	lending.Running = true
+	if requires := borrowing.Requires; requires != nil {
+		if at := slices.IndexFunc(requires.Connections, func(one config.ConnectionRequirement) bool { return one.Plugin == owner }); at >= 0 {
+			lending.Requirement = requires.Connections[at]
+		}
+	}
+	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
+	lending.Grant, _ = grantConnections(borrowing, lends)
+	return lending
+}
+
+// validateDependencies detects cycles before starting any owner. It never starts a connection. An optional requirement
+// that cannot be met is left out: the plugin starts, and its borrowing of that owner is refused when it asks.
 func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 	visiting := map[string]bool{}
 	done := map[string]bool{}
@@ -77,33 +155,75 @@ func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 			return grantDenied()
 		}
 		visiting[meta.ID] = true
+		defer delete(visiting, meta.ID)
 		if meta.Requires != nil {
-			for _, requirement := range meta.Requires.Connections {
-				var owner config.PluginMeta
-				var err error
-				if entry, builtin := pm.builtin(requirement.Plugin); builtin {
-					owner = entry.Metadata
-				} else {
-					owner, err = types.LoadPluginMetadata(pm.pluginsRoot.ResolvePath(requirement.Plugin))
-				}
-				if err != nil || owner.ID != requirement.Plugin || !slices.Contains(owner.Capabilities, "resource") {
+			follow := func(requirement config.ConnectionRequirement) error {
+				owner, err := pm.ownerManifest(requirement.Plugin)
+				if err != nil || !slices.Contains(owner.Capabilities, string(capability.Resource)) {
 					return ownerUnavailable()
 				}
-				if _, err := config.GrantConnections(meta, owner); err != nil {
+				if _, grantErr := grantConnections(meta, owner); grantErr != nil {
 					return grantDenied()
 				}
-				if err := visit(owner); err != nil {
+				return visit(owner)
+			}
+			for _, requirement := range meta.Requires.Connections {
+				if pm.leftOnACycle(meta.ID, requirement) {
+					continue
+				}
+				if err := follow(requirement); err != nil && !requirement.Optional {
 					return err
 				}
 			}
 		}
-		delete(visiting, meta.ID)
 		done[meta.ID] = true
 		return nil
 	}
 	return visit(root)
 }
 
+// refusedRequirements says which optional requirements of meta give nothing as things are now, and why. It reads
+// manifests from disk: the caller holds no lock of the records.
+func (pm *pluginManager) refusedRequirements(meta config.PluginMeta) []plugintypes.RefusedRequirement {
+	if meta.Requires == nil {
+		return nil
+	}
+	var refused []plugintypes.RefusedRequirement
+	for _, requirement := range meta.Requires.Connections {
+		if code := pm.refusalOf(meta, requirement); requirement.Optional && code != "" {
+			refused = append(refused, plugintypes.RefusedRequirement{Plugin: requirement.Plugin, Code: code})
+		}
+	}
+	return refused
+}
+
+// refusalOf is why an optional requirement of meta gives nothing, and empty where it gives what it asks.
+func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.ConnectionRequirement) string {
+	if !requirement.Optional {
+		return ""
+	}
+	pm.recordsMu.RLock()
+	record := pm.records[requirement.Plugin]
+	running := record != nil && record.Phase == lifecycle.PhaseRunning
+	pm.recordsMu.RUnlock()
+	// The plugins of a cycle that both run borrow from each other: the cycle only keeps one from starting the other.
+	if !running && pm.leftOnACycle(meta.ID, requirement) {
+		return codeDependencyCycle
+	}
+	owner, err := pm.ownerManifest(requirement.Plugin)
+	if err != nil || !slices.Contains(owner.Capabilities, string(capability.Resource)) {
+		return v2.ErrorCode(ownerUnavailable())
+	}
+	if _, err = grantConnections(meta, owner); err != nil {
+		return v2.ErrorCode(grantDenied())
+	}
+	if !running {
+		return v2.ErrorCode(ownerUnavailable())
+	}
+	return ""
+}
+
+// startRequiredOwners starts the owners that meta borrows from. An optional one that cannot be started is left out.
 func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 	if meta.Requires == nil || len(meta.Requires.Connections) == 0 {
 		return nil
@@ -119,6 +239,9 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 		return ownerUnavailable()
 	}
 	for _, req := range meta.Requires.Connections {
+		if pm.leftOnACycle(meta.ID, req) {
+			continue
+		}
 		opts := &LoadPluginOptions{dependencyOwner: true}
 		for i := range states {
 			if states[i].ID == req.Plugin {
@@ -126,25 +249,54 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 				break
 			}
 		}
-		if _, err := pm.LoadPlugin(req.Plugin, opts); err != nil {
-			return ownerUnavailable()
-		}
-		pm.recordsMu.RLock()
-		owner := pm.records[req.Plugin]
-		ready := owner != nil && owner.Phase == lifecycle.PhaseRunning && slices.Contains(owner.Capabilities, types.CapabilityResource)
-		var grantErr error
-		if ready {
-			_, grantErr = config.GrantConnections(meta, owner.Metadata)
-		}
-		pm.recordsMu.RUnlock()
-		if !ready {
-			return ownerUnavailable()
-		}
-		if grantErr != nil {
-			return grantDenied()
+		if startErr := pm.startRequiredOwner(meta, req.Plugin, opts); startErr != nil && !req.Optional {
+			return startErr
 		}
 	}
 	return nil
+}
+
+func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, opts *LoadPluginOptions) error {
+	// An owner that runs a committed installation is not loaded again: an update of it whose cleanup is still pending refuses a load.
+	if err := pm.ensureOwnerRuns(id, opts); err != nil {
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+			// An owner that waits itself passes on what it waits for: that update is the one that starts them all.
+			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: cmp.Or(facts.WaitsFor, id),
+			}}
+		}
+		return ownerUnavailable()
+	}
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	owner := pm.records[id]
+	if owner == nil || owner.Phase != lifecycle.PhaseRunning || !slices.Contains(owner.Capabilities, capability.Resource) {
+		return ownerUnavailable()
+	}
+	if _, err := grantConnections(meta, owner.Metadata); err != nil {
+		return grantDenied()
+	}
+	return nil
+}
+
+func (pm *pluginManager) ensureOwnerRuns(id string, opts *LoadPluginOptions) error {
+	pm.recordsMu.RLock()
+	record := pm.records[id]
+	running := record != nil && record.Phase == lifecycle.PhaseRunning
+	pm.recordsMu.RUnlock()
+	if running {
+		if recovery, err := pm.readArchiveRecovery(id); err == nil && recovery != nil && recovery.committed {
+			return nil
+		}
+	}
+	_, err := pm.LoadPlugin(id, opts)
+	if err == nil && !running {
+		// This load looked for no borrower: the release of the lock of the load it serves does.
+		pm.recordsMu.Lock()
+		pm.ownersToStartFor = append(pm.ownersToStartFor, id)
+		pm.recordsMu.Unlock()
+	}
+	return err
 }
 
 func (pm *pluginManager) bindConnectionSharing(meta config.PluginMeta, backend plugintypes.PluginBackend) error {
@@ -169,7 +321,15 @@ func (pm *pluginManager) bindConnectionSharing(meta config.PluginMeta, backend p
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	info, err := client.GetInfo(ctx)
-	if err != nil || info.GetPluginId() != meta.ID || info.GetHostConnectionsVersion() != hostconnections.Version {
+	if err != nil || info.GetPluginId() != meta.ID {
+		return ownerUnavailable()
+	}
+	if spoken := info.GetHostConnectionsVersion(); spoken < contract.HostConnectionsWire {
+		// A process of an older host's build: the plugin needs an update, and the owner has no part in it.
+		return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+			PluginProtocol: backend.NegotiatedVersion(), Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "",
+		}}
+	} else if spoken != contract.HostConnectionsWire {
 		return ownerUnavailable()
 	}
 	service := connshare.New(meta.ID, resources, pm.sharing.boundary)
@@ -190,8 +350,12 @@ func (pm *pluginManager) bindConnectionSharing(meta config.PluginMeta, backend p
 }
 
 func (pm *pluginManager) retireConnectionSharing(id string) {
+	pm.detachConnectionSharing(id).stop()
+}
+
+func (pm *pluginManager) detachConnectionSharing(id string) callbackServer {
 	if pm.sharing == nil {
-		return
+		return nil
 	}
 	pm.sharing.mu.Lock()
 	own := pm.sharing.processes[id]
@@ -203,11 +367,14 @@ func (pm *pluginManager) retireConnectionSharing(id string) {
 	pm.sharing.mu.Unlock()
 	if own != nil {
 		own.service.Close()
-		own.stop()
 	}
 	for _, process := range others {
 		process.service.RetireOwner(id)
 	}
+	if own == nil {
+		return nil
+	}
+	return own.stop
 }
 
 func (pm *pluginManager) retireConnectionRoute(owner, connection string) {
@@ -238,7 +405,34 @@ func (pm *pluginManager) ownerStates(ctx context.Context, owner string) ([]resou
 	return reader.BorrowableConnections(owner), nil
 }
 
-func (pm *pluginManager) beginDelegation(ctx context.Context, consumer string, desc sdktools.Descriptor, connection string) ([]byte, func(), error) {
+// beginPinnedDelegation is the hub's delegation. The call carries the instance of the owner's connection that the person approved
+// it on (connshare.WithOwnerPin), and the grant is made on that instance or not at all: a call that carries none is refused.
+func (pm *pluginManager) beginPinnedDelegation(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string) ([]byte, func(), error) {
+	pinned, ok := connshare.OwnerPin(ctx)
+	if !ok {
+		return nil, nil, v2.DelegationNotActive()
+	}
+	return pm.delegate(ctx, consumer, desc, connection, pinned)
+}
+
+// WatchBorrowedRoute answers a context that ends with ctx, or when consumer can no longer borrow connection of owner: the
+// connection changes or stops, the owner or the consumer stops. A consumer that borrows nothing now answers an ended context.
+func (pm *pluginManager) WatchBorrowedRoute(ctx context.Context, consumer, owner, connection string) context.Context {
+	var process *sharingProcess
+	if pm.sharing != nil {
+		pm.sharing.mu.Lock()
+		process = pm.sharing.processes[consumer]
+		pm.sharing.mu.Unlock()
+	}
+	if process == nil {
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		return ended
+	}
+	return process.service.WatchRoute(ctx, owner, v2.AccessRoute{Connection: connection})
+}
+
+func (pm *pluginManager) delegate(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string, pinned resource.Observation) ([]byte, func(), error) {
 	if pm.sharing == nil {
 		return nil, nil, ownerUnavailable()
 	}
@@ -262,7 +456,7 @@ func (pm *pluginManager) beginDelegation(ctx context.Context, consumer string, d
 	if consumerErr != nil || ownerErr != nil {
 		return nil, nil, grantDenied()
 	}
-	grant, err := config.GrantConnections(consumerMeta, ownerMeta)
+	grant, err := grantConnections(consumerMeta, ownerMeta)
 	if err != nil {
 		return nil, nil, grantDenied()
 	}
@@ -283,17 +477,22 @@ func (pm *pluginManager) beginDelegation(ctx context.Context, consumer string, d
 		if err != nil {
 			return ownerUnavailable()
 		}
-		for _, state := range states {
-			if state.ID == connection {
-				if state.Started {
-					return nil
-				}
-				return connectionNotStarted()
-			}
+		index := slices.IndexFunc(states, func(state resource.BorrowableConnection) bool {
+			return state.ID == connection
+		})
+		if index < 0 || !states[index].Started {
+			return connectionNotStarted()
 		}
-		return connectionNotStarted()
+		return nil
 	}
-	return process.service.Begin(ctx, desc.ConnectionOwner, v2.AccessRoute{Connection: connection}, grant, desc.Annotations.Resolve().ReadOnly, validate)
+	var asked []string
+	for _, requirement := range consumerMeta.Requires.Connections {
+		if requirement.Plugin == desc.ConnectionOwner {
+			asked = append(asked, requirement.ResourceTypes...)
+		}
+	}
+	// A read declaration only narrows the manifest grant; no effect expands it.
+	return process.service.Begin(ctx, desc.ConnectionOwner, v2.AccessRoute{Connection: connection}, grant, desc.Effect == sdkaction.EffectRead, &pinned, validate, asked...)
 }
 
 // BorrowedConnections is a sanitized, grant-aware owner inventory for relay presentation.
@@ -307,7 +506,7 @@ func (pm *pluginManager) BorrowedConnections(ctx context.Context, consumer, owne
 		pm.recordsMu.RUnlock()
 		return nil, ownerUnavailable()
 	}
-	_, err := config.GrantConnections(source.Metadata, provider.Metadata)
+	_, err := grantConnections(source.Metadata, provider.Metadata)
 	consumerDecl, consumerErr := json.Marshal(source.Metadata.Requires)
 	ownerDecl, ownerErr := json.Marshal(provider.Metadata.Exports)
 	pm.recordsMu.RUnlock()

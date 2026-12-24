@@ -1,16 +1,16 @@
-import { Icon, Tabs } from '@omniviewdev/kit';
+import { Icon, Tabs, searchDomId as domId } from '@omniviewdev/kit';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import { platformOf } from '../core/chords';
-import { KINDS, type Focus, type KeyInput, type PaletteKind, type PaletteState, type Section } from '../core/palette';
+import { platformOf, type Platform } from '../core/chords';
+import { KINDS, type Focus, type KeyInput, type PaletteKind, type Section } from '../core/palette';
+import { useModalFocus } from '../useModalFocus';
 import { Band } from './Band';
 import { Chips } from './Chips';
 import { usePalette } from './context';
 import { Foot } from './Foot';
-import { rememberFocus, restoreFocus } from './focus';
 import { LiveRegion } from './LiveRegion';
 import styles from './Palette.module.css';
 import { PaletteRow, trailingOf, type Trailing } from './Row';
-import { domId, inputLabel, noteText } from './words';
+import { inputLabel, noteText } from './words';
 
 // The command palette's surface (ch16 S66 to S73, ch05 "Keyboard shortcuts and command palette"): one modal dialog per window, drawn from the store's snapshot and nothing else. The model decides
 // ranking, order, what the active row is and what a key does; this draws it and turns the platform's events into the model's calls. The focus stays in the input and names the active row
@@ -27,7 +27,7 @@ function rowIdOf(target: EventTarget): string | undefined {
 }
 
 /** The model's `KeyInput` for a key pressed in the input or on a chip. */
-function keyInputOf(event: KeyboardEvent, target: 'input' | 'chip', index: number | undefined): KeyInput {
+function keyInputOf(event: KeyboardEvent, target: 'input' | 'chip', index: number | undefined, frameRevision: number): KeyInput {
   const { currentTarget } = event;
   const field = currentTarget instanceof HTMLInputElement ? currentTarget : undefined;
   const collapsed = field !== undefined && field.selectionStart === field.selectionEnd;
@@ -41,34 +41,42 @@ function keyInputOf(event: KeyboardEvent, target: 'input' | 'chip', index: numbe
     repeat: event.repeat,
     target,
     index,
+    frameRevision,
     caret: field === undefined ? undefined : { atStart: collapsed && field.selectionStart === 0, atEnd: collapsed && field.selectionEnd === field.value.length },
   };
 }
 
-type GroupProps = { readonly section: Section; readonly state: PaletteState; readonly prefix: string };
+type GroupProps = {
+  readonly rows: Section['rows'];
+  readonly section?: Section;
+  readonly active: string;
+  readonly selected: string;
+  readonly current: boolean;
+  readonly prefix: string;
+  readonly platform: Platform;
+};
 
-/** A section: its heading, which assistive technology reads once as the group's name, and its rows in columns they share. */
-function Group({ section, state, prefix }: GroupProps) {
-  const trailing = section.rows.map((row): Trailing | undefined => trailingOf(row));
-  const headed = section.title !== '';
-  const headingId = domId(prefix, `heading|${section.id}`);
+/** Rows in shared columns, with a named group when they belong to one section. */
+function Group({ rows, section, active, selected, current, prefix, platform }: GroupProps) {
+  const trailing = rows.map((row): Trailing | undefined => trailingOf(row, platform));
+  const headingId = section === undefined || section.title === '' ? undefined : domId(prefix, `heading|${section.id}`);
   return (
-    <div className={styles.group} role="group" aria-labelledby={headed ? headingId : undefined} aria-label={headed ? undefined : 'Actions'} data-palette-part="group">
-      {headed ? (
+    <div className={styles.group} role={section === undefined ? undefined : 'group'} aria-labelledby={headingId} aria-label={section?.title === '' ? 'Actions' : undefined} data-palette-part="group">
+      {headingId !== undefined ? (
         <div id={headingId} className={styles.label} aria-hidden="true" data-palette-part="label">
           <span className={styles.labelText} dir="auto">
-            {section.title}
+            {section?.title}
           </span>
         </div>
       ) : null}
       <div
         className={styles.rows}
-        data-icon={section.rows.some((row) => row.tile !== undefined) ? '' : undefined}
-        data-body={section.rows.some((row) => row.context.text !== '') ? '' : undefined}
+        data-icon={rows.some((row) => row.tile !== undefined) ? '' : undefined}
+        data-body={rows.some((row) => row.context.text !== '') ? '' : undefined}
         data-meta={trailing.some((one) => one !== undefined) ? '' : undefined}
       >
-        {section.rows.map((row, index) => (
-          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === state.active} trailing={trailing[index]} />
+        {rows.map((row, index) => (
+          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === active} selected={row.id === selected} current={current} trailing={trailing[index]} />
         ))}
       </div>
     </div>
@@ -78,38 +86,24 @@ function Group({ section, state, prefix }: GroupProps) {
 export function PaletteSurface() {
   const { store } = usePalette();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { picker } = state;
   const [platform] = useState(() => platformOf(navigator));
   const ids = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModalFocus('[data-palette-part="input"]');
   const input = useRef<HTMLInputElement>(null);
   /** The keyboard moved the active row: it is brought into view once it has been drawn. A move by the pointer is not (the row is already under it). */
   const reveal = useRef(false);
+  const shownPicker = useRef<typeof picker>(undefined);
   /** Where the caret goes once the input has the text the model gave it. */
   const caret = useRef<'start' | 'end' | null>(null);
   /** Where the pointer was last seen: a move to a row counts only when the pointer really moved (the mock: a list that scrolls under a still pointer must not steal the keyboard's row). */
   const pointer = useRef({ x: -1, y: -1 });
+  // A pointer can press one frame and release after another one reuses the same row.
+  const press = useRef<{ readonly id: string; readonly revision: number } | undefined>(undefined);
 
-  // Mounting is opening: the element that has the focus is remembered, the dialog goes modal, and the input takes the keyboard. Leaving gives the focus back once the dialog is gone (a modal
-  // that is still there would keep the rest of the window inert).
   useLayoutEffect(() => {
-    const element = dialog.current;
     const field = input.current;
-    if (element === null || field === null) {
-      return undefined;
-    }
-
-    const remembered = rememberFocus();
-    if (!element.open) {
-      element.showModal();
-    }
-
-    field.focus({ preventScroll: true });
-    field.setSelectionRange(field.value.length, field.value.length);
-    return () => {
-      queueMicrotask(() => {
-        restoreFocus(remembered);
-      });
-    };
+    field?.setSelectionRange(field.value.length, field.value.length);
   }, []);
 
   // After every draw: a control that held the focus and left with its markup (the `+N` link, a Retry that was answered) gives the keyboard back to the input, and a row the keyboard moved to is
@@ -132,9 +126,13 @@ export function PaletteSurface() {
       caret.current = null;
     }
 
-    if (reveal.current) {
+    const openedPicker = picker !== undefined && picker !== shownPicker.current;
+    shownPicker.current = picker;
+    if (reveal.current || openedPicker) {
       reveal.current = false;
-      document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
+      if (state.frameCurrent) {
+        document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
+      }
     }
   });
 
@@ -153,16 +151,14 @@ export function PaletteSurface() {
   };
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    const keyed = keyInputOf(event, 'input', undefined);
+    const keyed = keyInputOf(event, 'input', undefined, state.frameRevision);
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
     // Home and End are the caret's while there is somewhere for it to go; where it has none (an empty input, or the caret already at that end) they go on to the first and the last row.
     if (plain && keyed.isComposing !== true && (event.key === 'Home' || event.key === 'End')) {
       const there = event.key === 'Home' ? keyed.caret?.atStart : keyed.caret?.atEnd;
-      const { rows } = store.getSnapshot();
-      if (there === true && rows.length > 0) {
+      if (there === true && state.frameCurrent && state.rows.length > 0) {
         event.preventDefault();
-        reveal.current = true;
-        store.move(event.key === 'Home' ? -rows.length : rows.length, { wrap: false });
+        reveal.current = store.move(event.key === 'Home' ? -state.rows.length : state.rows.length, { wrap: false, frameRevision: state.frameRevision });
       }
 
       return;
@@ -171,7 +167,7 @@ export function PaletteSurface() {
     const outcome = store.key(keyed);
     if (outcome.handled) {
       event.preventDefault();
-      reveal.current = Object.hasOwn(MOVING, event.key);
+      reveal.current = state.frameCurrent && Object.hasOwn(MOVING, event.key) && store.getSnapshot().active !== state.active;
     }
 
     if (outcome.focus !== undefined) {
@@ -180,7 +176,7 @@ export function PaletteSurface() {
   };
 
   const onChipKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
-    const outcome = store.key(keyInputOf(event, 'chip', index));
+    const outcome = store.key(keyInputOf(event, 'chip', index, state.frameRevision));
     if (outcome.handled) {
       event.preventDefault();
     } else if (isPrintable(event)) {
@@ -202,29 +198,44 @@ export function PaletteSurface() {
     pointer.current = { x: event.clientX, y: event.clientY };
     const id = moved ? rowIdOf(event.target) : undefined;
     if (id !== undefined) {
-      store.focus(id);
+      store.focus(id, state.frameRevision);
     }
   };
 
-  const onListClick = (event: MouseEvent<HTMLDivElement>): void => {
+  const clickedRow = (event: MouseEvent<HTMLDivElement>): string | undefined => {
     const id = rowIdOf(event.target);
+    const pressed = press.current;
+    press.current = undefined;
+    // Keyboard and assistive technology can click without a preceding pointer press.
+    return event.detail === 0 || (pressed?.id === id && pressed?.revision === state.frameRevision) ? id : undefined;
+  };
+
+  const onListClick = (event: MouseEvent<HTMLDivElement>): void => {
+    const id = clickedRow(event);
     if (id === undefined) {
       return;
     }
 
     if (event.target instanceof Element && event.target.closest('[data-palette-drill]') !== null) {
-      store.enter(id);
+      store.enter(id, state.frameRevision);
       return;
     }
 
-    store.activate(id, event.nativeEvent);
+    if (event.target instanceof Element && event.target.closest('[data-palette-accept]') !== null) {
+      store.accept(id, state.frameRevision);
+      return;
+    }
+
+    store.activate(id, event.nativeEvent, state.frameRevision);
   };
 
   const onListAuxClick = (event: MouseEvent<HTMLDivElement>): void => {
-    const id = rowIdOf(event.target);
-    if (id !== undefined && event.button === 1) {
-      event.preventDefault();
-      store.activate(id, 'background');
+    if (event.button === 1) {
+      const id = clickedRow(event);
+      if (id !== undefined) {
+        event.preventDefault();
+        store.activate(id, 'background', state.frameRevision);
+      }
     }
   };
 
@@ -232,7 +243,10 @@ export function PaletteSurface() {
   const panelId = domId(ids, 'kinds-panel');
   const kindBase = domId(ids, 'kinds');
   const sources = state.view === 'sources';
+  const ranked = state.total > 0 && state.kind === 'all' && state.frameQuery.trim() !== '';
   const active = state.rows[state.activeIndex];
+  // A pending open keeps its selected option named, but never makes a retained search frame interactive.
+  const selected = active !== undefined && (state.frameCurrent || (active.action.type === 'resolve' && active.id === state.running)) ? active.id : '';
   const note = noteText(state.note);
   return (
     <dialog
@@ -246,6 +260,9 @@ export function PaletteSurface() {
           store.close();
         }
       }}
+      onClose={() => {
+        store.close();
+      }}
       onCancel={(event) => {
         // The browser's own close request (Escape with the focus on a control that is not the input, a platform's back gesture) is what the model takes Escape for: the Sources list goes back to the results with
         // the search kept, the results close, and what the model keeps is kept. The browser does not close the dialog behind it.
@@ -258,9 +275,9 @@ export function PaletteSurface() {
         }
       }}
     >
-      <div className={styles.frame} data-palette-part="frame">
+      <div className={styles.frame} data-palette-part="frame" data-picker={picker === undefined ? undefined : ''}>
         <h2 className={styles.hidden} id={domId(ids, 'title')}>
-          Search
+          {picker?.title ?? 'Search'}
         </h2>
         <span className={styles.glyph} aria-hidden="true" data-palette-part="glyph">
           <Icon name="search" />
@@ -286,18 +303,18 @@ export function PaletteSurface() {
           className={styles.input}
           type="text"
           role="combobox"
-          aria-label={inputLabel(state.chips)}
+          aria-label={picker?.placeholder ?? inputLabel(state.chips)}
           aria-autocomplete="list"
           aria-haspopup="listbox"
           aria-expanded="true"
           aria-controls={listId}
-          aria-activedescendant={active === undefined ? undefined : domId(ids, active.id)}
+          aria-activedescendant={selected === '' ? undefined : domId(ids, selected)}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
-          enterKeyHint="go"
+          enterKeyHint={picker === undefined ? 'go' : 'done'}
           maxLength={256}
-          placeholder={KINDS.find((kind) => kind.id === state.kind)?.placeholder}
+          placeholder={picker?.placeholder ?? KINDS.find((kind) => kind.id === state.kind)?.placeholder}
           value={state.query}
           data-palette-part="input"
           onChange={(event) => {
@@ -311,58 +328,76 @@ export function PaletteSurface() {
           }}
           onKeyDown={onInputKeyDown}
         />
-        <div className={styles.kinds} data-palette-part="kinds">
-          <Tabs
-            id={kindBase}
-            label="Result kinds"
-            tabs={KINDS.map((kind) => ({ id: kind.id, label: kind.label }))}
-            selected={state.kind}
-            onSelect={(id) => {
-              const kind = KINDS.find((candidate) => candidate.id === id);
-              if (kind !== undefined) {
-                store.setKind(kind.id satisfies PaletteKind);
-              }
-            }}
-          />
-        </div>
-        <div className={styles.results} id={panelId} role="tabpanel" aria-labelledby={`${kindBase}-tab-${state.kind}`} data-palette-part="results">
+        {picker === undefined ? (
+          <div className={styles.kinds} data-palette-part="kinds">
+            <Tabs
+              id={kindBase}
+              label="Result kinds"
+              tabs={KINDS.map((kind) => ({ id: kind.id, label: kind.label }))}
+              selected={state.kind}
+              onSelect={(id) => {
+                const kind = KINDS.find((candidate) => candidate.id === id);
+                if (kind !== undefined) {
+                  store.setKind(kind.id satisfies PaletteKind);
+                }
+              }}
+            />
+          </div>
+        ) : null}
+        <div
+          className={styles.results}
+          id={panelId}
+          role={picker === undefined ? 'tabpanel' : undefined}
+          aria-labelledby={picker === undefined ? `${kindBase}-tab-${state.kind}` : undefined}
+          data-palette-part="results"
+        >
           {note === '' ? null : (
-            <p className={styles.note} data-palette-part="note">
+            <p className={styles.note} aria-hidden={!state.frameCurrent || undefined} data-palette-part="note">
               {note}
             </p>
           )}
           <div
             className={styles.list}
+            data-aligned-columns={state.rows.some((row) => row.resourceContext !== undefined) ? '' : undefined}
             id={listId}
             role="listbox"
             aria-label={sources ? 'Sources' : 'Results'}
-            aria-busy={state.searching}
+            aria-busy={!state.frameCurrent || state.searching}
             onClick={onListClick}
             onAuxClick={onListAuxClick}
+            onPointerDown={(event) => {
+              const id = rowIdOf(event.target);
+              press.current = id === undefined || !state.frameCurrent ? undefined : { id, revision: state.frameRevision };
+            }}
+            onPointerCancel={() => {
+              press.current = undefined;
+            }}
             onMouseDown={(event) => {
               // A press on a row must not take the focus from the input.
               event.preventDefault();
             }}
             onPointerMove={onPointerMove}
           >
-            {state.sections.map((section) => (
-              <Group key={section.id} section={section} state={state} prefix={ids} />
+            {picker !== undefined || ranked ? <Group rows={state.rows} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} platform={platform} /> : state.sections.map((section) => (
+              <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} platform={platform} />
             ))}
           </div>
         </div>
-        <Band
-          state={state}
-          onRetry={(source) => {
-            store.retry(source);
-          }}
-          onSources={() => {
-            store.showSources();
-          }}
-          onResults={() => {
-            store.showResults();
-          }}
-        />
-        <Foot state={state} platform={platform} />
+        {picker === undefined ? (
+          <Band
+            state={state}
+            onRetry={(source) => {
+              store.retry(source, state.frameRevision);
+            }}
+            onSources={() => {
+              store.showSources(state.frameRevision);
+            }}
+            onResults={() => {
+              store.showResults();
+            }}
+          />
+        ) : null}
+        <Foot state={state} />
         <LiveRegion />
       </div>
     </dialog>

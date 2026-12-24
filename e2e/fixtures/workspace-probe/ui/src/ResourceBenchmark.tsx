@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DataTable, dataTableFeatures } from "@omniviewdev/base-ui";
-import { useResources } from "@omniviewdev/runtime";
+import { openSourceView, useResources, type SourceViewClient } from "@omniviewdev/runtime";
 import { ResourceClient } from "@omniviewdev/runtime/api";
-import type { Value, HostEnumerateRequest, ResolvedResourceTarget } from "@omniviewdev/runtime";
+import type { HostEnumerateRequest, ResolvedResourceTarget } from "@omniviewdev/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useTable,
@@ -44,22 +44,8 @@ const request = (resolved: ResolvedResourceTarget, cursor = ""): HostEnumerateRe
 });
 const list = async (profile: Profile, cursor = "") =>
   ResourceClient.Enumerate(pluginID, request(await resolveTarget(profile), cursor));
-function decode(value: Value): unknown {
-  switch (value.kind) {
-    case "int64":
-    case "uint64": {
-      const integer = BigInt(value.value);
-      return integer >= -9007199254740991n && integer <= 9007199254740991n
-        ? Number(integer) : value.value;
-    }
-    case "null": return null;
-    case "map": return Object.fromEntries(Object.entries(value.value).map(([key, item]) => [key, decode(item)]));
-    case "list": return value.value.map(decode);
-    default: return value.value;
-  }
-}
-const bodiesOf = (page: { records: readonly { record: { body: Value } }[] }) =>
-  page.records.map(({ record }) => decode(record.body) as Body);
+const bodiesOf = (page: { records: readonly { record: { body: unknown } }[] }) =>
+  page.records.map(({ record }) => record.body as Body);
 
 interface BenchmarkControl {
   select(profile: Profile, copies: number): Promise<void>;
@@ -294,7 +280,7 @@ export function ResourceBenchmark() {
     // Each effect owns its sources, including starts still awaiting the bridge.
     // Root teardown drains those operations without consulting window.__p02.
     const started = new Set<Profile>();
-    let eventViewID: string | undefined;
+    let eventView: SourceViewClient | undefined;
     let disposed = false;
     let pending: Promise<unknown> = previousRootCleanup;
     function enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -338,9 +324,9 @@ export function ResourceBenchmark() {
         let activeSourceWatches: number | undefined;
         if (profile === "container-bundled-events") {
           try {
-            if (eventViewID) {
-              await ResourceClient.CloseSourceView(pluginID, eventViewID);
-              eventViewID = undefined;
+            if (eventView) {
+              await eventView.close();
+              eventView = undefined;
             }
             const diagnostic = bodiesOf(await list(profile, "p02:metrics"))[0] as
               { activeSourceWatches?: number } | undefined;
@@ -387,14 +373,13 @@ export function ResourceBenchmark() {
           setSelection(null);
           setEvents(true);
           await frames();
-          if (!disposed && !eventViewID) {
+          if (!disposed && !eventView) {
             const resolved = await resolveTarget("container-bundled-events");
-            const opened = await ResourceClient.OpenSourceView(pluginID, {
+            eventView = await openSourceView(pluginID, {
               targetId: resolved.targetId,
               target: resolved.target,
               updates: "ifSupported",
             });
-            eventViewID = opened.viewId;
           }
         }),
       async unmount() {

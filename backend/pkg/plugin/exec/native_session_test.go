@@ -45,11 +45,13 @@ type nativePlanFixture struct {
 	plan        *execsdk.NativeCommand
 	failure     error
 	context     *sdktypes.PluginContext
+	labels      map[string]string
 }
 
-func (p *nativePlanFixture) PlanNativeCommand(pc *sdktypes.PluginContext, _ execsdk.SessionOptions) (*execsdk.NativeCommand, error) {
+func (p *nativePlanFixture) PlanNativeCommand(pc *sdktypes.PluginContext, opts execsdk.SessionOptions) (*execsdk.NativeCommand, error) {
 	p.calls++
 	p.context = pc
+	p.labels = opts.Labels
 	return p.plan, p.failure
 }
 
@@ -126,12 +128,16 @@ func TestOpenNativeSessionPreservesAdmissionAndAllocatesNoSession(t *testing.T) 
 }
 
 func TestOpenNativeSessionUsesConfiguredApplication(t *testing.T) {
-	ctrl, _, launcher := nativeSessionController(t)
+	ctrl, provider, launcher := nativeSessionController(t)
 	ctrl.settingsProvider = settings.NewProvider(settings.ProviderOpts{PluginSettings: []settings.Category{{
-		ID: "terminal", Settings: map[string]settings.Setting{"nativeApplication": {ID: "nativeApplication", Type: settings.Text, Default: "iterm2"}},
+		ID: "terminal", Settings: map[string]settings.Setting{
+			"nativeApplication": {ID: "nativeApplication", Type: settings.Text, Default: "iterm2"},
+			"remoteShells":      {ID: "remoteShells", Type: settings.Text, Default: "zsh, sh"},
+		},
 	}}})
 	require.NoError(t, ctrl.OpenNativeSession(context.Background(), "installed-plugin", "selected-connection", nativeSessionOptions()))
 	require.Equal(t, "iterm2", launcher.application)
+	require.Equal(t, map[string]string{remoteShellsLabel: "zsh sh"}, provider.labels, "the plan is given the shells the person wants tried")
 }
 
 func TestOpenNativeSessionRejectsBeforePlanning(t *testing.T) {
@@ -330,9 +336,9 @@ func TestWindowRealmExecBindingsPreserveWindowAndSessionLifetime(t *testing.T) {
 func TestExecControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		ctrl, provider, _ := nativeSessionController(t)
-		scope := invocation.NewScope(invocation.ExternalAgent)
+		scope := invocation.NewScope(invocation.KindAgent)
 		boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
-			require.Equal(t, invocation.ExternalAgent, principal.Origin())
+			require.Equal(t, invocation.KindAgent, principal.Kind())
 			require.Equal(t, scope.Principal().Owner(), principal.Owner())
 			return nil
 		}))
@@ -348,7 +354,7 @@ func TestExecControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
 		}
 		request, ok := invocation.FromContext(provider.context.Context)
 		require.True(t, ok)
-		require.Equal(t, invocation.ExternalAgent, request.Principal().Origin())
+		require.Equal(t, invocation.KindAgent, request.Principal().Kind())
 		require.Equal(t, scope.Principal().Owner(), request.Principal().Owner())
 	}
 }

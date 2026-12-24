@@ -1,12 +1,14 @@
 /*
- * The vocabulary guard (decision A13): the host and the kit are plugin-agnostic, so the words of a plugin's domain (here: Kubernetes) are written nowhere in the
- * new trees. The scan reads every text file of `ui-next/` and of `packages/kit/`, and leaves out three places where such words are the subject and not a leak:
+ * The vocabulary guard (decision A13): the host, kit and page contract are plugin-agnostic. The scan reads `ui-next/`, `packages/kit/` and the published
+ * declarations in `packages/omniviewdev-runtime/pages-v1/`. It leaves out three places where plugin words are the subject and not a leak:
  *
  *   packages/kit/eslint        this guard: it defines the words, and its tests spell them
  *   packages/kit/probes        the recordings of the design mock, whose sample data is Kubernetes
  *   ui-next/plugins/fixture    the neutral fixture plugin: a plugin is not the host, and the words of a plugin's domain are its own
  *
  * A plugin's code lives in the plugin's repository. Nothing in this one is marked, exempt or temporary: there is no escape comment.
+ *
+ * One kind of allowance exists: the name of a product where a brand's mark, or a built-in kind of credential, is the subject (`ALLOWANCES`, below), each for named files and named words only.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,9 +23,49 @@ export const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.
 const SKIPPED_NAMES = new Set(['node_modules', 'dist', 'coverage']);
 
 /** The trees the scan reads, each with the directories (repo-relative, posix) it leaves out. */
-export const TREES = [
+const TREES = [
   { dir: 'packages/kit', skipped: ['packages/kit/eslint', 'packages/kit/probes'] },
+  { dir: 'packages/omniviewdev-runtime/pages-v1', skipped: [] },
   { dir: 'ui-next', skipped: ['ui-next/plugins/fixture'] },
+];
+
+/**
+ * The allowances: a brand's name where the brand's own mark is the subject and not a leak of a plugin's domain. Each lists the files it covers (a path ending in `/**` is a directory and everything below it) and the only
+ * words it lets stand in them; any other plugin word in those files, and the same word anywhere else, still fails. An allowance is owned by the change that needs it: add yours as one more constant and one more line in `ALLOWANCES`.
+ */
+
+/**
+ * The brand marks of the kit (`packages/kit/src/components/BrandMark/`): the owner's decision (2026-12-13) that the credential kinds built in to the host name the real products they are for, and each mark is under the brand's own
+ * published guideline (`docs/ui-next/brand-marks/`). The id of the mark, its artwork's file name and its note carry the brand's name, so the files that hold the set may say it, and no other word.
+ */
+export const BRAND_MARK_ALLOWANCE = Object.freeze({
+  files: [
+    'packages/kit/src/components/BrandMark/**',
+    'packages/kit/api/kit.api.md',
+  ],
+  words: ['kubernetes'],
+});
+
+/** The Credentials page's one table that says which kind of credential is which brand (`core/brands.ts`): the id of a built-in kind (`k8s.token`) and the id of the mark. */
+export const BRAND_KIND_ALLOWANCE = Object.freeze({
+  files: ['ui-next/shell/credentials-page/core/brands.ts', 'ui-next/shell/credentials-page/core/brands.test.ts'],
+  words: ['kubernetes', 'k8s'],
+});
+
+/**
+ * The Credentials page's catalog of kinds (`core/kinds.ts` and its test): the same decision of the owner's (2026-12-13), for the kinds themselves. A built-in kind of credential names the product it is for ("Kubernetes bearer token"),
+ * its help says where the credential comes from (a service account token from `kubectl`, a client certificate from a `kubeconfig`) and its id says it again (`k8s.token`): a person looks for the kind by that name, and the catalog is
+ * the one place the page says so, as data. The page's other files read the catalog like any plugin's declarations and stay neutral. The words of those products only: a pod or a namespace is not one.
+ */
+export const CATALOG_ALLOWANCE = Object.freeze({
+  files: ['ui-next/shell/credentials-page/core/kinds.ts', 'ui-next/shell/credentials-page/core/kinds.test.ts'],
+  words: ['kubernetes', 'k8s', 'kubectl', 'kubeconfig'],
+});
+
+const ALLOWANCES = [
+  BRAND_MARK_ALLOWANCE,
+  BRAND_KIND_ALLOWANCE,
+  CATALOG_ALLOWANCE,
 ];
 
 /** `usePods` -> `use Pods`, `KubernetesClient` -> `Kubernetes Client`, `HTMLPod` -> `HTML Pod`: so `\b` sees the words inside identifiers. */
@@ -38,6 +80,14 @@ export function scanText(text, file = '<text>') {
     }
   });
   return hits;
+}
+
+const coversFile = (pattern, file) => (pattern.endsWith('/**') ? file.startsWith(pattern.slice(0, -2)) : file === pattern);
+
+/** Whether an allowance lets this hit stand: its file is covered, and every plugin word of the token is one the allowance names (`KubernetesMark` is one word, `kubernetesPods` is two). */
+export function isAllowed(hit, allowances = ALLOWANCES) {
+  const found = splitCase(hit.word).match(FORBIDDEN_VOCABULARY)?.map((word) => word.toLowerCase()) ?? [];
+  return allowances.some(({ files, words }) => files.some((pattern) => coversFile(pattern, hit.file)) && found.every((word) => words.includes(word)));
 }
 
 function* walk(directory, root, skipped) {
@@ -61,7 +111,7 @@ export function scanTrees(root = REPO_ROOT) {
       if (error.code === 'ENOENT') continue;
       throw error;
     }
-    for (const file of files) hits.push(...scanText(readFileSync(path.join(root, file), 'utf8'), file));
+    for (const file of files) hits.push(...scanText(readFileSync(path.join(root, file), 'utf8'), file).filter((hit) => !isAllowed(hit)));
   }
   return hits;
 }
@@ -91,8 +141,8 @@ export function ratchetFailures(hits, allowed = RATCHET) {
 /** The failure message: every `file:line:word`, and where a plugin's words belong. */
 export function formatFailures(hits) {
   return [
-    "Plugin vocabulary in the host or the kit (decision A13: both are plugin-agnostic; a plugin's code and its words live in the plugin's own repository).",
-    'Name the thing neutrally. The only places these words may stand are the guard itself (packages/kit/eslint), the mock recordings (packages/kit/probes) and the neutral fixture plugin (ui-next/plugins/fixture).',
+    "Plugin vocabulary in the host, kit or page contract (decision A13: all are plugin-agnostic; a plugin's code and its words live in the plugin's own repository).",
+    'Name the thing neutrally. The only places these words may stand are the guard itself (packages/kit/eslint), the mock recordings (packages/kit/probes) and the neutral fixture plugin (ui-next/plugins/fixture); the name of a brand in the files of an allowance (packages/kit/eslint/vocabulary.mjs, ALLOWANCES) stands too.',
     ...hits.map(({ file, line, word }) => `  ${file}:${line}:${word}`),
   ].join('\n');
 }

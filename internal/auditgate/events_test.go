@@ -29,6 +29,12 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"connection/status",
 		"source/STATE",
 		"resource/connection/metadata",
+		"resource/catalog/presentation",
+		"resource/catalog/revision",
+		"resource/shown/changed",
+		"resource/graph-watch/changed",
+		"resource/estate-inventory/changed",
+		"resource/linked/changed",
 		"settings/changed",
 		"windows/changed",
 		"metric/observation",
@@ -37,18 +43,19 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		// Logs are allowed by decision: the remote browser can read them.
 		"core/logs/lines/session-1",
 		"core/logs/event/session-1",
+		"core/logs2/lines/session-1",
+		"core/logs2/event/session-1",
 		"plugin/process/log",
 		"internal/log/update:ui",
 		"core/metrics/data/sub-1",
 		"core/metrics/error/sub-1",
 		"activity/change/abc123",
-		"resource/source-view/0f8fad5b-d9cb-469f-a165-70867728950e",
+		"viewdata/batch",
 		// Names that embed a plugin and connection identifier.
 		"kubernetes/connection/sync",
 		"kubernetes/minikube/source/STATE",
 		"aws/ctx with spaces/source/STATE",
 		"aws/arn:aws:eks:us-east-1:123456789012:cluster/prod/source/STATE",
-		"kubernetes/minikube/graph/CHANGED",
 	} {
 		t.Run(name, func(t *testing.T) {
 			verdict := filterText(policy, eventMessage(name))
@@ -84,9 +91,8 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"mcp/status",
 		"mcp/config_changed",
 		"mcp/tools_changed",
-		"mcp/confirmation/requested",
-		"mcp/confirmation/resolved",
 		"action/stream/action-1",
+		"action/host-catalog/changed",
 		"menu/view/terminal/create",
 		"menu/context/drawer-tab/close",
 		"extensions/diagnostics/request",
@@ -95,10 +101,12 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"windows/tab/deliver",
 		"plugin/state_write_error",
 		"plugin/deprecated_protocol",
+		"signals/s1",
 		// A deny rule wins over an allow suffix.
+		"signals/x/connection/sync",
 		"mcp/x/connection/sync",
+		"action/stream/x/connection/sync",
 		"core/exec/stream/stdout/abc/source/STATE",
-		"windows/drag/x/graph/CHANGED",
 	} {
 		t.Run(name, func(t *testing.T) {
 			verdict := filterText(policy, eventMessage(name))
@@ -127,7 +135,14 @@ func TestFilterEventMessageDropsUnlistedEvents(t *testing.T) {
 		"source/state",
 		"settings/other",
 		"activity/change",
+		// The topic of each view was replaced by one for all of a window's views: the name of a view is no longer a topic, and nothing below the new one is a rule.
 		"resource/source-view",
+		"resource/source-views/",
+		"resource/source-views/0f8fad5b-d9cb-469f-a165-70867728950e",
+		// The topic of the views of a window moved to the data plane: its old name is no topic, and nothing below the new one is a rule either.
+		"resource/source-views",
+		"viewdata/batch/",
+		"viewdata/batch/0f8fad5b-d9cb-469f-a165-70867728950e",
 		"custom/event",
 		// The host emits internal/log/update:<name>; the bare prefix and a
 		// different separator are not that event.

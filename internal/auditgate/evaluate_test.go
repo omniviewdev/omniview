@@ -155,6 +155,17 @@ func TestEvaluateRuntimeAllowsAndCanonicalizesBoundCalls(t *testing.T) {
 	})
 }
 
+func TestAuditGatewayKeepsAcquiredTargetSchemaLocal(t *testing.T) {
+	policy := defaultPolicy(t)
+	const resource = pluginPkg + "/resource.ServiceWrapper."
+	for _, call := range []func(string, string) string{callByName, callByID} {
+		require.True(t, policy.EvaluateRuntime(post(call(resource+"ResolveEditorSchema", "[]"))).Allowed)
+		verdict := policy.EvaluateRuntime(post(call(resource+"ResolveTargetEditorSchema", "[]")))
+		require.Equal(t, ReasonMethodDenied, verdict.Reason)
+		require.Nil(t, verdict.Forward)
+	}
+}
+
 func TestValidCallIDPrefix(t *testing.T) {
 	valid := []string{"s1/", "s1:", "s1.", "a-b_C9/", "A/", strings.Repeat("a", maxCallIDPrefixBytes-1) + "/"}
 	for _, prefix := range valid {
@@ -196,7 +207,7 @@ func TestEvaluateRuntimeRuntimeObjectCalls(t *testing.T) {
 		{"application hide", `{"object":2,"method":0}`, ReasonRuntimeDenied, "Application.Hide", ""},
 		{"browser open url", `{"object":9,"method":0,"args":{"url":"https://example.com"}}`,
 			ReasonRuntimeDenied, "Browser.OpenURL", ""},
-		{"events emit", `{"object":3,"method":0,"args":{"name":"mcp/confirmation/resolved","data":{}}}`,
+		{"events emit", `{"object":3,"method":0,"args":{"name":"action/stream/run-1","data":{}}}`,
 			ReasonRuntimeDenied, "Events.Emit", ""},
 		{"clipboard text", `{"object":1,"method":1}`, ReasonRuntimeDenied, "Clipboard.Text", ""},
 		{"clipboard set text", `{"object":1,"method":0,"args":{"text":"x"}}`, ReasonRuntimeDenied, "Clipboard.SetText", ""},
@@ -264,6 +275,7 @@ func TestEvaluateRuntimeMethodSelection(t *testing.T) {
 	policy := defaultPolicy(t)
 	allowedID := MethodID(fqnAllowed)
 	deniedID := MethodID(fqnDeniedTerminal)
+	const inventoryAttach = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.EstateInventoryBinding.AttachEstateInventory"
 	tests := []struct {
 		name   string
 		body   string
@@ -272,6 +284,8 @@ func TestEvaluateRuntimeMethodSelection(t *testing.T) {
 	}{
 		{"denied method by name", callByName(fqnDeniedTerminal, "[]"), ReasonMethodDenied, fqnDeniedTerminal},
 		{"denied method by id", callByID(fqnDeniedTerminal, "[]"), ReasonMethodDenied, fqnDeniedTerminal},
+		{"inventory attach by name", callByName(inventoryAttach, "[]"), ReasonMethodDenied, inventoryAttach},
+		{"inventory attach by id", callByID(inventoryAttach, "[]"), ReasonMethodDenied, inventoryAttach},
 		{"denied method with malformed arguments is still denied",
 			callWith(byID(deniedID), `"args":7`), ReasonMethodDenied, fqnDeniedTerminal},
 		{"unknown name", callWith(byName("main.AppService.Nope"), noArgs), ReasonUnknownMethod, ""},

@@ -12,9 +12,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
@@ -74,34 +76,36 @@ type workspaceSupervisor struct {
 	feedback               *viteFeedback
 	feedbackShutdownError  error
 	ownedCleanupComplete   bool
+	terminalFailure        *devcontract.Error
+	terminalStage          string
 }
 
 func verifySupervisor(record supervisorRecord, w Workspace) error {
 	if record.WorkspaceID != w.Manifest.WorkspaceID || record.Generation == "" {
-		return devcontract.Fail(4, "stale_target", "supervisor identity does not match selected workspace")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "supervisor identity does not match selected workspace")
 	}
 	endpoint, err := url.Parse(record.Endpoint)
 	if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" || endpoint.Port() == "" || endpoint.User != nil || endpoint.Path != "/v1/supervisor" || endpoint.RawQuery != "" || endpoint.Fragment != "" {
-		return devcontract.Fail(4, "supervisor_conflict", "invalid private supervisor endpoint")
+		return devcontract.Fail(workspaceConflictExit, "supervisor_conflict", "invalid private supervisor endpoint")
 	}
 	if err = devsession.VerifyOwnedProcess(record.Process, devsession.ProcessOwner{WorkspaceID: record.WorkspaceID, Generation: record.Generation, Role: "supervisor", Source: record.Process.Source}); err != nil {
 		return err
 	}
 	if record.Process.Source != w.Root {
-		return devcontract.Fail(4, "stale_target", "live supervisor source differs from the selected workspace root")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "live supervisor source differs from the selected workspace root")
 	}
 	return nil
 }
 func readSupervisorToken(w Workspace, record supervisorRecord) ([]byte, error) {
 	if record.TokenFile != launchPath(w, "supervisor-"+record.Generation+".secret") {
-		return nil, devcontract.Fail(4, "supervisor_conflict", "supervisor token path differs from its generation")
+		return nil, devcontract.Fail(workspaceConflictExit, "supervisor_conflict", "supervisor token path differs from its generation")
 	}
 	if err := devsession.ValidatePrivateFile(record.TokenFile); err != nil {
 		return nil, err
 	}
 	token, err := os.ReadFile(record.TokenFile)
 	if err == nil && len(token) < 32 {
-		err = devcontract.Fail(4, "supervisor_conflict", "supervisor token is invalid")
+		err = devcontract.Fail(workspaceConflictExit, "supervisor_conflict", "supervisor token is invalid")
 	}
 	return token, err
 }
@@ -110,6 +114,25 @@ func callSupervisor(ctx context.Context, record supervisorRecord, token []byte, 
 }
 
 func callSupervisorWithStatusTimeout(ctx context.Context, record supervisorRecord, token []byte, command string, statusTimeout time.Duration) (Status, error) {
+	client := supervisorClient(command, statusTimeout)
+	defer client.CloseIdleConnections()
+	return requestSupervisor(ctx, client, record, token, command)
+}
+
+func supervisorClient(command string, statusTimeout time.Duration) *http.Client {
+	const dialTimeout = 3 * time.Second
+	var dialer net.Dialer
+	dialer.Timeout = dialTimeout
+	transport := &http.Transport{DialContext: dialer.DialContext}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if command == supervisorStatusCommand || command == supervisorProgressCommand {
+		// Cover the response body too: a flushed header does not prove liveness.
+		client.Timeout = statusTimeout
+	}
+	return client
+}
+
+func requestSupervisor(ctx context.Context, client *http.Client, record supervisorRecord, token []byte, command string) (Status, error) {
 	var status Status
 	raw, err := json.Marshal(map[string]string{"workspaceID": record.WorkspaceID, "generation": record.Generation, "command": command})
 	if err != nil {
@@ -121,14 +144,6 @@ func callSupervisorWithStatusTimeout(ctx context.Context, record supervisorRecor
 	}
 	request.Header.Set("Authorization", "Bearer "+string(token))
 	request.Header.Set("Content-Type", "application/json")
-	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if command == supervisorStatusCommand {
-		// Cover the response body too: a listener or flushed header does not
-		// prove the authenticated owner can complete an observation.
-		client.Timeout = statusTimeout
-	}
 	response, err := client.Do(request)
 	if err != nil {
 		return status, err
@@ -138,24 +153,33 @@ func callSupervisorWithStatusTimeout(ctx context.Context, record supervisorRecor
 		Status Status             `json:"status"`
 		Error  *devcontract.Error `json:"error,omitempty"`
 	}
-	decoder := json.NewDecoder(io.LimitReader(response.Body, 4<<20))
+	const maxResponse = 4 << 20
+	body := &io.LimitedReader{R: response.Body, N: maxResponse + 1}
+	decoder := json.NewDecoder(body)
 	if err = decoder.Decode(&result); err != nil {
+		if body.N == 0 {
+			return status, devcontract.Fail(launchFailureExit, "invalid_response", "supervisor response exceeds 4 MiB")
+		}
 		return status, err
 	}
-	if err = decoder.Decode(new(any)); err != io.EOF {
+	_, err = decoder.Token()
+	if body.N == 0 {
+		return status, devcontract.Fail(launchFailureExit, "invalid_response", "supervisor response exceeds 4 MiB")
+	}
+	if !errors.Is(err, io.EOF) {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return status, err
 		}
-		return status, devcontract.Fail(5, "invalid_response", "supervisor returned multiple JSON values")
+		return status, devcontract.Fail(launchFailureExit, "invalid_response", "supervisor returned multiple JSON values")
 	}
 	if result.Error != nil {
 		return result.Status, workspaceError(result.Error)
 	}
 	if response.StatusCode != http.StatusOK {
-		return result.Status, devcontract.Fail(5, "supervisor_failed", "supervisor request failed")
+		return result.Status, devcontract.Fail(launchFailureExit, "supervisor_failed", "supervisor request failed")
 	}
 	if result.Status.Manifest.WorkspaceID != record.WorkspaceID || result.Status.Generation != record.Generation {
-		return result.Status, devcontract.Fail(4, "stale_target", "supervisor response identity differs from the exact request")
+		return result.Status, devcontract.Fail(workspaceConflictExit, "stale_target", "supervisor response identity differs from the exact request")
 	}
 	return result.Status, nil
 }
@@ -184,7 +208,7 @@ func supervisorHandler(workspaceID, generation string, token []byte, execute fun
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": err})
 		}
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/supervisor" || r.URL.RawQuery != "" || r.Header.Get("Origin") != "" {
-			fail(400, devcontract.Fail(2, "invalid_request", "supervisor accepts only explicit local POST requests"))
+			fail(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "supervisor accepts only explicit local POST requests"))
 			return
 		}
 		host := r.Host
@@ -192,7 +216,7 @@ func supervisorHandler(workspaceID, generation string, token []byte, execute fun
 			host = h
 		}
 		if host != "127.0.0.1" {
-			fail(400, devcontract.Fail(2, "invalid_request", "supervisor requires loopback Host"))
+			fail(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "supervisor requires loopback Host"))
 			return
 		}
 		credential := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -201,7 +225,7 @@ func supervisorHandler(workspaceID, generation string, token []byte, execute fun
 			return
 		}
 		if r.Header.Get("Content-Type") != "application/json" {
-			fail(400, devcontract.Fail(2, "invalid_request", "JSON request required"))
+			fail(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "JSON request required"))
 			return
 		}
 		var request struct {
@@ -212,17 +236,17 @@ func supervisorHandler(workspaceID, generation string, token []byte, execute fun
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF {
-			fail(400, devcontract.Fail(2, "invalid_request", "invalid supervisor request"))
+			fail(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "invalid supervisor request"))
 			return
 		}
 		if request.WorkspaceID != workspaceID || request.Generation != generation {
-			fail(409, devcontract.Fail(4, "stale_target", "supervisor generation differs"))
+			fail(http.StatusConflict, devcontract.Fail(workspaceConflictExit, "stale_target", "supervisor generation differs"))
 			return
 		}
 		switch request.Command {
-		case supervisorStatusCommand, supervisorStopCommand, supervisorRestartCommand, supervisorSourceUpdateCommand:
+		case supervisorStatusCommand, supervisorProgressCommand, supervisorStopCommand, supervisorRestartCommand, supervisorSourceUpdateCommand:
 		default:
-			fail(400, devcontract.Fail(2, "invalid_request", "unknown supervisor command"))
+			fail(http.StatusBadRequest, devcontract.Fail(workspaceUsageExit, "invalid_request", "unknown supervisor command"))
 			return
 		}
 		status, err := execute(r.Context(), request.Command)
@@ -238,11 +262,30 @@ func supervisorHandler(workspaceID, generation string, token []byte, execute fun
 // ServeSupervisor is the long-lived hidden CLI entrypoint. It holds real Cmd
 // ownership for every host/frontend lifetime; a later CLI only authenticates it.
 func (m *Manager) ServeSupervisor(ctx context.Context, name string, output io.Writer) (resultErr error) {
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	attempt := os.Getenv("OMNIVIEW_LAUNCH_ATTEMPT")
+	if attempt != "" {
+		if err := validateLaunchGeneration(attempt); err != nil {
+			return err
+		}
+		if err := os.Unsetenv("OMNIVIEW_LAUNCH_ATTEMPT"); err != nil {
+			return err
+		}
+	}
 	w, err := m.Inspect(ctx, name)
 	if err != nil {
 		return err
 	}
 	generation := os.Getenv(supervisorGenerationEnvironment)
+	retained := generation != ""
+	var published bool
+	defer func() {
+		if !published && resultErr != nil && attempt != "" {
+			failure := supervisorFailureStatus(w, generation, "supervisor-start", workspaceOwnershipError(resultErr, w))
+			resultErr = errors.Join(resultErr, saveSupervisorFailure(attempt, failure))
+		}
+	}()
 	var owner devcontract.ProcessIdentity
 	if generation == "" {
 		generation = NewGeneration()
@@ -261,7 +304,7 @@ func (m *Manager) ServeSupervisor(ctx context.Context, name string, output io.Wr
 	lock, err := devsession.AcquirePrivateLock(lockContext, filepath.Dir(lockPath), filepath.Base(lockPath))
 	cancelLock()
 	if err != nil {
-		return devcontract.Fail(4, "workspace_running", "another supervisor owns this workspace or its lock cannot be acquired")
+		return devcontract.Fail(workspaceConflictExit, "workspace_running", "another supervisor owns this workspace or its lock cannot be acquired")
 	}
 	defer lock.Unlock()
 	log, err := openGeneratedLog(w, "supervisor.log")
@@ -304,28 +347,29 @@ func (m *Manager) ServeSupervisor(ctx context.Context, name string, output io.Wr
 	// while it applies the stopped overlay before any host child exists.
 	localManager := *m
 	s := &workspaceSupervisor{manager: &localManager, workspace: w, options: options, generation: generation, owner: owner, record: record, registry: registry, output: output, status: Status{Workspace: w, Generation: generation, Phase: "starting", Builds: map[string]BuildEvent{}, SDK: workspaceSDKStatus(ctx, w)}, children: map[string]*ownedChild{}, leases: map[string]devsession.Lease{}, exit: make(chan struct{})}
+	s.status.Launch = publicLaunch(options)
 	s.shutdownRequested = make(chan struct{})
 	s.sessionContext, s.sessionCancel = context.WithCancel(ctx)
 	s.childContext, s.childCancel = context.WithCancel(context.WithoutCancel(ctx))
 	defer s.childCancel()
 	localManager.options.Stopped = func(ctx context.Context, selected devcontract.ResolvedWorkspace) error {
 		if selected.Manifest.WorkspaceID != w.Manifest.WorkspaceID || selected.Root != w.Root {
-			return devcontract.Fail(4, "stale_target", "bootstrap guard targets another workspace")
+			return devcontract.Fail(workspaceConflictExit, "stale_target", "bootstrap guard targets another workspace")
 		}
 		if err := devsession.VerifyOwnedProcess(owner, devsession.ProcessOwner{WorkspaceID: w.Manifest.WorkspaceID, Generation: generation, Role: "supervisor", Source: w.Root}); err != nil {
 			return err
 		}
 		s.mu.Lock()
-		host := s.children["host"]
+		host := s.children[managedHostTarget]
 		s.mu.Unlock()
 		if host != nil {
 			select {
 			case <-host.done:
 				if err := host.terminalStopError(ctx); err != nil {
-					return errors.Join(devcontract.Fail(4, "workspace_running", "owned host disposal is unresolved"), err)
+					return errors.Join(devcontract.Fail(workspaceConflictExit, "workspace_running", "owned host disposal is unresolved"), err)
 				}
 			default:
-				return devcontract.Fail(4, "workspace_running", "owned host is already active")
+				return devcontract.Fail(workspaceConflictExit, "workspace_running", "owned host is already active")
 			}
 		}
 		return ctx.Err()
@@ -333,6 +377,7 @@ func (m *Manager) ServeSupervisor(ctx context.Context, name string, output io.Wr
 	if err = saveLaunchJSON(launchPath(w, "supervisor.json"), record); err != nil {
 		return err
 	}
+	published = true
 	s.persist()
 	mux := http.NewServeMux()
 	mux.Handle("/v1/supervisor", supervisorHandler(w.Manifest.WorkspaceID, generation, token, s.execute))
@@ -345,28 +390,71 @@ func (m *Manager) ServeSupervisor(ctx context.Context, name string, output io.Wr
 		defer close(s.launchDone)
 		s.runMu.Lock()
 		defer s.runMu.Unlock()
-		if err := s.launch(s.sessionContext); err != nil {
-			s.failed(err)
-			_ = s.stopChildren(context.Background())
+		if launchErr := s.launch(s.sessionContext); launchErr != nil && !s.sessionCanceled() {
+			if childErr := s.exitedServiceFailure(); childErr != nil {
+				launchErr = errors.Join(childErr, launchErr)
+			}
+			if !retained {
+				s.requestRetirement(launchErr)
+				return
+			}
+			// An authenticated refresh owns its retained launch until the
+			// controller explicitly stops it or resumes the same intent.
+			s.failed(launchErr)
+			if stopErr := s.stopChildren(context.Background()); stopErr != nil {
+				s.failed(errors.Join(launchErr, stopErr))
+			}
 		}
 	}()
 	select {
-	case <-ctx.Done():
-	case <-s.exit:
-	case <-s.shutdownRequested:
+	case <-s.sessionContext.Done():
+		if ctx.Err() != nil {
+			s.setPhase(launchStoppingPhase, nil)
+		}
 	case err = <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
-			s.failed(err)
+			s.requestRetirement(err)
 		}
 	}
 	s.sessionCancel()
 	<-s.launchDone
+	// Join any already-admitted source transaction before reading watchDone.
+	s.sourceMu.Lock()
+	s.sourceMu.Unlock() //nolint:staticcheck // SA2001: the lock pair is a barrier, not a data access.
+	if drainErr := s.drain(); drainErr != nil {
+		resultErr = errors.Join(resultErr, drainErr)
+	}
+	const shutdownTimeout = 5 * time.Second
+	shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	_ = server.Shutdown(shutdown)
+	s.mu.Lock()
+	terminal, stage := s.terminalFailure, s.terminalStage
+	s.mu.Unlock()
+	if attempt != "" && terminal != nil {
+		failure := supervisorFailureStatus(w, generation, stage, terminal)
+		resultErr = errors.Join(resultErr, saveSupervisorFailure(attempt, failure))
+	}
+	return resultErr
+}
+
+func (s *workspaceSupervisor) joinWatcher(ctx context.Context) error {
 	s.mu.Lock()
 	watchDone := s.watchDone
 	s.mu.Unlock()
 	if watchDone != nil {
-		<-watchDone
+		select {
+		case <-watchDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
+	return nil
+}
+
+func (s *workspaceSupervisor) drain() error {
+	var resultErr error
+	_ = s.joinWatcher(context.Background())
 	// Cancellation requests shutdown; it does not prove disposal. In particular,
 	// never leave an unreaped Cmd behind by returning through the deferred closes.
 	for {
@@ -378,21 +466,17 @@ func (m *Manager) ServeSupervisor(ctx context.Context, name string, output io.Wr
 				resultErr = errors.Join(resultErr, stopErr)
 				s.failed(stopErr)
 			} else {
-				s.setPhase("stopped", nil)
+				s.setPhase(launchStoppedPhase, nil)
 			}
 			s.runMu.Unlock()
 			break
 		}
-		s.failed(errors.Join(err, stopErr))
+		s.failed(stopErr)
 		s.runMu.Unlock()
 		// Keep serving authenticated Stop while ownership is unresolved. If the
 		// HTTP server failed, retain the owner and its error until disposal works.
 		time.Sleep(time.Second)
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = server.Shutdown(shutdown)
-	// Keep stopped metadata as truthful history. Never sweep another generation.
 	return resultErr
 }
 func writeLaunchSecret(path string, token []byte) error { return writeOwnedLaunchSecret(path, token) }
@@ -411,10 +495,11 @@ func (s *workspaceSupervisor) environment() ([]string, error) {
 }
 func (s *workspaceSupervisor) snapshot() Status {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	raw, _ := json.Marshal(s.status)
+	s.mu.Unlock()
 	var status Status
 	_ = json.Unmarshal(raw, &status)
+	status.ManagedProcesses = s.managedProcessStatus()
 	status.SourceUpdateSupported = !s.options.archiveRuntime()
 	if s.options.archiveRuntime() {
 		status.PluginRuntime = PluginRuntimeArchive
@@ -426,8 +511,13 @@ func (s *workspaceSupervisor) persist() {
 	defer s.persistMu.Unlock()
 	if err := saveLaunchJSON(launchPath(s.workspace, "launch-status.json"), s.snapshot()); err != nil {
 		s.mu.Lock()
-		s.status.Phase = "error"
-		s.status.LastError = devcontract.Fail(4, "generated_conflict", "cannot persist owned launch status: "+err.Error())
+		s.status.Phase = launchErrorPhase
+		s.status.LastError = devcontract.Fail(workspaceConflictExit, "generated_conflict", "cannot persist owned launch status; inspect private supervisor.log")
+		s.status.FailedStage = "launch-status"
+		if s.terminalFailure == nil {
+			s.terminalFailure = s.status.LastError
+			s.terminalStage = s.status.FailedStage
+		}
 		s.mu.Unlock()
 		if s.sessionCancel != nil {
 			s.sessionCancel()
@@ -437,7 +527,7 @@ func (s *workspaceSupervisor) persist() {
 }
 func (s *workspaceSupervisor) setPhase(phase string, err error) {
 	var served map[string]CheckoutStatus
-	if phase == "ready" {
+	if phase == buildReadyPhase {
 		if s.sessionCanceled() {
 			return
 		}
@@ -450,29 +540,37 @@ func (s *workspaceSupervisor) setPhase(phase string, err error) {
 		cancel()
 	}
 	s.mu.Lock()
-	if phase == "ready" && s.sessionCanceled() {
+	if phase == buildReadyPhase && s.sessionCanceled() {
 		s.mu.Unlock()
 		return
+	}
+	if phase == buildReadyPhase {
+		// A child can exit during the checkout observation. It never reached
+		// readiness, even if a subsequent monitor sees a zero exit code.
+		if role, child := s.exitedServiceLocked(); child != nil {
+			s.mu.Unlock()
+			s.requestRetirement(s.childFailure(role, child))
+			return
+		}
 	}
 	if err != nil {
 		s.status.FailedStage = s.status.Phase
 		if s.status.WaitStage != "" {
 			s.status.FailedStage = s.status.WaitStage
 		}
-		s.status.RecoveryCommand = workspaceRecoveryCommand(s.workspace, "refresh")
 	}
-	if phase == "ready" {
+	if phase == buildReadyPhase {
 		// This is an observation at readiness, not a build-input attestation.
 		s.status.ReadyCheckouts = served
 		s.status.FailedStage = ""
 		s.status.RecoveryCommand = ""
 	}
 	s.status.Phase = phase
-	if phase == "ready" || phase == "stopped" || phase == "error" {
+	if phase == buildReadyPhase || phase == launchStoppedPhase || phase == launchErrorPhase {
 		s.status.WaitStage = ""
 	}
 	s.status.LastError = nil
-	if phase == "stopping" || phase == "stopped" || phase == "error" {
+	if phase == launchStoppingPhase || phase == launchStoppedPhase || phase == launchErrorPhase {
 		s.status.Instance = nil
 		for role, service := range s.status.Services {
 			service.Ready = false
@@ -481,11 +579,20 @@ func (s *workspaceSupervisor) setPhase(phase string, err error) {
 	}
 	if err != nil {
 		s.status.LastError = workspaceOwnershipError(err, s.workspace)
+		s.status.RecoveryCommand = failureRecoveryCommand(s.workspace, s.status.LastError)
+		if phase == launchStoppingPhase && s.terminalFailure == nil {
+			s.terminalFailure = s.status.LastError
+			s.terminalStage = s.status.FailedStage
+		}
+	} else if phase == launchStoppedPhase && s.terminalFailure != nil {
+		s.status.LastError = s.terminalFailure
+		s.status.FailedStage = s.terminalStage
+		s.status.RecoveryCommand = failureRecoveryCommand(s.workspace, s.terminalFailure)
 	}
 	s.mu.Unlock()
 	s.persist()
 }
-func (s *workspaceSupervisor) failed(err error) { s.setPhase("error", err) }
+func (s *workspaceSupervisor) failed(err error) { s.setPhase(launchErrorPhase, err) }
 
 func (s *workspaceSupervisor) sessionCanceled() bool {
 	if s.sessionContext != nil && s.sessionContext.Err() != nil {
@@ -506,6 +613,9 @@ func (s *workspaceSupervisor) setWaitStage(stage string) {
 	s.persist()
 }
 func (s *workspaceSupervisor) execute(ctx context.Context, command string) (Status, error) {
+	if command == supervisorProgressCommand {
+		return s.launchProgress(), nil
+	}
 	if command == supervisorStatusCommand {
 		observation, cancel := context.WithTimeout(ctx, supervisorStatusObservationTimeout)
 		defer cancel()
@@ -523,20 +633,16 @@ func (s *workspaceSupervisor) execute(ctx context.Context, command string) (Stat
 			return s.snapshot(), err
 		}
 		defer s.sourceMu.Unlock()
-		s.setWaitStage("build-authority")
-		s.setPhase("stopping", nil)
 		// Admission survives the caller's deadline. The owner joins launch and
 		// completes disposal before releasing its process and workspace lock.
-		s.mu.Lock()
-		if s.shutdownRequested != nil {
-			select {
-			case <-s.shutdownRequested:
-			default:
-				close(s.shutdownRequested)
-			}
-		}
-		s.mu.Unlock()
+		s.admitShutdown()
+		s.setWaitStage("build-authority")
+		s.setPhase(launchStoppingPhase, nil)
 		s.sessionCancel()
+		if err := s.joinWatcher(ctx); err != nil {
+			s.failed(err)
+			return s.snapshot(), err
+		}
 		if err := s.runMu.LockContext(ctx); err != nil {
 			s.failed(err)
 			return s.snapshot(), err
@@ -546,7 +652,7 @@ func (s *workspaceSupervisor) execute(ctx context.Context, command string) (Stat
 		if err != nil {
 			s.failed(err)
 		} else {
-			s.setPhase("stopped", nil)
+			s.setPhase(launchStoppedPhase, nil)
 		}
 		if s.ownedCleanupComplete {
 			s.exitOnce.Do(func() { close(s.exit) })
@@ -564,7 +670,7 @@ func (s *workspaceSupervisor) statusResponse(ctx context.Context) Status {
 	}
 	status := s.snapshot()
 	s.sourceMu.Unlock()
-	if status.Phase != "ready" {
+	if status.Phase != buildReadyPhase {
 		return s.observeStatus(ctx, status)
 	}
 	client, descriptor, err := ConnectWorkspaceControl(ctx, status.Workspace, s.manager.options.Home, status.Generation)
@@ -586,7 +692,7 @@ func (s *workspaceSupervisor) statusResponse(ctx context.Context) Status {
 				ready, infoErr = archivePluginReady(info)
 			}
 			if infoErr != nil || !ready {
-				status.Phase = "error"
+				status.Phase = launchErrorPhase
 				status.LastError = workspaceError(infoErr)
 				if infoErr == nil {
 					status.LastError = devcontract.Fail(supervisorPluginFailureExitCode, "plugin_not_ready", fmt.Sprintf("archive plugin %s is not ready: phase %s", plugin.ID, info.Phase))
@@ -597,7 +703,7 @@ func (s *workspaceSupervisor) statusResponse(ctx context.Context) Status {
 		}
 		state, stateErr := readPluginState(ctx, client, plugin.ID)
 		if stateErr != nil {
-			status.Phase = "error"
+			status.Phase = launchErrorPhase
 			status.LastError = workspaceError(stateErr)
 			break
 		}
@@ -606,14 +712,8 @@ func (s *workspaceSupervisor) statusResponse(ctx context.Context) Status {
 		)
 		if state.LastError != nil || stage != "" || !state.Ready ||
 			state.Generation == "" || state.Mode != supervisorManagedMode {
-			status.Phase = "error"
-			status.LastError = state.LastError
-			if status.LastError == nil {
-				status.LastError = devcontract.Fail(supervisorPluginFailureExitCode, "plugin_not_ready", fmt.Sprintf(
-					"managed plugin %s is not ready: build=%s Vite=%s RPC=%s controllers=%s",
-					plugin.ID, state.BuildStatus, state.ViteStatus, state.RPCStatus, state.ControllerStatus,
-				))
-			}
+			status.Phase = launchErrorPhase
+			status.LastError = s.pluginFailure(plugin.ID, stage, state.LastError)
 			break
 		}
 	}
@@ -623,7 +723,7 @@ func (s *workspaceSupervisor) statusResponse(ctx context.Context) Status {
 	}
 	defer s.sourceMu.Unlock()
 	s.mu.Lock()
-	current := s.status.Phase == "ready" && !s.sessionCanceled() && sameManifest(s.status.Manifest, status.Manifest)
+	current := s.status.Phase == buildReadyPhase && !s.sessionCanceled() && sameManifest(s.status.Manifest, status.Manifest)
 	s.mu.Unlock()
 	if !current {
 		return s.busyStatus()
@@ -633,7 +733,7 @@ func (s *workspaceSupervisor) statusResponse(ctx context.Context) Status {
 
 func (s *workspaceSupervisor) busyStatus() Status {
 	status := s.snapshot()
-	if status.Phase == "ready" {
+	if status.Phase == buildReadyPhase {
 		status.Phase = "busy"
 		if status.WaitStage == "" {
 			status.WaitStage = "source-authority"
@@ -644,7 +744,8 @@ func (s *workspaceSupervisor) busyStatus() Status {
 		service.Ready = false
 		status.Services[role] = service
 	}
-	status.Health = RuntimeHealth{Liveness: "alive", Build: "unknown", Dependencies: "unknown", ServedSource: "unknown", Readiness: "unknown", HMR: "unverified", SourceReload: "unverified"}
+	status.Health = initialRuntimeHealth("alive", observationUnknown, observationUnknown)
+	status.Health.UI = documentUnobserved
 	return status
 }
 func (s *workspaceSupervisor) stopChildren(ctx context.Context) error {
@@ -673,14 +774,14 @@ func (s *workspaceSupervisor) stopChildren(ctx context.Context) error {
 	}
 	// Ask A08 to shut down each exact managed generation before host teardown.
 	s.setWaitStage("plugin-control")
-	controlCtx, cancelControl := context.WithTimeout(ctx, 30*time.Second)
-	if client, _, err := ConnectWorkspaceControl(controlCtx, s.workspace, s.manager.options.Home, s.generation); err == nil {
-		for _, plugin := range s.workspace.Manifest.Plugins {
-			_, _ = controlMutation(controlCtx, client, "plugin.dev.stop", map[string]string{"id": plugin.ID}, 30*time.Second)
-		}
-		client.Close()
+	if len(s.workspace.Manifest.Plugins) != 0 {
+		const pluginStopTimeout = 30 * time.Second
+		controlCtx, cancelControl := context.WithTimeout(ctx, pluginStopTimeout)
+		// RPC is advisory. The retained process groups below remain the
+		// disposal authority even if the exact host is already gone.
+		_ = s.stopManagedPlugins(controlCtx)
+		cancelControl()
 	}
-	cancelControl()
 	s.setWaitStage("managed-processes")
 	managedErr := s.stopManagedProcesses(ctx)
 	s.mu.Lock()
@@ -691,7 +792,7 @@ func (s *workspaceSupervisor) stopChildren(ctx context.Context) error {
 	s.mu.Unlock()
 	first := managedErr
 	failedStage := "managed-processes"
-	for _, role := range []string{"host", "vite"} {
+	for _, role := range []string{managedHostTarget, viteServiceRole} {
 		if child := children[role]; child != nil {
 			s.setWaitStage(role)
 			if err := child.stop(ctx); err != nil {
@@ -735,9 +836,13 @@ func (s *workspaceSupervisor) stopChildren(ctx context.Context) error {
 	if first != nil {
 		return errors.Join(first, s.feedbackShutdownError)
 	}
-	s.setWaitStage("discovery")
-	if err := s.clearHostDiscovery(ctx); err != nil {
-		return errors.Join(err, s.feedbackShutdownError)
+	// A pre-host refusal cannot have published discovery. In particular,
+	// never try to retire a different generation left by a previous run.
+	if s.hostCaptureReady != nil || children[managedHostTarget] != nil {
+		s.setWaitStage("discovery")
+		if err := s.clearHostDiscovery(ctx); err != nil {
+			return errors.Join(err, s.feedbackShutdownError)
+		}
 	}
 	s.mu.Lock()
 	for role, child := range children {

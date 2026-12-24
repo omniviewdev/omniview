@@ -8,11 +8,14 @@ import (
 	"os"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 )
+
+const modulesProducer = "modules"
 
 // GenerateBindings uses the canonical task through the staged graph producer.
 // Collection, worktree, profile and exact stopped-process guards stay held until
@@ -111,7 +114,7 @@ func (m *Manager) GenerateBindings(ctx context.Context, name string, output io.W
 	return "", fmt.Errorf("selected workspace has no bindings producer")
 }
 
-// ReconcileOutput preserves only the explicitly selected staged producer. It
+// ReconcileOutput preserves only the explicitly selected producer boundary. It
 // holds the same stopped/profile/worktree guards as other managed writers.
 func (m *Manager) ReconcileOutput(ctx context.Context, name, consumer, producer, preserveAt string) (devoutputs.Reconciliation, error) {
 	w, unlock, err := m.linkWorkspace(ctx, name)
@@ -119,5 +122,38 @@ func (m *Manager) ReconcileOutput(ctx context.Context, name, consumer, producer,
 		return devoutputs.Reconciliation{}, err
 	}
 	defer unlock()
+	selected := false
+	switch producer {
+	case modulesProducer, ownershipViteCache, ownershipViteLoaderCache, typescriptCacheProducer:
+		j, journalErr := loadLinkJournal(w)
+		if os.IsNotExist(journalErr) {
+			journalErr = nil
+		}
+		plan, planErr := preservationComposition(w, j, journalErr)
+		if planErr != nil {
+			return devoutputs.Reconciliation{}, planErr
+		}
+		selected = producer == modulesProducer && consumer == w.Root
+		for _, pkg := range plan.Packages {
+			if consumer == pkg.Path {
+				selected = true
+				break
+			}
+		}
+	default:
+		requests, planErr := appendBuildProducers(nil, w)
+		if planErr != nil {
+			return devoutputs.Reconciliation{}, planErr
+		}
+		for _, request := range requests {
+			if request.Consumer == consumer && string(request.Producer) == producer {
+				selected = true
+				break
+			}
+		}
+	}
+	if !selected {
+		return devoutputs.Reconciliation{}, devcontract.Fail(workspaceConflictExit, "ownership_conflict", "preservation requires an exact selected producer and consumer pair")
+	}
 	return devoutputs.Reconcile(ctx, w.ResolvedWorkspace, consumer, producer, preserveAt)
 }

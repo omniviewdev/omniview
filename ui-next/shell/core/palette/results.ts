@@ -1,7 +1,9 @@
+import { highlightText as highlight, splitMatchedText as partsOf, type TextMatchRange as Range } from '@omniviewdev/kit';
 import { isObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
-import { highlight, partsOf } from './match';
-import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type Range, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type TabId, type Tone } from './types';
+import { keyFits, member, normaliseSubject } from '../tabs/subject';
+import type { VisualSubject } from '../tabs/types';
+import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type Suggestion, type TabId, type Tone } from './types';
 
 // A provider's candidate becomes a row only through here (ch16 S63, S68). What a plugin hands over is not trusted: a candidate that is not valid data is dropped (and counted by the
 // caller), and what is kept is a frozen copy the plugin can no longer change, its route in canonical form and the argument of its command copied deep. A row is DATA: the label cut at
@@ -13,6 +15,7 @@ export type Owner = {
   readonly plugin: string;
   readonly pluginName?: string | undefined;
   readonly pluginIcon?: string | undefined;
+  readonly pluginBrand?: string | undefined;
   readonly section: SectionId;
 };
 
@@ -27,21 +30,28 @@ export type Cand = {
   readonly kind: ResultKind;
   readonly title: string;
   readonly context: string;
+  readonly resourceContext?: Row['resourceContext'];
   readonly matchContext: string | undefined;
   readonly keywords: string;
-  /** Other names of the row, apart by spaces: never drawn (match.ts). */
   readonly aliases: string;
   readonly icon: string;
   readonly tone: Tone;
+  /** The brand mark of the row (`Candidate.brand`), or that of its plugin where the row has no glyph of its own. */
+  readonly brand: string | undefined;
+  /** What the row is about, for its glyph (`Candidate.subject`), read: a closed, bounded copy, or none. */
+  readonly subject: VisualSubject | undefined;
   readonly noun: string;
   readonly route: Route | undefined;
   readonly reveal: Json | undefined;
+  readonly openRef?: string | undefined;
+  readonly rank?: number | undefined;
   readonly command: CommandRef | undefined;
   readonly tab: TabId | undefined;
   readonly into: Into | undefined;
   /** The reason the row cannot open or run; absent when it can. */
   readonly unavailable: string | undefined;
   readonly shortcut: string | undefined;
+  readonly suggestion: Suggestion | undefined;
   readonly order: number | undefined;
 };
 
@@ -105,7 +115,11 @@ function readCommand(raw: unknown): CommandRef | undefined {
     return undefined;
   }
 
-  return Object.freeze({ id, ...(arg === undefined ? {} : { arg }), ...(target === undefined ? {} : { target }), ...(raw.keepOpen === true ? { keepOpen: true } : {}) });
+  return Object.freeze({
+    id, ...(arg === undefined ? {} : { arg }), ...(target === undefined ? {} : { target }),
+    ...(raw.keepOpen === true ? { keepOpen: true } : {}),
+    ...(raw.requireReselection === true ? { requireReselection: true } : {}),
+  });
 }
 
 function readInto(raw: unknown): Into | undefined {
@@ -161,7 +175,8 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     return undefined;
   }
 
-  if (isOpener(kind) && kind !== 'tab' && route === undefined) {
+  const openRef = owner.plugin === 'host' && kind === 'resource' && route === undefined ? nonEmpty(raw.openRef) : undefined;
+  if (isOpener(kind) && kind !== 'tab' && route === undefined && openRef === undefined) {
     return undefined;
   }
 
@@ -170,6 +185,14 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
   const aliases = optional(raw.aliases);
   const matchContext = typeof raw.matchContext === 'string' ? raw.matchContext : undefined;
   const shortcut = nonEmpty(raw.shortcut);
+  const offered = isObject(raw.suggestion) ? raw.suggestion : undefined;
+  const accept = readCommand(offered?.accept);
+  const chord = nonEmpty(offered?.chord);
+  const suggestion = kind === 'command' && accept !== undefined && chord !== undefined ? Object.freeze({ chord, accept }) : undefined;
+  const metadata = openRef !== undefined && isObject(raw.resourceContext) ? raw.resourceContext : undefined;
+  const kindLabel = nonEmpty(metadata?.kindLabel);
+  const scope = optional(metadata?.scope);
+  const connection = optional(metadata?.connection);
   return Object.freeze({
     key: `${owner.provider}|${id}`,
     id,
@@ -178,20 +201,26 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     section: owner.section,
     kind,
     title,
-    context: optional(raw.context),
+    context: kindLabel === undefined ? optional(raw.context) : `${kindLabel}${scope === '' ? '' : `, ${scope}`}${connection === '' ? '' : `, ${connection}`}`,
+    ...(kindLabel === undefined ? {} : { resourceContext: Object.freeze({ kindLabel, kindVisual: member(metadata?.kindVisual, keyFits), scope, connection }) }),
     matchContext,
     keywords,
     aliases,
     icon: nonEmpty(raw.icon) ?? owner.pluginIcon ?? '',
     tone: isTone(raw.tone) ? raw.tone : 'neutral',
+    brand: nonEmpty(raw.brand) ?? (nonEmpty(raw.icon) === undefined ? owner.pluginBrand : undefined),
+    subject: normaliseSubject(raw.subject),
     noun: nonEmpty(raw.noun) ?? NOUNS[kind],
     route,
     reveal,
+    ...(openRef === undefined ? {} : { openRef }),
+    ...(owner.plugin === 'host' && typeof raw.rank === 'number' && Number.isFinite(raw.rank) ? { rank: raw.rank } : {}),
     command,
     tab,
     into: kind === 'command' || kind === 'tool' ? undefined : readInto(raw.into),
     unavailable: reason,
     shortcut,
+    suggestion,
     order: typeof raw.order === 'number' && Number.isFinite(raw.order) ? raw.order : undefined,
   });
 }
@@ -236,6 +265,10 @@ function actionOf(cand: Cand): RowAction {
     return { type: 'run', command: cand.command };
   }
 
+  if (cand.openRef !== undefined) {
+    return { type: 'resolve', ref: cand.openRef };
+  }
+
   const destination = cand.route === undefined ? undefined : Object.freeze({ route: cand.route, ...(cand.reveal === undefined ? {} : { reveal: cand.reveal }) });
   if (cand.tab !== undefined) {
     return { type: 'activate', tab: cand.tab, destination };
@@ -253,7 +286,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     availability = options.availability(cand.route);
   }
 
-  const marks = options.words.length === 0 ? { title: [], context: [] } : highlight(options.words, cand.title, cand.context);
+  const marks = options.words.length === 0 ? { title: [], context: [] } : highlight(options.words, cand.title, cand.context, cand.openRef === undefined);
   return Object.freeze({
     id: `${options.section}|${cand.key}`,
     key: cand.key,
@@ -262,7 +295,8 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     noun: cand.noun,
     title: labelOf(cand.title, marks.title),
     context: labelOf(cand.context, marks.context),
-    tile: cand.icon === '' ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone }),
+    ...(cand.resourceContext === undefined ? {} : { resourceContext: cand.resourceContext }),
+    tile: cand.icon === '' && cand.subject === undefined ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone, ...(cand.subject === undefined ? {} : { subject: cand.subject }), ...(cand.brand === undefined ? {} : { brand: cand.brand }) }),
     plugin: cand.plugin,
     route: cand.route,
     action: Object.freeze(actionOf(cand)),
@@ -272,6 +306,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     // A row that cannot be entered is one a plugin that is failing or starting would answer nothing for (S65): only an available one opens inward.
     into: availability.state === 'available' ? cand.into : undefined,
     shortcut: cand.shortcut,
+    suggestion: cand.shortcut === undefined ? cand.suggestion : undefined,
     name: nameOf(cand.noun, cand.title, cand.context, availability),
     score: options.score,
   });
@@ -308,6 +343,7 @@ export function ownRow(fields: OwnRow): Row {
     inert: false,
     into: undefined,
     shortcut: undefined,
+    suggestion: undefined,
     // A source row says what the source is doing in its word (Searching…, Unavailable, Partial results), and the name says the same word: the state the model keeps for it is not what a person reads.
     name: fields.word === '' ? nameOf(NOUNS[fields.kind], fields.title, fields.context, fields.availability) : [`${NOUNS[fields.kind]}: ${fields.title}`, fields.context, fields.word].filter((part) => part !== '').join(', '),
     score: 0,

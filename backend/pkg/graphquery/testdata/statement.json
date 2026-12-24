@@ -1,0 +1,197 @@
+{
+  "envelopeVersion": 3,
+  "envelope": {
+    "version": 3,
+    "columns": [
+      {
+        "name": "p.name",
+        "type": "string"
+      },
+      {
+        "name": "r",
+        "type": "edge"
+      },
+      {
+        "name": "d.name",
+        "type": "string"
+      }
+    ],
+    "rows": [
+      [
+        {
+          "string": "web-0"
+        },
+        {
+          "edge": 0
+        },
+        {
+          "string": "node-1"
+        }
+      ],
+      [
+        {
+          "string": "web-0"
+        },
+        {
+          "edge": 1
+        },
+        {
+          "string": "rs-1"
+        }
+      ]
+    ],
+    "graph": {
+      "nodes": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority:c1",
+                "type": "pods",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "default"
+                  }
+                ],
+                "id": "web-0"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+          },
+          "from": "1700000003000009",
+          "to": "",
+          "fromGap": "",
+          "toGap": "",
+          "labels": {
+            "rev": "4"
+          },
+          "withheldLabels": [],
+          "attributes": null,
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority:c1",
+                "type": "nodes",
+                "scope": [],
+                "id": "node-1"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"nodes\",[],\"node-1\"]"
+          },
+          "from": "1700000000000001",
+          "to": "",
+          "fromGap": "",
+          "toGap": "",
+          "labels": {
+            "rev": "1"
+          },
+          "withheldLabels": [],
+          "attributes": null,
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority:c1",
+                "type": "replicasets",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "default"
+                  }
+                ],
+                "id": "rs-1"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"replicasets\",[[\"namespace\",\"default\"]],\"rs-1\"]"
+          },
+          "from": "1700000000000003",
+          "to": "",
+          "fromGap": "",
+          "toGap": "",
+          "labels": {
+            "rev": "1"
+          },
+          "withheldLabels": [],
+          "attributes": null,
+          "unresolved": false
+        }
+      ],
+      "edges": [
+        {
+          "source": 0,
+          "target": 1,
+          "type": "runs_on",
+          "label": "",
+          "sense": "forward",
+          "origin": "stored",
+          "from": "1700000000000005",
+          "to": "",
+          "fromGap": "",
+          "toGap": ""
+        },
+        {
+          "source": 2,
+          "target": 0,
+          "type": "owns",
+          "label": "",
+          "sense": "inverse",
+          "origin": "stored",
+          "from": "1700000000000005",
+          "to": "",
+          "fromGap": "",
+          "toGap": ""
+        }
+      ]
+    },
+    "meta": {
+      "asOf": "1700000005000013",
+      "live": true,
+      "complete": true,
+      "truncated": [],
+      "cuts": [],
+      "limitReached": false,
+      "partial": false,
+      "unobserved": [],
+      "unobservedTotal": 0,
+      "maxRows": 100,
+      "boundedInstants": false
+    }
+  },
+  "diagnostic": null,
+  "cost": {
+    "rounds": 2,
+    "operations": 2,
+    "anchors": 1,
+    "rows": 100
+  },
+  "budget": {
+    "unbounded": true,
+    "rounds": 0,
+    "operations": 0,
+    "anchors": 0,
+    "rows": 0
+  },
+  "settled": "1700000004000011",
+  "skipped": []
+}

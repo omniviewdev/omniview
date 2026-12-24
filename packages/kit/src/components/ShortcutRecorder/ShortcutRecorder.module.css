@@ -1,0 +1,31 @@
+@layer ov.components {
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* The field is a face that holds keycaps: the keyboard's focus rings it like any field, and it is one tab stop. */
+  .field {
+    display: flex;
+    align-items: center;
+    min-height: var(--ov-control-height);
+    cursor: text;
+  }
+
+  .placeholder {
+    color: var(--ov-fg-muted);
+  }
+
+  .message {
+    color: var(--ov-error-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .controls {
+    display: flex;
+    gap: var(--ov-spacing-8);
+  }
+}

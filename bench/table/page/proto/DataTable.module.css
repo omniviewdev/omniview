@@ -1,0 +1,497 @@
+@layer ov.components {
+  /* The scroll region: the one element that scrolls, named by the caller. It fills what its parent gives it. The row height lives
+     here so the probe, the rows and the header read one expression: a row is the density token or what its text needs, whichever is
+     more, so a larger text size grows rows instead of clipping them (design 13 T2). */
+  .region {
+    --_row-height: max(var(--ov-row-height), calc(var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+
+    position: relative;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    max-height: var(--_max-height, none);
+    overflow: auto;
+    scroll-padding-inline: var(--_cover-start, 0) var(--_cover-end, 0);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .region[data-ov-lines='2'] {
+    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+  }
+
+  /* A table that declares the glyph that leads its identity cell (`rowGlyph`) has rows as tall as the tile and the cell padding, which is what the mock's identity rows are (28 px: a 20 px tile and 4 px each side). The probe reads this, so the placeholders and the windowed rows keep one height. */
+  .region[data-ov-glyph='20'] {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the identity tile is 20 px, outside the spacing scale */
+    --_row-height: max(var(--ov-row-height), calc(20px + 2 * var(--ov-row-pad)));
+  }
+
+  .region[data-ov-glyph='20'][data-ov-lines='2'] {
+    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+  }
+
+  .region:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* One invisible element that is as tall as a row: the table reads the row height from it, and is told when it changes (a density or
+     text size change), so no row is ever measured. */
+  .probe {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 0;
+    height: var(--_row-height);
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* Fixed layout: the columns have the widths the planner gave them, and the table is as wide as their sum, so it fits its container or
+     scrolls sideways. The header is sticky; no row is. */
+  .table {
+    box-sizing: border-box;
+    width: var(--_table-width, 100%);
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    text-align: left;
+  }
+
+  .col {
+    width: var(--_width, auto);
+  }
+
+  /* A cell is one line (design 14 E1). Only the cells of the flexible columns clip, and with an ellipsis (base.css 1275, the mock's `.fx`):
+     a fixed column has the width of its content, and a header is never cut, because the fit never takes a column below its header text.
+     A clip on every cell cut a fixed value whose face was wider than its declared width ("10/..." where the mock draws "10/10") and
+     cut the focus ring of the sort button down to two bars. */
+  .head,
+  .cell {
+    box-sizing: border-box;
+    white-space: nowrap;
+  }
+
+  .cell[data-ov-flexible] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A word that names a column for assistive technology and draws nothing: the mock's `.visually-hidden` (base.css 1592). */
+  .hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the visually hidden box takes its own pixel back (the mock's rule) */
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* The header cell, sticky to the top of the region. */
+  .head {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    height: var(--ov-table-header-height);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset is the one value outside the spacing scale (design 13, tokens/manifest.ts SPACING) */
+    padding: var(--ov-row-pad) 10px;
+    border-bottom: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg-muted);
+    font-weight: 400;
+    text-align: left;
+  }
+
+  .head:first-child,
+  .cell:first-child {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge inset of the first and last cell (design 13) */
+    padding-inline-start: 12px;
+  }
+
+  .head:last-child,
+  .cell:last-child {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge inset of the first and last cell (design 13) */
+    padding-inline-end: 12px;
+  }
+
+  .head[data-ov-sortable] {
+    padding-block: 0;
+  }
+
+  /* The sort control: a native button that is the header's text, with the arrow of the active direction after it. Its box is the row
+     target and it has the radius of a control, so that its focus ring follows it (base.css 1229, 1243); the arrow keeps the icon colour
+     at rest, on hover and in focus: only the word changes on hover. */
+  .sort {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--ov-spacing-4);
+    max-width: 100%;
+    min-height: var(--ov-row-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: inherit;
+  }
+
+  .sort svg {
+    color: var(--ov-icon);
+  }
+
+  .sort:hover {
+    color: var(--ov-fg);
+  }
+
+  .sort:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .cell {
+    height: var(--_row-height);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact), and the cell inset 10 px is outside the spacing scale */
+    padding: var(--ov-row-pad) 10px;
+    background-color: transparent;
+    vertical-align: middle;
+  }
+
+  /* The first row of a group draws a rule above itself in the cell's own box (a background, so it takes no height and leaves the pinned edges' shadows alone): the rows of one group read together. */
+  .row[data-ov-group='start'] > .cell {
+    --_group-line: linear-gradient(to bottom, var(--ov-border-control) 1px, transparent 1px);
+    background-image: var(--_group-line);
+  }
+
+  /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row
+     that is taller than the virtualizer thinks drifts out of place (base.css 1317, 1615). */
+  .cell:has(> button),
+  .cell:has(> [data-ov-part='sensitive-value']) {
+    padding-block: 0;
+  }
+
+  /* The cell of a flexible column clips, and a row as tall as its button leaves the button's focus ring (2 px, 2 px off the button) no room: the clip cut it to two vertical bars. A cell that holds the part does not clip: the part is
+     as wide as its place at most (`max-inline-size: 100%`) and cuts its own value, so nothing of it passes the cell's edge. */
+  .cell[data-ov-flexible]:has(> [data-ov-part='sensitive-value']) {
+    overflow: visible;
+  }
+
+  /* A value that is shown (SensitiveValue) is one line in a row, cut at the end of its column with an ellipsis, whatever it holds: a field that wraps or has seven lines would make the row taller than the virtualizer thinks. The part's
+     own line is a row target high (its field has the row padding in it), which the cell's padding above would add to; Copy has all of the value, and a tip never has it. */
+  .cell [data-ov-part='sensitive-value'] [data-ov-part='value'] {
+    max-block-size: none;
+    overflow-y: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A row is as tall as the table says, whatever a consumer puts in a cell: the virtualizer places rows by that height, and a row that is
+     taller than it thinks drifts out of place. The kit's parts that carry words in a cell (a state, a chip, a kind) stand on the cell's
+     baseline and leave its line 16 px tall by themselves. Two things a consumer writes need a guard. A run set in another face (a code run,
+     a span in the code face) has an ascent and a descent of its own, which at the cell's 16 px line put its line a pixel past the cell's in
+     an engine that rounds them to whole pixels (Chromium): it stands on the cell's baseline and adds no line height of its own. A span is
+     guarded by the weakest rule there is (no specificity at all), so that the line height a part or a consumer sets on its own span wins,
+     and a span that cuts its own text (`data-ov-clip`: a name cut in the middle) keeps the line it was given, which its clip box is. A glyph
+     placed straight in a cell is centred on the capitals of the words beside it (Icon), which in Chromium puts a 16 px glyph a quarter of a
+     pixel below the 16 px line and grows the row by as much: in a cell it fills its line instead, which is the same place within that
+     quarter of a pixel. */
+  .cell code,
+  :where(.cell) > :where(span:not([data-ov-clip])) {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the run adds no height to the cell's line: the line is the cell's */
+    line-height: 1;
+  }
+
+  .cell > svg[data-ov-size] {
+    vertical-align: top;
+  }
+
+  .cell[data-ov-align='end'],
+  .head[data-ov-align='end'] {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  /* The selection column: the checkbox is the row target (24 px, 22 compact) around a 16 px mark. */
+  .head[data-ov-kind='select'],
+  .cell[data-ov-kind='select'] {
+    padding-block: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge and 10 px cell insets are outside the spacing scale (design 13) */
+    padding-inline: 12px 10px;
+  }
+
+  .check {
+    position: relative;
+    display: inline-grid;
+    appearance: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--ov-row-target);
+    height: var(--ov-row-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    cursor: pointer;
+    vertical-align: middle;
+  }
+
+  .check:not([aria-disabled='true']):hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  /* The mark: a 16 px box with the radius of a control, an island fill and the raised edge when off; accent, edge and all, when on or
+     mixed (base.css 1138-1139). */
+  .check::before {
+    content: '';
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-island);
+  }
+
+  .check:checked::before,
+  .check:indeterminate::before {
+    border-color: var(--ov-accent);
+    background-color: var(--ov-accent);
+  }
+
+  /* The mark: a check or a dash, drawn as a second pseudo-element over the box, so a checkbox is one element. */
+  .check::after {
+    content: '';
+    position: absolute;
+    width: 8px;
+    height: 4px;
+    border-inline-start: 2px solid var(--ov-fg-over-accent);
+    border-block-end: 2px solid var(--ov-fg-over-accent);
+    opacity: 0;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+
+  .check:checked::after {
+    opacity: 1;
+  }
+
+  .check:indeterminate::after {
+    height: 0;
+    border-inline-start: 0;
+    opacity: 1;
+    transform: none;
+  }
+
+  .check:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
+     appear 250 ms after they mount, with a 150 ms fade, so a fast read never flashes them; under reduced motion the 250 ms stays and the fade goes (the first-load skeleton's rule). */
+  .cell[data-ov-align='end'] > [data-ov-bar] {
+    margin-inline-start: auto;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .table[data-ov-loading] > tbody {
+    animation: reveal-fade 150ms ease-out 250ms both;
+  }
+
+  @keyframes reveal-fade {
+    from {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    to {
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+
+  :where(:root[data-ov-motion='reduced']) .table[data-ov-loading] > tbody {
+    visibility: hidden;
+    animation: reveal-step 0s linear 250ms forwards;
+  }
+
+  @keyframes reveal-step {
+    to {
+      visibility: visible;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .table[data-ov-loading] > tbody {
+      visibility: hidden;
+      animation: reveal-step 0s linear 250ms forwards;
+    }
+  }
+
+  /* Unavailable for a reason (`selection.disabledReason`): the disabled roles on the mark, as the Checkbox part paints its own, never opacity, and no hover (the hover rule above leaves it out, as the Checkbox part's does). The column keeps its width and the
+     checkbox stays a Tab stop, so that nothing moves when selecting goes and comes back. */
+  .check[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .check[aria-disabled='true']::before,
+  .check[aria-disabled='true']:checked::before,
+  .check[aria-disabled='true']:indeterminate::before {
+    border-color: var(--ov-border-disabled);
+    background-color: var(--ov-bg-island);
+  }
+
+  .check[aria-disabled='true']::after {
+    border-color: var(--ov-icon-disabled);
+  }
+
+  /* The rows above and below the mounted window: one empty cell as tall as the rows it stands for. */
+  .spacer > td {
+    height: var(--_height, 0);
+    padding: 0;
+    border: 0;
+  }
+
+  /* Hover is the pointer's, never React's: a row under the pointer paints only when a click on it does something. */
+  .table[data-ov-activatable] .row {
+    cursor: pointer;
+  }
+
+  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  .row[data-ov-selected] > .cell {
+    background-color: var(--ov-selection-inactive);
+    color: var(--ov-fg);
+  }
+
+  .region:focus-within .row[data-ov-selected] > .cell {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  /* Pinned columns stay at the start edge while the region scrolls sideways, and the commands that end a row at the end edge. Only cells are sticky, never
+     rows; the offsets are the table's, written once for the table, not once for a cell. */
+  .head[data-ov-pin],
+  .cell[data-ov-pin] {
+    position: sticky;
+    z-index: 1;
+    background-color: var(--ov-bg-island);
+  }
+
+  .head[data-ov-pin] {
+    z-index: 3;
+  }
+
+  .head[data-ov-pin='0'],
+  .cell[data-ov-pin='0'] {
+    inset-inline-start: var(--_pin-0, 0);
+  }
+
+  .head[data-ov-pin='1'],
+  .cell[data-ov-pin='1'] {
+    inset-inline-start: var(--_pin-1, 0);
+  }
+
+  .head[data-ov-pin='2'],
+  .cell[data-ov-pin='2'] {
+    inset-inline-start: var(--_pin-2, 0);
+  }
+
+  .head[data-ov-pin='3'],
+  .cell[data-ov-pin='3'] {
+    inset-inline-start: var(--_pin-3, 0);
+  }
+
+  .head[data-ov-pin='4'],
+  .cell[data-ov-pin='4'] {
+    inset-inline-start: var(--_pin-4, 0);
+  }
+
+  .row[data-ov-selected] > .cell[data-ov-pin] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .region:focus-within .row[data-ov-selected] > .cell[data-ov-pin] {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's
+     while the table scrolls at all (the planner pins the end only then). */
+  .region[data-ov-scrolled] .head[data-ov-edge],
+  .region[data-ov-scrolled] .cell[data-ov-edge] {
+    box-shadow: inset -1px 0 0 var(--ov-border-raised);
+  }
+
+  .head[data-ov-pin='end'],
+  .cell[data-ov-pin='end'] {
+    inset-inline-end: 0;
+    box-shadow: inset 1px 0 0 var(--ov-border-raised);
+  }
+
+  /* ---- the prototypes of bench/table (everything above is the kit's, as of 9b0c1155b) ---------------------------------------------- */
+
+  /* The resize handle: a native button on the end edge of a header cell. The header cell is sticky, so it is the handle's containing block. */
+  .resize {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .resize:hover,
+  .resize:focus-visible {
+    background-image: linear-gradient(to right, transparent 3px, var(--ov-border-raised) 3px, var(--ov-border-raised) 5px, transparent 5px);
+  }
+
+  /* The guide of the end-only strategy: one fixed element that a transform moves. */
+  .guide {
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    z-index: 20;
+    width: 2px;
+    background-color: var(--ov-accent);
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .guide[hidden] {
+    display: none;
+  }
+
+  /* The orthogonal toggle: the engine skips the layout and paint of what is out of view. TanStack's guide gives it for the rows of a
+     resizing table ("a live column resize only lays out the rows actually on screen"). Its intrinsic size is the row's own height, so the
+     table's height does not change while a row is skipped. */
+  .region[data-ov-cv='row'] .row {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--_row-height);
+  }
+
+  .region[data-ov-cv='cell'] .cell {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--_row-height);
+  }
+}

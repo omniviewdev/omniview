@@ -1,13 +1,15 @@
 import React from 'react';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitFor } from '../../../tests/waitFor';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
-import { MAX_LINGERING_VIEWS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, VIEW_LINGER_MS } from '../../viewdata/limits';
 import { useResources, type AcquiredResourcePage } from './useResources';
 import { useResolvedResourceTarget } from './useResolvedResourceTarget';
 import { useResource } from './useResource';
 import { useResourceGroups } from './useResourceGroups';
 import { useResourceTypes } from './useResourceTypes';
+import { ResourcePrefetchScope } from './prefetchScope';
 import { useResourceType } from './useResourceType';
 import { useResourceMutations } from './useResourceMutations';
 import { useExecuteAction } from './useResourceActions';
@@ -101,7 +103,7 @@ const row: HostRecord = {
       },
     },
     coverage: { kind: 'complete', paths: [] },
-    body: { kind: 'uint64', value: '18446744073709551615' },
+    body: '18446744073709551615', bodyKinds: 'uint64',
     representation: { id: 'raw', revision: 'r' },
   },
 };
@@ -136,6 +138,7 @@ function source() {
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => snapshot,
+    recordCount: () => snapshot.records.size,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -143,6 +146,7 @@ function source() {
       };
     },
     refresh: vi.fn().mockResolvedValue(undefined),
+    visible: vi.fn(),
     close: vi.fn(),
     publish(nextSnapshot: typeof snapshot) {
       snapshot = nextSnapshot;
@@ -168,7 +172,7 @@ function denied<T>(message: string) {
 
 const podsRoute = { connection: 'c' };
 const catalogKey = ['provider', 'resource-v2', 'catalog', podsRoute];
-const catalogOf = (label: string, revision = 'ovc1.binding.native') => ({
+const catalogOf = (label: string, revision = 'catalog-1') => ({
   provider: 'provider',
   revision,
   types: [{ type: 'pods', displayName: label }],
@@ -191,12 +195,10 @@ const targetOf = (targetId: string) => ({
   authority: { continuity: 'connectionLocal', limitations: [] },
   catalogRevision: 'catalog-1',
 });
-/** A long-lived screen outlives the catalog's 30 second freshness window. */
+/** Mark the cached catalog stale without refetching it, as an invalidation does while no screen observes it. */
 function ageCatalog(client: QueryClient) {
   act(() => {
-    for (const query of client.getQueryCache().findAll({ queryKey: catalogKey })) {
-      client.setQueryData(query.queryKey, query.state.data, { updatedAt: 1 });
-    }
+    void client.invalidateQueries({ queryKey: catalogKey, refetchType: 'none' });
   });
 }
 /**
@@ -209,7 +211,9 @@ function refocus(client: QueryClient) {
   });
 }
 
-const collectionKey = [...resourceQueryKeys.list('provider', request), 'collection', 'ifSupported'];
+const collectionKey = [...resourceQueryKeys.all('provider'), 'collection', {
+  targetId: request.targetId, target: request.request.target, updates: 'ifSupported',
+}, 1];
 /** A complete snapshot of the collection's one row. */
 const complete = () => ({
   viewGeneration: 'g1',
@@ -233,16 +237,24 @@ const requestOn = (connection: string): HostEnumerateRequest => ({
   request: { ...request.request, target: { ...request.request.target, route: { connection } } },
 });
 /** Every open yields a new view. The returned list holds the views in the order they were opened. */
+/** Every open answers a view of its own, which holds a complete snapshot. */
 function openFreshViews() {
   const opened: Array<ReturnType<typeof source>> = [];
   native.open.mockImplementation(async () => {
     const view = source();
+    view.publish(complete());
     opened.push(view);
     return view;
   });
   return opened;
 }
-type Committed = { resources: { isSuccess: boolean }; acquired?: AcquiredResourcePage };
+type Committed = {
+  resources: { isSuccess: boolean };
+  acquired?: AcquiredResourcePage;
+  source?: HostSourceStatus;
+  isLive: boolean;
+  isSynced: boolean;
+};
 /** Mount a collection, keeping what every committed render returned. */
 function mountRecorded(wrapper: Wrapper) {
   const commits: Committed[] = [];
@@ -260,7 +272,8 @@ function mountRecorded(wrapper: Wrapper) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // Match the hook poll interval so successive query notifications need not wait for 20 ms ticks.
+  vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 });
   vi.clearAllMocks();
   native.phase = 'connected';
   native.generation = 1;
@@ -299,7 +312,7 @@ it('waits for a complete collection snapshot, then applies source changes', asyn
     targetId: 'target',
     target: request.request.target,
     updates: 'ifSupported',
-  });
+  }, expect.any(AbortSignal));
   expect(hook.result.current.resources.isPending).toBe(true);
   expect(native.enumerate).not.toHaveBeenCalled();
   act(() =>
@@ -467,34 +480,40 @@ it('surfaces a failed source view open as a query error', async () => {
   client.clear();
 });
 
-it('closes a view that opens while it lingers once its linger ends', async () => {
+it('cancels an open that the host has not answered when its last observer leaves, and closes a view that opened all the same', async () => {
   const pending = Promise.withResolvers<ReturnType<typeof source>>();
   native.open.mockReturnValue(pending.promise);
   const { client, wrapper } = setup();
-  const hook = mountCollection(wrapper);
+  const first = mountCollection(wrapper);
+  const second = mountCollection(wrapper);
   await waitFor(() => expect(native.open).toHaveBeenCalledTimes(1));
-  hook.unmount();
+  const signal = native.open.mock.calls[0][2] as AbortSignal;
+  first.unmount();
+  await settle();
+  expect(signal.aborted, 'another observer still waits for it').toBe(false);
+  second.unmount();
+  await settle();
+  expect(signal.aborted).toBe(true);
+  // The host had answered already: its view is closed, and no page is told of it.
   const view = source();
   pending.resolve(view);
   await settle();
-  expect(view.close).not.toHaveBeenCalled();
-  await advance(VIEW_LINGER_MS);
   expect(view.close).toHaveBeenCalledTimes(1);
   client.clear();
 });
 
-it('closes a view that opens after its linger ended as soon as it opens', async () => {
-  const pending = Promise.withResolvers<ReturnType<typeof source>>();
-  native.open.mockReturnValue(pending.promise);
+it('closes a view that has told nothing yet as soon as its last observer leaves, and opens afresh on return', async () => {
+  const opened = openFreshViews();
   const { client, wrapper } = setup();
   const hook = mountCollection(wrapper);
-  await waitFor(() => expect(native.open).toHaveBeenCalledTimes(1));
-  hook.unmount();
-  await advance(VIEW_LINGER_MS);
-  const view = source();
-  pending.resolve(view);
   await settle();
-  expect(view.close).toHaveBeenCalledTimes(1);
+  act(() => opened[0].publish({ records: new Map(), status: status('opening'), complete: false }));
+  hook.unmount();
+  await settle();
+  expect(opened[0].close).toHaveBeenCalledTimes(1);
+  mountCollection(wrapper);
+  await settle();
+  expect(opened).toHaveLength(2);
   client.clear();
 });
 
@@ -517,7 +536,10 @@ it('renders the rows a released view still holds in the first commit of a remoun
   expect(commits[0].resources.isSuccess).toBe(true);
   expect(commits[0].acquired?.page.records).toBe(records);
   expect(second.result.current.acquired?.page.records).toBe(records);
-  await waitFor(() => expect(second.result.current.isLive).toBe(true));
+  expect(commits[0]).toMatchObject({ isLive: false, isSynced: false, isSyncing: true });
+  // The refetch below needs the view the effect publishes, and the query that comes with it replaces the rows the first commit had on loan.
+  await waitFor(() => expect(second.result.current.resources.isPlaceholderData).toBe(false));
+  expect(second.result.current.isLive).toBe(true);
   expect(native.open).toHaveBeenCalledTimes(1);
   expect(view.close).not.toHaveBeenCalled();
   // The page the view holds is the page rendered: nothing is written back, and it keeps its identity.
@@ -529,6 +551,25 @@ it('renders the rows a released view still holds in the first commit of a remoun
   });
   expect(view.refresh).toHaveBeenCalledTimes(1);
   expect(native.open).toHaveBeenCalledTimes(1);
+  second.unmount();
+  client.clear();
+});
+
+it('reports the status of a view that stayed open in the first commit of a remount', async () => {
+  const view = source();
+  native.open.mockResolvedValue(view);
+  const { client, wrapper } = setup();
+  const first = mountCollection(wrapper);
+  await waitFor(() => expect(native.open).toHaveBeenCalledTimes(1));
+  act(() => view.publish(complete()));
+  await waitFor(() => expect(first.result.current.isSynced).toBe(true));
+  first.unmount();
+  await advance(1_000);
+  const { hook: second, commits } = mountRecorded(wrapper);
+  // Live and synced from the first commit, not one commit later when the observing effect publishes the same status.
+  expect(commits[0]).toMatchObject({ isLive: true, isSynced: true, source: { state: 'following' } });
+  await settle();
+  expect(commits.every((commit) => commit.isLive && commit.isSynced)).toBe(true);
   second.unmount();
   client.clear();
 });
@@ -550,6 +591,7 @@ it('does not hand the rows of a lingering view to a disabled mount', async () =>
   );
   expect(second.result.current.resources.data).toBeUndefined();
   expect(second.result.current.acquired).toBeUndefined();
+  expect(second.result.current.source).toBeUndefined();
   // Once enabled it takes the lingering view over, without opening another.
   second.rerender({ enabled: true });
   await waitFor(() => expect(second.result.current.acquired?.page.records).toEqual([row]));
@@ -657,6 +699,52 @@ it('closes the view that started lingering first, not the one opened first', asy
   client.clear();
 });
 
+/** A complete snapshot that holds `count` records. */
+const holding = (count: number) => ({
+  ...complete(),
+  records: new Map(Array.from({ length: count }, (_, index) => [`record-${index}`, row])),
+});
+
+/** Open one view per size, in order, let each hold that many records, and release it. Returns the views in the order they were released. */
+async function releaseHolding(wrapper: Wrapper, sizes: readonly number[]) {
+  const opened = openFreshViews();
+  for (const [index, size] of sizes.entries()) {
+    const hook = mountCollection(wrapper, { ...request, targetId: `target-${index}` });
+    await settle();
+    act(() => opened[index].publish(holding(size)));
+    hook.unmount();
+    await settle();
+  }
+  return opened;
+}
+
+it('closes the views released longest ago once the views that linger hold more than MAX_LINGERING_RECORDS records', async () => {
+  const { client, wrapper } = setup();
+  const half = Math.floor(MAX_LINGERING_RECORDS / 2) + 1;
+  const opened = await releaseHolding(wrapper, [half, half, 1]);
+  // The second release put the records of both over the budget and closed the view released first. The third fits beside the second.
+  expect(opened[0].close).toHaveBeenCalledTimes(1);
+  expect(opened[1].close).not.toHaveBeenCalled();
+  expect(opened[2].close).not.toHaveBeenCalled();
+  client.clear();
+});
+
+it('keeps the view released last however many records it holds, closing the views released before it', async () => {
+  const { client, wrapper } = setup();
+  const opened = await releaseHolding(wrapper, [1, MAX_LINGERING_RECORDS + 1]);
+  expect(opened[0].close).toHaveBeenCalledTimes(1);
+  expect(opened[1].close).not.toHaveBeenCalled();
+  // It is still there to return to, until its own linger ends.
+  const returned = mountCollection(wrapper, { ...request, targetId: 'target-1' });
+  await settle();
+  expect(opened).toHaveLength(2);
+  expect(returned.result.current.acquired?.page.records).toHaveLength(MAX_LINGERING_RECORDS + 1);
+  returned.unmount();
+  await advance(VIEW_LINGER_MS);
+  expect(opened[1].close).toHaveBeenCalledTimes(1);
+  client.clear();
+});
+
 it('does not keep a failed open for a later mount', async () => {
   const view = source();
   native.open
@@ -680,28 +768,10 @@ it('does not keep a failed open for a later mount', async () => {
   client.clear();
 });
 
-it('drops a lingering open that fails, so a later mount opens afresh', async () => {
-  const pending = Promise.withResolvers<ReturnType<typeof source>>();
-  const view = source();
-  native.open.mockReturnValueOnce(pending.promise).mockResolvedValue(view);
-  const { client, wrapper } = setup();
-  const first = mountCollection(wrapper);
-  await waitFor(() => expect(native.open).toHaveBeenCalledTimes(1));
-  first.unmount();
-  pending.reject(new Error('Plugin does not support source sessions.'));
-  await settle();
-  const second = mountCollection(wrapper);
-  await waitFor(() => expect(native.open).toHaveBeenCalledTimes(2));
-  act(() => view.publish(complete()));
-  await waitFor(() => expect(second.result.current.acquired?.page.records).toEqual([row]));
-  expect(second.result.current.resources.isError).toBe(false);
-  second.unmount();
-  client.clear();
-});
-
 it('closes a view at once when it is released after its connection generation changed', async () => {
   const first = source();
   const second = source();
+  second.publish(complete());
   native.open.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
   const { client, wrapper } = setup();
   const hook = mountCollection(wrapper);
@@ -719,6 +789,32 @@ it('closes a view at once when it is released after its connection generation ch
   later.unmount();
   await settle();
   expect(second.close).not.toHaveBeenCalled();
+  client.clear();
+});
+
+it('does not show the prior collection while a replaced connection generation opens', async () => {
+  const opened = openFreshViews();
+  const { client, wrapper } = setup();
+  const hook = mountCollection(wrapper);
+  await settle();
+  act(() => opened[0].publish(complete()));
+  await waitFor(() => expect(hook.result.current.acquired?.page.records).toEqual([row]));
+
+  act(() => {
+    native.generation++;
+    for (const listener of native.listeners) listener();
+  });
+  expect(hook.result.current.resources.data).toBeUndefined();
+  expect(hook.result.current.acquired).toBeUndefined();
+  await waitFor(() => expect(opened).toHaveLength(2));
+
+  const current = { ...row, key: 'current' };
+  act(() => {
+    opened[0].publish(complete());
+    opened[1].publish({ ...complete(), records: new Map([[current.key, current]]) });
+  });
+  await waitFor(() => expect(hook.result.current.acquired?.page.records).toEqual([current]));
+  hook.unmount();
   client.clear();
 });
 
@@ -766,20 +862,19 @@ it('finds a stale lingering view when the view that is released is itself of a r
 it('does not count a lingering view of a replaced generation toward the cap', async () => {
   const opened = openFreshViews();
   const { client, wrapper } = setup();
-  // Connection a is opened second, and released second.
-  const hooks = ['b1', 'a', 'b2', 'b3', 'b4'].map((connection) =>
-    mountCollection(wrapper, requestOn(connection)),
-  );
+  // Connection a is opened second, and released second. Every other connection stays live.
+  const connections = Array.from({ length: MAX_LINGERING_VIEWS + 1 }, (_, index) => (index === 1 ? 'a' : `b${index}`));
+  const hooks = connections.map((connection) => mountCollection(wrapper, requestOn(connection)));
   await settle();
   for (const hook of hooks.slice(0, MAX_LINGERING_VIEWS)) hook.unmount();
   await settle();
   for (const view of opened) expect(view.close).not.toHaveBeenCalled();
   native.generations.set('a', 2);
-  // Without a, the fifth release leaves exactly MAX_LINGERING_VIEWS views lingering.
+  // Without a, the release past the cap leaves exactly MAX_LINGERING_VIEWS views lingering.
   hooks[MAX_LINGERING_VIEWS].unmount();
   await settle();
   expect(opened[1].close).toHaveBeenCalledTimes(1);
-  // The cap would otherwise have closed b1, which was released longest ago and is still live.
+  // The cap would otherwise have closed b0, which was released longest ago and is still live.
   expect(opened[0].close).not.toHaveBeenCalled();
   for (const view of opened.slice(2)) expect(view.close).not.toHaveBeenCalled();
   client.clear();
@@ -1022,6 +1117,38 @@ it('guards mutations and actions while disconnected', async () => {
   client.clear();
 });
 
+it('does not replay resource mutations or actions when the query client defaults to retrying', async () => {
+  const { client, wrapper } = setup();
+  client.setDefaultOptions({ ...client.getDefaultOptions(), mutations: { retry: 1, retryDelay: 0 } });
+  native.mutate.mockRejectedValueOnce(new Error('write refused'));
+  native.action.mockRejectedValueOnce(new Error('action refused'));
+  const getRequest = {
+    targetId: request.targetId,
+    request: { route: row.route, reference: row.record.reference, representation: 'raw' },
+  };
+  const hook = renderHook(() => ({
+    resource: useResource({ pluginID: 'provider', request: getRequest, enabled: false }),
+    mutations: useResourceMutations({ pluginID: 'provider' }),
+    action: useExecuteAction({ pluginID: 'provider' }),
+  }), { wrapper });
+  const input = { kind: 'map', value: {} } as const;
+  await act(async () => {
+    await expect(hook.result.current.resource.mutate({ operation: 'mutationUpdate', input })).rejects.toThrow('write refused');
+    expect(native.mutate).toHaveBeenCalledOnce();
+    native.mutate.mockRejectedValueOnce(new Error('write refused'));
+    await expect(hook.result.current.mutations.mutate({
+      route: row.route, reference: row.record.reference, operation: 'create', input,
+    })).rejects.toThrow('write refused');
+    expect(native.mutate).toHaveBeenCalledTimes(2);
+    await expect(hook.result.current.action.executeAction({
+      route: row.route, reference: row.record.reference, action: 'install', input,
+    })).rejects.toThrow('action refused');
+    expect(native.action).toHaveBeenCalledOnce();
+  });
+  hook.unmount();
+  client.clear();
+});
+
 it('separates group caches by opaque route', async () => {
   native.groups.mockImplementation((_plugin: string, route: { connection: string }) =>
     ready([{ id: route.connection }]),
@@ -1044,9 +1171,15 @@ it('separates group caches by opaque route', async () => {
   client.clear();
 });
 
-const staleCauses: [string, (client: QueryClient) => Promise<void>][] = [
-  ['time', (client) => { ageCatalog(client); return Promise.resolve(); }],
+const staleCauses: [string, (client: QueryClient, wrapper: Wrapper) => Promise<void>][] = [
   ['invalidation while no screen was open', (client) => client.invalidateQueries({ queryKey: catalogKey })],
+  ['a resolved target of another catalog revision', async (client, wrapper) => {
+    native.resolveTarget.mockImplementationOnce(() => ready({ ...targetOf('moved'), catalogRevision: 'catalog-2' }));
+    const target = mountTarget(wrapper);
+    await waitFor(() => expect(target.result.current.data?.targetId).toBe('moved'));
+    target.unmount();
+    expect(client.getQueryState([...catalogKey, 1])?.isInvalidated).toBe(true);
+  }],
 ];
 
 it.each(staleCauses)(
@@ -1056,9 +1189,7 @@ it.each(staleCauses)(
     const first = openScreen(wrapper);
     await waitFor(() => expect(first.result.current.resourceTypes.data?.[0].displayName).toBe('Pods'));
     first.unmount();
-    await act(async () => {
-      await makeStale(client);
-    });
+    await makeStale(client, wrapper);
     native.catalog.mockImplementation(() => ready(catalogOf('Updated pods')));
     // Rows mount into the stale catalog while no screen is open. Scrolling is not a refresh.
     for (let index = 0; index < 3; index++) {
@@ -1078,6 +1209,81 @@ it.each(staleCauses)(
     client.clear();
   },
 );
+
+it('reads no catalog when pages open under the same catalog revision, and refetches once the revision moves', async () => {
+  const { client, wrapper } = setup({ staleTime: 0 });
+  const first = openScreen(wrapper);
+  await waitFor(() => expect(first.result.current.resourceTypes.data?.[0].displayName).toBe('Pods'));
+  expect(native.catalog).toHaveBeenCalledTimes(1);
+  first.unmount();
+  // Page switches, well past any time-based freshness window, with targets of the cached revision.
+  for (let index = 0; index < 3; index++) {
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    const target = mountTarget(wrapper);
+    await waitFor(() => expect(target.result.current.data).toBeDefined());
+    const page = openScreen(wrapper);
+    expect(page.result.current.resourceTypes.data?.[0].displayName).toBe('Pods');
+    await act(async () => {});
+    page.unmount();
+    target.unmount();
+    client.removeQueries({ queryKey: [...catalogKey.slice(0, 2), 'resolve-target'] });
+  }
+  expect(native.catalog).toHaveBeenCalledTimes(1);
+  // A page that resolves under a new revision invalidates the catalog, and the screen on it refetches.
+  const screen = openScreen(wrapper);
+  native.catalog.mockImplementation(() => ready(catalogOf('Updated pods', 'catalog-2')));
+  native.resolveTarget.mockImplementation(() => ready({ ...targetOf('moved'), catalogRevision: 'catalog-2' }));
+  const moved = mountTarget(wrapper);
+  await waitFor(() => expect(screen.result.current.resourceTypes.data?.[0].displayName).toBe('Updated pods'));
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  // Under the new revision the next opening reads nothing again.
+  screen.unmount();
+  moved.unmount();
+  openScreen(wrapper).unmount();
+  await act(async () => {});
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  client.clear();
+});
+
+it('refetches a catalog that was read before the revision a resolve reported, once the fetch settles', async () => {
+  const inFlight = Promise.withResolvers<unknown>();
+  native.catalog.mockReturnValueOnce(Object.assign(inFlight.promise, { cancel: vi.fn() }));
+  const { client, wrapper } = setup();
+  const screen = openScreen(wrapper);
+  await waitFor(() => expect(native.catalog).toHaveBeenCalledTimes(1));
+  // A page resolves under a newer revision while the catalog request is still out.
+  native.resolveTarget.mockImplementation(() => ready({ ...targetOf('moved'), catalogRevision: 'catalog-2' }));
+  const target = mountTarget(wrapper);
+  await waitFor(() => expect(target.result.current.data?.targetId).toBe('moved'));
+  expect(native.catalog).toHaveBeenCalledTimes(1);
+  // The request settles on the older revision. That result must not stick.
+  native.catalog.mockImplementation(() => ready(catalogOf('Updated pods', 'catalog-2')));
+  await act(async () => inFlight.resolve(catalogOf('Old pods', 'catalog-1')));
+  await waitFor(() => expect(screen.result.current.resourceTypes.data?.[0].displayName).toBe('Updated pods'));
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  await act(async () => {});
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  screen.unmount();
+  target.unmount();
+  client.clear();
+});
+
+it('keeps a catalog that settles on the revision a resolve reported during its fetch', async () => {
+  const inFlight = Promise.withResolvers<unknown>();
+  native.catalog.mockReturnValueOnce(Object.assign(inFlight.promise, { cancel: vi.fn() }));
+  const { client, wrapper } = setup();
+  const screen = openScreen(wrapper);
+  await waitFor(() => expect(native.catalog).toHaveBeenCalledTimes(1));
+  const target = mountTarget(wrapper);
+  await waitFor(() => expect(target.result.current.data).toBeDefined());
+  await act(async () => inFlight.resolve(catalogOf('Pods', 'catalog-1')));
+  await waitFor(() => expect(screen.result.current.resourceTypes.data?.[0].displayName).toBe('Pods'));
+  await act(async () => {});
+  expect(native.catalog).toHaveBeenCalledTimes(1);
+  screen.unmount();
+  target.unmount();
+  client.clear();
+});
 
 it('refreshes a stale catalog on focus for screens only, although the app disables focus refetching', async () => {
   const { client, wrapper } = setup({ refetchOnWindowFocus: false });
@@ -1121,6 +1327,31 @@ it('does not retry a failed catalog when rows mount, and recovers when a screen 
   expect(native.catalog).toHaveBeenCalledTimes(2);
   page.unmount();
   first.unmount();
+  client.clear();
+});
+
+it('keeps a failed screen stable across sidebar hovers but retries on navigation', async () => {
+  native.catalog.mockImplementationOnce(() => denied('catalog timed out'));
+  const { client, wrapper } = setup();
+  const page = openScreen(wrapper);
+  await waitFor(() => expect(page.result.current.resourceTypes.isError).toBe(true));
+  const error = page.result.current.resourceTypes.error;
+  const hover: Wrapper = ({ children }) =>
+    React.createElement(wrapper, { children: React.createElement(ResourcePrefetchScope, null, children) });
+
+  for (let i = 0; i < 3; i++) {
+    const preview = openScreen(hover);
+    await act(async () => {});
+    expect(native.catalog).toHaveBeenCalledTimes(1);
+    expect(page.result.current.resourceTypes.error).toBe(error);
+    preview.unmount();
+  }
+
+  const next = openScreen(wrapper);
+  await waitFor(() => expect(next.result.current.resourceTypes.isSuccess).toBe(true));
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  next.unmount();
+  page.unmount();
   client.clear();
 });
 
@@ -1344,24 +1575,22 @@ it('shares one catalog and one target resolution across mounts while the generat
   client.clear();
 });
 
-it('reuses a target admission across remounts within five minutes of resolving it, then resolves it again', async () => {
-  // The app's queries are stale at once, so only the hook's own freshness window can spare the second resolution.
+it('reuses a target admission across remounts within its connection generation, however long ago it was resolved', async () => {
+  // The app's queries are stale at once, so only the hook's own freshness can spare the second resolution.
   const { client, wrapper } = setup({ staleTime: 0 });
+  native.resolveTarget.mockImplementationOnce(() => ready(targetOf('first'))).mockImplementation(() => ready(targetOf('again')));
   const first = mountTarget(wrapper);
-  await waitFor(() => expect(first.result.current.data?.targetId).toBe('target'));
+  await waitFor(() => expect(first.result.current.data?.targetId).toBe('first'));
+  // On screen for ten minutes, then away for one.
+  await advance(10 * 60_000);
   first.unmount();
-  await advance(4 * 60_000);
+  await advance(60_000);
   const second = mountTarget(wrapper);
-  expect(second.result.current.data?.targetId).toBe('target');
+  // The admission is there in the first render: the page keeps its target ID, and so the source view that lingers for it.
+  expect(second.result.current.data?.targetId).toBe('first');
   await settle();
+  expect(second.result.current.data?.targetId).toBe('first');
   expect(native.resolveTarget).toHaveBeenCalledTimes(1);
   second.unmount();
-  await advance(90_000);
-  const third = mountTarget(wrapper);
-  // An admission past its window is hidden while it resolves again.
-  expect(third.result.current.data).toBeUndefined();
-  await waitFor(() => expect(third.result.current.data?.targetId).toBe('target'));
-  expect(native.resolveTarget).toHaveBeenCalledTimes(2);
-  third.unmount();
   client.clear();
 });

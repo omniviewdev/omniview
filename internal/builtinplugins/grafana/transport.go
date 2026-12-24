@@ -1,178 +1,167 @@
 package grafana
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-const maxResponseBytes = 8 << 20
+// requestTimeout is the most that one request to a metrics server takes, whatever its caller allows.
+const requestTimeout = 30 * time.Second
 
-// HTTPError deliberately excludes response bodies and URLs, which may contain secrets.
-type HTTPError struct{ Status int }
+// What became of a request, in words that hold neither an address nor anything that a server answered.
+var (
+	errDenied      = errors.New("grafana: the metrics server refused the credential")
+	errUnreachable = errors.New("grafana: the metrics server was not reached")
+	errFailed      = errors.New("grafana: the metrics server did not answer the request")
+	errServer      = errors.New("grafana: the metrics server failed")
+	errCredential  = errors.New("grafana: the credential of the datasource cannot be read")
+	errStopped     = errors.New("grafana: the datasource was changed or the plugin stopped")
+	errRedirect    = errors.New("grafana: redirects are not followed")
+)
 
-func (e *HTTPError) Error() string { return fmt.Sprintf("metrics server returned HTTP %d", e.Status) }
-func (e *HTTPError) Denied() bool  { return e.Status == 401 || e.Status == 403 }
-
-type transport struct {
-	client                *http.Client
-	endpoint              *url.URL
-	mode, token, username string
-	generation            context.Context
-	cancelGeneration      context.CancelFunc
-	borrowed              bool
+// status is what a frame says of a request that failed.
+func status(err error) signals.Status {
+	if errors.Is(err, errDenied) || errors.Is(err, errCredential) {
+		return signals.StatusDenied
+	}
+	return signals.StatusFailed
 }
 
-func newTransport(endpoint, mode, token, username string) (*transport, error) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("endpoint must be an HTTP(S) URL without credentials, query or fragment")
-	}
-	if mode != "prometheus" && mode != "grafana" {
-		return nil, errors.New("transport must be prometheus or grafana")
-	}
-	if strings.ContainsAny(token, "\r\n") || strings.ContainsAny(username, "\r\n") {
-		return nil, errors.New("invalid credential")
-	}
-	base := http.DefaultTransport.(*http.Transport).Clone()
-	return &transport{client: &http.Client{Transport: base, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("metrics redirects are disabled") }}, endpoint: u, mode: mode, token: token, username: username}, nil
+// generation is the HTTP client of one saved state of a datasource. A save or a delete retires it, which cancels what
+// it has in flight.
+type generation struct {
+	client *http.Client
+	ctx    context.Context //nolint:containedctx // The life of one saved state of a datasource.
+	retire context.CancelFunc
 }
-func (t *transport) close() {
-	if !t.borrowed {
-		t.client.CloseIdleConnections()
-	}
+
+func newGeneration(lifetime context.Context, roundTripper http.RoundTripper) *generation {
+	ctx, cancel := context.WithCancel(lifetime)
+	// A redirect would take the credential to another place than the one that the person saved.
+	client := &http.Client{Transport: roundTripper, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return errRedirect
+	}}
+	return &generation{client: client, ctx: ctx, retire: func() { cancel(); client.CloseIdleConnections() }}
 }
-func (t *transport) lease() *transport { lease := *t; lease.borrowed = true; return &lease }
-func (t *transport) get(ctx context.Context, path string, params url.Values, out any) error {
-	if t.generation != nil {
-		if err := t.generation.Err(); err != nil {
-			return err
-		}
-		call, cancel := context.WithCancel(ctx)
-		stop := context.AfterFunc(t.generation, cancel)
-		defer stop()
-		defer cancel()
-		ctx = call
+
+func (g *generation) done() bool { return g.ctx.Err() != nil }
+
+// call is one request to the server of a datasource.
+type call struct {
+	generation *generation
+	target     datasource
+	// lease reads the credential of the datasource for this request, and is nil for a request that sends none.
+	lease func(context.Context) (credential.Lease, func(), error)
+	// verbatim is true where the answer is shown as it is, which may then hold no credential of any kind.
+	verbatim bool
+}
+
+// api is the address of a path of the Prometheus HTTP API of the datasource.
+func (c call) api(path string) (*url.URL, error) {
+	if c.target.kind() == kindGrafana {
+		path = "/api/datasources/proxy/uid/" + c.target.value(settingUID) + path
 	}
-	u := *t.endpoint
-	u.Path = strings.TrimRight(u.Path, "/") + path
-	u.RawPath = ""
-	u.RawQuery = params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	return c.address(path)
+}
+
+func (c call) address(path string) (*url.URL, error) {
+	u, err := url.Parse(c.target.value(settingURL))
 	if err != nil {
-		return errors.New("cannot create metrics request")
+		return nil, errFailed
 	}
-	req.Header.Set("Accept", "application/json")
-	if t.token != "" {
-		if t.username != "" {
-			req.SetBasicAuth(t.username, t.token)
-		} else {
-			req.Header.Set("Authorization", "Bearer "+t.token)
-		}
-	}
-	resp, err := t.client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return errors.New("metrics request failed (check endpoint, TLS and connectivity)")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &HTTPError{Status: resp.StatusCode}
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
-	if err != nil {
-		return errors.New("cannot read metrics response")
-	}
-	if len(data) > maxResponseBytes {
-		return errors.New("metrics response exceeds 8 MiB limit")
-	}
-	if err = json.Unmarshal(data, out); err != nil {
-		return errors.New("invalid metrics JSON response")
-	}
-	return nil
-}
-func (t *transport) apiPath(uid, suffix string) (string, error) {
-	if t.mode == "prometheus" {
-		return "/api/v1/" + suffix, nil
-	}
-	if uid == "" || len(uid) > 128 {
-		return "", errors.New("Grafana datasource UID is required")
-	}
-	for _, r := range uid {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
-			return "", errors.New("invalid datasource UID")
-		}
-	}
-	return "/api/datasources/proxy/uid/" + uid + "/api/v1/" + suffix, nil
+	u.Path, u.RawPath = strings.TrimRight(u.Path, "/")+path, ""
+	return u, nil
 }
 
-type promSample struct {
-	Metric map[string]string   `json:"metric"`
-	Value  []json.RawMessage   `json:"value"`
-	Values [][]json.RawMessage `json:"values"`
-}
-type promResponse struct {
-	Status string `json:"status"`
-	Data   struct {
-		ResultType string       `json:"resultType"`
-		Result     []promSample `json:"result"`
-	} `json:"data"`
-	Warnings  []string `json:"warnings"`
-	ErrorType string   `json:"errorType"`
+// authorize puts the credential of the datasource on the request, read for it, and returns the token and what gives the
+// lease back. A request of a datasource with no slot carries none.
+func (c call) authorize(ctx context.Context, request *http.Request) (string, func(), error) {
+	if c.lease == nil {
+		return "", func() {}, nil
+	}
+	lease, release, err := c.lease(ctx)
+	if err != nil {
+		return "", nil, errCredential
+	}
+	secret, err := credential.ReadBearer(lease.Material)
+	if err != nil {
+		release()
+		return "", nil, errCredential
+	}
+	token := string(secret)
+	if username := c.target.value(settingUsername); username != "" {
+		request.SetBasicAuth(username, token)
+	} else {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	return token, release, nil
 }
 
-func (t *transport) query(ctx context.Context, uid, expression string, start, end time.Time, step time.Duration, series bool) (*promResponse, error) {
-	if len(expression) > 65536 {
-		return nil, errors.New("compiled query exceeds 64 KiB")
+// send makes one request, with the credential of the datasource read for it, and returns the body of a successful
+// answer. A form is sent in the body of a POST. An answer that writes the token back is refused. No error holds the
+// address, the body or the credential, and errUnreachable is one of a server that gave no answer while the caller still
+// waited.
+func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, error) {
+	caller := ctx
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(c.generation.ctx, cancel)()
+	if c.generation.done() {
+		return nil, errStopped
 	}
-	suffix := "query"
-	params := url.Values{"query": {expression}, "time": {fmt.Sprintf("%.3f", float64(end.UnixMilli())/1000)}}
-	if series {
-		if step <= 0 || !end.After(start) || end.Sub(start)/step >= 10000 {
-			return nil, errors.New("range requires positive bounds and step, with fewer than 10000 intervals")
-		}
-		suffix = "query_range"
-		params.Del("time")
-		params.Set("start", fmt.Sprintf("%.3f", float64(start.UnixMilli())/1000))
-		params.Set("end", fmt.Sprintf("%.3f", float64(end.UnixMilli())/1000))
-		params.Set("step", fmt.Sprintf("%.3f", step.Seconds()))
+	method, body := http.MethodGet, io.Reader(nil)
+	if form != nil {
+		method, body = http.MethodPost, strings.NewReader(form.Encode())
 	}
-	path, err := t.apiPath(uid, suffix)
+	request, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	if err != nil {
+		return nil, errFailed
+	}
+	request.Header.Set("Accept", "application/json")
+	if form != nil {
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	token, release, err := c.authorize(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	var result promResponse
-	if err = t.get(ctx, path, params, &result); err != nil {
-		return nil, err
+	defer release()
+	response, err := c.generation.client.Do(request)
+	switch {
+	// A redirect is an answer of a server that was reached.
+	case err != nil && !errors.Is(err, errRedirect) && caller.Err() == nil && !c.generation.done():
+		return nil, errUnreachable
+	case err != nil:
+		return nil, errFailed
 	}
-	if result.Status != "success" {
-		return nil, errors.New("Prometheus query rejected; check query syntax and datasource permissions")
+	defer response.Body.Close()
+	switch {
+	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
+		return nil, errDenied
+	case response.StatusCode >= http.StatusInternalServerError:
+		return nil, errServer
+	case response.StatusCode < 200 || response.StatusCode >= 300:
+		return nil, errFailed
 	}
-	if (!series && result.Data.ResultType != "vector") || (series && result.Data.ResultType != "matrix") {
-		return nil, errors.New("query must return an identity-labelled vector or matrix")
+	// One byte more than a response may be, so that a longer one is refused by what reads it.
+	data, err := io.ReadAll(io.LimitReader(response.Body, signals.MaxResponseBytes+1))
+	// A password may be a word that a series holds, so only the echo of a bearer token fails a read; what is shown as it
+	// is refuses both.
+	secret := token != "" && (c.verbatim || c.target.value(settingUsername) == "")
+	if err != nil || len(data) > signals.MaxResponseBytes || (secret && bytes.Contains(data, []byte(token))) {
+		return nil, errFailed
 	}
-	if len(result.Data.Result) > 4096 {
-		return nil, errors.New("query exceeds 4096 series limit")
+	if c.generation.done() {
+		return nil, errStopped
 	}
-	if len(result.Warnings) > 16 {
-		result.Warnings = result.Warnings[:16]
-	}
-	for i, w := range result.Warnings {
-		if t.token != "" {
-			w = strings.ReplaceAll(w, t.token, "[redacted]")
-		}
-		if len(w) > 512 {
-			w = w[:512]
-		}
-		result.Warnings[i] = w
-	}
-	return &result, nil
+	return data, nil
 }

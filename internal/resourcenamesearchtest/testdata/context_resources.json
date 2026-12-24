@@ -1,0 +1,7 @@
+[
+  {"id": "dns-platform", "name": "coredns", "plugin": "cluster", "connection": "prod", "kind": "Deployment", "namespace": "platform"},
+  {"id": "dns-dev-platform", "name": "coredns", "plugin": "cluster", "connection": "dev", "kind": "Deployment", "namespace": "platform"},
+  {"id": "api-east", "name": "api-east", "plugin": "cluster", "connection": "dev", "kind": "Service", "namespace": "platform"},
+  {"id": "api-west", "name": "api-west", "plugin": "cluster", "connection": "prod", "kind": "Service", "namespace": "platform"},
+  {"id": "audit-local", "name": "audit-reconcilar", "plugin": "cluster", "connection": "dev", "kind": "Job", "namespace": "security"}
+]

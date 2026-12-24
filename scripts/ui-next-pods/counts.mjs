@@ -1,7 +1,7 @@
 // The sidebar's counts of the Kubernetes plugin (Q2), against kubectl: what a sidebar row's name says, and what the cluster says it must. Pure: no browser, no cluster, so every rule is a unit test and the controls
 // (counts.test.mjs) can try to fool it. The page reads the rows (parity.mjs `checkCounts`), kubectl is read before and after, and this compares.
 //
-// What the host draws in a row (ui-next/shell/Tree.tsx; docs/ui-next/status/Q2a.md): the row is named by its content, the label and then the count: `Pods 50` (an exact count, grouped digits: `Pods 1,234`),
+// What the host draws in a row (ui-next/shell/Tree.tsx over the kit Tree; docs/ui-next/status/Q2a.md): the row is named by its content, the label and then the count: `Pods 50` (an exact count, grouped digits: `Pods 1,234`),
 // `Deployments about 11` (an estimate, drawn `~11`), and just `Secrets` when there is no count to say (loading, unknown, a kind the user may not list).
 //
 // What the plugin may say (the backend's count, Q1): a read of one object ends in the page when the kind has none or one (exact), and above that is the API server's own estimate; the kind whose list is open

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -420,4 +422,179 @@ func TestTheQueueKeepsItsOwnCopyOfAWrittenSlice(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		require.FailNow(t, "the device never got the bytes")
 	}
+}
+
+// fakeGapTimers stands for the timers of a queue: a test fires one when it says, so no test waits for time.
+type fakeGapTimers struct {
+	mu     sync.Mutex
+	timers []*fakeGapTimer
+}
+
+type fakeGapTimer struct {
+	f       func()
+	stopped bool
+	fired   bool
+	owner   *fakeGapTimers
+}
+
+func (t *fakeGapTimer) Stop() bool {
+	t.owner.mu.Lock()
+	defer t.owner.mu.Unlock()
+	was := !t.stopped && !t.fired
+	t.stopped = true
+	return was
+}
+
+func (f *fakeGapTimers) afterFunc(_ time.Duration, fn func()) gapTimer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := &fakeGapTimer{f: fn, owner: f}
+	f.timers = append(f.timers, t)
+	return t
+}
+
+func (f *fakeGapTimers) all() []*fakeGapTimer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*fakeGapTimer(nil), f.timers...)
+}
+
+// live counts the timers that are neither stopped nor fired.
+func (f *fakeGapTimers) live() int {
+	n := 0
+	for _, t := range f.all() {
+		f.mu.Lock()
+		if !t.stopped && !t.fired {
+			n++
+		}
+		f.mu.Unlock()
+	}
+	return n
+}
+
+// fire runs the function of the timer, as the runtime does once it has expired, even when it was stopped meanwhile (a stop
+// that comes after the expiry does not recall the goroutine that already runs the function).
+func (t *fakeGapTimer) fire() {
+	t.owner.mu.Lock()
+	t.fired = true
+	t.owner.mu.Unlock()
+	t.f()
+}
+
+// A timer that fired, and was overtaken by a call that released its numbers and armed a newer timer, must do nothing:
+// the newer timer waits for numbers the old one must not give up.
+func TestQueueGapTimerThatFiredLateDoesNotGiveUpNumbersANewerTimerWaitsFor(t *testing.T) {
+	timers := &fakeGapTimers{}
+	dev := &recordedDevice{}
+	q := newInputQueue(dev, testLimits())
+	q.afterFunc = timers.afterFunc
+	defer q.close(errors.New("done"))
+
+	three := call(func() error { return q.write(3, []byte("3")) }) // arrives ahead of 1 and 2: held, the first timer waits for 1
+	waitPending(t, q, 1)
+	require.Len(t, timers.all(), 1)
+	first := timers.all()[0]
+
+	one := call(func() error { return q.write(1, []byte("1")) }) // releases 1, 3 stays held for 2: a newer timer
+	require.NoError(t, within(t, one, "write 1"))
+	require.Len(t, timers.all(), 2, "3 is still held, for 2: a newer timer waits")
+
+	first.fire() // the old timer, already expired when write 1 replaced it, runs now
+	assert.Equal(t, uint64(2), q.expects(), "the old timer moved the queue past 2")
+	assert.Equal(t, []string{"w:1"}, dev.entries(), "the old timer gave up 2 and let 3 go, which the newer timer waits for")
+
+	timers.all()[1].fire()
+	require.NoError(t, within(t, three, "write 3"))
+	assert.Equal(t, []string{"w:1", "w:3"}, dev.entries())
+	assert.Equal(t, 0, timers.live(), "no timer is left")
+}
+
+// 400 rounds of held calls, releases and firings of every timer ever made, in a random order, old ones included: nothing is
+// applied out of order (the device sees the numbers it was given in increasing order), no timer is left, and no goroutine stays.
+func TestQueueGapTimerHammerLeavesNoTimerAndNoGoroutine(t *testing.T) {
+	before := runtime.NumGoroutine()
+	timers := &fakeGapTimers{}
+	dev := &recordedDevice{}
+	q := newInputQueue(dev, testLimits())
+	q.afterFunc = timers.afterFunc
+	rng := rand.New(rand.NewPCG(1, 2))
+	var answers []<-chan error
+	next := uint64(1)
+	for range 400 {
+		seq := next + uint64(rng.IntN(3)) + 1 // always ahead: held
+		next = seq
+		s := seq
+		var answered atomic.Bool
+		answers = append(answers, call(func() error { defer answered.Store(true); return q.write(s, []byte(strconv.FormatUint(s, 10))) }))
+		require.Eventually(t, func() bool { // the call is held, or has been answered (refused, or applied)
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			return q.held[s] != nil || answered.Load()
+		}, 10*time.Second, time.Microsecond, "call %d", s)
+		all := timers.all()
+		all[rng.IntN(len(all))].fire() // any timer, stale ones included
+	}
+	q.close(errors.New("done"))
+	for _, a := range answers {
+		_ = within(t, a, "a call is answered once the queue is closed") // applied, refused or closed: any
+	}
+	assert.Equal(t, 0, timers.live(), "no timer is left")
+	last := uint64(0)
+	for _, e := range dev.entries() {
+		n, err := strconv.ParseUint(e[len("w:"):], 10, 64)
+		require.NoError(t, err)
+		assert.Greater(t, n, last, "applied out of order: %v", dev.entries())
+		last = n
+	}
+	<-q.stopped
+	// The callers have answered and are on their way out: look again, backing off, until they have gone or the bound passes.
+	for deadline, pause := time.Now().Add(10*time.Second), time.Microsecond; runtime.NumGoroutine() > before && time.Now().Before(deadline); pause = min(2*pause, 10*time.Millisecond) {
+		time.Sleep(pause)
+	}
+	assert.LessOrEqual(t, runtime.NumGoroutine(), before, "goroutines left behind")
+}
+
+// blockedInGiveUp says a goroutine is parked on the lock inside giveUp.
+func blockedInGiveUp() bool {
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+	for _, g := range strings.Split(string(buf), "\n\n") {
+		if strings.Contains(g, "(*inputQueue).giveUp") && strings.Contains(g, "sync.(*Mutex).Lock") {
+			return true
+		}
+	}
+	return false
+}
+
+// The old timer's firing is waiting for the lock when a call, holding it, releases 1 and arms a newer timer for 2. The generation is
+// read under the lock, after the call let go of it: a firing that read it before the lock would find its own and give up 2.
+func TestQueueGapTimerFiringThatWaitsForTheLockReadsTheGenerationUnderIt(t *testing.T) {
+	timers := &fakeGapTimers{}
+	dev := &recordedDevice{}
+	q := newInputQueue(dev, testLimits())
+	q.afterFunc = timers.afterFunc
+	defer q.close(errors.New("done"))
+	three := call(func() error { return q.write(3, []byte("3")) })
+	waitPending(t, q, 1)
+	first := timers.all()[0]
+
+	q.mu.Lock()
+	fired := make(chan struct{})
+	go func() { defer close(fired); first.fire() }()
+	for pause := time.Microsecond; !blockedInGiveUp(); pause = min(2*pause, 10*time.Millisecond) {
+		time.Sleep(pause) // backing off until the firing is parked on the lock
+	}
+	one := newOp(opWrite, 1)
+	one.data = []byte("1")
+	require.NoError(t, q.admitLocked(one)) // releases 1, and 3 waits for 2 under a newer timer
+	q.mu.Unlock()
+	<-fired
+	require.NoError(t, within(t, one.done, "write 1"))
+
+	assert.Equal(t, uint64(2), q.expects(), "the firing that waited for the lock gave up 2")
+	assert.Equal(t, []string{"w:1"}, dev.entries())
+	require.Len(t, timers.all(), 2)
+	timers.all()[1].fire()
+	require.NoError(t, within(t, three, "write 3"))
+	assert.Equal(t, 0, timers.live(), "no timer is left")
 }

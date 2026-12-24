@@ -1,14 +1,32 @@
-import { TabPanel, Tabs, Text, type TabsItem } from '@omniviewdev/kit';
-import { useState } from 'react';
+import { SegmentedControl, Stack, TabPanel, Tabs, Text, type TabsItem, type TabsVariant } from '@omniviewdev/kit';
+import { useState, type ReactNode } from 'react';
 import styles from './Tabs.examples.module.css';
 
+type SectionsProps = {
+  readonly id: string;
+  readonly label: string;
+  readonly tabs: readonly TabsItem[];
+  readonly initial: string;
+  readonly variant?: TabsVariant;
+  /** Controls in the same row as the strip, after it. */
+  readonly beside?: ReactNode;
+};
+
 // A strip and its panel, written the way a consumer writes them: the caller owns which tab is selected and draws its section.
-function Sections({ id, label, tabs, initial }: { readonly id: string; readonly label: string; readonly tabs: readonly TabsItem[]; readonly initial: string }) {
+function Sections({ id, label, tabs, initial, variant, beside }: SectionsProps) {
   const [selected, setSelected] = useState(initial);
   const current = tabs.find((tab) => tab.id === selected);
+  const strip = <Tabs id={id} label={label} tabs={tabs} selected={selected} onSelect={setSelected} variant={variant} />;
   return (
     <>
-      <Tabs id={id} label={label} tabs={tabs} selected={selected} onSelect={setSelected} />
+      {beside === undefined ? (
+        strip
+      ) : (
+        <Stack direction="row" gap={8} align="center">
+          {strip}
+          {beside}
+        </Stack>
+      )}
       <TabPanel id={id} selected={selected}>
         <Text tone="muted">{current === undefined ? '' : `${current.label} section`}</Text>
       </TabPanel>
@@ -71,6 +89,30 @@ export const ManyTabsInNarrowBox = () => (
 
 /** The strip with its panel: choosing a tab switches the section below it. The panel is named by the selected tab. */
 export const WithPanel = () => <Sections id="tabs-panel" label="Item sections" tabs={COUNTED} initial="overview" />;
+
+/** The segmented variant: the faces in one well of the control height, the selection a thumb that slides to the chosen face. */
+export const Segmented = () => <Sections id="tabs-segmented" label="Item sections" tabs={ICONS} initial="items" variant="segmented" />;
+
+// The control beside the strip in the row below; it holds a choice of its own.
+function Density() {
+  const [value, setValue] = useState('comfortable');
+  return (
+    <SegmentedControl
+      label="Density"
+      options={[
+        { value: 'comfortable', label: 'Comfortable' },
+        { value: 'compact', label: 'Compact' },
+      ]}
+      value={value}
+      onValueChange={setValue}
+    />
+  );
+}
+
+/** The segmented strip in a row of controls: it is the control height outside, so its edges line up with a segmented control beside it. */
+export const SegmentedBesideControls = () => (
+  <Sections id="tabs-segmented-row" label="Item sections" tabs={PLAIN} initial="overview" variant="segmented" beside={<Density />} />
+);
 
 /** One tab: a strip of one, still a tablist, with one stop and nowhere to go. */
 export const OneTab = () => <Sections id="tabs-one" label="Item sections" tabs={[{ id: 'overview', label: 'Overview' }]} initial="overview" />;

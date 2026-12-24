@@ -1,6 +1,7 @@
 # Claude Code Guidelines
 
 New UI work (`ui-next/`, `packages/kit`): read `docs/ui-next/AGENTS.md` first.
+For UI component development or performance work, use `.agents/skills/omniview-webkit/SKILL.md` for WebKit checks and deterministic scroll replay.
 
 ## Wails Bindings
 
@@ -17,6 +18,7 @@ This ensures bindings are generated with the correct flags, output directory (`p
 ```bash
 GOWORK=off go build .           # Build the Go backend
 GOWORK=off go test ./... -count=1  # Run all Go tests
+GOWORK=off go test -short ./...    # What a pull request runs: the slow tests skip themselves (docs/ui-next/AGENTS.md, rule 40)
 task dev                        # Run the full app in dev mode
 ```
 
@@ -35,9 +37,11 @@ generic component; keep those decisions in the view that owns them.
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yaml`. The release publishes the desktop artifacts and stamps `@omniviewdev/providers`, `@omniviewdev/vite-plugin`, and `@omniviewdev/runtime` with the tag version before publishing them to npm.
+Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yaml`. The release publishes the desktop artifacts and stamps `@omniviewdev/providers`, `@omniviewdev/vite-plugin`, and `@omniviewdev/runtime` with the tag version before publishing them to npm. `@omniviewdev/kit` is stamped and published with them only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`); it lives at `packages/kit`, not `packages/omniviewdev-*`.
 
-Build `@omniviewdev/runtime` before `@omniviewdev/vite-plugin`. The Vite plugin build regenerates and verifies its dev-mode shims against the runtime bundle; reversing that order can publish shims without newly added runtime exports.
+Before a release that changes `@omniviewdev/runtime`, `@omniviewdev/kit` or `@omniviewdev/vite-plugin`, `pnpm pack` the three and run `node fixtures/ui-contributor/check.mjs --packs <directory>` (in a `--cpus 2` container): it builds a contributor that has only those npm packages, and `--version <semver>` does the same from the registry once they are published. It is a hand-run script, not a CI job.
+
+Build `@omniviewdev/kit` before `@omniviewdev/runtime`: the runtime's declarations and checks import the kit, so its build reads the kit's built types. Build `@omniviewdev/runtime` before `@omniviewdev/vite-plugin`. The Vite plugin build regenerates and verifies its dev-mode shims against the runtime bundle; reversing that order can publish shims without newly added runtime exports.
 
 npm trusted publishers must target the calling workflow filename: `release.yaml` for stable releases and `nightly.yaml` for nightlies. Both call `.github/workflows/npm-publish.yml`, but npm validates the caller for reusable workflows. Merge publishing-workflow changes to `main` before pushing the release tag so the tagged commit contains the OIDC configuration.
 

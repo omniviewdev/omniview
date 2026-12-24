@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestSourceCatalogAdmittedOncePerGeneration(t *testing.T) {
@@ -32,10 +33,11 @@ func TestSourceCatalogAdmittedOncePerGeneration(t *testing.T) {
 	// Connection startup schedules independent catalog reads outside this session.
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	_, generation, ctx, cancel, _, _, err := ctrl.sources.prepare(testInvocationContext(), "p1", target.Target, "ifSupported")
+	_, generation, ctx, cancel, _, err := ctrl.sources.prepare(testInvocationContext(), "p1", target.Target, "ifSupported", nil)
 	require.NoError(t, err)
 	s := &sourceSession{coordinator: ctrl.sources, pluginID: "p1", target: target.Target, pluginGeneration: generation, opener: provider, ctx: ctx, cancel: cancel, mode: resourcev2.SourceModeSnapshotAndUpdates, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	defer s.close()
+	sourceHold(t, s)
 	s.run()
 	first := sourceNextOpen(t, provider)
 	initialCalls := calls.Load()
@@ -52,7 +54,7 @@ func TestSourceCatalogAdmittedOncePerGeneration(t *testing.T) {
 	}, 5*time.Second, time.Millisecond)
 	require.Equal(t, initialCalls, calls.Load(), "frames must not re-fetch catalog")
 	unavailable.Store(false)
-	s.refresh()
+	require.NoError(t, s.refresh(testInvocationContext()))
 	second := sourceNextOpen(t, provider)
 	require.Equal(t, initialCalls+1, calls.Load(), "refresh must re-admit the catalog")
 	sourceSend(second.stream, sourceBoundary(resourcev2.EnumerationExhausted))

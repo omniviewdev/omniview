@@ -1,0 +1,14 @@
+/* The box every example of the paged picker sits in: the button that opens it, and what the example says of what was applied. The dialog itself is in the top layer. */
+@layer ov.components {
+  .scene {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .applied {
+    display: block;
+  }
+}

@@ -10,11 +10,161 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as capture$0 from "./capture/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
- * IngestFrontendSignals accepts a JSON payload from the frontend containing
- * logs, errors, and measurements, and converts them into backend telemetry
- * signals (Zap logs, OTel trace span events).
+ * AnswerConsent records the answer given on the consent sheet. The page has already saved level as the telemetry.level setting, so
+ * the effective level is what the setting, the environment and the policy now decide; the record keeps that level and what decided it.
  */
-export function IngestFrontendSignals(payload: string): $CancellablePromise<void> {
-    return $Call.ByID(623015471, payload);
+export function AnswerConsent(level: string): $CancellablePromise<void> {
+    return $Call.ByID(2243158310, level);
 }
+
+/**
+ * Catalog returns the telemetry catalogue, in Markdown: the generated list of everything Omniview may record about itself and
+ * what each level uploads (telemetry/gen/CATALOG.md, embedded in the binary). It is the text `omniview --telemetry-catalog`
+ * prints.
+ */
+export function Catalog(): $CancellablePromise<string> {
+    return $Call.ByID(2842684697);
+}
+
+/**
+ * ConsentSheet returns what the page needs to decide whether to show the first-run consent sheet.
+ */
+export function ConsentSheet(): $CancellablePromise<$models.ConsentSheetState> {
+    return $Call.ByID(3973884879).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
+ * DismissConsent records "Not now": the sheet was shown and closed without an answer.
+ */
+export function DismissConsent(): $CancellablePromise<void> {
+    return $Call.ByID(3821022656);
+}
+
+/**
+ * IngestFrontend is the page's one telemetry entry point: one call per batch from the page's
+ * batcher. It validates every record against the host registry (telemetry/registry.yaml) and
+ * hands what passes to the telemetry hub, which writes the local store and decides what is
+ * uploaded at the effective consent level.
+ * 
+ *   - Undeclared attribute keys are dropped; a declared key with a value of the wrong type or an
+ *     undeclared enum value rejects the record. A record carrying omniview.plugin.id must be named
+ *     plugin.<that id>.*.
+ *   - A record named plugin.<id>.<name> is checked against the telemetry.ui declarations of the
+ *     loaded plugin <id>, not the registry (frontend_plugin.go): the plugin must be running and
+ *     declare <name> as that kind, every attribute must be a declared one with a matching value,
+ *     omniview.plugin.id must be <id>, and a histogram must use the declared or default bounds.
+ *     Anything else is refused and counted. Such records stay in the local store; the upload
+ *     policy drops names the registry does not declare.
+ *   - local fields must be declared attributes of data class local. They reach the local store
+ *     only: the hub's upload policy drops every local-class key.
+ *   - The resource is the host's (service.name omniview.frontend); nothing in the envelope sets it.
+ * 
+ * Content errors never fail the call: refused records are counted in the hub's Status.Rejected.
+ * The call fails only when the envelope is unusable (too large, not JSON, not version 1, which
+ * includes the legacy {"spans":[...]} payload) or when too many batches are in flight. At level
+ * off it returns before parsing anything.
+ */
+export function IngestFrontend(payload: string): $CancellablePromise<void> {
+    return $Call.ByID(4081163054, payload);
+}
+
+/**
+ * Level returns the effective consent level, which LevelEvent carries again on
+ * each change, for a page that loads after the level was first published.
+ */
+export function Level(): $CancellablePromise<$models.LevelState> {
+    return $Call.ByID(4225220600).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * OpenDiagnosticsFolder shows the diagnostics folder (<state>/telemetry, where the hub keeps its local store) in the file
+ * manager, making it first when it is not there yet. It takes no path: the folder is the host's own, so no page can use it to
+ * show another.
+ */
+export function OpenDiagnosticsFolder(): $CancellablePromise<void> {
+    return $Call.ByID(2403499154);
+}
+
+/**
+ * Pong answers the heartbeat's ping numbered seq (PingEvent); pageVisible says whether the
+ * page was visible when it answered. The host records the round trip; a pong of an unknown or
+ * too old ping, or while the level is off, is discarded (heartbeat.go).
+ */
+export function Pong(seq: number, pageVisible: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3467087824, seq, pageVisible);
+}
+
+/**
+ * Sent returns the sent ledger of the last week as JSON lines, oldest first: one {signal, time, body} object per payload the
+ * upload endpoint accepted, with the body as OTLP/JSON. It is empty when nothing was sent. It takes no arguments, so no page can
+ * point it at another folder.
+ */
+export function Sent(): $CancellablePromise<string> {
+    return $Call.ByID(3733021576);
+}
+
+/**
+ * SlownessStatus says whether a recording runs and what the latest capture holds: its state
+ * (idle, recording or done), id, mode (retro or record), the files and the notes that say why a
+ * part is absent. A capture is in the diagnostics bundle once its state is done.
+ */
+export function SlownessStatus(): $CancellablePromise<capture$0.Status> {
+    return $Call.ByID(4072628806).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
+/**
+ * StartSlownessRecording starts the 10 s window of Report slowness and returns at once, with
+ * the time the window ends. It profiles the host and, when pluginID names the plugin behind the
+ * active surface, that plugin if its profiler runs (a plugin started without plugin profiling
+ * has none, and the capture says so). Mutex and block profiling of the host are on for the
+ * window only. Poll SlownessStatus, or call StopSlownessRecording, for the end. It fails while
+ * a recording runs.
+ */
+export function StartSlownessRecording(pluginID: string): $CancellablePromise<capture$0.Status> {
+    return $Call.ByID(919233183, pluginID).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
+/**
+ * StopSlownessRecording ends the window now and returns the capture's status once the capture
+ * is stored. A window that runs to its end stores itself: StopSlownessRecording is for the person
+ * who is done sooner. It fails when no recording runs.
+ */
+export function StopSlownessRecording(): $CancellablePromise<capture$0.Status> {
+    return $Call.ByID(4190380575).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
+/**
+ * TakeSlownessRetro is the first step of Report slowness ("it was slow just now"): it takes a
+ * flight-recorder snapshot of about the last 10 s and a goroutine profile of the host, at once,
+ * and returns what it holds. It replaces the capture made before it. It fails while a recording
+ * runs.
+ */
+export function TakeSlownessRetro(): $CancellablePromise<capture$0.Status> {
+    return $Call.ByID(3811178577).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
+// Private type creation functions
+const $$createType0 = $models.ConsentSheetState.createFrom;
+const $$createType1 = $models.LevelState.createFrom;
+const $$createType2 = capture$0.Status.createFrom;

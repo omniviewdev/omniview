@@ -1,20 +1,25 @@
 package telemetry
 
 import (
-	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	"golang.org/x/net/netutil"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/omniview/internal/ownservers"
 )
 
 const (
@@ -22,68 +27,120 @@ const (
 	pluginTraceSecretBytes    = 32
 	pluginTraceMaxConnections = 16
 	pluginTraceMaxHeaderBytes = 8192
-	pluginTraceResponseLimit  = 64 << 10
 	pluginTraceTimeout        = 10 * time.Second
 	pluginTraceHeaderTimeout  = 5 * time.Second
 	pluginTraceRequestTimeout = 15 * time.Second
+
+	pluginTracesPath   = "/v1/traces"
+	pluginProfilesPath = "/ingest"
 )
 
-// StartPluginTraceReceiver creates a capability-protected receiver owned by one
-// plugin process. The capability is unrelated to the collector credentials.
-func (s *Service) StartPluginTraceReceiver(pluginID string) (string, string, func(), error) {
-	s.mu.RLock()
-	generation := s.pluginTraceGeneration
-	armed := s.cfg.Enabled && s.cfg.Traces && s.cfg.OTLPEndpoint != ""
-	s.mu.RUnlock()
+// PluginReceiver is the one loopback endpoint a plugin process sends its telemetry to
+// (plan 02 E6). It holds the plugin's traces and profiles; nothing it takes leaves the host
+// from here: spans go to the hub, which applies consent and the upload policy, and profiles
+// go to the local profiles directory.
+type PluginReceiver struct {
+	// TracesEndpoint is the OTLP/HTTP traces URL.
+	TracesEndpoint string
+	// ProfilesEndpoint is the Pyroscope server address; pyroscope-go appends /ingest.
+	ProfilesEndpoint string
+	// Token is the capability both routes check in the Authorization header, bare or as a
+	// Bearer credential. It is unrelated to the collector credentials.
+	Token string
+	// Close stops the receiver.
+	Close func()
+}
+
+// StartPluginReceiver creates a capability-protected receiver owned by one plugin process.
+func (s *Service) StartPluginReceiver(pluginID string) (*PluginReceiver, error) {
 	var secret [pluginTraceSecretBytes]byte
 	if _, err := rand.Read(secret[:]); err != nil {
-		return "", "", nil, err
+		return nil, err
 	}
 	token := hex.EncodeToString(secret[:])
 	listener, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", "", nil, err
+		return nil, err
 	}
 	listener = netutil.LimitListener(listener, pluginTraceMaxConnections)
-	client := &http.Client{
-		Timeout:       pluginTraceTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
 	server := &http.Server{
 		ReadHeaderTimeout: pluginTraceHeaderTimeout,
 		ReadTimeout:       pluginTraceRequestTimeout,
 		WriteTimeout:      pluginTraceRequestTimeout,
 		MaxHeaderBytes:    pluginTraceMaxHeaderBytes,
 	}
-	server.Handler = s.pluginTraceHandler(pluginID, token, generation, armed, client)
+	mux := http.NewServeMux()
+	mux.Handle(pluginTracesPath, s.pluginTraceHandler(pluginID, token))
+	mux.Handle(pluginProfilesPath, s.pluginProfileHandler(pluginID, token))
+	server.Handler = mux
 	go func() { _ = server.Serve(listener) }()
+	unregister := ownservers.Add(listener.Addr().String())
 	cleanup := func() {
+		// the address stays an own server while the server may still answer: it is removed once the server is shut down
+		defer unregister()
 		ctx, cancel := context.WithTimeout(context.Background(), pluginTraceTimeout)
 		defer cancel()
 		if shutdownErr := server.Shutdown(ctx); shutdownErr != nil {
 			_ = server.Close()
 		}
-		client.CloseIdleConnections()
 	}
-	return "http://" + listener.Addr().String() + "/v1/traces", token, cleanup, nil
+	base := "http://" + listener.Addr().String()
+	return &PluginReceiver{
+		TracesEndpoint:   base + pluginTracesPath,
+		ProfilesEndpoint: base,
+		Token:            token,
+		Close:            cleanup,
+	}, nil
 }
 
-func (s *Service) pluginTraceHandler(
-	pluginID, token string, generation uint64, armed bool, client *http.Client,
-) http.Handler {
+// authorized checks the plugin's capability, as the OTLP exporter sends it (bare) or as
+// pyroscope-go's HTTPHeaders carry it (bare or Bearer).
+func authorized(r *http.Request, token string) bool {
+	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+}
+
+var errPluginBodyTooLarge = errors.New("plugin telemetry body too large")
+
+// readPluginBody reads a request body of at most limit bytes after decoding, which is
+// identity or gzip.
+func readPluginBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, int, error) {
+	var src io.Reader = http.MaxBytesReader(w, r.Body, limit)
+	switch r.Header.Get("Content-Encoding") {
+	case "":
+	case "gzip":
+		zr, err := gzip.NewReader(src)
+		if err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+		defer zr.Close()
+		src = zr
+	default:
+		return nil, http.StatusUnsupportedMediaType, errors.New("unsupported content encoding")
+	}
+	body, err := io.ReadAll(io.LimitReader(src, limit+1))
+	if err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+	if int64(len(body)) > limit {
+		return nil, http.StatusBadRequest, errPluginBodyTooLarge
+	}
+	return body, 0, nil
+}
+
+func (s *Service) pluginTraceHandler(pluginID, token string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/traces" ||
-			subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte(token)) != 1 {
+		if r.Method != http.MethodPost || !authorized(r, token) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		if r.Header.Get("Content-Type") != "application/x-protobuf" || r.Header.Get("Content-Encoding") != "" {
+		if r.Header.Get("Content-Type") != "application/x-protobuf" {
 			http.Error(w, "unsupported content", http.StatusUnsupportedMediaType)
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, pluginTraceLimit))
+		body, status, err := readPluginBody(w, r, pluginTraceLimit)
 		if err != nil {
-			http.Error(w, "invalid body", http.StatusBadRequest)
+			http.Error(w, "invalid body", status)
 			return
 		}
 		var data collectortrace.ExportTraceServiceRequest
@@ -92,57 +149,17 @@ func (s *Service) pluginTraceHandler(
 			return
 		}
 		s.mu.RLock()
-		defer s.mu.RUnlock()
-		cfg := s.cfg
-		if !armed || generation != s.pluginTraceGeneration || !cfg.Enabled || !cfg.Traces || cfg.OTLPEndpoint == "" {
-			w.Header().Set("Content-Type", "application/x-protobuf")
-			w.WriteHeader(http.StatusOK)
-			return
+		h, clientID := s.hubs.hub, clientIDFromResource(s.resource)
+		s.mu.RUnlock()
+		if h != nil {
+			for _, rs := range data.GetResourceSpans() {
+				setTraceClientID(rs.GetResource(), clientID)
+			}
+			h.IngestSpans(otlpSpans(&data))
 		}
-		clientID := clientIDFromResource(s.resource)
-		for _, rs := range data.GetResourceSpans() {
-			setTraceClientID(rs.GetResource(), clientID)
-		}
-		body, err = proto.Marshal(&data)
-		if err != nil || len(body) > pluginTraceLimit {
-			http.Error(w, "invalid traces", http.StatusBadRequest)
-			return
-		}
-		forwardPluginTraces(w, r, client, cfg, body)
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.WriteHeader(http.StatusOK)
 	})
-}
-
-func forwardPluginTraces(w http.ResponseWriter, r *http.Request, client *http.Client, cfg Config, body []byte) {
-	ctx, cancel := context.WithTimeout(r.Context(), pluginTraceTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(
-		ctx, http.MethodPost, otlpSignalURL(cfg.OTLPEndpoint, "traces"), bytes.NewReader(body),
-	)
-	if err != nil {
-		http.Error(w, "export failed", http.StatusBadGateway)
-		return
-	}
-	req.Header.Set("Content-Type", "application/x-protobuf")
-	if cfg.AuthHeader != "" && cfg.AuthValue != "" {
-		req.Header.Set(cfg.AuthHeader, cfg.AuthValue)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		http.Error(w, "export failed", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		http.Error(w, "export failed", http.StatusBadGateway)
-		return
-	}
-	response, err := io.ReadAll(io.LimitReader(resp.Body, pluginTraceResponseLimit))
-	if err != nil {
-		http.Error(w, "export failed", http.StatusBadGateway)
-		return
-	}
-	w.Header().Set("Content-Type", "application/x-protobuf")
-	_, _ = w.Write(response)
 }
 
 func validPluginTraceIdentity(data *collectortrace.ExportTraceServiceRequest, pluginID string) bool {
@@ -178,4 +195,21 @@ func validPluginTraceAttributes(attributes []*commonpb.KeyValue, pluginID string
 		}
 	}
 	return name == 1 && id == 1
+}
+
+// setTraceClientID replaces untrusted client identity with the host identity.
+func setTraceClientID(res *resourcepb.Resource, clientID string) {
+	attributes := res.GetAttributes()[:0]
+	for _, attr := range res.GetAttributes() {
+		if attr.GetKey() != "omniview.client.id" {
+			attributes = append(attributes, attr)
+		}
+	}
+	if clientID != "" {
+		attr := new(commonpb.KeyValue)
+		attr.Key = "omniview.client.id"
+		attr.Value = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: clientID}}
+		attributes = append(attributes, attr)
+	}
+	res.Attributes = attributes
 }

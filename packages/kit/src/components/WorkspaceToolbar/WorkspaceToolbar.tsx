@@ -9,6 +9,8 @@ export type WorkspaceToolbarProps = {
   readonly children: ReactNode;
   /** The controls at the end of the lane: the Columns chooser. */
   readonly end?: ReactNode;
+  /** Let trailing content truncate in the remaining space instead of forcing a new line. */
+  readonly endSizing?: 'natural' | 'remaining';
 } & DataAttributes;
 
 /**
@@ -16,13 +18,15 @@ export type WorkspaceToolbarProps = {
  * with its end group at the end. A surface has one lane; mode selectors, search and view switches live in it, and it carries no count
  * text (the footer's count is the one). It has no margin of its own: the gap under it belongs to the view that holds it. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
+ * @category Page structure
+ * @icon settings-2
  */
-export function WorkspaceToolbar({ label, children, end, ...rest }: WorkspaceToolbarProps) {
+export function WorkspaceToolbar({ label, children, end, endSizing, ...rest }: WorkspaceToolbarProps) {
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label}>
+    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label} data-ov-search-lane="">
       {children}
       {end === undefined || end === null ? null : (
-        <div className={styles.end} data-ov-end="">
+        <div className={styles.end} data-ov-end="" data-ov-sizing={endSizing}>
           {end}
         </div>
       )}

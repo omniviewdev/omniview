@@ -48,6 +48,8 @@ function keyed(rows: readonly KeyValueRow[]): readonly KeyedRow[] {
  * across, 24 px apart. The columns step down with the part's own width, not the window's: 3 become 2 below 900 px, 2 become 1 below
  * 640 px. A missing value is the dash of `MissingValue`, named for what is missing. A value is drawn as given, so a `Status`, a `Link`
  * or a `MiddleEllipsis` fits; the part has no tab stop of its own. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Tables & lists
+ * @icon braces
  */
 export function KeyValue({ rows, columns = 1, labelWidth = 130, ...rest }: KeyValueProps) {
   if (rows.length === 0) {
@@ -62,7 +64,7 @@ export function KeyValue({ rows, columns = 1, labelWidth = 130, ...rest }: KeyVa
             <dt className={styles.label} data-ov-part="label">
               {row.label}
             </dt>
-            <dd className={styles.value} data-ov-part="value">
+            <dd className={styles.value} data-ov-part="value" data-ov-selectable>
               {row.value === undefined || row.value === null || row.value === '' ? (
                 <MissingValue name={`No ${row.label.toLowerCase()}`} />
               ) : row.mono === true ? (

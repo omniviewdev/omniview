@@ -1,27 +1,137 @@
-/* A page of Settings: the heading lane (the mock's `.settings-page .heading`: the title 18/24 and a one-line description 12/16) and the list of rows. The page scrolls in its pane; its width is the pane's. */
+/* Keep the same inset on both sides as the window grows. */
 @layer ov.shell {
   .page {
-    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    min-block-size: 100%;
     min-inline-size: 0;
-    padding: var(--ov-spacing-16) var(--ov-spacing-24) var(--ov-spacing-24);
+    padding-block: 0 var(--ov-spacing-16);
+    padding-inline: var(--ov-page-pad);
+  }
+
+  /* A page whose slot replaces its rows is exactly as high as the pane, so the list in the slot scrolls by itself; any other page grows with its rows and keeps its end inset below them. */
+  .page[data-settings-fill] {
+    block-size: 100%;
+    min-block-size: 0;
   }
 
   /* The title has a 28 px lane and the description starts 4 px under it (S124); the description is one line and ends in an ellipsis. */
   .header {
+    flex: none;
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-4);
-    margin-block-end: var(--ov-spacing-12);
+    padding-block: var(--ov-spacing-12);
   }
 
   .header > * {
     margin: 0;
   }
 
-  .header > :first-child {
+  /* The breadcrumb, the title (the last crumb), what a slot puts beside it, and "Revert changes" at the end. */
+  .titleLine {
     display: flex;
     align-items: center;
+    gap: var(--ov-spacing-8);
     min-block-size: 28px;
+  }
+
+  .crumbs ol {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .crumbs li {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .crumb,
+  .revert,
+  .landingItem {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  .crumb {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-16);
+    font-weight: 600;
+  }
+
+  .crumb:hover {
+    color: var(--ov-fg);
+  }
+
+  .sep {
+    color: var(--ov-fg-muted);
+  }
+
+  /* What a slot draws sits off the divider and the first group by one step. */
+  .slot {
+    padding-block: var(--ov-spacing-8);
+  }
+
+  /* A slot that replaces the page's rows owns the rest of the pane's height, so a list in it can fill it and scroll by itself. */
+  .fill {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  .aside {
+    display: flex;
+    align-items: center;
+  }
+
+  .revert {
+    margin-inline-start: auto;
+    color: var(--ov-link);
+    font-size: var(--ov-fs-13);
+  }
+
+  .revert:hover {
+    text-decoration: underline;
+  }
+
+  .crumb:focus-visible,
+  .revert:focus-visible,
+  .landingItem:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* The children of a group page, one row each: the title and what the page is for. */
+  .landing {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .landing li + li {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .landingItem {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    inline-size: 100%;
+    padding-block: var(--ov-spacing-8);
   }
 
   .header > p {
@@ -35,5 +145,33 @@
     display: flex;
     flex-direction: column;
     min-inline-size: 0;
+  }
+
+  .action {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding-block-start: var(--ov-spacing-8);
+  }
+
+  .action > [role='alert'] {
+    color: var(--ov-error-fg);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* Below a two-column field's usable width, keep its label, control and reset in the pane. */
+  @container settings-content (max-width: 460px) {
+    .rows [data-ov-part='control'] {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      margin-inline-start: 0;
+    }
+
+    .rows [data-ov-part='control'] > :first-child {
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      justify-self: start;
+    }
   }
 }

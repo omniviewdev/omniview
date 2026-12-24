@@ -1,7 +1,7 @@
-/* The page region (ch16 R7, S15): the island's one tabpanel, under the scope lane, with the pages of the mounted tabs in it. Only the tab on screen is drawn: React hides the rest
-   (`display: none`), so they cost no layout and no paint. */
+/* The island's one tabpanel hosts the mounted pages. React hides all but the tab on screen (`display: none`), so hidden pages cost no layout or paint. */
 @layer ov.shell {
-  /* The page's scroll owner (S15): an explicit one, so a scrollbar lane never appears and disappears under the content. */
+  /* The page's scroll owner (S15): an explicit one, so a scrollbar lane never appears and disappears under the content. The app's one scrollbar (`global.css`) has a transparent track: the reserved 8 px lane is invisible until there is something to scroll to.
+     It is a scroll region (`data-ov-scroll-region`, the kit's contract): a Tab stop that scrolls by keyboard and draws no ring around the island's content. */
   .page {
     flex: 1 1 auto;
     min-inline-size: 0;
@@ -12,11 +12,6 @@
     overscroll-behavior: contain;
   }
 
-  .page:focus-visible {
-    outline: 2px solid var(--ov-accent);
-    outline-offset: -2px;
-  }
-
   /* One page's own inset: its content starts 12 px inside the island (the mock's `.content`). */
   .content {
     box-sizing: border-box;
@@ -24,19 +19,61 @@
     padding: var(--ov-spacing-12);
   }
 
-  /* The pane layout (ch12 section 5, ch16 S15): the page owns its scrolling, so the shell scrolls nothing. The content fills the island under the
-     scope lane, and its bottom inset is the page's own: a collection's footer is the pane's terminal lane (ch13 G2), so the 12 px would add beneath it. */
-  .page[data-layout='pane'] {
+  /* In pane layout the page owns scrolling and fills the island. Its footer supplies its own bottom inset. */
+  .page[data-layout='pane'],
+  .page[data-layout='frame'] {
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
 
-  .content[data-layout='pane'] {
+  /* A frame owns its inline inset (and the scrollbar's lane), so the page is not padded at its sides. */
+  .content[data-layout='frame'] {
+    padding-inline: 0;
+  }
+
+  .content[data-layout='pane'],
+  .content[data-layout='frame'] {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     min-block-size: 0;
     padding-block-end: 0;
+  }
+
+  /*
+   * One page the slot draws. The page on screen is no box of its own, so the slot lays it out as it always did, in that page's layout: a page that is held keeps the layout it was drawn in. A page that waits (the tab moved to it while the old page is held) is drawn over
+   * the old one, at its size, padded as its own layout pads a slot (`data-layout` on the layer, the rules of `.content` above), and is neither seen nor reached: it lays out as it will once it is shown, and shows nothing until then. It is transparent as well as hidden: a
+   * part inside it can make itself visible again (the kit's pending reveal ends at `visibility: visible`), and no part inside can undo the opacity of the layer.
+   */
+  .layer {
+    display: contents;
+  }
+
+  .content[data-holding] {
+    position: relative;
+  }
+
+  .layer[data-page-layer='staged'] {
+    display: block;
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    padding: var(--ov-spacing-12);
+    overflow: hidden;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .layer[data-page-layer='staged'][data-layout='pane'],
+  .layer[data-page-layer='staged'][data-layout='frame'] {
+    display: flex;
+    flex-direction: column;
+    padding-block-end: 0;
+  }
+
+  .layer[data-page-layer='staged'][data-layout='frame'] {
+    padding-inline: 0;
   }
 }

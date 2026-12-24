@@ -1,7 +1,9 @@
+import type { MenuSource } from '@omniviewdev/kit';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, menuTrigger, useMenu, type MenuAction, type MenuItem } from './index';
+import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 
 const action = (id: string, label: string, onSelect: () => void = () => undefined): MenuAction => ({ kind: 'action', id, label, onSelect });
 const panel = (name?: string) => name === undefined ? screen.getByRole('menu') : screen.getByRole('menu', { name });
@@ -304,9 +306,14 @@ describe('delegated MenuHost', () => {
     expect(checkbox.getAttribute('aria-checked')).toBe('mixed');
     expect(checkbox.querySelector('[data-ov-glyph="minus"]')).not.toBeNull();
     expect(checkbox.querySelector('[data-ov-menu-metadata] [data-ov-glyph="folder-tree"]')).not.toBeNull();
-    expect(checkbox?.textContent ?? '').toContain('⌘H');
+    expect(checkbox.querySelector('kbd [aria-hidden="true"]')?.textContent).toBe('⌘H');
+    expect(checkbox.querySelector('kbd [aria-hidden="true"] ~ span')?.textContent).toBe('Command H');
     expect(checkbox.getAttribute('aria-description')).toBe('Two hidden; ⌘H; Enter: Change visibility');
-    expect(panel().querySelector('[data-ov-menu-footer]')?.lastElementChild?.textContent ?? '').toContain('Change visibility');
+    const footer = panel().querySelector('[data-ov-menu-footer]');
+    expect(footer?.getAttribute('aria-hidden')).toBe('true');
+    expect(footer?.firstElementChild?.querySelector('kbd [aria-hidden="true"]')?.textContent).toBe('↵');
+    expect(footer?.lastElementChild?.querySelector('kbd [aria-hidden="true"]')?.textContent).toBe('↵');
+    expect(footer?.lastElementChild?.textContent ?? '').toContain('Change visibility');
     const group = screen.getByRole('group', { name: 'Source' });
     expect(within(group).getByRole('menuitemradio', { name: 'All sources' }).getAttribute('aria-checked')).toBe('true');
     expect(within(group).getByRole('menuitemradio', { name: 'Local' }).getAttribute('aria-checked')).toBe('false');
@@ -322,6 +329,214 @@ describe('delegated MenuHost', () => {
     expect(screen.getByRole('menuitemradio', { name: 'Local' }).getAttribute('aria-checked')).toBe('true');
     key('ArrowDown');
     expect(panel().querySelector('[data-ov-menu-footer]')?.lastElementChild?.textContent ?? '').not.toContain('Change visibility');
+  });
+
+  it('draws the count of an entry in the count box of the kit, in the place of its metadata, and says it in the description', () => {
+    render(
+      <MenuHost
+        menus={{
+          root: [
+            { kind: 'radio', id: 'source', label: 'Source', value: 'all', onChange: () => undefined, options: [
+              { id: 'all', label: 'All', count: 9 },
+              { id: 'inline', label: 'Inline', count: 0 },
+              { id: 'shared', label: 'Shared', count: 1204, metadata: 'Set by the platform' },
+              { id: 'file', label: 'File' },
+            ] },
+          ],
+        }}
+      >
+        <button {...menuTrigger('root')}>Open</button>
+      </MenuHost>,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Open' }), { key: 'ArrowDown' });
+    const boxOf = (name: string) => screen.getByRole('menuitemradio', { name }).querySelector('[data-ov-menu-metadata] [data-ov-part="count-box"]');
+    expect(boxOf('All')?.textContent).toBe('9');
+    expect(boxOf('Inline')?.textContent).toBe('0');
+    expect(boxOf('Shared')?.textContent).toBe('1,204');
+    expect(boxOf('File')).toBeNull();
+    expect(screen.getByRole('menuitemradio', { name: 'All' }).getAttribute('aria-description')).toBe('9');
+    expect(screen.getByRole('menuitemradio', { name: 'Shared' }).getAttribute('aria-description')).toBe('Set by the platform; 1,204');
+    expect(screen.getByRole('menuitemradio', { name: 'File' }).hasAttribute('aria-description')).toBe(false);
+  });
+
+  it('subscribes after showing the initial rows and resizes without replacing the focused button', () => {
+    metrics().mockImplementation(function measure(this: Element) {
+      return new DOMRect(0, 0, 200, 40 * this.querySelectorAll('[role="menuitem"]').length);
+    });
+    const stale = vi.fn();
+    const unsubscribe = vi.fn();
+    const selected = vi.fn(() => {
+      expect(unsubscribe).toHaveBeenCalledExactlyOnceWith('keep');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    });
+    const subscribe = vi.fn<MenuSource['subscribe']>(() => {
+      expect(panel().getAttribute('data-ov-side')).toBe('bottom');
+      expect(document.activeElement).toBe(panel());
+      return unsubscribe;
+    });
+    const source: MenuSource = { items: [action('remove', 'Withdrawn', stale), action('keep', 'Keep', stale)], subscribe };
+    render(
+      <StrictMode>
+        <MenuHost menus={{ actions: () => source }}>
+          <button {...menuTrigger('actions', 'row', 'context')}>Actions</button>
+        </MenuHost>
+      </StrictMode>,
+    );
+    const trigger = screen.getByRole('button');
+    expect(subscribe).not.toHaveBeenCalled();
+    fireEvent.contextMenu(trigger, { button: 2, clientX: 100, clientY: 500 });
+    expect(subscribe).toHaveBeenCalledOnce();
+    const popup = panel();
+    const keep = item('Keep');
+    const removed = item('Withdrawn');
+    fireEvent.pointerMove(keep, { pointerType: 'mouse' });
+    expect(document.activeElement).toBe(keep);
+    act(() => {
+      subscribe.mock.calls[0]?.[0]([
+        action('keep', 'Keep', selected), action('other', 'Other'), action('new', 'New'),
+      ]);
+      // The old React handler can still be mounted until this batch commits.
+      removed.click();
+    });
+    expect(stale).not.toHaveBeenCalled();
+    expect(panel()).toBe(popup);
+    expect(popup.getAttribute('data-ov-side')).toBe('top');
+    expect(popup.style.getPropertyValue('--_y')).toBe('380px');
+    expect(item('Keep')).toBe(keep);
+    expect(document.activeElement).toBe(keep);
+    fireEvent.click(removed);
+    expect(unsubscribe).not.toHaveBeenCalled();
+    key('ArrowDown');
+    expect(document.activeElement).toBe(item('Other'));
+    key('ArrowUp');
+    key('Enter');
+    expect(selected).toHaveBeenCalledOnce();
+    expect(stale).not.toHaveBeenCalled();
+  });
+
+  it('retains a focused submenu across a refresh by group and entry ID, not index', () => {
+    const stale = vi.fn();
+    const choose = vi.fn();
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn<MenuSource['subscribe']>(() => unsubscribe);
+    const group = (id: string, leaf: MenuAction, label = `${id} choices`): MenuItem => ({
+      kind: 'group', id, items: [{ kind: 'submenu', id: 'more', label, items: [leaf] }],
+    });
+    const left = group('Left', action('leaf', 'Left item', stale));
+    render(
+      <MenuHost menus={{ actions: () => ({ items: [left, group('Right', action('leaf', 'Right item', stale))], subscribe }) }}>
+        <button {...menuTrigger('actions')}>Actions</button>
+      </MenuHost>,
+    );
+    fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowUp' });
+    key('ArrowRight');
+    const focused = item('Right item');
+    expect(document.activeElement).toBe(focused);
+    act(() => {
+      subscribe.mock.calls[0]?.[0]([group('Right', action('leaf', 'Renamed', choose), 'Updated choices'), left]);
+    });
+    expect(item('Renamed')).toBe(focused);
+    expect(document.activeElement).toBe(focused);
+    expect(panel('Updated choices').contains(focused)).toBe(true);
+    expect(item('Updated choices').getAttribute('aria-expanded')).toBe('true');
+    key('Escape');
+    expect(document.activeElement).toBe(item('Updated choices'));
+    expect(unsubscribe).not.toHaveBeenCalled();
+    key('ArrowRight');
+    fireEvent.click(item('Renamed'));
+    expect(unsubscribe).toHaveBeenCalledExactlyOnceWith('leaf');
+    expect(choose).toHaveBeenCalledOnce();
+    expect(stale).not.toHaveBeenCalled();
+  });
+
+  it('honors pending pointer intent only while its submenu button survives an update', () => {
+    vi.useFakeTimers();
+    const branch: MenuItem = { kind: 'submenu', id: 'more', label: 'More', items: [action('child', 'Child')] };
+    const subscribe = vi.fn<MenuSource['subscribe']>(() => vi.fn());
+    render(
+      <MenuHost menus={{ actions: () => ({ items: [branch], subscribe }) }}>
+        <button {...menuTrigger('actions')}>Actions</button>
+      </MenuHost>,
+    );
+    fireEvent.click(screen.getByRole('button'), { detail: 1 });
+    const button = item('More');
+    fireEvent.pointerMove(button, { pointerType: 'mouse' });
+    act(() => {
+      subscribe.mock.calls[0]?.[0]([action('first', 'First'), branch]);
+    });
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(panel('More').contains(item('Child'))).toBe(true);
+    expect(document.activeElement).toBe(button);
+    key('Escape');
+    fireEvent.pointerMove(button, { pointerType: 'mouse' });
+    act(() => {
+      subscribe.mock.calls[0]?.[0]([action('first', 'First'), { ...branch, id: 'different', label: 'Replacement' }]);
+    });
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(screen.getAllByRole('menu')).toEqual([panel('Actions')]);
+    expect(document.activeElement).toBe(panel());
+  });
+
+  it('retires each source on replacement, null, Escape and host teardown; a late update cannot affect another opening', () => {
+    const retire = vi.fn();
+    const subscribe = vi.fn<MenuSource['subscribe']>(() => retire);
+    function Triggers() {
+      const id = useMenu((key) => ({ items: [action('native', key ?? 'Native')], subscribe }));
+      return <>
+        <button {...menuTrigger(id, 'First', 'context')}>A</button>
+        <button {...menuTrigger(id, 'Second', 'context')}>B</button>
+      </>;
+    }
+
+    const { unmount } = render(<MenuHost><Triggers /></MenuHost>);
+    const first = screen.getByRole('button', { name: 'A' });
+    const second = screen.getByRole('button', { name: 'B' });
+    fireEvent.keyDown(first, { key: 'ContextMenu' });
+    fireEvent.contextMenu(second, { button: 2 });
+    expect(retire).toHaveBeenCalledExactlyOnceWith(undefined);
+    act(() => {
+      subscribe.mock.calls[0]?.[0]([action('old', 'Old')]);
+      subscribe.mock.calls[0]?.[0](null);
+    });
+    expect(item('Second').isConnected).toBe(true);
+    expect(screen.queryByRole('menuitem', { name: 'Old' })).toBeNull();
+    act(() => {
+      subscribe.mock.calls[1]?.[0](null);
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(first, { key: 'ContextMenu' });
+    key('Escape');
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(second, { key: 'ContextMenu' });
+    unmount();
+    expect(subscribe).toHaveBeenCalledTimes(4);
+    expect(retire.mock.calls).toEqual([[undefined], [undefined], [undefined], [undefined]]);
+  });
+
+  it('releases a source that dismisses synchronously before subscribe returns', () => {
+    const unsubscribe = vi.fn();
+    const subscribe: MenuSource['subscribe'] = (update) => {
+      update(null);
+      update([action('stale', 'Stale')]);
+      return unsubscribe;
+    };
+
+    render(
+      <MenuHost menus={{ actions: () => ({ items: [action('first', 'First')], subscribe }) }}>
+        <button {...menuTrigger('actions')}>Actions</button>
+      </MenuHost>,
+    );
+    const trigger = screen.getByRole('button');
+    fireEvent.click(trigger);
+    expect(unsubscribe).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('updates a scoped registration for the next opening, not the visible snapshot', () => {
@@ -579,6 +794,33 @@ describe('delegated MenuHost', () => {
     });
     fireEvent.pointerMove(item('Edit'), { pointerType: 'mouse' });
     expect(document.activeElement).toBe(item('Edit'));
+    fireEvent.pointerMove(item('Copy'), { pointerType: 'mouse' });
+    expect(document.activeElement).toBe(item('Copy'));
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+  });
+
+  it.each(['left', 'right'])('protects diagonal travel %s but releases on reversal within the same row', (side) => {
+    vi.useFakeTimers();
+    const entries: readonly MenuItem[] = [
+      { kind: 'submenu', id: 'open', label: 'Open with', items: [action('edit', 'Edit')] },
+      action('copy', 'Copy'),
+    ];
+    render(<MenuHost menus={{ root: entries }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    fireEvent.click(screen.getByRole('button'), { detail: 1 });
+    const move = (name: string, x: number, y: number) =>
+      fireEvent.pointerMove(item(name), { pointerType: 'mouse', clientX: x, clientY: y });
+    move('Open with', 300, 60);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    const child = panel('Open with');
+    vi.spyOn(child, 'getBoundingClientRect').mockReturnValue(new DOMRect(side === 'left' ? 0 : 400, 40, 200, 140));
+    const direction = side === 'left' ? -1 : 1;
+    move('Copy', 300 + direction * 40, 84);
+    expect(document.activeElement).toBe(item('Open with'));
+    move('Copy', 300 + direction * 30, 85);
+    expect(document.activeElement).toBe(item('Copy'));
+    expect(child.isConnected).toBe(false);
   });
 
   it('dismisses on Tab, outside press and external focus without swallowing the next interaction', () => {
@@ -825,6 +1067,7 @@ describe('delegated MenuHost', () => {
     const trigger = screen.getByRole('button');
     const region = screen.getByRole('region');
     fireEvent.click(trigger);
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 60, 24));
     let frame: FrameRequestCallback | undefined;
     const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       frame = callback;
@@ -839,6 +1082,51 @@ describe('delegated MenuHost', () => {
       frame?.(0);
     });
     expect(document.activeElement).toBe(region);
+  });
+
+  it.each([
+    ['dropdown', 'top', new DOMRect(0, 40, 0, 0)],
+    ['dropdown', 'left', new DOMRect(40, 0, 0, 0)],
+    ['dropdown', 'size', new DOMRect(0, 0, 20, 10)],
+    ['context', 'top', new DOMRect(0, 40, 0, 0)],
+    ['context', 'left', new DOMRect(40, 0, 0, 0)],
+    ['context', 'size', new DOMRect(0, 0, 20, 10)],
+  ] as const)('keeps a %s menu open for a scroll that leaves its trigger where the menu was laid out, and dismisses it once the trigger has moved (%s)', (mode, _edge, moved) => {
+    render(
+      <MenuHost menus={{ row: [action('inspect', 'Inspect')] }}>
+        <div role="region" tabIndex={0} aria-label="Jobs">
+          <button {...menuTrigger('row', 'a', mode)}>Actions</button>
+        </div>
+      </MenuHost>,
+    );
+    const trigger = screen.getByRole('button');
+    const region = screen.getByRole('region');
+    if (mode === 'dropdown') {
+      fireEvent.click(trigger);
+    } else {
+      fireEvent.contextMenu(trigger, { button: 2, clientX: 100, clientY: 500 });
+    }
+
+    // The scroll that brought the trigger into view was over before the press, and its event is delivered a frame after it: the trigger is where the menu was laid out.
+    fireEvent.scroll(region);
+    fireEvent.scroll(document);
+    expect(panel().isConnected).toBe(true);
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(moved);
+    fireEvent.scroll(region);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('dismisses a menu for a scroll of its own trigger, whose box does not move with what it scrolls', () => {
+    render(
+      <MenuHost menus={{ row: [action('inspect', 'Inspect')] }}>
+        <button {...menuTrigger('row')}>Actions</button>
+      </MenuHost>,
+    );
+    const trigger = screen.getByRole('button');
+    fireEvent.click(trigger);
+    expect(panel().isConnected).toBe(true);
+    fireEvent.scroll(trigger);
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('dismisses on a key mutation or disconnection without restoring a replaced trigger', async () => {
@@ -869,5 +1157,90 @@ describe('delegated MenuHost', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('region'));
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Actions B' }));
+  });
+});
+
+describe('an item that names a visual', () => {
+  it('draws the visual the window resolves for it, and its icon while there is none', () => {
+    const values: Readonly<Record<string, { icon: 'database' }>> = { 'res:a#part/one': { icon: 'database' } };
+    const visuals: VisualSource = { get: (key) => values[key], subscribe: () => () => undefined };
+    const items: MenuItem[] = [
+      { kind: 'action', id: 'one', label: 'One', icon: 'box', visual: { visual: 'res:a#part/one' }, onSelect: () => undefined },
+      { kind: 'action', id: 'two', label: 'Two', icon: 'box', visual: { visual: 'res:a#part/two' }, onSelect: () => undefined },
+    ];
+    render(
+      <VisualSourceProvider source={visuals}>
+        <MenuHost menus={{ root: items }}>
+          <button {...menuTrigger('root')}>Actions</button>
+        </MenuHost>
+      </VisualSourceProvider>,
+    );
+    fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
+    expect(item('One').querySelector('[data-ov-menu-icon] svg')?.getAttribute('data-ov-glyph')).toBe('database');
+    expect(item('Two').querySelector('[data-ov-menu-icon] svg')?.getAttribute('data-ov-glyph')).toBe('box');
+  });
+});
+
+describe('the Menu stylesheet', () => {
+  it('lays out on the scale: an inset pill, slots of the glyph size, and nested groups one indent step in', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const path = await import('node:path');
+    const { declarationsOf } = await import('../../../scripts/cssRules.ts');
+    const css = await readFile(path.join(import.meta.dirname, 'Menu.module.css'), 'utf8');
+    expect(declarationsOf(css, '.body').padding).toBe('var(--ov-spacing-4)');
+    expect(declarationsOf(css, '.body')['grid-template-columns']).toMatch(/^var\(--ov-row-inset\) .* var\(--ov-row-inset\)$/u);
+    expect(declarationsOf(css, '.body[data-ov-mark]')['--_mark']).toBe('calc(var(--ov-glyph-size) + var(--ov-indent-gap))');
+    expect(declarationsOf(css, '.body[data-ov-icon]')['--_icon']).toBe('calc(var(--ov-glyph-size) + var(--ov-indent-gap))');
+    expect(declarationsOf(css, '.item')['border-radius']).toBe('var(--ov-radius-control)');
+    expect(declarationsOf(css, '.group .group')['margin-inline-start']).toBe('var(--ov-indent-step)');
+    expect(declarationsOf(css, '.separator')['margin-inline']).toBe('var(--ov-spacing-4)');
+  });
+});
+
+describe('an item that names a brand', () => {
+  it('draws the brand\'s mark in place of its icon, and its icon for a brand the kit has no mark for', () => {
+    const items: MenuItem[] = [
+      { kind: 'action', id: 'one', label: 'One', icon: 'box', brand: 'postgresql', onSelect: () => undefined },
+      { kind: 'checkbox', id: 'two', label: 'Two', icon: 'box', brand: 'github', checked: true, onChange: () => undefined },
+      { kind: 'action', id: 'three', label: 'Three', icon: 'box', brand: 'unlisted-brand', onSelect: () => undefined },
+    ];
+    render(
+      <MenuHost menus={{ root: items }}>
+        <button {...menuTrigger('root')}>Actions</button>
+      </MenuHost>,
+    );
+    fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
+    expect(item('One').querySelector('[data-ov-menu-icon] [data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('postgresql');
+    expect(item('One').querySelector('[data-ov-menu-icon] svg')).toBeNull();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Two' }).querySelector('[data-ov-menu-icon] [data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('github');
+    expect(item('Three').querySelector('[data-ov-menu-icon] [data-ov-brand]')).toBeNull();
+    expect(item('Three').querySelector('[data-ov-menu-icon] svg')?.getAttribute('data-ov-glyph')).toBe('box');
+  });
+});
+
+describe('a submenu that is filled when it opens', () => {
+  it('tells its item when it opens, not when the menu does, and once for each opening', () => {
+    const onOpen = vi.fn();
+    const entries: readonly MenuItem[] = [{ kind: 'submenu', id: 'linked', label: 'Open linked', onOpen, items: [{ kind: 'action', id: 'reading', label: 'Reading…', disabled: true, onSelect: () => undefined }] }];
+    render(<MenuHost menus={{ root: entries }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('Open linked'));
+    expect(onOpen).not.toHaveBeenCalled();
+
+    key('ArrowRight');
+    expect(onOpen).toHaveBeenCalledOnce();
+    key('ArrowRight');
+    expect(onOpen).toHaveBeenCalledOnce();
+
+    key('Escape');
+    key('ArrowRight');
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives an item that can be chosen its tip', () => {
+    render(<MenuHost menus={{ root: [{ ...action('one', 'arn:aws…abc'), tip: 'arn:aws:whole:name:abc' }] }}><button {...menuTrigger('root')}>Actions</button></MenuHost>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+    expect(item('arn:aws…abc').getAttribute('data-ov-tip')).toBe('arn:aws:whole:name:abc');
+    expect(item('arn:aws…abc').getAttribute('aria-description')).toBe('arn:aws:whole:name:abc');
   });
 });

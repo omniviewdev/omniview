@@ -1,0 +1,744 @@
+@layer ov.components {
+  /* World-space geometry belongs to the scene. Only the camera above this layer scales or translates it. */
+  .item {
+    --_hue: var(--ov-data-gray);
+    --_tint: var(--ov-tint-gray);
+    --_mark: var(--ov-fg-muted);
+    --_secondary: var(--ov-fg-muted);
+    --_mark-tint: var(--ov-bg-popup);
+
+    position: absolute;
+    left: var(--_x, 0);
+    top: var(--_y, 0);
+    width: var(--_width, 0);
+    height: var(--_height, 0);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: var(--ov-spacing-4);
+    padding: 0 var(--ov-spacing-8);
+    border: 1px solid var(--ov-graph-ring);
+    border-radius: var(--ov-radius-tab);
+    background-color: var(--ov-surface-sheet-raised-cover);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: auto;
+  }
+
+  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item:where([data-ov-state='present']:not([data-ov-mark], [data-ov-status], [data-ov-selected], [data-ov-block])) {
+    /* Muted text falls below 4.5:1 on several kind tints. */
+    --_secondary: var(--ov-fg);
+
+    background-color: var(--_tint);
+  }
+
+  .item[data-ov-hue='blue'] {
+    --_hue: var(--ov-data-blue);
+    --_tint: var(--ov-tint-blue);
+  }
+
+  .item[data-ov-hue='green'] {
+    --_hue: var(--ov-data-green);
+    --_tint: var(--ov-tint-green);
+  }
+
+  .item[data-ov-hue='amber'] {
+    --_hue: var(--ov-data-amber);
+    --_tint: var(--ov-tint-amber);
+  }
+
+  .item[data-ov-hue='red'] {
+    --_hue: var(--ov-data-red);
+    --_tint: var(--ov-tint-red);
+  }
+
+  .item[data-ov-hue='purple'] {
+    --_hue: var(--ov-data-purple);
+    --_tint: var(--ov-tint-purple);
+  }
+
+  .item[data-ov-hue='cyan'] {
+    --_hue: var(--ov-data-cyan);
+    --_tint: var(--ov-tint-cyan);
+  }
+
+  /* The last track stays put even without a sample. A dock or a connection count covers the bottom eight units. */
+  .item[data-ov-full-card] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, calc(2 * var(--ov-lh-16))) var(--ov-lh-16);
+    align-content: center;
+    gap: var(--ov-spacing-2);
+  }
+
+  .item[data-ov-full-card]:is([data-ov-has-dock], [data-ov-has-expand]) {
+    padding-block-end: var(--ov-spacing-8);
+    gap: 0;
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    min-width: 0;
+  }
+
+  .art,
+  .sign,
+  .verdict {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .art {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--_tint);
+    color: var(--_hue);
+  }
+
+  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item[data-ov-full-card] .art {
+    width: 32px;
+    height: 32px;
+    background-color: var(--ov-surface-sheet-raised-cover);
+  }
+
+  .sign {
+    position: absolute;
+    right: -4px;
+    top: -4px;
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--_mark);
+    border-radius: 50%;
+    background-color: var(--_mark-tint);
+    color: var(--_mark);
+    font-weight: 600;
+  }
+
+  .words {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .name {
+    display: block;
+    font-weight: 600;
+  }
+
+  /* When both counts are present the expansion target sits above the artwork, not over the title or either badge: the artwork reaches the end of the target (less the card's padding and border), so the title starts clear of it. */
+  .item[data-ov-has-dock][data-ov-has-expand] .art {
+    align-self: end;
+    width: calc(var(--_expansion-end, 0px) - var(--ov-spacing-8) - 1px);
+    height: 16px;
+  }
+
+  .item[data-ov-has-dock][data-ov-has-expand] .sign {
+    top: 0;
+  }
+
+  .item[data-ov-full-card] .words {
+    display: grid;
+    align-self: stretch;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  /* Not a grid: `text-overflow` does not apply to the text of a grid container, so a long second line would be cut with no ellipsis. */
+  .item[data-ov-full-card] .words > .detail {
+    align-self: center;
+    min-width: 0;
+  }
+
+  .item[data-ov-full-card] .name {
+    display: grid;
+    align-content: center;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .item[data-ov-full-card] .name:only-child {
+    grid-row: span 2;
+  }
+
+  .detail {
+    display: block;
+    color: var(--_secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .meta,
+  .status,
+  .pip {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: var(--ov-spacing-2);
+  }
+
+  .meta {
+    min-height: 0;
+    overflow: hidden;
+    gap: var(--ov-spacing-6);
+  }
+
+  .meta .detail {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .statusWord {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .line > .status {
+    max-width: 50%;
+  }
+
+  /* On the top left corner, where nothing of the card is drawn: the name starts below it, the ports are at the sides and the hidden connections and the docks are along the right and lower edges. */
+  .pip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translate(-50%, -50%);
+    padding: 0 var(--ov-spacing-4);
+    border-radius: var(--ov-radius-popup);
+    font-weight: 600;
+  }
+
+  /* The open findings sit on the opposite corner. The step of the severity scale draws its own glyph, tint and ink (`Badge`), so the card adds only its place. */
+  .findings {
+    position: absolute;
+    top: 0;
+    right: 0;
+    transform: translate(50%, -50%);
+  }
+
+  /* A pill is 22px high, so the pip is lifted until it clears its artwork. */
+  .item[data-ov-form='pill'] .pip {
+    transform: translate(-50%, -75%);
+  }
+
+  .count {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-2);
+    padding: 0 var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--_tint);
+    font-weight: 600;
+  }
+
+  .sample {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding-inline-start: var(--ov-spacing-4);
+    color: var(--_secondary);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(8, 8px);
+    grid-auto-rows: 8px;
+    gap: var(--ov-spacing-2);
+  }
+
+  /* A stack's second line shares the same box with its sample. Let rows give way, never the word. */
+  .item[data-ov-status] .sample {
+    min-height: 0;
+  }
+
+  .item[data-ov-status] .grid {
+    max-height: 100%;
+    grid-auto-rows: minmax(0, 8px);
+  }
+
+  .cell {
+    --_status: var(--ov-graph-ring);
+
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_status);
+  }
+
+  /* A pill's artwork stays small even when it holds a resolved image. Its status sits off the text line. */
+  .item[data-ov-form='pill'] {
+    padding: 0 var(--ov-spacing-4);
+    border-radius: var(--ov-radius-island);
+    border-color: var(--_hue);
+    background-color: var(--_tint);
+  }
+
+  .item[data-ov-form='pill'] .line {
+    gap: var(--ov-spacing-2);
+  }
+
+  .item[data-ov-form='pill'] .art {
+    width: 12px;
+    height: 16px;
+    background-color: transparent;
+  }
+
+  .item[data-ov-form='pill'] .name {
+    font-weight: 400;
+  }
+
+  .item[data-ov-form='pill'] .verdict {
+    position: absolute;
+    right: -4px;
+    bottom: -6px;
+  }
+
+  /* Activity glyphs need a neutral ground over kind tints. */
+  .item[data-ov-form='pill'] .verdict,
+  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item .verdict {
+    border-radius: 50%;
+    background-color: var(--ov-surface-sheet-raised-cover);
+  }
+
+  /* Keep the end of a narrow docked name clear of both its activity and its status. */
+  .item[data-ov-form='pill'] .status > svg {
+    position: absolute;
+    left: 0;
+    bottom: -4px;
+    border-radius: 50%;
+    background-color: var(--ov-surface-sheet-raised-cover);
+  }
+
+  .end {
+    display: flex;
+    min-width: 0;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+
+  .end > bdi {
+    flex: none;
+  }
+
+  .item:is([data-ov-expand], [data-ov-dock-more]) {
+    align-items: center;
+    padding: 0;
+    border-radius: var(--ov-radius-popup);
+    font-weight: 600;
+  }
+
+  /* Centre the count on the upper edge, clear of the dock and the hidden-connection count.
+     Keep room at either side for the longest count with a status glyph. */
+  .waiting {
+    --_edge: min(50%, 6em);
+
+    position: absolute;
+    left: clamp(var(--_edge), var(--_x, 50%), calc(100% - var(--_edge)));
+    top: clamp(var(--ov-spacing-4), calc(var(--_y, 0px) - var(--ov-lh-16)), calc(100% - var(--ov-control-height)));
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    box-sizing: border-box;
+    padding: var(--ov-spacing-2) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-sheet-raised-cover);
+    box-shadow: var(--ov-shadow-tooltip);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: default;
+  }
+
+  .waiting[data-ov-waiting=''] {
+    left: var(--ov-spacing-8);
+    top: var(--ov-spacing-8);
+    transform: none;
+  }
+
+  .waiting[data-ov-activity='attention'] {
+    border-color: var(--ov-status-attention);
+  }
+
+  .waiting[data-ov-activity='error'] {
+    border-color: var(--ov-status-error);
+  }
+
+  .waiting:hover {
+    border-color: var(--ov-graph-selected);
+  }
+
+  .waiting:focus-visible {
+    z-index: 1;
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .item:is([data-ov-state='removed'], [data-ov-state='unknown'], [data-ov-state='unavailable']) {
+    --_hue: var(--ov-graph-edge);
+    --_tint: var(--ov-tint-gray);
+
+    color: var(--ov-fg-muted);
+  }
+
+  .item[data-ov-state='removed'] {
+    border-style: dashed;
+  }
+
+  .item:is([data-ov-state='unknown'], [data-ov-state='unavailable']) {
+    border-style: dotted;
+  }
+
+  .item[data-ov-state='last-seen'] .art,
+  .item[data-ov-state='last-seen'][data-ov-block] {
+    background-image: repeating-linear-gradient(135deg, var(--ov-graph-ring) 0 1px, transparent 1px 5px);
+  }
+
+  .item[data-ov-mark='added'] {
+    --_mark: var(--ov-success-fg);
+    --_mark-tint: var(--ov-status-healthy-tint);
+
+    border-style: solid;
+  }
+
+  .item[data-ov-mark='removed'] {
+    --_mark: var(--ov-error-fg);
+    --_mark-tint: var(--ov-status-error-tint);
+
+    border-style: dashed;
+  }
+
+  .item[data-ov-mark='changed'] {
+    --_mark: var(--ov-warning-fg);
+    --_mark-tint: var(--ov-status-attention-tint);
+
+    border-style: dotted;
+  }
+
+  .item[data-ov-mark] {
+    border-color: var(--_mark);
+  }
+
+  .cell[data-ov-activity='healthy'] {
+    --_status: var(--ov-status-healthy);
+  }
+
+  .cell[data-ov-activity='progress'] {
+    --_status: var(--ov-status-progress);
+  }
+
+  .cell[data-ov-activity='attention'] {
+    --_status: var(--ov-status-attention);
+  }
+
+  .cell[data-ov-activity='error'] {
+    --_status: var(--ov-status-error);
+  }
+
+  /* Inset the edge without moving the card's contents or replacing a selection halo. */
+  .item:is([data-ov-status='progress'], [data-ov-status='attention'])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-tab);
+    border-left: var(--ov-spacing-2) solid var(--ov-status-progress);
+    pointer-events: none;
+  }
+
+  .item[data-ov-form='pill']::before {
+    border-radius: var(--ov-radius-island);
+  }
+
+  .item[data-ov-status='attention']::before {
+    border-left-color: var(--ov-status-attention);
+  }
+
+  .item[data-ov-status='attention'] {
+    background-color: var(--ov-status-attention-tint);
+  }
+
+  .item[data-ov-status='error'] {
+    background-color: var(--ov-status-error-tint);
+  }
+
+  /* A comparison mark owns the border: its colour and its style say added, removed or changed. */
+  .item[data-ov-status='error']:not([data-ov-mark]) {
+    border-color: var(--ov-status-error);
+  }
+
+  /* The camera's scale in steps of 1.25 (`paintScale`): from the smallest to the largest scale. */
+  :where([data-ov-scale='-13']) {
+    --_zoom: 0.05498;
+  }
+
+  :where([data-ov-scale='-12']) {
+    --_zoom: 0.06872;
+  }
+
+  :where([data-ov-scale='-11']) {
+    --_zoom: 0.0859;
+  }
+
+  :where([data-ov-scale='-10']) {
+    --_zoom: 0.1074;
+  }
+
+  :where([data-ov-scale='-9']) {
+    --_zoom: 0.1342;
+  }
+
+  :where([data-ov-scale='-8']) {
+    --_zoom: 0.1678;
+  }
+
+  :where([data-ov-scale='-7']) {
+    --_zoom: 0.2097;
+  }
+
+  :where([data-ov-scale='-6']) {
+    --_zoom: 0.2621;
+  }
+
+  :where([data-ov-scale='-5']) {
+    --_zoom: 0.3277;
+  }
+
+  :where([data-ov-scale='-4']) {
+    --_zoom: 0.4096;
+  }
+
+  :where([data-ov-scale='-3']) {
+    --_zoom: 0.512;
+  }
+
+  :where([data-ov-scale='-2']) {
+    --_zoom: 0.64;
+  }
+
+  :where([data-ov-scale='-1']) {
+    --_zoom: 0.8;
+  }
+
+  :where([data-ov-scale='0']) {
+    --_zoom: 1;
+  }
+
+  :where([data-ov-scale='1']) {
+    --_zoom: 1.25;
+  }
+
+  :where([data-ov-scale='2']) {
+    --_zoom: 1.562;
+  }
+
+  :where([data-ov-scale='3']) {
+    --_zoom: 1.953;
+  }
+
+  :where([data-ov-scale='4']) {
+    --_zoom: 2.441;
+  }
+
+  :where([data-ov-scale='5']) {
+    --_zoom: 3.052;
+  }
+
+  :where([data-ov-scale='6']) {
+    --_zoom: 3.815;
+  }
+
+  /* A block of the overview is filled only by a verdict. Without one it is neutral, so that the hue of a kind never passes for a status, and the kind is a thin edge. Widths are in screen pixels: the camera scales the card. */
+  .item[data-ov-block] {
+    --_px: calc(1px / var(--_zoom, 1));
+
+    background-color: var(--ov-surface-sheet-raised-cover);
+  }
+
+  .item[data-ov-block]:where(:not([data-ov-mark])) {
+    border-color: var(--ov-graph-ring);
+    border-width: var(--_px);
+  }
+
+  .item[data-ov-block]:not([data-ov-tone])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-tab);
+    border-left: calc(2 * var(--_px)) solid var(--_hue);
+    pointer-events: none;
+  }
+
+  .item[data-ov-block][data-ov-tone='healthy'] {
+    --_fill: var(--ov-status-healthy);
+  }
+
+  .item[data-ov-block][data-ov-tone='progress'] {
+    --_fill: var(--ov-status-progress);
+  }
+
+  .item[data-ov-block][data-ov-tone='attention'] {
+    --_fill: var(--ov-status-attention);
+  }
+
+  .item[data-ov-block][data-ov-tone='error'] {
+    --_fill: var(--ov-status-error);
+  }
+
+  .item[data-ov-block][data-ov-tone] {
+    background-color: var(--_fill);
+  }
+
+  .item[data-ov-block]:where([data-ov-tone]:not([data-ov-mark])) {
+    border-color: var(--_fill);
+  }
+
+  /* The glyph of a failing or attention block keeps one size on screen, 12 px, so that it is read at any scale. Its round ground is 16 px, and shrinks to the height of a smaller block so that it does not cover the neighbours. At the smallest scales the glyph itself still overlaps them, by choice: a failure that can be seen is worth more than a clean edge, and errors stay on top. */
+  .alarm {
+    position: absolute;
+    box-sizing: border-box;
+    left: 50%;
+    top: 50%;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    --_size: clamp(4px, calc(var(--_height, 0px) * var(--_zoom, 1)), 16px);
+
+    width: var(--_size);
+    height: var(--_size);
+    border-radius: 50%;
+    background-color: var(--ov-surface-sheet-raised-cover);
+    transform: translate(-50%, -50%) scale(calc(1 / var(--_zoom, 1)));
+    pointer-events: none;
+  }
+
+  .alarm[data-ov-role='error'] {
+    z-index: 2;
+  }
+
+  .item[data-ov-dimmed] {
+    opacity: 0.58;
+  }
+
+  .item[data-ov-centre] {
+    box-shadow: inset 0 0 0 1px var(--_hue);
+  }
+
+  .item[data-ov-hovered],
+  .item:is([data-ov-docked], [data-ov-expand], [data-ov-dock-more]):hover {
+    border-color: var(--ov-graph-selected);
+  }
+
+  .item[data-ov-selected] {
+    border-color: var(--ov-graph-selected);
+    box-shadow: 0 0 0 2px var(--ov-graph-selected);
+  }
+
+  .item[data-ov-focused] {
+    outline: 2px dashed var(--ov-fg);
+    outline-offset: 4px;
+  }
+
+  /* Over the fill of a verdict, and in screen pixels: a block of the overview shows the pointer and the selection too. */
+  .item[data-ov-block]:is([data-ov-hovered], [data-ov-selected], :hover) {
+    border-color: var(--ov-graph-selected);
+    border-width: calc(2 * var(--_px));
+  }
+
+  .item[data-ov-block][data-ov-selected] {
+    box-shadow: 0 0 0 calc(3 * var(--_px)) var(--ov-graph-selected);
+  }
+
+  /* The system's colours replace ours. A verdict is then a glyph's shape, and at overview a solid block: the fills are drawn here, because the browser would paint every one of them as the canvas. */
+  @media (forced-colors: active) {
+    /* The system colours of this mode, private so that the token guard on colour properties still holds everywhere else. */
+    .item,
+    .cell,
+    .alarm {
+      --_system-ink: CanvasText;
+      --_system-ground: Canvas;
+      --_system-accent: Highlight;
+    }
+
+    /* The mark inside a filled glyph keeps its own paint, which can be the colour of the glyph itself. */
+    .item svg[data-ov-status-glyph] path ~ path {
+      fill: var(--_system-ground);
+    }
+
+    .item[data-ov-block],
+    .item[data-ov-block][data-ov-tone],
+    .cell {
+      forced-color-adjust: none;
+      color: var(--_system-ink);
+      background-color: var(--_system-ground);
+      background-image: none;
+    }
+
+    .cell {
+      border: 1px solid var(--_system-ink);
+    }
+
+    /* A member with no observation must not look like a healthy one. */
+    .cell:not([data-ov-activity]) {
+      border-style: dotted;
+    }
+
+    .item[data-ov-block] {
+      border-color: var(--_system-ink);
+    }
+
+    /* The edges of the kind's and the status's colour. */
+    .item[data-ov-block]:not([data-ov-tone])::before,
+    .item[data-ov-block][data-ov-status]::before {
+      content: none;
+    }
+
+    .item[data-ov-block]:is([data-ov-tone='attention'], [data-ov-tone='error']),
+    .cell[data-ov-activity='error'] {
+      background-color: var(--_system-ink);
+    }
+
+    .cell[data-ov-activity='attention'] {
+      background-image: linear-gradient(135deg, var(--_system-ink) 50%, var(--_system-ground) 50%);
+    }
+
+    .item[data-ov-block]:is([data-ov-hovered], [data-ov-selected], :hover) {
+      border-color: var(--_system-accent);
+    }
+
+    .item[data-ov-block][data-ov-selected] {
+      box-shadow: 0 0 0 calc(3 * var(--_px)) var(--_system-accent);
+    }
+
+    .item[data-ov-block][data-ov-focused] {
+      outline-color: var(--_system-ink);
+    }
+
+    .alarm {
+      border: 1px solid var(--_system-ink);
+      background-color: var(--_system-ground);
+    }
+
+    .item .alarm svg[data-ov-status-glyph] {
+      color: var(--_system-ink);
+    }
+  }
+}

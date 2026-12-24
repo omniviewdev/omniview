@@ -1,14 +1,14 @@
 package resource
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unsafe"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -17,13 +17,17 @@ import (
 // receive RESOURCE_LIMIT and no observations are truncated.
 const maxSourceTransientBytes = 256 << 20
 
-// A member owns one encoded body and immutable admission headers and metadata.
-// Demanded graph extraction may shallow-copy these handles under its own budget;
-// source and view reference charges never include optional graph ownership.
+const sourceMemberBaseBytes = 1024 // Fixed headers, small-map buckets and member bookkeeping.
+
+// A member owns one encoded body and immutable admission headers, metadata and
+// derived facts. Demanded graph extraction may shallow-copy these handles under
+// its own budget; source and view reference charges never include optional
+// graph ownership.
 type sourceMember struct {
 	body            []byte
 	header          *sourceMemberHeader
 	metadata        *resourcev2.ResourceMetadata
+	facts           *derived.FactSet
 	admission       *sourceMemberAdmission
 	bodyOutput      int
 	size            int
@@ -40,12 +44,14 @@ type sourceMemberCost struct {
 
 type sourceMemberHeader struct {
 	key              string
+	memberRevision   string // nonsecret native receipt; shared by a committed observation batch
 	reference        resourcev2.ResourceReference
 	representation   resourcev2.Representation
 	coverage         resourcev2.Coverage
 	sourceRevision   *string
 	displayName      *string
 	documentCoverage resourcev2.DocumentCoverage
+	output           int // What a view tells of the record besides its body, at most (headerOutput).
 }
 
 // Only the host issues this certificate, after validating the complete
@@ -54,12 +60,29 @@ type sourceMemberAdmission struct {
 	generation string
 }
 
-// sourceMemberLedger charges immutable member blobs until both the source and
-// every in-flight view snapshot release their references.
+// The ledger bounds staged, current, stale and pinned members and their source
+// provenance. Each charge survives until its last owner releases it.
 type sourceMemberLedger struct {
+	itemsPerPopulation int // Zero uses the host limit for each of committed membership and staging.
+
 	mu      sync.Mutex
 	used    int
+	items   int
 	changed chan struct{}
+}
+
+func (l *sourceMemberLedger) populationItemLimit() int {
+	if l.itemsPerPopulation != 0 {
+		return l.itemsPerPopulation
+	}
+	return maxSourceSessionMembers
+}
+
+func (l *sourceMemberLedger) retainedItemLimit() int {
+	// Allow one full committed population and one full staged population.
+	// Delivery pins and pending batches share that allowance.
+	population := l.populationItemLimit()
+	return population + population
 }
 
 func (l *sourceMemberLedger) reserve(size int) bool {
@@ -67,13 +90,29 @@ func (l *sourceMemberLedger) reserve(size int) bool {
 }
 
 func (l *sourceMemberLedger) reserveLimit(size, limit int) bool {
+	return l.reserveWithin(size, 0, limit)
+}
+
+func (l *sourceMemberLedger) reserveMembers(size, items int) bool {
+	return l.reserveWithin(size, items, maxSourceSessionBytes)
+}
+
+func (l *sourceMemberLedger) reserveWithin(size, items, limit int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if size < 0 || size > limit-l.used {
+	if size < 0 || size > limit-l.used || (items > 0 && items > l.retainedItemLimit()-l.items) {
 		return false
 	}
 	l.used += size
+	l.items += items
 	return true
+}
+
+// held is what is reserved now.
+func (l *sourceMemberLedger) held() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.used
 }
 
 // changes returns a notification closed by the next positive release.
@@ -87,13 +126,24 @@ func (l *sourceMemberLedger) changes() <-chan struct{} {
 }
 
 func (l *sourceMemberLedger) release(size int) {
+	l.releaseMembers(size, 0)
+}
+
+func (l *sourceMemberLedger) releaseMembers(size, items int) {
 	l.mu.Lock()
 	l.used -= size
-	if size > 0 && l.changed != nil {
+	l.items -= items
+	if size > 0 {
+		l.notifyLocked()
+	}
+	l.mu.Unlock()
+}
+
+func (l *sourceMemberLedger) notifyLocked() {
+	if l.changed != nil {
 		close(l.changed)
 		l.changed = nil
 	}
-	l.mu.Unlock()
 }
 
 type sourceTransientLedger struct{ sourceMemberLedger }
@@ -115,44 +165,126 @@ func (l *sourceTransientLedger) whenAvailable(size int) <-chan struct{} {
 	return l.changed
 }
 
-type sourceMemberRef struct {
+type sourceRetainedRef struct {
 	mu     sync.Mutex
 	refs   int
 	size   int
 	ledger *sourceMemberLedger
 }
 
+type sourceMemberRef struct {
+	sourceRetainedRef
+	provenance *sourceMemberProvenance
+}
+
+type sourceProvenanceIdentity struct {
+	bindingKey, pluginGeneration, sessionID, generation string
+}
+
+// One immutable source stamp is shared by observations admitted under the same
+// coverage, and by the current population even when it is empty.
+type sourceMemberProvenance struct {
+	sourceProvenanceIdentity
+	coverage  resourcev2.SourceCoverage
+	ownership sourceRetainedRef
+}
+
+func reserveSourceProvenance(ledger *sourceMemberLedger, identity sourceProvenanceIdentity, coverage resourcev2.SourceCoverage) (*sourceMemberProvenance, error) {
+	var stamp sourceMemberProvenance
+	size := int(unsafe.Sizeof(stamp)) + len(identity.bindingKey) + len(identity.pluginGeneration) +
+		len(identity.sessionID) + len(identity.generation) + len(coverage.Enumeration) + len(coverage.Consistency) +
+		len(coverage.Limitations)*int(unsafe.Sizeof(""))
+	for _, limitation := range coverage.Limitations {
+		size += len(limitation)
+	}
+	if !ledger.reserve(size) {
+		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Source provenance exceeds host limits.")
+	}
+	if coverage.Limitations != nil {
+		limitations := make([]string, len(coverage.Limitations))
+		for i, limitation := range coverage.Limitations {
+			limitations[i] = strings.Clone(limitation)
+		}
+		coverage.Limitations = limitations
+	}
+	coverage.Enumeration = strings.Clone(coverage.Enumeration)
+	coverage.Consistency = strings.Clone(coverage.Consistency)
+	return &sourceMemberProvenance{
+		sourceProvenanceIdentity: identity,
+		coverage:                 coverage,
+		ownership:                sourceRetainedRef{mu: sync.Mutex{}, refs: 1, size: size, ledger: ledger},
+	}, nil
+}
+
+func (p *sourceMemberProvenance) matches(coverage resourcev2.SourceCoverage) bool {
+	return p != nil && p.coverage.Enumeration == coverage.Enumeration && p.coverage.Consistency == coverage.Consistency &&
+		(p.coverage.Limitations == nil) == (coverage.Limitations == nil) &&
+		slices.Equal(p.coverage.Limitations, coverage.Limitations)
+}
+
+func (p *sourceMemberProvenance) retain() *sourceMemberProvenance {
+	if p != nil {
+		p.ownership.retain()
+	}
+	return p
+}
+
+func (p *sourceMemberProvenance) release() {
+	if p != nil {
+		p.ownership.release(0)
+	}
+}
+
 // attachReserved consumes an already reserved ledger charge.
 func (m *sourceMember) attachReserved(ledger *sourceMemberLedger) {
-	m.ref = &sourceMemberRef{refs: 1, size: m.size, ledger: ledger}
+	m.ref = &sourceMemberRef{
+		sourceRetainedRef: sourceRetainedRef{mu: sync.Mutex{}, refs: 1, size: m.size, ledger: ledger},
+		provenance:        nil,
+	}
+}
+
+// Stamp the ref before publishing it. Detached graph handles drop this ref;
+// they do not carry the potentially large source coverage independently.
+func (m sourceMember) stamp(provenance *sourceMemberProvenance) {
+	m.ref.provenance = provenance.retain()
+}
+
+func (r *sourceRetainedRef) retain() {
+	r.mu.Lock()
+	r.refs++
+	r.mu.Unlock()
+}
+
+func (r *sourceRetainedRef) release(items int) bool {
+	r.mu.Lock()
+	r.refs--
+	last := r.refs == 0
+	r.mu.Unlock()
+	if last {
+		r.ledger.releaseMembers(r.size, items)
+	}
+	return last
 }
 
 func (m sourceMember) retain() {
-	if m.ref == nil {
-		return
+	if m.ref != nil {
+		m.ref.retain()
 	}
-	m.ref.mu.Lock()
-	m.ref.refs++
-	m.ref.mu.Unlock()
 }
 
 func (m sourceMember) release() {
-	if m.ref == nil {
-		return
-	}
-	m.ref.mu.Lock()
-	m.ref.refs--
-	last := m.ref.refs == 0
-	m.ref.mu.Unlock()
-	if last {
-		m.ref.ledger.release(m.ref.size)
+	if r := m.ref; r != nil && r.release(1) {
+		// A guard can hold the retired ref's identity without owning its data.
+		provenance := r.provenance
+		r.provenance = nil
+		provenance.release()
 	}
 }
 
 // sourceMemberEstimate bounds the encoded body, owned headers and canonical
 // key, including small-map buckets and membership/lifetime bookkeeping.
 func sourceMemberEstimate(o resourcev2.SourceObservation, limit int) (int, error) {
-	size := 1024
+	size := sourceMemberBaseBytes + int(unsafe.Sizeof("")) + maxSourceMemberRevisionDigits // Charge the receipt even when not shared.
 	add := func(n, multiplier int) bool {
 		if size > limit || n < 0 || n > (limit-size)/multiplier {
 			return false
@@ -193,6 +325,7 @@ func sourceMemberEstimate(o resourcev2.SourceObservation, limit int) (int, error
 			ok = ok && text(key) && text(val)
 		}
 	}
+	ok = ok && add(derived.EstimateBytes(o.Derived), 1)
 	for _, path := range o.DocumentCoverage.KnownAbsent {
 		ok = ok && add(len(path.Segments), 32)
 		for _, segment := range path.Segments {
@@ -270,6 +403,9 @@ func sourceMemberTransientEstimate(o resourcev2.SourceObservation, limit int) (i
 			ok = ok && text(key) && text(val)
 		}
 	}
+	// Comparing with and retaining the previous facts coexist with the decoded frame.
+	const factCopies = 2
+	ok = ok && add(derived.EstimateBytes(o.Derived), factCopies)
 	for _, path := range o.DocumentCoverage.KnownAbsent {
 		ok = ok && add(cap(path.Segments), 256)
 		for _, segment := range path.Segments {
@@ -394,12 +530,12 @@ func makeSourceMember(o resourcev2.SourceObservation, cost sourceMemberCost) (so
 	if err != nil {
 		return sourceMember{}, "", err
 	}
-	key, err := registry.CanonicalAddressKey(reference.Address)
+	key, err := resourcev2.AddressKey(reference.Address)
 	if err != nil {
 		return sourceMember{}, "", err
 	}
-	bodyOutput, ok := sourceViewSize(o.Record.Body, maxSourceTransientBytes)
-	if !ok {
+	bodyOutput, ok := sourceFieldMask(nil).projectedBound(body, 0)
+	if !ok || bodyOutput > maxSourceTransientBytes {
 		return sourceMember{}, "", resourcev2.NewError("RESOURCE_LIMIT", "Source body output exceeds host limits.")
 	}
 	h := &sourceMemberHeader{
@@ -408,7 +544,10 @@ func makeSourceMember(o resourcev2.SourceObservation, cost sourceMemberCost) (so
 			ID: strings.Clone(o.Record.Representation.ID), Revision: strings.Clone(o.Record.Representation.Revision),
 		},
 		coverage: cloneSourceCoverage(o.Record.Coverage), sourceRevision: cloneSourceToken(o.Record.SourceRevision),
-		displayName: cloneSourceToken(o.DisplayName), documentCoverage: cloneSourceDocumentCoverage(o.DocumentCoverage),
+		displayName: cloneSourceToken(o.DisplayName), documentCoverage: cloneSourceDocumentCoverage(o.DocumentCoverage), output: 0,
+	}
+	if h.output, ok = h.headerOutput(); !ok {
+		return sourceMember{}, "", resourcev2.NewError("RESOURCE_LIMIT", "Source record output exceeds host limits.")
 	}
 	member := sourceMember{body: body, header: h, metadata: cloneSourceMetadata(o.Metadata), bodyOutput: bodyOutput, size: size, transient: cost.transient, headerTransient: headerTransient}
 	if len(body) > size-member.retainedHeaderBytes() {
@@ -426,7 +565,7 @@ func (m sourceMember) retainedHeaderBytes() int {
 		return size
 	}
 	h := m.header
-	size += int(unsafe.Sizeof(*h)) + len(h.key)
+	size += int(unsafe.Sizeof(*h)) + len(h.key) + len(h.memberRevision)
 	token := func(value *string) {
 		if value != nil {
 			size += int(unsafe.Sizeof(*value)) + len(*value)
@@ -471,18 +610,18 @@ func (m sourceMember) retainedHeaderBytes() int {
 			size += int(unsafe.Sizeof(*m.metadata.CreatedAt))
 		}
 	}
-	return size
+	return size + m.facts.Bytes()
 }
 
-// Materialization is reserved for actual body consumers. Each result owns
-// mutable headers and values; neither an emitter nor a reader can change the
-// admitted member or another consumer's output.
-func decodeSourceBody(member sourceMember) (resourcev2.Value, error) {
-	var p resourcepb.Value
-	if err := proto.Unmarshal(member.body, &p); err != nil {
-		return resourcev2.Value{}, err
+func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation, error) {
+	record, err := materializeSourceRecord(member)
+	if err != nil {
+		return resourcev2.SourceObservation{}, err
 	}
-	return resourcev2.FromProtoValue(&p)
+	return resourcev2.SourceObservation{
+		Record: record, Metadata: cloneSourceMetadata(member.metadata), DisplayName: copySourceToken(member.header.displayName),
+		DocumentCoverage: cloneSourceDocumentCoverage(member.header.documentCoverage),
+	}, nil
 }
 
 func materializeSourceRecord(member sourceMember) (resourcev2.SourceRecord, error) {

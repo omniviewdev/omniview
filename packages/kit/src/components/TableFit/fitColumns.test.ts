@@ -15,7 +15,7 @@ const age: FitColumnDeclaration = { id: 'age', kind: 'fixed', header: 'Age', wid
 describe('fixed columns', () => {
   it('keep their declared width as every floor', () => {
     const [first, , last] = fitInputs([select, name(), age], samples({ name: { textWidth: 200, tailWidth: 0 } }), measure);
-    expect(first).toEqual({ id: 'select', kind: 'fixed', natural: 46, min: 46, read: 46, full: 46, utility: true });
+    expect(first).toEqual({ id: 'select', kind: 'fixed', natural: 46, min: 46, read: 46, full: 46, floor: 46, utility: true });
     expect(last).toMatchObject({ natural: 59, min: 59, read: 59, full: 59 });
   });
 });
@@ -49,6 +49,95 @@ describe('the identity column', () => {
   it('uses the edge inset of 12 px at the first and the last column', () => {
     const [only] = fitInputs([name({ lead: 0, sortable: false })], samples({ name: { textWidth: 200, tailWidth: 0 } }), measure);
     expect(only?.natural).toBe(EDGE_INSET + 200 + EDGE_INSET);
+  });
+});
+
+describe('a width the person gave', () => {
+  const group: FitColumnDeclaration = { id: 'group', kind: 'flex', header: 'Team', sortable: true };
+
+  it('is the column\'s width in every floor, whatever its kind, and the planner is told: it counts with the fixed columns', () => {
+    const [, identity, text] = fitInputs([select, name({ user: 320 }), { ...group, user: 240 }], samples({}), measure);
+    expect(identity).toEqual({ id: 'name', kind: 'id', natural: 320, min: 320, read: 320, full: 320, floor: 160, user: true });
+    expect(text).toMatchObject({ id: 'group', kind: 'flex', natural: 240, min: 240, read: 240, full: 240, user: true });
+  });
+
+  it('is not read from the sample: a column that has a width has no text to measure', () => {
+    const [, identity] = fitInputs([select, name({ user: 320 }), age], samples({ name: { textWidth: 900, tailWidth: 300 } }), measure);
+    expect(identity?.natural).toBe(320);
+  });
+
+  it('is never under the floor of the column\'s kind: 160 px for the identity column, 72 for the others (the mock\'s)', () => {
+    const [, identity, text] = fitInputs([select, name({ user: 50, sortable: false, header: 'N' }), { ...group, user: 20, sortable: false, header: 'T' }], samples({}), measure);
+    expect(identity?.natural).toBe(160);
+    expect(text?.natural).toBe(72);
+  });
+
+  it('is never under what the header needs: its text, the sort affordance and the two insets', () => {
+    const long: FitColumnDeclaration = { id: 'nominated', kind: 'flex', header: 'Nominated node', sortable: true, user: 30 };
+    const [, , column] = fitInputs([select, name(), long, age], samples({}), measure);
+    expect(column?.natural).toBe('Nominated node'.length * 7 + SORT_AFFORDANCE + CELL_INSET + CELL_INSET);
+    // At the edge of the table the inset is the edge's.
+    const [, , atEnd] = fitInputs([select, name(), long], samples({}), measure);
+    expect(atEnd?.natural).toBe('Nominated node'.length * 7 + SORT_AFFORDANCE + CELL_INSET + EDGE_INSET);
+  });
+
+  it('is never under the width a fixed column declares: a fixed cell does not clip, so it only grows', () => {
+    const status: FitColumnDeclaration = { id: 'status', kind: 'fixed', header: 'Status', sortable: true, width: 157 };
+    const [, , narrower, wider] = fitInputs([select, name(), { ...status, user: 100 }, { ...status, id: 'other', user: 200 }], samples({}), measure);
+    expect(narrower?.natural).toBe(157);
+    expect(wider?.natural).toBe(200);
+  });
+
+  it('has no floor of its kind for a fixed column: what it declares and what its header needs are its floor', () => {
+    // `age` declares 59, and its header (the word, the sort affordance, the insets) needs 59.
+    const [, , small] = fitInputs([select, name(), { ...age, user: 10 }], samples({}), measure);
+    expect(small?.natural).toBe(59);
+    // A header wider than what the column declares is the floor.
+    const [, , wordy] = fitInputs([select, name(), { id: 'nominated', kind: 'fixed', header: 'Nominated node', sortable: false, width: 90, user: 10 }, age], samples({}), measure);
+    expect(wordy?.natural).toBe('Nominated node'.length * 7 + CELL_INSET + CELL_INSET);
+  });
+
+  it('is a whole number of pixels', () => {
+    const [, identity] = fitInputs([select, name({ user: 320.6 }), age], samples({}), measure);
+    expect(identity?.natural).toBe(321);
+  });
+});
+
+// What the table holds a dragged width to is what it holds a width the person gave to: the input says so, so that the drag, which runs outside React with the planner's inputs, does not need the
+// measurer the header is measured with.
+describe('the narrowest width the person may give a column', () => {
+  const status: FitColumnDeclaration = { id: 'status', kind: 'fixed', header: 'Status', sortable: true, width: 157 };
+  const nominated: FitColumnDeclaration = { id: 'nominated', kind: 'flex', header: 'Nominated node', sortable: true };
+  const tail: FitColumnDeclaration = { id: 'tail', kind: 'flex', header: 'Tail', sortable: false };
+  const declared = [select, name({ sortable: false }), nominated, tail, status, { ...age, sortable: false }];
+
+  it('is, for a fixed column, the width it declares or what its header needs, whichever is more', () => {
+    const inputs = fitInputs([select, name(), status, { id: 'wordy', kind: 'fixed', header: 'Nominated node', sortable: false, width: 90 }, age], samples({}), measure);
+    expect(inputs[2]?.floor).toBe(157);
+    expect(inputs[3]?.floor).toBe('Nominated node'.length * 7 + CELL_INSET + CELL_INSET);
+    expect(inputs[4]?.floor).toBe(59);
+  });
+
+  it('is, for a text column, 72 px or what its header needs, and 160 px for the identity column', () => {
+    const inputs = fitInputs(declared, samples({ name: { textWidth: 300, tailWidth: 0 }, nominated: { textWidth: 40, tailWidth: 0 }, tail: { textWidth: 400, tailWidth: 0 } }), measure);
+    expect(inputs[1]?.floor).toBe(160);
+    expect(inputs[2]?.floor).toBe('Nominated node'.length * 7 + SORT_AFFORDANCE + CELL_INSET + CELL_INSET);
+    expect(inputs[3]?.floor).toBe(72);
+  });
+
+  it('is the floor a width of the person is held to: the column given a width of 1 px comes out at it', () => {
+    const samplesOf = samples({ name: { textWidth: 300, tailWidth: 0 }, nominated: { textWidth: 40, tailWidth: 0 }, tail: { textWidth: 400, tailWidth: 0 } });
+    const free = fitInputs(declared, samplesOf, measure);
+    for (const [index, column] of declared.entries()) {
+      const sized = fitInputs(declared.map((entry, at) => (at === index ? { ...entry, user: 1 } : entry)), samplesOf, measure);
+      expect(sized[index]?.natural, column.id).toBe(free[index]?.floor);
+    }
+  });
+
+  it('is the same for a column that has a width: the width does not move it', () => {
+    const [, identity, text] = fitInputs([select, name({ user: 320 }), { ...nominated, user: 500 }], samples({}), measure);
+    expect(identity?.floor).toBe(160);
+    expect(text?.floor).toBe('Nominated node'.length * 7 + SORT_AFFORDANCE + CELL_INSET + EDGE_INSET);
   });
 });
 

@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellLaneFace, ShellScopePicker } from './registration';
 import { ScopeLane } from './ScopeLane';
@@ -7,12 +8,15 @@ import { ScopeLane } from './ScopeLane';
 
 afterEach(cleanup);
 
-const picker: ShellScopePicker = {
+const base = {
   title: 'Connections',
   placeholder: 'Search connections',
   empty: 'No connections',
   icon: 'server',
   options: [{ id: 'north', label: 'north', state: { role: 'healthy', word: 'Connected' } }],
+} as const;
+const picker: ShellScopePicker = {
+  ...base,
   current: 'north',
   onChoose: vi.fn(),
 };
@@ -29,20 +33,67 @@ describe('a face without a picker', () => {
     expect(within(lane).queryAllByRole('button')).toHaveLength(0);
     const face = lane.querySelector('[data-shell-part="scopeFace"]');
     expect(face?.tagName).toBe('SPAN');
+    expect(face).toHaveAttribute('data-ov-tip', 'Everything');
     expect(face?.querySelectorAll('svg')).toHaveLength(1);
     expect(face?.querySelector('[data-ov-glyph="chevron-down"]')).toBeNull();
     expect(face).not.toHaveAttribute('aria-haspopup');
   });
 
-  it('keeps the lane as it was: a group named by its label, and hidden and unnamed while the frame is on its way', () => {
-    const { rerender } = render(<ScopeLane label="Acme scope" faces={[plain]} />);
+  it('leaves no element or space when the registration withdraws or omits its faces', () => {
+    const { container, rerender } = render(<ScopeLane label="Acme scope" faces={[plain]} />);
     expect(screen.getByRole('group', { name: 'Acme scope' })).toBeInTheDocument();
 
-    rerender(<ScopeLane label={undefined} faces={[]} />);
-    const lane = document.querySelector('[data-shell-part="lane"]');
-    expect(lane).toHaveAttribute('aria-hidden', 'true');
-    expect(lane).not.toHaveAttribute('role');
-    expect(lane).toBeEmptyDOMElement();
+    rerender(<ScopeLane label="Acme scope" faces={[]} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<ScopeLane label="Acme scope" faces={undefined} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('a face whose choice is not in a good state', () => {
+  const lost = (state: ShellScopePicker): ShellLaneFace => ({ ...control, picker: state });
+  const option = (role: 'healthy' | 'error', word: string, reason?: string) => ({ id: 'k1', label: 'north', state: { role, word }, reason });
+
+  it('draws the glyph of the state between the value and the chevron, and says its word in the name of the button and its tip, never as drawn text', () => {
+    render(<ScopeLane label="Acme scope" faces={[lost({ ...picker, current: 'k1', options: [option('error', 'Not responding', 'The server did not answer. Since 14:32.')] })]} />);
+    const button = screen.getByRole('button', { name: 'Connection: north, Not responding' });
+
+    const mark = button.querySelector('[data-shell-part="scopeFaceState"]');
+    expect(mark).toHaveAttribute('data-ov-role', 'error');
+    expect(mark).toHaveAttribute('data-scope-state', 'Not responding');
+    expect(mark).toHaveTextContent(/^$/);
+    expect([...button.querySelectorAll('svg')].map((glyph) => [glyph.getAttribute('data-ov-glyph'), glyph.getAttribute('data-ov-size')])).toEqual([['server', '16'], ['status-error', '16'], ['chevron-down', '12']]);
+    expect(button).toHaveAttribute('data-ov-tip', 'north: Not responding. The server did not answer. Since 14:32.');
+  });
+
+  it('says nothing of a good state, or when no choice is current', () => {
+    const { rerender } = render(<ScopeLane label="Acme scope" faces={[lost({ ...picker, current: 'k1', options: [option('healthy', 'Connected')] })]} />);
+    expect(screen.getByRole('button', { name: 'Connection: north' }).querySelector('[data-shell-part="scopeFaceState"]')).toBeNull();
+
+    rerender(<ScopeLane label="Acme scope" faces={[lost({ ...picker, current: undefined, options: [option('error', 'Not responding')] })]} />);
+    expect(screen.getByRole('button', { name: 'Connection: north' }).querySelector('[data-shell-part="scopeFaceState"]')).toBeNull();
+  });
+});
+
+describe('a face whose choice is in an informational state', () => {
+  it('says nothing: a scope value that is Available or Chosen is not a problem, and the live region stays mounted and empty', () => {
+    const info = { ...control, picker: { ...picker, current: 'k1', options: [{ id: 'k1', label: 'north', state: { role: 'info' as const, word: 'Chosen' } }] } };
+    render(<ScopeLane label="Acme scope" faces={[info]} />);
+    const button = screen.getByRole('button', { name: 'Connection: north' });
+
+    expect(button.querySelector('[data-shell-part="scopeFaceState"]')).toBeNull();
+    expect(button.querySelector('[data-shell-part="scopeFaceLive"]')).toBeEmptyDOMElement();
+  });
+
+  it('announces a change to a state that is a problem through a polite live region that was mounted before', () => {
+    const state = (role: 'healthy' | 'error', word: string) => ({ ...control, picker: { ...picker, current: 'k1', options: [{ id: 'k1', label: 'north', state: { role, word } }] } });
+    const { rerender } = render(<ScopeLane label="Acme scope" faces={[state('healthy', 'Connected')]} />);
+    const live = document.querySelector('[data-shell-part="scopeFaceLive"]');
+    expect(live).toHaveAttribute('aria-live', 'polite');
+
+    rerender(<ScopeLane label="Acme scope" faces={[state('error', 'Not responding')]} />);
+    expect(document.querySelector('[data-shell-part="scopeFaceLive"]')).toBe(live);
+    expect(live).toHaveTextContent('north: Not responding');
   });
 });
 
@@ -88,5 +139,70 @@ describe('a face with a picker', () => {
     rerender(<ScopeLane label="Acme scope" faces={[{ ...control, picker: undefined }]} />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.getByRole('group', { name: 'Acme scope' })).toHaveTextContent('Connection: north');
+  });
+});
+
+describe('a face with a cue', () => {
+  const dimension: ShellLaneFace = { label: 'Zones', icon: 'folder-tree', text: 'All zones', dimension: 'zone', cue: 'Does not filter Items' };
+
+  it('draws the cue as one muted line after the face, and has assistive technology read it after the face', () => {
+    render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: { ...picker, current: undefined } }]} />);
+    const cue = screen.getByText('Does not filter Items');
+    const button = screen.getByRole('button', { name: 'Zones: All zones' });
+
+    expect(cue).toHaveAttribute('data-shell-part', 'scopeCue');
+    expect(cue).toHaveAttribute('data-ov-tip', 'Does not filter Items');
+    expect(button.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button).not.toContainElement(cue);
+  });
+
+  it('draws the cue after a face that is plain text when it has a dimension and no picker, with no button', () => {
+    render(<ScopeLane label="Acme scope" faces={[dimension]} />);
+    const lane = screen.getByRole('group', { name: 'Acme scope' });
+
+    expect(within(lane).queryAllByRole('button')).toHaveLength(0);
+    expect(lane).toHaveTextContent('Zones: All zones');
+    expect(screen.getByText('Does not filter Items')).toBeInTheDocument();
+  });
+
+  it('is read with the face when it takes the focus: the button is described by the cue', () => {
+    render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: { ...picker, current: undefined } }]} />);
+    const cue = screen.getByText('Does not filter Items');
+
+    expect(cue.id).not.toBe('');
+    expect(screen.getByRole('button', { name: 'Zones: All zones' })).toHaveAccessibleDescription('Does not filter Items');
+  });
+
+  it('has no description on a button whose face has no cue', () => {
+    render(<ScopeLane label="Acme scope" faces={[control]} />);
+
+    expect(screen.getByRole('button', { name: 'Connection: north' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('draws no cue line for a face without one', () => {
+    render(<ScopeLane label="Acme scope" faces={[plain]} />);
+
+    expect(document.querySelector('[data-shell-part="scopeCue"]')).toBeNull();
+  });
+});
+
+describe('a face whose picker chooses several', () => {
+  const faceOf = (chosen: readonly string[]): ShellLaneFace => ({
+    label: 'Zones',
+    icon: 'folder-tree',
+    text: chosen.length === 0 ? 'All zones' : chosen.join(', '),
+    dimension: 'zone',
+    picker: { ...base, many: { all: 'All zones', chosen, onChange: vi.fn() } },
+  });
+
+  it('stays open when the choice changes, and says the new value', async () => {
+    const { rerender } = render(<ScopeLane label="Acme scope" faces={[faceOf([])]} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Zones: All zones' }));
+    expect(document.querySelector('[data-ov-scope-picker="popup"]')).not.toBeNull();
+
+    rerender(<ScopeLane label="Acme scope" faces={[faceOf(['north'])]} />);
+
+    expect(document.querySelector('[data-ov-scope-picker="popup"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Zones: north' })).toHaveAttribute('aria-expanded', 'true');
   });
 });

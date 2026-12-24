@@ -2,12 +2,18 @@
  * What a theme paints on the document, and the type the document inherits. The selector is the theme's own scope
  * (:root, or any element that carries `data-ov-theme`), so a nested theme region paints itself. The kit writes no rule for
  * `html`, `body` or `*`, and no reset: box-sizing and margins are set by each part on its own element.
+ *
+ * Selection: the window is a desktop app, so text is not selectable by default and a drag never selects text. Content a person
+ * copies opts in with `data-ov-selectable` (kit parts: the `selectable` prop of `Text`); form text stays selectable. Both
+ * spellings (`-webkit-user-select` and `user-select`) are written here, once. A drag handle also cancels its press
+ * (`preventDefault` on `pointerdown`), because in WebKit a drag selects the nearest selectable text whatever the handle's own
+ * `user-select` is. This is the only stylesheet that writes the property (stylelint refuses it elsewhere).
  */
 @layer ov.base {
   :root,
   [data-ov-theme] {
     color: var(--ov-fg);
-    background-color: var(--ov-bg-window);
+    background-color: var(--ov-surface-backdrop);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-13);
     font-weight: 400;
@@ -15,5 +21,31 @@
     font-feature-settings: var(--ov-font-features);
     font-synthesis: none;
     letter-spacing: normal;
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  :where(:root, [data-ov-theme]) :where(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  [data-ov-selectable] {
+    cursor: text;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /*
+   * The scroll-region contract (docs/ui-next/status/ux-layout.md). An element that scrolls and is a Tab stop of its own (a
+   * view's body, a table's region, the page host) carries `data-ov-scroll-region` with `role="region"` (or `tabpanel`), a label and
+   * `tabIndex={0}`: the keyboard reaches it and scrolls it with the arrow and page keys, and it draws no focus ring, as VS Code's and
+   * JetBrains' panes draw none. A ring is for a control or a row; a ring around a whole pane does not follow the window's rounded
+   * geometry. The box that owns the overflow keeps the 4 px focus gutter inside its clip
+   * (`var(--ov-spacing-4)`: a 2 px ring, offset at most 2 px), so a control's ring inside it is never cut.
+   */
+  [data-ov-scroll-region]:focus-visible {
+    outline: 0;
   }
 }

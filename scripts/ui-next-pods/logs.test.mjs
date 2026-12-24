@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { busyPod, busyRate, busyReplayed, busyScript, clockOf, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, NO_RATE, RATE_BOUND_FACTOR, READY_SECONDS, readStrip, REPLAYED_AT_LEAST, SETTLED_SAMPLES, tabNameOf, waitProcessMs, withOwnedPod } from './logs.mjs';
+import { busyPod, busyRate, busyReplayed, busyScript, clockOf, compareEnded, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, NO_RATE, RATE_BOUND_FACTOR, READY_SECONDS, readStrip, REPLAYED_AT_LEAST, SETTLED_SAMPLES, SOURCES_ENDED, tabNameOf, waitProcessMs, withOwnedPod } from './logs.mjs';
 
 const expected = expectedLogs('2026-11-20T02:43:18.137683626Z done\n2026-11-20T02:43:19.250000000Z second line\n');
 const rows = [
@@ -70,10 +70,23 @@ test('negative control: the name of the old rule (the Pod, then the connection),
   assert.match(compareTabName(undefined, POD, 'ended').join('\n'), /there is no tab to name/);
 });
 
+// LOGS-MS: a Completed Pod's session stays open (its sources end, it does not), so the check reads the strip's words and a tab named for the Pod alone (docs/ui-next/status/LOGS-MS.md sections 3.3 and 3.4).
+test('every source ended is told by the strip\'s words, with the line count that follows them', () => {
+  assert.equal(SOURCES_ENDED, 'Every source has ended');
+  assert.deepEqual(compareEnded('Every source has ended1 line'), []);
+  assert.deepEqual(compareEnded('Every source has ended: No previous instance3 lines'), []);
+});
+
+test('negative control: a strip that says the session is still following, or nothing, is not a session whose sources ended', () => {
+  assert.match(compareEnded('1 line · 0.0 lines/s · Following').join('\n'), /the strip says "1 line · 0\.0 lines\/s · Following", wanted "Every source has ended"/);
+  assert.match(compareEnded('').join('\n'), /the strip says nothing/);
+  assert.match(compareEnded(undefined).join('\n'), /the strip says nothing/);
+});
+
 const RUNNING = LOGS_RUNNING.name;
 const repressed = { before: 2, first: { tabs: [RUNNING], sessions: 3 }, second: { tabs: [RUNNING], sessions: 3 }, closed: { sessions: 2 } };
 
-test('a running Pod pressed twice shows its one session: one tab named for the Pod, one SDK session more, and the SDK back to what it held once the tab is closed', () => {
+test('a running Pod pressed twice shows its one session: one tab named for the Pod, one log session more, and the host back to what it held once the tab is closed', () => {
   assert.deepEqual(LOGS_RUNNING, { namespace: 'checkout', name: 'logs-twice' });
   assert.deepEqual(compareRepress(repressed, RUNNING), []);
 });
@@ -161,11 +174,11 @@ test('the process that carries the readiness wait outlives the wait it carries, 
 
 // S1-host: the rate on the strip of a busy Pod (logs.mjs, `compareRate`). The check opens a Pod that writes a backlog and then 5 lines a second and reads the strip every 250 ms; what it reads is held to what the Pod makes.
 
-// The Pod writes 5 lines a second in each of two containers: the strip is held to the 10 it makes, and the session replays 1,000 lines of each.
+// The Pod writes 5 lines a second in each of two containers: the strip is held to the 10 it makes, and the session replays its tail budget of 1,000 lines, 500 of each (LOGS-MS section 3.3; it replayed 1,000 of each before v2).
 const BUSY = { perSecond: busyRate(LOGS_BUSY), replayed: busyReplayed(LOGS_BUSY) };
 const strip = (lines, rate) => `${lines.toLocaleString('en-US')} lines · ${typeof rate === 'number' ? `${rate.toFixed(1)} lines/s` : NO_RATE} · Following`;
 // The series a plugin that marks its replay gives: no rate until the source's word, then 0.0, then the Pod's own.
-const told = [strip(250, undefined), strip(2000, undefined), strip(2001, 0), strip(2003, 7.2), strip(2004, 9.1), ...Array.from({ length: 20 }, (_, at) => strip(2005 + at, 9.5 + (at % 3) * 0.3))];
+const told = [strip(250, undefined), strip(1000, undefined), strip(1001, 0), strip(1003, 7.2), strip(1004, 9.1), ...Array.from({ length: 20 }, (_, at) => strip(1005 + at, 9.5 + (at % 3) * 0.3))];
 
 test('the Pod the rate is read from is the check\'s own: two containers, a backlog larger than the default tail in each, a known rate, and a script that writes the backlog at once and then a line every fifth of a second', () => {
   assert.deepEqual(LOGS_BUSY, { namespace: 'checkout', name: 'logs-busy', backlog: 3000, perSecond: 5, containers: ['a', 'b'] });
@@ -173,7 +186,11 @@ test('the Pod the rate is read from is the check\'s own: two containers, a backl
   assert.notEqual(`${LOGS_BUSY.namespace}/${LOGS_BUSY.name}`, `${LOGS_RUNNING.namespace}/${LOGS_RUNNING.name}`, 'it is not the Pod of the press-twice check');
   assert.equal(busyScript(LOGS_BUSY), 'i=0; while [ $i -lt 3000 ]; do i=$((i + 1)); echo "backlog $i"; done; while true; do echo live; sleep 0.2; done');
   assert.equal(busyRate(LOGS_BUSY), 10, 'the strip is held to what both containers make');
-  assert.equal(busyReplayed(LOGS_BUSY), 2000, 'and the session replays the tail of each');
+  assert.equal(busyReplayed(LOGS_BUSY), 1000, 'and the session replays its tail budget between them: 500 lines of each');
+  // A source's tail is max(50, budget / sources): the floor holds a session of many sources above the budget.
+  assert.equal(busyReplayed({ containers: ['a'] }), 1000);
+  assert.equal(busyReplayed({ containers: Array.from({ length: 4 }, (_, at) => String(at)) }), 1000);
+  assert.equal(busyReplayed({ containers: Array.from({ length: 30 }, (_, at) => String(at)) }), 1500);
 });
 
 test('the Pod\'s manifest has a container for each name, each with the script, and its own name and namespace: one container could not show a second source\'s tail arriving after the first one\'s first live line', () => {
@@ -231,10 +248,10 @@ test('negative control: a strip that settles on 0.0, or on a rate that is not th
 
 test('negative control: a session that never replayed the backlog is a check that compared nothing with nothing, and is reported', () => {
   const fewLines = told.map((text, at) => strip(100 + at, readStrip(text).rate === 'none' ? undefined : readStrip(text).rate));
-  assert.match(compareRate(fewLines, BUSY).join('\n'), /the strip counted 1[0-9][0-9] lines at most, wanted 2000 or more/);
-  // A session that replayed one container's tail only is short of the two the Pod has.
-  const oneTail = told.map((text, at) => strip(1000 + at, readStrip(text).rate === 'none' ? undefined : readStrip(text).rate));
-  assert.match(compareRate(oneTail, BUSY).join('\n'), /wanted 2000 or more/);
+  assert.match(compareRate(fewLines, BUSY).join('\n'), /the strip counted 1[0-9][0-9] lines at most, wanted 1000 or more/);
+  // A session that replayed one container's share of the budget only (500 lines) is short of the 1,000 the Pod's two containers are given.
+  const oneTail = told.map((text, at) => strip(500 + at, readStrip(text).rate === 'none' ? undefined : readStrip(text).rate));
+  assert.match(compareRate(oneTail, BUSY).join('\n'), /wanted 1000 or more/);
 });
 
 test('the rate check\'s own Pod is owned the way the press-twice Pod is: one that is there already is not used, and one the check makes is deleted whatever happens', async () => {

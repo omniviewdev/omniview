@@ -1,0 +1,5 @@
+# settings K9: keycap chips and ShortcutRecorder
+
+- `KeyHint` gains `variant?: 'inline' | 'caps'` (`caps`: outlined 20 px keycaps, 4 px apart, centred on the row) and `keys: string | readonly string[]` (several chords, each its own `kbd`, 8 px apart; an empty list draws nothing). No new part.
+- `ShortcutRecorder` (`packages/kit/src/components/ShortcutRecorder/`): `label`, `value`, `onCommit`, `onCancel`, `validate`, `platform`, `mode: 'record' | 'find'`. Record mode shows keycaps, the modifier rule ("Needs a modifier. Add Ctrl, Alt or ⌘, or use a function key."), the caller's `validate` message, and Save shortcut / Cancel. Find mode commits every chord at once, with no rule and no validation. Tab leaves; bare Escape cancels.
+- `shared/keys.ts` gains `chordFromKeyPress` and `chordHasModifier`: the kit cannot import `ui-next/shell/core/chords.ts`, so the physical-key capture is ported next to the existing chord grammar helpers. `KeyboardSettings.tsx` `Editor` still uses the shell copy; M3 moves it onto the kit part and may then delete the shell's `chordFromEvent` if nothing else reads it.

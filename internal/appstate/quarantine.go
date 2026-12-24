@@ -23,12 +23,21 @@ func IsQuarantineName(name string) bool {
 // is added until the name is free. Startup is single-threaded, so the
 // check-then-rename window is not guarded further.
 func (s *ScopedRoot) Quarantine(name string) (string, error) {
-	if err := validate(name); err != nil {
+	return s.QuarantineAs(name, name)
+}
+
+// QuarantineAs is [ScopedRoot.Quarantine] under another name, "<kept>.invalid.<unix seconds>", for a file whose own
+// name must not stay in front.
+func (s *ScopedRoot) QuarantineAs(name, kept string) (string, error) {
+	if err := errors.Join(validate(name), validate(kept)); err != nil {
+		return "", err
+	}
+	if err := s.changing(); err != nil {
 		return "", err
 	}
 	root, done := s.acquire()
 	defer done()
-	base := fmt.Sprintf("%s.invalid.%d", name, time.Now().Unix())
+	base := fmt.Sprintf("%s.invalid.%d", kept, time.Now().Unix())
 	for attempt := range 1000 {
 		candidate := base
 		if attempt > 0 {

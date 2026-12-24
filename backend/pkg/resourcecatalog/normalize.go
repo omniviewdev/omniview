@@ -2,6 +2,7 @@ package resourcecatalog
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"math/big"
 	"regexp"
 	"slices"
@@ -46,6 +47,8 @@ var (
 	unionKeywords = []string{"allOf", "anyOf", "oneOf"}
 )
 
+const patternProperties = "patternProperties"
+
 // normalizer builds one Document. It first scans every schema-valued source
 // location (budgets for depth and definitions, ref target set), then
 // normalizes roots and their reachable locations through a FIFO work queue so
@@ -74,7 +77,7 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 	if len(raw) > policy.MaxDocumentBytes {
 		return nil, limitf("MaxDocumentBytes", int64(policy.MaxDocumentBytes), "")
 	}
-	tree, err := decodeDocument(raw)
+	tree, err := decodeSchemaDocument(raw, rules.openAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +115,11 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 	if err := n.checkLinks(); err != nil {
 		return nil, err
 	}
+	n.markSensitiveWithin()
+	n.doc.scanWriteOnly(tree)
+	n.placeSensitive(tree)
+	n.doc.scopeUnmodelled = n.unmodelledScope(tree)
+	n.doc.hintsWithheld = n.doc.scopeUnmodelled || n.withholdsHints(tree)
 	n.doc.retainedBytes = retainedSize(n.doc, len(raw))
 	return n.doc, nil
 }
@@ -217,13 +225,17 @@ func (n *normalizer) scan(pointer string, raw any, depth int) error {
 			}
 		}
 	}
-	if props, ok := m["properties"]; ok {
+	for _, keyword := range []string{"properties", patternProperties} {
+		props, present := m[keyword]
+		if !present || keyword == patternProperties && n.rules.openAPI {
+			continue
+		}
 		entries, ok := props.(map[string]any)
 		if !ok {
-			return invalidf("schema keyword \"properties\" at %q must be an object", pointer)
+			return invalidf("schema keyword %q at %q must be an object", keyword, pointer)
 		}
 		for _, name := range sortedKeys(entries) {
-			if err := n.scan(childPointer(pointer, "properties", name), entries[name], depth+1); err != nil {
+			if err := n.scan(childPointer(pointer, keyword, name), entries[name], depth+1); err != nil {
 				return err
 			}
 		}
@@ -237,6 +249,17 @@ func (n *normalizer) scan(pointer string, raw any, depth int) error {
 			}
 		default:
 			return invalidf("schema keyword \"additionalProperties\" at %q must be a boolean or a schema", pointer)
+		}
+	}
+	if value, present := m["prefixItems"]; present && n.rules.dialect == resourcev2.DialectJSONSchema202012 {
+		prefix, array := value.([]any)
+		if !array {
+			return invalidf("schema keyword prefixItems at %q must be an array", pointer)
+		}
+		for i, child := range prefix {
+			if err := n.scan(childPointer(pointer, "prefixItems", strconv.Itoa(i)), child, depth+1); err != nil {
+				return err
+			}
 		}
 	}
 	if items, ok := m["items"]; ok {
@@ -332,7 +355,9 @@ func (n *normalizer) normalize(pointer string, raw any) (Node, error) {
 	m := raw.(map[string]any)
 	// Preserve privacy annotations even for dialects that ignore $ref siblings.
 	// Do not reinterpret them as resource validation constraints.
-	b.node.Sensitive = m["writeOnly"] == true || m["x-sensitive"] == true
+	b.node.WriteOnly = m["writeOnly"] == true
+	format, _ := m["format"].(string)
+	b.node.Sensitive = b.node.WriteOnly || m["x-sensitive"] == true || sensitiveFormat(format)
 	if ref, ok := m["$ref"]; ok {
 		if err := b.ref(ref); err != nil {
 			return Node{}, err
@@ -379,6 +404,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 	} else if rules.openAPI && m["type"] == "string" && m["format"] == "int-or-string" {
 		intOrString = "format"
 	}
+	b.annotations(m)
 	var nullable, hasType bool
 	var exclusiveMin, exclusiveMax any
 	for _, keyword := range sortedKeys(m) {
@@ -401,6 +427,16 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			nullable = flag
 		case "properties":
 			err = b.properties(value.(map[string]any))
+		case patternProperties:
+			b.unvalidated(keyword)
+			if entries, ok := value.(map[string]any); ok && !rules.openAPI {
+				err = b.patterns(entries)
+			}
+		case "prefixItems":
+			b.unvalidated(keyword)
+			if rules.dialect == resourcev2.DialectJSONSchema202012 {
+				b.edges().prefix, err = b.branches(keyword, value)
+			}
 		case "required":
 			b.node.Required, err = parseRequired(value, b.pointer)
 		case "additionalProperties":
@@ -409,9 +445,11 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			}
 		case "items":
 			if _, tuple := m["prefixItems"]; tuple && rules.dialect == resourcev2.DialectJSONSchema202012 {
-				// Tuple positions and their tail cannot be enforced as
-				// homogeneous items; prefixItems records the unsupported constraint.
-				continue
+				// Keep the tail navigable without enforcing it on prefix positions.
+				if _, array := value.([]any); !array {
+					b.edges().tail, err = b.n.nodeAt(childPointer(b.pointer, "items"))
+				}
+				break
 			}
 			if _, ok := value.([]any); ok {
 				b.unvalidated(keyword)
@@ -499,8 +537,8 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			if rules.openAPI {
 				b.unvalidated(keyword)
 			}
-		case "x-kubernetes-list-type":
-			if value == "set" || value == "map" {
+		case listTypeKeyword:
+			if word, ok := value.(kindWord); ok && (word == listTypeSet || word == listTypeMap) {
 				b.unvalidated(keyword)
 			}
 		case "x-kubernetes-validations", "x-kubernetes-unions":
@@ -512,7 +550,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			case strings.HasPrefix(keyword, "x-"):
 				// any other extension keyword is an annotation
 			default:
-				// not, if/then/else, dependentSchemas, patternProperties,
+				// not, if/then/else, dependentSchemas,
 				// contains, unevaluated*, $dynamicRef, $recursiveRef and
 				// every unknown keyword.
 				b.unvalidated(keyword)
@@ -533,6 +571,187 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 	}
 	if intOrString != "" {
 		return b.intOrString(intOrString)
+	}
+	return nil
+}
+
+// annotations keeps the keywords that describe a field and constrain nothing:
+// default, examples, readOnly, deprecated and the list and map kinds. writeOnly
+// and the sensitive formats are read in normalize, because privacy must
+// survive a dialect that ignores $ref siblings. The parser has already
+// bounded and compacted the values (see decodeSchemaDocument). Every
+// annotation is read strictly: one that is
+// malformed or over its bound is dropped whole, and no annotation refuses a
+// document. Nothing here is ever enforced or applied.
+//
+// A sensitive node keeps no default and no examples. Navigation withholds the
+// same wherever a sensitive schema applies to a pointer or an ancestor of it
+// (see scope in navigate.go).
+func (b *nodeBuilder) annotations(m map[string]any) {
+	b.node.ReadOnly = m["readOnly"] == true
+	b.node.Deprecated = m["deprecated"] == true
+	if !b.node.Sensitive {
+		if v, ok := m["default"].(rawValue); ok && v != nil {
+			b.node.Default = json.RawMessage(v)
+		}
+		if list, ok := m["examples"].(rawExamples); ok {
+			for _, v := range list {
+				b.addExample(v)
+			}
+		}
+		if v, ok := m["example"].(rawValue); ok {
+			b.addExample(v)
+		}
+	}
+	if keys, ok := m["x-kubernetes-list-map-keys"].(keyList); ok {
+		b.node.ListKeys = keys
+	}
+	if word, ok := m[listTypeKeyword].(kindWord); ok {
+		b.node.ListKind = listKind(word)
+	}
+	if word, ok := m["x-kubernetes-map-type"].(kindWord); ok {
+		b.node.ObjectKind = objectKind(word)
+	}
+}
+
+func (b *nodeBuilder) addExample(v rawValue) {
+	if v != nil && len(b.node.Examples) < MaxAnnotationExamples {
+		b.node.Examples = append(b.node.Examples, json.RawMessage(v))
+	}
+}
+
+// sensitiveFormat says that values of a format are secrets or opaque bytes.
+func sensitiveFormat(format string) bool {
+	return format == "password" || format == "binary" || format == "byte"
+}
+
+// sensitive says that the node itself is marked sensitive.
+func (n *Node) sensitive() bool { return n.Sensitive || sensitiveFormat(n.Format) }
+
+// The words of a list type and of a map type.
+const (
+	listTypeAtomic  = "atomic"
+	listTypeMap     = "map"
+	listTypeSet     = "set"
+	mapTypeGranular = "granular"
+)
+
+// listKind maps a list type to a merge kind; a word that is none maps to "".
+func listKind(word kindWord) string {
+	switch string(word) {
+	case listTypeAtomic:
+		return MapKindAtomic
+	case listTypeMap:
+		return MapKindGranular
+	case listTypeSet:
+		return MapKindSet
+	}
+	return ""
+}
+
+// objectKind maps a map type to a merge kind. A map type shares its atomic
+// word with a list type.
+func objectKind(word kindWord) string {
+	switch string(word) {
+	case listTypeAtomic:
+		return MapKindAtomic
+	case mapTypeGranular:
+		return MapKindGranular
+	}
+	return ""
+}
+
+// markSensitiveWithin sets sensitiveWithin on every node that is sensitive or
+// reaches a sensitive node through any edge. It walks the edges backwards from
+// every sensitive node, so a schema that recurses through its own properties
+// is visited once.
+func (n *normalizer) markSensitiveWithin() {
+	nodes := n.doc.Nodes
+	// parents of node i are parents[start[i]:start[i+1]].
+	start := make([]int32, len(nodes)+1)
+	for id := range nodes[1:] {
+		forEachChild(&nodes[id+1], func(child NodeID) { start[child+1]++ })
+	}
+	for i := 1; i < len(start); i++ {
+		start[i] += start[i-1]
+	}
+	parents := make([]NodeID, start[len(nodes)])
+	next := slices.Clone(start[:len(nodes)])
+	var queue []NodeID
+	for id := NodeID(1); int(id) < len(nodes); id++ {
+		forEachChild(&nodes[id], func(child NodeID) {
+			parents[next[child]] = id
+			next[child]++
+		})
+		if nodes[id].sensitive() {
+			nodes[id].sensitiveWithin = true
+			queue = append(queue, id)
+		}
+	}
+	for len(queue) > 0 {
+		id := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for _, parent := range parents[start[id]:start[id+1]] {
+			if !nodes[parent].sensitiveWithin {
+				nodes[parent].sensitiveWithin = true
+				queue = append(queue, parent)
+			}
+		}
+	}
+}
+
+// forEachChild calls f with every node that a value at node may be checked
+// against below or beside it: value-preserving edges and structural ones,
+// navigation-only edges included.
+func forEachChild(node *Node, f func(NodeID)) {
+	for edge := 0; ; edge++ {
+		child, ok := valuePreservingEdge(node, edge)
+		if !ok {
+			break
+		}
+		f(child)
+	}
+	for _, property := range node.Properties {
+		f(property.Node)
+	}
+	for _, child := range []NodeID{node.Items, node.AdditionalOf} {
+		if child != 0 {
+			f(child)
+		}
+	}
+	if edges := node.pointerEdges; edges != nil {
+		for _, pattern := range edges.patterns {
+			f(pattern.node)
+		}
+		for _, child := range edges.prefix {
+			f(child)
+		}
+		if edges.tail != 0 {
+			f(edges.tail)
+		}
+	}
+}
+
+func (b *nodeBuilder) edges() *pointerEdges {
+	if b.node.pointerEdges == nil {
+		b.node.pointerEdges = new(pointerEdges)
+	}
+	return b.node.pointerEdges
+}
+
+func (b *nodeBuilder) patterns(entries map[string]any) error {
+	for _, pattern := range sortedKeys(entries) {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			// As for pattern, the host cannot evaluate every expression of the source dialect.
+			continue
+		}
+		id, err := b.n.nodeAt(childPointer(b.pointer, patternProperties, pattern))
+		if err != nil {
+			return err
+		}
+		edges := b.edges()
+		edges.patterns = append(edges.patterns, patternEdge{pattern: re, node: id})
 	}
 	return nil
 }
@@ -818,11 +1037,23 @@ func retainedSize(d *Document, rawBytes int) int64 {
 		if node.Pattern != nil {
 			size += int64(len(node.Pattern.String()))
 		}
+		if edges := node.pointerEdges; edges != nil {
+			for _, edge := range edges.patterns {
+				size += int64(len(edge.pattern.String()))
+			}
+		}
 		for _, value := range node.Enum {
 			size += retainedValueStrings(value)
 		}
 		if node.Const != nil {
 			size += retainedValueStrings(*node.Const)
+		}
+		size += int64(len(node.Default))
+		for _, value := range node.Examples {
+			size += int64(len(value))
+		}
+		for _, key := range node.ListKeys {
+			size += int64(len(key))
 		}
 		for _, c := range node.Unvalidated {
 			size += int64(len(c.Pointer) + len(c.Keyword))

@@ -1,14 +1,17 @@
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
 import styles from './DataTable.module.css';
+import { headerReorder } from './headerReorder';
 import type { Pins } from './Row';
 import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
-import type { DataTableColumn, DataTableDirection, DataTableProps, DataTableSort } from './types';
+import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
 import { heightOf, useMeasure, widthOf } from './useMeasure';
+import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
+import { useVisibleColumns } from './useVisibleColumns';
 
 /** Rows mounted beyond the viewport on each side. Measured, not assumed (plan 3.3 item 3). */
 const OVERSCAN = 8;
@@ -22,26 +25,60 @@ const TWO_LINES = 40;
 const INTERACTIVE =
   'button, a[href], input, select, textarea, label, summary, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="textbox"], [role="combobox"], [contenteditable]:not([contenteditable="false"]), [tabindex]';
 
+const OPEN_DIALOG = 'dialog[open], [role="dialog"][aria-modal="true"]';
+
+/** Native modal focus can pass through the viewport when the invoker becomes inert or the dialog is detached. */
+function viewportFocus(doc: Document, target: EventTarget | null | undefined): boolean {
+  return target === null || target === doc || target === doc.body || target === doc.documentElement;
+}
 
 function nextDirection(sort: DataTableSort | undefined, column: string): DataTableDirection {
   // The first press sorts ascending, a press on the active column turns it round and back: there is no third state (the mock's rule).
   return sort?.column === column && sort.direction === 'ascending' ? 'descending' : 'ascending';
 }
 
-/** The declared columns, in the form the fit takes; the selection column leads the table when there is one. */
-function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, sortable: boolean): Array<FitColumn<SortedRow<TRow>>> {
+/**
+ * Whether the column in `index` is the row's commands: the last column, when it is fixed and has no word to show or sort by. They stay at the end
+ * edge while the table scrolls, and the person does not size them.
+ */
+function endsRow<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, index: number, sortable: boolean): boolean {
+  const column = columns[index];
+  return column !== undefined && index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !(sortable && column.sortKey !== undefined);
+}
+
+/**
+ * The width the layout gives a column, when the table takes it: a column that cannot be resized and the commands that end the row keep the
+ * width they have, and a number that is not a width (it is not finite, or not above zero) is none.
+ */
+function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableColumn<TRow>, trailing: boolean): number | undefined {
+  if (widths === undefined || column.resizable === false || trailing || !Object.hasOwn(widths, column.id)) {
+    return undefined;
+  }
+
+  const width = widths[column.id];
+  return width !== undefined && Number.isFinite(width) && width > 0 ? width : undefined;
+}
+
+/** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
+function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, sortable: boolean, widths: DataTableLayout['widths']): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
-  const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column) => {
+  const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
+    const trailing = endsRow(columns, index, sortable);
     return {
       id: column.id,
+      // What the fit remembers about the column is kept under the caller's column, not under this one, which the next list makes again.
+      source: column,
       kind: column.fit,
       // A hidden word takes no room: the planner keeps a column no narrower than its header text, and a word that is not drawn is not text.
       header: column.hideHeader === true && !sorts ? '' : column.header,
       sortable: sorts,
       width: column.width,
+      user: widthGiven(widths, column, trailing),
       lead: column.lead,
       trail: column.trail,
+      trailing,
+      locked: column.resizable === false,
       text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
@@ -49,59 +86,176 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
   return hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
 }
 
+/** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
+const SCROLLED_AXES = [undefined, 'inline', 'block', 'inline block'] as const;
+
 /**
  * A table of rows: a named scroll region holding a native table, with a sticky header, sortable columns, an optional selection column and
  * rows that are mounted only while they are in view. It is built on TanStack Table (the row model and the adaptive sort) and TanStack
  * Virtual (the window). Rows have one fixed height from the density tokens, and nothing in a row measures or subscribes: a patch to one
  * record renders one row, a click on a checkbox two at most, hover none, and the table has one click handler however many rows it holds.
- * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns. Props are closed: no `className`, no
- * `style`; `data-*` passes through.
+ * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns, and the widths of the person's `layout`.
+ * A table that is given `onLayoutChange` ends each column the person may size in a resize handle: a drag renders no row and commits once, at the release (`resize.ts`).
+ * It also lets the person drag a header to another place between the identity and the trailing commands: the drag moves that header alone, renders no row and commits nothing, and the release tells
+ * the owner the whole next order once (`headerReorder.ts`).
+ * The `layout` also chooses which of the declared columns are drawn and in what order; a column that is not drawn never mounts, and the
+ * row model still has it, so a table sorted by a column the person hid stays in that order. Props are closed: no `className`, no `style`;
+ * `data-*` passes through.
+ * @category Tables & lists
  */
 export function DataTable<TRow>({
   label,
+  initialFit,
   rows,
   getRowKey,
   columns,
+  layout,
+  onLayoutChange,
   lines = 1,
   sort,
   onSortChange,
   selection,
   onRowActivate,
+  onRowFocus,
   rowsAreImmutable = false,
   maxHeight,
+  rowMenu,
+  pending = false,
+  rowGlyph,
+  groupStart,
   ...rest
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
-  const [scrolled, setScrolled] = useState(false);
-  const scrolledRef = useRef(false);
+  // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it, and on glass, where a sticky cell is clear at rest, so does its cover.
+  const [scrolled, setScrolled] = useState(0);
+  const scrolledRef = useRef(0);
+  const pressedRef = useRef(false);
+  // A cell press can leave the region itself focused. Keep the exact row for that fallback and a dialog's focus return.
+  const pressedElementRef = useRef<Element | null>(null);
+  const pressedRowRef = useRef<SortedRow<TRow> | undefined>(undefined);
+  const restoringRegion = useRef(false);
 
+  // The row model gets every column that is declared, the fit and the parts only the ones that are drawn.
   const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
+  const visible = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
-  const width = useMeasure(regionRef, widthOf, 0);
-  const windowed = useVirtualRows({ count: sorted.length, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP });
+  const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
+  // One visible row plus overscan covers a short list. Draw it directly but
+  // keep observing the viewport so a burst of rows needs no second commit.
+  const count = sorted.length;
+  const small = count <= OVERSCAN + 1;
+  const windowed = useVirtualRows({ count: small ? 0 : count, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP, anticipate: true });
+  const items = small ? undefined : windowed.items;
 
   const hasSelection = selection !== undefined;
+  const placeholder = pending && sorted.length === 0;
+  // The selection is unavailable for a reason: its column stays, its checkboxes say why and do nothing. A blank reason is no reason, as a command reads its own.
+  const reasonId = useId();
+  const unavailable = selection?.disabledReason;
+  const selectReason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const canSort = onSortChange !== undefined;
-  const fitted = useMemo(() => fitColumns(columns, hasSelection, canSort), [columns, hasSelection, canSort]);
-  const first = windowed.items[0];
-  const last = windowed.items.at(-1);
-  const plan = useTableFit({
+  const widths = layout?.widths;
+  const fitted = useMemo(() => fitColumns(visible, hasSelection, canSort, widths), [visible, hasSelection, canSort, widths]);
+  const first = items?.[0];
+  const last = items?.at(-1);
+  const { plan, inputs } = useTableFit({
     columns: fitted,
     rows: sorted,
     window: first === undefined || last === undefined ? undefined : { first: first.index, last: last.index },
     available: width,
     scope: regionRef,
     epoch: rowHeight,
+    initialFit,
   });
+  // A handle on the end edge of each column the person may size, and only where the table can keep what they do. A drag runs outside React and the keys of a handle do not
+  // drag: the controller reads what the last commit drew from a ref (`useResize`), so nothing here depends on it.
+  const resizing = onLayoutChange !== undefined;
+  const sizable = useMemo(() => (resizing ? visible.map((column, index) => column.resizable !== false && !endsRow(visible, index, canSort)) : undefined), [visible, canSort, resizing]);
+  const { table: resizeRef, status: statusRef } = useResize({ declared: columns, columns: visible, lead: hasSelection ? 1 : 0, inputs, plan, available: width, layout, onLayoutChange });
+  // A header the person may move, where the table can keep the order: the drag is the header row's own and the table holds nothing of it (`headerReorder.ts`).
+  const reorder = useMemo(() => (onLayoutChange === undefined ? undefined : headerReorder(columns, layout, onLayoutChange)), [columns, layout, onLayoutChange]);
 
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
-  const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1') }), [pinKey]);
+  const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1'), end: plan.end }), [pinKey, plan.end]);
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
+  // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
+  const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
+  const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
+  const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
 
-  const onBodyClick = (event: MouseEvent<HTMLTableSectionElement>) => {
+  const reportRowFocus = (region: HTMLDivElement, target: EventTarget, from?: EventTarget | null) => {
+    if (onRowFocus === undefined || !(target instanceof Element) || !region.contains(target)) {
+      return;
+    }
+
+    // Mousedown is a new interaction. A dialog can already be closed or removed when it sends focus back.
+    const fromPress = from === undefined;
+    const restoring = restoringRegion.current && (viewportFocus(region.ownerDocument, from) ||
+      (from instanceof Element && from.closest('dialog, [role="dialog"][aria-modal="true"]') !== null));
+    restoringRegion.current = false;
+    const pressed = pressedRef.current;
+    const fallback = target === region;
+    const keep = fallback && !fromPress && (pressed || restoring);
+    const element = keep ? pressedElementRef.current : target.closest('tr[data-ov-index]');
+    // Only a row of this table supplies evidence, never a nested table's index or an unmounted row.
+    const row = element?.parentElement?.parentElement?.parentElement === region
+      ? sorted[Number(element.getAttribute('data-ov-index'))]
+      : undefined;
+    const previous = pressedRowRef.current;
+    if (!fromPress && (pressed || keep) && element === pressedElementRef.current &&
+        row !== undefined && row.id === previous?.id && Object.is(row.original, previous.original)) {
+      return;
+    }
+
+    const focused = fallback ? undefined : row;
+    pressedElementRef.current = pressed && focused !== undefined ? element : null;
+    pressedRowRef.current = pressed ? focused : undefined;
+    onRowFocus(focused?.original, focused?.id);
+  };
+
+  const onRegionBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const { currentTarget: region, target, relatedTarget: next } = event;
+    if (target !== region || pressedElementRef.current === null || (next instanceof Node && region.contains(next))) {
+      return;
+    }
+
+    // showModal may blur the now-inert table before focus reaches a control in the dialog.
+    restoringRegion.current = viewportFocus(region.ownerDocument, next)
+      ? region.ownerDocument.querySelector(OPEN_DIALOG) !== null
+      : next instanceof Element && next.closest(OPEN_DIALOG) !== null;
+    if (!restoringRegion.current) {
+      pressedElementRef.current = null;
+      pressedRowRef.current = undefined;
+    }
+  };
+
+  // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
+  const onPress = (event: MouseEvent<HTMLDivElement>) => {
+    pressedRef.current = true;
+    setTimeout(() => {
+      pressedRef.current = false;
+    });
+    reportRowFocus(event.currentTarget, event.target);
+  };
+
+  // WebKit counts a control inside the region as in view while a pinned column covers it, so a control that takes the focus is moved clear of the pins by hand, as the scroll padding does where an engine honours it.
+  // The region itself has no place to be moved to, the controls of a pinned cell are the pins, and a press is left alone: none of them is scrolled. WebKit scrolls to a whole pixel, so the shift that clears the end pin is rounded up, or a fraction of the control stays under it.
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const { currentTarget: region, target } = event;
+    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
+      return;
+    }
+
+    const box = target.getBoundingClientRect();
+    const left = region.getBoundingClientRect().left;
+    const end = left + region.clientWidth - coverEnd;
+    region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
+  };
+
+  const onBodyClick = useCallback((event: MouseEvent<HTMLTableSectionElement>) => {
     const target = event.target;
     if (event.defaultPrevented || !(target instanceof Element)) {
       return;
@@ -115,8 +269,8 @@ export function DataTable<TRow>({
 
     const control = target.closest(INTERACTIVE);
     if (control !== null && element.contains(control)) {
-      // The row's own checkbox is the one control the table handles: one handler for every row's.
-      if (control.hasAttribute('data-ov-select')) {
+      // The row's own checkbox is the one control the table handles: one handler for every row's. While the selection is unavailable it does nothing.
+      if (control.hasAttribute('data-ov-select') && selectReason === undefined) {
         selection?.onToggle(original);
       }
 
@@ -124,7 +278,44 @@ export function DataTable<TRow>({
     }
 
     onRowActivate?.(original, event);
-  };
+  }, [sorted, selectReason, selection, onRowActivate]);
+
+  const { totalSize } = windowed;
+  const body = useMemo(() => (
+    <TableBody
+      rows={sorted}
+      items={items}
+      totalSize={totalSize}
+      rowHeight={rowHeight}
+      columns={visible}
+      selection={selection}
+      reason={selectReason}
+      reasonId={reasonId}
+      pins={pins}
+      menu={rowMenu}
+      groupStart={sort === undefined ? groupStart : undefined}
+      span={fitted.length}
+      placeholder={placeholder}
+      onClick={onBodyClick}
+    />
+  ), [sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, sort, groupStart, fitted.length, placeholder, onBodyClick]);
+
+  // Moving the body window changes none of the header controls or their drag bindings.
+  const header = useMemo(() => (
+    <TableHeader
+      columns={visible}
+      selection={selection}
+      reason={selectReason}
+      reasonId={reasonId}
+      sort={sort}
+      onSort={onSortChange === undefined ? undefined : (column) => {
+        onSortChange({ column, direction: nextDirection(sort, column) });
+      }}
+      pins={pins}
+      sizable={sizable}
+      reorder={reorder}
+    />
+  ), [visible, selection, selectReason, reasonId, sort, onSortChange, pins, sizable, reorder]);
 
   return (
     <div
@@ -133,22 +324,38 @@ export function DataTable<TRow>({
       className={styles.region}
       role="region"
       aria-label={label}
+      data-ov-scroll-region=""
       tabIndex={0}
       data-ov-lines={lines}
-      style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px` }}
-      data-ov-scrolled={scrolled ? '' : undefined}
+      data-ov-glyph={rowGlyph}
+      style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
+      data-ov-scrolled={SCROLLED_AXES[scrolled]}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a
         // fiber that has just rendered still costs one render (the table counted two commits for every window change).
-        const next = event.currentTarget.scrollLeft > 0;
+        const next = (event.currentTarget.scrollLeft > 0 ? 1 : 0) | (event.currentTarget.scrollTop > 0 ? 2 : 0);
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
           setScrolled(next);
         }
       }}
+      onFocusCapture={onRowFocus === undefined ? undefined : (event) => {
+        reportRowFocus(event.currentTarget, event.target, event.relatedTarget);
+      }}
+      onBlurCapture={onRowFocus === undefined ? undefined : onRegionBlur}
+      onFocus={onFocus}
+      onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
+      {placeholder ? <span className={styles.hidden} role="status" aria-busy="true" aria-label={`Loading ${label}`} /> : null}
+      {selectReason === undefined ? null : (
+        <span id={reasonId} hidden>
+          {selectReason}
+        </span>
+      )}
+      {resizing ? <span ref={statusRef} className={styles.hidden} aria-live="polite" aria-atomic="true" /> : null}
       <table
+        ref={resizeRef}
         className={styles.table}
         style={{
           '--_table-width': `${plan.total}px`,
@@ -159,33 +366,17 @@ export function DataTable<TRow>({
           '--_pin-4': offset(4),
         }}
         aria-rowcount={sorted.length + 1}
+        data-ov-fits={(scrolled & 1) === 0 && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}
+        data-ov-loading={placeholder ? '' : undefined}
       >
         <colgroup>
           {plan.widths.map((columnWidth, slot) => (
             <col key={fitted[slot]?.id ?? slot} className={styles.col} style={{ '--_width': `${columnWidth}px` }} />
           ))}
         </colgroup>
-        <TableHeader
-          columns={columns}
-          selection={selection}
-          sort={sort}
-          onSort={onSortChange === undefined ? undefined : (column) => {
-            onSortChange({ column, direction: nextDirection(sort, column) });
-          }}
-          pins={pins}
-        />
-        <TableBody
-          rows={sorted}
-          items={windowed.items}
-          totalSize={windowed.totalSize}
-          rowHeight={rowHeight}
-          columns={columns}
-          selection={selection}
-          pins={pins}
-          span={fitted.length}
-          onClick={onBodyClick}
-        />
+        {header}
+        {body}
       </table>
     </div>
   );

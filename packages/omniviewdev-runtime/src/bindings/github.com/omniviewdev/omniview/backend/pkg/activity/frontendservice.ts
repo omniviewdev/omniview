@@ -3,7 +3,9 @@
 
 /**
  * FrontendService admits only native host-window calls. A subscription ID is also
- * an unguessable producer-session capability, bound to its issuing native window.
+ * an unguessable producer-session capability, bound to its issuing caller: the native window,
+ * or in server mode the browser document (invocation.CallerOf), which keeps its identity when its
+ * events socket drops and returns and Wails makes it another window.
  * This keeps document reloads and different webviews from renewing each other's
  * report-only work. The capability never grants plugin producer authority.
  * @module
@@ -17,11 +19,15 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 // @ts-ignore: Unused imports
 import * as activity$0 from "../../../../plugin-sdk/pkg/activity/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * Attach arms publication under the same lock used to capture the snapshot.
  * Clients install their subscription listener before calling this barrier.
  */
-export function Attach(id: string): $CancellablePromise<activity$0.Snapshot> {
+export function Attach(id: string): $CancellablePromise<$models.Snapshot> {
     return $Call.ByID(358383748, id).then(($result: any) => {
         return $$createType0($result);
     });
@@ -44,7 +50,8 @@ export function FinishTask(sessionID: string, encoded: string): $CancellableProm
 }
 
 /**
- * Heartbeat renews only the specified document's report-only producer lease.
+ * Heartbeat renews only the specified document's report-only producer lease
+ * and refreshes its projection if the document reconnected.
  */
 export function Heartbeat(id: string): $CancellablePromise<void> {
     return $Call.ByID(2283730775, id);
@@ -62,9 +69,9 @@ export function ReportTask(sessionID: string, encoded: string): $CancellableProm
     });
 }
 
-export function RequestCancellation(id: string): $CancellablePromise<activity$0.Record> {
+export function RequestCancellation(id: string): $CancellablePromise<$models.Record> {
     return $Call.ByID(4073304529, id).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -74,27 +81,21 @@ export function ResolveAlert(sessionID: string, request: activity$0.ResolveAlert
     });
 }
 
-export function SetPresentation(request: activity$0.SetPresentationRequest): $CancellablePromise<activity$0.Record> {
+export function SetPresentation(request: activity$0.SetPresentationRequest): $CancellablePromise<$models.Record> {
     return $Call.ByID(1234328115, request).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
-export function Snapshot(): $CancellablePromise<activity$0.Snapshot> {
+export function Snapshot(): $CancellablePromise<$models.Snapshot> {
     return $Call.ByID(2308285389).then(($result: any) => {
         return $$createType0($result);
     });
 }
 
-export function StartResourceAction(encoded: string): $CancellablePromise<activity$0.Record> {
-    return $Call.ByID(285854713, encoded).then(($result: any) => {
-        return $$createType1($result);
-    });
-}
-
-export function Subscribe(): $CancellablePromise<activity$0.Subscription> {
+export function Subscribe(): $CancellablePromise<$models.Subscription> {
     return $Call.ByID(308133955).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -112,6 +113,7 @@ export function UpsertAlert(sessionID: string, encoded: string): $CancellablePro
 }
 
 // Private type creation functions
-const $$createType0 = activity$0.Snapshot.createFrom;
+const $$createType0 = $models.Snapshot.createFrom;
 const $$createType1 = activity$0.Record.createFrom;
-const $$createType2 = activity$0.Subscription.createFrom;
+const $$createType2 = $models.Record.createFrom;
+const $$createType3 = $models.Subscription.createFrom;

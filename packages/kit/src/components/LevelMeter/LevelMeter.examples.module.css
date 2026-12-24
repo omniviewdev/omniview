@@ -1,0 +1,17 @@
+/* The frame of the rows example: a name before each meter, on a column of 80 px. */
+@layer ov.components {
+  .frame {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    width: 100%;
+    max-width: 260px;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+}

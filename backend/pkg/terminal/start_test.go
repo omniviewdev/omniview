@@ -40,9 +40,9 @@ func TestTheShellStartsFromTheLaunchEnvironmentSoTheUsersPathOrderSurvives(t *te
 			m := newChunkManager(t, sink)
 			// What the shell starts from is the environment the host was launched with: launchd's, for an
 			// app started from the Dock.
-			m.base = func() []string {
+			m.base = recordedEnvironment(func() []string {
 				return []string{"HOME=" + home, "USER=omniview-test", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
-			}
+			})
 			info, err := m.Start(Options{Command: []string{shellPath, "-c", "echo path=$PATH"}}, nil)
 			require.NoError(t, err)
 			require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason)
@@ -59,14 +59,14 @@ func TestTheHostsOwnVariablesAndTheLaunchingTerminalsAreStrippedFromTheShell(t *
 	t.Setenv("HOME", home)
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	m.base = func() []string {
+	m.base = recordedEnvironment(func() []string {
 		return []string{
 			"HOME=" + home, "PATH=/usr/bin:/bin",
 			"OMNIVIEW_UI=next", "GOWORK=off", "PLUGIN_ID=x",
 			"TMUX=/tmp/tmux-1/default,1,0", "STY=1.x", "VTE_VERSION=1", "TERM_SESSION_ID=abc",
 			"KEEP_ME=yes",
 		}
-	}
+	})
 	script := "echo omniview=${OMNIVIEW_UI-unset}; echo gowork=${GOWORK-unset}; echo plugin=${PLUGIN_ID-unset}; " +
 		"echo tmux=${TMUX-unset}; echo sty=${STY-unset}; echo vte=${VTE_VERSION-unset}; echo session=${TERM_SESSION_ID-unset}; echo keep=${KEEP_ME-unset}"
 	info, err := m.Start(Options{Command: []string{shell, "-c", script}}, nil)

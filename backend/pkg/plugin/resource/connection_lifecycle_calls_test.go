@@ -442,13 +442,13 @@ func TestInFlightCatalogAdmissionDoesNotBlockUnrelatedHostOperations(t *testing.
 	scope := newCallScope(t)
 	registerMockPlugin(ctrl, "p2", lockScopeProvider("p2-native"))
 	hold := scope.hold("hold")
-	catalog := p1.CatalogFunc
-	p1.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := p1.currentCatalog()
+	p1.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if request.Route.Connection == "slow" {
 			hold.wait(ctx)
 		}
 		return catalog(ctx, request)
-	}
+	})
 	slow := scope.goCall(startCall(ctrl, "p1", "slow"))
 	awaitSignal(t, hold.entered, "the catalog admission of the slow start")
 
@@ -947,7 +947,7 @@ func TestStopReleasesProfilesMuBeforeTheSourceTeardown(t *testing.T) {
 // TestWaitingForAConnectionCallEndsWithItsContext). The plain profilesMu.Lock
 // that every start takes first does not: a start whose context has ended stays
 // there until the holder, here ListConnectionProfiles inside its plugin call,
-// unlocks. This pins what docs/plugin-development.md says.
+// unlocks. A caller cannot count on its context to leave that wait.
 func TestPlainProfileLockWaitDoesNotEndWithTheCallersContext(t *testing.T) {
 	ctrl, _, provider := lifecycleCallFixture(t)
 	scope := newCallScope(t)

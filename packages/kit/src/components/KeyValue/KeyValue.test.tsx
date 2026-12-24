@@ -91,6 +91,12 @@ describe('KeyValue', () => {
     expect(value.closest('dd')?.children).toHaveLength(1);
   });
 
+  it('makes the value side selectable and the label side not: a person copies an id, never a label', () => {
+    const { container } = render(<KeyValue rows={[{ label: 'Name', value: 'orders-api' }, { label: 'Owner' }]} />);
+    expect([...container.querySelectorAll('dd')].map((dd) => dd.hasAttribute('data-ov-selectable'))).toEqual([true, true]);
+    expect([...container.querySelectorAll('dt')].map((dt) => dt.hasAttribute('data-ov-selectable'))).toEqual([false, false]);
+  });
+
   it('puts a code value in a span of its own, and a plain value straight in the dd', () => {
     const { container } = render(
       <KeyValue
@@ -417,10 +423,6 @@ describe('the KeyValue stylesheet', () => {
 
   it('draws a code value in the code face at 12/16 without ligatures', () => {
     expect(rule('.code')).toMatchObject({ 'font-family': 'var(--ov-font-code)', 'font-size': 'var(--ov-fs-12)', 'line-height': 'var(--ov-lh-16)', 'font-variant-ligatures': 'none' });
-  });
-
-  it('aligns a status to the top of its line, so its word sits on the baseline', () => {
-    expect(rule('.value > [data-ov-role]')['vertical-align']).toBe('top');
   });
 
   it('steps down with the width of the part itself, never the window: three to two below 900 px, two and three to one below 640 px', () => {

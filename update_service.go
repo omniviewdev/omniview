@@ -7,33 +7,74 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
+	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	feed "github.com/omniviewdev/omniview/internal/updater"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 )
 
+var (
+	errActiveWorkBlocksRestart = errors.New("active work would be lost; confirm restart")
+	errUpdateOperationRunning  = errors.New("another update operation is running")
+)
+
 type UpdateService struct {
-	updater          *wailsupdater.Updater
-	provider         *feed.Provider
-	channel          string
-	root             string
-	configured       bool
-	mu               sync.Mutex
-	flow             sync.Mutex
-	identityMu       sync.Mutex
-	identities       map[string]profileIdentity
-	lastError        string
-	availableVersion string
-	switchTarget     string
-	cancel           context.CancelFunc
+	updater           *wailsupdater.Updater
+	provider          *feed.Provider
+	channel           string
+	root              string
+	configured        bool
+	updateMode        func() string
+	checkInterval     func() time.Duration
+	listActiveWork    func() []ActiveWork
+	modeChanged       chan struct{}
+	stopSubscriptions []func()
+	// emit and focusMain reach the windows.
+	emit      func(name string, data any)
+	focusMain func() error
+	// restartApp replaces the Wails restart in tests, which must not start a swap helper.
+	restartApp func(context.Context) error
+	// installation, installProblem and appDir (the folder holding the app) are read once, at construction.
+	installation   feed.Installation
+	installProblem string
+	appDir         string
+	publishMu      sync.Mutex
+	mu             sync.Mutex
+	flow           sync.Mutex
+	identityMu     sync.Mutex
+	identities     map[string]profileIdentity
+	lastError      string
+	available      availableUpdate
+	// phase is the operation that is running, "" when none is. ready says that the available release's verified file is in
+	// the download folder, failed that the last operation left nothing ready and Error says why.
+	phase         wailsupdater.State
+	ready, failed bool
+	// discard is a downloaded file to delete when the app quits.
+	discard string
+	// freeSpace replaces diskspace.Available in tests.
+	freeSpace         func(path string) (uint64, error)
+	restarting        bool
+	switchTarget      string
+	operationCancel   context.CancelFunc
+	canceled          bool
+	lastCheckedAt     string
+	unsupportedReason string
+	unpublished       bool // the last check found no feed for the channel
+	version           string
+	restartFailure    string
+	cancel            context.CancelFunc
 }
 
 type profileIdentity struct {
@@ -41,13 +82,10 @@ type profileIdentity struct {
 	handle  *os.File
 }
 
-type UpdateStatus struct {
-	State            string `json:"state"`
-	Version          string `json:"version"`
-	AvailableVersion string `json:"availableVersion"`
-	Error            string `json:"error"`
-	Channel          string `json:"channel"`
-	SwitchTarget     string `json:"switchTarget"`
+// ActiveWork is work that a restart would end.
+type ActiveWork struct {
+	Kind        string `json:"kind"` // "terminal", "log-stream", "port-forward", "task", "unknown"
+	Description string `json:"description"`
 }
 
 type ChannelOption struct {
@@ -70,8 +108,26 @@ type ChannelList struct {
 	Error   string          `json:"error"`
 }
 
-func newUpdateService(app *application.App, channel, root, version string) *UpdateService {
-	s := &UpdateService{updater: app.Updater, channel: channel, root: root}
+func newUpdateService(app *application.App, channel, root, version string, updateMode func() string, listActiveWork func() []ActiveWork) *UpdateService {
+	s := &UpdateService{ //nolint:exhaustruct // The other fields start at their zero values.
+		updater: app.Updater, channel: channel, root: root, version: version,
+		updateMode: updateMode, listActiveWork: listActiveWork, modeChanged: make(chan struct{}, 1),
+		emit: func(name string, data any) { app.Event.Emit(name, data) },
+	}
+	if reason := buildUnsupportedReason(); reason != "" {
+		s.unsupportedReason = reason
+		return s
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "updater disabled: %v\n", err)
+		return s
+	}
+	if runtime.GOOS == goosLinux {
+		exe = appImagePath(exe)
+	}
+	s.installation = feed.DetectInstallation(exe, runtime.GOOS, feed.DefaultCaskrooms())
+	s.appDir = filepath.Dir(s.installation.Path)
 	provider, err := feed.NewProvider(channel, root, nil)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "updater disabled: %v\n", err)
@@ -80,13 +136,28 @@ func newUpdateService(app *application.App, channel, root, version string) *Upda
 	if provider == nil {
 		return s
 	}
+	s.installProblem = updateTargetProblem(exe, runtime.GOOS, directoryIsWritable)
 	s.provider = provider
 	if err := s.updater.Init(wailsupdater.Config{CurrentVersion: version, Providers: []wailsupdater.Provider{provider}, Window: wailsupdater.WindowNone}); err != nil {
 		fmt.Fprintf(os.Stderr, "updater disabled: %v\n", err)
 		return s
 	}
 	s.configured = true
+	s.removeAbandonedStaging()
+	s.pruneInstalled()
+	// Listing the folder of an app on the Desktop or in Downloads can raise a macOS permission prompt, so older leftovers
+	// are looked for only after an update, or where apps are expected to be.
+	if s.recoverFromFailedRestart() || filepath.Base(s.appDir) == "Applications" {
+		go s.removeLeftovers()
+	}
 	return s
+}
+
+func buildUnsupportedReason() string {
+	if !updatesSupportedByBuild {
+		return "Updates are managed by the server that hosts this Omniview instance."
+	}
+	return ""
 }
 
 func (s *UpdateService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -94,25 +165,29 @@ func (s *UpdateService) ServiceStartup(ctx context.Context, _ application.Servic
 		return nil
 	}
 	ctx, s.cancel = context.WithCancel(ctx)
-	go func() {
-		s.check(ctx)
-		ticker := time.NewTicker(6 * time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.check(ctx)
-			}
-		}
-	}()
+	if app := application.Get(); app != nil {
+		s.stopSubscriptions = append(s.stopSubscriptions, app.Event.On(bootstrap.SettingsChangedEvent, func(*application.CustomEvent) { s.settingsChanged() }))
+	}
+	go s.schedule(ctx)
 	return nil
 }
 
 func (s *UpdateService) ServiceShutdown() error {
+	for _, stop := range s.stopSubscriptions {
+		stop()
+	}
 	if s.cancel != nil {
 		s.cancel()
+	}
+	s.mu.Lock()
+	if s.operationCancel != nil {
+		s.operationCancel()
+	}
+	discard := s.discard
+	s.mu.Unlock()
+	// A channel switch starts another profile, which never looks in this one's download folder.
+	if discard != "" {
+		_ = os.Remove(discard)
 	}
 	s.identityMu.Lock()
 	for _, identity := range s.identities {
@@ -123,46 +198,259 @@ func (s *UpdateService) ServiceShutdown() error {
 	return nil
 }
 
-func (s *UpdateService) check(ctx context.Context) error {
-	if !s.flow.TryLock() {
-		return nil
+// settingsChanged wakes the schedule loop; a pending wake already covers this change.
+func (s *UpdateService) settingsChanged() {
+	s.publish() // The status carries the mode.
+	select {
+	case s.modeChanged <- struct{}{}:
+	default:
 	}
-	defer s.flow.Unlock()
-	if s.updater.State() == wailsupdater.StateReady {
-		return nil
-	}
-	release, err := s.updater.Check(ctx)
-	if err == nil && release != nil {
-		s.mu.Lock()
-		s.availableVersion = release.Version
-		s.mu.Unlock()
-		err = s.updater.DownloadAndInstall(ctx)
+}
+
+func (s *UpdateService) currentMode() string {
+	mode := s.updateMode()
+	switch mode {
+	case coresettings.UpdateModeAutomatic, coresettings.UpdateModeCheckOnly, coresettings.UpdateModeManual:
+		return mode
 	}
 	s.mu.Lock()
-	if err != nil {
-		s.lastError = err.Error()
-	} else {
-		s.lastError = ""
+	s.lastError = fmt.Sprintf("unknown update mode %q; background checks are off", mode)
+	s.mu.Unlock()
+	return coresettings.UpdateModeManual
+}
+
+// Background check timing.
+const (
+	scheduledCheckInterval = 6 * time.Hour
+	busyRetryInterval      = time.Second
+)
+
+// interval is the time between background checks: the person's setting, or six hours when it names none.
+func (s *UpdateService) interval() time.Duration {
+	if s.checkInterval != nil {
+		if d := s.checkInterval(); d > 0 {
+			return d
+		}
+	}
+	return scheduledCheckInterval
+}
+
+// checkIntervalOf reads general.check_interval_hours: a whole number of hours from one to a week. Anything else is the default.
+func checkIntervalOf(values map[string]any) time.Duration {
+	hours, ok := values["check_interval_hours"].(float64)
+	if i, isInt := values["check_interval_hours"].(int); isInt {
+		hours, ok = float64(i), true
+	}
+	if !ok || hours != math.Trunc(hours) || hours < 1 || hours > coresettings.MaxCheckIntervalHours {
+		return scheduledCheckInterval
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+// schedule runs background checks: at startup, at the person's interval (six hours by default), and when the
+// mode changes to Automatic or Check only. A check that finds another update
+// operation running stays pending and retries.
+func (s *UpdateService) schedule(ctx context.Context) {
+	mode := s.currentMode()
+	pending := true
+	var retry <-chan time.Time
+	every := s.interval()
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		if pending {
+			retry = nil
+			if s.runScheduledCheck(ctx, mode) {
+				pending = false
+			} else {
+				retry = time.After(busyRetryInterval)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			mode = s.currentMode()
+			pending = true
+		case <-s.modeChanged:
+			if next := s.interval(); next != every {
+				every = next
+				ticker.Reset(every)
+			}
+			next := s.currentMode()
+			if next != mode {
+				pending = next != coresettings.UpdateModeManual
+			}
+			mode = next
+		case <-retry:
+		}
+	}
+}
+
+// runScheduledCheck reports false when another update operation holds the flow.
+func (s *UpdateService) runScheduledCheck(ctx context.Context, mode string) bool {
+	var err error
+	switch mode {
+	case coresettings.UpdateModeCheckOnly:
+		err = s.check(ctx, false)
+	case coresettings.UpdateModeAutomatic:
+		err = s.check(ctx, true)
+	}
+	return !errors.Is(err, errUpdateOperationRunning)
+}
+
+// beginOperation makes the returned context cancelable through Cancel until finish runs.
+func (s *UpdateService) beginOperation(parent context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(parent)
+	s.mu.Lock()
+	s.operationCancel = cancel
+	s.canceled, s.failed = false, false
+	s.lastError = s.restartFailure
+	s.mu.Unlock()
+	return ctx, func() {
+		s.mu.Lock()
+		s.operationCancel = nil
+		s.mu.Unlock()
+		cancel()
+	}
+}
+
+// recordResult stores the outcome of an operation and ends its phase. A canceled operation is not an error.
+func (s *UpdateService) recordResult(err error) {
+	s.mu.Lock()
+	s.phase = ""
+	s.failed = false
+	switch {
+	case err == nil:
+		s.lastError = s.restartFailure
+	case errors.Is(err, context.Canceled):
+		s.canceled = true
+		s.lastError = s.restartFailure
+	default:
+		s.lastError = checkErrorText(err)
+		s.failed = !s.ready
 	}
 	s.mu.Unlock()
+	s.publish()
+}
+
+// operationResult marks the failure of a canceled operation as a
+// cancellation. Wails joins provider errors into text, which loses
+// context.Canceled.
+func operationResult(opCtx context.Context, err error) error {
+	if err != nil && !errors.Is(err, context.Canceled) && errors.Is(opCtx.Err(), context.Canceled) {
+		return fmt.Errorf("%w: %w", context.Canceled, err)
+	}
 	return err
 }
 
-func (s *UpdateService) Status() UpdateStatus {
-	state := string(s.updater.State())
+// check looks for an update. A downloaded release stays ready unless the check finds another.
+func (s *UpdateService) check(ctx context.Context, downloadWhenFound bool) error {
+	if !s.flow.TryLock() {
+		return errUpdateOperationRunning
+	}
+	defer s.flow.Unlock()
 	s.mu.Lock()
-	err := s.lastError
-	available := s.availableVersion
-	target := s.switchTarget
+	// A pending channel switch points the provider at the other channel.
+	skip := s.restarting || (s.ready && s.switchTarget != "")
+	// A ready release stays shown as ready while the check runs.
+	if !skip && !s.ready {
+		s.phase = wailsupdater.StateChecking
+	}
 	s.mu.Unlock()
-	return UpdateStatus{State: state, Version: s.updater.CurrentVersion(), AvailableVersion: available, Error: err, Channel: s.channel, SwitchTarget: target}
+	if skip {
+		return nil
+	}
+	opCtx, finish := s.beginOperation(ctx)
+	defer finish()
+	s.publish()
+	release, err := s.updater.Check(opCtx)
+	// A channel with no feed yet has nothing to offer: an answer, not a failure. The updater joins its providers' errors into text.
+	unpublished := err != nil && strings.HasPrefix(checkErrorText(err), feed.ErrNoRelease.Error())
+	if unpublished {
+		release, err = nil, nil
+	}
+	if err == nil {
+		downloaded := s.offer(release)
+		s.mu.Lock()
+		s.unpublished = unpublished
+		s.lastCheckedAt = time.Now().UTC().Format(time.RFC3339)
+		s.mu.Unlock()
+		// The mode can change while the manifest loads; only Automatic downloads on its own.
+		if release != nil && !downloaded && downloadWhenFound && s.installProblem == "" && s.currentMode() == coresettings.UpdateModeAutomatic {
+			err = s.download(opCtx, release)
+		}
+	}
+	err = operationResult(opCtx, err)
+	s.recordResult(err)
+	return err
 }
 
+// offer makes release, which may be nil, the available one. It reports whether an earlier download of it is complete, and
+// deletes every other downloaded file.
+func (s *UpdateService) offer(release *wailsupdater.Release) bool {
+	found := describeUpdate(release)
+	downloaded := release != nil && s.installProblem == "" && verifyDownload(s.cachePath(release), release) == nil
+	s.mu.Lock()
+	s.available, s.ready, s.unpublished = found, downloaded, false
+	s.mu.Unlock()
+	s.pruneDownloads(func(name string) bool { return release != nil && name == release.Artifact.Filename })
+	return downloaded
+}
+
+// Check looks for an update now. Automatic mode also downloads it.
 func (s *UpdateService) Check() error {
 	if !s.configured {
-		return fmt.Errorf("updater is not configured")
+		return errors.New("updater is not configured")
 	}
-	return s.check(context.Background())
+	return s.check(context.Background(), s.currentMode() == coresettings.UpdateModeAutomatic)
+}
+
+// Download downloads the update that a previous check found.
+func (s *UpdateService) Download() error {
+	if !s.configured {
+		return errors.New("updater is not configured")
+	}
+	if s.installProblem != "" {
+		return errors.New(s.installProblem)
+	}
+	if !s.flow.TryLock() {
+		return errUpdateOperationRunning
+	}
+	defer s.flow.Unlock()
+	s.mu.Lock()
+	release, ready := s.available.release, s.ready
+	s.mu.Unlock()
+	if release == nil || ready {
+		return errors.New("no update is available; check for updates first")
+	}
+	opCtx, finish := s.beginOperation(context.Background())
+	defer finish()
+	err := operationResult(opCtx, s.download(opCtx, release))
+	s.recordResult(err)
+	return err
+}
+
+// Cancel stops the running check or download.
+func (s *UpdateService) Cancel() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.operationCancel == nil {
+		return errors.New("no update check or download is running")
+	}
+	s.operationCancel()
+	return nil
+}
+
+// ActiveWork lists the work that a restart would end.
+func (s *UpdateService) ActiveWork() []ActiveWork {
+	if s.listActiveWork == nil {
+		return []ActiveWork{}
+	}
+	if work := s.listActiveWork(); work != nil {
+		return work
+	}
+	return []ActiveWork{}
 }
 
 func (s *UpdateService) ListChannels() ChannelList {
@@ -277,10 +565,17 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 	if !s.configured || s.provider == nil {
 		return fmt.Errorf("updater is not configured")
 	}
+	if s.installProblem != "" {
+		return errors.New(s.installProblem)
+	}
+	defer s.publish()
 	if target == s.channel {
 		return fmt.Errorf("already on channel %s", target)
 	}
-	if s.updater.State() == wailsupdater.StateReady {
+	s.mu.Lock()
+	ready := s.ready
+	s.mu.Unlock()
+	if ready {
 		return fmt.Errorf("restart to apply the downloaded update before switching channels")
 	}
 	if !releasechannel.Valid(target) {
@@ -335,7 +630,12 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 			_ = s.provider.SetTarget("")
 		}
 	}()
-	ctx := context.Background()
+	ctx, finish := s.beginOperation(context.Background())
+	defer finish()
+	defer func() {
+		err = operationResult(ctx, err)
+		s.recordResult(err)
+	}()
 	release, err := s.updater.Check(ctx)
 	if err != nil {
 		return err
@@ -343,6 +643,17 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 	if release == nil {
 		return fmt.Errorf("channel %s has no release for this platform", target)
 	}
+	// The updater now holds the target channel's release. A switch that fails leaves no release to offer: the one known
+	// before can no longer be downloaded without another check.
+	downloaded := s.offer(release)
+	defer func() {
+		if err != nil {
+			s.mu.Lock()
+			var none availableUpdate
+			s.available, s.ready = none, false
+			s.mu.Unlock()
+		}
+	}()
 	if copyCurrentData {
 		if err = instance.WriteSwitchSeed(targetRoot, s.root); err != nil {
 			return err
@@ -357,13 +668,13 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 			}
 		}()
 	}
-	if err = s.updater.DownloadAndInstall(ctx); err != nil {
-		return err
+	if !downloaded {
+		if err = s.download(ctx, release); err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
-	s.availableVersion = release.Version
 	s.switchTarget = target
-	s.lastError = ""
 	s.mu.Unlock()
 	return nil
 }
@@ -432,7 +743,116 @@ func (s *UpdateService) DeleteChannelData(channel, stateIdentity string) error {
 	return deleteInactiveProfile(path, info)
 }
 
-func (s *UpdateService) Restart() error { return s.updater.Restart(context.Background()) }
+// Restart applies the prepared update. Active work blocks it unless the caller confirms.
+func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
+	if !restartDespiteActiveWork && len(s.ActiveWork()) > 0 {
+		return errActiveWorkBlocksRestart
+	}
+	if !s.flow.TryLock() {
+		return errUpdateOperationRunning
+	}
+	defer s.flow.Unlock()
+	s.mu.Lock()
+	restarting, ready, switching, release := s.restarting, s.ready, s.switchTarget != "", s.available.release
+	s.mu.Unlock()
+	if restarting {
+		return wailsupdater.ErrRestartPending
+	}
+	if !ready {
+		return wailsupdater.ErrNotReady
+	}
+	path := s.cachePath(release)
+	// A channel switch starts another profile, which never reads the restart record.
+	target, discard := release.Version, ""
+	if switching {
+		target, discard = "", path
+	}
+	// Set before the restart: the app can quit before the call returns.
+	s.mu.Lock()
+	s.discard = discard
+	s.mu.Unlock()
+	ctx, finish := s.beginOperation(context.Background())
+	defer finish()
+	s.setPhase(wailsupdater.StateInstalling)
+	err := s.unpackAndRestart(ctx, release, target)
+	s.mu.Lock()
+	// The window stays in "installing" until this process exits.
+	s.restarting = err == nil
+	if err != nil {
+		s.discard = ""
+	}
+	s.mu.Unlock()
+	if err == nil {
+		return nil
+	}
+	err = operationResult(ctx, err)
+	if verifyDownload(path, release) != nil {
+		_ = os.Remove(path)
+		s.mu.Lock()
+		s.ready = false
+		s.mu.Unlock()
+	}
+	s.recordResult(err)
+	return err
+}
+
+// restartTargetFile holds the version that the last restart tried to start.
+// restartFailedFile holds a version that the Wails helper rolled back once, and
+// skippedVersionFile one that it rolled back twice and is not offered again.
+const (
+	restartTargetFile  = "update-restart-target"
+	restartFailedFile  = "update-restart-failed"
+	skippedVersionFile = "update-skipped-version"
+)
+
+// recoverFromFailedRestart detects a restart that the Wails helper rolled
+// back: the running version differs from the recorded restart target. The
+// helper also gives up when the old process is slow to exit, so a version is
+// skipped only after its second failure; a newer release is still offered. It reports whether a restart was recorded.
+func (s *UpdateService) recoverFromFailedRestart() bool {
+	restarted := false
+	targetPath := filepath.Join(s.root, restartTargetFile)
+	failedPath := filepath.Join(s.root, restartFailedFile)
+	skippedPath := filepath.Join(s.root, skippedVersionFile)
+	if target, err := os.ReadFile(targetPath); err == nil {
+		restarted = true
+		if removeErr := os.Remove(targetPath); removeErr != nil {
+			log.Printf("remove update restart record: %v", removeErr)
+		}
+		switch {
+		case string(target) == s.version:
+			_ = os.Remove(failedPath)
+		// Only a release version is recorded; anything else is a corrupt record.
+		case releasechannel.ValidVersion(s.channel, string(target)):
+			s.recordRollback(target, failedPath, skippedPath)
+		}
+	}
+	if skipped, err := os.ReadFile(skippedPath); err == nil && len(skipped) > 0 {
+		s.updater.SkipVersion(string(skipped))
+	}
+	return restarted
+}
+
+// recordRollback notes that the version target, which the last restart tried to start, was rolled back.
+func (s *UpdateService) recordRollback(target []byte, failedPath, skippedPath string) {
+	// The helper's copy of the app, which it leaves behind when it could not finish.
+	if s.installation.Path != "" {
+		if removeErr := os.RemoveAll(s.installation.Path + ".bak"); removeErr != nil {
+			log.Printf("remove update backup: %v", removeErr)
+		}
+	}
+	s.restartFailure = fmt.Sprintf("Omniview %s did not start, so Omniview kept %s. You can try again.", target, s.version)
+	if failed, readErr := os.ReadFile(failedPath); readErr == nil && string(failed) == string(target) {
+		_ = os.Remove(failedPath)
+		if writeErr := os.WriteFile(skippedPath, target, 0o600); writeErr != nil { //nolint:gosec // The path is the profile root and a constant name; the content is a validated version.
+			log.Printf("record skipped update: %v", writeErr)
+		}
+		s.restartFailure = fmt.Sprintf("Omniview %s did not start, so Omniview kept %s. This update is skipped; a newer one will be offered.", target, s.version)
+	} else if writeErr := os.WriteFile(failedPath, target, 0o600); writeErr != nil { //nolint:gosec // As above.
+		log.Printf("record failed update restart: %v", writeErr)
+	}
+	s.lastError = s.restartFailure
+}
 
 // removeIsolatedProfile deletes through a pinned directory, never its pathname.
 // The empty quarantine is retained because removing its name would race a rename.

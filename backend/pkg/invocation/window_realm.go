@@ -3,8 +3,10 @@ package invocation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -18,15 +20,16 @@ import (
 
 // WindowIdentity names one window by concrete kind and numeric ID. Wails numbers
 // native windows and server-mode browser windows from separate counters that both
-// start at 1, so the ID alone is not unique.
+// start at 1, so the ID alone is not unique. A browser document named by CallerOf has a client id and no window.
 type WindowIdentity struct {
 	kind reflect.Type
 	id   uint
+	page string
 }
 
 // IdentityOf reads only ID() and the dynamic type; it never calls other window methods.
 func IdentityOf(window application.Window) WindowIdentity {
-	return WindowIdentity{kind: reflect.TypeOf(window), id: window.ID()}
+	return WindowIdentity{kind: reflect.TypeOf(window), id: window.ID(), page: ""}
 }
 
 // ContextScope supplies host-issued provenance at a binding boundary.
@@ -35,20 +38,35 @@ type ContextScope interface {
 	Context(context.Context) context.Context
 }
 
+// HostWindows says which principals are those of a window the host created itself. Only the realm that saw the host create a window can say it of the principal it
+// issued: a service that decides by the answer holds the realm, and no principal carries a fact that a service could take from it without the realm.
+type HostWindows interface {
+	HostWindow(Principal) bool
+}
+
+// HostWindow is true for the principal of a window that this realm saw the host create and issued a scope for, while the window is open. It is false for every other principal:
+// the principal of a browser page or of a session of the audit gateway, of a window the realm did not see created, of a window that another realm marked, of a window that has
+// closed, which a service that kept the principal may still hold, and the zero principal. It is false for a realm that is nil.
+func (r *WindowRealm) HostWindow(principal Principal) bool {
+	return r != nil && principal.kind == KindWindow && principal.window != nil && principal.window.host == r && principal.checkWindow() == nil
+}
+
 // windowEntry is what the realm holds for one window.
 type windowEntry struct {
 	scope *Scope
 	// client is the runtime's client id of the page a server-mode window serves, the key of Wails' registry of connected pages.
 	// It is empty for a native window, which announces its own close.
-	client string
+	client  string
+	browser application.Window
+	// window is the window the scope was issued for. WindowOf tells it of a native window only: a page is told through the socket that is registered for it when it is asked.
+	window application.Window
 	// absent counts the sweeps in a row that found no events socket registered for client.
 	absent int
 }
 
 const (
-	// A server-mode page that closes announces nothing: stock Wails' BrowserWindow.OnWindowEvent registers nothing and never fires. The realm
-	// asks, every pageSweepEvery, whether the page's client id still has an events socket registered, and retires the page's scope once
-	// pageSweepAbsences sweeps in a row found none: a socket that drops reconnects within a second or two, so one absence is a blip.
+	// A server-mode window announces no close. Retire a known replaced socket
+	// at the next sweep, or one missing for two sweeps.
 	pageSweepEvery    = 2 * time.Second
 	pageSweepAbsences = 2
 )
@@ -64,10 +82,12 @@ type WindowRealm struct {
 	closed   map[WindowIdentity]time.Time
 	onRetire func(string)
 	// subscribers hear of each retirement after onRetire: the registries keyed by window.
-	subscribers []func(WindowIdentity)
-	// connected reports whether a client id has an events socket registered; every is the sweep's interval.
-	connected func(client string) bool
-	every     time.Duration
+	subscribers   []func(WindowIdentity, *Scope)
+	browserWindow func(client string) application.Window
+	every         time.Duration
+	// native holds exact windows registered before their first request. Nil
+	// means the realm is not attached to a Wails window manager.
+	native map[WindowIdentity]application.Window
 	// sweeper is the timer of the sweep: set while the realm holds a server-mode window, nil otherwise.
 	sweeper *time.Timer
 	// log says that a window was refused for lack of a slot; nil says nothing.
@@ -87,6 +107,8 @@ const (
 	refusalLogEvery    = time.Minute
 	refusedWindowsKept = 1024
 	refusalMessage     = "window realm refused a window: no free slot"
+	// retirementPanicMessage names a panic of a retirement in the log, with the stack of the goroutine that raised it.
+	retirementPanicMessage = "a window retirement panicked"
 )
 
 // ErrWindowLimit is what a window is refused with when the realm holds no free slot for it. It is the cause of the RESOURCE_LIMIT
@@ -96,11 +118,11 @@ var ErrWindowLimit = errors.New("no free window slot")
 // ErrWindowUnavailable is what a missing window, or one the realm retired, is refused with.
 var ErrWindowUnavailable = errors.New("window unavailable")
 
-// windowLimitError is the page's answer to ErrWindowLimit: the class's own text and the code RESOURCE_LIMIT, with neither the limit nor the count.
+// windowLimitError is the page's answer to ErrWindowLimit: the class's own text and the code RESOURCE_LIMIT, as of a host that is busy, with neither the limit nor the count.
 func windowLimitError() error {
 	err := apperror.WrapWithDetail(ErrWindowLimit, apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "The operation exceeds a host resource limit.")
 	err.Code = "RESOURCE_LIMIT"
-	return apperror.ForResource(err, "")
+	return apperror.ForResource(apperror.Busy(err), "")
 }
 
 // WindowRealmOption configures a realm at construction.
@@ -111,16 +133,24 @@ func WithLogger(log logging.Logger) WindowRealmOption {
 	return func(r *WindowRealm) { r.log = log }
 }
 
-// WithPageSweep replaces Wails' registry of connected pages and the sweep's interval.
-// A realm built for a test of another package uses it to close a page without a browser.
-func WithPageSweep(connected func(client string) bool, every time.Duration) WindowRealmOption {
-	return func(r *WindowRealm) { r.connected, r.every = connected, every }
+// WithPageSweep replaces the browser's socket registry and sweep interval.
+func WithPageSweep(lookup func(client string) application.Window, every time.Duration) WindowRealmOption {
+	return func(r *WindowRealm) { r.browserWindow, r.every = lookup, every }
+}
+
+// WithNativeWindowCreation installs close observation before a native window
+// runs. A listener installed by its first request could miss the close event.
+func WithNativeWindowCreation(onCreate func(func(application.Window))) WindowRealmOption {
+	return func(r *WindowRealm) {
+		r.native = make(map[WindowIdentity]application.Window)
+		onCreate(r.observeNativeWindow)
+	}
 }
 
 func NewWindowRealm(onRetire func(string), options ...WindowRealmOption) *WindowRealm {
 	r := &WindowRealm{
 		mu: sync.Mutex{}, scopes: make(map[WindowIdentity]*windowEntry), closed: make(map[WindowIdentity]time.Time), onRetire: onRetire,
-		subscribers: nil, connected: pageConnected, every: pageSweepEvery, sweeper: nil, log: nil, now: time.Now,
+		subscribers: nil, browserWindow: registeredPage, every: pageSweepEvery, native: nil, sweeper: nil, log: nil, now: time.Now,
 		refused: make(map[WindowIdentity]time.Time), suppressed: 0,
 	}
 	for _, option := range options {
@@ -132,8 +162,17 @@ func NewWindowRealm(onRetire func(string), options ...WindowRealmOption) *Window
 // OnRetire registers fn to run each time the realm retires a window, once for each window: for a native window when Wails fires its
 // close event, for a server-mode page when the sweep finds its events socket gone. fn runs after the source owner is retired, outside the
 // realm's lock, and the window is already refused when it runs. A registry keyed by window drops its entry in fn; it never listens to a window's own close event,
-// which a server-mode window never fires.
+// which a server-mode window never fires. fn may run at the same moment as the other subscribers for the same window and as the subscribers for
+// other windows that retire in the same sweep, so it must not rely on their order; it may take as long as it likes without holding them up.
 func (r *WindowRealm) OnRetire(fn func(WindowIdentity)) {
+	if fn != nil {
+		r.OnScopeRetire(func(key WindowIdentity, _ *Scope) { fn(key) })
+	}
+}
+
+// OnScopeRetire is the generation-aware retirement signal for native window-owned attachments.
+// A window ID can be reused while an earlier retirement callback is still releasing its resources.
+func (r *WindowRealm) OnScopeRetire(fn func(WindowIdentity, *Scope)) {
 	if fn == nil {
 		return
 	}
@@ -142,8 +181,47 @@ func (r *WindowRealm) OnRetire(fn func(WindowIdentity)) {
 	r.mu.Unlock()
 }
 
-// pageConnected reports whether the page of a client id has an events socket registered with Wails' server (never, in a build that is not a server).
-func pageConnected(client string) bool { return application.GetBrowserWindow(client) != nil }
+func registeredPage(client string) application.Window {
+	if window := application.GetBrowserWindow(client); window != nil {
+		return window
+	}
+	return nil
+}
+
+func (r *WindowRealm) observeNativeWindow(window application.Window) {
+	key := IdentityOf(window)
+	r.mu.Lock()
+	var replaced *windowEntry
+	if previous := r.native[key]; previous != nil && previous != window {
+		replaced = r.scopes[key]
+		if replaced != nil {
+			replaced.scope.principal.window.cancel()
+			delete(r.scopes, key)
+		}
+	}
+	r.native[key] = window
+	r.mu.Unlock()
+	window.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
+		r.mu.Lock()
+		if r.native[key] != window {
+			r.mu.Unlock()
+			return
+		}
+		delete(r.native, key)
+		entry := r.scopes[key]
+		if entry != nil {
+			entry.scope.principal.window.cancel()
+			delete(r.scopes, key)
+		}
+		r.mu.Unlock()
+		if entry != nil {
+			r.announce(key, entry.scope)
+		}
+	})
+	if replaced != nil {
+		r.announce(key, replaced.scope)
+	}
+}
 
 // limitRefusal describes a window refused for lack of a slot, and whether this refusal is the one the log names.
 type limitRefusal struct {
@@ -170,8 +248,7 @@ func (r *WindowRealm) AdmitWindow(window application.Window) (*Scope, error) {
 	scope, refusal := r.grant(key, window)
 	if refusal != nil {
 		if refusal.say && r.log != nil {
-			_, page := window.(interface{ ClientID() string })
-			fields := []any{"registry", refusal.registry, "limit", refusal.limit, "count", refusal.count, "window", key.id, "page", page}
+			fields := []any{"registry", refusal.registry, "limit", refusal.limit, "count", refusal.count, "window", key.id, "page", IsBrowserPage(window)}
 			if refusal.suppressed > 0 {
 				fields = append(fields, "suppressed", refusal.suppressed)
 			}
@@ -189,6 +266,13 @@ func (r *WindowRealm) AdmitWindow(window application.Window) (*Scope, error) {
 func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Scope, *limitRefusal) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	var client string
+	if page, ok := window.(interface{ ClientID() string }); ok {
+		client = page.ClientID()
+	}
+	if client == "" && r.native != nil && r.native[key] != window {
+		return nil, nil
+	}
 	now := r.now()
 	for id, until := range r.closed {
 		if !now.Before(until) {
@@ -199,6 +283,11 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 		return nil, nil
 	}
 	if entry := r.scopes[key]; entry != nil {
+		// A reconnected browser page is a different caller, even if Wails
+		// presents the same numeric ID before the old page's sweep retires it.
+		if entry.client != client || (client != "" && entry.browser != window) {
+			return nil, nil
+		}
 		return entry.scope, nil
 	}
 	switch {
@@ -208,27 +297,64 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 		return nil, r.refuse(key, now, &limitRefusal{registry: "window-realm-closed", limit: maxClosedWindows, count: len(r.closed), say: false, suppressed: 0})
 	}
 	delete(r.refused, key)
-	entry := &windowEntry{scope: NewScope(TrustedUI), client: "", absent: 0}
-	if page, ok := window.(interface{ ClientID() string }); ok {
-		entry.client = page.ClientID()
+	// A native window that this realm saw the host create is the host's own. Without a creation hook (the server build) no window is.
+	var scope *Scope
+	if client == "" && r.native != nil {
+		scope = forHostWindow(r, window)
+	} else {
+		scope = ForWindow(r.browserWindow, client, window)
+	}
+	entry := &windowEntry{scope: scope, client: client, browser: nil, window: window, absent: 0}
+	if client != "" {
+		entry.browser = window
 		if r.sweeper == nil {
 			r.sweeper = time.AfterFunc(r.every, r.sweep)
 		}
 	}
 	r.scopes[key] = entry
-	window.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
-		r.mu.Lock()
-		retired := r.scopes[key] == entry
-		if retired {
-			delete(r.scopes, key)
-			r.closed[key] = r.now().Add(time.Minute)
-		}
-		r.mu.Unlock()
-		if retired {
-			r.announce(key, entry.scope)
-		}
-	})
+	if client == "" && r.native == nil {
+		window.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
+			r.mu.Lock()
+			retired := r.scopes[key] == entry
+			if retired {
+				entry.scope.principal.window.cancel()
+				delete(r.scopes, key)
+				r.closed[key] = r.now().Add(time.Minute)
+			}
+			r.mu.Unlock()
+			if retired {
+				r.announce(key, entry.scope)
+			}
+		})
+	}
 	return entry.scope, nil
+}
+
+// WindowOf is the window that serves the owner of a scope this realm issued, as it is at the moment of asking, for a caller that tells a window something and must not tell another
+// in its place: it never names a window by what a call put in a context, and it is not kept, since a window that is replaced or retired is not the one it was.
+//
+// A native window is the one the scope was issued for. A page of a browser is the window that Wails registered for its events socket now, which is not the one it was admitted with
+// when the socket was replaced: a page whose socket is not registered (it is gone, or it is another's) is ErrBrowserWindowPending, and the window of no other is given in its place.
+// An owner that holds no scope of this realm, one that was retired, and a realm that is nil, are ErrWindowUnavailable.
+func (r *WindowRealm) WindowOf(owner string) (application.Window, error) {
+	if r == nil {
+		return nil, ErrWindowUnavailable
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, entry := range r.scopes {
+		if entry.scope.principal.owner != owner {
+			continue
+		}
+		if entry.client == "" {
+			return entry.window, nil
+		}
+		if current := r.browserWindow(entry.client); current != nil && current == entry.browser {
+			return current, nil
+		}
+		return nil, ErrBrowserWindowPending
+	}
+	return nil, ErrWindowUnavailable
 }
 
 // refuse decides, under the lock, whether this refusal is written to the log: the first of each window, then one a refusalLogEvery.
@@ -252,7 +378,10 @@ func (r *WindowRealm) refuse(key WindowIdentity, now time.Time, refusal *limitRe
 }
 
 // announce is the realm's one retirement signal: the source owner first, then every registry that subscribed. It runs outside the lock because
-// retiring an owner closes its streams.
+// retiring an owner closes its streams. The subscribers hear of the window together, each in a goroutine of its own, and announce returns when
+// the last has returned: a registry that waits (a terminal's close ladder waits for shells that ignore SIGHUP) does not hold up the others.
+// The source owner is retired before any of them starts. A subscriber that panics does not stop the others; the panic is raised again here
+// once they are done.
 func (r *WindowRealm) announce(key WindowIdentity, scope *Scope) {
 	if r.onRetire != nil {
 		r.onRetire(scope.Principal().Owner())
@@ -260,8 +389,49 @@ func (r *WindowRealm) announce(key WindowIdentity, scope *Scope) {
 	r.mu.Lock()
 	subscribers := slices.Clone(r.subscribers)
 	r.mu.Unlock()
-	for _, fn := range subscribers {
-		fn(key)
+	r.concurrently(len(subscribers), func(i int) { subscribers[i](key, scope) })
+}
+
+// concurrently runs fn(0) to fn(n-1) each in its own goroutine, and returns when all have returned, so that none outlives the call. The number
+// is bounded by the realm: at most maxRealmWindows windows are live to retire, and a service subscribes once. One call runs in the caller's own
+// goroutine. A panic in a call does not stop the others: every panic is logged with the stack of the goroutine that raised it, and once all
+// calls are done the first is raised again in the caller (the stack the caller's recovery then sees is the caller's, the log has the real one).
+func (r *WindowRealm) concurrently(n int, fn func(int)) {
+	if n == 1 {
+		fn(0)
+		return
+	}
+	var (
+		group   sync.WaitGroup
+		mu      sync.Mutex
+		failure any
+		failed  bool
+	)
+	for i := range n {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			defer func() {
+				recovered := recover()
+				if recovered == nil {
+					return
+				}
+				stack := string(debug.Stack())
+				if r.log != nil {
+					r.log.Errorw(context.Background(), retirementPanicMessage, "panic", fmt.Sprint(recovered), "stack", stack)
+				}
+				mu.Lock()
+				if !failed {
+					failure, failed = recovered, true
+				}
+				mu.Unlock()
+			}()
+			fn(i)
+		}()
+	}
+	group.Wait()
+	if failed {
+		panic(failure)
 	}
 }
 
@@ -270,7 +440,8 @@ type retiredWindow struct {
 	scope *Scope
 }
 
-// sweep retires the scope of every server-mode page that is gone and keeps the timer running while the realm holds a page. It is the timer's function.
+// sweep retires every server-mode window whose socket was replaced, or was
+// absent for two sweeps. It keeps the timer running while any page remains.
 func (r *WindowRealm) sweep() {
 	var gone []retiredWindow
 	r.mu.Lock()
@@ -279,15 +450,20 @@ func (r *WindowRealm) sweep() {
 		if entry.client == "" {
 			continue
 		}
-		if r.connected(entry.client) {
+		current := r.browserWindow(entry.client)
+		switch {
+		case current == entry.browser:
 			entry.absent = 0
-		} else {
+		case current != nil:
+			entry.absent = pageSweepAbsences
+		default:
 			entry.absent++
 		}
 		if entry.absent < pageSweepAbsences {
 			pages++
 			continue
 		}
+		entry.scope.principal.window.cancel()
 		delete(r.scopes, key)
 		r.closed[key] = r.now().Add(time.Minute)
 		gone = append(gone, retiredWindow{key: key, scope: entry.scope})
@@ -298,25 +474,37 @@ func (r *WindowRealm) sweep() {
 		r.sweeper = nil
 	}
 	r.mu.Unlock()
-	for _, window := range gone {
-		r.announce(window.key, window.scope)
-	}
+	// Every window of the sweep is retired at once: N windows whose shells ignore SIGHUP are gone in one close ladder, not N.
+	r.concurrently(len(gone), func(i int) { r.announce(gone[i].key, gone[i].scope) })
 }
 
-// refusalKey carries, in the context of a window refused for lack of a slot, the error the boundary answers with.
+// refusalKey carries a retryable transport refusal to the invocation boundary.
 type refusalKey struct{}
 
 func (r *WindowRealm) Context(ctx context.Context) context.Context {
+	// A marked browser call must not inherit a native fallback or the scope
+	// of an older socket while waiting to reopen resources on its own socket.
+	if client, _ := ctx.Value(pageKey{}).(string); client != "" {
+		return NewAuthenticatedWindows(r).Context(ctx)
+	}
 	window, _ := ctx.Value(application.WindowKey).(application.Window)
 	scope, err := r.AdmitWindow(window)
+	return windowContext(ctx, scope, err)
+}
+
+func windowContext(ctx context.Context, scope *Scope, err error) context.Context {
 	if scope != nil {
 		return scope.Context(ctx)
 	}
 	// A missing, closed, or over-limit window must not retain another realm's grant.
-	ctx = context.WithValue(ctx, principalKey{}, Principal{owner: "", origin: "", generation: ""})
-	if errors.Is(err, ErrWindowLimit) {
-		// The boundary then answers RESOURCE_LIMIT, not the denial of a caller with no host-issued invocation.
+	var absent Principal
+	ctx = context.WithValue(ctx, principalKey{}, absent)
+	switch {
+	case errors.Is(err, ErrWindowLimit):
 		ctx = context.WithValue(ctx, refusalKey{}, err)
+	case errors.Is(err, ErrBrowserWindowPending):
+		pending := apperror.WrapWithDetail(err, apperror.TypeConnectionFailed, http.StatusServiceUnavailable, "Window unavailable", "The browser window is reconnecting.")
+		ctx = context.WithValue(ctx, refusalKey{}, pending)
 	}
 	return ctx
 }

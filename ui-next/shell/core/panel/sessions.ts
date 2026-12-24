@@ -1,6 +1,8 @@
+import { normaliseContext } from '../tabs/context';
 import { normaliseRoute } from '../tabs/route';
+import { normaliseSubject } from '../tabs/subject';
 import { effectiveSession, identifier, isLive, own, patch, refuse, sessionVisible, settle, unchanged, visibleSessions, type Context, type Step } from './state';
-import { LIMITS, type CloseResult, type OpenResult, type PanelResult, type PanelState, type Route, type Session, type SessionId, type SessionInput, type SessionState } from './types';
+import { LIMITS, type PaneGroup, type CloseResult, type OpenResult, type PanelResult, type PanelState, type Route, type Session, type SessionId, type SessionInput, type SessionState } from './types';
 
 // The sessions of the panel: opening one, what it is doing, closing it. A session is a record of what the user is looking at (a log stream, a shell), owned by the plugin that opened it; its
 // output and its connection live where the owner keeps them, and the record says no more than a tab and a card need.
@@ -26,8 +28,8 @@ function freshId(state: PanelState, newId: () => SessionId): SessionId {
 
 export type OpenOptions = {
   /**
-   * The user started this session, so the panel opens on it (S116). A session that is restored, adopted from another window or brought back by a retry says `false`: a restored terminal
-   * must not cover the page. Default: true.
+   * The user started this session, so the panel opens on it (S116). A session that is restored, adopted from another window or brought back by a retry says `false`: S116's "do not open it (today's quiet-tab rule)", so it opens no panel
+   * and moves neither the tool nor the session on screen. What a reload brings back open is the saved panel's own flag (`restorePanel`, T2d), never a session's. Default: true.
    */
   readonly reveal?: boolean | undefined;
 };
@@ -51,6 +53,11 @@ export function openSession(state: PanelState, input: SessionInput, ctx: Context
       return refuse(state, 'invalid', 'The resource of a session is a route: a plugin, a page and plain parameters.');
     }
   }
+
+  // A subject that is not one costs the session its badge and nothing more: the tab draws the tool's glyph alone, as it does for a session that is about no resource.
+  const subject = normaliseSubject(input.subject);
+  // The same for the context: a session whose context is not one is a session the host says nothing of, and its tab and card say what they always did.
+  const context = normaliseContext(input.context);
 
   if (!isLive(state, plugin)) {
     return refuse(state, 'missing', `The plugin ${plugin} is not live.`);
@@ -77,6 +84,8 @@ export function openSession(state: PanelState, input: SessionInput, ctx: Context
     since: ctx.now(),
     cause: settled(initial) ? text(input.cause) : '',
     ...(route === undefined ? {} : { route }),
+    ...(subject === undefined ? {} : { subject }),
+    ...(context === undefined ? {} : { context }),
   });
   let next = patch(state, {
     sessions: Object.freeze({ ...state.sessions, [id]: session }),
@@ -117,12 +126,18 @@ export function setSessionState(state: PanelState, id: SessionId, change: StateC
   return { state: settle(patch(state, { sessions: Object.freeze({ ...state.sessions, [id]: next }) })), result: { status: 'done' } };
 }
 
+/** Characters a title never holds: controls (C0, DEL, C1), line and paragraph separators, format characters that draw nothing or reorder (zero-width, bidirectional, the tags: all of Cf but the joiner an emoji sequence is made of) and the fillers. A title is drawn on one line as text, and nothing in it may carry an escape sequence or reorder the tab's words. */
+const NOT_IN_A_TITLE = /[\p{Cc}\u2028\u2029\u115f\u1160\u3164\uffa0\u2800]|(?![\u200c\u200d])\p{Cf}/gu;
+
+/** A title as the model keeps it: the words of `text` without what a title never holds. */
+const titleText = (value: unknown): string => (typeof value === 'string' ? text(value.replaceAll(NOT_IN_A_TITLE, '')) : '');
+
 /**
- * Gives a session another title: what its tab is called once its owner knows more than it did when it opened it (the name of the shell its host resolved, a title the program set). The title is cut as an opened
- * session's is. Only the title changes, so the state, the time, the place and the choices of the session are as they were; the tab's name, its twins and its ordinal follow from the snapshot (`selectors`). The same
- * title changes nothing. A held session (A21) is over and never changes again, so it is refused like a change of its state.
+ * The title of a session, from its owner (`pinned` false) or from the person (`pinned` true). The title is cut as an opened session's is and has no control character. Only the title (and the pin) change, so the state, the
+ * time, the place and the choices of the session are as they were; the tab's name, its twins and its ordinal follow from the snapshot (`selectors`). The same title changes nothing. A held session (A21) is over and never
+ * changes again, so it is refused like a change of its state. A session the person named refuses its owner's naming, until the person clears the name (an empty title from them).
  */
-export function retitleSession(state: PanelState, id: SessionId, title: string): Step<PanelResult> {
+function titled(state: PanelState, id: SessionId, title: string, pinned: boolean): Step<PanelResult> {
   const session = own(state.sessions, id);
   if (session === undefined) {
     return refuse(state, 'missing', `There is no session ${id}.`);
@@ -132,17 +147,40 @@ export function retitleSession(state: PanelState, id: SessionId, title: string):
     return refuse(state, 'held', `The session ${id} ended when its plugin was unloaded and is kept as it is until it is closed.`);
   }
 
-  const cut = text(title);
+  if (!pinned && session.titlePinned === true) {
+    return refuse(state, 'pinned', `The session ${id} has the name its user gave it.`);
+  }
+
+  const cut = titleText(title);
+  if (cut === '' && pinned && session.titlePinned === true) {
+    // An empty name undoes the person's name: the title stays as it is until its owner names the session again, and the owner may.
+    const { titlePinned: _named, ...rest } = session;
+    return { state: settle(patch(state, { sessions: Object.freeze({ ...state.sessions, [id]: Object.freeze(rest) }) })), result: { status: 'done' } };
+  }
+
   if (cut === '') {
     return refuse(state, 'invalid', 'A session needs a title.');
   }
 
-  if (cut === session.title) {
+  if (cut === session.title && (!pinned || session.titlePinned === true)) {
     return unchanged(state);
   }
 
-  const next: Session = Object.freeze({ ...session, title: cut });
+  const next: Session = Object.freeze({ ...session, title: cut, ...(pinned ? { titlePinned: true as const } : {}) });
   return { state: settle(patch(state, { sessions: Object.freeze({ ...state.sessions, [id]: next }) })), result: { status: 'done' } };
+}
+
+/**
+ * Gives a session another title: what its tab is called once its owner knows more than it did when it opened it (the name of the shell its host resolved, a title the program set). A session the person named
+ * (`renameSession`) is refused: their name stands.
+ */
+export function retitleSession(state: PanelState, id: SessionId, title: string): Step<PanelResult> {
+  return titled(state, id, title, false);
+}
+
+/** The person names a session: its title is theirs from now on, saved with the session, and its owner's naming no longer changes it (`retitleSession` is refused). */
+export function renameSession(state: PanelState, id: SessionId, title: string): Step<PanelResult> {
+  return titled(state, id, title, true);
 }
 
 /**
@@ -153,6 +191,11 @@ export function closeSession(state: PanelState, id: SessionId): Step<CloseResult
   const session = own(state.sessions, id);
   if (session === undefined) {
     return refuse(state, 'missing', `There is no session ${id}.`);
+  }
+
+  const group = own(state.panes, session.tool);
+  if (group?.panes.some((pane) => pane.session === id) === true) {
+    return closePane(state, session, group);
   }
 
   const strip = visibleSessions(state, session.tool).map((one) => one.id);
@@ -171,4 +214,48 @@ export function closeSession(state: PanelState, id: SessionId): Step<CloseResult
   const next = patch(state, { sessions: Object.freeze(sessions), order: Object.freeze(state.order.filter((one) => one !== id)), active: Object.freeze(active), mounted: Object.freeze(state.mounted.filter((one) => one !== id)) });
   const settledState = settle(next);
   return { state: settledState, result: { status: 'done', closed: id, active: effectiveSession(settledState, session.tool) } };
+}
+
+/**
+ * Closes a session that is in a pane of a group: its pane goes with it and its share passes to the others in proportion. When it was the active pane the focus passes to the pane after it, else the one before; when
+ * one pane is left the group is dissolved and that pane's session is the tool's, as before the split. A session that is in no pane is closed as any other.
+ */
+/**
+ * The state's `active` and `panes` once a session's pane is gone from its group (`session` is in `group`): its share goes to the others in proportion, the focus passes as written below, and a group left with one pane is dissolved.
+ * What a close and a pane that leaves (`leavePane`) have in common; the close also removes the session.
+ */
+export function withoutPane(state: PanelState, session: Session, group: PaneGroup): Pick<PanelState, 'active' | 'panes'> {
+  const at = group.panes.findIndex((pane) => pane.session === session.id);
+  const panes = group.panes.filter((_, index) => index !== at);
+  const others = group.ratios.filter((_, index) => index !== at);
+  const total = others.reduce((sum, ratio) => sum + ratio, 0);
+  const shows = (pane: { readonly session: SessionId }): boolean => {
+    const held = own(state.sessions, pane.session);
+    return held !== undefined && sessionVisible(state, held);
+  };
+
+  // The focus passes to the next VISIBLE pane, else the previous visible one (a hidden pane cannot be shown, and the tool would fall back to a session outside its group); with none visible, the neighbour.
+  const active =
+    group.panes[at]?.id === group.active ? (panes.slice(at).find(shows) ?? panes.slice(0, at).reverse().find(shows) ?? panes[at] ?? panes[at - 1]) : panes.find((pane) => pane.id === group.active);
+  if (active === undefined) {
+    throw new Error('a group of panes has two panes or more');
+  }
+
+  const { [session.tool]: _group, ...otherGroups } = state.panes;
+  return {
+    active: Object.freeze({ ...state.active, [session.tool]: active.session }),
+    panes: Object.freeze(panes.length < 2 ? otherGroups : { ...otherGroups, [session.tool]: Object.freeze({ ...group, panes: Object.freeze(panes), ratios: Object.freeze(others.map((ratio) => ratio / total)), active: active.id }) }),
+  };
+}
+
+function closePane(state: PanelState, session: Session, group: PaneGroup): Step<CloseResult> {
+  const { [session.id]: _closed, ...sessions } = state.sessions;
+  const next = patch(state, {
+    ...withoutPane(state, session, group),
+    sessions: Object.freeze(sessions),
+    order: Object.freeze(state.order.filter((one) => one !== session.id)),
+    mounted: Object.freeze(state.mounted.filter((one) => one !== session.id)),
+  });
+  const settledState = settle(next);
+  return { state: settledState, result: { status: 'done', closed: session.id, active: effectiveSession(settledState, session.tool) } };
 }

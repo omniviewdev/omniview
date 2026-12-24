@@ -1,0 +1,665 @@
+package actions
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	maxBulkTargets        = 50
+	batchTerminalSequence = 2
+	actionForbiddenCode   = "FORBIDDEN"
+	actionDeclinedCode    = apperror.CodeDeclined
+	actionCancelledCode   = "CANCELLED"
+)
+
+// deniedBeforeDispatch reports whether a code is a host refusal that left the action undispatched: a refused permission, or the
+// person's decline in the confirmation window. Both end the run as denied.
+func deniedBeforeDispatch(code string) bool {
+	return code == actionForbiddenCode || code == actionDeclinedCode
+}
+
+// BulkRequest names one homogeneous set of advertised instance mutations.
+type BulkRequest struct {
+	Requests []resourcev2.ActionRequest `json:"requests"`
+}
+
+// RunBulk returns the aggregate activity after consent and dispatch admission.
+// The accepted batch owns its observation and records each child's terminal outcome.
+func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (_ sdkactivity.Record, retErr error) {
+	requests, digest, err := ownBulkRequests(ctx, input.Requests)
+	if err != nil {
+		return sdkactivity.Record{}, apperror.ForResource(err, "")
+	}
+	first := requests[0]
+	group := invocation.Target{
+		Provider: pluginID, Connection: first.Route.Connection, ResourceType: first.Reference.Address.Type,
+		Object: "", Action: first.Action, Scope: nil,
+	}
+	ctx, diagnostic := h.startActionDiagnostic(ctx, "resource.Action.Bulk", group)
+	admitted := ctx
+	defer func() {
+		if retErr != nil {
+			h.host.Finish(admitted, &retErr)
+		}
+		diagnostic.finish(ctx, "admission", retErr)
+	}()
+
+	var pin ActionObservation
+	var release func()
+	var displayName string
+	admitted, pin, displayName, release, err = h.checkBulkSet(ctx, pluginID, requests, pin)
+	if err != nil {
+		return sdkactivity.Record{}, err
+	}
+	defer release()
+	// Before the batch's question: every armed child is put to the provider in one bounded pass, and a denial of any of
+	// them refuses the whole batch. Nobody is asked to confirm a batch that the provider says its credential cannot do.
+	if err = h.checkBulkProviderAccess(admitted, pluginID, requests, pin); err != nil {
+		return sdkactivity.Record{}, err
+	}
+	var evidence []TargetEvidence
+	if asksDependents(admitted, first.ExpectedDescriptor) {
+		counting, stop := countingContext(admitted)
+		targets := make([]DependentTarget, len(requests))
+		for i := range requests {
+			targets[i] = DependentTarget{Route: requests[i].Route, Reference: requests[i].Reference}
+		}
+		evidence = h.EvidenceEach(counting, pluginID, targets)
+		stop()
+	}
+	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, displayName, requests, evidence)
+	if err != nil {
+		return sdkactivity.Record{}, err
+	}
+	parent, children, approval, err := h.confirmBatch(admitted, pin.key.stamp.Generation, confirmation, requests, nil)
+	if err != nil {
+		if parent == nil {
+			return sdkactivity.Record{}, err
+		}
+		return parent.Current(), err
+	}
+
+	// The original window owns the entire question until every target passes
+	// post-consent validation. No transport detachment is possible before this gate.
+	_, _, _, _, err = h.checkBulkSet(approval.ctx, pluginID, requests, pin)
+	var runCtx context.Context
+	if err == nil {
+		runCtx, err = approval.commit()
+	}
+	if err != nil {
+		finishBatchRefusal(approval.ctx, parent, children, err)
+		approval.end()
+		return parent.Current(), err
+	}
+
+	parent.Observe(ActionSnapshot{
+		Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil},
+		Terminal: false, ResultUnavailable: false,
+	})
+	accepted := parent.Current()
+	go h.runBulkChildren(runCtx, pluginID, requests, pin, approval, parent, children, accepted.Presentation.Title)
+	return accepted, nil
+}
+
+func ownBulkRequests(ctx context.Context, input []resourcev2.ActionRequest) ([]resourcev2.ActionRequest, string, error) {
+	if len(input) == 0 || len(input) > maxBulkTargets {
+		return nil, "", resourcev2.NewError("INVALID_REQUEST", "Select between 1 and 50 distinct resources for a batch action.")
+	}
+	owned := make([]resourcev2.ActionRequest, len(input))
+	seen := make(map[string]struct{}, len(input))
+	var commonInput []byte
+	var commonDigest string
+	for i, request := range input {
+		digest, arguments, err := validateBulkMember(ctx, request)
+		if err != nil {
+			return nil, "", err
+		}
+		address := request.Reference.Address
+		if i == 0 {
+			commonInput, commonDigest = arguments, digest
+			owned[0] = ownActionRequest(request)
+		} else {
+			if !sameBulkRouteAndType(owned[0], request) || digest != commonDigest || !bytes.Equal(arguments, commonInput) {
+				return nil, "", resourcev2.NewError("INVALID_REQUEST", "Batch targets must share a route, resource type, authority, action, and input.")
+			}
+			owned[i] = bulkRequestForReference(owned[0], request.Reference)
+		}
+		key, err := resourcev2.AddressKey(address)
+		if err != nil {
+			return nil, "", err
+		}
+		if _, duplicate := seen[key]; duplicate {
+			return nil, "", resourcev2.NewError("INVALID_REQUEST", "The batch contains the same resource address more than once.")
+		}
+		seen[key] = struct{}{}
+	}
+	return owned, commonDigest, nil
+}
+
+func validateBulkMember(ctx context.Context, request resourcev2.ActionRequest) (string, []byte, error) {
+	descriptor := request.ExpectedDescriptor
+	if request.Scope() != sdkaction.ScopeInstance || descriptor == nil || descriptor.ID != request.Action || reservedActionID(request.Action) {
+		return "", nil, resourcev2.NewError("INVALID_REQUEST", "Bulk actions require an exact advertised instance action for every resource.")
+	}
+	if err := TargetOfRequest("", request).Validate(); err != nil {
+		return "", nil, err
+	}
+	if err := validateHostActionRequest(ctx, request); err != nil {
+		return "", nil, err
+	}
+	if !descriptor.Bulk || descriptor.Effect != sdkaction.EffectWrite && descriptor.Effect != sdkaction.EffectDestructive {
+		return "", nil, resourcev2.NewError("UNSUPPORTED", "This action is not advertised as a bulk mutation.")
+	}
+	digest, err := sdkaction.DescriptorDigest(*descriptor)
+	if err != nil {
+		return "", nil, resourcev2.NewError("INVALID_REQUEST", "The action descriptor cannot be pinned.")
+	}
+	arguments, err := request.Input.MarshalJSON()
+	return digest, arguments, err
+}
+
+func sameBulkRouteAndType(first, next resourcev2.ActionRequest) bool {
+	a, b := first.Reference.Address, next.Reference.Address
+	return first.Route == next.Route && a.Provider == b.Provider && a.Type == b.Type && a.Authority == b.Authority
+}
+
+func bulkRequestForReference(common resourcev2.ActionRequest, reference resourcev2.ResourceReference) resourcev2.ActionRequest {
+	reference.Address.Scope = slices.Clone(reference.Address.Scope)
+	if incarnation := reference.Incarnation; incarnation != nil {
+		reference.Incarnation = new(*incarnation)
+	}
+	common.Reference = reference
+	return common
+}
+
+type batchConsentTarget struct {
+	Reference resourcev2.ResourceReference `json:"reference"`
+	// DependentCounts is what the graph counted of what depends on this target, for a destructive action. It is absent from the target of every other batch.
+	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
+	// LinkedEvidence is what keys link to this target, under the same rule.
+	LinkedEvidence *access.LinkedEvidence `json:"linkedEvidence,omitempty"`
+}
+
+type batchConsentArguments struct {
+	Route   resourcev2.AccessRoute `json:"route"`
+	Input   resourcev2.Value       `json:"input"`
+	Targets []batchConsentTarget   `json:"targets"`
+}
+
+func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName string, requests []resourcev2.ActionRequest, evidence []TargetEvidence) (access.Confirmation, error) {
+	first := requests[0]
+	targets := make([]batchConsentTarget, len(requests))
+	for i, request := range requests {
+		targets[i] = batchConsentTarget{Reference: request.Reference, DependentCounts: nil, LinkedEvidence: nil}
+		if evidence != nil {
+			targets[i].DependentCounts, targets[i].LinkedEvidence = &evidence[i].Counts, evidence[i].Linked
+		}
+	}
+	arguments, err := json.Marshal(batchConsentArguments{Route: first.Route, Input: first.Input, Targets: targets})
+	if err != nil {
+		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The batch arguments cannot be confirmed.")
+	}
+	descriptor := first.ExpectedDescriptor
+	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
+	if descriptor.Confirmation != nil {
+		text = *descriptor.Confirmation
+		name := first.Reference.Address.ID
+		if len(requests) > 1 {
+			name = fmt.Sprintf("(%d selected)", len(requests))
+		}
+		text.Title = strings.ReplaceAll(text.Title, "{name}", name)
+		text.Message = strings.ReplaceAll(text.Message, "{name}", name)
+	}
+	generation, _ := stamp.Generation.Value(providerGenerationKey{}).(string)
+	confirmation := humanConfirmation(group, generation, digest, string(arguments), stamp.Changes, descriptor.Effect, text, nil)
+	confirmation.Stage = "action-batch"
+	subject := group
+	subject.Object = first.Reference.Address.ID
+	confirmation.Subject = resourceSubject(subject, displayName, len(requests))
+	confirmation.ProviderDeclared = true
+	return confirmation, nil
+}
+
+func (h *Hub) admitBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (context.Context, error) {
+	operation := "resource.Action"
+	if input.ExpectedDescriptor.Streaming {
+		operation = "resource.StreamAction"
+	}
+	target, err := RunTarget(pluginID, input)
+	if err != nil {
+		return ctx, err
+	}
+	ctx, err = h.admitActionPolicy(ctx, operation, target)
+	if err != nil {
+		return ctx, err
+	}
+	request, ok := invocation.FromContext(ctx)
+	if !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow {
+		return ctx, resourcev2.NewError(actionForbiddenCode, "Bulk actions require an admitted native window.")
+	}
+	return ctx, nil
+}
+
+func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation) (_ context.Context, _ ActionObservation, _ string, _ func(), retErr error) {
+	first := ctx
+	var displayName string
+	var release func()
+	defer func() {
+		if retErr != nil && release != nil {
+			release()
+		}
+	}()
+	approved := pin.registry != nil
+	for i, request := range requests {
+		admitted, err := h.admitBulkChild(ctx, pluginID, request)
+		if err != nil {
+			return admitted, ActionObservation{}, "", nil, err
+		}
+		action, cleanup, err := h.prepareBulkAction(admitted, pluginID, request, pin, func(action preparedAction) error {
+			if approved {
+				// Refresh the common descriptor once, and recheck each member's own authority.
+				return h.validateActionDispatch(action.Context, pluginID, action, i == 0)
+			}
+			return h.checkStart(action.Context, pluginID, action)
+		})
+		if err != nil {
+			return admitted, ActionObservation{}, "", nil, err
+		}
+		if pin.registry == nil {
+			pin = action.observation
+		}
+		if pin.key.stamp.Generation == nil || action.source.Lifetime != pin.key.stamp.Generation {
+			cleanup()
+			return admitted, ActionObservation{}, "", nil, errRegistryChanged
+		}
+		if i == 0 && !approved {
+			// The initial acquisition pins the source for all child recordings
+			// without detaching consent from the original caller.
+			first, displayName, release = action.Context, action.Type.DisplayName, cleanup
+		} else {
+			cleanup()
+		}
+	}
+	return first, pin, displayName, release, nil
+}
+
+type bulkPreparation struct {
+	action  preparedAction
+	cleanup func()
+	err     error
+}
+
+func (p bulkPreparation) discard() {
+	if p.cleanup != nil {
+		p.cleanup()
+	}
+}
+
+// prepareBulkAction keeps a blocked catalog read in the run quota until it
+// returns, but lets the caller revoke or time out the read immediately.
+// The worker can return only evidence. It never owns a dispatch proof.
+func (h *Hub) prepareBulkAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, pin ActionObservation, validate func(preparedAction) error) (preparedAction, func(), error) {
+	if pin.registry != nil {
+		ctx = WithActionObservation(ctx, pin)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	stopHub := watchCancellation(h.consentLifetime, cancel)
+	abandon := func() { stopHub(); cancel() }
+	wait, stopWait := context.WithTimeout(ctx, actionStartupTimeout)
+	defer stopWait()
+
+	request, _ := invocation.FromContext(ctx)
+	reservation, err := h.runs.reserve(request, cancel)
+	if err != nil {
+		abandon()
+		return preparedAction{}, nil, err
+	}
+	ready := make(chan bulkPreparation)
+	go func() {
+		streaming := input.ExpectedDescriptor.Streaming
+		action, cleanup, resolveErr := h.resolve(ctx, pluginID, input, &streaming)
+		if resolveErr == nil {
+			resolveErr = validate(action)
+		}
+		h.runs.release(reservation)
+		prepared := bulkPreparation{action: action, cleanup: cleanup, err: resolveErr}
+		select {
+		case ready <- prepared:
+		case <-ctx.Done():
+			prepared.discard()
+		}
+	}()
+
+	select {
+	case <-wait.Done():
+		abandon()
+		return preparedAction{}, nil, wait.Err()
+	case prepared := <-ready:
+		if waitErr := wait.Err(); waitErr != nil {
+			prepared.err = waitErr
+		}
+		if prepared.err != nil {
+			abandon()
+			prepared.discard()
+			return preparedAction{}, nil, prepared.err
+		}
+		return prepared.action, func() { prepared.discard(); abandon() }, nil
+	}
+}
+
+// A child may dispatch once under the exact invocation issued for its approved
+// request. No context value or serialized argument confers this authority.
+type bulkChildProof struct {
+	approval     *batchApproval
+	runFence     *consentDispatchFence
+	invocationID string
+	expected     resourcev2.ActionRequest
+	mu           sync.Mutex
+	used         bool
+}
+
+func (p *bulkChildProof) consume(executionCtx, admissionCtx context.Context, input resourcev2.ActionRequest) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := executionCtx.Err(); err != nil {
+		return err
+	}
+	if err := p.approval.checkOwner(admissionCtx); err != nil {
+		return err
+	}
+	request, _ := invocation.FromContext(admissionCtx)
+	if request.ID() != p.invocationID || input.Route != p.expected.Route || input.Action != p.expected.Action ||
+		!reflect.DeepEqual(input.Reference, p.expected.Reference) || p.used {
+		return resourcev2.NewError(actionForbiddenCode, "The batch child admission does not match this invocation.")
+	}
+	if err := p.approval.commitChild(p.runFence); err != nil {
+		return err
+	}
+	p.used = true
+	return nil
+}
+
+func (p *bulkChildProof) dispatched() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.used
+}
+
+func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation, approval *batchApproval, parent Recording, children []Recording, title string) {
+	defer approval.end()
+	var tally batchTally
+	stop := false
+	for i, request := range requests {
+		child := children[i]
+		if stop || ctx.Err() != nil || h.consentLifetime.Err() != nil {
+			markBatchSkipped(child)
+			tally.skipped++
+			continue
+		}
+		snapshot, sent := h.runBulkChild(ctx, pluginID, request, child, pin, approval)
+		outcome := snapshotOutcome(snapshot)
+		var code string
+		if err := snapshot.Event.Error; err != nil {
+			code = err.Code
+		}
+		if !sent && deniedBeforeDispatch(code) {
+			outcome = sdkaction.OutcomeDenied
+		}
+		if !sent && outcome == sdkaction.OutcomeCancelled {
+			tally.skipped++
+		} else {
+			tally.add(outcome)
+		}
+		// A lost reply may still represent running work, and cancellation
+		// after dispatch does not roll back any effects. Skip the rest.
+		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired ||
+			sent && (outcome == sdkaction.OutcomeCancelled || code == actionCancelledCode)
+	}
+	tally.finish(parent, title)
+}
+
+func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest, recording Recording, pin ActionObservation, approval *batchApproval) (ActionSnapshot, bool) {
+	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action.BulkChild", pluginID, input)
+	if err != nil {
+		return finishBulkChildPredispatch(ctx, recording, err), false
+	}
+	admitted, err := h.admitBulkChild(ctx, pluginID, input)
+	var terminalSnapshot ActionSnapshot
+	defer func() {
+		if err == nil {
+			if terminalSnapshot.Event.Error != nil {
+				err = terminalSnapshot.Event.Error
+			} else if terminalSnapshot.Event.Type == sdkaction.EventCancelled {
+				err = context.Canceled
+			}
+		}
+		diagnostic.finish(ctx, "completion", err)
+	}()
+	if err != nil {
+		return finishBulkChildPredispatch(admitted, recording, err), false
+	}
+	action, cleanup, err := h.prepareBulkAction(admitted, pluginID, input, pin, func(action preparedAction) error {
+		return h.validateActionDispatch(action.Context, pluginID, action, true)
+	})
+	if err != nil {
+		return finishBulkChildPredispatch(admitted, recording, err), false
+	}
+	defer cleanup()
+	request, _ := invocation.FromContext(admitted)
+	proof := &bulkChildProof{
+		approval: approval, runFence: approval.childFence(recording.ID()),
+		invocationID: request.ID(), expected: input, mu: sync.Mutex{}, used: false,
+	}
+	if action.ActionCancellation {
+		action.Request.OperationID = recording.ID()
+	}
+	streaming := action.Request.ExpectedDescriptor.Streaming
+	observe, terminal := bulkTerminalObserver(recording, proof, streaming)
+	var sent bool
+	if streaming {
+		terminalSnapshot, sent, err = h.observeBulkStream(pluginID, action, recording, proof, observe, terminal)
+	} else {
+		terminalSnapshot, sent = h.observeBulkUnary(pluginID, action, recording, request, proof, observe, terminal)
+	}
+	return terminalSnapshot, sent
+}
+
+func bulkTerminalObserver(recording Recording, proof *bulkChildProof, streaming bool) (func(ActionSnapshot), <-chan ActionSnapshot) {
+	terminal := make(chan ActionSnapshot, 1)
+	var delivered sync.Once
+	observe := func(snapshot ActionSnapshot) {
+		if !snapshot.Terminal {
+			return
+		}
+		snapshot.Event.Data = nil
+		delivered.Do(func() {
+			if !streaming {
+				if proof.dispatched() {
+					markDispatched(recording)
+					recordActionSnapshot(recording, snapshot)
+				} else {
+					recordBulkPredispatchSnapshot(recording, snapshot)
+				}
+			}
+			terminal <- snapshot
+		})
+	}
+	return observe, terminal
+}
+
+func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recording Recording, proof *bulkChildProof, observe func(ActionSnapshot), terminal <-chan ActionSnapshot) (ActionSnapshot, bool, error) {
+	settled := make(chan struct{})
+	batch := &bulkStreamAdmission{recording: recording, proof: proof, settled: settled}
+	ctx := action.Context
+	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observe, streamPrivate, batch)
+	if err != nil {
+		select {
+		case snapshot := <-terminal:
+			return snapshot, proof.dispatched(), err
+		default:
+			return finishBulkChildPredispatch(ctx, recording, err), false, err
+		}
+	}
+	stopCancel := context.AfterFunc(ctx, func() {
+		if cancelErr := h.runs.requestCancellation(id); cancelErr != nil {
+			actionDiagnosticFromContext(ctx).record(ctx, "cancel", resourceOutcomeError, cancelErr)
+		}
+	})
+	defer stopCancel()
+	snapshot := <-terminal
+	<-settled // Allow the next reservation only after the private handle is gone.
+	return snapshot, proof.dispatched(), nil
+}
+
+func (h *Hub) observeBulkUnary(pluginID string, action preparedAction, recording Recording, request invocation.Request, proof *bulkChildProof, observe func(ActionSnapshot), terminal <-chan ActionSnapshot) (ActionSnapshot, bool) {
+	executionCtx, cancel := action.detachedContext()
+	defer cancel()
+	reservation, err := h.runs.reserve(request, cancel)
+	if err != nil {
+		return finishBulkChildPredispatch(action.Context, recording, err), false
+	}
+	defer h.runs.release(reservation)
+	if err = h.runs.beginRecord(reservation); err != nil {
+		return finishBulkChildPredispatch(action.Context, recording, err), false
+	}
+
+	if action.Request.ExpectedDescriptor.Cancellation == sdkaction.CancellationStop {
+		stop := context.AfterFunc(action.Context, bulkUnaryInterrupt(executionCtx, action, request, proof, cancel))
+		defer stop()
+	}
+
+	// Native cancellation requests a stop without cancelling observation.
+	// The hard execution deadline or provider retirement still fences a lost reply.
+	go func() { _, _, _ = h.executePreparedAction(executionCtx, pluginID, action, nil, observe, proof) }()
+	select {
+	case snapshot := <-terminal:
+		return snapshot, proof.dispatched()
+	case <-executionCtx.Done():
+		snapshot := predispatchSnapshot(executionCtx.Err(), request.ID())
+		if proof.dispatched() {
+			snapshot.Event = actionObservationLostEvent(request.ID())
+		}
+		observe(snapshot)
+		return <-terminal, proof.dispatched()
+	}
+}
+
+func bulkUnaryInterrupt(ctx context.Context, action preparedAction, request invocation.Request, proof *bulkChildProof, cancel context.CancelFunc) func() {
+	canceller, ok := action.source.Provider.(resourcev2.ActionCanceller)
+	if !ok || action.Request.OperationID == "" {
+		// Legacy providers can only be interrupted through the call context.
+		// Cancellation of a sent call is observation loss, not a stop acknowledgment.
+		return cancel
+	}
+	stopNative := requestNativeCancellation(ctx, action.source.Lifetime, canceller, action.Request.OperationID, request.ID())
+	return func() {
+		if !proof.dispatched() {
+			cancel()
+			return
+		}
+		if stopErr := stopNative(); stopErr != nil {
+			actionDiagnosticFromContext(ctx).record(ctx, "cancel", resourceOutcomeError, stopErr)
+		}
+	}
+}
+
+func finishBulkChildPredispatch(ctx context.Context, recording Recording, err error) ActionSnapshot {
+	request, _ := invocation.FromContext(ctx)
+	snapshot := predispatchSnapshot(err, request.ID())
+	recordBulkPredispatchSnapshot(recording, snapshot)
+	return snapshot
+}
+
+func recordBulkPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
+	if snapshot.Event.Type == sdkaction.EventCancelled {
+		markBatchSkipped(recording)
+	} else {
+		recordPredispatchSnapshot(recording, snapshot)
+	}
+}
+
+type batchTally struct {
+	succeeded int
+	failed    int
+	denied    int
+	cancelled int
+	unknown   int
+	skipped   int
+}
+
+func (t *batchTally) add(outcome sdkaction.Outcome) {
+	switch outcome {
+	case sdkaction.OutcomeSucceeded:
+		t.succeeded++
+	case sdkaction.OutcomeFailed:
+		t.failed++
+	case sdkaction.OutcomeDenied:
+		t.denied++
+	case sdkaction.OutcomeCancelled:
+		t.cancelled++
+	case sdkaction.OutcomeUnknown:
+		fallthrough
+	default:
+		t.unknown++
+	}
+}
+
+func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{
+		Title: title, Message: fmt.Sprintf("%d succeeded, %d failed, %d denied, %d cancelled, %d unknown, %d skipped.",
+			t.succeeded, t.failed, t.denied, t.cancelled, t.unknown, t.skipped),
+		Details: "", Progress: nil, Metrics: nil, Actions: nil,
+	}
+}
+
+func (t batchTally) finish(parent Recording, title string) {
+	var event sdkaction.EventType
+	switch {
+	case t.unknown > 0 && t.succeeded+t.failed+t.denied == 0:
+		event = sdkaction.EventUnknown
+	case t.failed+t.denied+t.unknown > 0 || t.succeeded > 0 && t.cancelled+t.skipped > 0:
+		event = sdkaction.EventError
+	case t.cancelled+t.skipped > 0:
+		event = sdkaction.EventCancelled
+	default:
+		event = sdkaction.EventComplete
+	}
+	presentation := t.presentation(title)
+	recordActionSnapshot(parent, ActionSnapshot{
+		Sequence: batchTerminalSequence, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: &presentation},
+		Terminal: true, ResultUnavailable: false,
+	})
+}
+
+func markBatchSkipped(child Recording) {
+	presentation := child.Current().Presentation
+	presentation.Message = "Skipped before dispatch."
+	skipBatchRecording(child, presentation)
+}
+
+func finishBatchRefusal(ctx context.Context, parent Recording, children []Recording, err error) {
+	// The refusal belongs to the aggregate gate. No child reached its own gate.
+	for _, child := range children {
+		markBatchSkipped(child)
+	}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children)}
+	presentation := tally.presentation(parent.Current().Presentation.Title)
+	request, _ := invocation.FromContext(ctx)
+	snapshot := predispatchSnapshot(err, request.ID())
+	snapshot.Event.Activity = &presentation
+	recordPredispatchSnapshot(parent, snapshot)
+}

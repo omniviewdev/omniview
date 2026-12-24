@@ -1,11 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { MenuHost } from '../Menu';
-import { PageHeader, type PageHeaderProps } from './PageHeader';
+import type { IconName } from '../Icon';
+import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
+import type { TileVisual } from '../KindTile';
+import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
+import { STALE_GRACE_MS } from '../StaleIndicator';
+import { PageHeader, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
 const header = (props: Partial<PageHeaderProps> = {}) => (
@@ -17,6 +21,26 @@ const noop = () => undefined;
 const command = (id: string, label: string, rest: Record<string, unknown> = {}) => ({ id, label, onSelect: noop, ...rest });
 const root = (container: HTMLElement) => container.firstElementChild as HTMLElement;
 const nameOf = (element: Element) => element.getAttribute('aria-label') ?? element.textContent;
+
+// The targets of a command that acts on one of several, invented: two replicas that run, and a worker that does not yet. `Drawn` changes what one of them draws.
+type Targets = { readonly a: () => void; readonly b: () => void; readonly w: () => void };
+type Drawn = { readonly label?: string; readonly metadata?: string; readonly icon?: IconName; readonly disabled?: boolean | string; readonly extra?: true; readonly fewer?: true };
+const chosen = () => ({ a: vi.fn(), b: vi.fn(), w: vi.fn() });
+const replica = (id: string, label: string, onSelect: () => void, rest: Partial<MenuAction> = {}): MenuAction => ({ kind: 'action', id, label, icon: 'server', metadata: 'Running', onSelect, ...rest });
+const targetsOf = (on: Targets, over: Drawn = {}): readonly MenuItem[] => [
+  {
+    kind: 'group',
+    id: 'replicas',
+    label: 'Replicas',
+    items: [
+      replica('a', over.label ?? 'replica a', on.a, { metadata: over.metadata ?? 'Running', icon: over.icon ?? 'server', disabled: over.disabled ?? false }),
+      ...(over.fewer === true ? [] : [replica('b', 'replica b', on.b)]),
+      ...(over.extra === true ? [replica('c', 'replica c', on.b)] : []),
+    ],
+  },
+  { kind: 'group', id: 'workers', label: 'Workers', items: [replica('w1', 'worker 1', on.w, { metadata: 'Waiting', disabled: 'worker 1 is not running yet' })] },
+];
+const menuCommand = (on: Targets, onSelect: () => void, rest: Partial<PageHeaderCommand> = {}): PageHeaderCommand => ({ id: 'open', label: 'Open', icon: 'box', onSelect, menu: targetsOf(on), ...rest });
 
 describe('PageHeader, the title (design 12 PH1)', () => {
   it('is a header whose one h1 is the title, a tab target for a script and not a tab stop', () => {
@@ -93,9 +117,47 @@ describe('PageHeader, the kind tile (design 13 GL1)', () => {
     expect(root(container).querySelector('[data-ov-tile]')).not.toBeNull();
   });
 
+  it('draws the object\'s resolved visual over the kind\'s glyph, and speaks its identity only when the title and facts do not say it', () => {
+    const visuals: Readonly<Record<string, TileVisual>> = { 'res:monitor': { icon: 'layers', identity: 'Monitor' } };
+    const source: VisualSource = { get: (key) => visuals[key], subscribe: () => () => undefined };
+    const props: Partial<PageHeaderProps> = { tile: { icon: 'box', visual: 'res:monitor', type: 'type:monitors' } };
+    const drawn = (more: Partial<PageHeaderProps> = {}) => <VisualSourceProvider source={source}>{header({ ...props, ...more })}</VisualSourceProvider>;
+    const { container, rerender } = render(drawn());
+    expect(container.querySelector('[data-ov-header-tile] svg')?.getAttribute('data-ov-glyph')).toBe('layers');
+    expect(isInaccessible(screen.getByText('Monitor'))).toBe(false);
+    expect(screen.getByRole('heading', { name: 'orders-api' })).toBeDefined();
+
+    rerender(drawn({ title: 'monitor' }));
+    expect(screen.getAllByText(/^monitor$/iu)).toHaveLength(1);
+
+    rerender(drawn({ facts: [{ text: 'Monitor' }] }));
+    expect(screen.getAllByText('Monitor')).toHaveLength(1);
+  });
+
   it('is not there without one', () => {
     const { container } = render(header());
     expect(container.querySelector('[data-ov-header-tile]')).toBeNull();
+  });
+
+  it('stands beside both lines, 32 px, when the header has an identity line: a state, a fact, a reason or a note', () => {
+    const lines: ReadonlyArray<readonly [string, Partial<PageHeaderProps>]> = [
+      ['a state', { state: { role: 'running', label: 'Running' } }],
+      ['a fact', { facts: [{ text: 'Deployment' }] }],
+      ['a note', { note: 'Name and group · step 1 of 3' }],
+      ['a reason', { commands: { primary: command('create', 'Create', { disabledReason: 'Another change is running' }) } }],
+    ];
+    for (const [what, props] of lines) {
+      const { container, unmount } = render(header({ tile: { icon: 'box', tone: 'blue' }, ...props }));
+      expect(container.querySelector('[data-ov-header-tile]')?.getAttribute('data-ov-size'), what).toBe('32');
+      expect(container.querySelector('[data-ov-row]')?.getAttribute('data-ov-tile'), what).toBe('tall');
+      unmount();
+    }
+  });
+
+  it('stays the 20 px glyph on the title row when there is nothing under the title to stand beside', () => {
+    const { container } = render(header({ tile: { icon: 'box', tone: 'blue' }, operation: null, commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(container.querySelector('[data-ov-header-tile]')?.getAttribute('data-ov-size')).toBe('20');
+    expect(container.querySelector('[data-ov-row]')?.getAttribute('data-ov-tile')).toBe('');
   });
 });
 
@@ -110,6 +172,14 @@ describe('PageHeader, the identity line (design 12 PH3, FS1)', () => {
     const meta = container.querySelector<HTMLElement>('[data-ov-meta]')!;
     expect(meta.firstElementChild?.getAttribute('data-ov-state-chip')).toBe('');
     expect(within(meta).getByText('Running').closest('[data-ov-role]')?.getAttribute('data-ov-role')).toBe('running');
+  });
+
+  it('stops the progress glyph when a live page becomes a snapshot', () => {
+    const { container, rerender } = render(header({ state: { role: 'progress', label: 'Copying' } }));
+    const motion = () => container.querySelector('[data-ov-state-chip] svg')?.getAttribute('data-ov-icon-motion');
+    expect(motion()).toBe('spin');
+    rerender(header({ state: { role: 'progress', label: 'Copying', motion: 'still' } }));
+    expect(motion()).toBeNull();
   });
 
   it('keeps a progress state that waits to start as the clock, not the loader', () => {
@@ -194,6 +264,40 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
     render(header({ commands: full }));
     const lane = screen.getByRole('group', { name: 'orders-api commands' });
     expect(within(lane).getAllByRole('button').map(nameOf)).toEqual(['Scale', 'Edit', 'Restart', 'Delete', 'Refresh items', 'More actions for orders-api']);
+  });
+
+  it.each([
+    { trigger: 'Open', item: 'replica a' },
+    { trigger: 'More actions for orders-api', item: 'Edit labels' },
+  ])('retires an open $trigger menu on a scope change without remounting Refresh', ({ trigger, item }) => {
+    const previous = vi.fn();
+    const current = vi.fn();
+    const refresh = vi.fn();
+    const scopedHeader = (menuRevision: string, onSelect: () => void) => header({
+      menuRevision,
+      commands: {
+        primary: menuCommand({ a: onSelect, b: noop, w: noop }, noop),
+        menu: [{ id: 'labels', label: 'Edit labels', onSelect }],
+        utility: { id: 'refresh', label: 'Refresh items', onSelect: refresh },
+      },
+    });
+    const { rerender } = render(scopedHeader('previous-scope', previous));
+    const refreshButton = screen.getByRole('button', { name: 'Refresh items' });
+    const triggerButton = screen.getByRole('button', { name: trigger });
+    fireEvent.click(triggerButton);
+    expect(screen.getByRole('menuitem', { name: item })).toBeTruthy();
+
+    rerender(scopedHeader('current-scope', current));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(triggerButton);
+    expect(screen.getByRole('button', { name: 'Refresh items' })).toBe(refreshButton);
+    fireEvent.click(refreshButton);
+    expect(refresh).toHaveBeenCalledOnce();
+
+    fireEvent.click(triggerButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: item }));
+    expect(previous).not.toHaveBeenCalled();
+    expect(current).toHaveBeenCalledOnce();
   });
 
   it('paints the primary filled, the secondaries bordered, the danger bordered with a red label and never filled', () => {
@@ -286,6 +390,284 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
     });
   });
 
+  describe('while the page is stale', () => {
+    const STALE = 'Items may be out of date. Showing the last results received. Refresh to update.';
+    const described = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent;
+    const run = { scale: vi.fn(), edit: vi.fn(), labels: vi.fn(), refresh: vi.fn() };
+    const commands = (): PageHeaderProps['commands'] => ({
+      primary: command('scale', 'Scale', { onSelect: run.scale }),
+      secondary: [command('edit', 'Edit', { onSelect: run.edit })],
+      utility: command('refresh', 'Refresh items', { onSelect: run.refresh }),
+      menu: [{ id: 'labels', label: 'Edit labels', onSelect: run.labels }],
+    });
+    // A command that is unavailable holds its reason in a hidden description inside its button: its name is the label it starts with.
+    const names = () => [...screen.getByRole('group', { name: 'orders-api commands' }).children].map((child) => child.getAttribute('aria-label') ?? child.firstChild?.textContent);
+
+    afterEach(() => {
+      for (const fn of Object.values(run)) {
+        fn.mockClear();
+      }
+    });
+
+    it('holds the labelled commands where they are, unavailable for the mark\'s label from the moment it is set, and Refresh as the page gave it', () => {
+      const { rerender } = render(header({ commands: commands() }));
+      const before = names();
+      rerender(header({ commands: commands(), stale: { label: STALE } }));
+      // The grace has not elapsed: the mark is not drawn, the commands are already unavailable and nothing moved.
+      expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+      expect(names()).toEqual(before);
+      for (const name of ['Scale', 'Edit']) {
+        const button = screen.getByRole('button', { name });
+        expect(button.getAttribute('aria-disabled'), name).toBe('true');
+        expect(button.hasAttribute('disabled'), name).toBe(false);
+        expect(described(button), name).toBe(STALE);
+        fireEvent.click(button);
+      }
+
+      expect(run.scale).not.toHaveBeenCalled();
+      expect(run.edit).not.toHaveBeenCalled();
+      const refresh = screen.getByRole('button', { name: 'Refresh items' });
+      expect(refresh.hasAttribute('aria-disabled')).toBe(false);
+      fireEvent.click(refresh);
+      expect(run.refresh).toHaveBeenCalledOnce();
+
+      rerender(header({ commands: commands() }));
+      for (const name of ['Scale', 'Edit']) {
+        expect(screen.getByRole('button', { name }).hasAttribute('aria-disabled'), name).toBe(false);
+      }
+
+      fireEvent.click(screen.getByRole('button', { name: 'Scale' }));
+      expect(run.scale).toHaveBeenCalledOnce();
+    });
+
+    it('writes no reason in the identity line, where a line that came and went with the mark would move the page, and keeps a command\'s own reason', () => {
+      const { container, rerender } = render(header({ commands: commands(), stale: { label: STALE } }));
+      expect(container.querySelector('[data-ov-meta]')).toBeNull();
+      rerender(header({ commands: { ...commands(), primary: command('scale', 'Scale', { disabledReason: 'Another change is running' }) }, stale: { label: STALE } }));
+      expect(container.querySelector('[data-ov-reason]')?.textContent).toBe('Another change is running');
+      expect(described(screen.getByRole('button', { name: 'Scale' }))).toBe(STALE);
+    });
+
+    it('holds the overflow entries too: the trigger stays, and an entry opens as unavailable and runs nothing', () => {
+      const { rerender } = render(header({ commands: commands(), stale: { label: STALE } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const entry = screen.getByRole('menuitem', { name: 'Edit labels' });
+      expect(entry.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(entry);
+      expect(run.labels).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      rerender(header({ commands: commands() }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(screen.getByRole('menuitem', { name: 'Edit labels' }).hasAttribute('aria-disabled')).toBe(false);
+    });
+
+    it('keeps the chevron of a command that has targets and opens nothing', () => {
+      const on = chosen();
+      render(header({ commands: { primary: menuCommand(on, noop) }, stale: { label: STALE } }));
+      const button = screen.getByRole('button', { name: 'Open' });
+      expect(button.querySelector('svg[data-ov-chevron]')).not.toBeNull();
+      fireEvent.click(button);
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+  });
+
+  describe('a command that acts on one of several targets', () => {
+    const place = (on: Targets, run: () => void, rest: Partial<PageHeaderCommand> = {}) => header({ commands: { primary: menuCommand(on, run, rest) } });
+    const trigger = () => screen.getByRole('button', { name: 'Open' });
+    const glyphs = (button: HTMLElement) => [...button.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
+
+    it('is a menu button, with its label and a chevron after it, and its press opens the targets instead of running the command', () => {
+      const run = vi.fn();
+      render(place(chosen(), run));
+      const button = trigger();
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      expect(button.textContent).toBe('Open');
+      expect(glyphs(button)).toEqual(['box', 'chevron-down']);
+      expect(button.querySelectorAll('svg')[1]?.getAttribute('data-ov-size')).toBe('12');
+      expect(screen.queryByRole('menu')).toBeNull();
+      fireEvent.click(button);
+      expect(screen.getByRole('menu', { name: 'Open' })).toBeTruthy();
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('offers the targets as a menu draws them: in groups under their label, each with its glyph and its state text, and one that cannot be used with its reason', () => {
+      render(place(chosen(), noop));
+      fireEvent.click(trigger());
+      const menu = screen.getByRole('menu', { name: 'Open' });
+      expect(within(menu).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Replicas', 'Workers']);
+      const items = within(menu).getAllByRole('menuitem');
+      expect(items.map((item) => [item.getAttribute('aria-label'), item.querySelector('[data-ov-menu-metadata]')?.textContent])).toEqual([['replica a', 'Running'], ['replica b', 'Running'], ['worker 1', 'Waiting']]);
+      for (const item of items) {
+        expect(item.querySelector('[data-ov-menu-icon]')).not.toBeNull();
+      }
+
+      const waiting = within(menu).getByRole('menuitem', { name: 'worker 1' });
+      expect(waiting.getAttribute('aria-disabled')).toBe('true');
+      expect(waiting.getAttribute('data-ov-tip')).toBe('worker 1 is not running yet');
+      expect(waiting.getAttribute('aria-description')).toBe('worker 1 is not running yet; Waiting');
+    });
+
+    it('runs the target that is chosen, closes the menu with the focus back on the button, and never runs the command\'s own onSelect', () => {
+      const on = chosen();
+      const run = vi.fn();
+      render(place(on, run));
+      fireEvent.click(trigger());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'replica b' }));
+      expect(on.b).toHaveBeenCalledOnce();
+      expect(on.a).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+    });
+
+    it('does not run a target that cannot be used, and the menu stays open for another', () => {
+      const on = chosen();
+      render(place(on, noop));
+      fireEvent.click(trigger());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'worker 1' }));
+      expect(on.w).not.toHaveBeenCalled();
+      expect(screen.getByRole('menu')).toBeTruthy();
+    });
+
+    it('opens from the keyboard as a dropdown does: ArrowDown at the first target that can be used, ArrowUp at the last, Enter and Space as the click they make, Escape back to the button', () => {
+      render(place(chosen(), noop));
+      const button = trigger();
+      button.focus();
+      fireEvent.keyDown(button, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'replica a' }));
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(button);
+
+      // worker 1 cannot be used, so the last one that can is replica b
+      fireEvent.keyDown(button, { key: 'ArrowUp' });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'replica b' }));
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+      // a native button turns Enter and Space into a click with no pointer
+      fireEvent.click(button, { detail: 0 });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'replica a' }));
+    });
+
+    it('does not open while it cannot be used, and keeps its chevron so the control keeps its shape', () => {
+      const run = vi.fn();
+      render(place(chosen(), run, { disabledReason: 'No replica is running' }));
+      const button = screen.getByRole('button', { name: 'Open', description: 'No replica is running' });
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(glyphs(button)).toEqual(['box', 'chevron-down']);
+      expect(button.hasAttribute('aria-haspopup')).toBe(false);
+      fireEvent.click(button);
+      fireEvent.keyDown(button, { key: 'ArrowDown' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('is a menu button again when the reason goes away', () => {
+      const on = chosen();
+      const { rerender } = render(place(on, noop, { disabledReason: 'No replica is running' }));
+      const button = trigger();
+      rerender(place(on, noop));
+      expect(trigger()).toBe(button);
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      fireEvent.click(button);
+      expect(screen.getByRole('menu', { name: 'Open' })).toBeTruthy();
+    });
+
+    it.each([['no targets', undefined], ['an empty list of them', []]] as const)('is the plain command it always was with %s: no chevron, no popup, and its press runs onSelect', (_what, menu) => {
+      const run = vi.fn();
+      render(place(chosen(), run, { menu }));
+      const button = trigger();
+      expect(glyphs(button)).toEqual(['box']);
+      expect(button.hasAttribute('aria-haspopup')).toBe(false);
+      expect(button.hasAttribute('data-ov-menu')).toBe(false);
+      fireEvent.click(button);
+      expect(run).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('keeps its button, and the focus on it, when its targets come and go', () => {
+      const on = chosen();
+      const run = vi.fn();
+      const { rerender } = render(place(on, run, { menu: [] }));
+      const button = trigger();
+      button.focus();
+      rerender(place(on, run));
+      expect(trigger()).toBe(button);
+      expect(document.activeElement).toBe(button);
+      expect(glyphs(button)).toEqual(['box', 'chevron-down']);
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      rerender(place(on, run, { menu: [] }));
+      expect(trigger()).toBe(button);
+      expect(document.activeElement).toBe(button);
+      expect(glyphs(button)).toEqual(['box']);
+      fireEvent.click(button);
+      expect(run).toHaveBeenCalledOnce();
+    });
+
+    it.each(['primary', 'secondary', 'danger'] as const)('is the same on the %s command', (kind) => {
+      const on = chosen();
+      const given = menuCommand(on, noop);
+      const commands: PageHeaderCommands = kind === 'primary' ? { primary: given } : kind === 'danger' ? { danger: given } : { secondary: [given] };
+      render(header({ commands }));
+      expect(trigger().getAttribute('aria-haspopup')).toBe('menu');
+      fireEvent.click(trigger());
+      fireEvent.click(screen.getByRole('menuitem', { name: 'replica a' }));
+      expect(on.a).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['a target\'s label', { label: 'replica z' }],
+      ['its state text', { metadata: 'Restarting' }],
+      ['its glyph', { icon: 'cpu' }],
+      ['a mark that it cannot be used', { disabled: 'replica a is restarting' }],
+      ['one target more', { extra: true }],
+      ['one target fewer', { fewer: true }],
+    ] as const)('dismisses an open menu when what it draws changes: %s', (_what, over) => {
+      const on = chosen();
+      const { rerender } = render(place(on, noop));
+      const button = trigger();
+      fireEvent.click(button);
+      expect(screen.getByRole('menu')).toBeTruthy();
+      rerender(place(on, noop, { menu: targetsOf(on, over) }));
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('keeps an open menu across a redraw that changes nothing it draws', () => {
+      const on = chosen();
+      const { rerender } = render(place(on, noop));
+      fireEvent.click(trigger());
+      const menu = screen.getByRole('menu');
+      rerender(header({ note: 'Read-only details', commands: { primary: menuCommand(on, noop) } }));
+      expect(screen.getByRole('menu')).toBe(menu);
+    });
+
+    it('has examples that show what it documents: TargetMenu\'s menu buttons open their targets, TargetMenuDisabled keeps a chevron and opens nothing, OverflowSubmenu has a submenu row for each', () => {
+      const { unmount } = render(<MenuHost><examples.TargetMenu /></MenuHost>);
+      const popups = () => screen.getAllByRole('button').filter((button) => button.getAttribute('aria-haspopup') === 'menu').map(nameOf);
+      expect(popups()).toEqual(['Attach', 'Watch', 'More actions for orders-api']);
+      fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+      expect(within(screen.getByRole('menu', { name: 'Attach' })).getAllByRole('menuitem').map(nameOf)).toEqual(['replica a', 'replica b', 'worker 1', 'worker 2']);
+      expect(screen.getByRole('menuitem', { name: 'worker 1' }).getAttribute('aria-disabled')).toBe('true');
+      unmount();
+
+      const disabled = render(<MenuHost><examples.TargetMenuDisabled /></MenuHost>);
+      const attach = screen.getByRole('button', { name: 'Attach' });
+      expect(attach.getAttribute('aria-disabled')).toBe('true');
+      expect(attach.querySelector('[data-ov-glyph="chevron-down"]')).not.toBeNull();
+      fireEvent.click(attach);
+      expect(screen.queryByRole('menu')).toBeNull();
+      disabled.unmount();
+
+      render(<MenuHost><examples.OverflowSubmenu /></MenuHost>);
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for Items' }));
+      const rows = screen.getAllByRole('menuitem');
+      expect(rows.map((row) => [nameOf(row), row.getAttribute('aria-haspopup')])).toEqual([['Attach', 'menu'], ['Copy list link', null], ['Send to', 'menu']]);
+    });
+  });
+
   describe('the overflow menu (design 14 PX1)', () => {
     it('is the last control, a button that names its page, says it opens a menu, and has the tip of its name', () => {
       render(header({ commands: full }));
@@ -362,6 +744,87 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       expect(screen.getAllByRole('separator')).toHaveLength(1);
     });
 
+    it('puts what the caller adds after every item of the header, the destructive ones too, behind one separator, and gives the caller the header\'s items to read', () => {
+      const add = vi.fn();
+      const seen: Array<readonly string[]> = [];
+      const items = vi.fn((own: readonly MenuItem[]): readonly MenuItem[] => {
+        seen.push(own.map((item) => item.id));
+        return [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: add }];
+      });
+      render(header({ extendMenu: { present: true, items }, commands: { menu: [
+        { id: 'delete', label: 'Delete', destructive: true, onSelect: noop },
+        { id: 'labels', label: 'Edit labels', onSelect: noop },
+      ] } }));
+      expect(items).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(seen).toEqual([['action:labels', 'separator:delete', 'action:delete']]);
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels', 'Delete', 'More from outside']);
+      expect(screen.getAllByRole('separator')).toHaveLength(2);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'More from outside' }));
+      expect(add).toHaveBeenCalledOnce();
+    });
+
+    it('gives the trigger the data attributes the caller names, and never lets them replace the trigger\'s own', () => {
+      const items = (): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }];
+      render(header({ extendMenu: { present: true, items, 'data-mark': 'place', 'data-ov-tip': 'caller\'s tip', 'data-ov-menu-label': 'caller\'s label' } }));
+      const trigger = screen.getByRole('button', { name: 'More actions for orders-api' });
+      expect(trigger.getAttribute('data-mark')).toBe('place');
+      expect(trigger.getAttribute('data-ov-tip')).toBe('More actions for orders-api');
+      expect(trigger.getAttribute('data-ov-menu-label')).toBe('Actions for orders-api');
+    });
+
+    it('draws the trigger for items that only the caller has, with no separator before them, and none when it has none', () => {
+      const items = vi.fn((): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }]);
+      const { rerender } = render(header({ extendMenu: { present: true, items } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['More from outside']);
+      expect(screen.queryByRole('separator')).toBeNull();
+      rerender(header({ extendMenu: { present: false, items } }));
+      expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
+      expect(items).toHaveBeenCalledOnce();
+    });
+
+    it('dismisses an open menu when the caller withdraws what it added, keeps the header\'s own items for the next opening, and asks the caller for nothing while it has nothing to add', () => {
+      const items = vi.fn((): readonly MenuItem[] => [{ kind: 'action', id: 'more', label: 'More from outside', onSelect: noop }]);
+      const commands = { menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] };
+      const { rerender } = render(header({ extendMenu: { present: true, items }, commands }));
+      const trigger = screen.getByRole('button', { name: 'More actions for orders-api' });
+      fireEvent.click(trigger);
+      expect(screen.getByRole('menuitem', { name: 'More from outside' })).toBeTruthy();
+      rerender(header({ extendMenu: { present: false, items }, commands }));
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      fireEvent.click(trigger);
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit labels']);
+      expect(items).toHaveBeenCalledOnce();
+    });
+
+    it('draws an entry\'s icon, and a disabled entry with a reason keeps its focus, shows the reason and never activates', () => {
+      const select = vi.fn();
+      render(header({ commands: { menu: [
+        { id: 'add', label: 'Add folder', icon: 'plus', onSelect: noop },
+        { id: 'order', label: 'Reorder sections', icon: 'layers', disabled: 'Create a folder first', onSelect: select },
+      ] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(screen.getByRole('menuitem', { name: 'Add folder' }).querySelector('[data-ov-menu-icon]')).not.toBeNull();
+      const disabled = screen.getByRole('menuitem', { name: 'Reorder sections' });
+      expect(disabled.getAttribute('aria-disabled')).toBe('true');
+      expect(disabled.getAttribute('data-ov-tip')).toBe('Create a folder first');
+      fireEvent.click(disabled);
+      expect(select).not.toHaveBeenCalled();
+    });
+
+    it('keeps the icon and the reason of a secondary command that moved into the menu', () => {
+      const select = vi.fn();
+      render(header({ commands: { secondary: [command('a', 'Alpha'), command('b', 'Beta'), command('c', 'Gamma', { icon: 'copy', disabledReason: 'Nothing to copy', onSelect: select })] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const moved = screen.getByRole('menuitem', { name: 'Gamma' });
+      expect(moved.querySelector('[data-ov-menu-icon]')).not.toBeNull();
+      expect(moved.getAttribute('data-ov-tip')).toBe('Nothing to copy');
+      fireEvent.click(moved);
+      expect(select).not.toHaveBeenCalled();
+    });
+
     it('is not drawn when no item is left: a trigger that opens nothing is not a control', () => {
       render(header({ commands: { primary: command('scale', 'Scale'), menu: [{ id: 'scale', label: 'Scale', onSelect: noop }] } }));
       expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
@@ -376,6 +839,90 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       fireEvent.keyDown(menu, { key: 'Escape' });
       expect(screen.queryByRole('menu')).toBeNull();
       expect(document.activeElement).toBe(trigger);
+    });
+
+    it('draws a secondary command that moved into the menu and has targets as a submenu of them, and not as an action that runs', () => {
+      const on = chosen();
+      const run = vi.fn();
+      render(header({ commands: { secondary: [command('a', 'Alpha'), command('b', 'Beta'), menuCommand(on, run, { id: 'c', label: 'Gamma', icon: 'copy' })] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const moved = screen.getByRole('menuitem', { name: 'Gamma' });
+      expect(moved.getAttribute('aria-haspopup')).toBe('menu');
+      expect(moved.querySelector('[data-ov-menu-icon]')).not.toBeNull();
+      fireEvent.keyDown(moved, { key: 'ArrowRight' });
+      expect(screen.getByRole('menu', { name: 'Gamma' })).toBeTruthy();
+      expect(within(screen.getByRole('menu', { name: 'Gamma' })).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['replica a', 'replica b', 'worker 1']);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'replica a' }));
+      expect(on.a).toHaveBeenCalledOnce();
+      expect(run).not.toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('keeps the reason of a secondary command that moved into the menu with targets: its submenu cannot be opened', () => {
+      const on = chosen();
+      render(header({ commands: { secondary: [command('a', 'Alpha'), command('b', 'Beta'), menuCommand(on, noop, { id: 'c', label: 'Gamma', disabledReason: 'No replica is running' })] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const moved = screen.getByRole('menuitem', { name: 'Gamma' });
+      expect(moved.getAttribute('aria-disabled')).toBe('true');
+      expect(moved.getAttribute('data-ov-tip')).toBe('No replica is running');
+      fireEvent.keyDown(moved, { key: 'ArrowRight' });
+      expect(screen.getAllByRole('menu')).toHaveLength(1);
+    });
+
+    it('draws an entry with items as a submenu row whose items are the caller\'s own, and calls the one that is chosen', () => {
+      const on = chosen();
+      render(header({ commands: { menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }, { id: 'send', label: 'Send to', icon: 'external-link', items: targetsOf(on) }] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Edit labels', 'Send to']);
+      const row = screen.getByRole('menuitem', { name: 'Send to' });
+      expect(row.getAttribute('aria-haspopup')).toBe('menu');
+      expect(row.querySelector('[data-ov-menu-icon]')).not.toBeNull();
+      fireEvent.keyDown(row, { key: 'ArrowRight' });
+      const submenu = screen.getByRole('menu', { name: 'Send to' });
+      expect(within(submenu).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Replicas', 'Workers']);
+      fireEvent.click(within(submenu).getByRole('menuitem', { name: 'replica b' }));
+      expect(on.b).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('does not open a submenu entry that cannot be used, and shows its reason', () => {
+      render(header({ commands: { menu: [{ id: 'send', label: 'Send to', items: targetsOf(chosen()), disabled: 'Nothing is running' }] } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const row = screen.getByRole('menuitem', { name: 'Send to' });
+      expect(row.getAttribute('aria-disabled')).toBe('true');
+      expect(row.getAttribute('data-ov-tip')).toBe('Nothing is running');
+      fireEvent.click(row);
+      fireEvent.keyDown(row, { key: 'ArrowRight' });
+      expect(screen.getAllByRole('menu')).toHaveLength(1);
+    });
+
+    it.each([
+      ['a target\'s label', { label: 'replica z' }],
+      ['its state text', { metadata: 'Restarting' }],
+      ['its glyph', { icon: 'cpu' }],
+      ['a mark that it cannot be used', { disabled: 'replica a is restarting' }],
+      ['one target more', { extra: true }],
+      ['one target fewer', { fewer: true }],
+    ] as const)('dismisses an open menu when what a submenu holds changes: %s', (_what, over) => {
+      const on = chosen();
+      const entry = (items: readonly MenuItem[]) => header({ commands: { menu: [{ id: 'send', label: 'Send to', items }] } });
+      const { rerender } = render(entry(targetsOf(on)));
+      const trigger = screen.getByRole('button', { name: 'More actions for orders-api' });
+      fireEvent.click(trigger);
+      expect(screen.getByRole('menu')).toBeTruthy();
+      rerender(entry(targetsOf(on, over)));
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('keeps an open menu across a redraw that changes nothing a submenu holds', () => {
+      const on = chosen();
+      const entry = (note?: string) => header({ note, commands: { menu: [{ id: 'send', label: 'Send to', items: targetsOf(on) }] } });
+      const { rerender } = render(entry());
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const menu = screen.getByRole('menu');
+      rerender(entry('Read-only details'));
+      expect(screen.getByRole('menu')).toBe(menu);
     });
   });
 
@@ -395,10 +942,23 @@ describe('PageHeader, the lane beside or under the title', () => {
   };
 
   it('is short for three controls or fewer, beside for a lane that fits one row, and default for a long one', () => {
-    expect(lane({ commands: { utility: command('refresh', 'Refresh items') } })).toBe('short');
     const many = { primary: command('scale', 'Scale'), secondary: [command('edit', 'Edit'), command('restart', 'Restart')], danger: command('delete', 'Delete'), utility: command('refresh', 'Refresh items'), menu: [{ id: 'x', label: 'X', onSelect: noop }] };
     expect(lane({ commands: many })).toBe('beside');
     expect(lane({ title: 'a-deployment-name-that-is-much-too-long-for-the-room-its-commands-leave-it', commands: many })).toBe('default');
+  });
+
+  it('counts the chevron of a menu button: a title that left the lane its room does not once a command has targets', () => {
+    const title = 'x'.repeat(24);
+    const commands = (menu?: readonly MenuItem[]) => ({
+      primary: command('scale', 'Scale', { menu }),
+      secondary: [command('edit', 'Edit'), command('restart', 'Restart')],
+      danger: command('delete', 'Delete'),
+      utility: command('refresh', 'Refresh items'),
+      menu: [{ id: 'x', label: 'X', onSelect: noop }],
+    });
+    expect(lane({ title, commands: commands() })).toBe('beside');
+    expect(lane({ title, commands: commands(targetsOf(chosen())) })).toBe('default');
+    expect(lane({ title, commands: { ...commands(targetsOf(chosen())), primary: command('scale', 'Scale', { menu: targetsOf(chosen()), disabledReason: 'Busy' }) } })).toBe('default');
   });
 });
 
@@ -443,6 +1003,128 @@ describe('PageHeader, the operation slot (design 05 OF2, 12 PH2)', () => {
   });
 });
 
+describe('PageHeader, the stale mark', () => {
+  const STALE = 'Items may be out of date. Showing the last results received. Refresh to update.';
+  const advance = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('draws nothing of it when the page is not stale, so a header is as it was', () => {
+    const { container } = render(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS * 2);
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    // header, row, h1, group, button, svg, path
+    expect(container.querySelectorAll('*')).toHaveLength(7);
+  });
+
+  it('draws the glyph in the lane once the page has stayed stale for the grace, and not before', () => {
+    render(header({ stale: { label: STALE }, commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS - 1);
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    advance(1);
+    expect(within(screen.getByRole('group', { name: 'orders-api commands' })).getByRole('img', { name: STALE })).toBeTruthy();
+  });
+
+  it('puts it beside Refresh: after the labelled commands, before the utility, and the overflow menu stays last', () => {
+    render(header({ stale: { label: STALE, graceMs: 0 }, commands: { primary: command('scale', 'Scale'), utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
+    const lane = screen.getByRole('group', { name: 'orders-api commands' });
+    // A command that is unavailable holds its reason in a hidden description inside its button: its name is the label it starts with.
+    const names = [...lane.children].map((child) => child.getAttribute('aria-label') ?? child.firstChild?.textContent);
+    expect(names).toEqual(['Scale', STALE, 'Refresh items', 'More actions for orders-api']);
+  });
+
+  it('is gone as soon as the page is current again, and one that ends within the grace is never drawn', () => {
+    const { rerender } = render(header({ stale: { label: STALE }, commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS - 1);
+    rerender(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS * 2);
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+
+    rerender(header({ stale: { label: STALE }, commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS);
+    expect(screen.getByRole('img', { name: STALE })).toBeTruthy();
+    rerender(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+  });
+
+  it('takes the grace of the page that asks', () => {
+    render(header({ stale: { label: STALE, graceMs: 1500 }, commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(1499);
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    advance(1);
+    expect(screen.getByRole('img', { name: STALE })).toBeTruthy();
+  });
+
+  it('draws a lane that holds nothing, and so is not drawn at all, for a page with no command until the mark appears', () => {
+    const { container } = render(header({ stale: { label: STALE } }));
+    const lane = container.querySelector<HTMLElement>('[role="group"]')!;
+    // The stylesheet takes an empty lane out of the page and the tree (`.commands:empty`); jsdom does not load it, so the emptiness is what is asserted.
+    expect(lane.matches(':empty')).toBe(true);
+    expect(root(container).getAttribute('data-ov-lane')).toBe('short');
+    advance(STALE_GRACE_MS);
+    expect(lane.matches(':empty')).toBe(false);
+    expect(within(lane).getByRole('img', { name: STALE })).toBeTruthy();
+    // The mark does not change the lane's mode when it appears.
+    expect(root(container).getAttribute('data-ov-lane')).toBe('short');
+  });
+
+  it('decides the lane\'s mode without the mark, in its grace and after it, so that a Refresh does not move the header at a narrow width', () => {
+    // Refresh alone is one icon control, which stays on the title row at any width; the mark beside it does not make it a lane that drops under the title.
+    const refresh = { utility: command('refresh', 'Refresh items') };
+    const alone = render(header({ commands: refresh }));
+    expect(root(alone.container).getAttribute('data-ov-lane')).toBe('icon-only');
+    alone.rerender(header({ commands: refresh, stale: { label: STALE } }));
+    expect(root(alone.container).getAttribute('data-ov-lane')).toBe('icon-only');
+    advance(STALE_GRACE_MS);
+    expect(screen.getByRole('img', { name: STALE })).toBeTruthy();
+    expect(root(alone.container).getAttribute('data-ov-lane')).toBe('icon-only');
+    alone.unmount();
+
+    // Two labelled commands, Refresh and the overflow trigger beside a title of 41 characters fit one row (beside); the mark is not one more control that makes the lane a default one.
+    const title = 'x'.repeat(41);
+    const commands = { primary: command('scale', 'Scale'), secondary: [command('restart', 'Restart')], utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] };
+    const full = render(header({ title, commands }));
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe('beside');
+    full.rerender(header({ title, commands, stale: { label: STALE } }));
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe('beside');
+    advance(STALE_GRACE_MS);
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe('beside');
+    full.rerender(header({ title, commands }));
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe('beside');
+  });
+
+  it('hands the focus to Refresh when the mark goes while it holds the focus, and leaves any other focus where it is', () => {
+    const { rerender } = render(header({ stale: { label: STALE, graceMs: 0 }, commands: { utility: command('refresh', 'Refresh items') } }));
+    screen.getByRole('img', { name: STALE }).focus();
+    expect(document.activeElement).toBe(screen.getByRole('img', { name: STALE }));
+    rerender(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh items' }));
+
+    rerender(header({ stale: { label: STALE, graceMs: 0 }, commands: { utility: command('refresh', 'Refresh items') } }));
+    screen.getByRole('heading', { level: 1 }).focus();
+    rerender(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('keeps the title, the rows below and every command in place: the mark is one more icon at the end of the lane', () => {
+    render(header({ stale: { label: STALE, graceMs: 0 }, commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(screen.getByRole('heading', { level: 1, name: 'orders-api' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh items' })).toBeTruthy();
+    expect(screen.getAllByRole('img', { name: STALE })).toHaveLength(1);
+  });
+});
+
 describe('PageHeader, props and counts', () => {
   it('passes data attributes to the header and nothing else, and carries no title or inline style', () => {
     const { container } = render(header({ 'data-testid': 'head', commands: { utility: command('refresh', 'Refresh items') } }));
@@ -462,7 +1144,7 @@ describe('the examples of PageHeader', () => {
 
   it('has an example for each configuration the design names', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded'].sort(),
+      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended', 'OverflowSubmenu', 'Stale', 'StaleLive', 'TargetMenu', 'TargetMenuDisabled'].sort(),
     );
   });
 
@@ -506,8 +1188,8 @@ describe('the PageHeader stylesheet', () => {
     expect(root.margin).toBe('0');
   });
 
-  it('lays the title row out on a grid: title and commands, and a tile before them, 12 px apart, 4 px from the identity line', () => {
-    expect(rule('.row')).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0, 1fr) auto', 'align-items': 'start', 'column-gap': 'var(--ov-spacing-12)', 'row-gap': 'var(--ov-spacing-4)', 'min-width': '0' });
+  it('lays the title row out on a grid: title and commands, and a tile before them, 12 px apart, with the identity line directly under the title', () => {
+    expect(rule('.row')).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0, 1fr) auto', 'align-items': 'start', 'column-gap': 'var(--ov-spacing-12)', 'row-gap': '0', 'min-width': '0' });
     expect(rule('.row[data-ov-tile]')['grid-template-columns']).toBe('auto minmax(0, 1fr) auto');
     expect(rule('.row[data-ov-slot-row]')['grid-template-columns']).toBe('minmax(0, 1fr) auto auto');
     expect(rule('.row[data-ov-tile][data-ov-slot-row]')['grid-template-columns']).toBe('auto minmax(0, 1fr) auto auto');
@@ -532,6 +1214,10 @@ describe('the PageHeader stylesheet', () => {
   it('puts the 20 px tile 4 px down, at the start of the row, and the title beside it', () => {
     expect(rule('.row > [data-ov-header-tile]')).toMatchObject({ 'grid-column': '1', 'grid-row': '1', 'align-self': 'start', 'margin-block-start': 'var(--ov-spacing-4)' });
     expect(rule('.row[data-ov-tile] .title')['grid-column']).toBe('2');
+  });
+
+  it('puts the 32 px tile beside the title and the identity line both, centred on the two', () => {
+    expect(rule('.row[data-ov-tile=\'tall\'] > [data-ov-header-tile]')).toMatchObject({ 'grid-row': '1 / span 2', 'align-self': 'center', 'margin-block-start': '0' });
   });
 
   it('is the identity line: ONE 28 px line that never wraps, 12/16 muted type, 8 px apart, whatever it holds', () => {
@@ -566,7 +1252,8 @@ describe('the PageHeader stylesheet', () => {
   });
 
   it('keeps the facts at their size, lets only the last give way, and draws the dot between them, so a fact never loses its separator', () => {
-    expect(rule('.facts')).toMatchObject({ display: 'flex', flex: '0 1 auto', 'min-width': '0', overflow: 'clip', 'overflow-clip-margin': '4px' });
+    expect(rule('.facts')).toMatchObject({ display: 'flex', flex: '0 1 auto', 'min-width': '0', overflow: 'clip' });
+    expect(rule('.facts button:focus-visible')).toEqual({ 'outline-offset': '-2px' });
     expect(rule('.fact')).toMatchObject({ display: 'inline-flex', flex: 'none', gap: 'var(--ov-spacing-4)', 'min-width': '0' });
     expect(rule('.fact:last-child').flex).toBe('0 1 auto');
     expect(rule('.fact + .fact::before')).toMatchObject({ 'margin-inline': 'var(--ov-spacing-8) var(--ov-spacing-4)', color: 'var(--ov-fg-secondary)' });
@@ -581,14 +1268,18 @@ describe('the PageHeader stylesheet', () => {
     expect(rule('.commands')).toMatchObject({ 'grid-column': '-2 / -1', 'grid-row': '1', display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', 'justify-content': 'flex-end', gap: 'var(--ov-spacing-8)', 'min-width': '0' });
   });
 
+  it('draws no lane that holds nothing, so a group with no command in it is not left to be read out', () => {
+    expect(rule('.commands:empty')).toMatchObject({ display: 'none' });
+  });
+
   describe('the operation slot', () => {
     it('has no width at rest and no line of its own: it is a 28 px box of no width at the end of the line', () => {
-      expect(rule('.slot')).toMatchObject({ flex: '0 0 0px', 'inline-size': '0', 'min-inline-size': '0', 'min-block-size': 'var(--ov-control-height)', 'margin-inline-start': 'auto', overflow: 'hidden' });
+      expect(rule('.slot')).toMatchObject({ flex: '0 0 0px', 'inline-size': '0', 'min-inline-size': '0', 'min-block-size': 'var(--ov-control-height)', 'margin-inline-start': 'auto' });
     });
 
     it('is 360 px while an operation shows, and 480 px from 1000 px of page width', () => {
       expect(rule('.row')['--_op-size']).toBe('360px');
-      expect(rule('.slot[data-ov-open]')).toMatchObject({ flex: '0 1 var(--_op-size)', 'inline-size': 'auto', 'min-inline-size': 'min(240px, 100%)', overflow: 'visible' });
+      expect(rule('.slot[data-ov-open]')).toMatchObject({ flex: '0 1 var(--_op-size)', 'inline-size': 'auto', 'min-inline-size': 'min(240px, 100%)' });
       expect(inContainer('.row', '(width >= 1000px)')['--_op-size']).toBe('480px');
     });
 
@@ -614,7 +1305,7 @@ describe('the PageHeader stylesheet', () => {
   });
 
   describe('where the lane sits below its width, by the width of the page (the mock\'s container queries)', () => {
-    const dropped = { 'grid-column': '1 / -1', 'grid-row': '3', 'justify-content': 'flex-start', 'margin-block-start': 'var(--ov-spacing-4)' };
+    const dropped = { 'grid-column': '1 / -1', 'grid-row': '3', 'justify-content': 'flex-start', 'margin-block-start': 'var(--ov-spacing-8)' };
 
     it('drops a long lane under the identity line below 800 px', () => {
       expect(inContainer('.root[data-ov-lane=\'default\'] .commands', '(width < 800px)')).toMatchObject(dropped);
@@ -634,7 +1325,7 @@ describe('the PageHeader stylesheet', () => {
     expect(rule('.crumbList')).toMatchObject({ display: 'flex', 'align-items': 'center', 'flex-wrap': 'wrap', gap: 'var(--ov-spacing-4)', margin: '0', padding: '0', 'list-style': 'none' });
     expect(rule('.crumbLink')).toMatchObject({ color: 'var(--ov-link)', background: 'none', border: '0', padding: '0' });
     expect(rule('.crumbLink:hover')['text-decoration']).toBe('underline');
-    expect(rule('.crumbLink:focus-visible').outline).toBe('2px solid var(--ov-accent)');
+    expect(rule('.crumbLink:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
   });
 
   it('uses only tokens for colour and type, and no hex colour', () => {

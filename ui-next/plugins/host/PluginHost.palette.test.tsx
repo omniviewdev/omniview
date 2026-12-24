@@ -1,12 +1,16 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import type { AppearanceSnapshot } from '@omniviewdev/runtime/api';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WindowAppearance, type AppearanceSource } from '../../appearance';
 import { createPanelStore, type PanelStore } from '../../shell';
-import type { ContextV1, PaletteCommandV1, PaletteProviderV1, PaletteRowV1, PaletteV1, SidebarNodeV1 } from '../contract/v1';
+import type { ThemeCatalogSource } from '../../themeCatalog';
+import type { ContextV1, PaletteCommandV1, PaletteProviderV1, PaletteRowV1, PaletteV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
 import * as palette from './palette';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
+import type { PortForwardNetwork } from './portForward';
 import { NO_ROUTE } from './route';
 
 // The window's command palette through the host (palette.ts is tested on its own): that PluginHost makes it of the window's own models, attaches it for as long as the window is on screen, and
@@ -40,6 +44,10 @@ function watch() {
   });
   return { made, live };
 }
+
+/** The host's list of shells, which is not what these tests are about: none, and no question to a host that is not there. */
+const NONE: readonly never[] = [];
+const NO_SHELLS = { subscribe: () => () => undefined, getSnapshot: () => NONE };
 
 function mount(over: { readonly onCloseWindow?: () => void; readonly panel?: PanelStore } = {}, options: { readonly reactStrictMode?: boolean } = {}) {
   return render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} {...over} />, options);
@@ -124,6 +132,177 @@ describe('the host\'s palette', () => {
   });
 });
 
+describe('Change theme through the shell palette', () => {
+  const root = document.documentElement;
+  const emptyThemes: ThemeCatalogSource = {
+    read: async () => ({ revision: 'empty', owners: [] }),
+    changed: () => () => undefined,
+  };
+
+  function mountThemeWindow(themeSource = emptyThemes) {
+    const snapshot = (revision: number, theme: string): AppearanceSnapshot => {
+      const preferences = {
+        theme, themeMode: 'fixed', themeDark: 'void', themeLight: 'light',
+        density: 'comfortable', textSize: '100', tabLabels: 'short', motion: 'system',
+        windowMaterial: 'opaque', glassStyle: 'clear', chromeOpacity: 90, contentOpacity: 90, menuOpacity: 90, sheetOpacity: 90, reduceTransparency: false,
+      };
+      return { revision, preferences, material: { effective: 'opaque', glass: false, translucent: false, forcedOpaque: false, reason: '' } };
+    };
+
+    let saved = snapshot(1, 'light');
+    let changed: ((revision: number) => void) | undefined;
+    const commitTheme = vi.fn<NonNullable<AppearanceSource['commit']>>();
+    render(
+      <WindowAppearance
+        source={{
+          read: async () => saved,
+          changed: listener => {
+            changed = listener; return () => {
+              changed = undefined;
+            };
+          },
+          reconnect: () => () => undefined,
+          commit: commitTheme,
+        }}
+        themeSource={themeSource}
+      >
+        <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} terminals={{ shells: NO_SHELLS }} />
+      </WindowAppearance>,
+    );
+    return {
+      commitTheme,
+      async change(theme: string) {
+        saved = snapshot(saved.revision + 1, theme);
+        await act(async () => {
+          changed?.(saved.revision);
+        });
+      },
+    };
+  }
+
+  async function openThemePicker(user: UserEvent) {
+    await user.click(screen.getByRole('button', { name: /^Search/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Search' });
+    await user.type(within(dialog).getByRole('combobox'), 'Change theme');
+    await within(dialog).findByRole('option', { name: 'Command: Change theme, Window' });
+    await user.keyboard('{Enter}');
+    return within(await screen.findByRole('dialog', { name: 'Change theme' }));
+  }
+
+  it('previews keyboard and pointer highlights without a write, restoring the newest saved theme on Escape or dismissal', async () => {
+    const user = userEvent.setup();
+    const { change, commitTheme } = mountThemeWindow();
+    await waitFor(() => expect(root).toHaveAttribute('data-ov-theme', 'light'));
+
+    const picker = await openThemePicker(user);
+    expect(picker.getByRole('combobox', { name: 'Search themes' })).toHaveFocus();
+    expect(picker.getByRole('option', { name: /^Theme: Light,/ })).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowUp}');
+    expect(root).toHaveAttribute('data-ov-theme', 'dark');
+    const obsidian = picker.getByRole('option', { name: /^Theme: Obsidian,/ });
+    await user.hover(obsidian);
+    expect(obsidian).toHaveAttribute('aria-selected', 'true');
+    expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
+
+    await change('carbon');
+    expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(root).toHaveAttribute('data-ov-theme', 'carbon');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Search/ })).toHaveFocus());
+
+    const openedAgain = await openThemePicker(user);
+    await user.keyboard('{ArrowDown}');
+    expect(root).toHaveAttribute('data-ov-theme', 'solarized-dark');
+    const query = openedAgain.getByRole('combobox');
+    await user.type(query, 'no matching theme');
+    expect(query).not.toHaveAttribute('aria-activedescendant');
+    expect(root).toHaveAttribute('data-ov-theme', 'carbon');
+    await user.clear(query);
+    await user.keyboard('{ArrowDown}');
+    expect(root).toHaveAttribute('data-ov-theme', 'solarized-dark');
+    fireEvent.pointerDown(screen.getByRole('dialog', { name: 'Change theme' }));
+    expect(root).toHaveAttribute('data-ov-theme', 'carbon');
+    expect(commitTheme).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes the personal theme from a plugin named user and previews the correct variant', async () => {
+    vi.stubGlobal('CSSStyleSheet', class {
+      css = '';
+
+      replaceSync(value: string) {
+        this.css = value;
+      }
+    });
+    const originalSheets = Object.getOwnPropertyDescriptor(document, 'adoptedStyleSheets');
+    Object.defineProperty(document, 'adoptedStyleSheets', { configurable: true, writable: true, value: [] });
+    const variant = {
+      id: 'night', name: 'Ice Night', scheme: 'dark', extends: 'builtin:void',
+      colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' },
+    } as const;
+    const family = { schema: 'omniview.theme/v1', contract: 3, id: 'ice', name: 'Ice', variants: [variant] } as const;
+    try {
+      const user = userEvent.setup();
+      mountThemeWindow({
+        ...emptyThemes,
+        read: async () => ({ revision: 'owned', owners: [
+          { ownerID: 'user', revision: 'plugin', families: [family] },
+          { ownerID: 'user', ownerKind: 'user', revision: 'personal', families: [{
+            ...family, variants: [{ ...variant, name: 'Ice Personal Night', extends: 'theme:plugin:user/ice/night' }],
+          }] },
+        ] }),
+      });
+      await waitFor(() => expect(root).toHaveAttribute('data-ov-theme', 'light'));
+      const picker = await openThemePicker(user);
+      await user.type(picker.getByRole('combobox'), 'Ice');
+      const installed = picker.getByRole('option', { name: /Ice Night, Installed · Dark/ });
+      const personal = picker.getByRole('option', { name: /Ice Personal Night, Yours · Dark/ });
+
+      fireEvent.pointerMove(installed, { clientX: 16, clientY: 16, pointerType: 'mouse' });
+      expect(root).toHaveAttribute('data-ov-theme', 'plugin:user/ice/night');
+      fireEvent.pointerMove(personal, { clientX: 16, clientY: 40, pointerType: 'mouse' });
+      expect(root).toHaveAttribute('data-ov-theme', 'user:ice/night');
+      await user.keyboard('{Escape}');
+      expect(root).toHaveAttribute('data-ov-theme', 'light');
+    } finally {
+      await act(async () => {
+        cleanup();
+      });
+      if (originalSheets) {
+        Object.defineProperty(document, 'adoptedStyleSheets', originalSheets);
+      } else {
+        Reflect.deleteProperty(document, 'adoptedStyleSheets');
+      }
+
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('confirms only the highlighted theme once, even when Enter and a click arrive before the write settles', async () => {
+    const user = userEvent.setup();
+    const { change, commitTheme } = mountThemeWindow();
+    const pending = Promise.withResolvers<boolean>();
+    commitTheme.mockReturnValue(pending.promise);
+    await waitFor(() => expect(root).toHaveAttribute('data-ov-theme', 'light'));
+
+    const picker = await openThemePicker(user);
+    await user.keyboard('{ArrowDown}{Enter}{Enter}');
+    expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
+    await user.click(picker.getByRole('option', { name: /^Theme: Carbon,/ }));
+    expect(commitTheme).toHaveBeenCalledExactlyOnceWith('obsidian', 'theme');
+
+    await change('obsidian');
+    await act(async () => {
+      pending.resolve(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
+    expect(commitTheme).toHaveBeenCalledExactlyOnceWith('obsidian', 'theme');
+  });
+});
+
 // What the plugins bring to the palette (C1c), through the real window: PluginHost over a plugin source the test changes, as the plugin store does when a plugin loads, is loaded again or does not load. The
 // palette's own parts are read in the DOM, as a person reads them. Each provider here is the plugin's own function: what the host does with it (registers it when the plugin is ready, takes it away with its
 // pending request when the plugin is not, reads its rows, runs its command) is what is under test; what the model does with candidates is the model's (shell/core/palette), and the rest of the host's wiring is palette.test.ts.
@@ -183,32 +362,31 @@ describe('the providers of the plugins, through the window', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
-  it('draws what a plugin that is ready brings in a section of its own, and opens a row in the tab on screen with Enter', async () => {
+  it('shows a ready plugin’s result and opens it in the active tab on Enter', async () => {
     const plugins = source([bringing('acme', 'Acme', { providers: { things: matching([widgetsRow('s1', 'Sprocket box')]) } })]);
     const { user } = open(plugins);
     await search(user, 'sprocket');
 
-    await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
-    expect(screen.getByRole('option', { name: 'Page: Sprocket box, Hardware' })).toHaveAttribute('aria-selected', 'true');
-    expect(within(screen.getByRole('dialog', { name: 'Search' })).getByText('Acme · Hardware')).toBeInTheDocument();
+    const result = await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    expect(result).toBeVisible();
+    expect(result).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{Enter}');
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(strip()).toEqual(['Gadgets*']);
   });
 
-  it('opens the same row on every run, whichever of two plugins that bring equal rows loaded first: their sections follow the rail, so Enter stays in the plugin the rail puts first (a race between two loads decided it)', async () => {
-    const first = bringing('acme', 'Acme', { providers: { things: matching([widgetsRow('a1', 'Sprocket box')]) } });
-    const second = bringing('bolt', 'Bolt', { providers: { things: matching([widgetsRow('b1', 'Sprocket box')]) } });
-    // Bolt is ready first and Acme, which the rail puts before it, after it. The window starts on Acme's page, as a session left it.
-    const plugins = source([loading(first), second]);
+  it.each(['Acme', 'Bolt'])('opens the rail’s first result on a score tie when %s loads first', async (readyFirst) => {
+    const first = bringing('acme', 'Acme', { providers: { things: matching([widgetsRow('a1', 'Sprocket box', 'Acme hardware')]) } });
+    const second = bringing('bolt', 'Bolt', { providers: { things: matching([widgetsRow('b1', 'Sprocket box', 'Bolt hardware')]) } });
+    const plugins = source(readyFirst === 'Acme' ? [first, loading(second)] : [loading(first), second]);
     const { user } = open(plugins, { session: startedOn([first, second]) });
     plugins.set([first, second]);
     await search(user, 'sprocket');
 
-    await screen.findAllByRole('option', { name: 'Page: Sprocket box, Hardware' });
-    expect(screen.getAllByRole('option').map((option) => option.getAttribute('data-palette-row')?.split('|')[0])).toEqual(['acme:things', 'bolt:things']);
-    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+    expect(optionNames()).toEqual(['Page: Sprocket box, Acme hardware', 'Page: Sprocket box, Bolt hardware']);
+    const list = screen.getByRole('listbox', { name: 'Results' });
+    expect(within(list).getByRole('option', { selected: true })).toHaveAccessibleName('Page: Sprocket box, Acme hardware');
     await user.keyboard('{Enter}');
 
     expect(strip()).toEqual(['Gadgets*']);
@@ -229,7 +407,7 @@ describe('the providers of the plugins, through the window', () => {
     expect(strip()).toEqual(wanted);
   });
 
-  it('asks a provider that answers on demand once the typing has been still, and shows its rows below the host\'s, as resources', async () => {
+  it('asks a provider that answers on demand once the typing has been still, and shows its resources', async () => {
     const lookup = vi.fn(async (query: string) => [widgetsRow('l1', `${query} found`, 'Lookup')]);
     const plugins = source([bringing('acme', 'Acme', { providers: { lookups: { kind: 'search', section: 'Lookups', search: lookup } } })]);
     const { user } = open(plugins);
@@ -243,13 +421,15 @@ describe('the providers of the plugins, through the window', () => {
   it.each([
     ['is loaded again', loading],
     ['does not load', failed],
-  ])('takes a plugin\'s section and its pending request away when the plugin %s, and the palette stays as it was for the rest', async (_name, leave) => {
+  ])('takes a plugin’s results and its pending request away when the plugin %s, and leaves the other results', async (_name, leave) => {
     let signal: AbortSignal | undefined;
     const pending = bringing('acme', 'Acme', {
       providers: {
         things: matching([widgetsRow('s1', 'Sprocket box')]),
         lookups: { kind: 'search', section: 'Lookups', search: async (_query, _scope, given) => {
-          signal = given; return new Promise<never>(() => undefined); 
+          const first = signal === undefined;
+          signal = given;
+          return first ? [] : new Promise<never>(() => undefined);
         } },
       },
     });
@@ -257,9 +437,12 @@ describe('the providers of the plugins, through the window', () => {
     const plugins = source([pending, other]);
     const { user } = open(plugins);
     await search(user, 'sprocket');
-    await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    const row = await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    const first = signal;
+    await user.keyboard('{Backspace}');
+    expect(row).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => {
-      expect(signal).toBeDefined();
+      expect(signal).not.toBe(first);
     });
     expect(signal?.aborted).toBe(false);
 
@@ -271,10 +454,10 @@ describe('the providers of the plugins, through the window', () => {
     expect(signal?.aborted).toBe(true);
     expect(optionNames()).toContain('Page: Sprocket crate, Storage');
     expect(screen.getByRole('dialog', { name: 'Search' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox')).toHaveValue('sprocket');
+    expect(screen.getByRole('combobox')).toHaveValue('sprocke');
   });
 
-  it('brings the section back when the plugin is ready again, without a keystroke', async () => {
+  it('shows the results again when the plugin is ready, without a keystroke', async () => {
     const west = bringing('acme', 'Acme', { providers: { things: matching([widgetsRow('s1', 'Sprocket box')]) } });
     const plugins = source([west]);
     const { user } = open(plugins);
@@ -343,14 +526,51 @@ describe('the providers of the plugins, through the window', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('still loads a plugin written before the palette, and draws the window as it always did: the palette lists the host\'s sources and no section of the plugin\'s', async () => {
+  it('gives a plugin\'s command a handle with no ports member, though a page of the same plugin in a connection has one: a command runs from the palette and not from a page, so a member that could only refuse is left out (PF1)', async () => {
+    const run = vi.fn<PaletteCommandV1['run']>();
+    const seen: ContextV1[] = [];
+    const entry: PluginEntry = {
+      id: 'acme',
+      name: 'Acme plugin',
+      phase: 'ready',
+      contribution: acme({
+        pages: {
+          widgets: widgetPage('Widgets', (context) => {
+            seen.push(context);
+            return answering([])(context);
+          }),
+        },
+        palette: {
+          providers: { things: { kind: 'match', section: 'Hardware', filter: 'goto', match: () => [{ id: 'r1', label: 'Reset sprockets', icon: 'refresh', command: { id: 'reset' } }] } },
+          commands: { reset: { run } },
+        },
+      }),
+    };
+    const networker: PortForwardNetwork = { start: vi.fn(async () => Promise.resolve({ id: 'forward-1', local_port: 9090 })), stop: vi.fn(async () => Promise.resolve(undefined)), onClosed: () => () => undefined };
+    const { user } = open(source([entry]), { networker, link: { plugin: 'acme', page: 'widgets', connection: 'north', params: {} }, session: undefined });
+    await waitFor(() => {
+      expect(seen.at(-1)?.panel).toBeDefined();
+    });
+    // The window can forward, in the connection the page is read in.
+    expect(seen.at(-1)?.panel?.ports?.forward).toBeTypeOf('function');
+
+    await search(user, 'reset sprockets');
+    await screen.findByRole('option', { name: 'Command: Reset sprockets' });
+    await user.keyboard('{Enter}');
+
+    expect(run).toHaveBeenCalledTimes(1);
+    const given = run.mock.calls[0]?.[1];
+    expect(given?.panel?.logs.open).toBeTypeOf('function');
+    expect(given?.panel?.ports).toBeUndefined();
+    expect(networker.start).not.toHaveBeenCalled();
+  });
+
+  it('finds a sidebar page of a plugin that predates palette providers', async () => {
     const plugins = source([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }]);
     const { user } = open(plugins);
     await search(user, 'gadgets');
 
-    await screen.findByRole('option', { name: /^Page: Gadgets/ });
-    expect(screen.queryAllByRole('group').map((group) => group.getAttribute('aria-labelledby')).filter((id) => id !== null)).toHaveLength(1);
-    expect(optionNames().filter((name) => name?.startsWith('Resource:'))).toEqual([]);
+    expect(optionNames()).toEqual(['Page: Gadgets, Group']);
     expect(strip()).toEqual(['Widgets*']);
   });
 
@@ -361,8 +581,8 @@ describe('the providers of the plugins, through the window', () => {
     const user = userEvent.setup();
     const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} session={startedOn(plugins.getSnapshot())} />, { reactStrictMode: true });
     await search(user, 'sprocket');
-    await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
-    expect(screen.getAllByText('Acme · Hardware')).toHaveLength(1);
+    const list = screen.getByRole('listbox', { name: 'Results' });
+    expect(within(list).getByRole('option', { name: 'Page: Sprocket box, Hardware' })).toBeVisible();
 
     view.unmount();
 
@@ -372,7 +592,7 @@ describe('the providers of the plugins, through the window', () => {
         palette.store.open({ kind: 'goto' });
         palette.store.setQuery('sprocket');
       });
-      expect(palette.store.getSnapshot().sections.map((section) => section.id).filter((id) => id.includes(':'))).toEqual([]);
+      expect(palette.store.getSnapshot().rows.map((row) => row.title.text)).not.toContain('Sprocket box');
     }
   });
 });
@@ -395,7 +615,7 @@ describe('the keywords of a plugin\'s sidebar, through the window', () => {
   function open(plugins: readonly PluginEntry[]) {
     const user = userEvent.setup();
     const source = { getSnapshot: () => plugins, subscribe: () => () => undefined };
-    render(<PluginHost plugins={source} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} session={startedOn(plugins)} />);
+    render(<PluginHost plugins={source} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} session={startedOn(plugins)} terminals={{ shells: NO_SHELLS }} />);
     return {
       user,
       search: async (text: string) => {

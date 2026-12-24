@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ListPageDefinition, ListSource } from './definition';
+import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { deriveListView, normalizeSearch, type ListQuery } from './view';
 
 // The page is plugin-agnostic, so the tests are too: invented items and an invented state word.

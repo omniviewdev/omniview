@@ -151,6 +151,7 @@ describe('extension diagnostics capture', () => {
     registry.getExtensionPoint('test/point')!.register({ id: 'shared', plugin: 'test', label: 'Quarantined', value: null });
     registry.getExtensionPoint(RESOURCE_SIDEBAR_EXTENSION_POINT_ID)!.register({ id: 'shared', plugin: 'other', label: 'Unaffected', value: null, meta: { pluginId: 'other', resourceKey: 'v1/Pod' } });
     const snapshot = captureExtensionSnapshot(registry, service, { windowName: 'main' });
+    expect(snapshot.plugins).toContainEqual(expect.objectContaining({ id: 'test', phase: 'ready', loadedAt: 123 }));
     expect(snapshot.points[0].owner).toBe('unknown');
     expect(snapshot.points[0].contributions[0]).toMatchObject({ status: 'quarantined', crashCount: 3, source: 'legacy-sidebar', resourceKey: 'secret/Resource' });
     expect(snapshot.points[1].contributions[0]).toMatchObject({ status: 'registered', crashCount: 0, source: 'registry' });

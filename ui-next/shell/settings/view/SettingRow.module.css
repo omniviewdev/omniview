@@ -1,10 +1,105 @@
-/* The list owns the separators between rows, as the mock's does (`.setting-row + .setting-row--setting`, base.css 1541): a row carries none of its own, so its height is its content's and nothing else. */
+/* A row draws its own divider (`divider`), the kit's, from its start to the pane's edge. */
 @layer ov.shell {
   .row {
     min-inline-size: 0;
   }
 
-  .row + .row {
-    box-shadow: inset 0 1px 0 var(--ov-border-subtle);
+  /* The control and a help mark after it: the control takes the room, the mark keeps its own. */
+  .withHelp {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .grow {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .choices {
+    display: grid;
+    gap: var(--ov-spacing-2);
+    min-inline-size: 0;
+  }
+
+  .color {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .swatch {
+    --_color: transparent;
+
+    flex: none;
+    box-sizing: border-box;
+    inline-size: var(--ov-glyph-size);
+    block-size: var(--ov-glyph-size);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--_color);
+  }
+
+  .swatch[data-empty='true'] {
+    background-color: transparent;
+    border-style: dashed;
+  }
+
+  .list {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    inline-size: 100%;
+    max-inline-size: var(--ov-settings-control-max);
+    min-inline-size: 0;
+  }
+
+  .listEntry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--ov-spacing-4);
+  }
+
+  .listEntry > textarea {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    min-block-size: var(--ov-control-height);
+    margin: 0;
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a field's fill, as FormControl's (`--_bg`, control.module.css); fields move to the cover together, not one by one */
+    background: var(--ov-bg-island);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+    resize: vertical;
+  }
+
+  .listEntry > [data-mono] {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+
+  .listEntry > textarea::placeholder {
+    color: var(--ov-fg-muted);
+  }
+
+  .listEntry > textarea:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .listEntry > textarea[aria-invalid='true'] {
+    border-color: var(--ov-error-control-inactive);
+    outline-color: var(--ov-error-control);
+  }
+
+  .listEntry > textarea[aria-disabled='true'] {
+    border-color: var(--ov-border-disabled);
+    color: var(--ov-fg-disabled);
   }
 }

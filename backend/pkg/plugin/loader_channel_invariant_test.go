@@ -100,14 +100,23 @@ func goPluginClientUses(fset *token.FileSet, file *ast.File, local string) []goP
 }
 
 // TestHostLaunchesPluginsThroughOneClientWithAutoMTLS keeps a second launch path
-// from bypassing the channel's authentication: non-test code of the module has
+// from bypassing the channel's authentication: non-test code of the host has
 // exactly one use of go-plugin's NewClient, and its configuration sets
 // AutoMTLS: true. The behavioural tests all go through createBackend, so they
 // cannot notice a new loader that builds its own client.
+//
+// The host is the module except scripts/. A tool there is run by hand, ships in
+// no build, and starts only the plugin it has just built, in a sandbox of its
+// own: it is not a launch path of the host. It cannot use the host's launch
+// either: createBackend is a method of the plugin manager (state root, log
+// manager, telemetry) and builds the plugin's environment itself.
+// scripts/links/estate-eks-small, which replays recorded AWS answers through the
+// AWS plugin, is such a tool.
 func TestHostLaunchesPluginsThroughOneClientWithAutoMTLS(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	require.NoError(t, err)
 	require.FileExists(t, filepath.Join(root, "go.mod"), "the module root moved")
+	scripts := filepath.Join(root, "scripts")
 
 	var uses []goPluginClientUse
 	fset := token.NewFileSet()
@@ -118,6 +127,9 @@ func TestHostLaunchesPluginsThroughOneClientWithAutoMTLS(t *testing.T) {
 		if entry.IsDir() {
 			switch entry.Name() {
 			case ".git", "node_modules", "dist":
+				return filepath.SkipDir
+			}
+			if path == scripts {
 				return filepath.SkipDir
 			}
 			return nil

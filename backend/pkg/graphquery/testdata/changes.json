@@ -1,0 +1,321 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false,
+    "skipped": []
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "nodes": [
+    {
+      "kind": "added",
+      "at": "1700000000000001",
+      "atGap": "",
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "nodes",
+            "scope": [],
+            "id": "node-1"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"nodes\",[],\"node-1\"]"
+      },
+      "depth": 1
+    },
+    {
+      "kind": "added",
+      "at": "1700000000000003",
+      "atGap": "",
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "replicasets",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "rs-1"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"replicasets\",[[\"namespace\",\"default\"]],\"rs-1\"]"
+      },
+      "depth": -1
+    },
+    {
+      "kind": "added",
+      "at": "1700000000000005",
+      "atGap": "",
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-0"
+          },
+          "incarnation": "uid-web-0"
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+      },
+      "depth": 0
+    },
+    {
+      "kind": "modified",
+      "at": "1700000001000007",
+      "atGap": "",
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-0"
+          },
+          "incarnation": "uid-web-0"
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+      },
+      "depth": 0
+    },
+    {
+      "kind": "modified",
+      "at": "1700000002000008",
+      "atGap": "",
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-0"
+          },
+          "incarnation": "uid-web-0"
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+      },
+      "depth": 0
+    },
+    {
+      "kind": "modified",
+      "at": "1700000003000009",
+      "atGap": "",
+      "resource": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-0"
+          },
+          "incarnation": "uid-web-0"
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+      },
+      "depth": 0
+    }
+  ],
+  "edges": [
+    {
+      "kind": "added",
+      "at": "1700000000000005",
+      "atGap": "",
+      "source": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "replicasets",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "rs-1"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"replicasets\",[[\"namespace\",\"default\"]],\"rs-1\"]"
+      },
+      "target": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-0"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+      },
+      "type": "owns",
+      "label": "",
+      "sense": "inverse",
+      "origin": "stored",
+      "depth": 0
+    },
+    {
+      "kind": "added",
+      "at": "1700000000000005",
+      "atGap": "",
+      "source": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "pods",
+            "scope": [
+              {
+                "dimension": "namespace",
+                "value": "default"
+              }
+            ],
+            "id": "web-0"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+      },
+      "target": {
+        "pluginID": "kubernetes",
+        "route": {
+          "connection": "c1"
+        },
+        "reference": {
+          "address": {
+            "provider": "kubernetes",
+            "authority": "authority:c1",
+            "type": "nodes",
+            "scope": [],
+            "id": "node-1"
+          }
+        },
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"nodes\",[],\"node-1\"]"
+      },
+      "type": "runs_on",
+      "label": "",
+      "sense": "forward",
+      "origin": "stored",
+      "depth": 0
+    }
+  ],
+  "runs": [
+    {
+      "runID": "run-1",
+      "actionID": "restart",
+      "actorKind": "agent",
+      "sessionLabel": "a1b2c3d4",
+      "started": "1700000004000010",
+      "finished": "1700000004000010",
+      "outcome": "succeeded",
+      "incomplete": false,
+      "links": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "c1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority:c1",
+                "type": "pods",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "default"
+                  }
+                ],
+                "id": "web-0"
+              },
+              "incarnation": "uid-web-0"
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-0\"]"
+          },
+          "role": "target",
+          "disposition": ""
+        }
+      ],
+      "at": "1700000004000011"
+    }
+  ]
+}

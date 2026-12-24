@@ -1,5 +1,4 @@
 export * from './useResource';
-export * from './useResourceAreaComponent';
 export * from './useResourceGroups';
 export * from './useResourceSearch';
 export * from './useResourceType';
@@ -11,6 +10,3 @@ export * from './useEditorSchema';
 export * from './useSchemaFields';
 export * from './useSourceStates';
 export * from './useActiveSyncs';
-export * from './useRelatedResources';
-export * from './useDependencyTree';
-export * from './useResourceGraph';

@@ -1,0 +1,14 @@
+@layer ov.components {
+  .stepper {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+  }
+
+  /* A select in the controls row takes the width of its longest option, not the 200 px of a settings row. */
+  .select {
+    display: inline-flex;
+    flex: none;
+    inline-size: 96px;
+  }
+}

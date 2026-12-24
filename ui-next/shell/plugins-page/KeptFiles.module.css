@@ -1,0 +1,26 @@
+/* The files a recovery kept, at the foot of the list: it takes what it needs, and scrolls in itself where that is much. */
+@layer ov.shell {
+  .kept {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    max-block-size: 40%;
+    padding: var(--ov-spacing-8);
+    overflow-y: auto;
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .plugin {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    align-items: flex-start;
+  }
+
+  .folder {
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--ov-fg-muted);
+  }
+}

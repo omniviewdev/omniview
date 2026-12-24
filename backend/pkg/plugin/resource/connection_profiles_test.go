@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 func profileTestConnection(id, endpoint string) types.Connection {
@@ -252,7 +253,7 @@ func TestConnectionProfileCommitRollsBackOnDiskFailure(t *testing.T) {
 				return nil
 			}
 			provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return active.Upserts, nil }
-			_, err = applyDesiredConnections(context.Background(), provider, store, previous, next)
+			_, err = applyDesiredConnections(context.Background(), provider, store, formerClaims{}, previous, next)
 			require.Error(t, err)
 			require.Equal(t, 2, applies)
 			require.NotContains(t, err.Error(), "private")
@@ -274,7 +275,7 @@ func TestConnectionProfileSourceRejectionDoesNotPersist(t *testing.T) {
 	provider.ApplyConnectionOverlayFunc = func(context.Context, resourcev2.ConnectionOverlay) error {
 		return errors.New("private endpoint detail")
 	}
-	_, err = applyDesiredConnections(context.Background(), provider, store, emptyDesiredConnections(), emptyDesiredConnections())
+	_, err = applyDesiredConnections(context.Background(), provider, store, formerClaims{}, emptyDesiredConnections(), emptyDesiredConnections())
 	require.Error(t, err)
 	require.Equal(t, "CONFLICT", resourcev2.ErrorCode(err))
 	_, err = store.Stat(connectionProfileStoreName)
@@ -318,7 +319,7 @@ func TestConnectionProfileEmptyEffectiveSnapshotIsKnown(t *testing.T) {
 	require.NoError(t, err)
 	provider := connectionOverlayTestProvider()
 	provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, nil }
-	effective, err := applyDesiredConnections(context.Background(), provider, store, emptyDesiredConnections(), emptyDesiredConnections())
+	effective, err := applyDesiredConnections(context.Background(), provider, store, formerClaims{}, emptyDesiredConnections(), emptyDesiredConnections())
 	require.NoError(t, err)
 	require.NotNil(t, effective)
 	require.Empty(t, effective)

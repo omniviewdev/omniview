@@ -16,6 +16,7 @@ export {
     Info,
     Kind,
     OpenRequest,
+    ReportLaunch,
     SettingsState,
     WindowClosedEvent,
     WindowsChangedEvent

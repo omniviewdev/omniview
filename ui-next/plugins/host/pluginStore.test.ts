@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BundleTimeoutError } from '../loader/failure';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme } from '../testing';
-import { PluginStore, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';
+import { PluginStore, sameLoad, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';
 
 // The store with an injected loader: what a load comes to, one at a time, in a bounded pool, and a retry that supersedes a stale answer. No bundle, no browser.
 
@@ -28,6 +28,68 @@ function deps(importBundle: LoaderDeps['importBundle']): LoaderDeps & { cleared:
 const entry = (store: PluginStore, id: string): PluginEntry | undefined => store.getSnapshot().find((candidate) => candidate.id === id);
 
 describe('load', () => {
+  it('a new generation reloads the page', async () => {
+    const loader = deps(async () => good());
+    const importBundle = vi.spyOn(loader, 'importBundle');
+    const store = new PluginStore(loader);
+    const one = { ...descriptor('acme'), generation: 'one' };
+
+    await store.load(one);
+    await store.load({ ...one });
+
+    expect(importBundle).toHaveBeenCalledOnce();
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'one' });
+
+    await store.load({ ...one, generation: 'two' });
+
+    expect(loader.cleared).toEqual(['acme']);
+    expect(importBundle).toHaveBeenCalledTimes(2);
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'two' });
+  });
+
+  it('keeps the latest resource capability when a bundle is already loading for the same generation', async () => {
+    const pending = Promise.withResolvers<unknown>();
+    const loader = deps(async () => pending.promise);
+    const importBundle = vi.spyOn(loader, 'importBundle');
+    const store = new PluginStore(loader);
+    const plugin = descriptor('acme');
+
+    const loading = store.load(plugin);
+    await store.load({ ...plugin, resourceProvider: false });
+    pending.resolve(good());
+    await loading;
+
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', resourceProvider: false });
+    await store.load({ ...plugin, resourceProvider: true });
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', resourceProvider: true });
+    expect(importBundle).toHaveBeenCalledOnce();
+  });
+
+  it('drops the answer of a load still in flight for a generation that a newer one replaced', async () => {
+    const pending = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<AbortSignal>();
+    const answers = [pending.promise, Promise.resolve(good())];
+    const loader = deps(async (_id, _dev, signal) => {
+      if (answers.length === 2) {
+        started.resolve(signal);
+      }
+
+      return answers.shift();
+    });
+    const store = new PluginStore(loader);
+    const one = { ...descriptor('acme'), generation: 'one' };
+
+    const old = store.load(one);
+    const signal = await started.promise;
+    await store.load({ ...one, generation: 'two' });
+    expect(signal.aborted).toBe(true);
+    pending.resolve({ plugin: {} });
+    await old;
+
+    expect(loader.cleared).toEqual(['acme']);
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'two' });
+  });
+
   it('shows the plugin as loading at once and ready with its contribution when the bundle admits', async () => {
     const release = Promise.withResolvers<unknown>();
     const store = new PluginStore(deps(async () => release.promise));
@@ -59,6 +121,26 @@ describe('load', () => {
     expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'contract', detail: 'the bundle exports no contributionV1' } });
   });
 
+  it('binds status declarations to their installed owner without reserving local ids across loads', async () => {
+    const store = new PluginStore(deps(async (id) => ({
+      [CONTRIBUTION_EXPORT_V1]: acme({
+        statusRefinements: [{ owner: id === 'foreign' ? 'acme' : id, id: 'status-stalled', refines: 'status-error' }],
+      }),
+    })));
+
+    await store.load({ ...descriptor('acme'), generation: 'one' });
+    await store.load(descriptor('other'));
+    await store.load(descriptor('foreign'));
+    await store.load({ ...descriptor('acme'), generation: 'two' });
+
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'two' });
+    expect(entry(store, 'other')).toMatchObject({ phase: 'ready' });
+    expect(entry(store, 'foreign')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'contract', detail: 'statusRefinements[0].owner must match the installed plugin ID "foreign"' },
+    });
+  });
+
   it('is a timeout failure when the loader says so', async () => {
     const store = new PluginStore(deps(async () => Promise.reject(new BundleTimeoutError(30_000))));
 
@@ -75,6 +157,79 @@ describe('load', () => {
     await store.load(descriptor('acme'));
 
     expect(importBundle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a plugin linked to its source tree', () => {
+  const linked = { ...descriptor('acme'), dev: true };
+
+  it('is imported from its dev server, and an installed plugin is not', async () => {
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => good());
+    const store = new PluginStore(deps(importBundle));
+
+    await store.load(linked);
+    await store.load(descriptor('other'));
+
+    expect(importBundle.mock.calls.map(([id, dev]) => [id, dev])).toEqual([['acme', true], ['other', false]]);
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', dev: true });
+  });
+
+  it('is imported from its dev server again by a retry, and by the load after the host restarted it', async () => {
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => Promise.reject(new Error('Failed to fetch')));
+    const store = new PluginStore(deps(importBundle));
+    await store.load(linked);
+    importBundle.mockImplementation(async () => good());
+    await store.retry(linked);
+
+    store.unload('acme', 'reloaded');
+    await store.revive('acme');
+
+    expect(importBundle.mock.calls.map(([, dev]) => dev)).toEqual([true, true, true]);
+  });
+
+  it('is held as loading and imported from nothing while its dev server has not answered, and loads under its first generation when it has', async () => {
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => good());
+    const store = new PluginStore(deps(importBundle));
+
+    await store.load({ ...linked, pending: true });
+    await store.load({ ...linked, pending: true });
+
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'loading', dev: true });
+    expect(importBundle).not.toHaveBeenCalled();
+
+    await store.load({ ...linked, generation: 'one' });
+
+    expect(importBundle).toHaveBeenCalledOnce();
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'one' });
+  });
+
+  it('is held as loading, and no longer as the failure it had, when its dev server is answering again', async () => {
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => Promise.reject(new Error('Failed to fetch')));
+    const store = new PluginStore(deps(importBundle));
+    await store.load(linked);
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed' });
+
+    await store.load({ ...linked, pending: true });
+
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'loading' });
+    expect(importBundle).toHaveBeenCalledOnce();
+  });
+
+  it('is forgotten when the host says it has no page, and what was on its way is never ready', async () => {
+    const release = Promise.withResolvers<unknown>();
+    const loader = deps(async () => release.promise);
+    const store = new PluginStore(loader);
+    const loading = store.load(linked);
+
+    store.retract('acme');
+    release.resolve(good());
+    await loading;
+
+    expect(entry(store, 'acme')).toBeUndefined();
+    expect(loader.cleared).toEqual(['acme']);
+    expect(() => {
+      store.retract('unknown');
+    }).not.toThrow();
   });
 });
 
@@ -98,11 +253,20 @@ describe('retry', () => {
   it('drops the answer of a load that a retry superseded', async () => {
     const first = Promise.withResolvers<unknown>();
     const second = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<AbortSignal>();
     const answers = [first, second];
-    const store = new PluginStore(deps(async () => answers.shift()!.promise));
+    const store = new PluginStore(deps(async (_id, _dev, signal) => {
+      if (answers.length === 2) {
+        started.resolve(signal);
+      }
+
+      return answers.shift()!.promise;
+    }));
 
     const stale = store.load(descriptor('acme'));
+    const signal = await started.promise;
     const fresh = store.retry(descriptor('acme'));
+    expect(signal.aborted).toBe(true);
     second.resolve({ [CONTRIBUTION_EXPORT_V1]: acme({ plugin: { name: 'Newer' } }) });
     await fresh;
     first.resolve({ [CONTRIBUTION_EXPORT_V1]: acme({ plugin: { name: 'Older' } }) });
@@ -189,7 +353,7 @@ const CRASHED = 'The plugin process stopped unexpectedly, so its pages can\'t lo
 /** A store with these plugins loaded and ready. `read` changes what the bundles answer from then on. */
 async function loaded(...ids: readonly string[]) {
   let reading: LoaderDeps['importBundle'] = async () => good();
-  const loader = deps(async (id) => reading(id));
+  const loader = deps(async (id, dev, signal) => reading(id, dev, signal));
   const store = new PluginStore(loader);
   for (const id of ids) {
     await store.load(descriptor(id));
@@ -391,5 +555,88 @@ describe('a plugin that goes and comes back', () => {
     await store.load(descriptor('acme'));
 
     expect(entry(store, 'acme')).toMatchObject({ phase: 'ready' });
+  });
+});
+
+// The order of the host's rail is told to the store (`arrange`): each entry carries its place, from the moment it is made, and nothing is loaded or unloaded by it.
+describe('arrange', () => {
+  const placesOf = (store: PluginStore) => Object.fromEntries(store.getSnapshot().map((one) => [one.id, one.place]));
+
+  it('gives each entry its place in the order, and an entry the order does not name has none', async () => {
+    const store = new PluginStore(deps(async () => good()));
+    await Promise.all([store.load(descriptor('a')), store.load(descriptor('b')), store.load(descriptor('c'))]);
+    store.arrange(['c', 'a', 'gone']);
+    expect(placesOf(store)).toEqual({ a: 1, b: undefined, c: 0 });
+    expect(entry(store, 'b')).toMatchObject({ phase: 'ready' });
+    expect('place' in (entry(store, 'b') ?? {})).toBe(false);
+  });
+
+  it('keeps the place of an entry across what changes it: a plugin that loads, fails, is unloaded and loads again is where the host put it', async () => {
+    const loader = deps(async () => good());
+    const store = new PluginStore(loader);
+    store.arrange(['b', 'a']);
+    expect(store.getSnapshot()).toEqual([]);
+
+    await store.load(descriptor('a'));
+    expect(entry(store, 'a')?.place).toBe(1);
+    store.unload('a', 'crashed');
+    expect(entry(store, 'a')).toMatchObject({ phase: 'failed', place: 1 });
+    await store.revive('a');
+    expect(entry(store, 'a')).toMatchObject({ phase: 'ready', place: 1 });
+  });
+
+  it('tells the subscribers once, and only of the entries that moved: the entry of a plugin that did not move is the same object', async () => {
+    const store = new PluginStore(deps(async () => good()));
+    await Promise.all([store.load(descriptor('a')), store.load(descriptor('b'))]);
+    store.arrange(['a', 'b']);
+    const before = store.getSnapshot();
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    store.arrange(['a', 'b']);
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.getSnapshot()).toBe(before);
+
+    store.arrange(['a', 'c', 'b']);
+    expect(listener).toHaveBeenCalledOnce();
+    const after = store.getSnapshot();
+    expect(after.find((one) => one.id === 'a')).toBe(before.find((one) => one.id === 'a'));
+    expect(after.find((one) => one.id === 'b')?.place).toBe(2);
+  });
+
+  it('loads and unloads nothing: no bundle is imported or cleared by an order', async () => {
+    const loader = deps(async () => good());
+    const store = new PluginStore(loader);
+    await store.load(descriptor('a'));
+    const imported = vi.spyOn(loader, 'importBundle');
+    store.arrange(['a']);
+    store.arrange([]);
+    expect(imported).not.toHaveBeenCalled();
+    expect(loader.cleared).toEqual([]);
+    expect(entry(store, 'a')).toMatchObject({ phase: 'ready' });
+  });
+
+  it('is another entry object for the same load: `sameLoad` tells a plugin that was put elsewhere from a load that ended', async () => {
+    const store = new PluginStore(deps(async () => good()));
+    const one = { ...descriptor('a'), generation: 'one' };
+    await store.load(one);
+    store.arrange(['a']);
+    const held = entry(store, 'a')!;
+    store.arrange(['b', 'a']);
+    const moved = entry(store, 'a');
+    expect(moved).not.toBe(held);
+    expect(sameLoad(moved, held)).toBe(true);
+
+    // Its icon changing is no other load either.
+    await store.load({ ...one, iconUrl: '/_/plugins/a/icon?v=2' });
+    expect(entry(store, 'a')).not.toBe(moved);
+    expect(sameLoad(entry(store, 'a'), held)).toBe(true);
+
+    await store.load({ ...one, generation: 'two' });
+    expect(entry(store, 'a')).toMatchObject({ phase: 'ready' });
+    expect(sameLoad(entry(store, 'a'), held)).toBe(false);
+    store.unload('a', 'crashed');
+    expect(sameLoad(entry(store, 'a'), held)).toBe(false);
+    expect(sameLoad(undefined, held)).toBe(false);
   });
 });

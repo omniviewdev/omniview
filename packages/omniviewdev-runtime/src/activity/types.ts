@@ -1,4 +1,5 @@
-import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
+import type { ActionCancellation, ActionEffect, ActionOrigin, ActionOutcome, ActionScope } from '../action/types';
+import type { AccessRoute, ActionRequest, ResourceReference, TypeActionTarget, Value } from '../resource/v2/domain';
 
 export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
 export type ActivityProgress =
@@ -19,7 +20,9 @@ export type ResourceNavigationIntent = {
   reference: ResourceReference;
   representation: string;
 };
-export type ResourceActionIntent = { pluginID: string; request: ActionRequest };
+type ProposalOf<Request> = Request extends ActionRequest ? Omit<Request, 'expectedDescriptor' | 'operationId'> : never;
+export type ResourceActionProposal = ProposalOf<ActionRequest>;
+export type ResourceActionIntent = { pluginID: string; request: ResourceActionProposal };
 export type ActivityAction =
   | { id: string; kind: 'navigate-resource'; label: string; target: ResourceNavigationIntent }
   | { id: string; kind: 'resource-action'; label: string; intent: ResourceActionIntent }
@@ -37,8 +40,22 @@ export type ActivitySource = {
   connectionID?: string;
   resource?: ResourceNavigationIntent;
 };
-export type TaskState =
-  'starting' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+export type TaskState = 'starting' | 'running' | 'paused' | ActionOutcome;
+
+/** Attribution supplied by the host, never by activity producers. Only the host's own window receives a session or grant label. */
+export type ActivityActor =
+  | { readonly kind: 'you' }
+  | { readonly kind: 'agent'; readonly sessionLabel?: string | undefined }
+  | { readonly kind: 'automation'; readonly sessionLabel?: string | undefined };
+
+export interface ActionPin {
+  id: string;
+  label: string;
+  streaming?: boolean;
+  effect: ActionEffect;
+  scope: ActionScope;
+  digest: string;
+}
 export type ActivityRecord = {
   id: string;
   revision: number;
@@ -48,11 +65,25 @@ export type ActivityRecord = {
   createdAt: string;
   updatedAt: string;
   observedAt?: string;
+  finishedAt?: string;
   parentId?: string;
   presentation: ActivityPresentation;
+  readonly actor?: ActivityActor;
+  readonly origin?: ActionOrigin;
+  action?: ActionPin;
+  readonly retryRootId?: string;
+  readonly attempt?: number;
+  readonly retryEligible?: boolean;
+  readonly retrySuperseded?: boolean;
+  readonly typeTarget?: TypeActionTarget;
+  readonly batchSize?: number;
+  readonly batchChild?: boolean;
+  readonly batchSkipped?: boolean;
+  data?: Value;
   task?: {
     state: TaskState;
     cancellation: 'unsupported' | 'available' | 'requested' | 'acknowledged';
+    cancelEffect?: ActionCancellation;
     unknownReason?: string;
   };
   alert?: {
@@ -65,7 +96,7 @@ export type ActivityRecord = {
   visibility: { collapsed: boolean; toastDismissed: boolean; read: boolean };
 };
 export type ActivitySnapshot = { revision: number; records: ActivityRecord[] };
-export type ActivityChange = { revision: number; record?: ActivityRecord; removedIds?: string[] };
+export type ActivityChange = { revision: number; records?: ActivityRecord[]; removedIds?: string[] };
 export type ActivitySubscription = { id: string; snapshot: ActivitySnapshot };
 export type ActivityObservationError = { id: string; pluginID: string; message: string };
 export type ActivitySpec = {
@@ -100,7 +131,6 @@ export type StartResourceActionRequest = {
   pluginID: string;
   request: ActionRequest;
   presentation: ActivityPresentation;
-  parentId?: string;
 };
 export type ActivityFilter = 'all' | 'active' | 'attention';
 /** Callbacks are trusted, same-session UI behavior. They never cross the host bridge. */

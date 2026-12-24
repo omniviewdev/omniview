@@ -7,13 +7,92 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as lifecycle$0 from "../lifecycle/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as config$0 from "../../../../../plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as types$0 from "../../../../../plugin-sdk/pkg/types/models.js";
+import * as capability$0 from "../../../../../plugin-sdk/pkg/types/capability/models.js";
+
+/**
+ * ArchiveProvenance is an install receipt issued by the host, never by plugin.yaml.
+ * A zero receipt means that the origin of this installation was not recorded.
+ */
+export class ArchiveProvenance {
+    "kind": string;
+    "registryID"?: string;
+    "registryName"?: string;
+    "registryURL"?: string;
+    "verifiedSHA256"?: string;
+
+    /** Creates a new ArchiveProvenance instance. */
+    constructor($$source: Partial<ArchiveProvenance> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArchiveProvenance instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArchiveProvenance {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArchiveProvenance($$parsedSource as Partial<ArchiveProvenance>);
+    }
+}
+
+/**
+ * ExtensionSource is the extension manifest of one load of a running plugin. Generation is a random token the host
+ * issues on every load: a reload, an update or a rebuild gives the plugin a new one, and everything bound to the old
+ * one is dropped. It carries static facts, not authority to load or run a module.
+ */
+export class ExtensionSource {
+    "generation": string;
+    "manifest"?: string;
+    "error"?: string;
+
+    /** Creates a new ExtensionSource instance. */
+    constructor($$source: Partial<ExtensionSource> = {}) {
+        if (!("generation" in $$source)) {
+            this["generation"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ExtensionSource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ExtensionSource {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ExtensionSource($$parsedSource as Partial<ExtensionSource>);
+    }
+}
+
+/**
+ * IDRefusal is why the host refused a plugin by its ID: the sentence of the rule that the ID breaks (ident.CheckPluginID), which holds no text of the ID. It rides the plugin's inventory entry
+ * (PluginInfo.IDRefused); the event that tells the window the load failed carries only a code (plugin.UnloadIDRefused).
+ */
+export class IDRefusal {
+    "rule": string;
+
+    /** Creates a new IDRefusal instance. */
+    constructor($$source: Partial<IDRefusal> = {}) {
+        if (!("rule" in $$source)) {
+            this["rule"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IDRefusal instance from a string or object.
+     */
+    static createFrom($$source: any = {}): IDRefusal {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new IDRefusal($$parsedSource as Partial<IDRefusal>);
+    }
+}
 
 /**
  * Incompatibility is why the host refused a plugin by protocol number, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
@@ -29,6 +108,17 @@ export class Incompatibility {
      * Accepted is the range of plugin protocols this host runs.
      */
     "accepted": ProtocolRange;
+
+    /**
+     * Wire says that the plugin's protocol is one of these and what it answered or reported over it is of another host's build: it refused the resource wire, or it reports a capability this host no longer has. The
+     * numbers then say nothing to a person.
+     */
+    "wire"?: boolean;
+
+    /**
+     * WaitsFor is the id of the plugin this one reads through, where that one needs an update and this one cannot start before it has it.
+     */
+    "waitsFor"?: string;
 
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
@@ -56,6 +146,74 @@ export class Incompatibility {
 }
 
 /**
+ * InterruptedProcess is the process that may still use what an interrupted installation left. Every plugin's program has the same file name, so both are what tells it apart; they are empty where the record of it cannot be read.
+ */
+export class InterruptedProcess {
+    "pid"?: number;
+    "path"?: string;
+
+    /** Creates a new InterruptedProcess instance. */
+    constructor($$source: Partial<InterruptedProcess> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InterruptedProcess instance from a string or object.
+     */
+    static createFrom($$source: any = {}): InterruptedProcess {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new InterruptedProcess($$parsedSource as Partial<InterruptedProcess>);
+    }
+}
+
+/**
+ * KeptPluginFiles are the folders under the plugins directory that hold what recoveries of one plugin's interrupted installations set aside.
+ */
+export class KeptPluginFiles {
+    "pluginID": string;
+
+    /**
+     * Name is the plugin's name as a package that was kept says it, for one that is no longer listed; empty where none was kept.
+     */
+    "name"?: string;
+    "folders": string[];
+
+    /**
+     * Stays are those of Folders that the uninstall under way leaves: an uninstall deletes the others.
+     */
+    "stays"?: string[];
+
+    /** Creates a new KeptPluginFiles instance. */
+    constructor($$source: Partial<KeptPluginFiles> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("folders" in $$source)) {
+            this["folders"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeptPluginFiles instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeptPluginFiles {
+        const $$createField2_0 = $$createType1;
+        const $$createField3_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("folders" in $$parsedSource) {
+            $$parsedSource["folders"] = $$createField2_0($$parsedSource["folders"]);
+        }
+        if ("stays" in $$parsedSource) {
+            $$parsedSource["stays"] = $$createField3_0($$parsedSource["stays"]);
+        }
+        return new KeptPluginFiles($$parsedSource as Partial<KeptPluginFiles>);
+    }
+}
+
+/**
  * PluginInfo is the host-owned, frontend-safe plugin inventory descriptor.
  */
 export class PluginInfo {
@@ -65,16 +223,69 @@ export class PluginInfo {
     "enabled": boolean;
     "devMode": boolean;
     "devPath"?: string;
-    "capabilities": types$0.Capability[];
+    "capabilities": capability$0.Capability[];
     "lastError"?: string;
     "origin": string;
     "frontendModule": string;
     "releaseChannel": string;
+    "revision": string;
+    "installedAt"?: string;
+    "archiveProvenance"?: ArchiveProvenance;
+    "declarationsKnown": boolean;
+
+    /**
+     * IconURL is where the host serves the plugin's own icon, an address on the window's origin: the image the manifest names in `icon_url` (a path in
+     * the package), read from the installed package or from the source of a development link, whether or not the plugin runs. Empty: it declares none,
+     * or its file cannot serve as one. It is made by the inventory reads (ListPlugins, GetPlugin) and by no other call that returns a PluginInfo.
+     */
+    "iconUrl"?: string;
+
+    /**
+     * HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
+     * (true or false as the project says; false while it has not, so that nothing is loaded before its first generation; true for a
+     * dev server that is not served by the preset, so that the window loads the page and says why there is none). A route-less
+     * package does not require discovery or evaluation of an ordinary page entry.
+     */
+    "hasPage"?: boolean | null;
+    "extension"?: ExtensionSource | null;
 
     /**
      * Incompatible is set on a plugin the host refused because its process speaks a plugin protocol the host does not run: the two numbers the window words itself, and no text.
      */
     "incompatible"?: Incompatibility | null;
+
+    /**
+     * UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
+     */
+    "undeclaredCapabilities"?: capability$0.Capability[];
+
+    /**
+     * RefusedRequirements are the optional connection requirements that give nothing now. Like IconURL, it is made by the
+     * inventory reads (ListPlugins, GetPlugin).
+     */
+    "refusedRequirements"?: RefusedRequirement[];
+
+    /**
+     * IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
+     */
+    "idRefused"?: IDRefusal | null;
+
+    /**
+     * Interrupted is set on a plugin whose installation was cut off and that the start could not end: it is held back until a person ends
+     * it (ResolveInterruptedInstall). InterruptedRestorable or InterruptedRemovable.
+     */
+    "interrupted"?: string;
+
+    /**
+     * InterruptedProcess says that it is held back, or also held back, because a process of it may still run: nothing of it moves while one may.
+     */
+    "interruptedProcess"?: InterruptedProcess | null;
+
+    /**
+     * ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
+     * extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
+     */
+    "extensionsOff"?: boolean;
 
     /** Creates a new PluginInfo instance. */
     constructor($$source: Partial<PluginInfo> = {}) {
@@ -105,6 +316,12 @@ export class PluginInfo {
         if (!("releaseChannel" in $$source)) {
             this["releaseChannel"] = "";
         }
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("declarationsKnown" in $$source)) {
+            this["declarationsKnown"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -113,9 +330,15 @@ export class PluginInfo {
      * Creates a new PluginInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginInfo {
-        const $$createField1_0 = $$createType1;
-        const $$createField6_0 = $$createType2;
-        const $$createField11_0 = $$createType4;
+        const $$createField1_0 = $$createType2;
+        const $$createField6_0 = $$createType3;
+        const $$createField13_0 = $$createType4;
+        const $$createField17_0 = $$createType6;
+        const $$createField18_0 = $$createType8;
+        const $$createField19_0 = $$createType3;
+        const $$createField20_0 = $$createType10;
+        const $$createField21_0 = $$createType12;
+        const $$createField23_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -123,65 +346,28 @@ export class PluginInfo {
         if ("capabilities" in $$parsedSource) {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
         }
+        if ("archiveProvenance" in $$parsedSource) {
+            $$parsedSource["archiveProvenance"] = $$createField13_0($$parsedSource["archiveProvenance"]);
+        }
+        if ("extension" in $$parsedSource) {
+            $$parsedSource["extension"] = $$createField17_0($$parsedSource["extension"]);
+        }
         if ("incompatible" in $$parsedSource) {
-            $$parsedSource["incompatible"] = $$createField11_0($$parsedSource["incompatible"]);
+            $$parsedSource["incompatible"] = $$createField18_0($$parsedSource["incompatible"]);
+        }
+        if ("undeclaredCapabilities" in $$parsedSource) {
+            $$parsedSource["undeclaredCapabilities"] = $$createField19_0($$parsedSource["undeclaredCapabilities"]);
+        }
+        if ("refusedRequirements" in $$parsedSource) {
+            $$parsedSource["refusedRequirements"] = $$createField20_0($$parsedSource["refusedRequirements"]);
+        }
+        if ("idRefused" in $$parsedSource) {
+            $$parsedSource["idRefused"] = $$createField21_0($$parsedSource["idRefused"]);
+        }
+        if ("interruptedProcess" in $$parsedSource) {
+            $$parsedSource["interruptedProcess"] = $$createField23_0($$parsedSource["interruptedProcess"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
-    }
-}
-
-/**
- * PluginStateRecord is the subset of PluginRecord that gets persisted to disk.
- */
-export class PluginStateRecord {
-    "id": string;
-    "phase": lifecycle$0.PluginPhase;
-    "metadata": config$0.PluginMeta;
-    "enabled": boolean;
-    "devMode": boolean;
-    "devPath"?: string;
-    "lastError"?: string;
-    "errorCount": number;
-    "installedAt": string;
-    "releaseChannel"?: string;
-
-    /** Creates a new PluginStateRecord instance. */
-    constructor($$source: Partial<PluginStateRecord> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("phase" in $$source)) {
-            this["phase"] = lifecycle$0.PluginPhase.$zero;
-        }
-        if (!("metadata" in $$source)) {
-            this["metadata"] = (new config$0.PluginMeta());
-        }
-        if (!("enabled" in $$source)) {
-            this["enabled"] = false;
-        }
-        if (!("devMode" in $$source)) {
-            this["devMode"] = false;
-        }
-        if (!("errorCount" in $$source)) {
-            this["errorCount"] = 0;
-        }
-        if (!("installedAt" in $$source)) {
-            this["installedAt"] = "0001-01-01T00:00:00.000Z";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PluginStateRecord instance from a string or object.
-     */
-    static createFrom($$source: any = {}): PluginStateRecord {
-        const $$createField2_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("metadata" in $$parsedSource) {
-            $$parsedSource["metadata"] = $$createField2_0($$parsedSource["metadata"]);
-        }
-        return new PluginStateRecord($$parsedSource as Partial<PluginStateRecord>);
     }
 }
 
@@ -213,9 +399,47 @@ export class ProtocolRange {
     }
 }
 
+/**
+ * RefusedRequirement is an optional connection requirement that gives nothing: its owner's id and the host's own code.
+ */
+export class RefusedRequirement {
+    "plugin": string;
+    "code": string;
+
+    /** Creates a new RefusedRequirement instance. */
+    constructor($$source: Partial<RefusedRequirement> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RefusedRequirement instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RefusedRequirement {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RefusedRequirement($$parsedSource as Partial<RefusedRequirement>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = ProtocolRange.createFrom;
-const $$createType1 = config$0.PluginMeta.createFrom;
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = Incompatibility.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
+const $$createType1 = $Create.Array($Create.Any);
+const $$createType2 = config$0.PluginMeta.createFrom;
+const $$createType3 = $Create.Array($Create.Any);
+const $$createType4 = ArchiveProvenance.createFrom;
+const $$createType5 = ExtensionSource.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = Incompatibility.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = RefusedRequirement.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = IDRefusal.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = InterruptedProcess.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);

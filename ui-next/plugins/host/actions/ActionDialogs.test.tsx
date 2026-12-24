@@ -1,0 +1,92 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { Value } from '@omniviewdev/runtime/ui/v2';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { installDialog } from '../../../shell/palette/testing';
+import { ActionDialogs } from './ActionDialogs';
+import { createActionRunner, triggerAction } from './run';
+import type { ActionStore } from './store';
+import type { ActionItemV1 } from './types';
+
+const native = vi.hoisted(() => ({ callHostAction: vi.fn(), startResourceAction: vi.fn() }));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
+
+beforeAll(installDialog);
+beforeEach(() => vi.resetAllMocks());
+afterEach(cleanup);
+
+function setup() {
+  const store: ActionStore = {
+    current: () => true, subscribe: () => () => undefined,
+    snapshot: () => 0, items: () => [], retain: () => () => undefined,
+    invalidate: () => undefined, refreshAfterReset: () => undefined, retryFailedDiscovery: () => undefined,
+    catalogToken: () => undefined, dispose: () => undefined,
+    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    requestAccess: () => () => undefined,
+  };
+  const runner = createActionRunner(store);
+  render(<ActionDialogs runner={runner} />);
+  const action: ActionItemV1 = {
+    ref: {
+      action: 'preview', target: { pluginID: 'fixture', route: { connection: '' } },
+    },
+    descriptor: {
+      id: 'preview', label: 'Preview', description: '', icon: '', scope: 'plugin', streaming: false,
+      effect: 'read', outputSchema: { type: 'object' },
+    },
+  };
+  return { runner, action };
+}
+
+it('renders caller output as inert text and removes it when dismissed', async () => {
+  const { runner, action } = setup();
+  const payload = '<img src=x onerror=alert(1)>';
+  native.callHostAction.mockResolvedValue({ kind: 'map', value: { sample: { kind: 'string', value: payload } } });
+  await act(async () => runner.runAction(action));
+  const dialog = screen.getByRole('dialog', { name: 'Action result' });
+  expect(within(dialog).getByText(`{"sample":"${payload}"}`)).toBeVisible();
+  expect(dialog.querySelector('img')).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText(payload, { exact: false })).toBeNull();
+  runner.dispose();
+});
+
+it('shows no dialog while the host handles confirmation, only pending state on the action', async () => {
+  const { runner, action } = setup();
+  const pending = Promise.withResolvers<Value>();
+  native.callHostAction.mockReturnValue(pending.promise);
+  const confirmed: ActionItemV1 = {
+    ...action,
+    descriptor: { ...action.descriptor, confirmation: { title: 'Reveal restricted answer?', label: 'Reveal' } },
+  };
+  act(() => {
+    triggerAction(runner, confirmed);
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('Waiting for the host.')).toBeNull();
+  expect(screen.queryByText('Reveal restricted answer?')).toBeNull();
+  expect(runner.pending(confirmed)).toBe(true);
+  await act(async () => {
+    pending.resolve({ kind: 'null' });
+  });
+  expect(runner.pending(confirmed)).toBe(false);
+  expect(screen.getByRole('dialog', { name: 'Action result' })).toBeVisible();
+  act(() => {
+    runner.dispose();
+  });
+});
+
+it('shows fixed failure text without an inline retry or provider detail', async () => {
+  const { runner, action } = setup();
+  native.callHostAction.mockRejectedValue(new Error('failed with private value'));
+  await act(async () => {
+    triggerAction(runner, action); 
+  });
+  const dialog = screen.getByRole('dialog', { name: 'Action failed' });
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('The action could not be completed.');
+  expect(within(dialog).queryByText(/private value/)).toBeNull();
+  expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull();
+  act(() => {
+    runner.dispose(); 
+  });
+});

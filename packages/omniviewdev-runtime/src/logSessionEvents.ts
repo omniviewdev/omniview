@@ -1,7 +1,7 @@
 import { Events } from '@wailsio/runtime';
 import { recordFrontendSpan } from './telemetry/frontendSpans';
 
-function recordLogAnomaly(kind: 'subscription_failure' | 'unmatched_receiver') {
+export function recordLogAnomaly(kind: 'subscription_failure' | 'unmatched_receiver') {
   const now = Date.now();
   recordFrontendSpan('frontend.event.anomaly', { family: 'logs', kind }, now, now, false);
 }
@@ -62,8 +62,7 @@ export function PrepareSessionEvents(sessionId: string) {
       try {
         const event = decodePayload(data);
         // A kind the SDK does not know (-1, since v0.22.0) and SOURCE_CAUGHT_UP (7) take no slot among the events it keeps, or the ones that matter would be evicted. The host's Go lane asks every session for
-        // replay markers, so a plugin that declares a count sends one 7 for each source it opens; the one reader of them, `openLogStream`, subscribes in the turn that creates the session and takes over
-        // before anything was captured here, and a reader that subscribes after the answer and does not read them (the legacy viewer) would lose its own events to a burst of them.
+        // replay markers, so a plugin that declares a count sends one 7 for each source it opens; the legacy viewer, which subscribes after the answer, does not read them and would lose its own events to a burst of them.
         if (!event || typeof event !== 'object' || !('type' in event) || typeof event.type !== 'number'
           || !Number.isInteger(event.type) || event.type < 0 || event.type > 6) return;
         const entry = { data: event, order: order++ };

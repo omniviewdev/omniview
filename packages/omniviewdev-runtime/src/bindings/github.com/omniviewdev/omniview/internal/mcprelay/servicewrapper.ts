@@ -12,10 +12,23 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as agentcontext$0 from "../../backend/pkg/agentcontext/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 export function ApplyPreset(scope: $models.Scope, name: string): $CancellablePromise<void> {
     return $Call.ByID(1112300727, scope, name);
+}
+
+/**
+ * ClearQuarantine deletes the saved grants that are kept and applied to nothing (ConfigView.Quarantined). It deletes nothing that is in force: a denial or a required confirmation that was saved for the same tool stays.
+ * It changes the person's agent policy for good, and every page of a window can call it, a plugin's included, so it is admitted as a change that asks is: from the person's own native window, once the person
+ * agrees there.
+ */
+export function ClearQuarantine(): $CancellablePromise<void> {
+    return $Call.ByID(153247213);
 }
 
 /**
@@ -32,12 +45,18 @@ export function DeleteUserPreset(name: string): $CancellablePromise<void> {
     return $Call.ByID(3545575747, name);
 }
 
+/**
+ * GetConfig is the settings of the server, to the person's own window.
+ */
 export function GetConfig(): $CancellablePromise<$models.ConfigView> {
     return $Call.ByID(973353934).then(($result: any) => {
         return $$createType0($result);
     });
 }
 
+/**
+ * GetStatus says whether the server listens, to the person's own window.
+ */
 export function GetStatus(): $CancellablePromise<$models.Status> {
     return $Call.ByID(3274001154).then(($result: any) => {
         return $$createType1($result);
@@ -45,7 +64,17 @@ export function GetStatus(): $CancellablePromise<$models.Status> {
 }
 
 /**
- * ListConnectionPolicies joins every known connection with its policy.
+ * LiftInheritedNone takes away the preset none that a connection inherits from an earlier id, or that the app saved on it
+ * for one, and leaves everything else as it is (AnswerInheritedNone). It can give agents more, so the person is asked.
+ */
+export function LiftInheritedNone(pluginID: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(646068739, pluginID, connectionID);
+}
+
+/**
+ * ListConnectionPolicies joins every known connection with its policy: the plugins' own connections, and every connection that a
+ * plugin may be granted of another plugin's (the host's one inventory of loans), whether or not a tool of the plugin can run on it
+ * yet, so that a person can make the first grant. A borrowed row names its owner and is decided for it.
  */
 export function ListConnectionPolicies(): $CancellablePromise<$models.ConnectionPolicyView[]> {
     return $Call.ByID(1957733758).then(($result: any) => {
@@ -53,15 +82,12 @@ export function ListConnectionPolicies(): $CancellablePromise<$models.Connection
     });
 }
 
-export function ListPendingConfirmations(): $CancellablePromise<$models.PendingConfirmation[]> {
-    return $Call.ByID(3570265771).then(($result: any) => {
-        return $$createType5($result);
-    });
-}
-
+/**
+ * ListPresets is the presets, to the person's own window.
+ */
 export function ListPresets(): $CancellablePromise<$models.PresetView[]> {
     return $Call.ByID(338269344).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType5($result);
     });
 }
 
@@ -71,14 +97,29 @@ export function ListPresets(): $CancellablePromise<$models.PresetView[]> {
  */
 export function ListTools(scope: $models.Scope): $CancellablePromise<$models.ToolView[]> {
     return $Call.ByID(2544305887, scope).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType7($result);
     });
 }
 
-export function ResolveConfirmation(id: string, approved: boolean): $CancellablePromise<void> {
-    return $Call.ByID(1042852749, id, approved);
+/**
+ * RemoveConnectionRule deletes the saved rule of a connection that is gone. It can only take a restriction away, so it always
+ * asks.
+ */
+export function RemoveConnectionRule(pluginID: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(935472922, pluginID, connectionID);
 }
 
+/**
+ * ResetAgentTools leaves agents nothing that they may change (resetToReadOnly). Where the global preset was none it opens the
+ * read tools, so the person is asked.
+ */
+export function ResetAgentTools(): $CancellablePromise<void> {
+    return $Call.ByID(1823080187);
+}
+
+/**
+ * RotateToken replaces the server's token, once the person agrees: every client must be set up again.
+ */
 export function RotateToken(): $CancellablePromise<void> {
     return $Call.ByID(3071199936);
 }
@@ -91,24 +132,74 @@ export function SaveUserPreset(name: string): $CancellablePromise<void> {
     return $Call.ByID(2852029597, name);
 }
 
+/**
+ * SetAgentContent sets whether what a plugin offers agents is shown to them. Turning it on asks in the native window, whether the plugin
+ * is on or off: it takes away a denial that the person stored, and the plugin's own switch does not undo that. Turning it off applies at
+ * once.
+ */
+export function SetAgentContent(pluginID: string, enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(823224834, pluginID, enabled);
+}
+
 export function SetBlockConnectionsByDefault(block: boolean): $CancellablePromise<void> {
     return $Call.ByID(2119350976, block);
 }
 
-export function SetConnectionAccess(pluginID: string, connectionID: string, access: string): $CancellablePromise<void> {
-    return $Call.ByID(1507504662, pluginID, connectionID, access);
+/**
+ * SetConnectionAccess sets the access of one connection of pluginID: its own when ownerID is empty, else the connection that it
+ * borrows from ownerID. Every edit comes from the person's own native window, and a borrowed connection must be lent. The change
+ * discovers the plugins' tools again: what a borrowing plugin lists follows the access.
+ */
+export function SetConnectionAccess(pluginID: string, ownerID: string, connectionID: string, level: string): $CancellablePromise<void> {
+    return $Call.ByID(1507504662, pluginID, ownerID, connectionID, level);
+}
+
+/**
+ * SetContextSearchText sets whether the text typed into a search field is part of what an agent may be shown of what the person has
+ * open. Turning it on asks in the native window; turning it off applies at once.
+ */
+export function SetContextSearchText(include: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1498423752, include);
+}
+
+/**
+ * SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
+ * lowering it applies at once, also when it cannot be saved.
+ */
+export function SetContextSharing(level: $models.ContextSharing): $CancellablePromise<void> {
+    return $Call.ByID(1283610385, level);
 }
 
 export function SetEnabled(enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(4286704285, enabled);
 }
 
+/**
+ * SetGraphReads controls graph access independently of the relay's general read tools.
+ */
+export function SetGraphReads(enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3498314469, enabled);
+}
+
 export function SetPluginEnabled(pluginID: string, enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(323373508, pluginID, enabled);
 }
 
+/**
+ * SetPort moves the server to another port, once the person agrees: a client that still calls the old one sends its token
+ * to whatever listens there. The same port changes nothing, but tries the port again where the server could not take it.
+ */
 export function SetPort(port: number): $CancellablePromise<void> {
     return $Call.ByID(2912056327, port);
+}
+
+/**
+ * SetResponseBytes sets how large one reply to an agent may be, in bytes of text, between [agentout.MinPersonBytes] and
+ * [agentout.MaxResponseBytes]. Raising it asks in the native window, because it lets more of what an agent may already read leave the
+ * machine in one call; lowering it applies at once.
+ */
+export function SetResponseBytes(bytes: number): $CancellablePromise<void> {
+    return $Call.ByID(447539198, bytes);
 }
 
 export function SetToolOverride(scope: $models.Scope, mcpName: string, override: $models.ToolOverride): $CancellablePromise<void> {
@@ -120,9 +211,7 @@ const $$createType0 = $models.ConfigView.createFrom;
 const $$createType1 = $models.Status.createFrom;
 const $$createType2 = $models.ConnectionPolicyView.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $models.PendingConfirmation.createFrom;
+const $$createType4 = $models.PresetView.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $models.PresetView.createFrom;
+const $$createType6 = $models.ToolView.createFrom;
 const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = $models.ToolView.createFrom;
-const $$createType9 = $Create.Array($$createType8);

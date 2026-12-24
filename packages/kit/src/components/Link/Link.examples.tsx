@@ -1,8 +1,8 @@
-import { Link, LinkProvider, MiddleEllipsis, Stack, Text, type LinkActivation, type LinkHandler, type LinkTarget } from '@omniviewdev/kit';
+import { Link, LinkProvider, MiddleEllipsis, Stack, Text, type LinkActivation, type LinkHandler, type PageLinkTarget } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './Link.examples.module.css';
 
-const hrefOf = (target: LinkTarget) => {
+const hrefOf = (target: PageLinkTarget) => {
   const params = Object.entries<string>(target.params ?? {}).map(([key, value]) => `${key}=${value}`);
   return `#/${target.page}${params.length === 0 ? '' : `?${params.join('&')}`}`;
 };

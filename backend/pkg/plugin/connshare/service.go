@@ -5,13 +5,18 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 )
 
@@ -22,9 +27,13 @@ type Resources interface {
 	ResolveTarget(context.Context, string, resource.ResolveTargetRequest) (resource.ResolvedTarget, error)
 	ResolveSchema(context.Context, string, v2.SchemaRequest) (v2.SchemaBinding, error)
 	GetSchemaDocument(context.Context, string, v2.SchemaDocumentRequest) (v2.SchemaDocument, error)
-	Get(context.Context, string, resource.HostGetRequest) (resource.HostRecord, error)
+	Get(context.Context, string, resource.HostGetRequest) (viewdata.HostRecord, error)
 	Enumerate(context.Context, string, resource.HostEnumerateRequest) (resource.HostSourcePage, error)
 	Mutate(context.Context, string, v2.MutationRequest) (v2.Record, error)
+	// Withheld is records of a type of owner's connection as they may be lent: with every value that the type's schema
+	// says can only be written taken out. It reports whether the schema marks any such place, and fails where that
+	// cannot be told yet.
+	Withheld(ctx context.Context, owner string, route v2.AccessRoute, typ, representation string, records []v2.Record) ([]v2.Record, bool, error)
 }
 
 type call struct {
@@ -39,6 +48,14 @@ type call struct {
 	validate    func() error
 	unregister  func()
 	targets     map[string]v2.ReadTarget
+	// listed holds the types of the owner's catalog, and never those of them that are never lent.
+	listed, never map[string]bool
+}
+
+// routeWatch is a watcher of one owner route: its cancel runs when the route retires.
+type routeWatch struct {
+	owner, connection string
+	cancel            context.CancelFunc
 }
 
 // Service is bound to exactly one consumer process. Close retires all its calls.
@@ -49,10 +66,53 @@ type Service struct {
 	boundary  *invocation.Boundary
 	closed    bool
 	calls     map[string]*call
+	watches   map[*routeWatch]struct{}
 }
 
 func New(consumer string, resources Resources, boundary *invocation.Boundary) *Service {
-	return &Service{consumer: consumer, resources: resources, boundary: boundary, calls: make(map[string]*call)}
+	return &Service{
+		mu: sync.Mutex{}, consumer: consumer, resources: resources, boundary: boundary, closed: false,
+		calls: make(map[string]*call), watches: make(map[*routeWatch]struct{}),
+	}
+}
+
+type ownerPinKey struct{}
+
+// WithOwnerPin carries into a call the observation of the owner's connection that the person approved the call on. A grant that
+// [Service.Begin] is asked for with this pin is made on that instance of the connection or not at all.
+func WithOwnerPin(ctx context.Context, observation resource.Observation) context.Context {
+	return context.WithValue(ctx, ownerPinKey{}, observation)
+}
+
+// OwnerPin answers the observation that [WithOwnerPin] carried.
+func OwnerPin(ctx context.Context) (resource.Observation, bool) {
+	observation, ok := ctx.Value(ownerPinKey{}).(resource.Observation)
+	return observation, ok
+}
+
+func ownerChanged() error {
+	return v2.NewError("RESET_REQUIRED", "The owner connection changed.")
+}
+
+// WatchRoute answers a context that ends with ctx, or when the owner's route retires for this consumer: the connection changes or
+// stops, the owner stops, or this service closes. It is how a call that waits for the person's answer ends with what it was about.
+func (s *Service) WatchRoute(ctx context.Context, owner string, route v2.AccessRoute) context.Context {
+	watched, cancel := context.WithCancel(ctx)
+	watch := &routeWatch{owner: owner, connection: route.Connection, cancel: cancel}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		cancel()
+		return watched
+	}
+	s.watches[watch] = struct{}{}
+	s.mu.Unlock()
+	context.AfterFunc(watched, func() {
+		s.mu.Lock()
+		delete(s.watches, watch)
+		s.mu.Unlock()
+	})
+	return watched
 }
 
 func inactive() error {
@@ -64,7 +124,11 @@ func denied() error {
 
 // Begin pins one owner catalog and installs its authority on the admitted call.
 // validate must check current manifests, owner process, connection state and grants.
-func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute, grant config.ConnectionGrant, readonly bool, validate func() error) ([]byte, func(), error) {
+// A non-nil pinned is the instance of the owner's connection that the call was approved on: the catalog that Begin pins must be that
+// instance, so a connection replaced under the same id since then is refused, and nothing of the approval passes to it.
+// asked are the type patterns of the consumer's requirement: of what the owner could not read, the consumer is told what
+// they reach.
+func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute, grant config.ConnectionGrant, readonly bool, pinned *resource.Observation, validate func() error, asked ...string) ([]byte, func(), error) {
 	if ctx == nil || owner == "" || route.Connection == "" || validate == nil || s.resources == nil {
 		return nil, nil, inactive()
 	}
@@ -77,6 +141,9 @@ func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute,
 	}
 	callCtx, cancel := context.WithCancel(ctx)
 	catalog, observation, err := s.resources.ObserveCatalog(callCtx, owner, route)
+	if err == nil && pinned != nil && !observation.Same(*pinned) {
+		err = ownerChanged()
+	}
 	if err != nil {
 		cancel()
 		unregister()
@@ -84,9 +151,24 @@ func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute,
 	}
 	filtered := catalog
 	filtered.Types = make([]v2.ResourceType, 0, len(catalog.Types))
+	listed, never := make(map[string]bool, len(catalog.Types)), map[string]bool{}
 	for _, typ := range catalog.Types {
-		if grant.Allows("catalog", typ.Type) {
+		listed[typ.Type] = true
+		if resource.NeverLent(typ) {
+			never[typ.Type] = true
+		}
+		terms := access.Terms{
+			Running: true, Asked: grant.Allows("catalog", typ.Type), Exported: grant.Allows("catalog", typ.Type),
+			Listed: true, NeverLent: never[typ.Type],
+		}
+		if access.Judge(s.consumer, access.Key{Plugin: owner, Connection: route.Connection}, terms).State == access.Lent {
 			filtered.Types = append(filtered.Types, typ)
+		}
+	}
+	filtered.Unread = nil
+	for _, selector := range catalog.Unread {
+		if slices.ContainsFunc(asked, func(pattern string) bool { return typeselect.Overlaps(pattern, selector) }) {
+			filtered.Unread = append(filtered.Unread, selector)
 		}
 	}
 	var token [32]byte
@@ -96,7 +178,7 @@ func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute,
 		return nil, nil, err
 	}
 	key := hex.EncodeToString(token[:])
-	entry := &call{ctx: callCtx, cancel: cancel, owner: owner, route: route, grant: grant, readonly: readonly, catalog: filtered, observation: observation, validate: validate, unregister: unregister, targets: make(map[string]v2.ReadTarget)}
+	entry := &call{ctx: callCtx, cancel: cancel, owner: owner, route: route, grant: grant, readonly: readonly, catalog: filtered, observation: observation, validate: validate, unregister: unregister, targets: make(map[string]v2.ReadTarget), listed: listed, never: never}
 	s.mu.Lock()
 	if s.closed || s.calls[key] != nil {
 		s.mu.Unlock()
@@ -128,10 +210,15 @@ func (s *Service) Close() {
 	s.closed = true
 	entries := s.calls
 	s.calls = make(map[string]*call)
+	watches := s.watches
+	s.watches = make(map[*routeWatch]struct{})
 	s.mu.Unlock()
 	for _, entry := range entries {
 		entry.cancel()
 		entry.unregister()
+	}
+	for watch := range watches {
+		watch.cancel()
 	}
 }
 
@@ -154,7 +241,17 @@ func (s *Service) retireRoute(owner, connection string) {
 			retired = append(retired, entry)
 		}
 	}
+	var watches []*routeWatch
+	for watch := range s.watches {
+		if watch.owner == owner && (connection == "" || watch.connection == connection) {
+			delete(s.watches, watch)
+			watches = append(watches, watch)
+		}
+	}
 	s.mu.Unlock()
+	for _, watch := range watches {
+		watch.cancel()
+	}
 	for _, entry := range retired {
 		entry.cancel()
 		entry.unregister()
@@ -220,8 +317,11 @@ func (s *Service) ResolveTarget(ctx context.Context, token []byte, owner string,
 		return hostconnections.ResolvedTarget{}, err
 	}
 	defer done()
-	if !entry.grant.Allows("catalog", req.Type) {
+	if !entry.grant.Allows("catalog", req.Type) || entry.never[req.Type] {
 		return hostconnections.ResolvedTarget{}, denied()
+	}
+	if !entry.listed[req.Type] {
+		return hostconnections.ResolvedTarget{}, v2.NewError("UNAVAILABLE", "The owner has not listed this type, so what it holds is not known.")
 	}
 	out, err := s.resources.ResolveTarget(callCtx, owner, resource.ResolveTargetRequest{Route: req.Route, Type: req.Type, Scope: req.Scope, Representation: req.Representation})
 	if err != nil {
@@ -367,17 +467,21 @@ func (s *Service) Get(ctx context.Context, token []byte, owner, id string, req v
 	if !ok {
 		return v2.Record{}, inactive()
 	}
-	if !targetMatchesReference(target, req.Route, req.Reference) || target.Representation != req.Representation || !entry.grant.Allows("get", target.Type) {
+	if !targetMatchesReference(target, req.Route, req.Reference) || target.Representation != req.Representation || !entry.grant.Allows("get", target.Type) || entry.never[target.Type] {
 		return v2.Record{}, denied()
 	}
 	out, err := s.resources.Get(callCtx, owner, resource.HostGetRequest{TargetID: id, Request: req})
 	if err != nil {
 		return v2.Record{}, err
 	}
+	lent, _, err := s.resources.Withheld(callCtx, owner, req.Route, target.Type, target.Representation, []v2.Record{out.Record})
+	if err != nil {
+		return v2.Record{}, err
+	}
 	if err = s.finish(entry, callCtx); err != nil {
 		return v2.Record{}, err
 	}
-	return out.Record, nil
+	return lent[0], nil
 }
 func (s *Service) Enumerate(ctx context.Context, token []byte, owner, id string, req v2.EnumerateRequest) (v2.SourcePage, error) {
 	entry, callCtx, done, err := s.acquire(ctx, token, owner, req.Target.Route)
@@ -394,22 +498,32 @@ func (s *Service) Enumerate(ctx context.Context, token []byte, owner, id string,
 		return v2.SourcePage{}, err
 	}
 	_, actual, err := v2.CanonicalReadTarget(target)
-	if err != nil || actual != wanted || !entry.grant.Allows("enumerate", target.Type) {
+	if err != nil || actual != wanted || !entry.grant.Allows("enumerate", target.Type) || entry.never[target.Type] {
 		return v2.SourcePage{}, denied()
 	}
 	out, err := s.resources.Enumerate(callCtx, owner, resource.HostEnumerateRequest{TargetID: id, Request: req})
 	if err != nil {
 		return v2.SourcePage{}, err
 	}
-	if err = s.finish(entry, callCtx); err != nil {
-		return v2.SourcePage{}, err
-	}
 	page := v2.SourcePage{Records: make([]v2.Record, 0, len(out.Records)), NextCursor: out.SourcePage.NextCursor, Count: out.SourcePage.Count, Coverage: out.SourcePage.Coverage, Consistency: out.SourcePage.Consistency, SourceRevision: out.SourcePage.SourceRevision}
 	for _, row := range out.Records {
 		page.Records = append(page.Records, row.Record)
 	}
+	if page.Records, _, err = s.resources.Withheld(callCtx, owner, req.Target.Route, target.Type, target.Representation, page.Records); err != nil {
+		return v2.SourcePage{}, err
+	}
+	if err = s.finish(entry, callCtx); err != nil {
+		return v2.SourcePage{}, err
+	}
 	return page, nil
 }
+
+// unknownWrite is what a borrower is told of a write that was sent and whose result cannot be given.
+func unknownWrite() error {
+	return actions.MarkOutcomeUnknown(v2.NewError("INTERNAL",
+		"The change was sent, and the connection it went through ended before its result could be given. Read the object before writing it again."))
+}
+
 func (s *Service) Update(ctx context.Context, token []byte, owner, id string, req v2.MutationRequest) (v2.Record, error) {
 	entry, callCtx, done, err := s.acquire(ctx, token, owner, req.Route)
 	if err != nil {
@@ -420,16 +534,29 @@ func (s *Service) Update(ctx context.Context, token []byte, owner, id string, re
 	if !ok {
 		return v2.Record{}, inactive()
 	}
-	if entry.readonly || req.Operation != "update" || req.ExpectedRevision == nil || *req.ExpectedRevision == "" || !targetMatchesReference(target, req.Route, req.Reference) || !entry.grant.Allows("update", target.Type) {
+	if entry.readonly || req.Operation != "update" || req.ExpectedRevision == nil || *req.ExpectedRevision == "" || !targetMatchesReference(target, req.Route, req.Reference) || !entry.grant.Allows("update", target.Type) || entry.never[target.Type] {
 		return v2.Record{}, denied()
+	}
+	// A borrower was given the object without its write-only values: writing it back whole would erase them.
+	if _, marked, markedErr := s.resources.Withheld(callCtx, owner, req.Route, target.Type, target.Representation, nil); markedErr != nil {
+		return v2.Record{}, markedErr
+	} else if marked {
+		return v2.Record{}, v2.NewError("GRANT_DENIED", actions.ApplyWriteOnlyRefusal)
 	}
 	out, err := s.resources.Mutate(callCtx, owner, req)
 	if err != nil {
+		// A write that was sent, and for which the owner's plugin gave no reason of its own, was cut: it may have been made.
+		var reason *v2.ResourceOperationError
+		if actions.OutcomeUnknown(err) && (!errors.As(err, &reason) || reason.Code == "CANCELLED") {
+			return v2.Record{}, unknownWrite()
+		}
 		return v2.Record{}, err
 	}
 	if err = s.finish(entry, callCtx); err != nil {
-		return v2.Record{}, err
+		// The write was made: a grant that ended or an owner that restarted during it must not read as a write that failed.
+		return v2.Record{}, unknownWrite()
 	}
+	// The type marks nothing, or the write was refused above: what was written is answered as it is.
 	return out, nil
 }
 

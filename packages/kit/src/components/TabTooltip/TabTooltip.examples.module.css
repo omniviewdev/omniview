@@ -1,0 +1,17 @@
+/* The surface of the card the examples draw their body on: the hover card's own (12 px inside a 1 px popup border, its radius and fill, 336 px at most), which the examples cannot borrow because the window's one hover host is the
+   parts page's, and the body is what they are about. */
+@layer ov.components {
+  .card {
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(336px, 100%);
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-surface-sheet-raised);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+}

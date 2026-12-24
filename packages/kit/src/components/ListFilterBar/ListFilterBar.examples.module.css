@@ -1,0 +1,65 @@
+@layer ov.plugin {
+  .pane {
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 320px;
+    min-inline-size: 0;
+    padding: var(--ov-spacing-12);
+    background-color: var(--ov-bg-island);
+  }
+
+  .pane[data-narrow] {
+    inline-size: min(100%, 320px);
+  }
+
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    block-size: 360px;
+    min-block-size: 0;
+  }
+
+  .split > .pane {
+    block-size: 100%;
+  }
+
+  .dock {
+    inline-size: 0;
+    min-block-size: 0;
+    overflow: clip;
+    background-color: var(--ov-bg-island);
+  }
+
+  .dock[data-open] {
+    inline-size: 320px;
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .choices {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .choice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+  }
+
+  .choiceCount {
+    color: var(--ov-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-example='ListFilterBar/Default'],
+  [data-example='ListFilterBar/WithEnd'],
+  [data-example='ListFilterBar/NarrowApplied'],
+  [data-example='ListFilterBar/LoadedOnly'],
+  [data-example='ListFilterBar/Inspector'],
+  [data-example='ListFilterBar/InspectorCollapsed'],
+  [data-example='ListFilterBar/InspectorPending'] {
+    grid-column: 1 / -1;
+  }
+}
