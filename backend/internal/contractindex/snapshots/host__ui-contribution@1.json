@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 4,
+  "revision": 5,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:fb797d1d801941930e371b31e17e6e7148c87257665d138b4e37ee1af106b6a1",
+  "digest": "sha256:91f1e041e3f7053bede0f9e244b6bd702ad787c502c9949a9d25daffac3b074c",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -925,6 +925,10 @@
       "since": 4
     },
     {
+      "key": "member:ContributionV1.pages[kind=custom].dimensions",
+      "since": 5
+    },
+    {
       "key": "member:ContributionV1.pages[kind=custom].icon",
       "since": 0
     },
@@ -1179,6 +1183,10 @@
     {
       "key": "member:CustomPageV1.definition.tile.type",
       "since": 4
+    },
+    {
+      "key": "member:CustomPageV1.dimensions",
+      "since": 5
     },
     {
       "key": "member:CustomPageV1.icon",
@@ -4281,6 +4289,10 @@
       "since": 0
     },
     {
+      "key": "member:PageV1.dimensions",
+      "since": 5
+    },
+    {
       "key": "member:PageV1.icon",
       "since": 0
     },
@@ -4323,6 +4335,10 @@
     {
       "key": "member:PageV1[kind=custom].definition",
       "since": 4
+    },
+    {
+      "key": "member:PageV1[kind=custom].dimensions",
+      "since": 5
     },
     {
       "key": "member:PageV1[kind=custom].icon",

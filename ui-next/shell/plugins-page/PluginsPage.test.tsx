@@ -224,9 +224,11 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
 let popoverRule: HTMLStyleElement;
 
 beforeAll(loadMarkdown);
-// The page loads it at the first press: a slow load would take the time that a test waits for the notice.
+// The page loads these when it first needs them: a slow load would take the time that a test waits for what they draw.
 beforeAll(async () => {
   await import('./installFromFile');
+  await import('./OutdatedLane');
+  await import('./UninstallConfirm');
 });
 
 beforeAll(() => {

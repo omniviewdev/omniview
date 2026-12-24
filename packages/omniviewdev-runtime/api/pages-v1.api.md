@@ -190,6 +190,7 @@ export type CustomPageV1 = {
     readonly layout?: 'document' | 'pane' | 'frame' | undefined;
     readonly subject?: string | undefined;
     readonly definition?: Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined;
+    readonly dimensions?: readonly string[] | undefined;
     readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -123,6 +124,18 @@ type sourceSession struct {
 	attempts            []time.Time
 	attemptParent       trace.SpanContext
 	autoReopening       bool
+	// How the host opens the session again after it failed (source_retry.go): retry numbers the attempts, so that only the last one that was asked for is made, retries counts the failures
+	// in a row, retrying says that an attempt runs, and followed is since when the session follows its source.
+	retry    uint64
+	retries  int
+	retrying bool
+	followed time.Time
+	// quiet says that the server behind the source has stopped answering (connectionHeard).
+	quiet bool
+	// opened is when the session last opened its source.
+	opened time.Time
+	// changedAt is when the source last told a changed row while it knew its coverage, as nanoseconds of the coordinator's clock. The coordinator reads it under its own lock alone.
+	changedAt atomic.Int64
 	// visuals is the session's membership in the derived store (nil without one).
 	visuals *derived.Holder
 	// links binds its members' derived links to their target types' authorities.
@@ -267,7 +280,25 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 		go s.coordinator.settleIdle(s, true)
 	}
 	if accessLost {
+		s.retrying = false
 		return
+	}
+	switch state {
+	case sourceStateOpening, sourceStateSnapshotting:
+		if s.retrying {
+			// The readers are told what comes of the attempt, and not that it runs.
+			return
+		}
+	case sourceStateFollowing:
+		s.retrying, s.followed = false, s.coordinator.now()
+	case sourceStateFinished:
+		s.retrying = false
+	case sourceStateFailed:
+		s.retrying = false
+		s.retryLaterLocked()
+		if apperror.ClassOf(s.readFailureCode) == apperror.ClassOffline {
+			s.coordinator.ctrl.healthSuspect(s.pluginID, s.target.Route.Connection)
+		}
 	}
 	for _, v := range s.views {
 		v.statusLocked()
@@ -286,6 +317,11 @@ func (s *sourceSession) startLocked() {
 		return
 	}
 	s.retireAttemptLocked()
+	if s.stream != nil {
+		// Of an attempt that the source never answered.
+		s.stream.Close()
+		s.stream = nil
+	}
 	s.openAttemptLocked(nil)
 }
 
@@ -305,6 +341,7 @@ func (s *sourceSession) openAttemptLocked(refresh *sourceSearchRefresh) {
 	s.searchResnapshot = refresh != nil
 	generation := uuid.NewString()
 	s.generation = generation
+	s.opened = s.coordinator.now()
 	s.admission = nil
 	s.admissionContext = nil
 	s.staging = make(map[string]sourceMember)
@@ -760,6 +797,10 @@ func sourceTransientError(code string) bool {
 	return code == "UNAVAILABLE" || code == "CONNECTION_ERROR" || code == "TIMEOUT"
 }
 func (s *sourceSession) resetLocked(message string) {
+	if s.retrying {
+		s.statusLocked(sourceStateFailed, resourcev2.NewError(scopeCodeResetRequired, message))
+		return
+	}
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -783,6 +824,11 @@ func (s *sourceSession) resetLocked(message string) {
 		v.resetLocked("sourceReset", message)
 	}
 	s.deliverSnapshotLocked("")
+	s.reopenLaterLocked()
+}
+
+// reopenLaterLocked waits to open a stream that broke again, and fails the session when its attempts are used up. The caller holds the session's lock.
+func (s *sourceSession) reopenLaterLocked() {
 	now := s.coordinator.now()
 	recent := s.attempts[:0]
 	for _, t := range s.attempts {
@@ -792,22 +838,41 @@ func (s *sourceSession) resetLocked(message string) {
 	}
 	s.attempts = recent
 	if len(s.attempts) >= len(sourceReopenBackoff) {
+		s.retries = max(s.retries, len(s.attempts))
 		s.statusLocked("failed", resourcev2.NewError("RESET_REQUIRED", "Source reconnect limit reached."))
 		return
 	}
 	delay := sourceReopenBackoff[len(s.attempts)]
 	s.attempts = append(s.attempts, now)
+	s.reopenLocked(delay, false)
+}
+
+// reopenLocked opens a stream that broke again after the delay, and in its turn when the end of an outage woke it. The caller holds the session's lock.
+func (s *sourceSession) reopenLocked(delay time.Duration, woken bool) {
 	generation := s.generation
 	sessionCtx := s.ctx
+	connection := s.target.Route.Connection
 	go func() {
-		select {
-		case <-s.coordinator.after(delay):
-		case <-sessionCtx.Done():
-			return
+		if woken {
+			if !s.coordinator.waitTurn(sessionCtx, delay, healthKey{s.pluginID, connection}) {
+				return
+			}
+		} else {
+			select {
+			case <-s.coordinator.after(delay):
+			case <-sessionCtx.Done():
+				return
+			}
 		}
+		standing := s.coordinator.ctrl.healthNow(s.pluginID, connection)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if !s.closed && s.generation == generation {
+			if standing == healthFails {
+				// The check of the connection asks for all of its sessions (source_retry.go).
+				s.reopenLaterLocked()
+				return
+			}
 			telemetry.RecordPluginStreamEvent(sessionCtx, s.pluginID, "source", "reconnect")
 			if s.coordinator.ctrl.logger != nil {
 				s.coordinator.ctrl.logger.Debugw(
@@ -849,8 +914,14 @@ func (s *sourceSession) restartFailed(ctx context.Context) error {
 	return s.refreshBoundLocked(ctx)
 }
 
-// Caller holds the session lock.
+// refreshBoundLocked reads the source again for somebody who asked, and its readers are told that it loads. Caller holds the session lock.
 func (s *sourceSession) refreshBoundLocked(ctx context.Context) error {
+	s.retrying = false
+	return s.readBoundLocked(ctx)
+}
+
+// Caller holds the session lock.
+func (s *sourceSession) readBoundLocked(ctx context.Context) error {
 	if s.closed {
 		return ctx.Err()
 	}
@@ -884,17 +955,22 @@ func (s *sourceSession) refreshLocked(ctx context.Context, refresh *sourceSearch
 		return errObjectReadChanged
 	}
 	c := s.coordinator.ctrl
-	s.attempts = nil
+	if !s.retrying {
+		// Only somebody who asks lifts the limit of the resets (reopenLaterLocked, invalidateBinding).
+		s.attempts = nil
+	}
 	s.autoReopening = false
 	s.retireAttemptLocked()
 	if s.stream != nil {
 		s.stream.Close()
 		s.stream = nil
 	}
-	for _, v := range s.views {
-		v.resetLocked("sourceReset", "Source refreshed.")
+	if !s.retrying {
+		for _, v := range s.views {
+			v.resetLocked("sourceReset", "Source refreshed.")
+		}
+		s.deliverSnapshotLocked("")
 	}
-	s.deliverSnapshotLocked("")
 	// Closing the stream and rebuilding view snapshots may block. Recheck
 	// under the source fence before publishing a new opening state.
 	c.pluginsMu.RLock()
@@ -920,6 +996,7 @@ func (s *sourceSession) refreshLocked(ctx context.Context, refresh *sourceSearch
 func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resourcev2.SourceStreamOpener, generation *pluginState, ctx context.Context, cancel context.CancelFunc, mode string) {
 	s.cancelRunRefreshLocked()
 	s.cancel()
+	s.retrying = false
 	s.retireAttemptLocked()
 	if s.stream != nil {
 		s.stream.Close()
@@ -1229,6 +1306,7 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	s.staging = nil
 	s.stagingBytes = 0
 	s.hasSnapshot = true
+	s.quiet = false
 	s.warm.Store(true)
 	s.confirmed.Store(s.coordinator.now().UnixNano())
 	s.autoReopening = false
@@ -1582,6 +1660,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 		}
 		previous := s.provenance
+		wasUnknown := s.status.Coverage != nil && s.status.Coverage.Enumeration == resourcev2.EnumerationUnknown
 		var gone []string
 		c := s.coordinator.ctrl
 		c.pluginsMu.RLock()
@@ -1672,7 +1751,25 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		if s.object == nil || len(touched) != 0 || provenance != previous {
 			s.deliverChangesLocked(upserts, removes)
 		}
+		if provenance != previous {
+			// The changes tell a reader the rows, and only a status tells the coverage. A source that no longer knows it may have lost its server.
+			for _, v := range s.views {
+				v.statusLocked()
+			}
+			switch known := provenance.coverage.Enumeration != resourcev2.EnumerationUnknown; {
+			case !known:
+				s.coordinator.ctrl.healthSuspect(s.pluginID, s.target.Route.Connection)
+			case wasUnknown:
+				s.coordinator.ctrl.healthReturned(s.pluginID, s.target.Route.Connection)
+			}
+		}
+		if len(touched) != 0 && s.status.Coverage != nil && s.status.Coverage.Enumeration != resourcev2.EnumerationUnknown {
+			s.changedAt.Store(s.coordinator.now().UnixNano())
+		}
 	case frame.Reset != nil:
+		if frame.Reset.Reason == resourcev2.SourceResetContinuityLost {
+			s.coordinator.ctrl.healthSuspect(s.pluginID, s.target.Route.Connection)
+		}
 		s.resetLocked("Source continuity lost.")
 		return true, nil
 	case frame.Failed != nil:

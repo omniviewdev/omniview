@@ -124,7 +124,7 @@ function plugin(id: string, told: Told[], patch: Partial<ContributionV1> = {}): 
     phase: 'ready',
     contribution: acme({
       scopes: [zones],
-      pages: { widgets: listed('Widgets'), gadgets: listed('Gadgets'), sprocket: detail, overview, notes: custom('connection'), lobby: custom('plugin') },
+      pages: { widgets: listed('Widgets'), gadgets: listed('Gadgets'), sprocket: detail, overview, notes: custom('connection'), ledger: { ...custom('connection'), title: 'Ledger', dimensions: ['zone'] }, lobby: custom('plugin') },
       sidebar: {
         ...base.sidebar,
         useNodes: (context: SidebarContextV1) => {
@@ -728,6 +728,15 @@ describe('a route that names no connection', () => {
   const north = { id: 'north', name: 'north' };
   const south = { id: 'south', name: 'south' };
 
+  it('has the control of the only connection on a custom page that follows the dimension', async () => {
+    const { scopes, selection } = await stores();
+    selection.set('acme', 'north', zones, ['inner']);
+    mount([plugin('acme', [])], { link: link('acme', 'ledger'), scopes, connections: listing([north]).api });
+    await waitFor(() => {
+      expect(control('inner')).toBeInTheDocument();
+    });
+  });
+
   it('is read in the only connection the plugin has: the page, the sidebar and the lane are told and drawn for it, and the read the picker makes is its own', async () => {
     const { scopes, selection, reads } = await stores();
     selection.set('acme', 'north', zones, ['inner']);
@@ -764,6 +773,32 @@ describe('a route that names no connection', () => {
       expect('scope' in each.context).toBe(false);
     }
 
+    expect(noControl()).toBeNull();
+  });
+});
+
+describe('a custom page that is read in a connection', () => {
+  const north = { id: 'north', name: 'north' };
+
+  it('has the control of the dimension it follows beside the connection, and is told what is chosen in it', async () => {
+    const { reads, scopes } = await stores();
+    const told: Told[] = [];
+    const { user } = mount([plugin('acme', told)], { link: link('acme', 'ledger', 'north'), scopes, connections: listing([north]).api });
+    const group = await screen.findByRole('group', { name: 'Acme scope' });
+    expect(within(group).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Connection: north', 'Zones: All zones']);
+    await user.click(control('All zones'));
+    reads[0]?.answer.resolve(['outer', 'inner']);
+    await user.click(await screen.findByRole('option', { name: /^inner/ }));
+    await waitFor(() => {
+      expect(told.filter((each) => each.where === 'page').at(-1)?.context.scope).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['inner'] }]);
+    });
+    expect(control('inner')).toBeInTheDocument();
+  });
+
+  it('has the connection alone when it follows none', async () => {
+    const { scopes } = await stores();
+    mount([plugin('acme', [])], { link: link('acme', 'notes', 'north'), scopes, connections: listing([north]).api });
+    expect(await screen.findByRole('group', { name: 'Acme scope' })).toBeInTheDocument();
     expect(noControl()).toBeNull();
   });
 });

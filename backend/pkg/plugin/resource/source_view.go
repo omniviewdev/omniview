@@ -366,7 +366,7 @@ func (v *sourceView) leaveLocked() {
 // statusNowLocked is the status of the session as the reader is told it: with the budget of its window, and the count of the rows it asked for. The caller holds the session's lock.
 func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
-	status.Degraded = v.degraded()
+	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
 	if v.part != nil && status.Count.Kind == sourceCountExact {
 		_, rows := v.rowsLocked()
 		count := strconv.Itoa(rows)

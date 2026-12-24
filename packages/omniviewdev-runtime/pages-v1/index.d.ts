@@ -911,6 +911,11 @@ export type CustomPageV1 = {
    * the title `{name} · {Kind}` with the shortest qualifier, the type's visual, the path with a link to the list, and the list's entry current in the sidebar. `list.page` may be a custom page of scope `connection`. Absent, or a host that predates it: the page is called by its `title`.
    */
   readonly definition?: Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined;
+  /**
+   * For a page of scope `connection` that is read in what a person chose (`ContextV1.scope`): the dimension of the contribution's `scopes` it follows, by name. The host draws its control in the scope lane beside the connection, as it does for a list page whose frame has a face
+   * with that `dimension`. At most one: the lane has two faces, and the connection is the first. A page that does not read the choice names none, because the control would change nothing. Absent, empty, or a host that predates it: the lane has the connection alone.
+   */
+  readonly dimensions?: readonly string[] | undefined;
   readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
   readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
