@@ -139,16 +139,17 @@ func (s *Store) BeginPass(connection, typ, checkID string) {
 	p.rows[key] = row
 }
 
-// PassDone counts one pass completed on a connection, over the objects of a type, which ends the first pass of its
-// checks.
-func (s *Store) PassDone(connection, typ string) {
+// PassDone counts one pass completed on a connection, over the objects of a type, which ends the first pass of the
+// checks that it covered from its start. A check that was switched on while it ran is not among them: it has not judged
+// what the pass did before that.
+func (s *Store) PassDone(connection, typ string, checkIDs ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.partition(connection)
 	p.passes++
 	ended := false
-	for key, row := range p.rows {
-		if key.typ == typ {
+	for _, checkID := range checkIDs {
+		if row := p.rows[rowKey{typ: typ, checkID: checkID}]; row != nil {
 			ended, row.first = ended || row.first, false
 		}
 	}
