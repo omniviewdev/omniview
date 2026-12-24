@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -75,10 +76,12 @@ type CommandContract struct {
 	// TargetLabel is the host's own name for what the command is chosen on, which the question says in place of the
 	// window's words. It is empty where the host has no reading of its own. Where TargetPlugin is set the command is chosen
 	// on a resource of that plugin's connection, and the question is about it: TargetType and TargetScope
-	// ("<dimension>=<value>") are the host's reading of it too.
+	// ("<dimension>=<value>") are the host's reading of it too. TargetKind is the name the type has in the catalog held,
+	// as the plugin declares it: words of the question and no part of what is compared.
 	TargetLabel     string
 	TargetPlugin    string
 	TargetType      string
+	TargetKind      string
 	TargetScope     []string
 	ManifestDigest  [2][sha256.Size]byte // Owner and contributor, respectively.
 	OwnerLife       context.Context
@@ -205,7 +208,12 @@ func (h *Hub) resourceQuestionSubject(connection string, contract CommandContrac
 	case len(contract.TargetScope) > 0:
 		meta += " · " + strings.Join(contract.TargetScope, ", ")
 	}
-	return &access.Subject{Name: contract.TargetLabel, Kind: contract.TargetType, Meta: meta}
+	// The type is said by its name, as the other questions say it, and by its ID where it has none that can be shown.
+	kind, ok := apperror.PublicText(contract.TargetKind, subjectLabelRunes)
+	if !ok {
+		kind = contract.TargetType
+	}
+	return &access.Subject{Name: contract.TargetLabel, Kind: kind, Meta: meta}
 }
 
 // own validates the host request envelope and takes its own copy of the facts

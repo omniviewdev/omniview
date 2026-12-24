@@ -66,10 +66,11 @@ func TestTheWindowsCommandOfAResourceIsAsked(t *testing.T) {
 // The question of a command of a resource is about that resource: its header names it, with its type, its scope and its
 // connection, a destructive one asks for its name, and two resources of one name in two scopes read apart.
 func TestTheQuestionNamesTheResourceInItsHeader(t *testing.T) {
-	asked := func(scope string) *access.Subject {
+	asked := func(scope, kind string) *access.Subject {
 		contract := testCommandContract(t.Context(), t.Context())
 		contract.Destructive = true
 		contract.TargetLabel, contract.TargetPlugin, contract.TargetType, contract.TargetScope = "Wheel", "owner", "v1/widgets", []string{scope, "account=a1"}
+		contract.TargetKind = kind
 		hub := newDiagnosticHub(t, nil)
 		hub.host = namingHost{diagnosticHost: diagnosticHost{}, name: "West cluster"}
 		windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
@@ -87,9 +88,10 @@ func TestTheQuestionNamesTheResourceInItsHeader(t *testing.T) {
 		assert.Equal(t, "peer/purge", prompt.Target.Action, "the offer stays in the details")
 		return prompt.Subject
 	}
-	north, south := asked("region=north"), asked("region=south")
-	assert.Equal(t, &access.Subject{Name: "Wheel", Kind: "v1/widgets", Meta: "West cluster (west) · region=north, account=a1"}, north)
+	north, south := asked("region=north", "Widget"), asked("region=south", "Widget")
+	assert.Equal(t, &access.Subject{Name: "Wheel", Kind: "Widget", Meta: "West cluster (west) · region=north, account=a1"}, north)
 	assert.NotEqual(t, north, south)
+	assert.Equal(t, "v1/widgets", asked("region=north", "").Kind, "a type that has no name is said by its ID")
 }
 
 // The header of a question is cut where it is long: the connection is said first, so that a long scope never takes its

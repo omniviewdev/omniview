@@ -47,8 +47,11 @@ export type PlaceTerms = Pick<DetailScope, 'visit' | 'current' | 'watch'>;
 /** What the window knows of an owner's scope: the scope while it stands, and whether the connection it waits for is still being looked up. */
 export type OwnerScope = { readonly scope: DetailScope | undefined; readonly pending: boolean };
 
-/** What a page's record names: the key the host is asked about, the object's incarnation and the connection it was read in. A record with no incarnation names none, and neither does one that the page's code fails to give. */
-export function namedBy(record: (() => HostRecord | undefined) | undefined): { readonly key: string; readonly incarnation: string; readonly connection: string } | undefined {
+/** What a page's record names: the key the host is asked about, the object's incarnation and the connection it was read in. */
+export type Named = { readonly key: string; readonly incarnation: string; readonly connection: string };
+
+/** The object a page's record names. A record with no incarnation names none, and neither does one that the page's code fails to give. */
+export function namedBy(record: (() => HostRecord | undefined) | undefined): Named | undefined {
   try {
     const shown = record?.();
     const key: unknown = shown?.addressKey;
@@ -69,6 +72,14 @@ export function recordShown(record: (() => HostRecord | undefined) | undefined):
   } catch {
     return 'null';
   }
+}
+
+/**
+ * What `recordShown` says of the page's record in this draw of the page. The record is a function whose answer changes while it stays the same function, so no draw may hold an answer of it, and the React compiler holds what a call answered for as long as its
+ * arguments are the same: it is read as a store is, once in each draw, and a draw of the page is all that tells it may answer otherwise.
+ */
+export function useRecordShown(record: (() => HostRecord | undefined) | undefined): string | undefined {
+  return useSyncExternalStore(idle, () => recordShown(record));
 }
 
 /** Do not invoke owner accessors or inspect a raw throw. An invalid adapter member costs only that placement. */

@@ -30,6 +30,13 @@ func (h *heldResources) ReadShown(_ context.Context, plugin, connection, key str
 	return answers, nil
 }
 
+func (h *heldResources) HeldType(_, _, typ string) (resourcev2.ResourceType, bool) {
+	if typ != "v1/widgets" {
+		return resourcev2.ResourceType{}, false
+	}
+	return resourcev2.ResourceType{Type: typ, DisplayName: "Widget"}, true
+}
+
 // A command of a resource's menu is asked for what the host itself reads of the resource: the facts are held to that
 // reading, the type and label tests of the offer are tested again, and the question names it by the host's name.
 func TestACommandOfAResourceIsHeldToWhatTheHostReadsOfIt(t *testing.T) {
@@ -128,6 +135,7 @@ func TestTheQuestionsNameAndTypeAreTheHostsOwn(t *testing.T) {
 	contract, ok := pm.ResolveExtensionCommand(t.Context(), request)
 	require.True(t, ok)
 	require.Equal(t, "w1", contract.TargetLabel)
+	require.Equal(t, "Widget", contract.TargetKind, "the type is said by the name the catalog held gives it")
 
 	pm.resources = held("v2/widgets")
 	_, ok = pm.ResolveExtensionCommand(t.Context(), request)

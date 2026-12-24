@@ -1,6 +1,7 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
 import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
@@ -10,7 +11,7 @@ import { ExtensionView } from './ExtensionView';
 import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
-import { ownData, recordShown, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
+import { ownData, useOwnerScope, useRecordShown, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -52,7 +53,7 @@ export type Hosted = {
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
 };
 /** What a page of an object gives the host's own points: its record of the object, the connection it is read in, and what a view of a contributor reads links through. */
-export type PagePlaces = Pick<DetailPlacesProps, 'record' | 'relationships' | 'names'>;
+export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & { readonly record?: (() => HostRecord | undefined) | undefined };
 
 const DetailPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.DetailPlaces })));
 
@@ -196,10 +197,13 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   const wanted = useResourceOffers('host/resource-tab', 'host/resource-item') && places !== undefined;
   const [made, publish] = useState<Hosted>();
   const hosted = wanted ? made ?? AWAITED : undefined;
+  // The one read of the page's record in this draw: the host's points are made from its answer.
+  const record = places?.record;
+  const at = useRecordShown(record);
   // Awaited until the published answer is for the record the page shows NOW: a record that comes after the page is one render ahead of it.
-  const awaited = hosted !== undefined && (hosted.pending || hosted.at !== recordShown(places?.record));
+  const awaited = hosted !== undefined && (hosted.pending || hosted.at !== at);
   return {
-    follower: wanted ? <Suspense fallback={null}><DetailPlaces {...places} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
+    follower: wanted ? <Suspense fallback={null}><DetailPlaces at={at} recorded={record !== undefined} relationships={places.relationships} names={places.names} answers={source.state.kind === 'ready' || source.state.kind === 'loading'} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
     extendMenu: hosted?.menu ? hosted.menu(extendMenu) : extendMenu,
     renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} hosted={hosted} awaited={awaited} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };

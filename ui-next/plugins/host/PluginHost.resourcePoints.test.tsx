@@ -159,6 +159,9 @@ const ROWS: readonly Row[] = Array.from({ length: 100 }, (_, at) => ({ key: `r${
 
 type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord };
 
+/** What a test does with a page once its record has gone silent and answered again. */
+type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
+
 async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf }: Mounted = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([...contributors, owner]);
@@ -174,6 +177,17 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
   const show = (next: HostRecord | undefined) => {
     act(() => {
       record = next;
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
+  // What the page says of its source, and whether its view has a `record` at all: a page leaves it out while it reads again. `record` is a function of the test's own in place of the fixture's.
+  let page: { readonly state: DetailSource['state']; readonly refreshing: boolean; readonly recorded: boolean; readonly record?: () => HostRecord | undefined } = { state: { kind: 'ready' }, refreshing: false, recorded: true };
+  const say = (next: Partial<typeof page>) => {
+    act(() => {
+      page = { ...page, ...next };
       for (const notify of listeners) {
         notify();
       }
@@ -200,6 +214,17 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
     });
   };
 
+  let readiness = 'CONNECTED';
+  const statuses = new Set<() => void>();
+  const disconnect = () => {
+    act(() => {
+      readiness = 'DISCONNECTED';
+      for (const notify of statuses) {
+        notify();
+      }
+    });
+  };
+
   let notices!: NoticesStore;
   const detail: DetailPageV1 = {
     kind: 'detail', resourceType: 'type:acme/items',
@@ -210,11 +235,12 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
       const name = route.params.name ?? '';
       const here = useSyncExternalStore(subscribe, () => arrived);
       const recordNow = useCallback(() => (name === 'first' ? shown : here ? recordOf(name) : undefined), [name, shown, here]);
+      const said = useSyncExternalStore(subscribe, () => page);
       const source = useMemo<DetailSource>(() => ({
-        state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
+        state: said.state, refreshing: said.refreshing, refresh: async () => undefined,
         view: { tabs: { main: { kind: 'custom', content: 'Owner overview' } } },
-      }), []);
-      return { scope: NO_LANE, source, record: recordNow };
+      }), [said]);
+      return { scope: NO_LANE, source, ...(said.recorded ? { record: said.record ?? recordNow } : {}) };
     },
   };
   const list: ListPageV1<Row> = {
@@ -244,7 +270,12 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
       tabs = parts.tabs as TabsStore;
       return session.attach(parts);
     } }}
-    connections={{ ...unusedVerbs, states: async () => ({ owner: [{ connection: { id: 'west', name: 'west' }, readiness: 'CONNECTED' }] }), start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: () => () => undefined }} />
+    connections={{ ...unusedVerbs, states: async () => ({ owner: [{ connection: { id: 'west', name: 'west' }, readiness }] }), start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
+      statuses.add(notify);
+      return () => {
+        statuses.delete(notify);
+      };
+    } }} />
   </ExtensionAuthorityContext.Provider></MenuHost></QueryClientProvider>);
   await (kind === 'detail' ? screen.findByText('Owner overview') : screen.findByRole('button', { name: 'row-0' }));
   // The rows have the menu that opens on them once the code of the host's points is there.
@@ -254,7 +285,7 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
     });
   }
 
-  return { authority, tabs, show, arrive, leave, notices: () => notices };
+  return { authority, tabs, show, say, arrive, leave, disconnect, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -327,7 +358,7 @@ describe('the host\'s points on the page of a resource', () => {
   it('has no point for a page with no record, a record of another connection or one with no incarnation, and takes it when the record comes', async () => {
     const { show } = await mount('detail');
     await screen.findByRole('tab', { name: 'Cog face' });
-    for (const record of [undefined, recordOf('first', { connection: 'east' }), recordOf('first', { incarnation: '' })]) {
+    for (const record of [recordOf('first', { connection: 'east' }), recordOf('first', { incarnation: '' })]) {
       show(record);
       await waitFor(() => {
         expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
@@ -337,6 +368,163 @@ describe('the host\'s points on the page of a resource', () => {
 
     show(recordOf('first'));
     expect(await screen.findByRole('tab', { name: 'Cog face' })).toBeTruthy();
+  });
+
+  async function chosen(tab = 'Cog face', contributors?: readonly ExtensionSource[]) {
+    const page = await mount('detail', contributors);
+    await userEvent.click(await screen.findByRole('tab', { name: tab }));
+    return { ...page, face: await screen.findByText(/^Face /) };
+  }
+
+  const stays = (face: HTMLElement, tab = 'Cog face') => {
+    expect(screen.getByRole('tab', { name: tab, selected: true })).toBeTruthy();
+    // The same element: the view was not mounted again.
+    expect(screen.getByText(/^Face /)).toBe(face);
+    expect(face.isConnected).toBe(true);
+    expect(host.released).toEqual([]);
+  };
+
+  it('keeps the chosen tab and its view when the object changes in what the view is not told', async () => {
+    const { face } = await chosen('Bolt face');
+    hold('first', 'Wheel turned');
+    changed();
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(2);
+    });
+    await act(async () => undefined);
+    stays(face, 'Bolt face');
+  });
+
+  it('keeps the chosen tab when the object changes in what the view is told, and tells it what the host reads now', async () => {
+    await chosen();
+    hold('first', 'Wheel turned');
+    changed();
+    expect(await screen.findByText(/^Face .*Wheel turned/)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+  });
+
+  it('keeps the chosen tab while the page has nothing current to name: its record answers nothing, or it gives none while it reads again', async () => {
+    const { face, show, say } = await chosen();
+    show(undefined);
+    await act(async () => undefined);
+    stays(face);
+    show(recordOf('first'));
+    await act(async () => undefined);
+    stays(face);
+    say({ refreshing: true, recorded: false });
+    await act(async () => undefined);
+    stays(face);
+    say({ state: { kind: 'loading' }, refreshing: false });
+    await act(async () => undefined);
+    stays(face);
+  });
+
+  /** The tab is chosen, and the page's record goes silent and then answers for the same object again: one function all the way, whose answer changes under it, as a page's does. */
+  async function answeredAgain(tab?: string, contributors?: readonly ExtensionSource[]) {
+    const page = await chosen(tab, contributors);
+    let answer: HostRecord | undefined;
+    const record = () => answer;
+    page.say({ record, refreshing: true });
+    await act(async () => undefined);
+    stays(page.face, tab);
+    const answers = async (next: HostRecord) => {
+      answer = next;
+      // The page is drawn again, and then the host's points are, for the host's next reading of the object.
+      page.say({ refreshing: false });
+      const asked = host.asks.length;
+      changed();
+      await waitFor(() => {
+        expect(host.asks.length).toBeGreaterThan(asked);
+      });
+      await act(async () => undefined);
+    };
+
+    await answers(recordOf('first'));
+    return { ...page, answers };
+  }
+
+  it('keeps the chosen tab and its view when the same record function is silent and then answers again for the same object', async () => {
+    const { face } = await answeredAgain();
+    stays(face);
+  });
+
+  it.each([
+    ['another object is shown', async ({ answers }) => answers(recordOf('first', { incarnation: 'uid-other' }))],
+    ['the object is deleted', async () => {
+      host.held.delete('key-first');
+      changed();
+    }],
+    ['its offer is turned off', async ({ authority }) => {
+      act(() => {
+        authority.setSwitches({ enabled: true, disabled: new Set(['cogs/face']) });
+      });
+    }],
+    ['the connection ends', async ({ disconnect }) => {
+      disconnect();
+    }],
+  ] satisfies Array<[string, (page: AnsweredAgain) => Promise<void>]>)('after that, takes the tab away at once when %s', async (_said, happen) => {
+    const page = await answeredAgain();
+    stays(page.face);
+    await happen(page);
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+  });
+
+  it('after that, takes the tab away at once when the label it is offered for is removed', async () => {
+    const tabbed = contributor('pins', [{ id: 'face', label: 'Pin face', kind: 'view', protocol: 'host/resource-tab@1', requests: [] }], [{ target: 'host/resource-tab', offer: 'face', when: [{ label: 'app' }] }]);
+    const { face } = await answeredAgain('Pin face', [tabbed]);
+    stays(face, 'Pin face');
+    host.label = 'no';
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Pin face' })).toBeNull();
+    });
+  });
+
+  it.each([
+    ['access to it ends', { state: { kind: 'denied', message: 'No.' } }],
+    ['it is deleted', { state: { kind: 'not-found', message: 'Gone.' } }],
+    ['the read of it fails', { state: { kind: 'failed', message: 'No answer.' } }],
+  ] as const)('takes the tab away at once when the page says that %s', async (_said, state) => {
+    const { say } = await chosen();
+    say({ ...state, recorded: false });
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+  });
+
+  it('takes the tab away when the host no longer holds the object, also while the page has nothing to name', async () => {
+    const { show } = await chosen();
+    show(undefined);
+    host.held.delete('key-first');
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+  });
+
+  it('drops the choice when another object is shown', async () => {
+    const { show } = await chosen();
+    show(recordOf('first', { incarnation: 'uid-other' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+    show(recordOf('first'));
+    expect(await screen.findByRole('tab', { name: 'Cog face', selected: false })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+  });
+
+  it('takes away a tab that no longer applies', async () => {
+    const tabbed = contributor('pins', [{ id: 'face', label: 'Pin face', kind: 'view', protocol: 'host/resource-tab@1', requests: [] }], [{ target: 'host/resource-tab', offer: 'face', when: [{ label: 'app' }] }]);
+    await mount('detail', [tabbed]);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Pin face' }));
+    host.label = 'no';
+    hold('first', 'Wheel');
+    changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Pin face' })).toBeNull();
+    });
   });
 
   it('draws nothing of what the host does not hold, draws it when the host does, and takes it away when it goes', async () => {
