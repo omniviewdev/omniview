@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { LineChart, SectionCard, type ChartAnnotation, type LineChartPoint } from '@omniviewdev/kit';
+import { LineChart, SectionCard, SegmentedControl, type ChartAnnotation, type LineChartPoint, type LineChartView } from '@omniviewdev/kit';
 import styles from './LineChart.examples.module.css';
 
 const MINUTE = 60_000;
@@ -13,6 +13,8 @@ const wave = (index: number, base: number, swing: number, period: number) => Mat
 const megabytes = (value: number) => `${String(value)} MB/s`;
 
 const windowMs = { startMs: END - HOUR, endMs: END };
+const OBJECTIVE = [{ value: 200, label: 'Objective 200 ms', tone: 'error' }] as const;
+const BUDGET = [{ value: 1500, label: 'Budget $1,500', tone: 'warning' }] as const;
 const events: readonly ChartAnnotation[] = [
   { id: 'maint', startMs: END - 65 * MINUTE, endMs: END - 50 * MINUTE, label: '10:55–11:10 Maintenance', tone: 'info' },
   { id: 'roll', startMs: END - 24 * MINUTE, label: '11:36 Rollout', tone: 'warning' },
@@ -61,6 +63,60 @@ export function Linked() {
             inspection={{ summary: '95th percentile response time in milliseconds', stops: latencyStops, timeMs, onChange }} />
         </SectionCard>
       </div>
+    </div>
+  );
+}
+
+const VIEWS = [{ value: 'chart', icon: 'activity', tip: 'Chart' }, { value: 'table', icon: 'table', tip: 'Table' }] as const;
+
+const quantile = (base: number, late: number) => samples(61, MINUTE, i => i >= 21 && i < 25 ? null : wave(i, i < 36 ? base : late, base / 8, 13));
+const quantiles = [
+  { id: 'p50', label: 'p50', tone: 'blue', points: quantile(24, 26) },
+  { id: 'p95', label: 'p95', tone: 'purple', points: quantile(48, 118) },
+  { id: 'p99', label: 'p99', tone: 'amber', points: quantile(80, 210) },
+] as const;
+const quantileStops = quantiles[0].points.map(({ timeMs }, i) => ({
+  timeMs,
+  text: `${new Date(timeMs).toISOString().slice(11, 16)}${quantiles.map(({ label, points }) => {
+    const value = points[i]?.value ?? null;
+    return ` · ${label} ${value === null ? 'not recorded' : ms(value)}`;
+  }).join('')}`,
+}));
+
+/** Three quantiles of one quantity with an objective, a gap and the events of the hour. The switch lists the same readings as a table, and the inspected time is kept. */
+export function Quantiles() {
+  const [view, setView] = useState<LineChartView>('chart');
+  const [timeMs, onChange] = useState<number | null>(END - 19 * MINUTE);
+  const [selectedId, onSelect] = useState<string | null>(null);
+  return (
+    <div className={styles.frame}>
+      <SectionCard title="Response time" meta="last hour" pad actions={<SegmentedControl label="Response time view" options={VIEWS} value={view} onValueChange={setView} />}>
+        <LineChart label="Response time, last hour" view={view} range={windowMs} series={quantiles} zone="utc" format={ms} thresholds={OBJECTIVE}
+          annotations={{ items: events, selectedId, onSelect }} inspection={{ summary: 'p50, p95 and p99 in milliseconds with a four-minute gap', stops: quantileStops, timeMs, onChange }} />
+      </SectionCard>
+    </div>
+  );
+}
+
+const dollars = (value: number) => `$${value.toLocaleString('en-US')}`;
+const DAY = 24 * HOUR;
+const LAST_DAY = Math.floor(END / DAY) * DAY;
+const month = { startMs: LAST_DAY - 30 * DAY, endMs: LAST_DAY };
+const days = (first: number, last: number, value: (index: number) => number | null): LineChartPoint[] =>
+  Array.from({ length: last - first + 1 }, (_, i) => ({ timeMs: month.startMs + (first + i) * DAY, value: value(first + i) }));
+const spend = [
+  { id: 'actual', label: 'Actual', tone: 'green', area: true, points: days(0, 30, i => i > 27 ? null : Math.round(1180 + i * 9 + (i % 7 < 2 ? -260 : 0))) },
+  { id: 'forecast', label: 'Forecast', tone: 'amber', dashed: true, points: days(27, 30, i => 1423 + (i - 27) * 44) },
+] as const;
+
+/** Daily cost on a fixed scale from zero with a budget. The provider reports the last days late: they are a gap in the actual series, and the forecast is another series, never a guess drawn as a fact. */
+export function DailyCost() {
+  const [view, setView] = useState<LineChartView>('chart');
+  return (
+    <div className={styles.frame}>
+      <SectionCard title="Daily cost" meta="last 30 days" pad actions={<SegmentedControl label="Daily cost view" options={VIEWS} value={view} onValueChange={setView} />}>
+        <LineChart label="Daily cost, last 30 days" view={view} range={month} series={spend} zone="utc" format={dollars} min={0} max={2000} thresholds={BUDGET} />
+      </SectionCard>
     </div>
   );
 }

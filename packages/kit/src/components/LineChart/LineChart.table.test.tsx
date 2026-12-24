@@ -66,6 +66,12 @@ it('prints seconds when an instant needs them, so that no two rows read the same
   expect(rows().map((row) => row[0])).toEqual(['Dec 14, 11:00:00', 'Dec 14, 11:00:15']);
 });
 
+it('prints dates alone for daily readings', () => {
+  const day = Date.UTC(2026, 11, 13);
+  render(chart({ range: undefined, series: [{ ...series[0], points: [{ timeMs: day, value: 1 }, { timeMs: day + 1440 * MINUTE, value: 2 }] }] }));
+  expect(rows().map((row) => row[0])).toEqual(['Dec 13', 'Dec 14']);
+});
+
 it('keeps thresholds and the events of the window in words, with no control that has nothing to act on', () => {
   const event = { id: 'a', startMs: at(2), label: '11:02 Rollout', tone: 'warning' } as const;
   render(chart({

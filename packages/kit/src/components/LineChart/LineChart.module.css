@@ -331,6 +331,14 @@
     visibility: hidden;
   }
 
+  /* The table's words for a window with no instant. */
+  .none {
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
   .empty {
     position: absolute;
     inset: 0;
