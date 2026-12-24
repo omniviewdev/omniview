@@ -176,7 +176,7 @@ func (s *CredentialService) CreateCredential(ctx context.Context, request Create
 	}
 	material, wipe := request.Material.copies()
 	defer wipe()
-	id, err := stored.Create(ctx, NewCredential{Type: request.Type, Label: request.Label, Material: material})
+	id, err := stored.Create(ctx, NewCredential{ID: "", Type: request.Type, Label: request.Label, Material: material})
 	s.refreshStatus(ctx)
 	if !made(err) {
 		return CredentialInfo{}, s.failure(err)

@@ -261,6 +261,9 @@ type CredentialInfo struct {
 // NewCredential is what Create is given: the type, the user's label and the material. The material is the caller's, and Create
 // neither keeps nor wipes it: the caller wipes it when Create returns.
 type NewCredential struct {
+	// ID is the id to save it under, which the host writes down before it saves it, and empty for one that Create makes. One that is taken is
+	// refused: nothing is written over.
+	ID       credentialhost.CredentialID
 	Type     string
 	Label    string
 	Material credential.Material
@@ -480,7 +483,10 @@ func (s *StoredCredentials) Create(ctx context.Context, in NewCredential) (crede
 	defer clear(handle)
 	meta := storedMeta{typeID: in.Type, label: in.Label, created: s.now().UTC(), revision: 1}
 	for range storedIDAttempts {
-		id := credentialhost.CredentialID(rand.Text())
+		id := in.ID
+		if id == "" {
+			id = credentialhost.CredentialID(rand.Text())
+		}
 		taken, readErr := s.taken(ctx, view, id)
 		if readErr != nil {
 			return "", storedFailure(readErr)

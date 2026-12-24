@@ -394,7 +394,7 @@ func (p *Provider) Configure(ctx context.Context, request signals.ConfigureReque
 	return out, nil
 }
 
-// test tries the saved datasource of an id with its credential, and values that are not saved with none.
+// test tries the saved datasource of an id with its credential, and values that are not saved with the sign-in that the host lends them, or none.
 func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.TestResult, error) {
 	var target call
 	if in.ByID() {
@@ -410,11 +410,15 @@ func (p *Provider) test(ctx context.Context, in signals.Datasource) (*signals.Te
 		once := newGeneration(p.lifetime, p.roundTripper)
 		defer once.retire()
 		target = call{generation: once, target: unsaved, lease: nil, verbatim: false}
+		// The host opened the lease of this id and slot for the one test.
+		if in.WithSignIn() {
+			target.lease = p.leaseOf(in.ID, in.CredentialSlot)
+		}
 	}
 	var err error
-	// A Grafana's health needs no login, so it is all that is asked of one that is not saved: no token is sent, and
-	// none is tested. A saved datasource answers a query, through the datasource that it names.
-	if !in.ByID() && target.target.kind() == kindGrafana {
+	// A Grafana's health needs no login, so it is all that is asked of one that is not saved and has no sign-in: no
+	// token is sent, and none is tested. One that sends a token answers a query, through the datasource that it names.
+	if target.lease == nil && !in.ByID() && target.target.kind() == kindGrafana {
 		var u *url.URL
 		if u, err = target.address("/api/health"); err == nil {
 			_, err = target.send(ctx, u, nil)
