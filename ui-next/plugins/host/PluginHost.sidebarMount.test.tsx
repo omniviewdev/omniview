@@ -1,4 +1,5 @@
 import { MenuHost } from '@omniviewdev/kit';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -16,6 +17,8 @@ import { ExtensionAuthority, type ExtensionBinding, type ExtensionSource } from 
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import type { ShellOrigin } from './resourceShells';
+import { ServesGate } from './ServesGate';
+import { connectionComing } from './sidebarMount';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -28,6 +31,25 @@ vi.mock('@omniviewdev/runtime/api', async (load) => {
   const api = await load<typeof RuntimeApi>();
   return { ...api, PluginManager: { ...api.PluginManager, ReadExtensionAsset: readRole } };
 });
+// The real followers read the catalog of a connection: what it says, that it cannot be read, and that the connection is closed are the test's to choose.
+const catalog = vi.hoisted(() => ({ types: [] as string[], unread: [] as string[], fails: false, held: undefined as Promise<void> | undefined, closed: false, revision: 1, reads: 0 }));
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Catalog: async () => {
+    catalog.reads++;
+    await catalog.held;
+    if (catalog.fails) {
+      throw new Error('the catalog is out of reach');
+    }
+
+    return { provider: 'acme', revision: String(catalog.revision), coverage: { kind: 'complete' }, types: catalog.types.map(type => ({ type })), unread: catalog.unread };
+  },
+}));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: catalog.closed ? 'disconnected' : 'connected' }) }));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
+  useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
+}));
 const moduleText = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
   ex('manager',function Manager(props){return jsx('p',{children:'Manager Body '+JSON.stringify(props)});});
   ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
@@ -61,6 +83,9 @@ const capableOwner: ExtensionSource = { ...ownerSource, manifest: JSON.stringify
 const capablePeer: ExtensionSource = { ...peerSource, manifest: JSON.stringify({ schemaVersion: 2, id: peer, points: [],
   offers: [{ ...capable, id: 'manager', label: 'Tool Manager', requests: [] }, { ...capable, id: 'capable', label: 'Capable tool', requests: ['capabilities'] }],
   bindings: [{ offer: 'manager', target }, { offer: 'capable', target, when: [{ field: 'capabilities', includes: 'audit' }] }] }) };
+// A contributor whose `manager` entry is listed only where the connection serves cogs, beside one whose entry tests a fact of the owner.
+const servingPeer: ExtensionSource = { ...capablePeer, manifest: JSON.stringify({ ...JSON.parse(capablePeer.manifest) as Record<string, unknown>, bindings: [
+  { offer: 'manager', target, when: [{ serves: [{ provider: 'acme', type: 'acme:cogs/*' }] }] }, { offer: 'capable', target, when: [{ field: 'capabilities', includes: 'audit' }] }] }) };
 const view = (id = 'manager', connection: string | null = 'west'): ExtensionViewRoute => ({ kind: 'extension-view', plugin: owner, point, offer: `${peer}/${id}`, ...(connection === null ? {} : { connection }) });
 const list: Route = { plugin: owner, contribution: 'deployments', params: { connection: 'west' } };
 const detail: Route = { plugin: owner, contribution: 'deployment', params: { connection: 'west', name: 'gateway-sample' } };
@@ -84,18 +109,20 @@ const item = (name: string) => screen.getByRole('treeitem', { name });
 const shells: readonly never[] = [];
 const noShells = { getSnapshot: () => shells, subscribe: () => () => undefined };
 
-beforeAll(() => {
+beforeAll(async () => {
   installDialog(); installPopover();
+  await import('./ServesFollowers');
 });
 afterAll(() => {
   teardown();
 });
 beforeEach(() => {
+  Object.assign(catalog, { types: ['acme:cogs/Cog'], unread: [], fails: false, held: undefined, closed: false, revision: 1, reads: 0 });
   readRole.mockReset().mockReturnValue(Object.assign(Promise.resolve(moduleText), { cancel: async () => undefined }));
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -143,9 +170,11 @@ async function workspace(options: Options = {}) {
   const start = vi.fn(async () => ({ status: 'CONNECTED' }));
   const props: PluginHostProps = { plugins, session: capture, inventory: 'ready', link: options.link ?? NO_ROUTE, windows: options.windows, onRetry: vi.fn(), onRetryInventory: vi.fn(),
     terminals: { shells: noShells },
-    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [connected('west', 'West cluster'), connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
+    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED' }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
       start, onSync: () => () => undefined, onStatus: () => () => undefined } };
-  const host = (link: PluginHostProps['link']) => <ExtensionAuthorityContext.Provider value={authority}><PluginHost {...props} link={link} /></ExtensionAuthorityContext.Provider>;
+  const client = new QueryClient();
+  // As the window's screen has them: what placements ask of connections is read beside the pages.
+  const host = (link: PluginHostProps['link']) => <QueryClientProvider client={client}><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}><PluginHost {...props} link={link} /></ExtensionAuthorityContext.Provider></QueryClientProvider>;
   const page = render(host(props.link), { wrapper: MenuHost });
   await act(async () => Promise.resolve());
   const expand = async () => {
@@ -157,7 +186,14 @@ async function workspace(options: Options = {}) {
     return item('Tool Manager');
   };
 
-  return { authority, tabs, start, expand, page, entry, setOwner, hash: (hash: string) => {
+  /** The connection serves something else: the catalog is read again. */
+  const serves = async (types: string[]) => {
+    catalog.types = types;
+    catalog.revision++;
+    await act(async () => client.invalidateQueries());
+  };
+
+  return { authority, tabs, start, expand, page, entry, setOwner, serves, hash: (hash: string) => {
     page.rerender(host(parseRoute(hash)));
   } };
 }
@@ -920,5 +956,112 @@ describe('a conditional leaf of the sidebar point', () => {
     }
 
     expect(readRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sidebar entry that asks what its connection serves', () => {
+  const unavailable = () => screen.queryByText('View unavailable', { selector: 'strong' });
+  const serving = async (options: Options = {}) => workspace({ capable: true, contributor: servingPeer, documents: [saved('T', [list, view()])], ...options });
+  const busy = () => document.querySelector('[aria-busy="true"]');
+  /** A sentence of the notice, which is said aloud. */
+  const told = async (sentence: string) => waitFor(() => {
+    expect(screen.getAllByRole('status').map(status => status.textContent).join(' ')).toContain(sentence);
+  });
+  /** A catalog that answers when the test says. */
+  const holding = () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    catalog.held = promise;
+    return async () => {
+      catalog.held = undefined;
+      await act(async () => {
+        resolve();
+      });
+    };
+  };
+
+  it('opens a saved view as loading, then as itself, and says that the connection does not serve it', async () => {
+    const answer = holding();
+    const { serves } = await serving();
+    expect(unavailable()).toBeNull();
+    expect(busy()).not.toBeNull();
+    expect(screen.getByRole('status', { name: 'Loading Tool Manager' })).toBe(busy());
+    expect(screen.queryByText(/Tool Manager loaded/)).toBeNull();
+    expect(readRole).not.toHaveBeenCalled();
+
+    await answer();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+
+    await serves(['acme:widgets/Widget']);
+    await told('West cluster does not serve this.');
+    expect(screen.queryByText(managerBody)).toBeNull();
+  });
+
+  it('says that the catalog of a saved view’s connection cannot be read, and reads it again on Retry', async () => {
+    catalog.fails = true;
+    await serving();
+    await told('Couldn\'t read what West cluster serves.');
+    expect(busy()).toBeNull();
+    catalog.fails = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('says that what a saved view asks could not be read where the catalog came without it, and reads it again on Retry', async () => {
+    Object.assign(catalog, { types: ['acme:widgets/Widget'], unread: ['acme:cogs/*'] });
+    await serving();
+    await told('Couldn\'t read what West cluster serves.');
+    expect(busy()).toBeNull();
+    Object.assign(catalog, { types: ['acme:cogs/Cog'], unread: [], revision: 2 });
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('says that the connection of a saved view is not connected under the entry’s name, and connects and reads nothing', async () => {
+    catalog.closed = true;
+    const { start, tabs } = await serving({ west: 'DISCONNECTED' });
+    await told('West cluster is not connected.');
+    expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
+    expect(start).not.toHaveBeenCalled();
+    expect(catalog.reads).toBe(0);
+    expect(readRole).not.toHaveBeenCalled();
+  });
+
+  it('says that the connection does not serve it while the owner’s hook never answers', async () => {
+    catalog.types = ['acme:widgets/Widget'];
+    await serving({ owner: { ...contribution, sidebar: { ...contribution.sidebar, useOutletContext: () => undefined } } });
+    await told('West cluster does not serve this.');
+  });
+
+  it('keeps a saved view loading under its own name while its connection is being started', async () => {
+    const { tabs } = await serving({ west: 'PENDING' });
+    expect(unavailable()).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
+  });
+
+  it('lists it while the owner’s hook has not answered, and not the entry that tests a fact', async () => {
+    await serving({ owner: { ...contribution, sidebar: { ...contribution.sidebar, useOutletContext: () => undefined } }, documents: [saved('T', [list, detail])] });
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'Extensions' }));
+    expect(item('Tool Manager')).toBeVisible();
+    expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
+  });
+});
+
+describe('the connection of a view that the window has yet to hear of', () => {
+  const route = view();
+  const known = (loaded: boolean, failed: boolean, row?: { state: string; busy?: string }) =>
+    ({ loaded, failed, connections: row ? [{ plugin: owner, key: 'west', name: 'West cluster', ...row }] : [] }) as unknown as Parameters<typeof connectionComing>[1];
+
+  it.each([
+    ['the list is on its way', known(false, false), true],
+    ['the list could not be read', known(false, true), false],
+    ['it is being started', known(true, false, { state: 'connecting' }), true],
+    ['it is being checked', known(true, false, { state: 'connected', busy: 'checking' }), true],
+    ['it is connected', known(true, false, { state: 'connected' }), false],
+    ['it is closed', known(true, false, { state: 'disconnected' }), false],
+    ['the list has no such connection', known(true, false), false],
+    ['the window has no list', undefined, false],
+  ])('when %s: %#', (_what, list, coming) => {
+    expect(connectionComing(route, list)).toBe(coming);
   });
 });

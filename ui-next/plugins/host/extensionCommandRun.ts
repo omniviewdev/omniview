@@ -270,7 +270,7 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
   return result;
 }
 
-/** Ask the native broker once, with the live lease's exact scope and projected facts, never dialog prose. Nothing where the question could not be asked, which is not a no of the person's. */
+/** Ask the native broker once, with the live lease's exact scope and projected facts, never dialog prose. Nothing where it ended with no answer (it could not be asked, it ran out of time, what it was asked of changed), which is not a no of the person's. */
 async function askNativeConsent(authority: ExtensionAuthority, demand: ExtensionDemand, contributor: string, about: string | undefined): Promise<boolean | undefined> {
   if (pendingConsent.has(authority)) {
     return false;
@@ -343,7 +343,7 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
 
       if (answer !== true) {
         if (answer === undefined) {
-          const said = 'Omniview could not ask you to confirm this, so it did not run.';
+          const said = 'This was not confirmed, so it did not run.';
           notices.forSource(contributor).notify({ title: noticeTitle(declaration.label, about), detail: said, details: said, severity: 'error', initiator: 'user' });
         }
 

@@ -200,9 +200,13 @@ func recheckCommandReply(
 // reading of it: a destructive one asks for that name, and two of one name read apart by their scope and connection. The
 // offer stays in the details.
 func (h *Hub) resourceQuestionSubject(connection string, contract CommandContract) *access.Subject {
+	// The header is cut where it is long, so the connection is said first. A scope the host could not carry is nil.
 	meta := h.namedConnection(contract.TargetPlugin, connection, connection)
-	if len(contract.TargetScope) > 0 {
-		meta = strings.Join(contract.TargetScope, ", ") + " · " + meta
+	switch {
+	case contract.TargetScope == nil:
+		meta += " · its scope is too long to show"
+	case len(contract.TargetScope) > 0:
+		meta += " · " + strings.Join(contract.TargetScope, ", ")
 	}
 	// The type is said by its name, as the other questions say it, and by its ID where it has none that can be shown.
 	kind, ok := apperror.PublicText(contract.TargetKind, subjectLabelRunes)

@@ -160,7 +160,7 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
       busy: false,
       cause: 'interrupted',
       title: 'Alpha Metrics is held back',
-      sentence: 'Its installation was cut off and Omniview could not tell what to keep. Nothing was deleted.',
+      sentence: 'Its installation was cut off and Omniview could not finish it.',
       faulted: true,
     });
     expect(held(false)).toMatchObject({ cause: 'interrupted' });

@@ -66,6 +66,7 @@ func (h *cutHost) cutAfter(n int) *int {
 	h.svc.InterruptChanges(func() error {
 		*asked++
 		if n >= 0 && *asked > n {
+			h.erased.gone = true
 			return errCut
 		}
 		return nil
@@ -205,7 +206,7 @@ func cutInstall(t *testing.T, from, to string, n int) (*cutHost, int) {
 	archive := cutArchive(t, to)
 	asked := h.cutAfter(n)
 	_, _ = h.pm.InstallPluginFromPath(archive)
-	h.svc.InterruptChanges(nil)
+	h.uncut()
 	return h, *asked
 }
 
@@ -249,7 +250,7 @@ func TestARecoveryCutOffAtAnyChangeIsFinishedByTheStartAfter(t *testing.T) {
 					due := h.due(scenario.from, scenario.to)
 					h.cutAfter(m)
 					_ = h.start()
-					h.svc.InterruptChanges(nil)
+					h.uncut()
 					if due == "" && h.listedInState() {
 						due = scenario.to
 					}

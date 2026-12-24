@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -27,13 +28,14 @@ const archiveStagePrefix = ".archive-"
 // keptPrefix begins the directory of the plugins root that holds what a recovery set aside.
 const keptPrefix = ".kept-"
 
-// finishArchiveRecoveries ends what it can of the installations that were cut off, and answers whether it ended any. skip names the plugins that another recovery holds.
+// finishArchiveRecoveries ends what it can of the installations that were cut off, and answers whether it set about any: the files and the state file may have changed then, whether or not it got to the end.
+// skip names the plugins that another recovery holds.
 func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) bool {
 	entries, err := pm.stateRoot.ReadDir(".")
 	if err != nil {
 		return false // reconcileArchiveRecoveries reads the same directory and fails the start on this.
 	}
-	finished := false
+	tried := false
 	for _, entry := range entries {
 		name, found := strings.CutPrefix(entry.Name(), archiveRecoveryPrefix)
 		if !found {
@@ -54,25 +56,33 @@ func (pm *pluginManager) finishArchiveRecoveries(skip map[string]bool) bool {
 		if readErr != nil || recovery == nil {
 			continue // reconcileArchiveRecoveries moves a marker that cannot be read aside.
 		}
+		tried = true
 		if finishErr := pm.finishArchiveRecovery(recovery); finishErr != nil {
 			pm.installLogger().Warnw(pm.installBaseContext(), "interrupted installation was not recovered", "pluginID", id,
 				"committed", recovery.committed, "errorClass", telemetryutil.ErrorClass(finishErr))
 			continue
 		}
 		pm.installLogger().Infow(pm.installBaseContext(), "interrupted installation recovered", "pluginID", id, "committed", recovery.committed)
-		finished = true
 	}
-	return finished
+	return tried
 }
 
 // finishArchiveRecovery ends one installation that was cut off. Every step leaves a state that it, run again, ends the same way.
 func (pm *pluginManager) finishArchiveRecovery(recovery *archiveRecovery) error {
-	if err := pm.validateArchiveRecovery(recovery); err != nil {
-		return err
+	// A person's choice to remove is finished as they made it, whatever the marker proves of the directories: they are moved by name, and kept.
+	if !recovery.removing {
+		if err := pm.validateArchiveRecovery(recovery); err != nil {
+			return err
+		}
 	}
 	// Nothing moves and nothing is erased while a process of the plugin may still use it.
 	if err := pm.processMayRun(recovery.ID); err != nil {
 		return err
+	}
+	if recovery.removing {
+		ctx, cancel := context.WithTimeout(pm.installBaseContext(), pm.startupUninstallBudget())
+		defer cancel()
+		return pm.finishRemoval(ctx, recovery)
 	}
 	canonical, err := pm.identityOf(recovery.ID)
 	if err != nil {
@@ -258,6 +268,12 @@ func (pm *pluginManager) restoreRecoveredState(id string, previous *plugintypes.
 	if err != nil {
 		return err
 	}
+	// What other writers of the state file keep of a plugin that is held back is this from here on.
+	pm.recordsMu.Lock()
+	if _, held := pm.pendingArchiveState[id]; held {
+		pm.pendingArchiveState[id] = previous
+	}
+	pm.recordsMu.Unlock()
 	i := slices.IndexFunc(states, func(state plugintypes.PluginStateRecord) bool { return state.ID == id })
 	switch {
 	case previous == nil && i < 0:

@@ -85,6 +85,20 @@ func CaptureProcess(pid int, owner ProcessOwner) (devcontract.ProcessIdentity, e
 	return devcontract.ProcessIdentity{PID: pid, StartIdentity: start, Executable: executable, WorkspaceID: owner.WorkspaceID, Generation: owner.Generation, Role: owner.Role, Source: owner.Source}, nil
 }
 
+// CaptureLaunched is CaptureProcess for a child that was launched from executable. Where the system does not say what a live child runs, the record keeps the
+// launched path and the child's start, which alone says whether that lifetime exists (ProcessRecordLive).
+func CaptureLaunched(pid int, owner ProcessOwner, executable string) (devcontract.ProcessIdentity, error) {
+	record, err := CaptureProcess(pid, owner)
+	if err == nil || pid <= 0 || !filepath.IsAbs(executable) || owner.Validate() != nil {
+		return record, err
+	}
+	start, startErr := processStartIdentity(pid)
+	if startErr != nil {
+		return record, errors.Join(err, startErr)
+	}
+	return devcontract.ProcessIdentity{PID: pid, StartIdentity: start, Executable: executable, WorkspaceID: owner.WorkspaceID, Generation: owner.Generation, Role: owner.Role, Source: owner.Source}, nil
+}
+
 func validateOwnedRecord(record devcontract.ProcessIdentity, expected ProcessOwner) error {
 	if err := expected.Validate(); err != nil {
 		return err
