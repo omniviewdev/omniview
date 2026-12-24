@@ -24,7 +24,7 @@ func readActivityFixture(t *testing.T, name string) string {
 
 func openActivityFixture(t *testing.T, root *appstate.ScopedRoot, data string) *Service {
 	t.Helper()
-	if err := root.WriteFile("activities.json", []byte(data), 0600); err != nil {
+	if err := root.WriteFile("activity-history.json", []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := NewService(root, nil)
@@ -78,7 +78,7 @@ func assertV1MigratedHistory(t *testing.T, root *appstate.ScopedRoot, s *Service
 	if message.Presentation.Title != "Saved UI message" || len(message.Presentation.Actions) != 0 {
 		t.Fatalf("migration changed UI history or kept obsolete cancellation: %+v", message)
 	}
-	written, err := root.ReadFile("activities.json")
+	written, err := root.ReadFile("activity-history.json")
 	if err != nil {
 		t.Fatal(err)
 	}

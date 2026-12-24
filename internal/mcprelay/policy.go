@@ -657,6 +657,33 @@ func (c *Config) scopeAccess(scope Scope) bool {
 	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
 
+// earlierView is the document as v0.36.0 is to read it. That build serves agents by its own, wider rules and holds none
+// of what was decided here since, so the server is off in it until a person turns it on there. It decides a borrowed
+// connection by the borrower's row of the id, so that row also takes what restricts the loan.
+func (c *Config) earlierView() Config {
+	view := c.clone()
+	view.Enabled = false
+	for pluginID, owners := range view.BorrowedConnections {
+		for _, loans := range owners {
+			for id, loan := range loans {
+				row, saved := view.Connections[pluginID][id]
+				if !saved {
+					row.ToolOverrides = map[string]ToolOverride{}
+				}
+				row.restrictAs(loan)
+				if loan.Preset == actions.PresetReadOnly && row.Preset != actions.PresetNone {
+					row.Preset = actions.PresetReadOnly
+				}
+				if view.Connections[pluginID] == nil {
+					view.Connections[pluginID] = map[string]ConnectionPolicy{}
+				}
+				view.Connections[pluginID][id] = row
+			}
+		}
+	}
+	return view
+}
+
 // carriedPolicy is the first owner-scoped row of a borrowed connection: the restrictions of the row that a document saved before
 // borrowed connections were decided for their owner, under the borrower and the connection id alone. A block, the preset "none" or
 // "read-only", a disabled tool and a required confirmation are carried; an allowance, the preset "all", a preset of the person's,

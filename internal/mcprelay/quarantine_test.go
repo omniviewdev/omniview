@@ -213,7 +213,7 @@ func savedGrantsOfAnIDThatOnceOwnedAName(t *testing.T) *memoryStore {
 	cfg.Global.ToolOverrides["alpha_ping"] = ToolOverride{Enabled: new(true)}
 	cfg.UserPresets["Mine"] = UserPreset{Tools: []string{"a_b_list_connections", "alpha_ping"}}
 	store := &memoryStore{}
-	require.NoError(t, store.SaveMCPRelayConfig(cfg))
+	require.NoError(t, store.SaveMCPRelayConfig(cfg, cfg))
 	return store
 }
 
@@ -327,7 +327,7 @@ func TestClearQuarantineRemovesOnlyTheQuarantinedGrants(t *testing.T) {
 	_, err := store.LoadMCPRelayConfig(&cfg)
 	require.NoError(t, err)
 	cfg.Global.ToolOverrides["a_b_wipe"] = ToolOverride{Enabled: new(false), Confirm: new(false)}
-	require.NoError(t, store.SaveMCPRelayConfig(cfg))
+	require.NoError(t, store.SaveMCPRelayConfig(cfg, cfg))
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
 		o.Connections = collisionHub()
@@ -353,11 +353,11 @@ type failingStore struct {
 	fail atomic.Bool
 }
 
-func (s *failingStore) SaveMCPRelayConfig(cfg any) error {
+func (s *failingStore) SaveMCPRelayConfig(cfg, earlier any) error {
 	if s.fail.Load() {
 		return errors.New("disk full")
 	}
-	return s.memoryStore.SaveMCPRelayConfig(cfg)
+	return s.memoryStore.SaveMCPRelayConfig(cfg, earlier)
 }
 
 // The application may forget a refused id only once the quarantine is in the saved document. While a save fails the grants stay out of use in memory and on every later pass, the saved document still holds

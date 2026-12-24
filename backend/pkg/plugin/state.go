@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -12,13 +13,26 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 var stateMu sync.RWMutex
 
 const stateFileName = "plugin_state.json"
+
+// originsFileName keeps, by plugin ID, what v0.36.0 does not declare and therefore drops when it rewrites the
+// inventory: where a package came from and the release channel the person follows.
+const originsFileName = "plugin_origins.json"
+
+type pluginOrigin struct {
+	Version           string                  `json:"version"`
+	InstalledAt       time.Time               `json:"installedAt,omitzero"`
+	ReleaseChannel    string                  `json:"releaseChannel,omitempty"`
+	ArchiveProvenance types.ArchiveProvenance `json:"archiveProvenance,omitzero"`
+}
 
 // stateFilePerm is the permission of the state files the manager writes.
 const stateFilePerm os.FileMode = 0o644
@@ -147,6 +161,9 @@ func (pm *pluginManager) writePluginStateRecords(records []types.PluginStateReco
 	if err != nil {
 		return fmt.Errorf("error marshaling plugin state: %w", err)
 	}
+	if err = pm.writePluginOrigins(records); err != nil {
+		return err
+	}
 
 	tmpName := stateFileName + ".tmp"
 
@@ -216,6 +233,68 @@ func (pm *pluginManager) mergeAndWritePluginState(persisted []types.PluginStateR
 	return pm.writePluginStateRecords(records)
 }
 
+// The caller holds stateMu.
+func (pm *pluginManager) writePluginOrigins(records []types.PluginStateRecord) error {
+	origins := make(map[string]pluginOrigin, len(records))
+	for i := range records {
+		r := &records[i]
+		if r.ReleaseChannel == "" && r.ArchiveProvenance.Kind == "" && r.InstalledAt.IsZero() {
+			continue
+		}
+		origins[r.ID] = pluginOrigin{
+			Version: r.Metadata.Version, InstalledAt: r.InstalledAt,
+			ReleaseChannel: r.ReleaseChannel, ArchiveProvenance: r.ArchiveProvenance,
+		}
+	}
+	if len(origins) == 0 {
+		if err := pm.stateRoot.Remove(originsFileName); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("error removing plugin origins: %w", err)
+		}
+		return nil
+	}
+	data, err := json.Marshal(origins)
+	if err != nil {
+		return fmt.Errorf("error marshaling plugin origins: %w", err)
+	}
+	const tmpName = originsFileName + ".tmp"
+	if err = pm.stateRoot.WriteFile(tmpName, data, stateFilePerm); err != nil {
+		return fmt.Errorf("error writing plugin origins: %w", err)
+	}
+	if err = pm.stateRoot.Rename(tmpName, originsFileName); err != nil {
+		return fmt.Errorf("error renaming plugin origins: %w", err)
+	}
+	return nil
+}
+
+// restorePluginOrigins gives back to an inventory that v0.36.0 rewrote what it dropped, for the packages it did not
+// replace. That build saves every entry with "installedAt", which this one never writes, so an inventory without it is
+// this build's own and is taken as it is. The caller holds stateMu.
+func (pm *pluginManager) restorePluginOrigins(inventory []byte, records []types.PluginStateRecord) {
+	if !bytes.Contains(inventory, []byte(`"installedAt"`)) {
+		return
+	}
+	data, err := pm.stateRoot.ReadFile(originsFileName)
+	if os.IsNotExist(err) {
+		return
+	}
+	var origins map[string]pluginOrigin
+	if err == nil {
+		err = json.Unmarshal(data, &origins)
+	}
+	if err != nil {
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to read plugin origins", err)
+		return
+	}
+	for i := range records {
+		r := &records[i]
+		origin, known := origins[r.ID]
+		if !known || origin.Version != r.Metadata.Version || r.ArchiveProvenance.Kind != "" || r.ReleaseChannel != "" {
+			continue
+		}
+		r.InstalledAt, r.ReleaseChannel, r.ArchiveProvenance = origin.InstalledAt, origin.ReleaseChannel, origin.ArchiveProvenance
+	}
+}
+
 // readPluginStateJSON reads persisted plugin state from JSON.
 func (pm *pluginManager) readPluginStateJSON() ([]types.PluginStateRecord, error) {
 	stateMu.RLock()
@@ -238,6 +317,7 @@ func (pm *pluginManager) readPluginStateJSONLocked() ([]types.PluginStateRecord,
 	if err = jsonv2.Unmarshal(data, &records, json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false), storedMetadata); err != nil {
 		return nil, fmt.Errorf("error parsing state file: %w", err)
 	}
+	pm.restorePluginOrigins(data, records)
 
 	return records, nil
 }

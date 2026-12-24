@@ -60,7 +60,7 @@ const (
 
 // ConfigStore persists the relay document.
 type ConfigStore interface {
-	SaveMCPRelayConfig(cfg any) error
+	SaveMCPRelayConfig(cfg, earlier any) error
 	LoadMCPRelayConfig(out any) (bool, error)
 }
 
@@ -395,7 +395,7 @@ func (r *Relay) save(cfg Config) error {
 	if r.store == nil {
 		return nil
 	}
-	if err := r.store.SaveMCPRelayConfig(cfg); err != nil {
+	if err := r.store.SaveMCPRelayConfig(cfg, cfg.earlierView()); err != nil {
 		return fmt.Errorf("mcp relay: save config: %w", err)
 	}
 	return nil

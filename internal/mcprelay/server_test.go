@@ -39,7 +39,7 @@ type memoryStore struct {
 	data []byte
 }
 
-func (m *memoryStore) SaveMCPRelayConfig(cfg any) error {
+func (m *memoryStore) SaveMCPRelayConfig(cfg, _ any) error {
 	data, err := json.Marshal(cfg)
 	if err != nil {
 		return err

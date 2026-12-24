@@ -23,7 +23,7 @@ func quarantineFiles(t *testing.T, root *appstate.ScopedRoot) []string {
 	}
 	var found []string
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "activities.json.invalid.") {
+		if strings.HasPrefix(entry.Name(), "activity-history.json.invalid.") {
 			found = append(found, entry.Name())
 		}
 	}
@@ -45,7 +45,7 @@ func TestUnreadableHistoryIsQuarantinedNotFatal(t *testing.T) {
 			if data == nil {
 				data = make([]byte, maxActivityFileBytes+1)
 			}
-			if err := root.WriteFile("activities.json", data, 0600); err != nil {
+			if err := root.WriteFile("activity-history.json", data, 0600); err != nil {
 				t.Fatal(err)
 			}
 
@@ -109,7 +109,7 @@ func TestSavedTaskHistoryRetainsLegacyAndOptionalMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = root.WriteFile("activities.json", data, 0600); err != nil {
+	if err = root.WriteFile("activity-history.json", data, 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -187,7 +187,7 @@ func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
 	if validationErr := resourcev2.ValidateJSON(data); validationErr != nil {
 		t.Fatalf("saved fixture does not fit the replay budget: %v", validationErr)
 	}
-	if err = root.WriteFile("activities.json", data, 0600); err != nil {
+	if err = root.WriteFile("activity-history.json", data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := NewService(root, nil)
@@ -274,7 +274,7 @@ func TestHistoryRejectsPresentationTooDeepToReplay(t *testing.T) {
 func TestSecondBadHistoryNeverOverwritesEarlierQuarantine(t *testing.T) {
 	_, root := testService(t)
 	for _, evidence := range []string{"first bad file", "second bad file"} {
-		if err := root.WriteFile("activities.json", []byte(evidence), 0600); err != nil {
+		if err := root.WriteFile("activity-history.json", []byte(evidence), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := NewService(root, nil); err != nil {
@@ -323,7 +323,7 @@ func TestHistoryOverflowPrunesOldestInsteadOfRejectingEveryCommit(t *testing.T) 
 	if len(data) >= maxActivityFileBytes {
 		t.Fatalf("fixture already over the cap: %d", len(data))
 	}
-	if err := root.WriteFile("activities.json", data, 0600); err != nil {
+	if err = root.WriteFile("activity-history.json", data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	full, err := NewService(root, nil)
@@ -339,7 +339,7 @@ func TestHistoryOverflowPrunesOldestInsteadOfRejectingEveryCommit(t *testing.T) 
 			t.Fatalf("commit %d rolled back at the storage cap: %v", i, err)
 		}
 	}
-	on, err := os.Stat(root.ResolvePath("activities.json"))
+	on, err := os.Stat(root.ResolvePath("activity-history.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
