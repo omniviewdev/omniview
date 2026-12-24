@@ -77,6 +77,7 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
         if (notLent?.includes(row.type) === true || !unlisted(target, coverage) || read.some(one => one.row.handle === row.handle)) {
           continue;
         }
+
         if (read.length >= MAX_ROWS) {
           omitted = true;
         } else {
