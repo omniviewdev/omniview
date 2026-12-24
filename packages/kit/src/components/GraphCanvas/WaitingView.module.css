@@ -33,7 +33,7 @@
     box-shadow: var(--ov-shadow-tooltip);
     color: var(--ov-graph-selected);
     pointer-events: auto;
-    cursor: pointer;
+    cursor: default;
   }
 
   .marker > svg {

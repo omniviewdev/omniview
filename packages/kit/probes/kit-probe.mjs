@@ -1723,12 +1723,12 @@ async function containerPartsV3(page, where) {
       if (!near((box.top + box.bottom) / 2, middle, 1.5)) fail(where, `SectionCard/WithSearchAndFilter: the ${name} is centred at ${(box.top + box.bottom) / 2}, the title at ${middle}`);
     }
     if (!(wide.face.left > wide.input.right - 0.5)) fail(where, 'SectionCard/WithSearchAndFilter: the filter does not follow the search');
-    if (!near(wide.actions.right, wide.lane.right, 1)) fail(where, `SectionCard/WithSearchAndFilter: the controls end at ${wide.actions.right}, the lane at ${wide.lane.right}`);
+    if (!near(wide.actions.right, wide.lane.right - 12, 1)) fail(where, `SectionCard/WithSearchAndFilter: the controls end at ${wide.actions.right}, expected 12 px inside the lane's end at ${wide.lane.right}`);
   }
   if (narrow.lane === undefined) fail(where, 'SectionCard/WithSearchAndFilterNarrow: no card');
   else {
     if (narrow.actions.top < narrow.group.bottom - 0.5) fail(where, `SectionCard/WithSearchAndFilterNarrow: the controls (from ${narrow.actions.top}) are not under the title (to ${narrow.group.bottom})`);
-    if (!near(narrow.actions.right, narrow.lane.right, 1)) fail(where, `SectionCard/WithSearchAndFilterNarrow: the controls end at ${narrow.actions.right}, the lane at ${narrow.lane.right}`);
+    if (!near(narrow.actions.right, narrow.lane.right - 12, 1)) fail(where, `SectionCard/WithSearchAndFilterNarrow: the controls end at ${narrow.actions.right}, expected 12 px inside the lane's end at ${narrow.lane.right}`);
     if (narrow.actions.left < narrow.lane.left - 0.5) fail(where, 'SectionCard/WithSearchAndFilterNarrow: the controls run out of the lane');
   }
 
@@ -1738,16 +1738,16 @@ async function containerPartsV3(page, where) {
   else {
     const s = wideGrid.sections;
     if (!near(s.usage.top, s.limits.top, 0.5) || !near(s.usage.width, s.limits.width, 1)) fail(where, `SectionGrid/Default: the first two sections are ${s.usage.width} and ${s.limits.width} wide, at ${s.usage.top} and ${s.limits.top}`);
-    if (!near(s.usage.width * 2 + 16, wideGrid.grid.width, 1)) fail(where, `SectionGrid/Default: two sections of ${s.usage.width} and a 16 px gap do not fill the ${wideGrid.grid.width} wide grid`);
+    if (!near(s.usage.width * 2 + 12, wideGrid.grid.width, 1)) fail(where, `SectionGrid/Default: two sections of ${s.usage.width} and a 12 px gap do not fill the ${wideGrid.grid.width} wide grid`);
     if (!near(s.schedule.width, wideGrid.grid.width, 0.5) || !near(s.schedule.left, wideGrid.grid.left, 0.5)) fail(where, 'SectionGrid/Default: the section of a whole row is not as wide as the grid');
-    if (!near(s.placement.top, s.security.top, 0.5) || !near(s.security.top, s.labels.top, 0.5) || !near(s.placement.width, s.labels.width, 1)) fail(where, 'SectionGrid/Default: the three sections of the last run are not in one row, equal');
+    if (!near(s.placement.top, s.security.top, 0.5) || !near(s.placement.width, s.security.width, 1) || !(s.labels.top > s.placement.bottom - 0.5) || !near(s.labels.width, wideGrid.grid.width, 0.5)) fail(where, 'SectionGrid/Default: the last run of three is not two side by side, equal, and the third across the row under them');
     if (!(s.schedule.top > s.usage.bottom && s.placement.top > s.schedule.bottom)) fail(where, 'SectionGrid/Default: the sections are not one over the other in order');
   }
   if (middleGrid.grid === undefined || narrowGrid.grid === undefined) fail(where, 'SectionGrid: the medium or the narrow example is missing');
   else {
     const m = middleGrid.sections;
     if (!near(m.usage.top, m.limits.top, 0.5)) fail(where, 'SectionGrid/Medium: the first two sections are not side by side');
-    if (!near(m.placement.top, m.security.top, 0.5) || !(m.labels.top > m.placement.bottom - 0.5)) fail(where, 'SectionGrid/Medium: the last run of three should be two side by side and the third under them (columns of 20 rem hold two in 760 px)');
+    if (!near(m.placement.top, m.security.top, 0.5) || !(m.labels.top > m.placement.bottom - 0.5)) fail(where, 'SectionGrid/Medium: the last run of three should be two side by side and the third under them (columns of 30 rem hold two in 860 px)');
     const n = Object.values(narrowGrid.sections);
     if (n.some((box, index) => !near(box.left, n[0].left, 0.5) || (index > 0 && box.top < n[index - 1].bottom - 0.5))) fail(where, 'SectionGrid/Narrow: the sections do not stack in one column');
   }

@@ -1,7 +1,6 @@
 package resource
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -9,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -45,18 +45,21 @@ func NewLenders(plugins func(contributor, owner string) PluginLending, ctrl Cont
 }
 
 // Terms is [access.Lenders.Terms].
-func (l windowLenders) Terms(_ context.Context, contributor string, owner access.Key, typ, operation string) (access.Terms, error) {
+func (l windowLenders) Terms(_ context.Context, contributor string, owner access.Key, operation string, types []string) ([]access.Terms, error) {
 	lending := l.plugins(contributor, owner.Plugin)
-	terms := access.Terms{
-		Running: lending.Running,
-		Asked: slices.Contains(lending.Requirement.Operations, operation) &&
-			slices.ContainsFunc(lending.Requirement.ResourceTypes, func(pattern string) bool { return typeselect.Matches(pattern, typ) }),
-		Exported: lending.Grant.Allows(operation, typ),
-		Listed:   false, NeverLent: false,
-	}
-	if l.held != nil {
-		declared, listed, known := l.held.heldDeclaration(owner.Plugin, owner.Connection, typ)
-		terms.Listed, terms.NeverLent = known, listed && NeverLent(declared)
+	asks := slices.Contains(lending.Requirement.Operations, operation)
+	terms := make([]access.Terms, len(types))
+	for i, typ := range types {
+		terms[i] = access.Terms{
+			Running:  lending.Running,
+			Asked:    asks && slices.ContainsFunc(lending.Requirement.ResourceTypes, func(pattern string) bool { return typeselect.Matches(pattern, typ) }),
+			Exported: lending.Grant.Allows(operation, typ),
+			Listed:   false, NeverLent: false,
+		}
+		if l.held != nil {
+			declared, listed, known := l.held.heldDeclaration(owner.Plugin, owner.Connection, typ)
+			terms[i].Listed, terms[i].NeverLent = known, listed && NeverLent(declared)
+		}
 	}
 	return terms, nil
 }
@@ -137,33 +140,62 @@ func (s checkSchema) lend(ctx context.Context, record resourcev2.Record) (resour
 	return withoutTextCopies(withheld), true
 }
 
-// objectText says that a text is a JSON object or array.
-func objectText(text string) bool {
-	text = strings.TrimSpace(text)
-	return len(text) > 1 && (text[0] == '{' || text[0] == '[') && json.Valid([]byte(text))
+// packedLayers is how many layers of base64 are looked through, as the detector of gzip does.
+const packedLayers = 3
+
+// textCopy says that a text may be a copy of an object, as tools keep the object they applied: JSON as it is or as a
+// quoted string, either in base64, or gzip in base64 ([agentout.HoldsGzip]).
+func textCopy(text string) bool {
+	text = unquoted(text)
+	if objectText(text) || agentout.HoldsGzip(text) {
+		return true
+	}
+	for range packedLayers {
+		// What base64 writes first of a brace, a bracket, a quote, the white space before one, and of its own such text
+		// ('Z' and 'V'). It keeps the ordinary text from being decoded.
+		if text == "" || strings.IndexByte("eWICDZV", text[0]) < 0 {
+			return false
+		}
+		trimmed := strings.TrimRight(text, "=")
+		encoding := base64.RawStdEncoding
+		if strings.ContainsAny(trimmed, "-_") {
+			encoding = base64.RawURLEncoding
+		}
+		decoded, err := encoding.DecodeString(trimmed)
+		if err != nil {
+			return false
+		}
+		text = unquoted(string(decoded))
+		if objectText(text) {
+			return true
+		}
+	}
+	return false
 }
 
-// packedCopy says that a text is the base64 of gzip, or of a JSON object or array, as tools keep the object they applied.
-func packedCopy(text string) bool {
-	// What base64 writes first of each: "H4sI" of gzip, 'e' and 'W' of a brace and a bracket, and 'I', 'C' and 'D' of the
-	// white space before one. It keeps the ordinary text from being decoded.
-	if text == "" || !strings.HasPrefix(text, "H4sI") && strings.IndexByte("eWICD", text[0]) < 0 {
-		return false
+// unquoted is text without the white space around it, and what it quotes when it is a string of JSON.
+func unquoted(text string) string {
+	text = strings.TrimSpace(text)
+	for strings.HasPrefix(text, `"`) {
+		var quoted string
+		if json.Unmarshal([]byte(text), &quoted) != nil {
+			break
+		}
+		text = strings.TrimSpace(quoted)
 	}
-	text = strings.TrimRight(text, "=")
-	encoding := base64.RawStdEncoding
-	if strings.ContainsAny(text, "-_") {
-		encoding = base64.RawURLEncoding
-	}
-	decoded, err := encoding.DecodeString(text)
-	return err == nil && (bytes.HasPrefix(decoded, []byte{0x1f, 0x8b}) || objectText(string(decoded)))
+	return text
+}
+
+// objectText says that a text is a JSON object or array.
+func objectText(text string) bool {
+	return len(text) > 1 && (text[0] == '{' || text[0] == '[') && json.Valid([]byte(text))
 }
 
 // withoutTextCopies replaces every text of a value that is a JSON object or array, plain or packed: a copy of the object kept as text
 // holds what the schema marks where no path of the schema leads. The value was admitted, which bounds its depth and size.
 // The value given is not changed.
 func withoutTextCopies(value resourcev2.Value) resourcev2.Value {
-	if text := strings.TrimSpace(value.String); objectText(text) || packedCopy(text) {
+	if textCopy(value.String) {
 		value.String = resourcecatalog.Withheld
 	}
 	if value.List != nil {

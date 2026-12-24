@@ -1,4 +1,4 @@
-/* The panel's header (ch16 S113; the mock's shell-widgets.css, "tool header", and shell-tabs.css, the face of a tab). 41 px, a 12 px start and 8 px end inset, 8 px between its parts:
+/* The panel's header (ch16 S113). 41 px, a 12 px start and 8 px end inset, 8 px between its parts:
    the tool tabs, a 1 x 16 px separator, the session tabs with the `+`, and the trailing actions. Host composition, so every rule sits in ov.shell. The 41, 28, 26 and 24 px are the
    chapter's own metrics. */
 @layer ov.shell {
@@ -96,9 +96,10 @@
     min-inline-size: 96px;
   }
 
-  /* A session tab has the anatomy of a closable document tab: a capsule 28 px high (a 1 px border, radius 6), the button inside it 26 px with a 7 px inset, then the close control, which is always laid
-     out so a tab never moves when it is revealed. A tab is as wide as its title up to 208 px, the width of a document tab; past that the head gives way. */
+  /* A session tab has the box of a closable document tab: 28 px high (a 1 px transparent border, radius 6), the button inside it 26 px with a 7 px inset, then the close control, which is always laid
+     out so a tab never moves when it is revealed. A tab is as wide as its title up to 208 px, the width of a document tab; past that the head gives way. Its selection is the in-page tabs' underline. */
   .sessionItem {
+    position: relative;
     display: flex;
     flex: 0 0 auto;
     align-items: center;
@@ -114,9 +115,18 @@
     background-color: var(--ov-hover-toolbar);
   }
 
-  .sessionItem[data-selected] {
-    border-color: var(--ov-tab-border);
-    background-color: var(--ov-tab-bg);
+  .sessionItem:not([data-selected]) {
+    color: var(--ov-fg-muted);
+  }
+
+  /* On the strip's bottom edge, under the list's 4 px inset and the item's 1 px border. */
+  .sessionItem[data-selected]::after {
+    content: '';
+    position: absolute;
+    inset-inline: -1px;
+    bottom: calc(-1px - var(--ov-spacing-4));
+    border-block-end: 2px solid var(--ov-accent);
+    pointer-events: none;
   }
 
   /* The name of a session being renamed: the field takes the tab's width, within its 208 px. */

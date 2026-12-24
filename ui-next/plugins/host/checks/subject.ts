@@ -5,10 +5,10 @@ import { conditionOfRow, sourceNameOf } from '../problems/condition';
 import { reading } from '../problems/reading';
 import type { HostProblems } from '../problems/store';
 import type { FindingApi } from './api';
-import { uncovered, type Uncovered } from './coverage';
+import { uncovered, unjudged, type Uncovered } from './coverage';
 import { FINDING_KEY } from './words';
 
-// What the page of one object knows of its findings: the open ones, and why its type is not covered where it is not. Both are read again at each change the host says.
+// What the page of one object knows of its findings: the open ones, why its type is not covered where it is not, and else whether a check could not judge. All are read again at each change the host says.
 
 export type FindingsSubject = { readonly plugin: string; readonly connection: string; readonly address: ResourceAddress };
 
@@ -16,6 +16,8 @@ export type SubjectSnapshot = {
   /** The open findings of the object, in the host's order. */
   readonly rows: readonly Condition[];
   readonly gap: Uncovered | undefined;
+  /** Where it is covered: how many checks are known not to judge it. */
+  readonly unjudged: number;
   /** The last read failed: what is shown may be old, and nothing shown says nothing. */
   readonly failed: boolean;
 };
@@ -29,7 +31,7 @@ export type SubjectFindings = {
 
 export function createSubjectFindings(host: HostProblems, { plugin, connection, address }: FindingsSubject): SubjectFindings {
   const listeners = new Set<() => void>();
-  let snapshot: SubjectSnapshot = { rows: [], gap: undefined, failed: false };
+  let snapshot: SubjectSnapshot = { rows: [], gap: undefined, unjudged: 0, failed: false };
   let api: FindingApi | undefined;
   let stop: (() => void) | undefined;
 
@@ -62,10 +64,12 @@ export function createSubjectFindings(host: HostProblems, { plugin, connection, 
       throw new Error('The host did not answer.');
     }
 
-    const rows = answer.rows
-      .filter((row) => row.source === 'checks' && row.key.startsWith(FINDING_KEY) && row.state === 'open')
-      .map((row) => conditionOfRow(row, sourceNameOf(host, row), undefined));
-    publish({ rows, gap: uncovered(coverage, address.type), failed: false });
+    const findings = answer.rows.filter((row) => row.source === 'checks' && row.key.startsWith(FINDING_KEY));
+    const rows = findings.filter((row) => row.state === 'open').map((row) => conditionOfRow(row, sourceNameOf(host, row), undefined));
+    const gap = uncovered(coverage, address.type);
+    // A finding of any state says that its check judged the object.
+    const found = new Set(findings.map((row) => row.labels?.check ?? ''));
+    publish({ rows, gap, unjudged: gap === undefined ? unjudged(coverage, address.type, found) : 0, failed: false });
   }, fail);
 
   async function follow(): Promise<void> {

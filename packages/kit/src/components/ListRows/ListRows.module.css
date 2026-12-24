@@ -82,12 +82,11 @@
     padding: var(--ov-row-pad) 0;
   }
 
-  /* A glyph: the icon role, centred in its own track. */
+  /* A glyph, or a state with its word: the icon role, at the start of its own track, so that the glyphs of the rows stand under one another whatever the words after them. */
   .icon {
     display: flex;
     grid-column: var(--_icon);
     align-items: center;
-    justify-content: center;
     color: var(--ov-icon);
   }
 
@@ -134,9 +133,11 @@
     grid-column: var(--_meta);
     align-items: center;
     justify-self: end;
+    box-sizing: border-box;
     gap: var(--ov-spacing-8);
     min-width: 0;
-    max-width: 100%;
+    /* The gutter of the ring, which the margin takes back, is outside the track: without it the value is cut by its own padding. */
+    max-width: calc(100% + var(--ov-spacing-8));
     margin: calc(-1 * var(--ov-spacing-4));
     padding: var(--ov-spacing-4);
     overflow: hidden;
@@ -178,7 +179,7 @@
     font: inherit;
     text-align: start;
     text-decoration: none;
-    cursor: pointer;
+    cursor: default;
   }
 
   .row > [data-ov-action]:hover {

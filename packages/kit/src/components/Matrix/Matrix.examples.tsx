@@ -105,7 +105,7 @@ const LONG: readonly MatrixHeader[] = [
   { id: 'queue', label: 'queue' },
 ];
 
-/** A column name longer than twelve characters turns every column name upright, so that the columns are as narrow as their marks; a glyph stays upright over its name, a name that does not fit its 96 px is cut in the middle, and the whole name is the tip. */
+/** A column name longer than twelve characters turns every column name upright, so that the columns are as narrow as their marks; a glyph stays upright over its name, a name that does not fit its 160 px is cut in the middle, and the whole name is the tip. */
 export const UprightNames = () => (
   <div className={styles.frame}>
     <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={LONG} cell={relation} />

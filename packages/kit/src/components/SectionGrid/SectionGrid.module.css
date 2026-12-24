@@ -1,25 +1,32 @@
 @layer ov.components {
-  /* The sections of a page: the runs of sections that share a row and the sections of a row of their own, one over the other, 16 px apart. */
+  /* The sections of a page: the runs of sections that share a row and the sections of a row of their own, one over the other, 12 px apart. */
   .root {
     display: flex;
     flex-direction: column;
-    gap: var(--ov-spacing-16);
+    gap: var(--ov-spacing-12);
     min-inline-size: 0;
   }
 
-  /* A run shares its width in columns of 20 rem at the least: as many as the width holds, no more than the run has sections (an empty track of `auto-fit` collapses, so two sections split the width in half and three in
-     thirds), and one column where the run is narrower than 20 rem. A section is as high as it is, not as high as the tallest of its row. */
+  /* A run shares its width in two columns, or one where the run holds no two of 30 rem: two and never more, so that a list keeps the width its words need however wide the window is. A run of one takes the whole width (an empty track of
+     `auto-fit` collapses). The panels of a row are as high as the tallest, so that they end on one line. */
   .run {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-    align-items: start;
-    gap: var(--ov-spacing-16);
+    grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 30rem), (100% - var(--ov-spacing-12)) / 2), 1fr));
+    align-items: stretch;
+    gap: var(--ov-spacing-12);
     min-inline-size: 0;
   }
 
   /* A cell shrinks below what it holds, so that what is in it (a table, a matrix) scrolls or clips by its own rules, and a cell that holds nothing is not a cell: nor is a run that has none left. */
   .section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-inline-size: 0;
+  }
+
+  /* The last of an odd run takes the row that it would leave half empty. */
+  .run > :nth-last-child(1 of .section:not(:empty)):nth-child(odd of .section:not(:empty)) {
+    grid-column: 1 / -1;
   }
 
   .section:empty {

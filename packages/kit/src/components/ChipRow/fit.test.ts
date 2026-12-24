@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GAP, LEAST, shownOf } from './fit';
+import { GAP, LEAST, MORE, MORE_FEW, shownOf, SLIVER } from './fit';
 
 describe('shownOf', () => {
   it('shows every item for a box that has no width: it has not been measured', () => {
@@ -26,7 +26,16 @@ describe('shownOf', () => {
     expect(shownOf([90, 90, 90], 200)).toBe(1);
   });
 
-  it('shows at least one item, cut, for a box narrower than the first', () => {
-    expect(shownOf([300, 40], 100)).toBe(1);
+  it('keeps the room of one digit for the +N chip of a row of fewer than ten', () => {
+    expect(shownOf([60, 60], 60 + GAP + MORE_FEW)).toBe(1);
+    expect(shownOf([60, 60], 60 + GAP + MORE_FEW - 1)).toBe(0);
+    expect(shownOf(Array.from({ length: 12 }, () => 60), 60 + GAP + MORE_FEW)).toBe(0);
+  });
+
+  it('shows the first item cut for a box narrower than it that leaves it room to be read, and no sliver of it: the +N chip then has them all', () => {
+    expect(shownOf([300, 40], LEAST + GAP + MORE)).toBe(1);
+    expect(shownOf([300, 40], LEAST + GAP + MORE - 1)).toBe(0);
+    expect(shownOf([300], SLIVER)).toBe(1);
+    expect(shownOf([75], SLIVER - 1)).toBe(0);
   });
 });

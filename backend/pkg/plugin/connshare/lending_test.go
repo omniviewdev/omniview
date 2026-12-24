@@ -2,13 +2,21 @@ package connshare
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"net"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -22,8 +30,17 @@ import (
 type lendingResources struct {
 	fixtureResources
 	record v2.Record
+	// mutate, when set, is what a write comes to.
+	mutate func(context.Context) error
 	// unread says that no schema can be read any more.
 	unread bool
+}
+
+func (f *lendingResources) Mutate(ctx context.Context, owner string, request v2.MutationRequest) (v2.Record, error) {
+	if f.mutate != nil {
+		return v2.Record{}, f.mutate(ctx)
+	}
+	return f.fixtureResources.Mutate(ctx, owner, request)
 }
 
 func (f *lendingResources) ResolveTarget(_ context.Context, _ string, request resource.ResolveTargetRequest) (resource.ResolvedTarget, error) {
@@ -154,6 +171,69 @@ func TestALentReadHoldsNoWriteOnlyValue(t *testing.T) {
 	_, err = s.Update(context.Background(), token, "owner", id, v2.MutationRequest{Route: v2.AccessRoute{Connection: "cluster"}, Reference: reference, Operation: "update", ExpectedRevision: &revision})
 	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), "a whole object written back without what was withheld would erase it")
 	require.ErrorContains(t, err, actions.ApplyWriteOnlyRefusal, "the borrower is told why")
+}
+
+// throughTheHostServer is the client that a borrower's process holds of a service, over the real host connections server.
+func throughTheHostServer(t *testing.T, service *Service, token []byte) (context.Context, hostconnections.Client) {
+	t.Helper()
+	listener := bufconn.Listen(1024 * 1024)
+	server := grpc.NewServer()
+	hostconnections.RegisterServer(server, service)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	conn, err := grpc.NewClient("passthrough:///callback", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	binding := new(hostconnections.Binding)
+	require.NoError(t, binding.Bind(conn))
+	ctx, err := binding.Context(t.Context(), "owner", v2.AccessRoute{Connection: "cluster"}, token)
+	require.NoError(t, err)
+	client, err := hostconnections.FromContext(ctx)
+	require.NoError(t, err)
+	return ctx, client
+}
+
+// A write that is cut while the owner makes it may have been made. The host's controller marks every error of a write that it sent; what the owner's plugin refused in words of its own stays that refusal.
+func TestAWriteThatIsCutWhileItRunsIsNotKnown(t *testing.T) {
+	for name, c := range map[string]struct {
+		cut  bool
+		fail error
+		code string
+		// unknown says that the borrower is told the outcome is not known.
+		unknown bool
+	}{
+		"the owner is retired":        {cut: true, fail: status.Error(codes.Canceled, "resource call cancelled"), code: "INTERNAL", unknown: true},
+		"the transport is lost":       {fail: status.Error(codes.Unavailable, "resource transport failed"), code: "INTERNAL", unknown: true},
+		"the owner refuses the write": {fail: v2.NewError("CONFLICT", "The object changed."), code: "CONFLICT", unknown: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, token, resources := borrow(t)
+			resources.mutate = func(ctx context.Context) error {
+				if c.cut {
+					go s.RetireOwner("owner")
+					<-ctx.Done()
+				}
+				// As the controller answers a write that it sent.
+				failed := apperror.ForResource(c.fail, "request")
+				failed.Err = actions.MarkOutcomeUnknown(failed.Err)
+				return failed
+			}
+			ctx, client := throughTheHostServer(t, s, token)
+			resolved, err := client.ResolveTarget(ctx, "owner", targetRequest("open"))
+			require.NoError(t, err)
+			revision := "r"
+
+			_, err = client.Update(ctx, "owner", resolved.TargetID, v2.MutationRequest{
+				Route: v2.AccessRoute{Connection: "cluster"}, Operation: "update", ExpectedRevision: &revision, Input: v2.Value{Kind: "map", Map: map[string]v2.Value{}},
+				Reference: v2.ResourceReference{Address: v2.ResourceAddress{Provider: "owner", Authority: "a", Type: "open", ID: "x"}},
+			})
+
+			require.Equal(t, c.code, v2.ErrorCode(err), "%v", err)
+			var unknown interface{ ActionOutcomeUnknown() bool }
+			require.Equal(t, c.unknown, errors.As(err, &unknown) && unknown.ActionOutcomeUnknown(), "%v", err)
+		})
+	}
 }
 
 // A write that was made is not reported as failed because the schema could not be read a second time.

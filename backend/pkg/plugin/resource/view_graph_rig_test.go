@@ -136,14 +136,14 @@ type graphArmRig struct {
 }
 
 // Terms is [access.Lenders.Terms] of the rig's policy.
-func (r *graphArmRig) Terms(ctx context.Context, contributor string, owner access.Key, typ, operation string) (access.Terms, error) {
+func (r *graphArmRig) Terms(ctx context.Context, contributor string, owner access.Key, operation string, types []string) ([]access.Terms, error) {
 	r.mu.Lock()
 	lending := r.lending
 	r.mu.Unlock()
 	if lending == nil {
-		return access.Terms{}, nil
+		return make([]access.Terms, len(types)), nil
 	}
-	return lending.Terms(ctx, contributor, owner, typ, operation)
+	return lending.Terms(ctx, contributor, owner, operation, types)
 }
 
 func newGraphArmRig(t testing.TB) *graphArmRig {

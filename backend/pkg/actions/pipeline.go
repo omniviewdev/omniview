@@ -469,13 +469,14 @@ func (unobservedOutcomeError) ActionOutcomeUnknown() bool { return true }
 // but the host cannot establish its outcome.
 func MarkOutcomeUnknown(err error) error { return unobservedOutcomeError{error: err} }
 
-func actionOutcomeUnknown(err error) bool {
+// OutcomeUnknown says that err is of an operation that may have run, and whose outcome the host cannot establish.
+func OutcomeUnknown(err error) bool {
 	var unknown interface{ ActionOutcomeUnknown() bool }
 	return errors.As(err, &unknown) && unknown.ActionOutcomeUnknown()
 }
 
 func nativeActionFailureEvent(err error, requestID string) ActionEventDTO {
-	if actionOutcomeUnknown(err) {
+	if OutcomeUnknown(err) {
 		return unobservedActionEvent(err, requestID)
 	}
 	var reply *resourcev2.ResourceOperationError

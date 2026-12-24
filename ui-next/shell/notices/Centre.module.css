@@ -214,7 +214,7 @@
     font: inherit;
     text-align: start;
     white-space: normal;
-    cursor: pointer;
+    cursor: default;
   }
 
   .row:not([data-expanded]) > .toggle:hover {

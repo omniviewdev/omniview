@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"sync"
 
@@ -516,6 +517,13 @@ func (s *Service) Enumerate(ctx context.Context, token []byte, owner, id string,
 	}
 	return page, nil
 }
+
+// unknownWrite is what a borrower is told of a write that was sent and whose result cannot be given.
+func unknownWrite() error {
+	return actions.MarkOutcomeUnknown(v2.NewError("INTERNAL",
+		"The change was sent, and the connection it went through ended before its result could be given. Read the object before writing it again."))
+}
+
 func (s *Service) Update(ctx context.Context, token []byte, owner, id string, req v2.MutationRequest) (v2.Record, error) {
 	entry, callCtx, done, err := s.acquire(ctx, token, owner, req.Route)
 	if err != nil {
@@ -537,12 +545,16 @@ func (s *Service) Update(ctx context.Context, token []byte, owner, id string, re
 	}
 	out, err := s.resources.Mutate(callCtx, owner, req)
 	if err != nil {
+		// A write that was sent, and for which the owner's plugin gave no reason of its own, was cut: it may have been made.
+		var reason *v2.ResourceOperationError
+		if actions.OutcomeUnknown(err) && (!errors.As(err, &reason) || reason.Code == "CANCELLED") {
+			return v2.Record{}, unknownWrite()
+		}
 		return v2.Record{}, err
 	}
 	if err = s.finish(entry, callCtx); err != nil {
 		// The write was made: a grant that ended or an owner that restarted during it must not read as a write that failed.
-		return v2.Record{}, actions.MarkOutcomeUnknown(v2.NewError("INTERNAL",
-			"The change was sent, and the connection it went through ended before its result could be given. Read the object before writing it again."))
+		return v2.Record{}, unknownWrite()
 	}
 	// The type marks nothing, or the write was refused above: what was written is answered as it is.
 	return out, nil

@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,8 +17,8 @@ type terms struct {
 	err error
 }
 
-func (t terms) Terms(context.Context, string, access.Key, string, string) (access.Terms, error) {
-	return t.of, t.err
+func (t terms) Terms(_ context.Context, _ string, _ access.Key, _ string, types []string) ([]access.Terms, error) {
+	return slices.Repeat([]access.Terms{t.of}, len(types)), t.err
 }
 
 // One table for what may be lent, whoever asks.
