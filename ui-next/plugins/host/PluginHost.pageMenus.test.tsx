@@ -847,7 +847,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   if (replaced) {
     set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
     expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
-      'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent.',
+      'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.',
     );
     expect(cancel).toHaveBeenCalledOnce();
   } else {

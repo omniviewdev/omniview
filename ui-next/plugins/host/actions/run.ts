@@ -106,11 +106,11 @@ const goneObject: Withdrawal = { asked: 'This resource is no longer here', unask
 const changedObject: Withdrawal = { asked: 'This resource changed and may have been replaced', unasked: 'The resource changed and may have been replaced' };
 
 /**
- * The host dispatches nothing that it asks the person about until it has acknowledged the call, so a call withdrawn before that ran nothing. One that
- * it asks nothing about may already be on its way: nothing here may say that it did not run.
+ * A call that the host asks the person about runs nothing while the question is open, and withdrawing it takes the question away. The window cannot see
+ * the answer before the host's reply: an approval given just before is said. One that the host asks nothing about may already be on its way.
  */
 function withdrawnCall(why: Withdrawal, asked: boolean): string {
-  return asked ? `${why.asked}, so the action was cancelled. Nothing was sent.`
+  return asked ? `${why.asked}, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.`
     : `${why.unasked} after the action was sent. Check Operations to see whether it ran.`;
 }
 

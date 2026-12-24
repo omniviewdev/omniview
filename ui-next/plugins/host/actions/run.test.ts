@@ -1126,8 +1126,8 @@ describe('a form belongs to the object, not to one version of it', () => {
   });
 
   it.each([
-    ['replaced', 'replaced', taint, 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent.'],
-    ['gone', 'gone', taint, 'This resource is no longer here, so the action was cancelled. Nothing was sent.'],
+    ['replaced', 'replaced', taint, 'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'],
+    ['gone', 'gone', taint, 'This resource is no longer here, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.'],
     ['replaced, with no question asked', 'replaced', { effect: 'write' }, 'The resource was replaced after the action was sent. Check Operations to see whether it ran.'],
   ] as const)('withdraws an unanswered call when the object is %s, and says what became of it', async (_name, seen, overrides, message) => {
     const action = item(overrides);
@@ -1155,6 +1155,6 @@ describe('a form belongs to the object, not to one version of it', () => {
     await sent;
     here = false;
     changed();
-    await expect(run).rejects.toThrow('The page, connection or selection changed, so the action was cancelled. Nothing was sent.');
+    await expect(run).rejects.toThrow('The page, connection or selection changed, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.');
   });
 });
