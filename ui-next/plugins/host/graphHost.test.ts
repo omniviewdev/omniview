@@ -1,6 +1,7 @@
 import type { Cancellable } from '@omniviewdev/runtime/api';
-import { parseAppError, type GraphHostV1, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type ActionDescriptor, type GraphHostV1, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
+import { createActionStore, type ActionStore } from './actions/store';
 import { ANCHOR, pageGraphsOf, type PageGraphSource } from './graphHost';
 
 // `ctx.graph` names no connection of another plugin to anything: the handle refuses it itself, so that neither the authority's answer nor its time says whether the other plugin, connection or kind exists.
@@ -207,5 +208,58 @@ describe('the graph of a view on the page of a resource', () => {
 
     await expect(graph.linked({ target: subject, types: ['widgets'] })).rejects.toThrow('A page reads only the connections of its own plugin.');
     expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('the titles of the runs a page reads', () => {
+  const answered = <Answer>(answer: Answer) => Object.assign(Promise.resolve(answer), { cancel: () => undefined });
+  const ran = (runID: string, actionID: string, role: 'target' | 'affected' = 'target') => ({
+    runID, actionID, role, actorKind: 'person' as const, sessionLabel: '', started: instant, finished: instant, outcome: 'succeeded' as const, disposition: '' as const, incomplete: false,
+  });
+  const declared: ActionDescriptor = { id: 'scale', label: 'Scale', description: '', icon: '', scope: 'instance', streaming: false, effect: 'write' };
+  const runs = [ran('1', 'scale'), ran('2', 'drain'), ran('3', 'scale', 'affected')];
+
+  function handle(plugin: string, actions?: ActionStore) {
+    const actionRuns = vi.fn<PageGraphSource['reads']['actionRuns']>(() => answered({ runs, next: 'n', skipped: [] }));
+    const resolve = vi.fn<PageGraphSource['authority']['resolve']>(() => answered({ target: { provider: plugin, authority: 'saved' } }));
+    const reads = { actionRuns } as unknown as PageGraphSource['reads'];
+    const graph = pageGraphsOf({ reads, authority: { resolve } }, () => ({ ok: true }), undefined, actions)(plugin);
+    return { graph, actionRuns };
+  }
+
+  /** The store observes a read two turns after it is answered. */
+  async function storeHolding(load: () => Promise<readonly ActionDescriptor[]>) {
+    const loaded = vi.fn(load);
+    const actions = createActionStore(loaded);
+    actions.retain(own);
+    await Promise.resolve();
+    await Promise.resolve();
+    return { actions, loaded };
+  }
+
+  it('carries the label of a catalog the window holds, and says an action is gone only when that is proven', async () => {
+    const { actions, loaded } = await storeHolding(async () => [declared]);
+    const { graph, actionRuns } = handle('acme', actions);
+
+    const page = await graph.actionRuns({ target: own });
+
+    expect(page).toEqual({ runs: [{ ...runs[0], title: 'Scale' }, { ...runs[1], removed: true }, runs[2]], next: 'n', skipped: [] });
+    expect(loaded).toHaveBeenCalledOnce();
+    expect(actionRuns).toHaveBeenCalledOnce();
+  });
+
+  it('carries neither while the catalog is unread, and reads no catalog for it', async () => {
+    const loaded = vi.fn(async () => [declared]);
+    const { graph } = handle('acme', createActionStore(loaded));
+
+    expect((await graph.actionRuns({ target: own })).runs).toEqual(runs);
+    expect(loaded).not.toHaveBeenCalled();
+  });
+
+  it('titles from the catalogs of the page’s own plugin alone', async () => {
+    const { actions } = await storeHolding(async () => [declared]);
+    const { graph } = handle('other', actions);
+
+    expect((await graph.actionRuns({ target: { pluginID: 'other', route, reference: { address: { ...reference.address, provider: 'other' } } } })).runs).toEqual(runs);
   });
 });
