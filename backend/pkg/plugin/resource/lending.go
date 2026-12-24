@@ -1,14 +1,65 @@
 package resource
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
+
+// NeverLent says that no other plugin is lent anything of a type: its history is sensitive, or it is hidden from agents.
+// The broker of borrowed connections and the windows' lending both ask it, so that the two cannot differ.
+func NeverLent(typ resourcev2.ResourceType) bool {
+	return typ.History != nil && typ.History.Sensitive || typ.HiddenFromAgents()
+}
+
+// PluginLending is what the manifests of two plugins give one of the other, as the two are now.
+type PluginLending struct {
+	// Running says that both plugins run.
+	Running bool
+	// Requirement is what the borrower's manifest asks of the owner.
+	Requirement config.ConnectionRequirement
+	// Grant is what the owner's exports give of it: all of it or nothing.
+	Grant config.ConnectionGrant
+}
+
+type windowLenders struct {
+	plugins func(contributor, owner string) PluginLending
+	held    *controller
+}
+
+// NewLenders lends between the windows of plugins: plugins answers for the two manifests, and the catalog that the host
+// holds for the owner's connection answers for the marks of a type. The controller must be the host's own; over any other
+// no type is known.
+func NewLenders(plugins func(contributor, owner string) PluginLending, ctrl Controller) access.Lenders {
+	implementation, _ := ctrl.(*controller)
+	return windowLenders{plugins: plugins, held: implementation}
+}
+
+// Terms is [access.Lenders.Terms].
+func (l windowLenders) Terms(_ context.Context, contributor string, owner access.Key, typ, operation string) (access.Terms, error) {
+	lending := l.plugins(contributor, owner.Plugin)
+	terms := access.Terms{
+		Running: lending.Running,
+		Asked: slices.Contains(lending.Requirement.Operations, operation) &&
+			slices.ContainsFunc(lending.Requirement.ResourceTypes, func(pattern string) bool { return typeselect.Matches(pattern, typ) }),
+		Exported: lending.Grant.Allows(operation, typ),
+		Listed:   false, NeverLent: false,
+	}
+	if l.held != nil {
+		declared, listed, known := l.held.heldDeclaration(owner.Plugin, owner.Connection, typ)
+		terms.Listed, terms.NeverLent = known, listed && NeverLent(declared)
+	}
+	return terms, nil
+}
 
 // What a plugin reads of another's connection leaves the host without its write-only values, by the same schema and the
 // same rules as a check's reading of a body.
@@ -16,7 +67,7 @@ import (
 // Withheld is records of one type as they may be lent, with the schema read once for them all. A type whose schema marks
 // nothing, or whose plugin resolves no schemas, is lent as it is. Where the schema marks a place, the body is lent only as far as the host can take the
 // values out: a record it cannot admit whole has an empty body and says that it is partial, and a text that is itself a
-// JSON object or array, which may be a copy of what was taken out, is withheld. It reports whether the schema marks any place, and fails
+// JSON object or array, plain or packed, which may be a copy of what was taken out, is withheld. It reports whether the schema marks any place, and fails
 // while the schema cannot be read. Without records it answers that report alone. The records given are changed.
 func (c *controller) Withheld(
 	ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ, representation string, records []resourcev2.Record,
@@ -86,11 +137,33 @@ func (s checkSchema) lend(ctx context.Context, record resourcev2.Record) (resour
 	return withoutTextCopies(withheld), true
 }
 
-// withoutTextCopies replaces every text of a value that is a JSON object or array: a copy of the object kept as text
+// objectText says that a text is a JSON object or array.
+func objectText(text string) bool {
+	text = strings.TrimSpace(text)
+	return len(text) > 1 && (text[0] == '{' || text[0] == '[') && json.Valid([]byte(text))
+}
+
+// packedCopy says that a text is the base64 of gzip, or of a JSON object or array, as tools keep the object they applied.
+func packedCopy(text string) bool {
+	// What base64 writes first of each: "H4sI" of gzip, 'e' and 'W' of a brace and a bracket, and 'I', 'C' and 'D' of the
+	// white space before one. It keeps the ordinary text from being decoded.
+	if text == "" || !strings.HasPrefix(text, "H4sI") && strings.IndexByte("eWICD", text[0]) < 0 {
+		return false
+	}
+	text = strings.TrimRight(text, "=")
+	encoding := base64.RawStdEncoding
+	if strings.ContainsAny(text, "-_") {
+		encoding = base64.RawURLEncoding
+	}
+	decoded, err := encoding.DecodeString(text)
+	return err == nil && (bytes.HasPrefix(decoded, []byte{0x1f, 0x8b}) || objectText(string(decoded)))
+}
+
+// withoutTextCopies replaces every text of a value that is a JSON object or array, plain or packed: a copy of the object kept as text
 // holds what the schema marks where no path of the schema leads. The value was admitted, which bounds its depth and size.
 // The value given is not changed.
 func withoutTextCopies(value resourcev2.Value) resourcev2.Value {
-	if text := strings.TrimSpace(value.String); len(text) > 1 && (text[0] == '{' || text[0] == '[') && json.Valid([]byte(text)) {
+	if text := strings.TrimSpace(value.String); objectText(text) || packedCopy(text) {
 		value.String = resourcecatalog.Withheld
 	}
 	if value.List != nil {

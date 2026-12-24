@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -130,6 +131,19 @@ type graphArmRig struct {
 	readers         map[string]bool
 	// refusedObject names a resource that the policy of the host refuses every reader.
 	refusedObject string
+	// lending is what lends between plugins in a rig over a host's windows; nothing is lent without it.
+	lending access.Lenders
+}
+
+// Terms is [access.Lenders.Terms] of the rig's policy.
+func (r *graphArmRig) Terms(ctx context.Context, contributor string, owner access.Key, typ, operation string) (access.Terms, error) {
+	r.mu.Lock()
+	lending := r.lending
+	r.mu.Unlock()
+	if lending == nil {
+		return access.Terms{}, nil
+	}
+	return lending.Terms(ctx, contributor, owner, typ, operation)
 }
 
 func newGraphArmRig(t testing.TB) *graphArmRig {
@@ -165,7 +179,7 @@ func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphI
 	admission := NewGraphHistoryAdmission(valid, graphTestRealm{host: host}, boundary, rig.settings, rig.ingest, logging.NewNop())
 	policy := rig.policy
 	if host != nil {
-		policy = historyWindowPolicy(admission)
+		policy = historyWindowPolicy(admission, access.WithLending(rig))
 		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, nil)
 	}
 	rig.queries = NewGraphQueryService(admission, rig.hub, policy, nil)

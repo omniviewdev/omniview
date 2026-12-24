@@ -153,7 +153,7 @@ func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute,
 	listed, never := make(map[string]bool, len(catalog.Types)), map[string]bool{}
 	for _, typ := range catalog.Types {
 		listed[typ.Type] = true
-		if typ.History != nil && typ.History.Sensitive || typ.HiddenFromAgents() {
+		if resource.NeverLent(typ) {
 			never[typ.Type] = true
 		}
 		terms := access.Terms{
@@ -540,7 +540,9 @@ func (s *Service) Update(ctx context.Context, token []byte, owner, id string, re
 		return v2.Record{}, err
 	}
 	if err = s.finish(entry, callCtx); err != nil {
-		return v2.Record{}, err
+		// The write was made: a grant that ended or an owner that restarted during it must not read as a write that failed.
+		return v2.Record{}, actions.MarkOutcomeUnknown(v2.NewError("INTERNAL",
+			"The change was sent, and the connection it went through ended before its result could be given. Read the object before writing it again."))
 	}
 	// The type marks nothing, or the write was refused above: what was written is answered as it is.
 	return out, nil

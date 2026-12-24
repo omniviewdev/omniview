@@ -46,8 +46,8 @@ type Terms struct {
 	Running bool
 	// Asked says that the contributor's manifest names the type, and Exported that the owner's exports cover it.
 	Asked, Exported bool
-	// Listed says that the owner's catalog of the connection holds the type, and NeverLent that its descriptor there marks
-	// it sensitive or hidden from agents.
+	// Listed says that the owner's catalog of the connection has been read and says what the type holds, and NeverLent
+	// that its descriptor there marks it sensitive or hidden from agents.
 	Listed, NeverLent bool
 }
 
@@ -71,23 +71,31 @@ func Judge(contributor string, owner Key, terms Terms) Lending {
 	return Lending{State: Lent, Reason: LendingGranted}
 }
 
-// Lenders answers the terms of a lending, from the manifests and the owner's catalog as they are now.
+// Lenders answers the terms of a lending for one operation, from the manifests and the owner's catalog as they are now.
+// It asks no plugin: what it reads, the host holds.
 type Lenders interface {
-	Terms(ctx context.Context, contributor string, owner Key, typ string) (Terms, error)
+	Terms(ctx context.Context, contributor string, owner Key, typ, operation string) (Terms, error)
 }
 
 // WithLending gives the policy what lends between plugins. Without it nothing is lent.
 func WithLending(lenders Lenders) Option { return func(p *Policy) { p.lenders = lenders } }
 
-// MayRead says whether contributor may read objects of one type of owner's connection. It gives nothing by itself: who
-// reads for a person must be let to read the connection too. It is never asked for a write.
-func (p *Policy) MayRead(ctx context.Context, contributor invocation.Principal, owner Key, typ string) Lending {
+// MayRead says whether contributor may read objects of one type of owner's connection: `get` for one object and for a
+// linked row, `enumerate` for a list. It gives nothing by itself: who reads for a person must be let to read the
+// connection too. It is never asked for a write.
+func (p *Policy) MayRead(ctx context.Context, contributor invocation.Principal, owner Key, typ, operation string) Lending {
 	refused := Lending{State: LendingRefused, Reason: LendingNotAsked}
 	plugin := contributor.Plugin()
-	if plugin == "" || p.lenders == nil {
+	if plugin == "" {
 		return refused
 	}
-	terms, err := p.lenders.Terms(ctx, plugin, owner, typ)
+	if plugin == owner.Plugin {
+		return Judge(plugin, owner, Terms{Running: false, Asked: false, Exported: false, Listed: false, NeverLent: false})
+	}
+	if p.lenders == nil {
+		return refused
+	}
+	terms, err := p.lenders.Terms(ctx, plugin, owner, typ, operation)
 	if err != nil {
 		return Lending{State: LendingUnknown, Reason: LendingNotRead}
 	}

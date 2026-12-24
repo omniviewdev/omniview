@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -225,8 +226,9 @@ func (h *Hub) OpenHandle(ctx context.Context, principal invocation.Principal, ha
 }
 
 // OpenPageHandle names the resource that a handle of a row was sealed for, for the UI of a plugin whose window makes the call: principal is that window, admitted, and contributor the plugin UI
-// in it that the row was given to (see [Hub.Contributed]). It names a resource of that plugin alone. A handle that does not open, one given to another plugin or window and one of another
-// plugin's resource are answered alike, as a resource that is not found. It grants nothing: what reads the resource afterwards is held to the reach of its own call.
+// in it that the row was given to (see [Hub.Contributed]). It names a resource of that plugin, or of a type that the plugin is lent now. A handle that does not open, one given to another plugin
+// or window and one of a resource that the plugin is not lent are answered alike, as a resource that is not found. It grants nothing: what reads the resource afterwards is held to the reach of
+// its own call.
 func (h *Hub) OpenPageHandle(ctx context.Context, principal, contributor invocation.Principal, handle Handle) (Target, error) {
 	var none Target
 	if contributor.Kind() != invocation.KindPluginUI || contributor.Plugin() == "" || h.admits(ctx, principal, OperationLinked) != nil {
@@ -237,7 +239,7 @@ func (h *Hub) OpenPageHandle(ctx context.Context, principal, contributor invocat
 		return none, notFound()
 	}
 	target, opened := key.open(handle)
-	if !opened || !ContributorMayRead(contributor.Plugin(), target.PluginID, target.Reference.Address.Type) {
+	if !opened || h.policy.MayRead(ctx, contributor, access.Key{Plugin: target.PluginID, Connection: target.Route.Connection}, target.Reference.Address.Type, "get").State != access.Lent {
 		return none, notFound()
 	}
 	return target, nil

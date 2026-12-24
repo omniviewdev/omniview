@@ -16,7 +16,7 @@ type terms struct {
 	err error
 }
 
-func (t terms) Terms(context.Context, string, access.Key, string) (access.Terms, error) {
+func (t terms) Terms(context.Context, string, access.Key, string, string) (access.Terms, error) {
 	return t.of, t.err
 }
 
@@ -50,14 +50,16 @@ func TestMayReadAsksThePortAndRefusesWhoIsNoPlugin(t *testing.T) {
 	policy := access.New(accesstest.NewSources(), access.WithLending(terms{of: access.Terms{Running: true, Asked: true, Exported: true, Listed: true}}))
 	owner := access.Key{Plugin: "owner", Connection: "c"}
 
-	assert.Equal(t, access.LendingRefused, policy.MayRead(t.Context(), host(), owner, "t").State)
+	assert.Equal(t, access.LendingRefused, policy.MayRead(t.Context(), host(), owner, "t", "get").State)
 	window := invocation.ForWindow(nil, "", nil).Principal()
 	for _, contributor := range []invocation.Principal{
 		invocation.ForPlugin("guest").Principal(), invocation.ForPluginUI("guest", window).Principal(),
 	} {
-		assert.Equal(t, access.Lent, policy.MayRead(t.Context(), contributor, owner, "t").State, "a backend and a window of it")
+		assert.Equal(t, access.Lent, policy.MayRead(t.Context(), contributor, owner, "t", "get").State, "a backend and a window of it")
 	}
 	without := access.New(accesstest.NewSources())
-	assert.Equal(t, access.LendingRefused, without.MayRead(t.Context(), invocation.ForPlugin("guest").Principal(), owner, "t").State,
+	assert.Equal(t, access.LendingRefused, without.MayRead(t.Context(), invocation.ForPlugin("guest").Principal(), owner, "t", "get").State,
 		"a host that wired no lender lends nothing")
+	assert.Equal(t, access.Lending{State: access.Lent, Reason: access.LendingOwn}, without.MayRead(t.Context(), invocation.ForPlugin("owner").Principal(), owner, "t", "get"),
+		"a plugin reads its own with no lender")
 }
