@@ -144,6 +144,7 @@ import { FindingsSlot, type FindingsSlotProps } from './checks/FindingsSlot';
 import { watchRecordingNotice } from './recordingNotice';
 import { watchAgentAccessNotice } from './agentAccessNotice';
 import type { UnreadSetups } from './unreadSetupNotice';
+import type { PageSharingHost } from './context/publisher';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
 import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
 import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
@@ -298,6 +299,8 @@ export type PluginHostProps = {
   readonly unreadSetups?: (() => Promise<UnreadSetups>) | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
   readonly agentAccess?: Pick<AgentAccessClient, 'list' | 'onChanged'> | undefined;
+  /** The host's service of page context, which is sent the record of the page on screen while it wants it (`context/publisher.ts`). Absent in a browser tab, whose word the host refuses: nothing is computed or sent. */
+  readonly pageSharing?: PageSharingHost | undefined;
   /**
    * The host's order of the rail and what the person can do with it (`railLayout.ts`): which plugins they took off the rail, and the two things they say, an entry dropped before another and an entry taken off the rail or put back. The window waits for the host's
    * answer before it draws the rail (`status`), so no entry is drawn and then moved. Absent: no order but the plugins' own, and a rail that cannot be arranged (a test of another part).
@@ -2442,7 +2445,7 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, agentAccess, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
@@ -2597,6 +2600,25 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       void import('./unreadSetupNotice').then(async ({ tellUnreadSetups }) => tellUnreadSetups(unreadSetups, host.notices.store));
     }
   }, [unreadSetups, host]);
+
+  // What the person has open, told to the host for agents for as long as the window is here. Loaded apart from the entry chunk.
+  useEffect(() => {
+    if (pageSharing === undefined) {
+      return undefined;
+    }
+
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import('./context/publisher').then(({ publishPageContext }) => {
+      if (!gone) {
+        stop = publishPageContext(host.pageContext, pageSharing);
+      }
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [pageSharing, host]);
 
   // Saved rules that refuse agents, once: a person who did not choose it on the connection they see is told where to look.
   useEffect(() => (agentAccess === undefined ? undefined : watchAgentAccessNotice(agentAccess, host.notices.store, host.settings.open)), [agentAccess, host]);
