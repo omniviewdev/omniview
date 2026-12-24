@@ -81,6 +81,39 @@ describe('the notice of sharing that waits for an answer', () => {
     expect(made.toasts().items).toHaveLength(0);
   });
 
+  // A question asked in a calm colour, whose toast still waits for its answer.
+  it('asks calmly, in a toast that stays', async () => {
+    const made = await watch();
+
+    expect(made.shown()[0]?.severity).toBe('info');
+    expect(made.toasts().items.map((toast) => toast.sticky)).toEqual([true]);
+  });
+
+  it('takes a no in the host’s question as no answer: nothing fails, and it is asked again', async () => {
+    const made = await watch();
+    made.client.setContextSharing.mockRejectedValueOnce(new Error('settings approval denied'));
+
+    await press(made, 'Share the page');
+
+    expect(made.shown().map((record) => record.title)).toEqual(['Agents can be told what you have open']);
+    expect(made.shown()[0]?.read).toBe(false);
+    expect(made.toasts().items).toHaveLength(1);
+    await press(made, 'Share the page');
+    expect(made.client.setContextSharing.mock.calls).toEqual([['page'], ['page']]);
+  });
+
+  it('says a failure, and asks again while the answer is open', async () => {
+    const made = await watch();
+    made.client.setContextSharing.mockRejectedValueOnce(new Error('the settings cannot be saved'));
+
+    await press(made, 'Share the page');
+
+    expect(made.shown().map((record) => [record.title, record.read]).sort()).toEqual([
+      ['Agents can be told what you have open', false],
+      ['Couldn\'t share the page', false],
+    ]);
+  });
+
   it('says nothing where nothing waits, and listens to nothing once it is stopped', async () => {
     const made = await watch(false);
 

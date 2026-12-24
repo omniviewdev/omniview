@@ -237,7 +237,7 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
             }}
           />
         </SettingsRow>
-        <SettingsRow label="Shared with agents" help="What agents may be told you have open." disabledReason={held('context')} message={said.get('context')}>
+        <SettingsRow label="Shared with agents" help={state.contextUnanswered ? 'A choice is waiting: nothing is shared until you make it.' : 'What agents may be told you have open.'} disabledReason={held('context')} message={said.get('context')}>
           <Select
             options={state.contextUnanswered ? WAITING_LEVELS : LEVELS}
             value={state.contextUnanswered ? UNANSWERED : state.contextSharing}

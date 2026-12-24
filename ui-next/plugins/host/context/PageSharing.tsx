@@ -16,7 +16,7 @@ export type PageSharingClient = { readonly host: PageSharingHost; readonly serve
 export type PageSharingProps = {
   readonly source: Pick<PageContextSource, 'get' | 'subscribe'>;
   readonly client: PageSharingClient;
-  readonly notices: Pick<NoticesStore, 'notify'>;
+  readonly notices: Pick<NoticesStore, 'notify' | 'remove'>;
   readonly openSettings: (target: string) => void;
   /** Whether this window says the notice. Stable for the life of the window. */
   readonly isMain: () => Promise<boolean> | boolean;

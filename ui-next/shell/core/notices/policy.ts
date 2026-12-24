@@ -13,6 +13,8 @@ export type Facts = {
   readonly read: boolean;
   /** The record carries an action the user can use now: an enabled Retry, command, route or code of the producer (S77: "a warning with an action"). An action that cannot be used is no action: the toast draws no button for it. */
   readonly action: boolean;
+  /** A question of the host's, which waits for its answer (`NoticeInput.asks`). */
+  readonly asks?: boolean;
 };
 
 /** What happened to a record since the rules last looked: it is new, its state changed, or it started over (Retry). */
@@ -58,7 +60,7 @@ export const urgent = (facts: Facts): boolean => facts.severity === 'error' && f
  * sticky while it runs and updated in place; work the system started raises none while it runs. A completion that is read history raises none. A failure, an unknown outcome and an error are
  * sticky, whether or not it has an action: "a failure must not vanish" (S78; the lead's ruling of 2026-11-20 follows the written rule, and not the mock's `toastPolicy`, which timed out a failure that
  * offered no decision). A warning that carries an action is sticky too, any action (S77's table: "a warning with an action"; the mock's `needsAction` counted only a Retry or a producer's code, and the lead
- * ruled for the written rule again); anything else that ended closes by itself, after `TIMING.toast`.
+ * ruled for the written rule again), and so is a question of the host's that carries one; anything else that ended closes by itself, after `TIMING.toast`.
  */
 export function toastPolicy(facts: Facts, options: { readonly muted: boolean; readonly inline: boolean }): { readonly sticky: boolean } | null {
   if (options.muted || options.inline) {
@@ -74,7 +76,7 @@ export function toastPolicy(facts: Facts, options: { readonly muted: boolean; re
   }
 
   const failure = facts.state === 'failed' || facts.state === 'unknown' || facts.severity === 'error';
-  return { sticky: failure || (facts.severity === 'warning' && facts.action) };
+  return { sticky: failure || ((facts.severity === 'warning' || facts.asks === true) && facts.action) };
 }
 
 /** What a record that ended is told to the live region as (S86): the same words as its toast would carry, with its state in a word. */

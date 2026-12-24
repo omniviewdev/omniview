@@ -19,7 +19,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const ITEM = /Shared with agents/;
+// The name says the level, in the words the item shows.
+const ITEM = /Sharing (page|selection) with agents/;
 const record = { v: 1, visit: 1, page: { plugin: 'acme', contribution: 'widgets', kind: 'list', title: 'Widgets of the north', crumbs: [] }, unsaved: false } as const;
 const source = { get: () => record, subscribe: () => () => undefined };
 
@@ -105,6 +106,23 @@ describe('the status item of what is shared', () => {
     await arrive(() => item() === null, 'the item is gone');
 
     expect(notices.getSnapshot().recent).toEqual([expect.objectContaining({ title: 'Sharing is stopped, but not saved', text: 'A restart would undo it.' })]);
+  });
+
+  // The item may be the only one of its group: its neighbour is then what the status bar has after it.
+  it('leaves the focus on a neighbour in the status bar when a stop takes the item away', async () => {
+    const { say } = mount('page');
+    const user = userEvent.setup();
+    await arrive(() => item() !== null, 'the item');
+
+    await user.click(screen.getByRole('button', { name: ITEM }));
+    screen.getByText('Stop sharing').closest('button')?.focus();
+    await user.keyboard('{Enter}');
+    await say('off');
+    await arrive(() => item() === null, 'the item is gone');
+    await pass();
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.closest('footer')).not.toBeNull();
   });
 
   it('says that nothing can be read while the server does not listen', async () => {

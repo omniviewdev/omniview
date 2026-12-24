@@ -48,6 +48,7 @@ describe('the popover of what is shared', () => {
     expect(screen.getByText('unnamed-b')).toBeInTheDocument();
     expect(screen.getByText('Sprocket C')).toBeInTheDocument();
     expect(screen.getByText('40 selected')).toBeInTheDocument();
+    expect(screen.getByText(/^Last given to Omniview at /)).toBeInTheDocument();
     expect(container.querySelector('img, b')).toBeNull();
     expect(screen.getByText('Among other details, this is what this window sent, not what an agent may see.')).toBeInTheDocument();
     expect(screen.getByText('Stopping does not take back what an agent has already read.')).toBeInTheDocument();
@@ -58,6 +59,7 @@ describe('the popover of what is shared', () => {
 
     expect(screen.getByText('Agents can be told the page you have open.')).toBeInTheDocument();
     expect(screen.getByText('This window has sent nothing yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/what this window sent/)).toBeNull();
   });
 
   it('stops sharing once for a press, and leads to the setting, by the keyboard', async () => {

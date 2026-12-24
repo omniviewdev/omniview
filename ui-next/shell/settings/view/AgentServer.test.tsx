@@ -113,6 +113,7 @@ describe('the agent server on the Agent access page', () => {
     const made = await page({ ...OFF, enabled: true, running: true, contextSharing: 'off', contextUnanswered: true });
     const level = screen.getByRole('combobox', { name: 'Shared with agents' });
     expect(level).toHaveDisplayValue('Waiting for your answer');
+    expect(screen.getByText('A choice is waiting: nothing is shared until you make it.')).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.change(level, { target: { value: 'off' } });
