@@ -188,6 +188,12 @@ func TestListChecksSaysWhatWasNotLoadedAndTheDocuments(t *testing.T) {
 		require.Equal(t, "# Why", listed.Checks[0].Docs)
 		require.Len(t, listed.NotLoaded, 1)
 		require.Equal(t, "demo/body", listed.NotLoaded[0].Check)
+
+		// A reader that shows no document asks for none: they are up to 1 MiB for a plugin.
+		bare, err := r.service.ListChecks(t.Context(), `{`+oneConnection+`,"withoutDocs":true}`)
+		require.NoError(t, err)
+		require.Len(t, bare.Checks, len(listed.Checks))
+		require.Empty(t, bare.Checks[0].Docs)
 	})
 }
 

@@ -8,7 +8,7 @@ import { useActionHost } from './actions/context';
 import { ACCESS_CHECKING } from './actions/availability';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
-import { triggerAction } from './actions/run';
+import { triggerAction, type Followed } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
@@ -102,11 +102,12 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     readonly recordOf: typeof recordOf;
     readonly typeTarget: typeof typeTarget;
     readonly visibleRows: typeof visibleRows;
+    readonly rows: typeof rows;
   };
   const [committed] = useState(createMenuBinding<Binding>);
   useLayoutEffect(() => {
-    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows });
-  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows]);
+    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows });
+  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows]);
   useLayoutEffect(() => () => {
     committed.publish(undefined);
   }, [committed]);
@@ -206,19 +207,44 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       };
     };
 
-    // A chosen action is bound to the version of the object that the list has at that moment, and runs only while it still has it.
+    // A chosen action is of the object: its form and its call hold to the place, and follow the object through its versions and rows.
+    const here = () => {
+      const latest = committed.read();
+      return latest !== undefined && latest.scope === scope && latest.verifyFilter?.() !== false && samePlace();
+    };
+
+    /** The action on the newest version the list's source has of the row's object, filtered out of sight or not. */
+    const newestOf = (chosen: TRow, id: string) => (): Followed | undefined => {
+      const latest = committed.read();
+      if (latest === undefined || latest.scope !== scope || latest.rows === undefined || latest.recordOf === undefined) {
+        return undefined;
+      }
+
+      const now = latest.rows.includes(chosen) ? chosen : latest.rows.find(candidate => definition.getRowKey(candidate) === rowKey);
+      if (now === undefined) {
+        // An object made again under the same name may have a row key of its own.
+        return latest.rows.some(candidate => rowEvidence(latest.recordOf, latest.typeTarget, candidate, connection)?.addressKey === addressKey) ? 'replaced' : 'gone';
+      }
+
+      const found = rowEvidence(latest.recordOf, latest.typeTarget, now, connection);
+      if (found === undefined) {
+        return undefined;
+      }
+
+      if (found.addressKey !== addressKey || found.record.reference.incarnation !== incarnation) {
+        return 'replaced';
+      }
+
+      const offered = store.items(actionTarget(found));
+      return offered.find(one => one.ref.action === id) ?? (offered.length === 0 ? undefined : 'withdrawn');
+    };
+
     const choose = (id: string, preview: boolean) => {
       const chosen = follow();
       const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
-      if (item === undefined) {
-        return;
+      if (item !== undefined) {
+        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch, ...(preview ? { preview } : {}) });
       }
-
-      const sourceRevision = chosen!.record.sourceRevision;
-      triggerAction(runner, item, { current: () => {
-        const now = follow();
-        return now?.row === chosen!.row && now.record === chosen!.record && now.record.sourceRevision === sourceRevision;
-      }, watch, ...(preview ? { preview } : {}) });
     };
 
     const project = (list: typeof items) => projectRowMenu(list, item => {
@@ -313,7 +339,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         };
       },
     };
-  }, [committed, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
+  }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(
