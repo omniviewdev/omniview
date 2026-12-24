@@ -111,7 +111,7 @@ type OneToFour<T> = readonly [T] | readonly [T, T] | readonly [T, T, T] | readon
 type Match<F extends Fields, Requested extends Key<F>> = {
   [N in Requested]: F[N] extends 'list' ? { readonly field: N; readonly includes: string } : { readonly field: N; readonly equals: Scalar<F[N]> }
 }[Requested] | LinkedConditionV2 | ServesConditionV2;
-/** Holds where the page's resource has a link to a resource of this type of the contributor's plugin, and where the index that type comes from is not yet listed: what is not known is not absent. */
+/** Holds where the page's resource has a link to a resource of this type of the contributor's plugin, or, with `of`, of that plugin's, and where the index the type comes from is not yet listed: what is not known is not absent. A type of `of` that is not shared with the contributor does not hold. */
 export type LinkedConditionV2 = {
   readonly linked: string;
   /** The plugin of the page's connection, when the type is one of its, which it lends; omitted for a type of the contributor's own. */

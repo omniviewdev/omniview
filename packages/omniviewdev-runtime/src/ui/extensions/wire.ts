@@ -330,7 +330,7 @@ function order(value: Obj, offerId: string): void {
 /** What an offer reads through links: the types it names, the relationships it keeps them to, and whether it asks for the links of weak keys. */
 function linked(value: unknown, at: string, source: string): asserts value is Linked {
   record(value, at, MEMBERS.linked);
-  if (value.of !== undefined) anotherPlugin(value.of, `${at}.of`, source);
+  if (value.of !== undefined) anotherPlugin(value.of, `${at}.of`, source, 'to be omitted');
   names(value.kinds, `${at}.kinds`, BOUNDS.linked.kinds, BOUNDS.linked.kindsItem);
   if (value.relationships !== undefined) names(value.relationships, `${at}.relationships`, BOUNDS.linked.relationships, BOUNDS.linked.relationshipsItem);
   if (value.includeWeak !== undefined && value.includeWeak !== true) fail(`${at}.includeWeak`, 'true, or to be omitted');
@@ -338,8 +338,8 @@ function linked(value: unknown, at: string, source: string): asserts value is Li
 }
 
 /** `of` names the plugin whose types are lent: another one, since a plugin's own types are named with no `of`, and never the host. */
-function anotherPlugin(value: unknown, at: string, source: string): void {
-  if (!isExtensionOwnerId(value) || value === source) fail(at, 'the ID of another plugin, or to be omitted');
+function anotherPlugin(value: unknown, at: string, source: string, otherwise: string): void {
+  if (!isExtensionOwnerId(value) || value === source) fail(at, `the ID of another plugin, or ${otherwise}`);
 }
 
 // The host's own types are named under its own name, and no plugin reads links of them.
@@ -458,7 +458,7 @@ function comparisons(value: unknown, from: Offer, target: string, bound: Placeme
     if (comparison.linked !== undefined) {
       record(comparison, test, ['linked', 'of']);
       const { linked: kind, of } = comparison;
-      if (of !== undefined) anotherPlugin(of, test, source);
+      if (of !== undefined) anotherPlugin(of, test, source, '`of` to be omitted');
       // A type of one plugin and a type of the same name of another are two tests.
       const once = JSON.stringify(['linked', of ?? null, kind]);
       if (typeof kind !== 'string' || kind.trim() === '' || kind.length > BOUNDS.comparison.linked || seen.has(once)) {

@@ -90,6 +90,23 @@ describe('an ask of the types that the page’s plugin lends', () => {
   });
 });
 
+describe('rows that were shown', () => {
+  const lent = askId(['groups', 'volumes'], undefined, false, 'acme');
+  const ask = (linked: 'yes' | 'unknown', notLent?: string[]) => answered([{
+    id: lent, linked, truncated: false, ...(notLent ? { notLent } : {}),
+    nodes: linked === 'yes' ? [node('acme', 'north', 'groups', 'web', 'h1'), node('acme', 'north', 'volumes', 'disk', 'h2')] : [],
+    edges: linked === 'yes' ? [edge(0, 1, 'uses'), edge(0, 2, 'uses')] : [],
+  }]);
+
+  it('leave with a type that is no longer shared, also while another is not known', () => {
+    const held = new Map<string, string>();
+    const before = linkedAnswerOf(ask('yes'), labelOf, held);
+    const after = linkedFor(linkedAnswerOf(ask('unknown', ['volumes']), labelOf, held, before), { of: 'acme', kinds: ['groups', 'volumes'] });
+
+    expect(after.state === 'ready' && after.rows.map(row => row.name)).toEqual(['web']);
+  });
+});
+
 describe('when a subject is linked', () => {
   const verdict = (linked: 'yes' | 'no' | 'unknown') => linkedAnswerOf(answered([{ id: groups, linked, truncated: false, nodes: [], edges: [] }]), labelOf);
 

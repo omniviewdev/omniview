@@ -143,6 +143,42 @@ describe('the reads of what a subject is linked to', () => {
     expect(rows.map(row => [row.plugin, row.connectionLabel])).toEqual([['peer', 'north'], ['acme', '']]);
   });
 
+  it('keeps the rows it showed while the host cannot say what is linked, and takes them when it can', async () => {
+    let linked: 'yes' | 'unknown' | 'no' = 'yes';
+    let sealed = 0;
+    // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve({
+      asks: request.asks.map(({ id }) => ({
+        id, linked, truncated: false, coverage: { partial: linked === 'unknown', unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+        nodes: linked === 'yes' ? [{ resource: { pluginID: 'peer', route: { connection: 'north' }, reference: { address: { provider: 'peer', authority: 'a', type: 'groups', scope: [], id: 'web' } }, handle: `h${String(++sealed)}` }, depth: 1, state: 'live', unresolved: false }] : [],
+        edges: linked === 'yes' ? [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }] : [],
+      })),
+    } as unknown as PluginGraphClient.ContributionAnswer), { cancel: () => undefined });
+    const { authority, binding, visit } = await page(read);
+    const shown = () => {
+      const answer = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
+      const [ask] = answer?.state === 'ready' ? [...answer.asks.values()] : [];
+      return [ask?.linked, ask?.coverage.partial, ask?.rows.map(row => `${row.name} ${row.handle}`), [...ask?.targets.keys() ?? []]];
+    };
+
+    const changed = async (next: typeof linked, id: string) => {
+      linked = next;
+      await act(async () => {
+        binding.say(neighbourhood([node('widgets', 'alpha', 0), node('gadgets', id, 1)], [link(0, 1, 'uses')]));
+      });
+      await act(async () => undefined);
+    };
+
+    const [, , first, handles] = shown();
+    await changed('unknown', 'one');
+    expect(shown()).toEqual(['unknown', true, first, handles]);
+    // The row has the handle it had when it is said again.
+    await changed('yes', 'two');
+    expect(shown()).toEqual(['yes', false, first, handles]);
+    await changed('no', 'three');
+    expect(shown()).toEqual(['no', false, [], []]);
+  });
+
   it('reads again when the page watch says the neighbourhood changed, and not otherwise', async () => {
     const { asked, binding } = await page();
     asked.length = 0;

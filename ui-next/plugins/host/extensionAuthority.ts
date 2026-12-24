@@ -1051,9 +1051,7 @@ export class ExtensionAuthority {
     }
 
     held.set(key, answer);
-    if (answer.state === 'ready') {
-      this.#reportRefused(visit, contributor, answer);
-    }
+    this.#reportRefused(visit, contributor, answer);
 
     this.#relinked(visit);
   }
@@ -1222,10 +1220,11 @@ export class ExtensionAuthority {
   }
 
   /**
-   * An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is; and so is a type that the page's plugin does not share with the contributor. Nothing is
-   * said of a plugin that the page is not of: the host answers it as it answers a type that is not shared.
+   * An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is; and so is one of whose types the page's plugin shares none with the contributor. An offer
+   * that reads a shared type beside one that is not has no fault. Nothing is said of a plugin that the page is not of: the host answers it as it answers a type that is not shared. A later answer that says neither takes what was said.
    */
-  #reportRefused(visit: Record<string, unknown>, contributor: string, answer: Extract<LinkedAnswer, { readonly state: 'ready' }>): void {
+  #reportRefused(visit: Record<string, unknown>, contributor: string, answer: LinkedAnswer): void {
+    const answered = (ask: { readonly id: string }) => (answer.state === 'ready' ? answer.asks.get(ask.id) : undefined);
     for (const lease of this.#leases.values()) {
       if (lease.outlet.visit !== visit) {
         continue;
@@ -1238,9 +1237,10 @@ export class ExtensionAuthority {
 
         const uses = { contributor, load: row.binding.contributorGeneration, linked: linkedOfferOf(row.binding.declaration), when: row.rule.when };
         const asks = wantsOf([uses]).flatMap(want => want.asks);
-        const refused = asks.map(ask => answer.asks.get(ask.id)?.refused).find(kind => kind !== undefined);
+        const refused = asks.map(ask => answered(ask)?.refused).find(kind => kind !== undefined);
         const owner = lease.outlet.owner;
-        const unshared = asks.filter(ask => ask.of === owner).flatMap(ask => answer.asks.get(ask.id)?.notLent ?? [])[0];
+        const none = asks.find(ask => ask.of === owner && ask.kinds.every(kind => answered(ask)?.notLent?.includes(kind)));
+        const unshared = none?.kinds[0];
         const why = refused !== undefined ? `${refused} is no type of ${contributor}: nothing is linked through it.`
           : unshared !== undefined ? `${this.sourceName(owner) ?? owner} does not share ${unshared}.` : undefined;
         if (why !== undefined) {

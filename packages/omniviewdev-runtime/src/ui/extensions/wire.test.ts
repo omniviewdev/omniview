@@ -112,6 +112,10 @@ describe('menu offers that open what is linked', () => {
   const offer = { ...menu, id: 'open-linked', label: 'Open', requests: ['tag'], action: { kind: 'openLinked' } };
   const bound = (changes: Record<string, unknown>) => decode({ id: 'peer', offers: [offer], bindings: [{ offer: offer.id, target: 'owner/tools', ...changes }] }, 'peer');
 
+  it('says of a condition that names the plugin itself that `of` is what may be omitted', () => {
+    expect(() => bound({ when: [{ linked: 'widgets', of: 'peer' }] })).toThrow('expected the ID of another plugin, or `of` to be omitted');
+  });
+
   it('takes a binding that names what is linked, and needs no export', () => {
     expect(bound({ when: [{ linked: 'widgets' }] }).offers[0]).toEqual(offer);
     expect(extensionOfferRole(bound({ when: [{ linked: 'widgets' }] }).offers[0]!)).toBeUndefined();

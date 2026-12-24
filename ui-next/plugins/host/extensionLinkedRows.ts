@@ -11,6 +11,9 @@ const NOT_RECORDED: LinkedAnswer = Object.freeze({ state: 'not-recorded' });
 
 type Row = { readonly row: LinkedRowV2; readonly target: LinkedResource };
 
+/** What a row's handle is kept by: the resource it names, incarnation and all. */
+const objectOf = ({ plugin, connection, reference }: LinkedResource): string => JSON.stringify([plugin, connection, reference]);
+
 function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, connection: string) => string, handleOf: (object: string, handle: string) => string): Row | undefined {
   const { pluginID, route, reference, handle } = node.resource;
   if (!handle || !reference) {
@@ -18,6 +21,7 @@ function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, conne
   }
 
   const via = edge.via;
+  const target: LinkedResource = { plugin: pluginID, connection: route.connection, reference };
   const shown: LinkedRowV2 = Object.freeze({
     relationship: edge.type,
     // The subject is the first position of the answer.
@@ -28,16 +32,17 @@ function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, conne
     connectionLabel: labelOf(pluginID, route.connection),
     name: reference.address.id,
     displayName: reference.address.id,
-    handle: handleOf(JSON.stringify([pluginID, route.connection, reference]), handle),
+    handle: handleOf(objectOf(target), handle),
   });
-  return { row: shown, target: { plugin: pluginID, connection: route.connection, reference } };
+  return { row: shown, target };
 }
 
 /**
  * The answers of a linked read of one subject, as a contributor is shown them: each row by its handle, with no address. Every answer seals its handles anew, so `held`, which the caller keeps for
- * the reads of one contributor and subject, gives a row the handle it had for as long as it names the same object, incarnation and all: a view that opened it keeps what it opened.
+ * the reads of one contributor and subject, gives a row the handle it had for as long as it names the same object, incarnation and all: a view that opened it keeps what it opened. `last` is what those reads said before: while the host
+ * cannot say what an ask is linked to, the rows it was shown stay, but for those of a type that is no longer shared.
  */
-export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, labelOf: (plugin: string, connection: string) => string, held = new Map<string, string>()): LinkedAnswer {
+export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, labelOf: (plugin: string, connection: string) => string, held = new Map<string, string>(), last?: LinkedAnswer): LinkedAnswer {
   if (result.unrecorded) {
     return NOT_RECORDED;
   }
@@ -53,10 +58,18 @@ export function linkedAnswerOf(result: PluginGraphClient.ContributionAnswer, lab
   return Object.freeze({
     state: 'ready',
     asks: new Map(result.asks.map(({ id, linked, nodes, edges, truncated, coverage, refused, notLent }) => {
-      const read = nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf, handleOf) ?? []);
+      // Not known is not absent.
+      const shown = linked === 'unknown' && last?.state === 'ready' ? last.asks.get(id) : undefined;
+      const read = shown === undefined
+        ? nodes.flatMap((node, i) => rowOf(node, edges[i], labelOf, handleOf) ?? [])
+        : shown.rows.filter(row => !notLent?.includes(row.type)).map((row) => {
+          const target = shown.targets.get(row.handle)!;
+          held.set(objectOf(target), row.handle);
+          return { row, target };
+        });
       const rows = read.length ? Object.freeze(read.map(one => one.row)) : NO_ROWS;
       const targets = new Map(read.map(one => [one.row.handle, one.target]));
-      return [id, Object.freeze({ linked, truncated, coverage, refused, rows, targets, ...(notLent?.length ? { notLent: Object.freeze([...notLent]) } : {}) })] as const;
+      return [id, Object.freeze({ linked, truncated: shown?.truncated ?? truncated, coverage, refused, rows, targets, ...(notLent?.length ? { notLent: Object.freeze([...notLent]) } : {}) })] as const;
     })),
   });
 }

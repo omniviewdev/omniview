@@ -818,6 +818,14 @@ describe('a menu item that opens what the subject is linked to', () => {
     expect(within(screen.getByRole('menu', { name: 'Open linked' })).getAllByRole('menuitem').map(row => row.getAttribute('aria-description'))).toEqual(['widgets · one', 'widgets · two']);
   });
 
+  it('lists what is linked of its own type and of a lent type of the same name, each asked apart', async () => {
+    const lent = { offer: offer('lent').offer, binding: { offer: 'lent', target: 'owner/actions', when: [{ linked: 'widgets', of: 'owner' }] } };
+    await listed(async (_contributor, _subject, { asks }) => ({ asks: asks.map(one => ({
+      id: one.id, linked: 'yes', truncated: false,
+      nodes: [{ resource: 'of' in one ? { ...resource('theirs'), pluginID: 'owner' } : resource('mine') }],
+    })) }), ['Open theirs', 'Open mine'], [opener('alpha', offer('open', 'widgets'), lent)]);
+  });
+
   it('asks for the types of the page’s plugin by its name, and says where one is not shared', async () => {
     const lending = opener('alpha', { offer: offer('open').offer, binding: { offer: 'open', target: 'owner/actions', when: [{ linked: 'widgets', of: 'owner' }] } });
     await listed(async (_contributor, _subject, { asks }) => ({ asks: asks.map(({ id }) => ({ id, linked: 'no', nodes: [], truncated: false, notLent: ['widgets'] })) }), ['Not shared'], [lending]);

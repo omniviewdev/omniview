@@ -98,6 +98,48 @@ describe('offers that read links', () => {
     expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual(['owner does not share groups.']);
   });
 
+  it('records no fault of an offer some of whose types are shared, and takes what it said once a later answer says nothing of them', async () => {
+    const lending = source('peer', [], [{ ...related, linked: { of: 'owner', kinds: ['groups', 'volumes'] } }, { ...plain, linked: { of: 'owner', kinds: ['volumes'] } }],
+      [{ offer: 'related', target: point }, { offer: 'plain', target: point }]);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, lending]);
+    const placement = authority.setPlacement({}, {
+      point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'west', visit, scopeKey: 'first', context: { kind: 'item' },
+    })!;
+    authority.eligible(placement);
+    const [{ load, asks }] = authority.linkedWants(visit) as [LinkedWant];
+    const said = () => [...authority.diagnostics.getSnapshot().records.values()].map(one => [one.offer, one.failure?.message]);
+    authority.setLinked(visit, 'peer', load, { state: 'ready', asks: new Map(asks.map(({ id, kinds }) => [id, { linked: 'no' as const, truncated: false, coverage, rows: [], targets: new Map(), notLent: kinds.filter(kind => kind === 'volumes') }])) });
+
+    expect(said()).toEqual([['peer/plain', 'owner does not share volumes.']]);
+    authority.setLinked(visit, 'peer', load, { state: 'not-recorded' });
+    expect(said()).toEqual([]);
+  });
+
+  it('asks for, and holds, a condition on a type of the page’s plugin for an offer that reads none itself', async () => {
+    const lending = source('peer', [], [plain], [{ offer: 'plain', target: point, when: [{ linked: 'groups', of: 'owner' }] }]);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, lending]);
+    const placement = authority.setPlacement({}, {
+      point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'west', visit, scopeKey: 'first', context: { kind: 'item' },
+    })!;
+    const offers = () => authority.eligible(placement).map(binding => binding.offer);
+    offers();
+    const [{ load, asks }] = authority.linkedWants(visit) as [LinkedWant];
+    expect(asks.map(({ of, kinds }) => [of, kinds])).toEqual([['owner', ['groups']]]);
+    authority.setLinked(visit, 'peer', load, { state: 'ready', asks: new Map(asks.map(({ id }) => [id, { linked: 'yes' as const, truncated: false, coverage, rows: [], targets: new Map() }])) });
+
+    expect(offers()).toEqual(['peer/plain']);
+  });
+
+  it('says to the person whose type an offer reads and a condition tests, when it is not the contributor’s', async () => {
+    const lending = source('peer', [], [{ ...related, linked: { of: 'owner', kinds: ['groups'] } }], [{ offer: 'related', target: point, when: [{ linked: 'volumes', of: 'owner' }] }]);
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([owner, lending]);
+
+    expect(authority.extensions('peer')?.offers[0]).toMatchObject({ linked: ['groups of owner'], when: 'linked to volumes of owner' });
+  });
+
   it('gives a point of another plugin that reads no links no offer that does', async () => {
     const menu = { ...tabs, id: 'menu', kind: 'view', placement: 'sidebar', label: 'Menu' } as unknown as ExtensionPoint;
     const external = source('peer', [], [related, plain], [{ offer: 'related', target: 'owner/menu' }, { offer: 'plain', target: 'owner/menu' }]);
