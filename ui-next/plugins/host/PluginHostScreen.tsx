@@ -1,7 +1,7 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
 import type { ReportCategory } from './palette';
-import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
+import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -130,6 +130,9 @@ const networker: PortForwardNetwork = {
 const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview/notice', ({ data }) => {
   handler(data);
 });
+
+// Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
+const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
 
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
@@ -374,6 +377,7 @@ export function PluginHostScreen() {
                   graph={graphSource}
                   webviewNotices={webviewNoticeSource}
                   crashNotices={crashNoticeHost}
+                  unreadSetups={takeUnreadSetups}
                   agentAccess={hostAgentAccess}
                   rail={rail}
                   updates={hostUpdateClient}
