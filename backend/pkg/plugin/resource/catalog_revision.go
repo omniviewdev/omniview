@@ -95,9 +95,9 @@ func (c *controller) tellServedRevision(life context.Context, at schemaRoute) {
 	if err != nil {
 		return
 	}
-	// The connection is bound to another revision before its windows are told of it, so that what it says of a type, one newly hidden from agents too, holds at once. A bind that fails is made by the
-	// next read of a type, and the windows are told all the same.
-	if c.servedAnother(at, catalog.Revision) {
+	// The connection is bound to another revision before its windows are told of it, so that what it says of a type, one newly hidden from agents too, holds at once. After a bind that fails the windows
+	// are told all the same, and the next recheck binds again.
+	if c.boundAnother(at, catalog.Revision) {
 		_, _ = c.resolveCatalogAuthorities(ctx, at.pluginID, route, catalog, admission)
 	}
 	c.presentationMu.Lock()
@@ -110,12 +110,12 @@ func (c *controller) tellServedRevision(life context.Context, at schemaRoute) {
 	emitRevision(record.windows(), CatalogRevisionChange{PluginID: at.pluginID, ConnectionID: at.connection, Revision: catalog.Revision})
 }
 
-// servedAnother says that the windows of a route were told another revision than this one.
-func (c *controller) servedAnother(at schemaRoute, revision string) bool {
-	c.presentationMu.Lock()
-	defer c.presentationMu.Unlock()
-	record := c.hintRoutes[at]
-	return record != nil && record.served != revision
+// boundAnother says that the connection of a route is not bound to this revision.
+func (c *controller) boundAnother(at schemaRoute, revision string) bool {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	generation := c.plugins[at.pluginID]
+	return generation != nil && generation.catalogBindings[at.connection].revision != revision
 }
 
 // EventCatalogRevision tells a window that a connection's catalog has another revision. It names a plugin, a connection

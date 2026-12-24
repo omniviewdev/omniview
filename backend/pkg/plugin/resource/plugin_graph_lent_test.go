@@ -592,44 +592,82 @@ func TestATypeWithASensitiveHistoryIsNotLentThoughAgentsMayReadIt(t *testing.T) 
 	})
 }
 
-// A window holds the catalog and nothing else reads the connection: the recheck that tells it of another revision binds the connection to it, so that a type that is newly hidden is lent no longer at
-// once.
+// hiddenSinceItsWindowRead is a page whose window holds the catalog of busy, and a plugin that has since hidden the pods from agents in another revision that nothing has read.
+func hiddenSinceItsWindowRead(t *testing.T) lentPage {
+	t.Helper()
+	page := newLentPage(t)
+	// The window holds the catalog of the connection, as one that read it does.
+	asking := context.WithValue(windowContext(newWindow()), catalogAnswerKey{}, &catalogAnswer{window: page.window, writeOnly: nil})
+	_, err := page.rig.ingest.ctrl.Catalog(asking, "p1", resourcev2.CatalogRequest{Route: page.reads.busy.Route})
+	require.NoError(t, err)
+	require.Equal(t, []string{"held"}, rowNames(page.one(t, lentAsk("p1", "pods"))))
+	provider := page.rig.provider
+	read := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog, readErr := read(ctx, request)
+		for i := range catalog.Types {
+			if catalog.Types[i].Type == "pods" {
+				catalog.Types[i].AgentValues = resourcev2.AgentValuesHidden
+			}
+		}
+		return catalog, readErr
+	})
+	provider.mu.Lock()
+	declarations := provider.declarations
+	provider.mu.Unlock()
+	provider.set("r2", declarations)
+	return page
+}
+
+// Nothing else reads the connection: the recheck that tells the window of another revision binds the connection to it, so that a type that is newly hidden is lent no longer at once.
 func TestATypeThatARecheckFindsHiddenFromAgentsIsNotLent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		page := newLentPage(t)
-		ctrl := page.rig.ingest.ctrl
-		// The window holds the catalog of the connection, as one that read it does.
-		asking := context.WithValue(windowContext(newWindow()), catalogAnswerKey{}, &catalogAnswer{window: page.window, writeOnly: nil})
-		_, err := ctrl.Catalog(asking, "p1", resourcev2.CatalogRequest{Route: page.reads.busy.Route})
-		require.NoError(t, err)
-		require.Equal(t, []string{"held"}, rowNames(page.one(t, lentAsk("p1", "pods"))))
-		provider := page.rig.provider
-		read := provider.currentCatalog()
-		provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			catalog, readErr := read(ctx, request)
-			for i := range catalog.Types {
-				if catalog.Types[i].Type == "pods" {
-					catalog.Types[i].AgentValues = resourcev2.AgentValuesHidden
-				}
-			}
-			return catalog, readErr
-		})
-		provider.mu.Lock()
-		declarations := provider.declarations
-		provider.mu.Unlock()
-		provider.set("r2", declarations)
-
+		page := hiddenSinceItsWindowRead(t)
 		// What was told of the connection while it was first listed is over.
 		time.Sleep(time.Second)
 		synctest.Wait()
 		told := linkedNoticesOf(t, declaredCluster{lentPage: page, members: nil})
 
-		ctrl.recheckCatalog(t.Context(), "p1", page.reads.busy.Route.Connection)
+		page.rig.ingest.ctrl.recheckCatalog(t.Context(), "p1", page.reads.busy.Route.Connection)
 		time.Sleep(time.Second)
 		synctest.Wait()
 
 		// The card is asked to read again, and is answered that the type is not lent.
 		assert.Greater(t, linkedNoticesOf(t, declaredCluster{lentPage: page, members: nil}), told)
+		notLent(t, page.one(t, lentAsk("p1", "pods")), "pods")
+	})
+}
+
+// The windows are told of a revision also when the bind of it fails: the next recheck binds it.
+func TestABindThatFailedIsMadeAtTheNextRecheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := hiddenSinceItsWindowRead(t)
+		ctrl, connection := page.rig.ingest.ctrl, page.reads.busy.Route.Connection
+		ctrl.finite.mu.Lock()
+		resolver := ctrl.catalogAuthorityResolverLocked("p1")
+		ctrl.finite.mu.Unlock()
+		route, err := resolver.route(t.Context(), authorityConnection{plugin: "p1", connection: connection})
+		require.NoError(t, err)
+		defer resolver.releaseRoute(route)
+		bound := func() string {
+			ctrl.pluginsMu.RLock()
+			defer ctrl.pluginsMu.RUnlock()
+			return ctrl.plugins["p1"].catalogBindings[connection].revision
+		}
+		first := bound()
+		// The bind waits for another commit of the route, and gives up.
+		require.NoError(t, route.catalogCommitMu.LockContext(t.Context()))
+		life, end := context.WithCancel(t.Context())
+		go ctrl.recheckCatalog(life, "p1", connection)
+		synctest.Wait()
+		end()
+		synctest.Wait()
+		route.catalogCommitMu.Unlock()
+		require.Equal(t, first, bound(), "the first bind failed")
+
+		ctrl.recheckCatalog(t.Context(), "p1", connection)
+
+		assert.NotEqual(t, first, bound())
 		notLent(t, page.one(t, lentAsk("p1", "pods")), "pods")
 	})
 }
