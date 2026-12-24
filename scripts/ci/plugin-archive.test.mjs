@@ -1,31 +1,92 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { archiveUI } from '../../bench/app/plugin-bundle.mjs';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+import { archiveUI } from '../../bench/app/archive-ui.mjs';
 
-const branch = 'refs/heads/feature/ui-next';
-const candidate = '0.21.3-feature-ui-next.176.1';
+const repo = fileURLToPath(new URL('../..', import.meta.url));
+const channel = 'refs/heads/feature/ui-next';
 
-test('a ui-next channel build and a later attempt use the new production shell', () => {
-  assert.equal(archiveUI(branch, candidate), 'next');
-  assert.equal(archiveUI(branch, '1.2.30-feature-ui-next.201.12'), 'next');
+/** What `ov plugin pack` writes beside plugin.yaml; `surfaces` is what the package uses. */
+const facts = (surfaces, format = 'omniview.plugin-facts/v1') =>
+  JSON.stringify({ format, uses: surfaces.map((surface) => ({ surface, required: 0 })) });
+const newUI = facts(['host/react@19', 'host/ui-contribution@1', 'sdk/manifest@1']);
+
+function packageOf(t, contract, version = '0.22.0') {
+  const root = mkdtempSync(path.join(tmpdir(), 'archive-ui-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'assets'));
+  writeFileSync(path.join(root, 'assets/entry.js'), 'entry');
+  writeFileSync(path.join(root, 'plugin.yaml'), `id: kubernetes\nversion: ${version}\n`);
+  if (contract !== undefined) writeFileSync(path.join(root, 'contract.json'), contract);
+  return root;
+}
+
+test('a package built for the new UI is tried in it, whatever its version and ref', (t) => {
+  for (const [version, ref] of [['0.22.0', 'refs/tags/v0.22.0'], ['1.0.0-rc.1', 'refs/heads/main'], ['0.21.3-feature-ui-next.284.1', channel]]) {
+    assert.equal(archiveUI(packageOf(t, newUI, version), ref), 'next', version);
+  }
+  // A plugin that only extends other pages has host surfaces and no page of its own.
+  assert.equal(archiveUI(packageOf(t, facts(['host/ui-extensions@2'])), undefined), 'next');
 });
 
-test('a channel ref cannot silently smoke a stable, foreign or malformed archive', () => {
-  for (const version of ['0.21.2', '0.21.3-feature-other.176.1', '0.21.3-feature-ui-next-beta.176.1',
-    '0.21.3-feature-ui-next.176', `${candidate}.2`, `${candidate}+build`, '0.21.3-feature-ui-next.01.1']) {
-    assert.throws(() => archiveUI(branch, version), /feature\/ui-next/, version);
+test('a package with no use of the new host is tried in the old shell, whatever its version', (t) => {
+  for (const contract of [undefined, facts(['sdk/manifest@1'])]) {
+    for (const version of ['0.21.3', '0.22.0']) {
+      assert.equal(archiveUI(packageOf(t, contract, version), `refs/tags/v${version}`), 'current');
+    }
   }
 });
 
-test('an archive alone cannot choose the new shell, even on a lookalike ref', () => {
-  for (const ref of [undefined, 'refs/heads/main', 'refs/tags/feature/ui-next', `${branch}-beta`, 'refs/pull/12/merge']) {
-    assert.throws(() => archiveUI(ref, candidate), /feature\/ui-next/, ref);
-  }
+test('the new UI channel never passes on an old-UI package, and unreadable facts never pick a shell', (t) => {
+  assert.throws(() => archiveUI(packageOf(t, undefined), channel), /feature\/ui-next/);
+  assert.throws(() => archiveUI(packageOf(t, facts(['host/react@19'], 'omniview.plugin-facts/v2')), undefined), /omniview\.plugin-facts\/v2/);
+  assert.throws(() => archiveUI(packageOf(t, '{'), undefined), SyntaxError);
 });
 
-test('stable tags, manual releases, owned builds and other feature streams retain the current shell', () => {
-  assert.equal(archiveUI('refs/tags/v0.21.2', '0.21.2'), 'current');
-  assert.equal(archiveUI('refs/heads/main', '0.21.3-rc.1'), 'current');
-  assert.equal(archiveUI(undefined, '0.21.2'), 'current');
-  assert.equal(archiveUI(`${branch}-beta`, '0.21.3-feature-ui-next-beta.176.1'), 'current');
+// The workflow's own steps, run on a package of each layout: an old package has no contract.json, so the extraction must not name it.
+const steps = parse(readFileSync(path.join(repo, '.github/workflows/plugin-archive-smoke.yml'), 'utf8')).jobs.smoke.steps;
+const stepNamed = (name) => {
+  const step = steps.find((candidate) => candidate.name === name);
+  assert.ok(step, name);
+  return step;
+};
+
+for (const [label, contract, ui] of [['old', undefined, 'current'], ['new', newUI, 'next']]) {
+  test(`the workflow extracts a ${label} package and reads ${ui} from it`, (t) => {
+    const source = packageOf(t, contract);
+    const temp = mkdtempSync(path.join(tmpdir(), 'archive-workflow-'));
+    t.after(() => rmSync(temp, { recursive: true, force: true }));
+    const candidates = path.join(temp, 'candidate-archives');
+    mkdirSync(candidates);
+    const archive = path.join(candidates, 'kubernetes-linux_amd64.tar.gz');
+    const members = ['plugin.yaml', 'assets', ...(contract === undefined ? [] : ['contract.json'])];
+    assert.equal(spawnSync('tar', ['-czf', archive, '-C', source, ...members]).status, 0);
+    writeFileSync(path.join(candidates, 'checksums_sha256.txt'), `${createHash('sha256').update(readFileSync(archive)).digest('hex')}  kubernetes-linux_amd64.tar.gz\n`);
+    const output = path.join(temp, 'output');
+    writeFileSync(output, '');
+    const env = { ...process.env, RUNNER_TEMP: temp, GITHUB_OUTPUT: output, GITHUB_REF: 'refs/tags/v0.22.0' };
+    for (const [name, cwd] of [['Verify candidate archive integrity and extract frontend', candidates], ['Read which UI the package was built for', repo]]) {
+      const child = spawnSync('bash', ['-eo', 'pipefail', '-c', stepNamed(name).run], { cwd, env, encoding: 'utf8' });
+      assert.equal(child.status, 0, child.stderr);
+    }
+    assert.equal(readFileSync(output, 'utf8'), `ui=${ui}\n`);
+  });
+}
+
+test('an old-UI package is tried on the last host that shipped the old shell, unless the caller names a host', () => {
+  const old = stepNamed('Check out the last host with the old shell');
+  assert.equal(old.with.ref, 'v0.36.0');
+  const runs = (ui, hostRef) => new Function('steps', 'inputs', `return ${old.if}`)({ package: { outputs: { ui } } }, { 'host-ref': hostRef });
+  assert.equal(runs('current', 'main'), true);
+  assert.equal(runs('next', 'main'), false);
+  assert.equal(runs(undefined, 'my-branch'), false, 'the chooser does not run for a named host, which may not have it');
+  const names = steps.map((step) => step.name ?? step.uses);
+  assert.ok(names.indexOf(old.name) < names.findIndex((name) => name === 'Verify production archive exports and launch'));
+  assert.ok(names.indexOf(old.name) < names.findIndex((name) => name.startsWith('pnpm/setup@')), 'the host is chosen before anything is installed from it');
 });
