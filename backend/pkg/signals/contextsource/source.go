@@ -7,7 +7,8 @@
 //
 // The hub keeps no rows, and an agent that polls a page would have the source read the events of its object on every read.
 // The warnings of one object are therefore read once in a step of the grid of the values, [hub.CurrentStep], and kept
-// for that step in memory. Each call still asks the hub under its own rules which source it may read.
+// for that step in memory, each text of them as an answer would say it, and dropped when the step ends. Each call still
+// asks the hub under its own rules which source it may read.
 package contextsource
 
 import (
@@ -42,8 +43,10 @@ type Config struct {
 	Hub Hub
 	// Serves says whether the plugin serves signals at all.
 	Serves func(plugin string) bool
-	// Now is the clock of the steps for which the events of an object are kept.
-	Now func() time.Time
+	// Now is the clock of the steps for which the events of an object are kept, and AfterFunc runs a function once after a
+	// time of that clock: what is kept is dropped when its step ends.
+	Now       func() time.Time
+	AfterFunc func(time.Duration, func())
 }
 
 // keptRows is the most reads of events that are kept for one step.
@@ -326,18 +329,31 @@ func (s *Source) kept(key rowsKey, step time.Time) (agentcontext.SignalFacts, bo
 	return read, found && s.step.Equal(step)
 }
 
+// keep holds what was read in step until the step ends. A read that ends after its step keeps nothing.
 func (s *Source) keep(key rowsKey, step time.Time, read agentcontext.SignalFacts) {
+	left := step.Add(hub.CurrentStep).Sub(s.config.Now())
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if step.Before(s.step) {
+	if left <= 0 || step.Before(s.step) {
 		return
 	}
 	if step.After(s.step) {
 		s.step = step
 		clear(s.rows)
+		s.config.AfterFunc(left, func() { s.drop(step) })
 	}
 	if len(s.rows) < keptRows {
 		s.rows[key] = read
+	}
+}
+
+// drop lets go of what was read in step, unless a later step has taken its place.
+func (s *Source) drop(step time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.step.Equal(step) {
+		s.step = time.Time{}
+		clear(s.rows)
 	}
 }
 
@@ -404,8 +420,8 @@ func newest(frame *signals.Frame, plugin string, out *agentcontext.SignalFacts) 
 			out.Events = out.Events[:len(out.Events)-1]
 		}
 		event := agentcontext.SignalEvent{
-			Plugin: plugin, At: when, Severity: scale[rank-1], Reason: string(frame.Fields[eventReason].Bytes(row)),
-			Message: string(frame.Fields[eventMessage].Bytes(row)), Count: 0,
+			Plugin: plugin, At: when, Severity: scale[rank-1], Reason: agentcontext.EventText(string(frame.Fields[eventReason].Bytes(row))),
+			Message: agentcontext.EventText(string(frame.Fields[eventMessage].Bytes(row))), Count: 0,
 		}
 		if count := &frame.Fields[eventCount]; !count.IsNull(row) {
 			event.Count = count.Ints[row]

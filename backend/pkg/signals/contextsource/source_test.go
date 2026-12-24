@@ -170,7 +170,11 @@ type fixture struct {
 	view        *agentcontext.View
 	page        *desktop.Service
 	windows     *accesstest.Windows
+	source      *contextsource.Source
 }
+
+// after runs a function once after a time of the clock of the test.
+func after(wait time.Duration, run func()) { time.AfterFunc(wait, run) }
 
 // newFixture is one hub over two providers, read by a window's service and by page context, with the agent's graph rule
 // over reads.
@@ -208,8 +212,8 @@ func newFixtureOf(t *testing.T, preferences hub.Preferences, serves bool, reads 
 	require.NoError(t, err)
 	store := agentcontext.NewStore()
 	store.SetSharing(agentcontext.SharingPage)
-	source := contextsource.New(contextsource.Config{Hub: h, Serves: func(string) bool { return serves }, Now: time.Now})
-	f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
+	f.source = contextsource.New(contextsource.Config{Hub: h, Serves: func(string) bool { return serves }, Now: time.Now, AfterFunc: after})
+	f.view = agentcontext.NewView(store, host{}, host{}, host{}, f.source, host{}, readAt)
 	t.Cleanup(f.view.Close)
 	f.publish(t, store, "widgets")
 	return f
@@ -656,6 +660,26 @@ func TestTheRowsOfEventsAreReadOnceInAStep(t *testing.T) {
 	})
 }
 
+// What is kept of an event is what an answer can hold of it: no credential, and no more than the answer's bytes.
+func TestTheTextsOfKeptEventsAreRedactedAndCut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		long := "password=hunter2 " + strings.Repeat("restarting ", 500)
+		f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{}, []scripted{{severity.Warning, time.Minute, long}}))
+
+		facts := f.source.Facts(t.Context(), agentcontext.SignalRequest{
+			Caller: newGate().Principal(), Plugin: hubtest.Alpha, Subject: hubtest.SubjectOf(hubtest.Alpha, "c1", "widgets", "a"),
+			Source: func(string, string) bool { return true }, Current: nil,
+		})
+
+		require.Len(t, facts.Events, 1)
+		assert.LessOrEqual(t, len(facts.Events[0].Message), 512)
+		assert.Contains(t, facts.Events[0].Message, "restarting")
+		assert.NotContains(t, facts.Events[0].Message, "hunter2")
+	})
+}
+
 // recorded are two claims of one signal, of which the page reads the bound source's: the plugin's own is not native.
 func (f *fixture) recorded() {
 	own := descriptor(hubtest.Alpha, "shared", signals.KindNumeric)
@@ -783,7 +807,7 @@ func TestARefusedSourceIsNotQueriedWhenTheChoiceTurnsToItDuringARead(t *testing.
 		f.beta.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{descriptor(hubtest.Beta, "shared", signals.KindNumeric)}})
 		f.alpha.OnQuery(answering(hubtest.Alpha, map[string]any{"shared": 1.0}, nil))
 		source := contextsource.New(contextsource.Config{
-			Hub: changingHub{Hub: f.hub, after: func() { choice.plugin.Store(hubtest.Beta) }}, Serves: func(string) bool { return true }, Now: time.Now,
+			Hub: changingHub{Hub: f.hub, after: func() { choice.plugin.Store(hubtest.Beta) }}, Serves: func(string) bool { return true }, Now: time.Now, AfterFunc: after,
 		})
 		store := agentcontext.NewStore()
 		store.SetSharing(agentcontext.SharingPage)
@@ -821,7 +845,7 @@ func TestNoProviderIsAskedOfWhatAnAgentMayNotRead(t *testing.T) {
 					store := agentcontext.NewStore()
 					store.SetSharing(agentcontext.SharingPage)
 					f.view = agentcontext.NewView(store, host{}, host{}, host{},
-						contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }, Now: time.Now}), host{}, readAt)
+						contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }, Now: time.Now, AfterFunc: after}), host{}, readAt)
 					t.Cleanup(f.view.Close)
 					f.publish(t, store, item.typ)
 				}
@@ -887,7 +911,7 @@ func TestTheSubjectAndTheFocusAreReadAtOnce(t *testing.T) {
 		f.differential()
 		store := agentcontext.NewStore()
 		store.SetSharing(agentcontext.SharingPage)
-		source := contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }, Now: time.Now})
+		source := contextsource.New(contextsource.Config{Hub: f.hub, Serves: func(string) bool { return true }, Now: time.Now, AfterFunc: after})
 		f.view = agentcontext.NewView(store, host{}, host{}, host{}, source, host{}, readAt)
 		t.Cleanup(f.view.Close)
 		f.publish(t, store, "widgets", `,"focus":`+resourceOf("widgets", "b"))

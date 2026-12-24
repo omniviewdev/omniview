@@ -269,7 +269,7 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 			event.At = held.At.UTC().Format(time.RFC3339)
 		}
 		if content(held.Plugin) {
-			event.Reason, event.Message = eventText(held.Reason), eventText(held.Message)
+			event.Reason, event.Message = EventText(held.Reason), EventText(held.Message)
 		}
 		out.Events = append(out.Events, event)
 	}
@@ -310,8 +310,9 @@ func ageOf(now, at time.Time) string {
 	return max(now.Sub(at), 0).Truncate(time.Second).String()
 }
 
-// eventText is a text of an event on one line, without compressed data and credentials, cut to [maxEventBytes].
-func eventText(text string) string {
+// EventText is a text of an event on one line, without compressed data and credentials, cut to [maxEventBytes]: what an
+// answer says of it, and the most of it that a source has to keep.
+func EventText(text string) string {
 	return strings.TrimSpace(agentout.Inline(agentout.RedactText(text), maxEventBytes))
 }
 

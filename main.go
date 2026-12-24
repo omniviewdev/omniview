@@ -1102,7 +1102,10 @@ func main() {
 		os.Exit(1)
 	}
 	pageHealth := healthsource.New(healthsource.Config{Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks})
-	pageSignals := contextsource.New(contextsource.Config{Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now})
+	pageSignals := contextsource.New(contextsource.Config{
+		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
+		AfterFunc: func(wait time.Duration, run func()) { time.AfterFunc(wait, run) },
+	})
 	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageSignals, pageWindows{&windowService}, time.Now)
 	app.OnShutdown(pageView.Close)
 	pageHost.Observe(pageView.Changed)
