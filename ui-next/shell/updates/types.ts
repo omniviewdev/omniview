@@ -14,6 +14,8 @@ export type UpdateStatus = {
   readonly releaseUrl: string;
   readonly lastCheckedAt: string;
   readonly unsupportedReason: string;
+  /** The channel has no release published yet: nothing to offer, and nothing failed. */
+  readonly unpublished: boolean;
   readonly size: number;
   readonly publishedAt: string;
   readonly changes: readonly Change[];
@@ -76,6 +78,7 @@ export function parseStatus(value: unknown): UpdateStatus {
     releaseUrl: text(wire.releaseUrl),
     lastCheckedAt: text(wire.lastCheckedAt),
     unsupportedReason: text(wire.unsupportedReason),
+    unpublished: wire.unpublished === true,
     size: count(wire.size),
     publishedAt: text(wire.publishedAt),
     changes: list(wire.changes, (change) => ({ sha: text(change.sha), subject: text(change.subject) })),

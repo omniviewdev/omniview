@@ -3,11 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PluginHost, type PluginHostProps } from '../../plugins/host/PluginHost';
 import type { PluginEntry } from '../../plugins/host/pluginStore';
+import { incompatibleFailure } from '../../plugins/loader/failure';
 import { NO_ROUTE } from '../../plugins/host/route';
 import { acme, startedOn } from '../../plugins/testing';
 import type { TabsStore } from '../index';
 import { installDialog } from '../palette/testing';
-import { fakeHost, gadgetUpdate } from './testing';
+import { fakeHost, gadgetUpdate, type FakeHost } from './testing';
 
 // The window's wiring of updates, through the real window: the host's request opens the dialog, and a plugin's review closes it and opens the Plugins page on that plugin.
 
@@ -47,5 +48,84 @@ describe('the updates of the window', () => {
       expect(routes).toContainEqual(expect.objectContaining({ plugin: 'host', contribution: 'plugins', params: { plugin: 'gadget', version: '1.2.0', channel: 'stable' } }));
     });
     expect(screen.queryByRole('dialog', { name: 'Software update' })).toBeNull();
+  });
+});
+
+// The page of a plugin that was built for another Omniview, as a person meets it on the first start after an upgrade: it says what to do and leads to the update itself.
+describe('the page of an outdated plugin', () => {
+  const outdated: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 2 } }) }];
+
+  function open(host: FakeHost, entries: readonly PluginEntry[] = outdated): void {
+    const source = { getSnapshot: () => entries, subscribe: () => () => undefined };
+    render(<PluginHost plugins={source} inventory="ready" link={{ plugin: 'acme', page: undefined, connection: undefined, params: {} }} onRetry={vi.fn()} onRetryInventory={vi.fn()} updates={host.client} />);
+  }
+
+  it('reaches a working update in two presses where one is known', async () => {
+    const host = fakeHost();
+    host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'acme', name: 'Acme plugin' }] };
+    open(host);
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'Check for updates' });
+    // The window reads the plugins' updates when the host says the plugins have loaded.
+    await act(async () => {
+      host.emit('plugin/init_complete');
+    });
+
+    const page = screen.getByRole('alert');
+    const view = await within(page).findByRole('button', { name: 'View updates' });
+    expect(page).toHaveTextContent('Update the plugin to use it.');
+    await user.click(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Software update' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Update 1 plugin' }));
+
+    await waitFor(() => {
+      expect(host.client.install).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('says that there is no update for it, once the updates are read and hold none', async () => {
+    const host = fakeHost();
+    open(host);
+    await screen.findByRole('button', { name: 'Check for updates' });
+    await act(async () => {
+      host.emit('plugin/init_complete');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('No update for it is available yet.');
+    });
+    expect(screen.getByRole('button', { name: 'Check for updates' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['its own', 'acme', undefined],
+    ['that of the plugin it waits for', 'cog', 'cog'],
+  ])('says that no update could be checked for, and never that there is none, where the lookup of %s failed', async (_name, failed, waitsFor) => {
+    const host = fakeHost();
+    host.held.plugins = { failed: [{ pluginID: failed, name: failed, message: 'The registry did not answer.' }] };
+    open(host, [{ id: 'acme', name: 'Acme plugin', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 2 }, waitsFor }) }]);
+    await screen.findByRole('button', { name: 'Check for updates' });
+    await act(async () => {
+      host.emit('plugin/init_complete');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Omniview could not check for an update.');
+    });
+    expect(screen.getByRole('alert')).not.toHaveTextContent('No update');
+  });
+
+  it('offers to look for one where none is known', async () => {
+    const host = fakeHost();
+    open(host);
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check for updates to use it.');
+    await user.click(screen.getByRole('button', { name: 'Check for updates' }));
+
+    await screen.findByRole('dialog', { name: 'Software update' });
+    await waitFor(() => {
+      expect(host.client.check).toHaveBeenCalledOnce();
+    });
   });
 });

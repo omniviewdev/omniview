@@ -72,6 +72,10 @@ export function stateSentence(status: UpdateStatus): string {
     case 'ready':
       return `Omniview ${status.availableVersion} is ready. Restart to update.`;
     default:
+      if (status.unpublished) {
+        return `No release is published on the ${channelName(status.channel)} channel yet.`;
+      }
+
       return status.lastCheckedAt === '' ? 'Updates have not been checked yet.' : 'Omniview is up to date.';
   }
 }

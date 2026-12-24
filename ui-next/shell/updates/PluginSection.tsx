@@ -25,7 +25,7 @@ function wordsOf({ problem }: PluginUpdateRefusal): { readonly title: string; re
   return applied ?? { title: problem.title, detail: HOST_SENTENCE.has(problem.type) || problem.status === 502 ? problem.detail : '' };
 }
 
-export default function PluginSection({ updates, snapshot, onReview, reload }: { readonly updates: Updates; readonly snapshot: UpdatesSnapshot; readonly onReview: (update: PluginUpdate) => void; readonly reload: () => void }) {
+export default function PluginSection({ updates, snapshot, main, onReview, reload }: { readonly updates: Updates; readonly snapshot: UpdatesSnapshot; /** Whether the update of the plugins is the dialog's main button: the app has none. */ readonly main: boolean; readonly onReview: (update: PluginUpdate) => void; readonly reload: () => void }) {
   const { available, applied, blocked } = snapshot.plugins;
   const { updating, step, updated, refused, unstarted } = snapshot;
   // What a press met says more than what the automatic update had met before it.
@@ -67,13 +67,13 @@ export default function PluginSection({ updates, snapshot, onReview, reload }: {
           ))}
         </ul>
       )}
-      {available.length < 2 && !updating ? null : (
+      {available.length === 0 && !updating ? null : (
         <>
           <Text as="p" tone="muted">Omniview downloads and checks each package before it replaces the installed one. A plugin may run code: update only plugins you trust.</Text>
-          <Button icon="download" busy={updating} onClick={() => {
+          <Button icon="download" variant={main ? 'primary' : 'secondary'} busy={updating} onClick={() => {
             pressed.current = true;
             void updates.updateAll();
-          }}>{updating ? 'Updating plugins…' : `Update ${available.length} plugins`}</Button>
+          }}>{updating ? 'Updating plugins…' : `Update ${available.length} ${available.length === 1 ? 'plugin' : 'plugins'}`}</Button>
         </>
       )}
       <p ref={end} className={styles.line} role="status" tabIndex={-1}>{progress}</p>
