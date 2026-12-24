@@ -109,7 +109,7 @@ function interruptedState(name: string, process: Installed['interruptedProcess']
     cause: 'interrupted',
     title: `${name} is held back`,
     sentence: process === undefined
-      ? 'Its installation was cut off and Omniview could not tell what to keep. Nothing was deleted.'
+      ? 'Its installation was cut off and Omniview could not finish it.'
       : `Its installation was cut off. ${process.pid === 0 ? 'A process of it' : `Process ${String(process.pid)} (${process.path})`} from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.`,
     faulted: true,
   };

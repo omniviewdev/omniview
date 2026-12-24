@@ -15,6 +15,7 @@ export type UninstallConfirmProps = {
 };
 
 export default function UninstallConfirm({ id, plugin, tabs, kept, onConfirm, onCancel }: UninstallConfirmProps) {
-  const folders = useKeptFiles(kept).find((files) => files.pluginID === id)?.folders ?? [];
+  const read = useKeptFiles(kept);
+  const folders = read === undefined ? null : (read.find((files) => files.pluginID === id)?.folders ?? []);
   return <ConfirmUninstall words={uninstallWords(plugin.name, plugin.devMode, tabs, folders)} version={plugin.version} onConfirm={onConfirm} onCancel={onCancel} />;
 }

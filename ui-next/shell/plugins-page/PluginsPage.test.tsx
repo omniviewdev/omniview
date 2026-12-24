@@ -1894,6 +1894,19 @@ describe('the files a recovery kept', () => {
     expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('The files kept for it after an interrupted install are deleted too: /profile/plugins/.kept-alpha-AAAA');
     expect(screen.getByRole('dialog', { hidden: true })).not.toHaveTextContent('.kept-gone');
   });
+
+  it.each([
+    ['has not answered', async () => Promise.race<never>([])],
+    ['failed to answer', async () => Promise.reject(new Error('unreadable'))],
+  ])('may be there, the uninstall says, while the host %s what was kept', async (_, read) => {
+    const kept = keptFiles();
+    kept.read.mockImplementation(read);
+    await opened({ kept });
+
+    await choose('Uninstall…');
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveTextContent('Any that are kept for it are deleted too.');
+  });
 });
 
 describe('the window\'s Retry', () => {
