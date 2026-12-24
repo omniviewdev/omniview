@@ -124,8 +124,8 @@ type DeleteEvidence struct {
 	Finalizers  []string                       `json:"finalizers,omitempty"`
 	Dependents  []resourcev2.ResourceReference `json:"dependents,omitempty"`
 	// DependentsCut says that the resource has more dependents than Dependents lists. Which of them are listed can then change while none is new.
-	DependentsCut bool `json:"-"`
-	Warnings    []string                       `json:"warnings,omitempty"`
+	DependentsCut bool     `json:"-"`
+	Warnings      []string `json:"warnings,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the target, as the person who deletes it can read it. It is the graph's count and Dependents is the exact list that the
 	// provider and the host's ownership walk could verify: the list names at most a few members and the count says how many there are of each type.
 	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
@@ -335,7 +335,8 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 		}
 		for i, reason := range now.Lost {
 			now.Evidence[i] = &DeleteEvidence{
-				Propagation: "", Finalizers: nil, Dependents: nil, Warnings: []string{apperror.ForResource(reason, "").Detail}, DependentCounts: nil, LinkedEvidence: nil,
+				Propagation: "", Finalizers: nil, Dependents: nil, DependentsCut: false, Warnings: []string{apperror.ForResource(reason, "").Detail}, DependentCounts: nil,
+				LinkedEvidence: nil,
 			}
 		}
 		plan.Evidence = now.Evidence

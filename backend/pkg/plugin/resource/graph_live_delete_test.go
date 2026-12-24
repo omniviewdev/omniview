@@ -3,8 +3,8 @@ package resource
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"

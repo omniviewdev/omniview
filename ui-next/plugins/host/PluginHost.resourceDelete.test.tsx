@@ -36,7 +36,7 @@ vi.mock('@wailsio/runtime', async original => {
   const wails = await original<typeof Wails>();
   return { ...wails, Events: { ...wails.Events, On: (name: string, listen: (event: { data: unknown }) => void) => {
     if (name !== 'connection/status') {
-      return wails.Events.On(name, listen as never);
+      return wails.Events.On(name, listen);
     }
 
     statusHeard.add(listen);
