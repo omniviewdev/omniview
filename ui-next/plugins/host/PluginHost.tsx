@@ -69,7 +69,7 @@ import {
   type TerminalsOptions,
   type TabsStore,
 } from '../../shell';
-import type { ExtensionViewRoute, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
+import type { ExtensionViewRoute, Face, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
@@ -1143,6 +1143,12 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     readonly onBrowse: () => void;
   };
 
+/** The glyph of what the island shows while there is no tab: the plugin that is waited for by its own, else the Plugins page's. */
+function emptyTileOf(entries: readonly PluginEntry[], coming: boolean) {
+  const loading = coming ? entries.find((entry) => entry.phase === 'loading') : undefined;
+  return { icon: loading === undefined ? 'puzzle' : (loading.categoryGlyph ?? 'box') } as const;
+}
+
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
 function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections }: EmptyInputs): ReactNode {
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
@@ -1327,7 +1333,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
   useReportSettled(!choosing && listSettled(source, page.kind === 'filter-list'));
   // The header of a list that names no tile draws what its tab does.
-  const tile = pageTile(tabGlyph(entry.contribution, pageId, frame.tab), page.resourceType);
+  const tile = pageTile(tabGlyph(entry.contribution, pageId, frame.tab), entry.contribution.plugin.accent, page.resourceType);
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
   const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, page.resourceType ?? '', chosen ?? null]), [entry.id, entry.generation, readIn, pageId, page.resourceType, chosen]);
   const { refresh, refreshing, state } = source;
@@ -2079,8 +2085,8 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
 }
 
 /** Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own. */
-function RouteTile({ entries, route, children }: { readonly entries: readonly PluginEntry[]; readonly route: Route; readonly children: ReactNode }) {
-  return <PageTileProvider tile={routeTile(entries, route)}>{children}</PageTileProvider>;
+function RouteTile({ entries, route, face, children }: { readonly entries: readonly PluginEntry[]; readonly route: Route; readonly face: Face | undefined; readonly children: ReactNode }) {
+  return <PageTileProvider tile={routeTile(entries, route, face)}>{children}</PageTileProvider>;
 }
 
 /** The page the host draws for a state of a plugin or of its page (`PlaceholderPage`), which settles with it: a state that waits for something (the plugin is loading) holds the page before it for as long as the tab does, one that does not is shown at once. */
@@ -3167,7 +3173,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             : (
               // An edit of the page's object is held above every state of the page.
               <ObjectEditorHold>
-                <RouteTile entries={entries} route={tab.location.route}>
+                <RouteTile entries={entries} route={tab.location.route} face={tabs.selectors.face(tabs.getSnapshot(), tab.id)}>
                   <HostPage
                     entries={entries}
                     route={tab.location.route}
@@ -3202,11 +3208,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               </ObjectEditorHold>
             )}
           empty={(
-            <RouteTile entries={entries} route={{ ...PLUGINS_ROUTE, params: NO_PARAMS }}>
+            <PageTileProvider tile={emptyTileOf(entries, coming)}>
               {emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
                 userTabs.open({ route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } }, { how: 'smart', source: 'home' });
               }, plugins, connections: hostConnections })}
-            </RouteTile>
+            </PageTileProvider>
           )}
           onChoose={choose}
           onSidebarOpen={host.reportSidebarOpen}

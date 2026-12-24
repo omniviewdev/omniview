@@ -26,6 +26,8 @@ const listOf = (icon: string, patch: Partial<ListPageV1<Widget>> = {}, tile?: Li
 
 const ready = (patch: Partial<ContributionV1>): PluginEntry => ({ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme(patch) });
 
+const NO_PLUGINS: readonly PluginEntry[] = [];
+
 function mount(entries: readonly PluginEntry[], link: PluginHostProps['link'] = NO_ROUTE) {
   const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
   const props: PluginHostProps = { plugins, inventory: 'ready', link, onRetry: vi.fn(), onRetryInventory: vi.fn(), session: link === NO_ROUTE ? startedOn(entries) : undefined };
@@ -80,7 +82,7 @@ describe('the glyph of a plugin\'s page header', () => {
     expect(await headerGlyph('Widgets')).toBe('box');
   });
 
-  it('is the generic one once the plugin of the tab is turned off', async () => {
+  it('stays the one of its tab once the plugin of the tab is turned off', async () => {
     let entries: readonly PluginEntry[] = [ready({ pages: { widgets: listOf('layers') } })];
     const told = new Set<() => void>();
     const plugins = { getSnapshot: () => entries, subscribe: (listener: () => void) => {
@@ -96,12 +98,32 @@ describe('the glyph of a plugin\'s page header', () => {
       });
     });
     await screen.findByText('This plugin is not installed, or is turned off.');
-    expect(screen.getByRole('heading', { level: 1 }).closest('header')?.querySelector('[data-ov-header-tile] svg')?.getAttribute('data-ov-glyph')).toBe('box');
+    expect(screen.getByRole('tab').querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('layers');
+    expect(screen.getByRole('heading', { level: 1 }).closest('header')?.querySelector('[data-ov-header-tile] svg')?.getAttribute('data-ov-glyph')).toBe('layers');
   });
 
   it('is the page\'s on a custom page that draws its own header with no tile', async () => {
     mount([ready({ pages: { widgets: { kind: 'custom', title: 'Fleet', icon: 'cloud', scope: 'plugin', Body: () => <PageHeader title="Fleet" /> } } })]);
     expect(await headerGlyph('Fleet')).toBe('cloud');
+  });
+
+  it.each([{ accent: 'orange', tone: 'orange' }, { accent: undefined, tone: 'neutral' }] as const)('is $tone for a plugin whose accent is $accent, as its sidebar is', async ({ accent, tone }) => {
+    mount([ready({ plugin: { name: 'Acme', ...(accent === undefined ? {} : { accent }) }, pages: { widgets: listOf('layers') } })]);
+    await screen.findByRole('table');
+    expect(screen.getByRole('heading', { level: 1 }).closest('header')?.querySelector('[data-ov-header-tile]')?.getAttribute('data-ov-tone')).toBe(tone);
+  });
+
+  it.each([{ categoryGlyph: 'database', glyph: 'database' }, { categoryGlyph: undefined, glyph: 'box' }] as const)('is $glyph beside the name of a plugin that a new window still loads', async ({ categoryGlyph, glyph }) => {
+    const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'loading', ...(categoryGlyph === undefined ? {} : { categoryGlyph }) }];
+    const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
+    render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} />);
+    expect(await headerGlyph('Acme plugin')).toBe(glyph);
+  });
+
+  it('is the puzzle on the first start, with no plugin installed', async () => {
+    render(<PluginHost plugins={{ getSnapshot: () => NO_PLUGINS, subscribe: () => () => undefined }} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Browse plugins' });
+    expect(await headerGlyph('Plugins')).toBe('puzzle');
   });
 });
 
