@@ -660,6 +660,91 @@ func TestTheRowsOfEventsAreReadOnceInAStep(t *testing.T) {
 	})
 }
 
+// rowQueries counts the reads of rows that the source of the events was asked for.
+func (f *fixture) rowQueries() int {
+	count := 0
+	for _, query := range f.alpha.Queries() {
+		if query.Window.Rows != nil {
+			count++
+		}
+	}
+	return count
+}
+
+// failingRows answers the values of alpha and has rows answer what it is asked of the events.
+func (f *fixture) failingRows(rows func(context.Context) error) {
+	values := answering(hubtest.Alpha, map[string]any{"cpu": 0.25}, nil)
+	f.alpha.OnQuery(func(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+		if request.Window.Rows != nil {
+			return signals.QueryResponse{}, rows(ctx)
+		}
+		return values(ctx, request)
+	})
+}
+
+// A source that refuses, fails or does not answer the read of its events is asked once in a step too, and what it said of
+// itself is not kept.
+func TestAReadOfEventsThatWasNotAnsweredIsAskedOnceInAStep(t *testing.T) {
+	for name, item := range map[string]struct {
+		rows func(context.Context) error
+		want string
+	}{
+		"refused": {rows: func(context.Context) error { return status.Error(codes.PermissionDenied, "canary-words") }, want: "not read: denied"},
+		"failed":  {rows: func(context.Context) error { return errors.New("canary-words") }, want: "not read: failed"},
+		"no answer": {rows: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}, want: "not read: deadline"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, true, own())
+				f.differential()
+				f.failingRows(item.rows)
+
+				var said []string
+				for range 4 {
+					body, got := f.agent(t, newGate())
+					said = append(said, got.EventsState)
+					assert.NotContains(t, body, "canary-words")
+					synctest.Wait()
+				}
+
+				assert.Equal(t, 1, f.rowQueries())
+				assert.Equal(t, []string{item.want, item.want, item.want, item.want}, said)
+
+				time.Sleep(hub.CurrentStep)
+				f.agent(t, newGate())
+				assert.Equal(t, 2, f.rowQueries(), "the next step asks again")
+			})
+		})
+	}
+}
+
+// A caller that goes away while the source is read says nothing of the source: the next one has it read.
+func TestAReadThatItsCallerEndedIsNotKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own())
+		f.differential()
+		ctx, cancel := context.WithCancel(t.Context())
+		f.failingRows(func(read context.Context) error {
+			cancel()
+			<-read.Done()
+			return read.Err()
+		})
+		_, err := f.view.Read(ctx, newGate(), "", func([]byte) bool { return true })
+		require.ErrorIs(t, err, context.Canceled)
+		synctest.Wait()
+		f.differential()
+
+		_, got := f.agent(t, newGate())
+
+		_, warnings := told(t, got)
+		assert.Equal(t, []string{"newer error", "older warning"}, warnings)
+		assert.Equal(t, 2, f.rowQueries())
+	})
+}
+
 // What is kept of an event is what an answer can hold of it: no credential, and no more than the answer's bytes.
 func TestTheTextsOfKeptEventsAreRedactedAndCut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

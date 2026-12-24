@@ -6,9 +6,10 @@
 // which is that of the graph: the object is on the page already, and no graph is walked.
 //
 // The hub keeps no rows, and an agent that polls a page would have the source read the events of its object on every read.
-// The warnings of one object are therefore read once in a step of the grid of the values, [hub.CurrentStep], and kept
-// for that step in memory, each text of them as an answer would say it, and dropped when the step ends. Each call still
-// asks the hub under its own rules which source it may read.
+// The warnings of one object are therefore read once in a step of the grid of the values, [hub.CurrentStep], and what
+// came of that read is kept for the step in memory: each text of them as an answer would say it, or the word for why they
+// were not read. It is dropped when the step ends. Each call still asks the hub under its own rules which source it may
+// read.
 package contextsource
 
 import (
@@ -295,7 +296,9 @@ func (r *reading) events(ctx context.Context, claim *signal, out *agentcontext.S
 	read, kept := r.source.kept(key, step)
 	if !kept {
 		read = r.readEvents(ctx, claim)
-		if read.EventsNotRead == "" {
+		// A source that did not answer is not asked again in the step either. A read that ended because its caller did, or
+		// because the object is no longer shown, says nothing of the source.
+		if read.EventsNotRead == "" || r.request.Current == nil || r.request.Current() == nil {
 			r.source.keep(key, step, read)
 		}
 	}

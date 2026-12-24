@@ -49,7 +49,7 @@ The default level is **The page**. An installation whose agent server was alread
 
 Omniview keeps the record in memory, one per window. It is not written to disk, logged or traced. Each read by an agent is in the audit log, without its content.
 
-The events that are read for an agent are also kept in memory, so that an agent that asks again does not make the cluster answer again: at most 5 for a resource, credentials removed, each reason and message cut to 512 bytes. They are dropped at the end of the 15 seconds in which they were read, also when you switch sharing off in between. Nothing is read from them without the same checks as the first read.
+What came of a read of events for an agent is also kept in memory, so that an agent that asks again does not make the cluster answer again: at most 5 events of a resource, credentials removed, each reason and message cut to 512 bytes, or the word for why they were not read. It is dropped at the end of the 15 seconds in which it was read, also when you switch sharing off in between. Nothing is read from it without the same checks as the first read.
 
 ## What this cannot promise
 
@@ -66,6 +66,6 @@ There is nothing to implement, and Omniview sends a plugin nothing for this. Wha
 - **Hide a type's values.** Set `AgentValues` to hidden on the resource type, or mark its history sensitive and leave `AgentValues` unset. Agents then get the address of an object and nothing else of it. A type that Omniview holds no declaration of is treated the same way.
 - **Titles, breadcrumbs, labels and part names** of your pages are shown to agents that may read the connection. Do not put values of a resource in them. Where your plugin's agent content is off, an agent gets neither the title, the breadcrumbs, the names of your signals, the titles of your checks, or the reason and message of your events. The names and labels of resources stay.
 - **Check titles** are shown, so keep them static. Finding sentences and evidence are not.
-- **Signals** come from the providers that your plugin or the person has bound, as your pages read them. For agents, the events of one object are read once in 15 seconds at most.
+- **Signals** come from the providers that your plugin or the person has bound, as your pages read them. For agents, the events of one object are read at most once in each 15-second step of the clock, whether the read is answered, refused, fails or does not end in time. A call that the agent cancels does not count.
 - **A custom page** has no subject. An agent is told your plugin, the title and breadcrumbs, the connection, the scope, the bottom panel, and the row or node that the page says it has in focus.
 - Ids, scope values and type names that hold control characters or look like credentials are never shown rewritten. The subject that holds one is left out.
