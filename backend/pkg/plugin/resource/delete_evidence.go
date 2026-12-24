@@ -84,9 +84,9 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 	observed, err := getter.Get(ctx, request)
 	if err != nil {
 		switch apperror.ForResource(err, "").Code {
-		case "NOT_FOUND":
+		case hostGraphNotFoundCode:
 			return record, errDeleteGone
-		case "RESET_REQUIRED":
+		case scopeCodeResetRequired:
 			return record, errDeleteReplaced
 		}
 		return record, optionalDeleteReadError(err)

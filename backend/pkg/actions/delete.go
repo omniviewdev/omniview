@@ -192,7 +192,9 @@ func ownDeleteBatch(input DeleteBatchRequest) ([]resourcev2.MutationRequest, err
 		}
 		var options resourcev2.Value
 		options.Kind = "null"
-		request := resourcev2.MutationRequest{Route: input.Route, Reference: target.Reference, Operation: "delete", Input: options, ExpectedRevision: nil}
+		request := resourcev2.MutationRequest{
+			Route: input.Route, Reference: target.Reference, Operation: "delete", Input: options, ExpectedRevision: nil, DryRun: false, Patch: nil,
+		}
 		if err := resourcev2.ValidateMutationRequest(request); err != nil {
 			return nil, err
 		}
@@ -350,11 +352,11 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 // kinds of change, never a value.
 func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck) string {
 	var dependents, links, finalizers, propagation, warnings bool
-	for i, after := range now.Evidence {
-		if now.Lost[i] != nil {
+	for i, before := range shown {
+		if i >= len(now.Evidence) || now.Lost[i] != nil {
 			continue
 		}
-		before := shown[i]
+		after := now.Evidence[i]
 		dependents = dependents || newDependents(before, after)
 		links = links || newLinks(before.LinkedEvidence, after.LinkedEvidence)
 		finalizers = finalizers || len(before.Finalizers) != len(after.Finalizers) || hasNew(before.Finalizers, after.Finalizers)
