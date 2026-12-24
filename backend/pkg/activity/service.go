@@ -132,10 +132,19 @@ type Service struct {
 	onActionProgressError func(owner, id string, err error)
 }
 
-// LoadFailure records that activities.json could not be read at startup. The
-// file was moved aside under Quarantine, in the same directory and with its
-// original mode, and the service started with empty history.
+const (
+	historyFile = "activity-history.json"
+	// earlierHistoryFile is where v0.36.0 keeps its history. It reads version 1 and no other, and does not start on
+	// anything else, so this build takes it over once, while it has no history of its own, and never writes it.
+	earlierHistoryFile = "activities.json"
+)
+
+// LoadFailure records that the history in File could not be read at startup, and
+// that the service started with empty history. A file of this build was moved
+// aside under Quarantine, in the same directory and with its original mode. The
+// file of an earlier release stays where it is, and Quarantine is then empty.
 type LoadFailure struct {
+	File       string
 	Quarantine string
 	Cause      error
 }
@@ -170,15 +179,8 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 	for _, option := range options {
 		option(s)
 	}
-	if err := s.load(); err != nil {
-		// A history that cannot be read must not stop the host. Move it aside
-		// (never copy it: it can hold sensitive text) and start empty.
-		quarantine, quarantineErr := root.Quarantine("activities.json")
-		if quarantineErr != nil {
-			return nil, errors.Join(err, fmt.Errorf("quarantine activity history: %w", quarantineErr))
-		}
-		s.state = diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}}
-		s.loadFailure = &LoadFailure{Quarantine: quarantine, Cause: err}
+	if err := s.restore(root); err != nil {
+		return nil, err
 	}
 	recoveredAt := time.Now().UTC()
 	recoveredTimestamp := recoveredAt.Format(time.RFC3339Nano)
@@ -342,7 +344,7 @@ func (s *Service) persistLocked(data []byte) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return s.root.Rename(name, "activities.json")
+	return s.root.Rename(name, historyFile)
 }
 
 type activityTimeOrder struct {
@@ -899,38 +901,71 @@ func newerThanTimestamp(at time.Time, previous string) bool {
 	return err != nil || at.After(stamp)
 }
 
-func (s *Service) load() error {
-	file, err := s.root.OpenFile("activities.json", os.O_RDONLY, 0)
-	if errors.Is(err, os.ErrNotExist) {
+// restore reads the saved history. One that cannot be read leaves the service empty and says so.
+func (s *Service) restore(root *appstate.ScopedRoot) error {
+	file, saved, err := s.load()
+	if err == nil {
+		// Builds before the release saved this schema under the earlier name. It is not v0.36.0's to read.
+		if file == earlierHistoryFile && saved == activityDiskVersion {
+			if err = root.Rename(earlierHistoryFile, historyFile); err != nil {
+				return fmt.Errorf("move activity history: %w", err)
+			}
+		}
 		return nil
 	}
+	// A history that cannot be read must not stop the host. Move it aside
+	// (never copy it: it can hold sensitive text) and start empty.
+	var quarantine string
+	if file != earlierHistoryFile {
+		var quarantineErr error
+		if quarantine, quarantineErr = root.Quarantine(file); quarantineErr != nil {
+			return errors.Join(err, fmt.Errorf("quarantine activity history: %w", quarantineErr))
+		}
+	}
+	s.state = diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}}
+	s.loadFailure = &LoadFailure{File: file, Quarantine: quarantine, Cause: err}
+	return nil
+}
+
+// load reads the history of this build, or of an earlier one while there is none. It returns the name it read and the
+// schema version that file was saved with.
+func (s *Service) load() (string, uint32, error) {
+	name := historyFile
+	file, err := s.root.OpenFile(name, os.O_RDONLY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		name = earlierHistoryFile
+		file, err = s.root.OpenFile(name, os.O_RDONLY, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			return name, 0, nil
+		}
+	}
 	if err != nil {
-		return err
+		return name, 0, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return err
+		return name, 0, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > maxActivityFileBytes {
-		return errors.New("activity history exceeds storage limit")
+		return name, 0, errors.New("activity history exceeds storage limit")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxActivityFileBytes+1))
 	if err != nil {
-		return err
+		return name, 0, err
 	}
 	if len(data) > maxActivityFileBytes {
-		return errors.New("activity history exceeds storage limit")
+		return name, 0, errors.New("activity history exceeds storage limit")
 	}
 	if err := resourcev2.ValidateJSON(data); err != nil {
-		return fmt.Errorf("read activities: %w", err)
+		return name, 0, fmt.Errorf("read activities: %w", err)
 	}
-	state, err := decodePersistedState(data)
+	state, saved, err := decodePersistedState(data)
 	if err != nil {
-		return fmt.Errorf("read activities: %w", err)
+		return name, 0, fmt.Errorf("read activities: %w", err)
 	}
 	s.state = state
-	return nil
+	return name, saved, nil
 }
 
 // ActivateProducer admits a live identity. Retirement removes the identity rather

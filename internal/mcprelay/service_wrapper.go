@@ -210,6 +210,9 @@ type ConnectionPolicyView struct {
 	// ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
 	ServerOff bool `json:"serverOff"`
 	PluginOff bool `json:"pluginOff"`
+	// TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
+	// restricted something.
+	TakenFromEarlier bool `json:"takenFromEarlier"`
 	// InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
 	// listed connection.
 	InheritedBlockedBy []string `json:"inheritedBlockedBy"`

@@ -917,8 +917,8 @@ func main() {
 	}
 	if failure := activityService.LoadFailure(); failure != nil {
 		// Class only: the decoder error can describe file content.
-		log.Errorw(context.Background(), "activity history unreadable; moved aside and starting empty",
-			"file", "activities.json", "quarantine", failure.Quarantine,
+		log.Errorw(context.Background(), "activity history unreadable; starting empty",
+			"file", failure.File, "quarantine", failure.Quarantine,
 			"errorClass", telemetryutil.ErrorClass(failure.Cause), "errorType", fmt.Sprintf("%T", failure.Cause))
 	}
 
