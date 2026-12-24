@@ -1,6 +1,6 @@
 import { ConfirmDialog, Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
-import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { TabsStore } from '../core/tabs';
 import { usePageLocation } from '../tabs/drawn';
@@ -14,16 +14,15 @@ import { onHostCategories } from '../settings/changes';
 import { pluginTarget } from '../settings/model/target';
 import { capabilityWord } from './capabilityWords';
 import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type RegistryClient, type RegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
-import { uninstallWords } from './core/words';
 import { createPluginsModel, type PluginActions } from './core/model';
-import type { InventoryEntry, KeptFiles as Kept, LocalPluginPreview } from './core/types';
-import type { ConfirmUninstallProps } from './ConfirmUninstall';
+import type { InventoryEntry, LocalPluginPreview } from './core/types';
 import { Detail, type ReleaseFailure } from './Detail';
 import type { OfferedRelease } from './registry';
 import type { DevelopmentClient } from './Development';
 import { reportFailure } from './failureReport';
 import { useList, useRow } from './hooks';
-import type { KeptFilesProps } from './KeptFiles';
+import type { KeptFilesProps, KeptSource } from './KeptFiles';
+import type { UninstallConfirmProps } from './UninstallConfirm';
 import { List } from './List';
 import { NotLoaded } from './NotLoaded';
 import { useRegistryCatalog } from './registry';
@@ -31,15 +30,11 @@ import styles from './PluginsPage.module.css';
 import { ThemeRegistryPreview } from './ThemeRegistryPreview';
 
 // Read when a person first asks to uninstall.
-const ConfirmUninstall = lazy(async () => import('./ConfirmUninstall').then((module) => ({ default: module.ConfirmUninstall }))
-  .catch(() => ({ default: ({ onCancel }: ConfirmUninstallProps) => <NotLoaded then={onCancel} /> })));
+const UninstallConfirm = lazy(async () => import('./UninstallConfirm')
+  .catch(() => ({ default: ({ onCancel }: UninstallConfirmProps) => <NotLoaded then={onCancel} /> })));
 
-// Read when a recovery has kept something.
+// What recoveries of interrupted installations kept, read with the page and drawn where there is any.
 const KeptFiles = lazy(async () => import('./KeptFiles').catch(() => ({ default: (_: KeptFilesProps) => <NotLoaded /> })));
-
-const KEPT_FILES = ['plugins', 'kept-files'] as const;
-// The host's events after which what a recovery kept may be other than it was.
-const KEPT_CHANGES = ['plugin/inventory_changed', 'plugin/unloaded'] as const;
 
 // The installed inventory and its lifecycle actions remain the host's. The catalog augments it without taking ownership of installed state.
 
@@ -71,10 +66,7 @@ export type PluginsPageDeps = {
   } | undefined;
   readonly development?: DevelopmentClient | undefined;
   /** What recoveries of interrupted installations kept (`PluginManager.ListKeptPluginFiles`), and the deletion of one plugin's. */
-  readonly kept?: {
-    readonly read: () => Promise<readonly Kept[]>;
-    readonly remove: (id: string) => Promise<unknown>;
-  } | undefined;
+  readonly kept?: KeptSource | undefined;
   /** The runtime's `Events`. */
   readonly events: EventSource;
   /** The inventory the window already holds, so the first frame has the list. */
@@ -336,25 +328,6 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     onError: localError,
   });
   const target = confirming === null ? undefined : model.row(confirming);
-  const readKept = deps.kept?.read;
-  const kept = useQuery({ queryKey: KEPT_FILES, queryFn: readKept === undefined ? skipToken : async () => readKept() }).data ?? [];
-  useEffect(() => {
-    const stops = KEPT_CHANGES.map((name) => deps.events.On(name, () => {
-      void queryClient.invalidateQueries({ queryKey: KEPT_FILES });
-    }));
-    return () => {
-      for (const stop of stops) {
-        stop();
-      }
-    };
-  }, [deps.events, queryClient]);
-  const deleteKept = useMutation({
-    mutationFn: async (pluginID: string) => deps.kept?.remove(pluginID),
-    onSettled: async () => queryClient.invalidateQueries({ queryKey: KEPT_FILES }),
-    onError: () => {
-      store.notify({ severity: 'error', title: 'Couldn’t delete the kept files', detail: 'Some of them may be left. Try again.', initiator: 'user' });
-    },
-  });
   useEffect(() => {
     const clearRelease = () => {
       setRequested(null);
@@ -464,11 +437,9 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         onClearThemeFilter={themesOnly ? () => {
           clearThemeFilter('registry');
         } : undefined}
-        footer={kept.length === 0 ? undefined : (
+        footer={deps.kept === undefined ? undefined : (
           <Suspense fallback={null}>
-            <KeptFiles files={kept} nameOf={(pluginID) => model.row(pluginID)?.plugin.name ?? pluginID} onDelete={(pluginID) => {
-              deleteKept.mutate(pluginID);
-            }} />
+            <KeptFiles source={deps.kept} events={deps.events} nameOf={(pluginID) => model.row(pluginID)?.plugin.name ?? pluginID} />
           </Suspense>
         )}
         working={installing} releaseChangingId={running?.id} localBusy={installFile.isPending || pickFolder.isPending || linkFolder.isPending} onLocalPick={deps.local === undefined ? undefined : (kind) => {
@@ -511,14 +482,11 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       />
       {target === undefined ? null : (
         <Suspense fallback={null}>
-          <ConfirmUninstall
-            words={uninstallWords(
-              target.plugin.name,
-              target.plugin.devMode,
-              Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length,
-              kept.find((files) => files.pluginID === target.id)?.folders ?? [],
-            )}
-            version={target.plugin.version}
+          <UninstallConfirm
+            plugin={target.plugin}
+            id={target.id}
+            tabs={Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length}
+            kept={deps.kept}
             onConfirm={() => {
               setConfirming(null);
               model.uninstall(target.id);
