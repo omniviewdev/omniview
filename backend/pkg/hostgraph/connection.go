@@ -77,6 +77,9 @@ type Connection struct {
 	// one. The source puts the configured keys first, so that they are the ones inside the bound when there are more keys than a node holds. The connection holds each, and refers to none,
 	// so that it and what it reaches are one thing seen twice. A key that refers to a value is left out, as is one the history cannot hold.
 	Keys []graphhistory.Key
+	// References are the values that the connection refers to and does not hold: what its configuration says it signs in with. Each names its relationship; one that names none is left out, as is one
+	// the history cannot hold. They are inside the bound of a node after the keys that it holds.
+	References []graphhistory.Key
 	// Withheld counts the keys that the source left out of Keys because their kind is sensitive and the host had no key to hash a value with (the key custody was not available): a plain value is never sent.
 	Withheld int
 	// Refused counts the keys that the plugin listed from its own configuration and the source left out of Keys because the table of core kinds refuses them: a kind that is not a core kind,
@@ -333,7 +336,7 @@ func memberOf(plugin string, connection Connection) (graphhistory.Upsert, bool) 
 		withheld = append(withheld, LabelName)
 	}
 	member := graphhistory.Upsert{
-		Scope: "", Name: plugin + "/" + connection.ID, Incarnation: "", Keys: holds(connection.Keys), Labels: labels, WithheldLabels: withheld,
+		Scope: "", Name: plugin + "/" + connection.ID, Incarnation: "", Keys: keysOf(connection.Keys, connection.References), Labels: labels, WithheldLabels: withheld,
 		Attributes: nil, SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
 	}
 	switch {
@@ -362,19 +365,19 @@ func bindingEdges(bindings []Binding) []graphhistory.Edge {
 	return edges
 }
 
-// holds returns the keys a connection holds: those that identify, once each, that the history can hold, at most as many as a resource carries.
-func holds(keys []graphhistory.Key) []graphhistory.Key {
-	var held []graphhistory.Key
-	for _, key := range keys {
-		if key.Refers() || key.Validate() != nil || slices.Contains(held, key) {
-			continue
+// keysOf returns the keys of the node of a connection: those it holds and then those of the values it refers to, once each, that the history can hold, at most as many as a resource carries.
+func keysOf(held, references []graphhistory.Key) []graphhistory.Key {
+	var keys []graphhistory.Key
+	add := func(listed []graphhistory.Key, refers bool) {
+		for _, key := range listed {
+			if len(keys) < graphhistory.MaxKeys && key.Refers() == refers && key.Validate() == nil && !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
 		}
-		if len(held) == graphhistory.MaxKeys {
-			break
-		}
-		held = append(held, key)
 	}
-	return held
+	add(held, false)
+	add(references, true)
+	return keys
 }
 
 // clamp returns as much of the text as a name of the history holds: valid text, cut at a character.

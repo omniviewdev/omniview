@@ -251,7 +251,8 @@ export async function choosePods(page) {
     return false;
   }
 
-  const pods = tree.getByRole('treeitem', { name: /^Pods(?: |$)/ });
+  // The entry's name says its count after a comma ("Pods, 25").
+  const pods = tree.getByRole('treeitem', { name: /^Pods(?:,|$)/ });
   if (!(await pods.isVisible())) {
     await workloads.click({ timeout: 20_000 });
   }

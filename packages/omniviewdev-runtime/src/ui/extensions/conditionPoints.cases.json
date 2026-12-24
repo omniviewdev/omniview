@@ -1,0 +1,44 @@
+{
+  "$comment": "The tests of an outlet that each placement of the catalogue (placements.v2.json) takes, read by wire.test.ts and by Go (backend/pkg/plugin/extplace): a placement added to the catalogue needs a line here. `type` and `label` are taken by the point a binding names, a point of the host that names a resource, and `serves` by the placement.",
+  "placements": {
+    "overview-section": [
+      "serves"
+    ],
+    "context-menu": [
+      "serves"
+    ],
+    "detail-tab": [
+      "serves"
+    ],
+    "sidebar": [
+      "serves"
+    ],
+    "status-bar": [
+      "type",
+      "label",
+      "serves"
+    ],
+    "top-bar": [
+      "type",
+      "label",
+      "serves"
+    ],
+    "settings-editor": [],
+    "settings-page": [],
+    "resource-tab": [
+      "type",
+      "label",
+      "serves"
+    ],
+    "resource-item": [
+      "type",
+      "label",
+      "serves"
+    ],
+    "resource-section": [
+      "type",
+      "label",
+      "serves"
+    ]
+  }
+}

@@ -13,7 +13,15 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
   });
 
   it('declares one reference for each point of the host, with the protocol the catalogue publishes for it', () => {
+    const fields = { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string', provider: 'string', type: 'string', id: 'string', name: 'string', scope: 'list', version: 'string' };
+    const resource = (name: string, label: string, kind: string) => ({
+      owner: 'host', id: name, label, placement: name,
+      protocol: { id: `host/${name}@1`, published: true, kind, fields, optional: Object.keys(fields).slice(2) },
+    });
     expect(sdk.hostPoints).toEqual({
+      resourceTab: resource('resource-tab', 'Resource tab', 'view'),
+      resourceItem: resource('resource-item', 'Resource item', 'menu'),
+      resourceSection: resource('resource-section', 'Resource section', 'section'),
       statusBar: {
         owner: 'host', id: 'status-bar', label: 'Status bar', placement: 'status-bar',
         protocol: { id: 'host/status-item@1', published: true, kind: 'item', fields: { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' }, optional: ['plugin', 'connection', 'resourceType', 'resourceKey'] },

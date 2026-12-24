@@ -186,8 +186,8 @@ export function MoveRailEntry(id: string, before: string): $CancellablePromise<r
     });
 }
 
-export function PickNewLocalPlugin(dev: boolean): $CancellablePromise<$models.LocalPluginPreview | null> {
-    return $Call.ByID(1199317127, dev).then(($result: any) => {
+export function PickNewLocalPlugin(): $CancellablePromise<$models.LocalPluginPreview | null> {
+    return $Call.ByID(1199317127).then(($result: any) => {
         return $$createType20($result);
     });
 }

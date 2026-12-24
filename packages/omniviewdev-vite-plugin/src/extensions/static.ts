@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseAst } from 'rollup/parseAst';
 import ts from 'typescript';
 import * as sdk from '@omniviewdev/runtime/ui/extensions/v2';
-import { closed, fail, list, object, sdkData, SDK, type Data, type DataObject, type LiteralExport, type Locator, type Watch } from './data';
+import { closed, equal, fail, list, object, sdkData, SDK, type Data, type DataObject, type LiteralExport, type Locator, type Watch } from './data';
 import { contractPackage, localFile, packageName, publishedTypes, type ContractPackage } from './resolve';
 
 const builders = { defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
@@ -367,7 +367,10 @@ class DataModule {
       }
 
       const args = node.arguments.map(a => this.expression(a));
-      closed(object(args[args.length - 1], builder), builder, optionKeys[builder]);
+      // An offer at a point of the host names the point, which gives it its binding: its options say `when` and not `targets`.
+      const atHostPoint = builder !== 'defineItemOffer' && Object.values(sdk.hostPoints).some(point => equal(args[0], sdkData(point)));
+      closed(object(args[args.length - 1], builder), builder,
+        atHostPoint ? ['label', 'requests', 'when', 'order', builder === 'defineMenuOffer' ? 'action' : 'linked'] : optionKeys[builder]);
       // Only the packager's trusted SDK builders execute, on data constructed above.
       const value = (builders[builder] as unknown as (...args: Data[]) => DataObject)(...args);
       this.graph.built.set(value, builder);

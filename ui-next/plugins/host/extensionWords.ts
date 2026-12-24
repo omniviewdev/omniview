@@ -15,6 +15,9 @@ export const PLACEMENT_WORD: Readonly<Record<PointPlacement, string>> = {
   'top-bar': 'Top bar item',
   'settings-editor': 'Settings editor',
   'settings-page': 'Settings page',
+  'resource-tab': 'Resource tab',
+  'resource-item': 'Resource menu item',
+  'resource-section': 'Resource card',
 };
 
 /** What a point accepts: the host's closed set of kinds. */

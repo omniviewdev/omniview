@@ -559,6 +559,25 @@ test('a test that the point of another plugin can never hold is refused where th
   const root = peerProject(base), file = path.join(root, 'src/extension.ts');
   for (const change of ["{type:{provider:'acme',type:'widgets:/cogs'}}", "{label:'tier'}"]) {
     write(file, peerDescriptor.replace('targets:[sidebar]', `targets:[{point:sidebar,when:[${change}]}]`));
-    await assert.rejects(compile(root), /condition 1 of offer "tools-view": expected a point with a resource/);
+    await assert.rejects(compile(root), /condition 1 of offer "tools-view": expected a point of the host that names a resource/);
   }
+});
+
+test('offers at the host\'s points of a resource test its type, and a menu item opens the tab its own plugin adds there', async () => {
+  const root = peerProject(base), src = path.join(root, 'src');
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineMenuOffer, defineOffer, defineViewOffer, hostPoints, types} from '${SDK}';
+    const at = {type: types({provider:'acme',type:'widgets:/cogs'})};
+    export default definePlugin({id:'${PEER}', offers:{
+      tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',requests:['type','scope'],when:[at,{label:'tier'}],order:10}),
+      open: defineMenuOffer(hostPoints.resourceItem,{label:'Open',requests:[],action:{kind:'openView',point:hostPoints.resourceTab,offer:'tab'}}),
+      card: defineOffer(hostPoints.resourceSection,{label:'Card',requests:['name'],when:[at]}),
+    }});`);
+  write(path.join(src, 'features.ts'), `export const card = () => ({label: 'a', value: 'b'});`);
+  write(path.join(src, 'views.tsx'), 'export const tab = () => null;');
+  await compile(root);
+  const manifest = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
+  assert.deepEqual(manifest.offers[0], { id: 'tab', label: 'Tab', order: 10, requests: ['type', 'scope'], protocol: 'host/resource-tab@1', kind: 'view' });
+  assert.deepEqual(manifest.offers[1].action, { kind: 'openView', point: 'host/resource-tab', offer: 'tab' });
+  assert.deepEqual(manifest.bindings.map((binding: { target: string }) => binding.target), ['host/resource-tab', 'host/resource-item', 'host/resource-section']);
+  assert.deepEqual(manifest.bindings[0].when, [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }, { label: 'tier' }]);
 });
