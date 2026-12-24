@@ -580,7 +580,7 @@ func TestALentTypeWhoseCatalogIsNotHeldIsNamedAsOnItsWay(t *testing.T) {
 }
 
 // historyOffWorld is a node that declares its claim and refers by a key to a volume, with the person's resource history off and the host planning nothing.
-func historyOffWorld(t *testing.T) *hubWorld {
+func historyOffWorld(t *testing.T) (*hubWorld, *lender) {
 	t.Helper()
 	key := func(relationship string) []linktest.Key {
 		return []linktest.Key{{Key: link.Key{Kind: "arn", Value: "one", Relationship: relationship}, From: 0, Until: 0}}
@@ -594,7 +594,13 @@ func historyOffWorld(t *testing.T) *hubWorld {
 	w.hub.gate = offGate{w.gate}
 	w.src.unplanned[cluster()] = true
 	w.hub.live = typedLive{worldLive{w: w, declared: map[string][]string{"nodes/n1": {"claims/c1"}}, asked: nil}}
-	return w
+	return w, lends
+}
+
+func offAnswer(t *testing.T, contributor string, asks ...LinkedAsk) Contribution {
+	t.Helper()
+	w, _ := historyOffWorld(t)
+	return askedOff(t, w, contributor, asks...)
 }
 
 func askedOff(t *testing.T, w *hubWorld, contributor string, asks ...LinkedAsk) Contribution {
@@ -611,8 +617,8 @@ func TestWithTheHistoryOffNoConnectionIsSaidToBeSkipped(t *testing.T) {
 	ask := func(id, of, kind string) LinkedAsk {
 		return LinkedAsk{ID: id, Of: of, Kinds: []string{kind}, Relationships: nil, Weak: false}
 	}
-	lent := askedOff(t, historyOffWorld(t), "karpenter", ask("claims", ofCluster, "claims"), ask("volumes", ofCluster, "volumes"))
-	own := askedOff(t, historyOffWorld(t), ofCluster, ask("claims", "", "claims"), ask("volumes", "", "volumes"))
+	lent := offAnswer(t, "karpenter", ask("claims", ofCluster, "claims"), ask("volumes", ofCluster, "volumes"))
+	own := offAnswer(t, ofCluster, ask("claims", "", "claims"), ask("volumes", "", "volumes"))
 
 	for _, got := range []Contribution{lent, own} {
 		assert.False(t, got.Unrecorded, "an ask has a row")
@@ -630,17 +636,38 @@ func TestWithTheHistoryOffAndNoDeclaredRowNothingIsRecorded(t *testing.T) {
 	volumes := LinkedAsk{ID: "volumes", Of: ofCluster, Kinds: []string{"volumes"}, Relationships: nil, Weak: false}
 	secrets := LinkedAsk{ID: "secrets", Of: ofCluster, Kinds: []string{"secrets"}, Relationships: nil, Weak: false}
 
-	got := askedOff(t, historyOffWorld(t), "karpenter", volumes)
+	got := offAnswer(t, "karpenter", volumes)
 
 	assert.True(t, got.Unrecorded)
 
 	// The window shows nothing of the asks of an answer that says so, and a condition on a type that is not lent must not hold.
-	got = askedOff(t, historyOffWorld(t), "karpenter", volumes, secrets)
+	got = offAnswer(t, "karpenter", volumes, secrets)
 
 	assert.False(t, got.Unrecorded)
 	assert.Equal(t, []string{"secrets"}, got.Asks[1].NotLent)
 	assert.Equal(t, LinkedNo, got.Asks[1].Linked)
 	assert.True(t, got.Asks[0].Coverage.HistoryOff)
+}
+
+// What could not be read, or is on its way, may be linked: nothing is then said to be without a record.
+func TestWithTheHistoryOffWhatIsNotReadYetIsNotSaidToBeUnrecorded(t *testing.T) {
+	claims := LinkedAsk{ID: "claims", Of: ofCluster, Kinds: []string{"claims"}, Relationships: nil, Weak: false}
+	for name, hold := range map[string]func(w *hubWorld, lends *lender){
+		"the list of a declared read fails": func(w *hubWorld, _ *lender) {
+			w.hub.live = failingLive{typedLive: typedLive{worldLive{w: w, declared: nil, asked: nil}}, broken: "claims"}
+		},
+		"the catalog of a lent type is not held": func(_ *hubWorld, lends *lender) { lends.unread["claims"] = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, lends := historyOffWorld(t)
+			hold(w, lends)
+
+			got := askedOff(t, w, "karpenter", claims)
+
+			assert.False(t, got.Unrecorded)
+			assert.Equal(t, LinkedUnknown, got.Asks[0].Linked)
+		})
+	}
 }
 
 // A list that the connection fails with "not found" is a type that could not be listed, and not a subject that is gone.
