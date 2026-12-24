@@ -104,7 +104,7 @@ func (s *Store) Retire(id invocation.WindowIdentity) {
 // SetSharing takes the level that a person has set and drops what it no longer allows, before it returns. A level that
 // is not one shares nothing.
 func (s *Store) SetSharing(level Sharing) {
-	if level != SharingPage && level != SharingSelection {
+	if !level.Valid() {
 		level = SharingOff
 	}
 	s.mu.Lock()

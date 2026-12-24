@@ -1,6 +1,8 @@
 package agentcontext
 
 import (
+	"context"
+
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -16,6 +18,9 @@ const (
 	SharingPage      Sharing = "page"
 	SharingSelection Sharing = "selection"
 )
+
+// Valid says whether the level is one of the three.
+func (s Sharing) Valid() bool { return s == SharingOff || s == SharingPage || s == SharingSelection }
 
 // Gate is what one call of an agent may be shown, in the policy that the call was admitted under. It is the one place
 // where page context asks for permission. It answers from the policy alone and calls no plugin: whether a plugin owns a
@@ -40,4 +45,18 @@ type Gate interface {
 	Withholds(kind resourcev2.ResourceType) bool
 	// Budget is the room that the reply has.
 	Budget() agentout.Budget
+}
+
+type gateKey struct{}
+
+// WithGate puts the gate of a tool call in the context that the call's handler is given. The gate is held there only,
+// for as long as the call.
+func WithGate(ctx context.Context, gate Gate) context.Context {
+	return context.WithValue(ctx, gateKey{}, gate)
+}
+
+// GateFrom is the gate of the call that ctx is of. A handler that finds none answers nothing.
+func GateFrom(ctx context.Context) (Gate, bool) {
+	gate, ok := ctx.Value(gateKey{}).(Gate)
+	return gate, ok
 }

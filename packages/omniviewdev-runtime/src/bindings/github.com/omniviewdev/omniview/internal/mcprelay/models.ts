@@ -5,6 +5,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as agentcontext$0 from "../../backend/pkg/agentcontext/models.js";
+
 /**
  * ConfigView is the server part of the settings page. It carries no
  * credential: the bearer token never reaches the page, which shows a mask and
@@ -82,7 +86,7 @@ export class ConfigView {
             this["userPresets"] = [];
         }
         if (!("contextSharing" in $$source)) {
-            this["contextSharing"] = ContextSharing.$zero;
+            this["contextSharing"] = agentcontext$0.Sharing.$zero;
         }
         if (!("contextSearchText" in $$source)) {
             this["contextSearchText"] = false;
@@ -334,22 +338,10 @@ export class ConnectionPolicyView {
 }
 
 /**
- * ContextSharing is how much of what a person has open in Omniview an agent may be shown: nothing, the page, or the page and what is
- * selected on it. The relay holds the level and the provider of that content answers by it ([BoundRead.Sharing]).
+ * ContextSharing is how much of what a person has open in Omniview an agent may be shown. The relay holds the level and
+ * the provider of that content answers by it ([BoundRead.Sharing]).
  */
-export enum ContextSharing {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * The levels of [ContextSharing], from the least that an agent is shown to the most.
-     */
-    SharingOff = "off",
-    SharingPage = "page",
-    SharingSelection = "selection",
-};
+export type ContextSharing = agentcontext$0.Sharing;
 
 /**
  * PresetView is one selectable preset.
