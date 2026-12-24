@@ -210,6 +210,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   let dirty = false;
   let foreground: Foreground | undefined;
   let publication: Publication | undefined;
+  // What the page on screen published, kept while the document is hidden: macOS also hides the document of a window that is only covered, where the page is still what is open. It is evidence for the record and admits nothing: every way to act asks for a visible page.
+  let covered: { readonly location: Location; readonly value: ActionEvidence } | undefined;
   let projectedEvidence: { readonly foreground: Foreground; readonly type: ActionTargetV1 | undefined; readonly instance: ActionTargetV1 | undefined; readonly value: ActionEvidence | undefined } | undefined;
   let typeEvidence = 0;
   let instanceEvidence = 0;
@@ -326,11 +328,54 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       return;
     }
 
+    if (document.hidden && foreground !== undefined) {
+      const value = shownEvidence();
+      covered = value === undefined ? covered : { location: foreground.location, value };
+    }
+
     foreground = next;
     projected = [];
     items = EMPTY;
     releasePage();
     changed();
+  }
+
+  /** What the publication of the foreground page says, whether or not the document shows. */
+  function shownEvidence(): ActionEvidence | undefined {
+    const page = publication;
+    if (page === undefined || foreground === undefined || page.foreground !== foreground || (page.type === undefined && page.instance === undefined) || !page.evidence.current()) {
+      return undefined;
+    }
+
+    const held = projectedEvidence;
+    if (held?.foreground === foreground && held.type === page.type && held.instance === page.instance) {
+      return held.value;
+    }
+
+    const type = typeSubjectOf(page.type);
+    const instance = page.instanceSubject;
+    const value: ActionEvidence | undefined = type === undefined && instance === undefined ? undefined : Object.freeze({
+      tabId: foreground.tabId,
+      visit: foreground.visit,
+      ...(type === undefined ? {} : { type }),
+      ...(instance === undefined ? {} : { instance }),
+    });
+    projectedEvidence = { foreground, type: page.type, instance: page.instance, value };
+    return value;
+  }
+
+  /** What was kept of the covered page, while that page is still the one on screen. */
+  function coveredEvidence(): ActionEvidence | undefined {
+    if (covered === undefined || !attached || eventsDown) {
+      return undefined;
+    }
+
+    const active = facts()?.active;
+    if (active?.tabId !== covered.value.tabId || active.visit !== covered.value.visit || active.location !== covered.location) {
+      covered = undefined;
+    }
+
+    return covered?.value;
   }
 
   function livePage(place: ActionPagePlace): Foreground | undefined {
@@ -626,25 +671,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     visit: livePage,
     evidence() {
       const page = publication;
-      if (page === undefined || foreground === undefined || page.foreground !== foreground || readForeground() !== foreground || (page.type === undefined && page.instance === undefined) || !page.evidence.current()) {
-        return undefined;
-      }
-
-      const held = projectedEvidence;
-      if (held?.foreground === foreground && held.type === page.type && held.instance === page.instance) {
-        return held.value;
-      }
-
-      const type = typeSubjectOf(page.type);
-      const instance = page.instanceSubject;
-      const value: ActionEvidence | undefined = type === undefined && instance === undefined ? undefined : Object.freeze({
-        tabId: foreground.tabId,
-        visit: foreground.visit,
-        ...(type === undefined ? {} : { type }),
-        ...(instance === undefined ? {} : { instance }),
-      });
-      projectedEvidence = { foreground, type: page.type, instance: page.instance, value };
-      return value;
+      const live = page !== undefined && foreground !== undefined && readForeground() === foreground ? shownEvidence() : undefined;
+      return live ?? coveredEvidence();
     },
     applyRecord() {
       const page = publication;
@@ -668,6 +696,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       }
 
       update(() => {
+        // The page says again what it is: what was kept of it is over.
+        covered = undefined;
         const previous = publication?.slot === slot ? publication : undefined;
         if (!previous) {
           releasePage();
