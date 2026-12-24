@@ -14,6 +14,28 @@ type Geometry = { readonly start: number; readonly end: number; readonly xOf: (t
 const amount = (value: number | null | undefined) => (value !== null && value !== undefined && Number.isFinite(value) ? value : undefined);
 const round = (value: number) => Math.round(value * 10) / 10;
 
+/** The starts of the buckets, with those of different series that differ by less than half a bucket as one: two queries of the same hour seldom start at the same millisecond. Moves the readings in `values` to the start they share. */
+export function alignBuckets(starts: readonly number[], values: ReadonlyArray<Map<number, number | null>>, bucketMs: number): number[] {
+  const shared: number[] = [];
+  for (const time of starts) {
+    const first = shared.at(-1);
+    if (first === undefined || time - first >= bucketMs / 2 || values.some((readings) => readings.has(time) && readings.has(first))) {
+      shared.push(time);
+      continue;
+    }
+
+    for (const readings of values) {
+      const value = readings.get(time);
+      if (value !== undefined) {
+        readings.set(first, value);
+        readings.delete(time);
+      }
+    }
+  }
+
+  return shared;
+}
+
 /** The tallest stack, and whether every amount is a whole number. */
 export function stacksOf({ all, values }: Readings): { readonly tallest: number; readonly whole: boolean } {
   let tallest = 0;

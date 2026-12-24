@@ -417,7 +417,7 @@ export type ChartInspection = {
     readonly summary?: string | undefined;
     readonly stops?: readonly ChartStop[] | undefined;
     readonly timeMs: number | null;
-    readonly onChange: (timeMs: number) => void;
+    readonly onChange: (timeMs: number | null) => void;
 };
 
 // @public

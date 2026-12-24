@@ -1011,22 +1011,13 @@ describe('the charts of an Overview (kit wave B)', () => {
       expect(cell).not.toHaveBeenCalled();
     });
 
-    it('goes when the pointer leaves a chart it only passed over, and stays once a chart is in use', () => {
-      render(page([trend, other]));
-      const leave = (id: string) => fireEvent.pointerLeave(slider(id).closest('[data-detail-chart]')!, { pointerType: 'mouse' });
-      fireEvent.keyDown(slider('trend'), { key: 'End' });
-      leave('trend');
-      expect([reading('trend'), reading('other')]).toEqual([none, none]);
-
-      slider('trend').focus();
-      fireEvent.keyDown(slider('trend'), { key: 'End' });
-      leave('other');
-      expect(reading('other')).toMatch(/ · Out 4\/s$/);
-
-      // The focus on the switch of a card is not a chart in use.
-      within(section('trend')).getByRole('radio', { name: 'Chart' }).focus();
-      leave('other');
-      expect(reading('other')).toBe(none);
+    it('is not carried to another tab', () => {
+      const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'usage', label: 'Usage' }];
+      const view = { ...viewOf([trend]), tabs: { overview: { kind: 'overview', sections: [trend] }, usage: { kind: 'overview', sections: [trend] } } } as const;
+      render(<DetailPage definition={{ ...definition, tabs }} params={{ name: 'lathe-4' }} source={{ ...sourceOf([trend]), view }} />);
+      fireEvent.keyDown(slider('trend'), { key: 'Home' });
+      fireEvent.click(screen.getByRole('tab', { name: 'Usage' }));
+      expect(reading('trend')).toBe(none);
     });
 
     it('is still there when a table is a chart again, and shows nothing where a chart has no reading at that time', () => {
