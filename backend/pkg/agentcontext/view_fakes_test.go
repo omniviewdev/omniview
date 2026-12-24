@@ -17,6 +17,8 @@ import (
 // fakeGate answers as the relay's gate does with no block by default: whatever a test does not take away is allowed,
 // also of a plugin and a connection that do not exist.
 type fakeGate struct {
+	// mu guards what was asked: a watch reads the gate on the view's goroutine.
+	mu         sync.Mutex
 	sharing    Sharing
 	off        map[string]bool // plugins that are switched off
 	content    map[string]bool // plugins whose content is switched off
@@ -34,6 +36,8 @@ func newGate() *fakeGate {
 }
 
 func (g *fakeGate) ask(question, plugin, connection string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	*g.asked = append(*g.asked, question+" "+plugin+"/"+connection)
 }
 
@@ -55,6 +59,8 @@ func (g *fakeGate) ReadsResources(plugin, connection string) bool {
 }
 func (g *fakeGate) ReadsTelemetry(string, string) bool { return false }
 func (g *fakeGate) Withholds(kind resourcev2.ResourceType) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	*g.withholdIn = append(*g.withholdIn, kind)
 	return kind.HiddenFromAgents()
 }
@@ -150,7 +156,7 @@ type rig struct {
 func newRig(t testing.TB) *rig {
 	t.Helper()
 	store, host := sharing(SharingSelection), newHost()
-	view := NewView(store, host, host, host)
+	view := NewView(store, host, host, host, stamp)
 	t.Cleanup(view.Close)
 	return &rig{store: store, host: host, view: view, windows: map[string]Window{}}
 }

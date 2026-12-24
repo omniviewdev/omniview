@@ -20,7 +20,10 @@ type watch struct {
 //
 // changed is called on one goroutine of the view, with no lock held, and must not block. Changes that come while it is
 // being told are told once. A window that the host does not have answers [ErrNoWindow]. The function that Watch answers
-// ends the watch.
+// ends the watch; a call of changed that was decided before it ended the watch can still run after it has returned.
+//
+// The watch keeps gate. When the policy changes, the caller ends the watch and makes another with the gate of the new
+// one.
 func (v *View) Watch(gate Gate, window string, changed func()) (func(), error) {
 	last, err := v.compared(gate, window)
 	if err != nil {
@@ -47,7 +50,9 @@ func (v *View) Watch(gate Gate, window string, changed func()) (func(), error) {
 }
 
 // Changed says that something that an answer is computed from may have changed: a record, which window has the focus or
-// is visible. It never blocks, and it may be called from any goroutine.
+// is visible, a connection, its name or who owns it, a plugin, or which types the host holds of a connection. The store
+// tells its view of the records; whoever makes the view says the rest. It never blocks, and it may be called from any
+// goroutine.
 func (v *View) Changed() {
 	select {
 	case v.wake <- struct{}{}:

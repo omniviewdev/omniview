@@ -12,7 +12,8 @@ type Connections interface {
 	// Name is the name of a connection of the plugin's own, and whether the plugin owns a connection of that id. A
 	// connection that the plugin borrows is not its own.
 	Name(plugin, connection string) (string, bool)
-	// Owners are the plugins that own a connection of that id.
+	// Owners are the plugins that own a connection of that id, also those that are switched off or not running: an owner
+	// that is left out lets the others decide alone.
 	Owners(connection string) []string
 }
 

@@ -170,3 +170,22 @@ func TestAnIdleViewStartsNothing(t *testing.T) {
 
 	assert.Nil(t, r.view.stopped, "the notify goroutine starts with the first watch")
 }
+
+func TestAWatchIsToldWhenATypeIsHeldAndTheViewIsToldSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, gate := newRig(t), newGate()
+		held := r.host.types["fixture-plugin/c1/widgets"]
+		delete(r.host.types, "fixture-plugin/c1/widgets")
+		r.publish(t, "main", detailOf("widgets", "first"))
+		current, _ := r.watch(t, gate, "")
+		synctest.Wait()
+
+		r.host.mu.Lock()
+		r.host.types["fixture-plugin/c1/widgets"] = held
+		r.host.mu.Unlock()
+		r.view.Changed()
+		synctest.Wait()
+
+		assert.Equal(t, 1, current.told)
+	})
+}

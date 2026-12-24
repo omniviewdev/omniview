@@ -27,6 +27,7 @@ type View struct {
 	connections Connections
 	types       Types
 	windows     Windows
+	now         func() time.Time
 
 	mu      sync.Mutex
 	watches map[*watch]struct{}
@@ -38,10 +39,10 @@ type View struct {
 	stopped chan struct{}
 }
 
-// NewView makes a view of what store holds. A store has one view.
-func NewView(store *Store, connections Connections, types Types, windows Windows) *View {
+// NewView makes a view of what store holds, with now as its clock. A store has one view.
+func NewView(store *Store, connections Connections, types Types, windows Windows, now func() time.Time) *View {
 	v := new(View)
-	v.store, v.connections, v.types, v.windows = store, connections, types, windows
+	v.store, v.connections, v.types, v.windows, v.now = store, connections, types, windows, now
 	v.watches = make(map[*watch]struct{})
 	v.wake, v.stop = make(chan struct{}, 1), make(chan struct{})
 	store.observe(v.Changed)
@@ -68,23 +69,25 @@ func (v *View) answer(gate Gate, window string) (*answer, error) {
 	if level != SharingPage && level != SharingSelection {
 		return bare(SharingOff, noteOff), nil
 	}
-	chosen, others, found := v.choose(window)
+	chosen, others, hidden, found := v.choose(window)
 	if window != "" && !found {
 		return nil, ErrNoWindow
 	}
-	var held Held
+	var record *Record
 	if found {
-		held, found = v.store.Get(chosen)
+		record, found = v.store.Get(chosen)
 	}
 	if !found {
 		return bare(level, noteNoPage), nil
 	}
-	at := held.At.UTC().Format(time.RFC3339)
+	// The time of the read, at which the record is still the window's. The time at which it was sent would show that a
+	// person navigates on a connection that the agent is shown nothing of.
+	at := v.now().UTC().Format(time.RFC3339)
 	out := bare(level, noteSeen+at+noteNotAsk)
-	out.Window, out.OtherWindows, out.ObservedAt = chosen, others, at
+	out.Window, out.Hidden, out.OtherWindows, out.ObservedAt = chosen, hidden, others, at
 	out.Withheld, out.Truncated = new(withheld), new(truncated)
 	reading := new(pageReading)
-	reading.view, reading.gate, reading.record, reading.out = v, gate, held.Record, out
+	reading.view, reading.gate, reading.record, reading.out = v, gate, record, out
 	reading.page()
 	return out, nil
 }
@@ -96,21 +99,18 @@ func bare(level Sharing, note string) *answer {
 	return out
 }
 
-// choose is the window that a call asks of, and the names of the other visible ones. With no name it is the first
-// visible window.
-func (v *View) choose(window string) (string, []string, bool) {
-	var chosen string
-	var others []string
-	found := false
+// choose is the window that a call asks of, the names of the other visible ones, and whether the chosen one is hidden.
+// With no name it is the first visible window.
+func (v *View) choose(window string) (chosen string, others []string, hidden, found bool) {
 	for _, workspace := range v.windows.Workspaces() {
 		switch {
 		case !found && (window == workspace.Name || window == "" && workspace.Visible):
-			chosen, found = workspace.Name, true
+			chosen, hidden, found = workspace.Name, !workspace.Visible, true
 		case workspace.Visible:
 			others = append(others, workspace.Name)
 		}
 	}
-	return chosen, others, found
+	return chosen, others, hidden, found
 }
 
 // pageReading is one record read by one gate into one answer.
@@ -160,7 +160,7 @@ func (r *pageReading) page() {
 	named := r.subjects()
 	r.scope()
 	r.panel()
-	if named && r.reads && r.gate.PluginContent(record.Page.Plugin) {
+	if named && r.gate.PluginContent(record.Page.Plugin) {
 		page.Contribution = shownID(record.Page.Contribution)
 		page.Title = shownText(record.Page.Title)
 		for _, crumb := range record.Page.Crumbs {
@@ -171,34 +171,42 @@ func (r *pageReading) page() {
 	}
 }
 
-// subjects fills the subject, the focus and the selection, and says whether the subject and the focus are both shown
-// with no value withheld, or are none.
+// subjects fills the subject, the focus and the selection, and says whether the title may name what the page is about:
+// the connection is read, the subject and the focus are shown with no value withheld or are none, and a page of one
+// thing or of one type has its subject.
 func (r *pageReading) subjects() bool {
-	named := true
-	if subject := r.record.Subject; subject != nil {
-		r.out.Subject = r.onPage(subject)
+	record := r.record
+	selection := record.Selection
+	if r.gate.Sharing() != SharingSelection {
+		selection = nil
+	}
+	if !r.reads {
+		// One count, whatever the record holds: what is on a connection that is not read changes nothing of an answer.
+		if record.Connection != "" || record.Subject != nil || record.Focus != nil || selection != nil {
+			r.out.Withheld.Subjects = 1
+		}
+		return false
+	}
+	// The window can send a page before it knows its subject, or without it for room.
+	named := record.Subject != nil || !aboutASubject(record.Page.Kind)
+	if record.Subject != nil {
+		r.out.Subject = r.own(record.Subject)
 		named = r.out.Subject.named()
 	}
-	if focus := r.record.Focus; focus != nil {
-		switch {
-		case focus.Route.Connection == r.record.Connection:
-			r.out.Focus = r.onPage(focus)
-		case r.record.Connection != "":
-			// The links of a graph reach across connections, and the record does not say whose the other one is.
+	if focus := record.Focus; focus != nil {
+		// The links of a graph, also of a page's, reach across connections, and a node can be of another plugin's
+		// connection with the id of the page's. The record does not say whose it is.
+		if record.Page.Kind == PageGraph || focus.Route.Connection != record.Connection {
 			r.out.Focus = r.byEveryOwner(focus)
-		default:
-			r.out.Withheld.Subjects++
+		} else {
+			r.out.Focus = r.own(focus)
 		}
 		named = named && r.out.Focus.named()
 	}
-	if selection := r.record.Selection; selection != nil && r.gate.Sharing() == SharingSelection {
-		if !r.reads {
-			r.out.Withheld.Subjects += len(selection.Subjects)
-			return named
-		}
+	if selection != nil {
 		served := &answerSelection{Count: selection.Count, Subjects: []*answerSubject{}}
 		for i := range selection.Subjects {
-			if subject := r.onPage(&selection.Subjects[i]); subject != nil {
+			if subject := r.own(&selection.Subjects[i]); subject != nil {
 				served.Subjects = append(served.Subjects, subject)
 			}
 		}
@@ -207,12 +215,18 @@ func (r *pageReading) subjects() bool {
 	return named
 }
 
-// onPage is a subject of the page's own connection, which is the page plugin's.
-func (r *pageReading) onPage(subject *Subject) *answerSubject {
-	if !r.reads {
-		r.out.Withheld.Subjects++
-		return nil
+// aboutASubject says whether a page of the kind is of one resource or type, which its title can name.
+func aboutASubject(kind PageKind) bool {
+	switch kind {
+	case PageList, PageFilterList, PageDetail, PageGraph:
+		return true
+	case PageOverview, PageCustom, PageExtensionView, PageHost:
 	}
+	return false
+}
+
+// own is a subject of the page's own connection, which is read and is the page plugin's.
+func (r *pageReading) own(subject *Subject) *answerSubject {
 	return r.subject(subject, []string{r.record.Page.Plugin})
 }
 
@@ -299,7 +313,8 @@ func (r *pageReading) panel() {
 	}
 	r.out.Panel = new(answerPanel)
 	r.out.Panel.Tool = panel.Tool
-	if panel.Subject != nil {
-		r.out.Panel.Subject = r.byEveryOwner(panel.Subject)
+	// A subject of the page's connection that is not read is in the page's one count.
+	if subject := panel.Subject; subject != nil && (r.reads || subject.Route.Connection != r.record.Connection) {
+		r.out.Panel.Subject = r.byEveryOwner(subject)
 	}
 }

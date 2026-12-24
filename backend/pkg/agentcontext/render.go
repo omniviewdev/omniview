@@ -15,6 +15,9 @@ const (
 	maxAnswerBytes = 8 << 10
 	// maxTextBytes is the most of one name, title or label: the longest that the window sends is a title of 120 units.
 	maxTextBytes = 512
+	// maxSourceBytes is the longest text that is read to make one. A longer name is not shown: redaction reads a text
+	// whole, and a cut one can hold half a credential. Every text of a record is shorter.
+	maxSourceBytes = 4 << 10
 	// quotedKind is what the envelope of the resource says the text is.
 	quotedKind = "context"
 )
@@ -23,6 +26,7 @@ const (
 type answer struct {
 	Sharing      Sharing           `json:"sharing"`
 	Window       string            `json:"window,omitempty"`
+	Hidden       bool              `json:"hidden,omitempty"`
 	OtherWindows []string          `json:"otherWindows,omitempty"`
 	ObservedAt   string            `json:"observedAt,omitempty"`
 	Page         *answerPage       `json:"page,omitempty"`
@@ -95,6 +99,10 @@ type truncated struct {
 	Subjects    int `json:"subjects"`
 	ScopeValues int `json:"scopeValues,omitempty"`
 	Crumbs      int `json:"crumbs,omitempty"`
+	// Dimensions are the dimensions of the scope that are left out, with what they counted.
+	Dimensions int  `json:"dimensions,omitempty"`
+	Windows    int  `json:"windows,omitempty"`
+	Title      bool `json:"title,omitempty"`
 }
 
 // render writes the answer, cut to 8 KiB and to what fits. What is left when nothing more can be cut is written as it
@@ -133,11 +141,11 @@ func (a *answer) cut() bool {
 		a.Subject = nil
 		a.Truncated.Subjects++
 	case len(a.Scope) > 0:
-		a.Scope = nil
+		a.Truncated.Dimensions, a.Scope = len(a.Scope), nil
 	case len(a.OtherWindows) > 0:
-		a.OtherWindows = nil
+		a.Truncated.Windows, a.OtherWindows = len(a.OtherWindows), nil
 	case a.Page != nil && a.Page.Title != "":
-		a.Page.Title = ""
+		a.Truncated.Title, a.Page.Title = true, ""
 	default:
 		return false
 	}
@@ -165,6 +173,9 @@ func Quoted(body []byte) string {
 // shownText is a name, a title or a label as an agent is given it: on one line, without compressed data and credentials,
 // and cleaned of what hides or moves other text.
 func shownText(text string) string {
+	if len(text) > maxSourceBytes {
+		return ""
+	}
 	return strings.TrimSpace(agentout.Inline(agentout.RedactText(text), maxTextBytes))
 }
 

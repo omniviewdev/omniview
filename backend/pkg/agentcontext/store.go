@@ -2,7 +2,6 @@ package agentcontext
 
 import (
 	"sync"
-	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -18,16 +17,9 @@ type Window struct {
 	Scope *invocation.Scope
 }
 
-// Held is what the store holds of one window.
-type Held struct {
-	Record *Record
-	// At is when the host took the record.
-	At time.Time
-}
-
 type entry struct {
-	scope *invocation.Scope
-	Held
+	scope  *invocation.Scope
+	record *Record
 }
 
 // Store keeps the last record of each window, in memory and nowhere else. It holds what the sharing level allows now:
@@ -36,8 +28,6 @@ type entry struct {
 // It holds what arrives last. Two calls of one window that are served at once can arrive in either order, so a window
 // keeps one call in flight.
 type Store struct {
-	now func() time.Time
-
 	mu      sync.Mutex
 	sharing Sharing
 	// turnedOff and narrowed count the times that the level took the page, and the selection, away. A record that was
@@ -49,10 +39,9 @@ type Store struct {
 }
 
 // NewStore makes a store that holds nothing and shares nothing until [Store.SetSharing] says otherwise.
-func NewStore(now func() time.Time) *Store {
+func NewStore() *Store {
 	store := new(Store)
 	store.changed = func() {}
-	store.now = now
 	store.sharing = SharingOff
 	store.windows = make(map[string]entry)
 	return store
@@ -109,16 +98,16 @@ func (s *Store) hold(window Window, taken reading, current func() bool) error {
 	if _, held := s.windows[window.Name]; !held && len(s.windows) >= MaxWindows {
 		return nil
 	}
-	s.windows[window.Name] = entry{scope: window.Scope, Held: Held{Record: record, At: s.now()}}
+	s.windows[window.Name] = entry{scope: window.Scope, record: record}
 	return nil
 }
 
 // Get is what is held of the window of that name.
-func (s *Store) Get(name string) (Held, bool) {
+func (s *Store) Get(name string) (*Record, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	held, ok := s.windows[name]
-	return held.Held, ok
+	return held.record, ok
 }
 
 // Retire drops the record of a window that has closed.
@@ -154,11 +143,11 @@ func (s *Store) SetSharing(level Sharing) {
 		clear(s.windows)
 	case SharingPage:
 		for name, held := range s.windows {
-			if held.Record.Selection != nil {
+			if held.record.Selection != nil {
 				// A record that was handed out is not changed.
-				stripped := *held.Record
+				stripped := *held.record
 				stripped.Selection = nil
-				held.Record = &stripped
+				held.record = &stripped
 				s.windows[name] = held
 			}
 		}

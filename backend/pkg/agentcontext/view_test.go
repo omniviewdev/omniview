@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -189,7 +191,7 @@ func TestAConnectionWhoseResourcesAreNotReadShowsItsNameAndNothingOnIt(t *testin
 	assert.Equal(t, members{"id": "c1", "name": "Lab"}, tree["connection"])
 	assert.Equal(t, members{"plugin": "fixture-plugin", "pluginName": "Fixture", "kind": "detail"}, tree["page"])
 	assert.Equal(t, members{"tool": "logs"}, tree["panel"])
-	assert.Equal(t, 2, subjectsWithheld(t, tree))
+	assert.Equal(t, 1, subjectsWithheld(t, tree), "one count")
 }
 
 func TestASubjectOfTheHostsPageAndOfAPageWithNoConnectionIsNotOnIt(t *testing.T) {
@@ -451,9 +453,9 @@ func TestObjectTextStaysInsideItsEnvelope(t *testing.T) {
 	}
 }
 
-// longRecord is a list page whose answer is as long as a record can make one.
+// longRecord is a page whose answer is as long as a record can make one.
 func longRecord() members {
-	record := pageOf("list", "long")
+	record := pageOf("custom", "long")
 	record["selection"] = members{"count": 40, "subjects": many(20)}
 	values := make([]any, 16)
 	for i := range values {
@@ -532,4 +534,158 @@ func TestTheSmallestRoomCutsEveryListAndSaysHowMany(t *testing.T) {
 
 	body, _ = r.readOf(t, newGate(), "", roomFor(0))
 	assert.Less(t, len(body), 700, "what is left when nothing fits")
+}
+
+// clockOf gives the view's clock to the test, which moves it.
+func clockOf(r *rig) *time.Time {
+	now := stamp()
+	r.view.now = func() time.Time { return now }
+	return &now
+}
+
+func TestTheTimeOfAnAnswerShowsNothingOfABlockedConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, gate := newRig(t), newGate()
+		gate.unseen["fixture-plugin/c1"] = true
+		now := clockOf(r)
+		readAt := stamp().Add(time.Hour)
+
+		r.publish(t, "main", detailOf("widgets", "first"))
+		current, _ := r.watch(t, gate, "")
+		synctest.Wait()
+		*now = readAt
+		first, tree := r.read(t, gate)
+
+		*now = stamp().Add(time.Minute)
+		r.publish(t, "main", detailOf("widgets", "second"))
+		synctest.Wait()
+		*now = readAt
+		second, _ := r.read(t, gate)
+
+		assert.Equal(t, first, second)
+		assert.Equal(t, readAt.Format(time.RFC3339), tree["observedAt"])
+		assert.Zero(t, current.told)
+	})
+}
+
+func TestAConnectionThatIsNotReadHasOneCountWhateverThePageHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, gate := newRig(t), newGate()
+		gate.unread["fixture-plugin/c1"] = true
+		record := pageOf("graph", "page")
+		r.publish(t, "main", record)
+		current, _ := r.watch(t, gate, "")
+		bare, tree := r.read(t, gate)
+		assert.Equal(t, 1, subjectsWithheld(t, tree))
+
+		record["subject"] = subjectOf("c1", "widgets", "one", "One")
+		record["focus"] = subjectOf("c1", "widgets", "two", "Two")
+		record["selection"] = members{"count": 20, "subjects": many(20)}
+		record["panel"] = members{"tool": "logs", "subject": subjectOf("c1", "widgets", "three", "")}
+		r.publish(t, "main", record)
+		synctest.Wait()
+		full, tree := r.read(t, gate)
+		assert.Equal(t, 1, subjectsWithheld(t, tree))
+		assert.Equal(t, 1, current.told, "the panel is new")
+
+		record["focus"] = subjectOf("c2", "widgets", "four", "Four")
+		record["selection"] = members{"count": 1, "subjects": many(1)}
+		delete(record, "subject")
+		r.publish(t, "main", record)
+		synctest.Wait()
+		moved, _ := r.read(t, gate)
+		assert.Equal(t, full, moved)
+		assert.Equal(t, 1, current.told)
+		assert.NotContains(t, bare, "Two")
+	})
+}
+
+func TestAPageOfOneThingShowsItsTitleOnlyWithItsSubject(t *testing.T) {
+	for _, kind := range []string{"list", "filter-list", "detail", "graph"} {
+		t.Run(kind, func(t *testing.T) {
+			r := newRig(t)
+			r.publish(t, "main", pageOf(kind, "canary"))
+
+			body, tree := r.read(t, newGate())
+
+			assert.NotContains(t, body, "title-canary")
+			assert.NotContains(t, body, "crumb-canary")
+			assert.NotContains(t, at(tree, "page"), "contribution")
+		})
+	}
+	for _, kind := range []string{"overview", "custom", "extension-view"} {
+		r := newRig(t)
+		r.publish(t, "main", pageOf(kind, "seen"))
+
+		_, tree := r.read(t, newGate())
+
+		assert.Equal(t, "title-seen", at(tree, "page")["title"], kind)
+	}
+}
+
+func TestTheFocusOfAGraphPassesEveryOwnerAlsoOnThePagesConnection(t *testing.T) {
+	r, gate := newRig(t), newGate()
+	record := pageOf("graph", "page")
+	record["subject"] = subjectOf("c1", "widgets", "mine", "Mine")
+	record["focus"] = subjectOf("c1", "widgets", "id-focus", "label-focus")
+	r.publish(t, "main", record)
+	// other-plugin owns a connection c1 too, and the graph does not say whose node is focused.
+	gate.unseen["other-plugin/c1"] = true
+
+	body, tree := r.read(t, gate)
+
+	assert.NotContains(t, body, "id-focus")
+	assert.NotContains(t, body, "label-focus")
+	assert.Contains(t, body, "mine")
+	assert.Equal(t, 1, subjectsWithheld(t, tree))
+}
+
+func TestANameThatIsTooLongToReadIsNotShown(t *testing.T) {
+	r := newRig(t)
+	r.host.connections["fixture-plugin"]["c1"] = strings.Repeat("n", 64<<10)
+	r.host.plugins["fixture-plugin"] = strings.Repeat("p", 64<<10)
+	r.publish(t, "main", detailOf("widgets", "seen"))
+
+	_, tree := r.read(t, newGate())
+
+	assert.Equal(t, members{"id": "c1"}, tree["connection"])
+	assert.NotContains(t, at(tree, "page"), "pluginName")
+}
+
+func TestAHiddenWindowThatIsAskedForByNameSaysThatItIsHidden(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, gate := newRig(t), newGate()
+		r.host.workspaces = []Workspace{{Name: "main", Visible: true}, {Name: "w2", Visible: true}}
+		r.publish(t, "main", detailOf("widgets", "seen"))
+		named, _ := r.watch(t, gate, "main")
+		synctest.Wait()
+		_, tree := r.readOf(t, gate, "main", roomFor(1<<20))
+		assert.NotContains(t, tree, "hidden")
+
+		r.host.mu.Lock()
+		r.host.workspaces[0].Visible = false
+		r.host.mu.Unlock()
+		r.view.Changed()
+		synctest.Wait()
+
+		body, tree := r.readOf(t, gate, "main", roomFor(1<<20))
+		assert.Equal(t, true, tree["hidden"])
+		golden(t, "hidden", body)
+		assert.Equal(t, 1, named.told)
+	})
+}
+
+func TestEveryThingThatIsCutForRoomIsMarked(t *testing.T) {
+	r := newRig(t)
+	r.host.workspaces = []Workspace{{Name: "main", Visible: true}, {Name: "w2", Visible: true}, {Name: "w3", Visible: true}}
+	r.publish(t, "main", longRecord())
+
+	_, tree := r.readOf(t, newGate(), "", roomFor(0))
+
+	assert.NotContains(t, tree, "scope")
+	assert.NotContains(t, tree, "otherWindows")
+	assert.NotContains(t, at(tree, "page"), "title")
+	assert.Equal(t, 1, number(t, tree, "truncated", "dimensions"))
+	assert.Equal(t, 2, number(t, tree, "truncated", "windows"))
+	assert.Equal(t, true, at(tree, "truncated")["title"])
 }
