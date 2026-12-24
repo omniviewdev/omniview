@@ -763,7 +763,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
         if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
           const { route } = envelope.request.request;
-          const readyIn = item.descriptor.connectionOwner || pluginID;
+          const readyIn = item.descriptor.connectionOwner ?? pluginID;
           await admitMutation(pluginID, route, signal, envelope, () => {
             check();
             sent(pluginID, route, readyIn);
@@ -789,7 +789,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
                 return false;
               }
 
-              sent(pluginID, request.route, item.descriptor.connectionOwner || pluginID);
+              sent(pluginID, request.route, item.descriptor.connectionOwner ?? pluginID);
               return !signal.aborted;
             } });
         } catch (error) {
