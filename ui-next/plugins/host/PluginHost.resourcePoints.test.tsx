@@ -766,7 +766,7 @@ describe('a row menu that opens before the host has answered', () => {
     });
   });
 
-  it('closes a menu of that row alone when the host holds nothing of it', async () => {
+  it('leaves a menu of that row with the list\'s own Copy alone when the host holds nothing of it', async () => {
     await mount('list');
     host.held.delete('key-row-2');
     const answer = holdAnswers();
@@ -774,7 +774,7 @@ describe('a row menu that opens before the host has answered', () => {
     expect(menuNames()).toEqual(['Reading…']);
     await answer();
     await waitFor(() => {
-      expect(screen.queryByRole('menu')).toBeNull();
+      expect(menuNames()).toEqual([]);
     });
   });
 
@@ -842,7 +842,7 @@ describe('a row menu that the host is slow or unable to fill', () => {
 
   it.each([
     ['keeps the owner\'s actions', ACTIONS, ['Restart', 'Drain']],
-    ['closes a menu that has nothing else', [], null],
+    ['leaves only Copy in a menu that has nothing else', [], []],
   ])('stops reading when the host does not answer: it %s, and a late answer adds nothing', async (_what, actions, left) => {
     host.actions = actions;
     await mount('list');

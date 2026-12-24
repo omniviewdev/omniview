@@ -162,6 +162,29 @@ describe('ListPage: the button of a row and copying from it', () => {
     expect(chosen).toHaveBeenCalledExactlyOnceWith(ITEMS[1].address);
   });
 
+  it('takes the newer entry of its own that became another kind, and finds one that moved', async () => {
+    const chosen = vi.fn();
+    const onRowMenuNotice = vi.fn();
+    const shell = (id: string, label: string): MenuItem => ({ kind: 'action', id, label, onSelect: () => chosen(label) });
+    const rowMenu = (row: Item): readonly MenuItem[] => row.address === 'starting'
+      ? [shell('logs', 'Logs'), { kind: 'action', id: 'shell', label: 'Shell', disabled: 'Not running', onSelect: () => undefined }]
+      : [{ kind: 'submenu', id: 'shell', label: 'Shell', items: [shell('app', 'app'), shell('agent', 'agent')] }, shell('logs', 'Logs')];
+    const shown = { ...definition, rowMenu };
+    const user = userEvent.setup();
+    const starting = [ITEMS[0], { ...ITEMS[1], address: 'starting' }, ITEMS[2]];
+    const { rerender } = render(page({ onRowMenuNotice }, starting, shown));
+    await user.click(button('beta'));
+    rerender(page({ onRowMenuNotice }, ITEMS, shown));
+    await user.click(screen.getByRole('menuitem', { name: 'Shell' }));
+    await user.click(screen.getByRole('menuitem', { name: 'agent' }));
+    await user.click(button('beta'));
+    rerender(page({ onRowMenuNotice }, starting, shown));
+    rerender(page({ onRowMenuNotice }, ITEMS, shown));
+    await user.click(screen.getByRole('menuitem', { name: 'Logs' }));
+    expect(chosen.mock.calls).toEqual([['agent'], ['Logs']]);
+    expect(onRowMenuNotice).not.toHaveBeenCalled();
+  });
+
   it('copies the text a column says of the row, where it says one', async () => {
     const onCopyValue = vi.fn();
     const stacked = { ...definition, columns: [{ id: 'name', header: 'Name', fit: 'id' as const, text: (row: Item) => row.name, cell: (row: Item) => <button type="button">{row.name}</button> }] };

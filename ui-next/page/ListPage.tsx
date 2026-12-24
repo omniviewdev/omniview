@@ -96,10 +96,9 @@ function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow
   }
 }
 
-/** The entry of a menu with this id, wherever it stands. */
-function entryOf(items: readonly MenuItem[], id: string): MenuItem | undefined {
+function entryWith(items: readonly MenuItem[], is: (id: string) => boolean): MenuItem | undefined {
   for (const item of items) {
-    const found = item.id === id ? item : item.kind === 'submenu' || item.kind === 'group' ? entryOf(item.items, id) : undefined;
+    const found = is(item.id) ? item : item.kind === 'submenu' || item.kind === 'group' ? entryWith(item.items, is) : undefined;
     if (found !== undefined) {
       return found;
     }
@@ -108,12 +107,26 @@ function entryOf(items: readonly MenuItem[], id: string): MenuItem | undefined {
   return undefined;
 }
 
-/** `items` with each of the page's own unavailable, or available, as `newer` says it is now; the same array while none differs. */
+/** A page's item without its place in the page's list (`ownItems`): the newer row's list may have it elsewhere. */
+const unplaced = (id: string) => id.replace(/^page:\d+:/, 'page:');
+
+/** The entry of a menu with this id, wherever it stands. */
+const entryOf = (items: readonly MenuItem[], id: string) => entryWith(items, (other) => other === id) ?? entryWith(items, (other) => unplaced(other) === unplaced(id));
+
+/** `items` with each of the page's own as `newer` has it now (under the id the menu knows it by); the same array while none differs. */
 function stated(items: readonly MenuItem[], newer: readonly MenuItem[]): readonly MenuItem[] {
   let changed = false;
   const next = items.map((item): MenuItem => {
-    if (item.kind === 'separator' || item.kind === 'radio') {
-      return item;
+    const found = item.kind === 'separator' ? undefined : entryOf(newer, item.id);
+    if (found !== undefined) {
+      // What an entry says, without what it does: functions are not written.
+      const now = { ...found, id: item.id };
+      if (JSON.stringify(now) === JSON.stringify(item)) {
+        return item;
+      }
+
+      changed = true;
+      return now;
     }
 
     if (item.kind === 'group' || item.kind === 'submenu') {
@@ -122,13 +135,7 @@ function stated(items: readonly MenuItem[], newer: readonly MenuItem[]): readonl
       return inner === item.items ? item : { ...item, items: inner };
     }
 
-    const found = entryOf(newer, item.id);
-    if (found?.kind !== item.kind || found.disabled === item.disabled) {
-      return item;
-    }
-
-    changed = true;
-    return { ...item, disabled: found.disabled };
+    return item;
   });
   return changed ? next : items;
 }
@@ -1004,10 +1011,12 @@ function ListCollection<TRow>({
       return null;
     }
 
-    const items = latestItems(made.items, () => {
+    // The items of the row `of`, which act on the row as it is when one is chosen.
+    const bind = (those: readonly MenuItem[], of: TRow) => latestItems(those, () => {
       const now = latest.current?.rows?.find((candidate) => getRowKey(candidate) === key);
-      return now === row || now === undefined ? undefined : latest.current?.itemsOf(now, key, trigger)?.items ?? NO_ITEMS;
+      return now === of || now === undefined ? undefined : latest.current?.itemsOf(now, key, trigger)?.items ?? NO_ITEMS;
     }, () => onRowMenuNotice?.(`${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} changed, so nothing was done.`));
+    const items = bind(made.items, row);
     const actionScope = made.hosted ? selectionScope : undefined;
     const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
     const bound = compact === true || actionScope !== undefined;
@@ -1017,7 +1026,7 @@ function ListCollection<TRow>({
 
     return {
       items: 'subscribe' in menu ? menu.items : menu,
-      subscribe(update) {
+      subscribe(update, upward) {
         let shown = 'subscribe' in menu ? menu.items : menu;
         let drawn = shown;
         let newer: readonly MenuItem[] | undefined;
@@ -1032,7 +1041,7 @@ function ListCollection<TRow>({
         const target = { row, key, object: objectOf(row), bound, selectionScope: actionScope, dismiss: () => {
           update(null);
         }, redraw: (now: TRow) => {
-          newer = ownItems(definition, now);
+          newer = bind(ownItems(definition, now), now);
           publish();
         } };
         opening.current = target;
@@ -1043,7 +1052,7 @@ function ListCollection<TRow>({
             shown = next;
             publish();
           }
-        }) : undefined;
+        }, upward) : undefined;
         return (selected) => {
           if (opening.current === target) {
             opening.current = undefined;
