@@ -85,7 +85,7 @@ func (g *GraphDependents) LinkedResources(ctx context.Context, plugin string, ro
 }
 
 // linkSeed makes the fingerprints of the linked resources comparable between the readings of one process.
-var linkSeed = maphash.MakeSeed()
+var linkSeed = maphash.MakeSeed() //nolint:gochecknoglobals // one seed for the process, never written again.
 
 // linkedOf is what a question carries of the hub's answer about the resource it starts with: the resources that an edge keys made joins to it, those of other plugins than the target's first, then by type and name, at most
 // [access.MaxLinkedEvidence] of them and the rest counted. No value of a key is carried. It is nil where the answer is whole and there is none.

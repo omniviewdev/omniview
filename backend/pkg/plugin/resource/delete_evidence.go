@@ -276,7 +276,7 @@ func offersRelationships(source actionCatalogSource) bool {
 // readDeleteRoot puts what a read of the root says of it into the review, in place of what an earlier read said. What the walk found of its dependents is not the record's and stays.
 func (c *controller) readDeleteRoot(descriptor resourcev2.ResourceType, record resourcev2.Record, p *deletePreview) {
 	p.Propagation, p.Finalizers, p.Warnings, p.FinalizersCut = "", nil, nil, false
-	p.PropagationDigest, p.FinalizersDigest, p.WarningsDigest = actions.Digest{}, actions.Digest{}, actions.Digest{}
+	p.PropagationDigest, p.FinalizersDigest, p.WarningsDigest = actions.Digest{Count: 0, Sum: 0}, actions.Digest{Count: 0, Sum: 0}, actions.Digest{Count: 0, Sum: 0}
 	c.addDerivedDeleteEvidence(descriptor, record.Derived, p)
 	p.addRepresentationFinalizers(record)
 }

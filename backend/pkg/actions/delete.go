@@ -165,7 +165,7 @@ func (d *Digest) Add(value string) {
 }
 
 // reviewSeed makes the fingerprints of the reviews of one process comparable with each other, and with nothing else.
-var reviewSeed = maphash.MakeSeed()
+var reviewSeed = maphash.MakeSeed() //nolint:gochecknoglobals // one seed for the process, never written again.
 
 // DependentFingerprint stands for one incarnation of a dependent in the comparison of two reviews. A dependent with no address key or incarnation has one too.
 func DependentFingerprint(reference resourcev2.ResourceReference) uint64 {
@@ -443,61 +443,75 @@ func (n deleteNews) sentence(one, many string) string {
 	return label + ": " + text + "."
 }
 
+// deleteDifference is what the targets hold that the last question did not show.
+type deleteDifference struct {
+	dependents, links, finalizers, removed, propagation, warnings deleteNews
+	// What changed and cannot be named, and what was not read again.
+	finalizersChanged, propagationChanged, warningsChanged, unread, unlisted, uncounted, unchecked bool
+}
+
 // deleteChanges says what the targets hold now that the last question did not show, and that a person has to see first: a dependent, a linked resource, a finalizer
 // that was added or removed, another propagation, a warning, and a read that no longer gives what it gave. Fewer dependents or links are not such a thing. It
 // compares all that was read, shown or not, and is empty when there is nothing to ask about.
 func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(string) string) string {
-	var dependents, links, finalizers, removed, propagation, warnings deleteNews
-	// What changed and cannot be named, and what was not read again.
-	var finalizersChanged, propagationChanged, warningsChanged, unread, unlisted, uncounted, unchecked bool
+	var difference deleteDifference
 	for i, before := range shown {
-		if i >= len(now.Evidence) || now.Lost[i] != nil {
-			continue
-		}
-		after := now.Evidence[i]
-		dependents.addDependents(before, after, typeName)
-		links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
-		warnings.addNew(before.Warnings, after.Warnings)
-		unread = unread || (after.Unrecorded && !before.Unrecorded) || (after.RecheckFailed && !before.RecheckFailed)
-		unlisted = unlisted || (after.DependentsUnread && !before.DependentsUnread)
-		uncounted = uncounted || countLost(before.DependentCounts, after.DependentCounts)
-		unchecked = unchecked || linksLost(before.LinkedEvidence, after.LinkedEvidence)
-		// An object whose record was not read says nothing of its finalizers, propagation or warnings.
-		if after.Unrecorded {
-			continue
-		}
-		warningsChanged = warningsChanged || before.WarningsDigest != after.WarningsDigest
-		if before.FinalizersDigest != after.FinalizersDigest {
-			finalizersChanged = true
-			// Of a list that was not shown whole, what moved into view is not new.
-			if !before.FinalizersCut && !after.FinalizersCut {
-				finalizers.addNew(before.Finalizers, after.Finalizers)
-				removed.addNew(after.Finalizers, before.Finalizers)
-			}
-		}
-		switch {
-		case before.Propagation != after.Propagation:
-			propagation.addNew(nil, []string{cmp.Or(after.Propagation, "not stated")})
-		case before.PropagationDigest != after.PropagationDigest:
-			propagationChanged = true
+		if i < len(now.Evidence) && now.Lost[i] == nil {
+			difference.add(before, now.Evidence[i], typeName)
 		}
 	}
+	return difference.said()
+}
+
+func (d *deleteDifference) add(before, after *DeleteEvidence, typeName func(string) string) {
+	d.dependents.addDependents(before, after, typeName)
+	d.links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
+	d.warnings.addNew(before.Warnings, after.Warnings)
+	d.unread = d.unread || (after.Unrecorded && !before.Unrecorded) || (after.RecheckFailed && !before.RecheckFailed)
+	d.unlisted = d.unlisted || (after.DependentsUnread && !before.DependentsUnread)
+	d.uncounted = d.uncounted || countLost(before.DependentCounts, after.DependentCounts)
+	d.unchecked = d.unchecked || linksLost(before.LinkedEvidence, after.LinkedEvidence)
+	// An object whose record was not read says nothing of its finalizers, propagation or warnings.
+	if !after.Unrecorded {
+		d.addRecord(before, after)
+	}
+}
+
+func (d *deleteDifference) addRecord(before, after *DeleteEvidence) {
+	d.warningsChanged = d.warningsChanged || before.WarningsDigest != after.WarningsDigest
+	if before.FinalizersDigest != after.FinalizersDigest {
+		d.finalizersChanged = true
+		// Of a list that was not shown whole, what moved into view is not new.
+		if !before.FinalizersCut && !after.FinalizersCut {
+			d.finalizers.addNew(before.Finalizers, after.Finalizers)
+			d.removed.addNew(after.Finalizers, before.Finalizers)
+		}
+	}
+	switch {
+	case before.Propagation != after.Propagation:
+		d.propagation.addNew(nil, []string{cmp.Or(after.Propagation, "not stated")})
+	case before.PropagationDigest != after.PropagationDigest:
+		d.propagationChanged = true
+	}
+}
+
+func (d *deleteDifference) said() string {
 	said := []string{
-		dependents.sentence("New dependent", "New dependents"), links.sentence("New linked resource", "New linked resources"),
-		finalizers.sentence("New finalizer", "New finalizers"), removed.sentence("Finalizer removed", "Finalizers removed"),
-		propagation.sentence("Propagation is now", "Propagation is now"), warnings.sentence("New warning", "New warnings"),
+		d.dependents.sentence("New dependent", "New dependents"), d.links.sentence("New linked resource", "New linked resources"),
+		d.finalizers.sentence("New finalizer", "New finalizers"), d.removed.sentence("Finalizer removed", "Finalizers removed"),
+		d.propagation.sentence("Propagation is now", "Propagation is now"), d.warnings.sentence("New warning", "New warnings"),
 	}
 	for _, one := range []struct {
 		say      bool
 		sentence string
 	}{
-		{finalizersChanged && len(finalizers.names)+len(removed.names) == 0, "Finalizers changed."},
-		{propagationChanged, "Propagation changed."},
-		{warningsChanged && len(warnings.names) == 0, "Warnings changed."},
-		{unread, "The resource could not be read again."},
-		{unlisted, "The dependents could not be read again."},
-		{uncounted, "The dependents could not be counted again."},
-		{unchecked && len(links.names)+links.more == 0, "Linked resources could not be checked again."},
+		{d.finalizersChanged && len(d.finalizers.names)+len(d.removed.names) == 0, "Finalizers changed."},
+		{d.propagationChanged, "Propagation changed."},
+		{d.warningsChanged && len(d.warnings.names) == 0, "Warnings changed."},
+		{d.unread, "The resource could not be read again."},
+		{d.unlisted, "The dependents could not be read again."},
+		{d.uncounted, "The dependents could not be counted again."},
+		{d.unchecked && len(d.links.names)+d.links.more == 0, "Linked resources could not be checked again."},
 	} {
 		if one.say {
 			said = append(said, one.sentence)
@@ -584,32 +598,10 @@ func (n *deleteNews) addLinks(before, after *access.LinkedEvidence, typeName fun
 	if before != nil {
 		earlier = *before
 	}
-	listed := make(map[access.LinkedResource]int, len(earlier.Items))
-	for _, one := range earlier.Items {
-		listed[one]++
-	}
-	var unlisted []access.LinkedResource
-	for _, one := range after.Items {
-		if listed[one] > 0 {
-			listed[one]--
-		} else {
-			unlisted = append(unlisted, one)
-		}
-	}
+	unlisted := notAmong(earlier.Items, after.Items)
 	count := len(unlisted) + max(after.Omitted-earlier.Omitted, 0)
 	if after.Every != nil {
-		known := make(map[uint64]int, len(earlier.Every))
-		for _, one := range earlier.Every {
-			known[one]++
-		}
-		count = 0
-		for _, one := range after.Every {
-			if known[one] > 0 {
-				known[one]--
-			} else {
-				count++
-			}
-		}
+		count = len(notAmong(earlier.Every, after.Every))
 	}
 	// Of a list that was cut, what moved into view is not new: the new ones are counted and not named.
 	if earlier.Omitted > 0 {
@@ -624,6 +616,23 @@ func (n *deleteNews) addLinks(before, after *access.LinkedEvidence, typeName fun
 		}
 	}
 	n.more += count - len(unlisted)
+}
+
+// notAmong is what after holds that before does not, each value as many times as it is there more often.
+func notAmong[T comparable](before, after []T) []T {
+	held := make(map[T]int, len(before))
+	for _, one := range before {
+		held[one]++
+	}
+	var out []T
+	for _, one := range after {
+		if held[one] > 0 {
+			held[one]--
+		} else {
+			out = append(out, one)
+		}
+	}
+	return out
 }
 
 func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, lost map[int]error, parent Recording, children []Recording) DeleteBatchResult {
