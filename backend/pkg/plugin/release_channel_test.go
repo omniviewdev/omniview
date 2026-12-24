@@ -473,6 +473,55 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	require.Equal(t, int32(2), downloads.Load(), "only the mismatched and successful downloads were needed")
 }
 
+// The automatic pass is no review of a release either: it gives no process to a plugin that had only a part in the window.
+func TestHostChannelSyncAddsNoProcessToAPluginThatHadNone(t *testing.T) {
+	const next = "1.0.1-feature-abc.1.1"
+	archive := writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0644, body: "id: good\nversion: " + next + "\ncapabilities: [resource]\n"},
+		{name: "bin/plugin", mode: 0755, body: "#!/bin/sh\n"},
+	})
+	data, checksum, signature, key := signedArtifact(t, archive)
+	var server *httptest.Server
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
+		reply := func(body any) {
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
+		}
+		version := published(next, "feature-abc")
+		version.Artifacts[regclient.CurrentPlatform()] = regclient.Artifact{Checksum: checksum, Signature: signature, Size: int64(len(data))}
+		switch {
+		case r.URL.Path == "/artifact":
+			http.ServeContent(w, r, "plugin.tar.gz", time.Time{}, bytes.NewReader(data))
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			reply([]map[string]string{{"channel": "feature-abc", "status": "active"}})
+		case strings.HasSuffix(r.URL.Path, "/versions"):
+			reply([]regclient.PluginVersion{version})
+		default:
+			reply(version)
+		}
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	pm.registryClient.Configure(server.URL, key)
+	setUpdateMode(pm, "automatic")
+	addInstalled(pm, "good").Metadata.Capabilities = []string{"ui"}
+	// The program would run: nothing but the refusal keeps the release out.
+	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) {
+		return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": struct{}{}}}), nil
+	}
+
+	pm.syncHostChannelPlugins(t.Context())
+
+	require.Equal(t, "1.0.0", pm.records["good"].Metadata.Version)
+	listed := pm.ListPluginUpdates(t.Context())
+	require.Len(t, listed.Failed, 1)
+	require.Contains(t, listed.Failed[0].Message, "adds a program")
+	require.Len(t, listed.Available, 1, "the release stays listed for a review")
+	require.Equal(t, next, listed.Available[0].Version)
+}
+
 func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 	const feature = "1.0.1-feature-abc.1.1"
 	const stable = "1.0.0"
