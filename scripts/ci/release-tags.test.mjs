@@ -44,6 +44,12 @@ test('a release tag publishes npm latest, and a tag with - does not', () => {
   }
 });
 
+// The release action only warns when the file is missing, so a renamed file or path would publish without the notes.
+test('the workflow finds the notes of v0.37.0', () => {
+  const path = jobs.get('publish').match(/^ {10}body_path: (.*)$/m)[1].replace('${{ github.ref_name }}', 'v0.37.0');
+  assert.match(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'), /^## Before you update$/m);
+});
+
 test('a pre-release tag still makes its GitHub release', () => {
   for (const tag of ['v0.37.0', 'v0.37.0-rc.1']) {
     assert.ok(reaches('publish', tag), `${tag} makes a GitHub release`);
