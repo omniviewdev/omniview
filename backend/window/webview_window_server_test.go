@@ -38,6 +38,8 @@ type inertSink struct{}
 func (inertSink) windowFocused(string)                 {}
 func (inertSink) windowLoaded(string)                  {}
 func (inertSink) windowVisibilityChanged(string, bool) {}
+func (inertSink) windowPutAway(string, bool)           {}
+func (inertSink) applicationPutAway(bool)              {}
 func (inertSink) windowBoundsChanged(string, Bounds)   {}
 func (inertSink) shutdownStarted() bool                { return false }
 func (inertSink) windowClosed(string)                  {}
