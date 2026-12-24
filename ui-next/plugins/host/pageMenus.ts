@@ -7,7 +7,7 @@ import type { CustomPageContextV1, ListPageDefinition } from '@omniviewdev/runti
 import { useActionHost } from './actions/context';
 import { useHeaderMenu } from './DetailOutlets';
 import { outletOf } from './detailPlacements';
-import { detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
+import { detailIdentityOf, detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
@@ -139,17 +139,15 @@ export function targetOf<TRow>(entry: PlaceHost['entry'], list: string, definiti
       return undefined;
     }
 
-    const { pages } = entry.contribution;
     const page = ownData(given, 'page');
-    const target = typeof page === 'string' && Object.hasOwn(pages, page) ? pages[page] : undefined;
-    if (typeof page !== 'string' || target?.kind !== 'detail') {
-      throw new TypeError(`it names ${typeof page === 'string' ? `"${page}"` : 'no page'}, which is not a detail page of this plugin`);
-    }
-
-    const { identity } = target.definition;
     const supplied = ownData(given, 'params') ?? {};
     if (typeof supplied !== 'object' || supplied === null || Array.isArray(supplied)) {
       throw new TypeError('its parameters are not an object');
+    }
+
+    const identity = typeof page === 'string' ? detailIdentityOf(entry.contribution.pages, page, supplied as Record<string, unknown>) : undefined;
+    if (typeof page !== 'string' || identity === undefined) {
+      throw new TypeError(`it names ${typeof page === 'string' ? `"${page}"` : 'no page'}, which is not a detail page of this plugin`);
     }
 
     const params = detailResourceParams(identity, supplied as Record<string, unknown>);

@@ -44,6 +44,9 @@ type PageEvidence = {
   readonly verifySelection: ((targets: readonly SnapshotTarget[], rowKeys: readonly string[] | undefined) => boolean) | undefined;
 });
 
+/** How a page says what its Delete would be of, and takes that back (`null`). */
+export type BindPageDelete = (evidence: PageEvidence | null) => void;
+
 type DeleteOrigin = {
   readonly owner: Owner;
   readonly connection: string;
@@ -434,7 +437,7 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     offeredNow.current = offered;
   }, [offered]);
   const onEvidence = useRef<(() => void) | undefined>(undefined);
-  const bind = useCallback((evidence: PageEvidence | null) => {
+  const bind = useCallback<BindPageDelete>((evidence) => {
     const previous = held.current;
     held.current = evidence;
     const notify = onEvidence.current;

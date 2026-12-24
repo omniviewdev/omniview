@@ -1,4 +1,4 @@
-import { ErrorBody, LinkProvider, LoadingRegion, ViewFrame, type PageOperation } from '@omniviewdev/kit';
+import { ErrorBody, LinkProvider, LoadingRegion, ViewFrame } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import { useRecordingActivity } from '../../graph/recordingActivity';
@@ -97,16 +97,15 @@ import { providePageApplyGate } from '../loader/pageApplyGate';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
-import { ListActionHeader, useActionHeader } from './actions/header';
+import { ListActionHeader } from './actions/header';
 import { createActionHost, type ActionHost, type WindowActionHost } from './actions/host';
-import { ListActionPublication, useDetailActionPage, useListActionPage } from './actions/pages';
+import { ListActionPublication, useListActionPage } from './actions/pages';
 import { useActionChords } from './actions/project/chords';
 import type { KeymapBindings } from '../../shell/chords/bindings';
 import { useInstalledKeymap } from '../../shell/chords/windowBindings';
 import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
-import { HOST_DELETE_ENTRY } from './actions/types';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, reachOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
@@ -154,7 +153,7 @@ import { resolveIdentifier } from './graphIdentifierSource';
 import { activeResourceTypeOf, createObservedKindHints, openObservedResource, openResolvedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { detailAbout, listAbout } from './pageAbout';
 import { contextResolver, type PageAbout } from './tabContext';
-import { createResourceDeletes, deleteIdentity, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
+import { createResourceDeletes, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
@@ -162,6 +161,7 @@ import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
+import { linkedPageOf, useDetailCommands, useHostDeleteEntry } from './detailResource';
 import { usePageMemory, type TabPageMemory } from './pageMemory';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
@@ -177,8 +177,8 @@ import { sameLoad, type PluginEntry } from './pluginStore';
 import { PageFrames } from './frameLifetime';
 import { Published } from './published';
 import { useRouteGeneration } from './useRouteGeneration';
-import { SchemaObject } from './schemaPages/detail';
 import { ObjectEditorHold } from './schemaPages/editor';
+import { SchemaObjectGate } from './schemaPages/detailGate';
 import { SchemaList } from './schemaPages/list';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
@@ -1214,11 +1214,6 @@ function Settled(): null {
   return null;
 }
 
-/** The host's own delete, as its catalog lists it now: what Delete is called and looks like, and whether any page offers one. */
-function useHostDeleteEntry(actions: Pick<WindowActionHost, 'subscribe' | 'store'>) {
-  return useSyncExternalStore(actions.subscribe, () => actions.store.hostEntry(HOST_DELETE_ENTRY));
-}
-
 /** Check saved filters before dispatching either list hook, including a legacy list after a bundle rollback. */
 function ListContribution(props: ListProps & { /** The page the route names: the plugin's, or the one the host made for a type. */ readonly list: PageV1 | undefined }) {
   const { list: page, page: pageId, memory } = props;
@@ -1476,10 +1471,6 @@ function useConnectionName(lane: unknown, names: ConnectionNames, plugin: string
   return listed ?? connectionNameOf(lane, names, plugin, connection);
 }
 
-const DELETE_PENDING: PageOperation = {
-  title: 'Delete resource', state: 'running', text: 'Deletion requested', progress: 'indeterminate',
-};
-
 /** Owner loss discards its drafts, including the ones in hidden Activity slots. A move of the owner on the rail gives the store another entry for the same load, and is not a loss. */
 function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
   let entries = plugins.getSnapshot();
@@ -1534,24 +1525,9 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const evidence = page.usePage(context);
   const { scope, source, resourceReference, unsaved } = evidence;
   useDraftFlag(tabs, tabId, location, unsaved);
-  const key = useMemo(() => resourceReference === undefined ? undefined : deleteIdentity(resourceReference), [resourceReference]);
-  const [lastKey, setLastKey] = useState(key);
-  if (key !== undefined && key !== lastKey) {
-    setLastKey(key);
-  }
-
-  const identity = key ?? lastKey;
-  const requested = useSyncExternalStore(identity === undefined ? ABSENT.subscribe : deletes.subscribeReceipts, () => (
-    readIn !== undefined && identity !== undefined && deletes.wasRequested(entry, readIn, identity)
-  ));
-  const { refresh, state, view } = source;
+  const { state, view } = source;
   useReportSettled(detailSettled(source));
-  const { header: actionHeader, readDisplayed } = useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
-  useLayoutEffect(() => {
-    bind(state.kind === 'ready' && view !== undefined ? { scope: chosen, key, refresh, readDisplayed } : null);
-  }, [bind, evidence, state.kind, view, chosen, key, refresh, readDisplayed]);
-  const ownCommands = useGuardedHeader(view?.commands, entry.id);
-  const guardedCommands = useActionHeader(ownCommands, 'instance', actionHeader?.target, actionHeader?.capture ?? ABSENT.getSnapshot);
+  const { guardedCommands, menuRevision, source: shown, gone, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection: readIn, selection, chosen, deletes, bind }, evidence);
   const { definition } = page;
   // What the person arranged for this kind of page (the order and hiding of its tabs and sections) is filed under the type the page shows, else under the page: the same scope as the list of the type.
   const windowLayouts = useContext(ColumnLayoutsContext);
@@ -1560,18 +1536,8 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     [windowLayouts, entry.id, definition.tile.type, pageId],
   );
   const relationshipsSource = graphs.window?.relationships;
-  // What the contributors to the page read of the object's links, over the one watch the Relationships section follows.
-  const linked = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined ? undefined
-    : {
-      subject: { plugin: entry.id, connection: readIn, reference: resourceReference }, relationships: relationshipsSource, names,
-      // The object as the header's menu names it, to the items that open what is linked to it.
-      menu: { plugin: entry.id, connection: readIn, reference: () => resourceReference, tab: tabId },
-    };
+  const linked = linkedPageOf(entry.id, readIn, resourceReference, relationshipsSource, names, tabId);
   const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), graphs.page, linked, { record: evidence.record, relationships: relationshipsSource, names });
-  const gone = requested && state.kind === 'not-found';
-  const shown = gone
-    ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
-    : source;
   const displayed = { ...shown, refresh: async () => {
     refreshes.ask();
     await source.refresh();
@@ -1635,10 +1601,10 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
         params={route.params}
         source={displayed}
         notFoundAction={returnToList}
-        operationFallback={requested && !gone && view !== undefined ? DELETE_PENDING : undefined}
+        operationFallback={operationFallback}
         memory={memory}
         guardedCommands={guardedCommands}
-        menuRevision={actionHeader?.revision}
+        menuRevision={menuRevision}
         renderStrip={outlets.renderStrip}
         extendMenu={outlets.extendMenu}
         hostSections={found}
@@ -2137,7 +2103,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
             )}
           </SchemaList>
         ) : page === SCHEMA_OBJECT_PAGE ? (
-          <SchemaObject plugin={entry.id} contribution={contribution} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graph={graphs.window} memory={memory} findings={findings} />
+          <SchemaObjectGate entry={entry} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} graphs={graphs} memory={memory} findings={findings} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} selection={selection} deletes={deletes} plugins={source} />
         ) : found?.kind === 'detail' ? (
           <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} findings={findings} />
         ) : found?.kind === 'overview' ? (
