@@ -81,6 +81,7 @@ function Picture({ node, maskId, onImageError }: Pick<GraphNodeShapeProps, 'node
       <>
         <rect className={styles.glyph} data-ov-picture="mask" data-ov-tone={icon.tone} x={-8} y={-8} width={16} height={16} fill="currentColor" mask={`url(#${maskId})`} />
         <image
+          crossOrigin="anonymous"
           href={src}
           width={1}
           height={1}
