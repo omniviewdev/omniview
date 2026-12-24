@@ -119,13 +119,29 @@ type pageRig struct {
 func newPageRig(t *testing.T, connectionName, pluginName string, configure ...func(*Options)) *pageRig {
 	t.Helper()
 	port := pagePort(t, connectionName, pluginName)
+	return newPageRigOf(t, pagePorts{port: port, types: port, health: heldHost{}, signals: heldHost{}, windows: mainWindow{}}, configure...)
+}
+
+// pagePorts is what the view of a rig asks: the host's memory, the types that it holds, the checks, the signals and the
+// windows.
+type pagePorts struct {
+	port    resource.PageContext
+	types   agentcontext.Types
+	health  agentcontext.Health
+	signals agentcontext.Signals
+	windows agentcontext.Windows
+}
+
+func newPageRigOf(t *testing.T, ports pagePorts, configure ...func(*Options)) *pageRig {
+	t.Helper()
+	port := ports.port
 	r := &pageRig{
 		store:    agentcontext.NewStore(),
 		window:   agentcontext.Window{Name: "main", Scope: invocation.NewScope(invocation.KindWindow), Document: "document-1"},
 		sentinel: make(chan struct{}, 256),
 	}
 	clock := func() time.Time { return time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC) }
-	r.view = agentcontext.NewView(r.store, port, port, heldHost{}, heldHost{}, mainWindow{}, clock)
+	r.view = agentcontext.NewView(r.store, port, ports.types, ports.health, ports.signals, ports.windows, clock)
 	t.Cleanup(r.view.Close)
 	port.Observe(r.view.Changed)
 	r.subscriptionsFixture = newSubscriptionsFixture(t, func(o *Options) {

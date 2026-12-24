@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -307,6 +308,64 @@ func TestARecordOrACallThatEndsDuringAReadLeavesNoFacts(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, answered)
+}
+
+// A window publishes again for each change of its page. Facts stay while the page and the object on it are the same, and
+// those of an object that the window no longer shows are dropped, each on its own.
+func TestFactsStayWhileTheWindowShowsTheSameObject(t *testing.T) {
+	record := func(change func(members)) members {
+		out := detailOf("widgets", "x")
+		out["focus"] = subjectOf("c1", "widgets", "focused", "")
+		change(out)
+		return out
+	}
+	const gone = `{"notRead":"unavailable"}`
+	const kept = `{"eventsState":"none"}`
+	for _, item := range []struct {
+		name           string
+		before, after  func(members)
+		subject, focus string
+	}{
+		{"a new title and an unsaved edit", nil, func(r members) { r["unsaved"] = true; at(r, "page")["title"] = "other" }, kept, kept},
+		{"the incarnation arrives", nil, func(r members) { at(r, "subject", "reference")["incarnation"] = "u1" }, kept, kept},
+		{
+			"the object was made again",
+			func(r members) { at(r, "subject", "reference")["incarnation"] = "u1" },
+			func(r members) { at(r, "subject", "reference")["incarnation"] = "u2" },
+			gone, kept,
+		},
+		{"another part of it", nil, func(r members) { delete(at(r, "subject"), "part") }, gone, kept},
+		{"another focus", nil, func(r members) { r["focus"] = subjectOf("c1", "widgets", "other", "") }, kept, gone},
+		{"another page on it", nil, func(r members) { at(r, "page")["kind"] = "graph" }, gone, gone},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			r := newRig(t)
+			before, after := item.before, item.after
+			if before == nil {
+				before = func(members) {}
+			}
+			r.publish(t, "main", record(before))
+			var once sync.Once
+			var published sync.WaitGroup
+			published.Add(1)
+			r.host.facts = func(context.Context, SignalRequest) SignalFacts {
+				once.Do(func() {
+					r.publish(t, "main", record(after))
+					published.Done()
+				})
+				published.Wait()
+				return SignalFacts{EventsAsked: true}
+			}
+
+			_, tree := r.read(t, newGate())
+
+			for member, want := range map[string]string{"subject": item.subject, "focus": item.focus} {
+				got, err := json.Marshal(at(tree, member)["signals"])
+				require.NoError(t, err)
+				assert.JSONEq(t, want, string(got), member)
+			}
+		})
+	}
 }
 
 // The sources of the subject and of the focus share one deadline, and a source that does not answer holds nothing else.

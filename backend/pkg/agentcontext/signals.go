@@ -155,11 +155,13 @@ type answerEvent struct {
 func (v *View) signalsOf(ctx context.Context, gate Gate, out *answer) error {
 	bounded, cancel := context.WithTimeout(ctx, signalDeadline)
 	defer cancel()
-	current := func() error {
+	// current says whether what a subject was read for is still there: the call, and the window's page with the object on
+	// it.
+	current := func(shown *answerSubject) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if record, found := v.store.Get(out.Window); !found || record != out.record {
+		if record, found := v.store.Get(out.Window); !found || !stillShows(record, out.record, shown.read) {
 			return ErrNoWindow
 		}
 		return nil
@@ -177,7 +179,8 @@ func (v *View) signalsOf(ctx context.Context, gate Gate, out *answer) error {
 		asked = true
 		reads.Go(func() {
 			facts := v.signals.Facts(bounded, SignalRequest{
-				Caller: gate.Principal(), Plugin: shown.plugin, Subject: shown.read.Subject, Source: source, Current: current,
+				Caller: gate.Principal(), Plugin: shown.plugin, Subject: shown.read.Subject, Source: source,
+				Current: func() error { return current(shown) },
 			})
 			shown.Signals = v.saidOf(gate, shown.plugin, &facts)
 		})
@@ -189,17 +192,41 @@ func (v *View) signalsOf(ctx context.Context, gate Gate, out *answer) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// What was read for a page that the window no longer shows is not said of the one that it was asked for.
-	if current() != nil {
-		for _, shown := range []*answerSubject{out.Subject, out.Focus} {
-			if shown != nil && shown.Signals != nil {
-				gone := new(answerSignals)
-				gone.NotRead = whyRecordGone
-				shown.Signals = gone
-			}
+	// What was read for an object that the window no longer shows is not said.
+	for _, shown := range []*answerSubject{out.Subject, out.Focus} {
+		if shown != nil && shown.Signals != nil && current(shown) != nil {
+			gone := new(answerSignals)
+			gone.NotRead = whyRecordGone
+			shown.Signals = gone
 		}
 	}
 	return nil
+}
+
+// stillShows says whether record is of the page of asked and still has object where asked has it, as its subject or as
+// its focus. A window publishes again for each change of its page, such as a title, a selection or an unsaved edit, and
+// none of those is another object.
+func stillShows(record, asked *Record, object *Subject) bool {
+	if record.Connection != asked.Connection || record.Page.Plugin != asked.Page.Plugin || record.Page.Kind != asked.Page.Kind ||
+		record.Page.Contribution != asked.Page.Contribution {
+		return false
+	}
+	now := record.Subject
+	if object == asked.Focus {
+		now = record.Focus
+	}
+	return now != nil && sameObject(now, object)
+}
+
+// sameObject says whether two subjects name one resource, or one part of it. A subject that says no incarnation, as before
+// its page has read the object, names the object of any.
+func sameObject(a, b *Subject) bool {
+	if a.Kind != b.Kind || a.Route != b.Route || a.AddressKey != b.AddressKey || (a.Part == nil) != (b.Part == nil) ||
+		a.Part != nil && *a.Part != *b.Part {
+		return false
+	}
+	before, after := a.Reference.Incarnation, b.Reference.Incarnation
+	return before == nil || after == nil || *before == *after
 }
 
 // saidOf is the facts as gate is told them, and nil where there is nothing to say. The words of a plugin are said only to
@@ -242,7 +269,7 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 			event.At = held.At.UTC().Format(time.RFC3339)
 		}
 		if content(held.Plugin) {
-			event.Reason, event.Message = eventText(held.Reason), eventText(held.Message)
+			event.Reason, event.Message = EventText(held.Reason), EventText(held.Message)
 		}
 		out.Events = append(out.Events, event)
 	}
@@ -283,8 +310,9 @@ func ageOf(now, at time.Time) string {
 	return max(now.Sub(at), 0).Truncate(time.Second).String()
 }
 
-// eventText is a text of an event on one line, without compressed data and credentials, cut to [maxEventBytes].
-func eventText(text string) string {
+// EventText is a text of an event on one line, without compressed data and credentials, cut to [maxEventBytes]: what an
+// answer says of it, and the most of it that a source has to keep.
+func EventText(text string) string {
 	return strings.TrimSpace(agentout.Inline(agentout.RedactText(text), maxEventBytes))
 }
 

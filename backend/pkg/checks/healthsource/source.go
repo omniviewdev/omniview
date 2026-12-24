@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // quiet is the least time between two words that something changed. What follows computes its answers again at each
@@ -31,7 +32,6 @@ const (
 type Host interface {
 	Serves(pluginID, connection string) bool
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
-	OnChange(subscriber func(pluginID, connection string)) func()
 	Subject(pluginID, connection, typ, addressKey, incarnation string) (string, resource.CheckPresence)
 	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
 }
@@ -42,10 +42,20 @@ type Registry interface {
 	Subscribe(changed func(revision uint64)) func()
 }
 
+// Published is what takes up into the list of problems what the checks of the connections say.
+// [problemsource.Source] implements it, and follows the changes of the host.
+type Published interface {
+	// Follow calls rebuilt after each rebuild of the list, until the function it answers is called.
+	Follow(rebuilt func()) func()
+	// Behind says that a change waits for a rebuild.
+	Behind() bool
+}
+
 // Config is what the source stands on. Every member is required.
 type Config struct {
-	Host     Host
-	Registry Registry
+	Host      Host
+	Registry  Registry
+	Published Published
 	// Checks lists the loaded checks.
 	Checks func() []checks.LoadedCheck
 }
@@ -65,6 +75,9 @@ func New(config Config) *Source { return &Source{config: config} }
 // No open finding is said only of an object that was checked: one that was held and is gone, one of a type that no check
 // looks at or that none could judge, and one that has not reached the checks, of which a check has not finished or the
 // list has not caught up, each say so.
+//
+// A finding of another object under the same address, one that was there before the object that the page knows by
+// incarnation, is not said, nor waited for.
 func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation string, named func(owner string) bool) agentcontext.Findings {
 	coverage := s.config.Host.Coverage(plugin, connection)
 	var out agentcontext.Findings
@@ -91,7 +104,8 @@ func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation strin
 	judged, listed := map[string]bool{}, map[string]bool{}
 	var loaded []checks.LoadedCheck
 	for _, record := range records {
-		if record.Source.Name != problemsource.Name || !strings.HasPrefix(record.Key, problemsource.FindingKey) {
+		if record.Source.Name != problemsource.Name || !strings.HasPrefix(record.Key, problemsource.FindingKey) ||
+			ofAnother(record.Subject.Reference, incarnation) {
 			continue
 		}
 		id := record.Labels["check"]
@@ -109,16 +123,22 @@ func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation strin
 		}
 	}
 	if out.Uncovered == "" {
-		behind := presence == resource.CheckObjectUnseen || unlisted(live, listed)
+		behind := presence == resource.CheckObjectUnseen || unlisted(live, listed, incarnation)
 		verdict(&out, &coverage, typ, func(check string) bool { return judged[check] }, behind)
 	}
 	return out
 }
 
-// unlisted says that the list, which is rebuilt once in a while, lacks a finding that the engine has.
-func unlisted(live checks.Snapshot, listed map[string]bool) bool {
+// ofAnother says that a finding of reference is known to be of another object than the one of incarnation.
+func ofAnother(reference *resourcev2.ResourceReference, incarnation string) bool {
+	return incarnation != "" && reference != nil && reference.Incarnation != nil && *reference.Incarnation != "" &&
+		*reference.Incarnation != incarnation
+}
+
+// unlisted says that the list, which is rebuilt once in a while, lacks a finding that the engine has of the object.
+func unlisted(live checks.Snapshot, listed map[string]bool, incarnation string) bool {
 	for f := range live.All() {
-		if !listed[problemsource.FindingKey+f.ID] {
+		if !listed[problemsource.FindingKey+f.ID] && !ofAnother(&f.Reference, incarnation) {
 			return true
 		}
 	}
@@ -161,8 +181,12 @@ func count(out *agentcontext.Findings, record *problems.Record) bool {
 }
 
 // Follow tells changed of every change of the list of problems, and of every change of what the checks of a connection
-// hold, which can change what is covered without changing the list. A burst of them is told once: changed is called at
-// most once in each [quiet], and not after the function that Follow answers has returned.
+// hold, which can change what is covered without changing the list. changed is not called after the function that Follow
+// answers has returned.
+//
+// A change of the checks is told when the list has taken it up, after the rebuild: a moment earlier, an object with a new
+// finding would read as not checked, and then as with the finding. The rebuilds are apart by themselves. A burst of other
+// changes of the list is told once, at most once in each [quiet], and not while a rebuild is waited for, which tells.
 func (s *Source) Follow(changed func()) func() {
 	var (
 		mu     sync.Mutex
@@ -174,6 +198,13 @@ func (s *Source) Follow(changed func()) func() {
 		defer mu.Unlock()
 		timer = nil
 		// changed does not block ([agentcontext.Health]), so that it is called under the lock that stop takes.
+		if !closed && !s.config.Published.Behind() {
+			changed()
+		}
+	}
+	rebuilt := func() {
+		mu.Lock()
+		defer mu.Unlock()
 		if !closed {
 			changed()
 		}
@@ -186,10 +217,10 @@ func (s *Source) Follow(changed func()) func() {
 		}
 	}
 	list := s.config.Registry.Subscribe(func(uint64) { gather() })
-	host := s.config.Host.OnChange(func(string, string) { gather() })
+	published := s.config.Published.Follow(rebuilt)
 	return func() {
 		list()
-		host()
+		published()
 		mu.Lock()
 		defer mu.Unlock()
 		closed = true
