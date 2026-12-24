@@ -150,6 +150,22 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
     });
   });
 
+  it('a plugin held back on an installation that was cut off says so, whatever its phase and the person\'s choice', () => {
+    const held = (enabled: boolean) => stateOf({ installed: plugin({ phase: 'Failed', enabled, interrupted: 'restore' }), entry: undefined, removing: false });
+
+    expect(held(true)).toEqual({
+      kind: 'failed',
+      word: 'Held back',
+      tone: 'error',
+      busy: false,
+      cause: 'interrupted',
+      title: 'Alpha Metrics is held back',
+      sentence: 'Its installation was cut off and Omniview could not tell what to keep. Nothing was deleted.',
+      faulted: true,
+    });
+    expect(held(false)).toMatchObject({ cause: 'interrupted' });
+  });
+
   it('quotes the id as inert text, whatever it holds, and cuts it', () => {
     const sentence = stateOf({ installed: plugin({ id: `a"\n<b>${'x'.repeat(100)}`, phase: 'Failed', idRefusal: 'plugin id must be lower case letters' }), entry: undefined, removing: false }).sentence;
 

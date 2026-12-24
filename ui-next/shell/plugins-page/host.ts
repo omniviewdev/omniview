@@ -20,6 +20,7 @@ const actions: PluginActions = {
   reload: async (id) => PluginManager.ReloadPlugin(id),
   setEnabled: async (id, enabled) => PluginManager.SetPluginEnabled(id, enabled),
   uninstall: async (id) => PluginManager.UninstallPlugin(id),
+  resolve: async (id, restore) => PluginManager.ResolveInterruptedInstall(id, restore),
 };
 
 async function readBound<T>(call: Promise<T> & { cancel: () => Promise<unknown> }, signal: AbortSignal): Promise<T> {
@@ -113,6 +114,10 @@ const development: DevelopmentClient = {
 
 export const productionDeps: PluginsPageDeps = {
   read, actions, events: Events, seed, registry: primary, development,
+  kept: {
+    read: async () => (await PluginManager.ListKeptPluginFiles()) ?? [],
+    remove: async (id) => PluginManager.DeleteKeptPluginFiles(id),
+  },
   registries: { list: readRegistryDirectory, client: registryClientFor },
   readInstalledReadme: async (id, revision) => PluginManager.GetInstalledPluginReadme(id, revision),
   local: isNativeWindow() ? {

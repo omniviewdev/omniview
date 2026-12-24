@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi, type Mock } from 'vitest';
 import { ConfirmUninstall, type ConfirmUninstallProps } from './ConfirmUninstall';
-import { uninstallWords } from './core/words';
+import { uninstallWords } from './core/uninstallWords';
 
 // The Uninstall confirm (ch16 S136): the host's words, a Cancel that has the keyboard first, one destructive confirm and no choice. jsdom has no top layer and does not move the focus when a modal closes, so the dialog's
 // own behaviour is stood in for here (and proven in a real engine by the page's probe); what is asserted is what the component asks of the platform and what it calls.

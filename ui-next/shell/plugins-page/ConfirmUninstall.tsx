@@ -2,7 +2,7 @@ import { Button, IconButton, Text } from '@omniviewdev/kit';
 import { useId } from 'react';
 import { restoreFocus } from '../palette/focus';
 import { useModalFocus } from '../useModalFocus';
-import type { UninstallWords } from './core/words';
+import type { UninstallWords } from './core/uninstallWords';
 import styles from './ConfirmUninstall.module.css';
 
 // The Uninstall confirm (ch16 S136): one modal dialog that says what removing a plugin does and asks once. It is rendered only while it is open, so the page owns whether it is there and mounting is opening. The

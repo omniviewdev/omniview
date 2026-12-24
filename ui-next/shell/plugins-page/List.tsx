@@ -103,9 +103,11 @@ type ListProps = {
   readonly localBusy?: boolean | undefined;
   /** What the host is doing to a plugin that is not in the list yet. */
   readonly working?: string | undefined;
+  /** Drawn under the rows. */
+  readonly footer?: ReactNode;
 };
 
-export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick, localBusy, working }: ListProps) {
+export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick, localBusy, working, footer }: ListProps) {
   const { status, ids, selected } = useList(model);
   const localMenu = useMenu(onLocalPick === undefined ? [] : [
     { id: 'archive', kind: 'action', label: 'Install from file…', onSelect: () => {
@@ -267,6 +269,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
       {working === undefined ? null : <div className={styles.lane} role="status">{working}</div>}
       <div className={styles.scroll} data-pl-part="list-scroll" onKeyDownCapture={browse ? undefined : moveInstalledFocus}>{body}</div>
       {!loading && !failed ? <CollectionFooter shown={count} total={{ kind: 'exact', value: total }} noun="plugin" plural="plugins" data-pl-part="list-foot" /> : null}
+      {footer}
     </section>
   );
 }
