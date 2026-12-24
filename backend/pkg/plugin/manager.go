@@ -45,6 +45,7 @@ import (
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -196,6 +197,9 @@ type Manager interface {
 	// CredentialDeclarations is what the plugin's bind pinned of the credential types that a user enters for it and of the slots of its
 	// connections, as a form needs them: the credential service reads it (credential_declarations.go), and it is not a Wails method.
 	CredentialDeclarations(pluginID string) CredentialDeclarations
+	// VisitConnections calls visit with each connection that the plugins list, which the credential service computes its
+	// suggestions from (credential_suggest.go): it is not a Wails method.
+	VisitConnections(visit func(pluginID string, connection *types.Connection))
 	// CredentialIssuers is what the plugins that run declare of issuers, with whether the host serves each (credential_declarations.go):
 	// the credential service reads it, and it is not a Wails method.
 	CredentialIssuers() []CredentialIssuer

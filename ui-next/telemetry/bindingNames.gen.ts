@@ -343,6 +343,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3022152625: '_report_binding.Begin',
   3024854267: 'DiagnosticsClient.ReadLog',
   3043594475: '_logsv2_servicewrapper.ListSessions',
+  3044908222: '_plugin_credentialservice.SuggestCredentials',
   3047198120: '_logsv2_servicewrapper.ListSources',
   3055914536: 'PluginLogManager.Subscribe',
   3070378093: '_exec_servicewrapper.AttachTerminal',

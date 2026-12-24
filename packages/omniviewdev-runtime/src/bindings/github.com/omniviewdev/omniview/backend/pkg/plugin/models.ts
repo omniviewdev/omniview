@@ -1703,6 +1703,125 @@ export class CredentialStoreStatus {
 }
 
 /**
+ * CredentialSuggestion is one way to fill a slot that nothing is bound to. It holds ids and settings, and no material.
+ */
+export class CredentialSuggestion {
+    "slot": string;
+    "action": CredentialSuggestionAction;
+    "reason": CredentialSuggestionReason;
+
+    /**
+     * Credential is the credential to bind, and is empty when one is to be made.
+     */
+    "credential": credentialhost$0.CredentialID;
+
+    /**
+     * IssuerPlugin, Issuer, Candidate and Parameters are what the credential is made of, or is to be made of.
+     */
+    "issuerPlugin": string;
+    "issuer": string;
+    "candidate": string;
+    "parameters": { [_ in string]?: string };
+
+    /**
+     * HolderPlugin and HolderConnection are the connection that holds what this one signs in with, and are empty for an
+     * audience.
+     */
+    "holderPlugin": string;
+    "holderConnection": string;
+
+    /** Creates a new CredentialSuggestion instance. */
+    constructor($$source: Partial<CredentialSuggestion> = {}) {
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("action" in $$source)) {
+            this["action"] = CredentialSuggestionAction.$zero;
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = CredentialSuggestionReason.$zero;
+        }
+        if (!("credential" in $$source)) {
+            this["credential"] = "";
+        }
+        if (!("issuerPlugin" in $$source)) {
+            this["issuerPlugin"] = "";
+        }
+        if (!("issuer" in $$source)) {
+            this["issuer"] = "";
+        }
+        if (!("candidate" in $$source)) {
+            this["candidate"] = "";
+        }
+        if (!("parameters" in $$source)) {
+            this["parameters"] = {};
+        }
+        if (!("holderPlugin" in $$source)) {
+            this["holderPlugin"] = "";
+        }
+        if (!("holderConnection" in $$source)) {
+            this["holderConnection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSuggestion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialSuggestion {
+        const $$createField7_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parameters" in $$parsedSource) {
+            $$parsedSource["parameters"] = $$createField7_0($$parsedSource["parameters"]);
+        }
+        return new CredentialSuggestion($$parsedSource as Partial<CredentialSuggestion>);
+    }
+}
+
+/**
+ * CredentialSuggestionAction says what accepting a suggestion does.
+ */
+export enum CredentialSuggestionAction {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialSuggestionBind: bind the slot to a credential that the host has already (SetCredentialBinding).
+     */
+    CredentialSuggestionBind = "bind",
+
+    /**
+     * CredentialSuggestionCreate: make a credential that a plugin issues (CreateIssuedCredential) and bind the slot to it.
+     */
+    CredentialSuggestionCreate = "create",
+};
+
+/**
+ * CredentialSuggestionReason says why a way to fill a slot is suggested.
+ */
+export enum CredentialSuggestionReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialSuggestionAudience: the issuer of a credential that the host holds says that it is for the server that the
+     * connection reaches.
+     */
+    CredentialSuggestionAudience = "audience",
+
+    /**
+     * CredentialSuggestionSignIn: the configuration of the connection signs in with what a connection of another plugin
+     * holds, and that plugin issues a credential of it.
+     */
+    CredentialSuggestionSignIn = "sign-in",
+};
+
+/**
  * CredentialTargetClaim is a statement of the issuer about the target that a candidate is for, shown for review. It is not proof of
  * anything.
  */

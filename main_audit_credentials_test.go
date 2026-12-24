@@ -50,6 +50,7 @@ func credentialClasses() map[string]auditgate.Decision {
 		"ListCredentialIssuers":     auditgate.Allow,
 		"ListCredentialCandidates":  auditgate.Allow,
 		"ListCredentialRevocations": auditgate.Allow,
+		"SuggestCredentials":        auditgate.Allow,
 	}
 }
 
