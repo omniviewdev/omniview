@@ -130,7 +130,7 @@ async function waitForReceipt(receipt: CancellablePromise<DeleteBatchResult>): P
   }
 }
 
-/** Submit one pinned batch. Withdraw admission without discarding the original receipt. */
+/** Submit one batch of exact incarnations. Withdraw admission without discarding the original receipt. */
 export async function executeResourceDelete({ pluginID, route, targets, current, watch }: DeleteBatchRequest & {
   readonly pluginID: string;
   readonly current: () => boolean;
@@ -148,14 +148,14 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
 
   const collection = targets[0].reference.address;
   const addresses = new Set<string>();
-  for (const { reference: { address, incarnation }, expectedRevision } of targets) {
-    if (!incarnation || !expectedRevision) invalidBatch('Refresh and select resources with a current identity and revision.');
+  for (const { reference: { address, incarnation } } of targets) {
+    if (!incarnation) invalidBatch('Refresh and select resources with a current identity.');
     if (address.provider !== collection.provider || address.authority !== collection.authority || address.type !== collection.type) {
       invalidBatch('Select resources of the same type and authority.');
     }
     // The address key compares exact addresses whatever order their scope entries are in. It is not an incarnation key. An address with no key is one the host refuses.
     const key = addressKey(address);
-    if (key === undefined) invalidBatch('Refresh and select resources with a current identity and revision.');
+    if (key === undefined) invalidBatch('Refresh and select resources with a current identity.');
     if (addresses.has(key)) invalidBatch('Select each resource address only once.');
     addresses.add(key);
   }

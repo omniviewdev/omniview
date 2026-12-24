@@ -186,9 +186,11 @@ export class DeleteBatchResult {
     }
 }
 
+/**
+ * DeleteBatchTarget names an object by its incarnation and no version of it: a person deletes the object, whatever version it is at.
+ */
 export class DeleteBatchTarget {
     "reference": resourcev2$0.ResourceReference;
-    "expectedRevision"?: string | null;
 
     /** Creates a new DeleteBatchTarget instance. */
     constructor($$source: Partial<DeleteBatchTarget> = {}) {

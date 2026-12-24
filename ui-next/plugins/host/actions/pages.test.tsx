@@ -222,8 +222,7 @@ it('restores detail evidence only after a fresh native publication, even at the 
     });
     const [item] = actions.active();
     expect(item?.ref.action).toBe('restart');
-    const pinned = result.current.readDisplayed();
-    expect(pinned).toMatchObject({ revision: '7' });
+    expect(result.current.readDisplayed()).toMatchObject({ revision: '7' });
     expect(readiness.watch).not.toHaveBeenCalled();
 
     readiness.generation = 1;
@@ -256,11 +255,9 @@ it('restores detail evidence only after a fresh native publication, even at the 
     });
     expect(read()).toBeUndefined();
     native.publish('fresh', rows);
-    expect(read(pinned)).toBeUndefined();
     await act(async () => {
       expect(read()).toMatchObject({ revision: '7', reference: shown.record.reference });
     });
-    expect(read(pinned)).toBeUndefined();
     expect(actions.active()[0]?.ref.action).toBe('restart');
     expect(actions.current(item)).toBe(false);
   } finally {
@@ -326,8 +323,7 @@ it.each(['new read generation', 'new provider revision'] as const)('recovers a r
     const { result, rerender } = renderHook((evidence) =>
       useDetailActionPage(options, { ...evidence, resourceReference: reference, source }), { initialProps: initial });
     const read = result.current.readDisplayed;
-    const retired = read();
-    expect(retired).toMatchObject({ revision: '7' });
+    expect(read()).toMatchObject({ revision: '7' });
     act(() => {
       readiness.generation = 2;
       readiness.watch.mock.calls[0][2]();
@@ -338,7 +334,6 @@ it.each(['new read generation', 'new provider revision'] as const)('recovers a r
     const nextRevision = freshness === 'new provider revision' ? '8' : '7';
     rerender({ deleteGeneration: freshness === 'new read generation' ? 'snapshot-2' : 'snapshot-1', deleteTarget: target(nextRevision) });
     expect(read()).toMatchObject({ revision: nextRevision });
-    expect(read(retired)).toBeUndefined();
     expect(actions.active()).toEqual([]);
 
     rerender(initial);

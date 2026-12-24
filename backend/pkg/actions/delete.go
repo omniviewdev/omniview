@@ -328,7 +328,9 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 			return now.Lost, nil
 		}
 		for i, reason := range now.Lost {
-			now.Evidence[i] = &DeleteEvidence{Propagation: "", Finalizers: nil, Dependents: nil, Warnings: []string{apperror.ForResource(reason, "").Detail}, DependentCounts: nil}
+			now.Evidence[i] = &DeleteEvidence{
+				Propagation: "", Finalizers: nil, Dependents: nil, Warnings: []string{apperror.ForResource(reason, "").Detail}, DependentCounts: nil, LinkedEvidence: nil,
+			}
 		}
 		plan.Evidence = now.Evidence
 		caller, _ := invocation.FromContext(plan.Context)
@@ -343,16 +345,18 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 	}
 }
 
-// deleteChanges names what the targets hold now that the last question did not show, and that a person has to see first: a dependent, a finalizer that was added or
-// removed, another propagation, a warning. Fewer dependents, and a graph that gave no count this time, are not such a thing. It names kinds of change, never a value.
+// deleteChanges names what the targets hold now that the last question did not show, and that a person has to see first: a dependent, a linked resource, a finalizer
+// that was added or removed, another propagation, a warning. Fewer dependents or links, and a graph that gave no count this time, are not such a thing. It names
+// kinds of change, never a value.
 func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck) string {
-	var dependents, finalizers, propagation, warnings bool
+	var dependents, links, finalizers, propagation, warnings bool
 	for i, after := range now.Evidence {
 		if now.Lost[i] != nil {
 			continue
 		}
 		before := shown[i]
 		dependents = dependents || newDependents(before, after)
+		links = links || newLinks(before.LinkedEvidence, after.LinkedEvidence)
 		finalizers = finalizers || len(before.Finalizers) != len(after.Finalizers) || hasNew(before.Finalizers, after.Finalizers)
 		propagation = propagation || before.Propagation != after.Propagation
 		warnings = warnings || hasNew(before.Warnings, after.Warnings)
@@ -361,7 +365,7 @@ func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck) string {
 	for _, kind := range []struct {
 		changed bool
 		name    string
-	}{{dependents, "new dependents"}, {finalizers, "finalizers"}, {propagation, "propagation"}, {warnings, "warnings"}} {
+	}{{dependents, "new dependents"}, {links, "new linked resources"}, {finalizers, "finalizers"}, {propagation, "propagation"}, {warnings, "warnings"}} {
 		if kind.changed {
 			changed = append(changed, kind.name)
 		}
@@ -386,6 +390,17 @@ func newDependents(before, after *DeleteEvidence) bool {
 	}
 	old, current := before.DependentCounts, after.DependentCounts
 	return old != nil && current != nil && old.Total != nil && current.Total != nil && current.Total.N > old.Total.N
+}
+
+// newLinks says whether a resource is linked that the question did not list. One that was not read before says nothing of what is new.
+func newLinks(before, after *access.LinkedEvidence) bool {
+	if after == nil || (before != nil && before.Reason != "") {
+		return false
+	}
+	if before == nil {
+		return len(after.Items) != 0 || after.Omitted != 0
+	}
+	return after.Omitted > before.Omitted || slices.ContainsFunc(after.Items, func(one access.LinkedResource) bool { return !slices.Contains(before.Items, one) })
 }
 
 // dependentKey names one incarnation of a dependent. The review lists none without an address key and an incarnation.

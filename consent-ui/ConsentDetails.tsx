@@ -379,17 +379,13 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
       <h2>Affected targets ({targets.length})</h2>
       {deleting && <p>Warnings may include provider text. This preview may not include every dependent or finalizer.</p>}
       <ol aria-label="Affected targets">
-        {targets.map(({ reference, expectedRevision, evidence, dependentCounts, linkedEvidence }, index) => (
+        {targets.map(({ reference, evidence, dependentCounts, linkedEvidence }, index) => (
           <li key={index}>
             {deleting && <DeletionIdentity address={reference.address} />}
             <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference.address, null, 2), true)}</pre>
             <dl>
               <dt>Incarnation</dt>
               <dd><bdi>{reference.incarnation === undefined ? 'Not pinned' : visibleText(reference.incarnation)}</bdi></dd>
-              {deleting && <>
-                <dt>Expected revision</dt>
-                <dd><bdi>{expectedRevision === undefined ? 'Not pinned' : visibleText(expectedRevision)}</bdi></dd>
-              </>}
             </dl>
             {deleting && <DeletionEvidence evidence={evidence} />}
             {dependentCounts !== undefined && <dl>

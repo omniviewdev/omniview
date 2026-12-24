@@ -331,7 +331,7 @@ export function ListActionPublication<TRow>({ bind, clear, rows, scope, verifyFi
 
 type DetailActionPage = {
   readonly header: PageActionBinding | undefined;
-  readonly readDisplayed: (pinned?: DisplayedDeleteTarget) => DisplayedDeleteTarget | undefined;
+  readonly readDisplayed: () => DisplayedDeleteTarget | undefined;
 };
 
 type Retirement = 'root retired' | 'readiness retired';
@@ -448,17 +448,14 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
     }
 
     previous.offRoot();
-    // Clearing the action publication wakes any pending Delete's existing action-store watch.
     actions.clear(slot);
   }, [actions, slot]);
-  const readDisplayed = useCallback<DetailActionPage['readDisplayed']>((pinned) => {
-    // Only a new invocation may rearm. An in-flight request can verify its original observation only.
-    if (pinned === undefined && held.current?.state !== 'current') {
+  const readDisplayed = useCallback<DetailActionPage['readDisplayed']>(() => {
+    if (held.current?.state !== 'current') {
       reacquire.current?.();
     }
 
-    const current = held.current;
-    return current?.state === 'current' && (pinned === undefined || current.displayed === pinned) ? current.readDisplayed() : undefined;
+    return held.current?.state === 'current' ? held.current.readDisplayed() : undefined;
   }, []);
 
   useLayoutEffect(() => clear, [clear]);

@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -297,4 +298,31 @@ func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
 		require.NoError(t, flights.withdraw(key))
 		require.ErrorIs(t, ctx.Err(), context.Canceled)
 	})
+}
+
+// A question is asked again for what it did not show: a dependent that took the place of another, under the same count, and a linked resource that was not listed. A
+// graph that read no links the first time says nothing of which are new.
+func TestDeleteAsksAgainForAnotherDependentOrLink(t *testing.T) {
+	dependent := func(uid string) resourcev2.ResourceReference {
+		return resourcev2.ResourceReference{
+			Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "pods", Scope: nil, ID: "member"},
+			Incarnation: new(uid),
+		}
+	}
+	link := access.LinkedResource{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "consumer", Hidden: false}
+	evidence := func(uid string, linked *access.LinkedEvidence) *DeleteEvidence {
+		return &DeleteEvidence{
+			Propagation: "", Finalizers: nil, Dependents: []resourcev2.ResourceReference{dependent(uid)}, Warnings: nil, DependentCounts: nil, LinkedEvidence: linked,
+		}
+	}
+	links := &access.LinkedEvidence{Items: []access.LinkedResource{link}, Omitted: 0, Partial: false, Reason: ""}
+	changes := func(before, after *DeleteEvidence) string {
+		return deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil})
+	}
+
+	require.Empty(t, changes(evidence("first", links), evidence("first", links)))
+	require.Equal(t, "new dependents", changes(evidence("first", nil), evidence("second", nil)))
+	require.Equal(t, "new linked resources", changes(evidence("first", nil), evidence("first", links)))
+	unread := access.LinksNotChecked()
+	require.Empty(t, changes(evidence("first", &unread), evidence("first", links)))
 }
