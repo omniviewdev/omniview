@@ -17,7 +17,7 @@ func recipeOf(plugin, issuer, candidate string) Recipe {
 	return recipe
 }
 
-// parkedFor makes the entry of a recipe for a plugin, parked because its issuer answered err.
+// parkedFor makes the entry of a recipe for a plugin, which fails as its issuer answered err: it is parked for it, or waits for its backoff.
 func (r *cacheRig) parkedFor(who Requester, id CredentialID, recipe Recipe, err error) {
 	r.t.Helper()
 	r.recipes.add(who.Plugin, id, recipe)
@@ -99,4 +99,60 @@ func TestAnAttemptThatBeganBeforeTheSignInDoesNotParkTheRecipe(t *testing.T) {
 	require.Equal(t, ParkNone, rig.state().Parked)
 	require.True(t, rig.state().Served)
 	require.Equal(t, 2, rig.issuer.callCount())
+}
+
+// over is recipeOf reading the credentials that inputs names, by the name of the input.
+func over(recipe Recipe, inputs map[string]CredentialID) Recipe {
+	recipe.Inputs = inputs
+	return recipe
+}
+
+// A recipe that is made from one that waited for the sign-in failed because its input needs that sign-in, and waits for its backoff. The
+// sign-in asks it again at once, and so up the chain. No clock is moved.
+func TestASignInAsksAgainForWhatReadsARecipeThatWaitedForIt(t *testing.T) {
+	rig := newCacheRig(t)
+	rig.parkedFor(rig.who, "a", recipeOf("issuer-plugin", "issuer", signedInCandidate), ErrSignInRequired)
+	fromA := &InputError{Slot: "session", Failure: InputSignIn}
+	above := recipeOf("second-plugin", "issuer", "candidate-b")
+	rig.parkedFor(rig.who, "b", over(above, map[string]CredentialID{"session": "a"}), fromA)
+	rig.parkedFor(rig.who, "c", over(above, map[string]CredentialID{"session": "b"}), fromA)
+	rig.parkedFor(rig.who, "of-another", over(above, map[string]CredentialID{"session": "unrelated"}), fromA)
+	rig.parkedFor(rig.who, "of-another-input", over(above, map[string]CredentialID{"key": "a", "session": "unrelated"}), fromA)
+
+	asked := rig.issuer.callCount()
+	rig.cache.SignedIn("issuer-plugin", signedInCandidate)
+	rig.settle()
+
+	require.Equal(t, asked+3, rig.issuer.callCount())
+	for _, id := range []CredentialID{"a", "b", "c"} {
+		require.True(t, rig.cache.State(rig.who.Plugin, id).Served, id)
+	}
+	for _, id := range []CredentialID{"of-another", "of-another-input"} {
+		require.False(t, rig.cache.State(rig.who.Plugin, id).Served, id)
+	}
+}
+
+// An attempt of a recipe that reads what waited for the sign-in, begun before it, may find that its input still needs one: it is made again, and
+// does not wait for its backoff.
+func TestAnAttemptOverAnInputThatBeganBeforeTheSignInIsMadeAgain(t *testing.T) {
+	rig := newCacheRig(t)
+	rig.parkedFor(rig.who, "a", recipeOf("issuer-plugin", "issuer", signedInCandidate), ErrSignInRequired)
+	rig.recipes.add(rig.who.Plugin, rig.id, over(recipeOf("second-plugin", "issuer", "candidate-b"), map[string]CredentialID{"session": "a"}))
+	held := newGate()
+	rig.issuer.script(issuerStep{hold: held, err: &InputError{Slot: "session", Failure: InputSignIn}})
+	defer held.open()
+	answer := make(chan error, 1)
+	go func() {
+		lease, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
+		if err == nil {
+			rig.cache.Release(lease)
+		}
+		answer <- err
+	}()
+	<-held.entered
+
+	rig.cache.SignedIn("issuer-plugin", signedInCandidate)
+	held.open()
+
+	require.NoError(t, <-answer)
 }

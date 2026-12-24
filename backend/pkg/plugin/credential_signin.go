@@ -30,7 +30,7 @@ import (
 //     ends what a sign-in made as it ends any lease), and wipes it: the issuer keeps what the sign-in established where the connection
 //     reads it (for AWS, the AWS CLI's token cache), and the lease proves the sign-in and nothing more;
 //  6. once it signed the connection in, asks again for the recipes of issued credentials that were parked because this plugin needed a person for that
-//     candidate (credentialhost.LeaseCache.SignedIn);
+//     candidate, and for what is made from them (credentialhost.LeaseCache.SignedIn);
 //  7. tells the windows how the sign-in ended, with the host's words of a failure, and the window that asked for it starts the
 //     connection again once it is signed in.
 //

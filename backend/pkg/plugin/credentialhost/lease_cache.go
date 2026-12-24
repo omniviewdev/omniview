@@ -310,6 +310,16 @@ func (r Recipe) Reads(id CredentialID) bool {
 	return named
 }
 
+// readsAny says whether the recipe names one of the credentials as an input.
+func (r Recipe) readsAny(ids map[CredentialID]bool) bool {
+	for _, id := range r.Inputs {
+		if ids[id] {
+			return true
+		}
+	}
+	return false
+}
+
 // InputFailure says how an input of a recipe failed an attempt, as a fixed word.
 type InputFailure string
 
@@ -1168,12 +1178,16 @@ func (c *LeaseCache) ResetAll(id CredentialID) bool {
 
 // SignedIn is Reset for what a person's sign-in has just answered: the entries, for every plugin that reads them, of the recipes that ask the plugin's
 // issuers for the candidate and that are parked because an issuer needs a person (ParkSignIn). An entry that is parked for anything else stays: a sign-in
-// changes neither a refusal, nor a target's rejection, nor an input that is gone. An attempt that is under way for such a recipe began before the sign-in
-// was made: when it finds that a sign-in is needed, it is made again and does not park the entry.
+// changes neither a refusal, nor a target's rejection, nor an input that is gone.
+//
+// What is made from such a recipe follows, up the chain: an entry whose last attempt failed because an input that is one of them needs a sign-in is
+// reset too, and not left to its backoff. An attempt that is under way for any of them began before the sign-in was made: when it finds that a sign-in
+// is needed, by its issuer or by an input, it is made again and does not park the entry or wait.
 func (c *LeaseCache) SignedIn(plugin, candidate string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, e := range c.entries {
+	answered := make(map[CredentialID]bool)
+	for key, e := range c.entries {
 		if e.recipe.Issuer.Plugin != plugin || e.recipe.Candidate != candidate {
 			continue
 		}
@@ -1182,6 +1196,25 @@ func (c *LeaseCache) SignedIn(plugin, candidate string) {
 			c.resetLocked(e)
 		case e.blocked == nil && e.flight != nil:
 			e.flight.beforeSignIn = true
+		default:
+			continue
+		}
+		answered[key.id] = true
+	}
+	// Each entry is reset once, as a reset forgets the failure that asked for it, and its attempt is marked once, so the passes end.
+	for found := len(answered) > 0; found; {
+		found = false
+		for key, e := range c.entries {
+			input, waits := e.awaitedInput()
+			switch {
+			case waits && answered[input]:
+				c.resetLocked(e)
+			case e.blocked == nil && e.flight != nil && !e.flight.beforeSignIn && e.recipe.readsAny(answered):
+				e.flight.beforeSignIn = true
+			default:
+				continue
+			}
+			answered[key.id], found = true, true
 		}
 	}
 }
@@ -1328,20 +1361,30 @@ func (c *LeaseCache) InputReplaced(id CredentialID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, e := range c.entries {
-		if slot, named := e.recipe.input(id); named && e.helpedByReplacement(slot) {
+		if _, named := e.recipe.input(id); named && e.helpedByReplacement(id) {
 			c.resetLocked(e)
 		}
 	}
 }
 
-// helpedByReplacement says whether a replacement of the credential of the input could end what the entry waits for: the issuer refused
-// the recipe for good, or the last attempt failed because that input needs a sign-in, which a replacement ends.
-func (e *entry) helpedByReplacement(slot string) bool {
+// helpedByReplacement says whether a replacement of the credential of an input could end what the entry waits for: the issuer refused
+// the recipe for good, or the last attempt failed because that credential needs a sign-in, which a replacement ends.
+func (e *entry) helpedByReplacement(id CredentialID) bool {
 	if e.parked == ParkRefused {
 		return true
 	}
+	input, waits := e.awaitedInput()
+	return waits && input == id
+}
+
+// awaitedInput is the credential that the entry's last attempt failed for, as it needs a sign-in, and false for an entry that did not fail so.
+func (e *entry) awaitedInput() (CredentialID, bool) {
 	var input *InputError
-	return e.blocked == nil && errors.As(e.failed, &input) && input.Failure == InputSignIn && input.Slot == slot
+	if e.blocked != nil || !errors.As(e.failed, &input) || input.Failure != InputSignIn {
+		return "", false
+	}
+	id, named := e.recipe.Inputs[input.Slot]
+	return id, named
 }
 
 // Close ends the cache (see Close). It returns when no goroutine of the cache is left, and a call that finds the cache closed
@@ -1934,7 +1977,7 @@ func (c *LeaseCache) landLocked(e *entry, fl *flight, issued Issued, err error, 
 	case fl.stale:
 		c.startFlightLocked(e, issueAttempt)
 		return unwanted(e, fl, issued, err)
-	case fl.beforeSignIn && err != nil && parkReason(failureOf(err)) == ParkSignIn:
+	case fl.beforeSignIn && err != nil && needsSignIn(failureOf(err)):
 		c.startFlightLocked(e, e.nextKind(c.clock.Now()))
 		return nil
 	case err != nil:
@@ -1989,6 +2032,15 @@ func parkReason(failed error) ParkReason {
 		return ParkRefused
 	}
 	return ParkNone
+}
+
+// needsSignIn says that a failed attempt ended because a person has to sign in: for the recipe's issuer, or for one of its inputs.
+func needsSignIn(failed error) bool {
+	var input *InputError
+	if errors.As(failed, &input) {
+		return input.Failure == InputSignIn
+	}
+	return errors.Is(failed, ErrSignInRequired)
 }
 
 // failureOf is the fixed answer that stands for an error of a backend or of the recipe book: nothing of the error is kept but the
