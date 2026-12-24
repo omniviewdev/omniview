@@ -5,6 +5,15 @@
     max-width: 400px;
   }
 
+  .states {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
   .wide {
     width: 100%;
     max-width: 640px;

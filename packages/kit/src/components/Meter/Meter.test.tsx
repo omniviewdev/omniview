@@ -170,6 +170,13 @@ describe('Meter props', () => {
 });
 
 describe('the Meter examples', () => {
+  it('keeps the original amounts and threshold readable beside normalized geometry', () => {
+    render(<examples.Allocation />);
+    const key = screen.getByRole('list', { name: 'Memory allocation' });
+    expect(key.textContent).toContain('29.1 GiB');
+    expect(key.textContent).toContain('25.6 GiB');
+    expect(screen.getByRole('img', { name: /29\.1 GiB.*25\.6 GiB/u })).toBeTruthy();
+  });
   it('render, and axe finds no violation in any of them', async () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
