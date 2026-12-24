@@ -17,7 +17,7 @@ import { makeNotices, manualClock as noticesClock, type Fixture } from '../core/
 import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
 import { installPopover, teardown } from '../notices/testing';
-import type { WireCredential, WireDeclarations, WireIssuer, WireStatus } from './core/types';
+import type { WireCredential, WireDeclarations, WireIssuer, WireStatus, WireSuggestion } from './core/types';
 import { revocationsOf } from './core/read';
 import { stampOf } from './core/text';
 import { createCredentialsPage } from './CredentialsPage';
@@ -2790,6 +2790,275 @@ describe('the slots of each connection', () => {
     await flush();
     return view;
   };
+
+  describe('a slot that nothing is bound to and the host suggests for', () => {
+    // The role and the region hold what a view cleans and a call must not: a mark that turns the text around.
+    const ROLE = 'urn:acme:iam::123456789012:role/deploy/a-role-with-a-name-long-enough-that-a-row-would-cut-it';
+    const REGION = 'eu\u202Ewest-1';
+    const way = (over: Partial<WireSuggestion> = {}): WireSuggestion => ({
+      action: 'create', reason: 'sign-in', credential: '', issuerPlugin: 'delta-vault', issuer: 'cluster', candidate: 'prod-profile',
+      parameters: { cluster: 'payments', region: REGION, role: ROLE }, holderPlugin: 'delta-vault', holderConnection: 'prod-profile', ...over,
+    });
+    /** A way whose settings the host takes: the twin refuses what is not printable, as the host does. */
+    const CLEAN = way({ parameters: { cluster: 'payments', region: 'eu-west-1', role: ROLE } });
+    const BIND_WAY = way({ action: 'bind', reason: 'audience', credential: 'cr-ci-token', parameters: {}, holderPlugin: '', holderConnection: '' });
+    const suggesting = (ways: readonly WireSuggestion[] = [way()], leftOut = 0): World => ({
+      ...filled(NOW),
+      issuers: [{ plugin: 'delta-vault', issuer: 'cluster', produces: 'core.bearer/v1', serving: true, reason: '', title: 'Cluster token', parameters: [{ name: 'cluster', required: true, format: '', label: 'Cluster' }, { name: 'region', required: true, format: '', label: 'Region' }, { name: 'role', required: false, format: '', label: 'Role' }], inputs: [] }],
+      candidates: { 'delta-vault/cluster': [{ key: 'prod-profile', type: 'core.bearer/v1', identityLabel: 'prod-profile', provenance: '', privilegeTier: null, targetClaims: [] }] },
+      suggestions: { 'atlas/review': [{ slot: 'deploy', ways, leftOut }] },
+    });
+    const WITH_HOLDER = [...FILLED_CONNECTIONS, connection('delta-vault', 'prod-profile', 'Payments account')];
+    const changes = (twin: Twin) => twin.calls.filter((call) => call.name === 'bind' || call.name === 'unbind' || call.name === 'createIssued');
+    /** The part of the page that shows a suggestion is loaded when it is first needed. */
+    const loaded = async (): Promise<void> => {
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      await flush();
+    };
+
+    /** The button of the way of a title. */
+    const reviewOf = (title: string | RegExp) => within(within(slotDetail()).getByRole('group', { name: title })).getByRole('button', { name: 'Review\u2026' });
+    const through = () => reviewOf(/^Sign in through .+ Payments account$/);
+
+    const openSuggested = async (world: World = suggesting()): Promise<Drawn> => {
+      const view = await openSlots(world, WITH_HOLDER);
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      return view;
+    };
+
+    it('says each way with the plugin\'s id, the connection, what it signs in as and every setting in full, and changes nothing until a person chooses', async () => {
+      const { twin } = await openSuggested(suggesting([way(), BIND_WAY], 3));
+      through();
+      const detail = slotDetail();
+      expect(reviewOf('Use ci-token')).toHaveAccessibleDescription('Use ci-token');
+      for (const said of [/delta-vault/, 'Payments account', 'prod-profile', 'payments', ROLE, 'euwest-1']) {
+        expect(within(detail).getAllByText(said).length).toBeGreaterThan(0);
+      }
+
+      expect(within(detail).getByText('3 more ways are not shown.')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(changes(twin)).toEqual([]);
+    });
+
+    it('says that the plugins state a shared sign-in and that nobody checked it, the issuing plugin\'s id on every way, and calls no way the best', async () => {
+      await openSuggested(suggesting([CLEAN, BIND_WAY]));
+      const detail = slotDetail();
+      expect(within(detail).getByText('The plugins say that the two connections sign in alike. Omniview has not checked this.')).toBeInTheDocument();
+      expect(within(detail).getAllByText(/\(delta-vault\)$/)).toHaveLength(2);
+      expect(detail.textContent).not.toMatch(/best|recommended|verified/i);
+    });
+
+    it('tells two credentials that differ by nothing else apart by their names, and counts a way it cannot name among those not shown', async () => {
+      await openSuggested(suggesting([BIND_WAY, { ...BIND_WAY, credential: 'cr-active' }, { ...BIND_WAY, credential: 'cr-nobody-lists' }], 1));
+      expect(reviewOf('Use ci-token')).toBeInTheDocument();
+      expect(reviewOf('Use deploy token')).toBeInTheDocument();
+      expect(within(slotDetail()).getByText('2 more ways are not shown.')).toBeInTheDocument();
+    });
+
+    it('holds the place of the suggestions while the host is asked, and says where there are none and where they cannot be read', async () => {
+      const { twin } = await openSlots(suggesting([]), WITH_HOLDER);
+      twin.hold('suggestions');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      expect(within(slotDetail()).getByText('Reading suggestions\u2026')).toBeInTheDocument();
+      await act(async () => {
+        twin.release('suggestions');
+      });
+      await flush();
+      expect(within(slotDetail()).getByText('Nothing is suggested for this slot.')).toBeInTheDocument();
+      twin.fail('suggestions', 'atlas', new Error('no'));
+      press('Show details of Production, slot api');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      expect(within(slotDetail()).getByText('Couldn\'t read suggestions.')).toBeInTheDocument();
+    });
+
+    it('opens nothing and chooses nothing where there is one way alone', async () => {
+      const { twin } = await openSuggested();
+      through();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(changes(twin)).toEqual([]);
+    });
+
+    it('asks the host for nothing for a slot that is bound', async () => {
+      const { twin } = await openSlots(suggesting(), WITH_HOLDER);
+      press('Show details of Production, slot api');
+      await flush();
+      expect(twin.calls.filter((call) => call.name === 'suggestions')).toEqual([]);
+    });
+
+    const saysIn = (sheet: HTMLElement, text: string | RegExp) => within(sheet).getByText(text);
+    const openWay = async (title: string | RegExp): Promise<HTMLElement> => {
+      fireEvent.click(reviewOf(title));
+      await loaded();
+      return screen.getByRole('dialog');
+    };
+
+    it('fixes the credential in the sheet of a suggestion, which says it again with why, so that no other identity can be bound than the one shown', async () => {
+      const { twin } = await openSuggested(suggesting([BIND_WAY]));
+      const sheet = await openWay('Use ci-token');
+      expect(within(sheet).queryByRole('combobox')).toBeNull();
+      saysIn(sheet, 'ci-token');
+      saysIn(sheet, 'Its issuer says it is for the server of this connection.');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([{ name: 'bind', connection: 'review', slot: 'deploy', credential: 'cr-ci-token', apply: 'next-start' }]);
+    });
+
+    it('says in the sheet that the sign-in is what the plugins state and was not checked', async () => {
+      await openSuggested(suggesting([CLEAN]));
+      saysIn(await openWay(/^Sign in through/), 'The plugins say that the two connections sign in alike. Omniview has not checked this.');
+    });
+
+    it('names a new credential after what it signs in as, and says where no role is set', async () => {
+      await openSuggested(suggesting([CLEAN, way({ parameters: { cluster: 'payments', region: 'eu-west-1' } })]));
+      expect(within(slotDetail()).getByText('No role')).toBeInTheDocument();
+      fireEvent.click(within(within(slotDetail()).getAllByRole('group', { name: /^Sign in through/ })[0]).getByRole('button', { name: 'Review\u2026' }));
+      await loaded();
+      const sheet = screen.getByRole('dialog');
+      expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveValue('prod-profile a-role-with-a-name-long-enough-that-a-row-would-cut-it eu-west-1 payments');
+    });
+
+    it('does not offer a way whose setting would draw as nothing', async () => {
+      await openSuggested(suggesting([way({ parameters: { role: 'deploy\u3164' } })]));
+      expect(within(slotDetail()).queryByRole('button', { name: 'Review\u2026' })).toBeNull();
+      expect(within(slotDetail()).getByText('1 more way is not shown.')).toBeInTheDocument();
+    });
+
+    it('binds nothing over a slot that was bound while the credential was being made, and says that one was made', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      const sheet = await openWay(/^Sign in through/);
+      twin.hold('createIssued');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []), bound('review', 'deploy', 'cr-ci-token')] } });
+      await act(async () => {
+        twin.release('createIssued');
+      });
+      await flush();
+      saysIn(sheet, 'Changed meanwhile. Now: ci-token.');
+      saysIn(sheet, 'A credential was created. It is not bound to this slot.');
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued']);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+      await flush();
+      expect(document.activeElement).toBe(slotDetail().closest('[data-cu-part="detail"]') ?? slotDetail());
+    });
+
+    it('lets neither the name nor the longest lease be changed once the credential is made', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      twin.fail('bind', 'atlas', refusal('omniview:validation', 'CREDENTIAL_GRANT_DENIED', 403, 'You did not allow it.'));
+      const sheet = await openWay(/^Sign in through/);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveAttribute('aria-disabled', 'true');
+      expect(within(sheet).getByRole('combobox', { name: /^Longest lease/ })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('asks again when a person refreshes and when a plugin starts or stops, and shows what the host says then', async () => {
+      const { twin, clock } = await openSuggested(suggesting([CLEAN]));
+      twin.set({ suggestions: {} });
+      press(/^Refresh/);
+      await flush();
+      expect(within(slotDetail()).getByText('Nothing is suggested for this slot.')).toBeInTheDocument();
+      twin.set({ suggestions: suggesting([CLEAN]).suggestions });
+      await act(async () => {
+        twin.emitInventory();
+        clock.fire(COALESCE_MS);
+      });
+      await flush();
+      expect(through()).toBeInTheDocument();
+    });
+
+    it('cancels its request when the slot is left', async () => {
+      const { twin } = await openSlots(suggesting(), WITH_HOLDER);
+      twin.hold('suggestions');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      const pending = twin.pending();
+      press('Show details of Production, slot api');
+      await flush();
+      expect(twin.pending()).toBe(pending - 1);
+    });
+
+    it('says that an issuer did not answer, and not that nothing is suggested', async () => {
+      await openSuggested({ ...suggesting(), suggestions: { 'atlas/review': [{ slot: 'deploy', ways: [], leftOut: 0, unanswered: true }] } });
+      expect(within(slotDetail()).getByText('An issuer did not answer. Refresh to ask again.')).toBeInTheDocument();
+      expect(within(slotDetail()).queryByText('Nothing is suggested for this slot.')).toBeNull();
+    });
+
+    it('creates and binds what was shown once a person confirms', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      expect(within(sheet).getByText(ROLE)).toBeInTheDocument();
+      expect(within(sheet).getByText('delta-vault', { exact: false })).toBeInTheDocument();
+      expect(changes(twin)).toEqual([]);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([
+        { name: 'createIssued', plugin: 'atlas', issuer: 'cluster', candidate: 'prod-profile', parameters: { cluster: 'payments', region: 'eu-west-1', role: ROLE } },
+        { name: 'bind', plugin: 'atlas', connection: 'review', slot: 'deploy', credential: 'issue-1', apply: 'next-start' },
+      ]);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('cleans a setting for the view and sends the host the value exactly as it said it', async () => {
+      const { twin } = await openSuggested();
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      expect(within(sheet).getByText('euwest-1')).toBeInTheDocument();
+      expect(sheet.textContent).not.toContain('\u202E');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([{ name: 'createIssued', parameters: { region: REGION } }]);
+    });
+
+    it('binds nothing when the credential cannot be created, and says why', async () => {
+      const { twin } = await openSuggested();
+      twin.fail('createIssued', 'atlas', refusal('omniview:validation', 'CREDENTIAL_CANDIDATE_INVALID', 422, 'The issuer does not offer that candidate.'));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByText('The issuer does not offer that candidate.')).toBeInTheDocument();
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued']);
+    });
+
+    it('does not create a second credential when the bind was refused and the person asks again', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      twin.fail('bind', 'atlas', refusal('omniview:validation', 'CREDENTIAL_GRANT_DENIED', 403, 'You did not allow it.'));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByText('A credential was created. It is not bound to this slot.')).toBeInTheDocument();
+      twin.fail('bind', 'atlas', undefined);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+      await flush();
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued', 'bind', 'bind']);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('creates nothing for a slot that was bound meanwhile', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      // The host's world changed and this window was told nothing: no event, no read.
+      twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []), bound('review', 'deploy', 'cr-ci-token')] } });
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByText('Changed meanwhile. Now: ci-token.')).toBeInTheDocument();
+      expect(changes(twin)).toEqual([]);
+    });
+  });
 
   const credentialBox = (sheet: HTMLElement): HTMLSelectElement => within(sheet).getByRole<HTMLSelectElement>('combobox', { name: /^Credential/ });
 

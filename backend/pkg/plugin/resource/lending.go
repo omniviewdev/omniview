@@ -151,9 +151,9 @@ func textCopy(text string) bool {
 		return true
 	}
 	for range packedLayers {
-		// What base64 writes first of a brace, a bracket, a quote, the white space before one, and of its own such text
-		// ('Z' and 'V'). It keeps the ordinary text from being decoded.
-		if text == "" || strings.IndexByte("eWICDZV", text[0]) < 0 {
+		// What base64 writes first of a brace, a bracket, a quote and the white space before one, and then of its own such
+		// text ('Z', 'V', 'S', 'Q' and 'R', and 'U' a layer on). It keeps the ordinary text from being decoded.
+		if text == "" || strings.IndexByte("eWICDZVSQRU", text[0]) < 0 {
 			return false
 		}
 		trimmed := strings.TrimRight(text, "=")

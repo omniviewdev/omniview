@@ -794,7 +794,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 	// The window was told the plugin is gone when this uninstall first unloaded it,
 	// before disposal began. Retrying an uninstall that got that far is not a new
 	// stop, so it unloads without telling the window a second time.
-	tellWindow := recovery == nil || !recovery.cleanupStarted
+	tellWindow := recovery.published || !recovery.cleanupStarted
 	if err = pm.unloadForReinstall(id, UnloadUninstalled, tellWindow); err != nil {
 		// The pre-unload ownership marker remains available for a safe retry.
 		return info, err
@@ -814,7 +814,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 		if recovery != nil && staged && !recovery.cleanupStarted {
 			_, stillStaged, ownershipErr := pm.locateUninstallRecovery(recovery)
 			if ownershipErr == nil && stillStaged {
-				ownershipErr = pm.pluginsRoot.RenameDirectoryNoReplace(filepath.Join(recovery.Stage, "plugin"), id)
+				ownershipErr = pm.pluginsRoot.RenameDirectoryNoReplace(filepath.Join(recovery.Stage, stagedPluginDirectory), id)
 				if ownershipErr == nil {
 					identity, identityErr := pm.pluginsRoot.DirectoryIdentity(id)
 					if identityErr != nil || !identity.Same(recovery.OwnedIdentity) {
@@ -851,7 +851,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 		return record.ToInfo(), apperror.Internal(errors.Join(cause, pm.persistPluginOperation(id)), "Failed to uninstall plugin").WithInstance(id)
 	}
 	if recovery != nil && canonical {
-		if err = pm.pluginsRoot.RenameDirectoryNoReplace(id, filepath.Join(recovery.Stage, "plugin")); err != nil {
+		if err = pm.pluginsRoot.RenameDirectoryNoReplace(id, filepath.Join(recovery.Stage, stagedPluginDirectory)); err != nil {
 			return restore(err, false)
 		}
 		staged = true
@@ -866,7 +866,7 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 	installSpanPhase(ctx, "persisted")
 	// The erase of the credential state kept outside the installation runs inside
 	// this step, before the recovery marker goes: see finishUninstall.
-	if err = pm.removeUninstallRecovery(recovery, func() error { return pm.completeUninstall(ctx, id) }); err != nil {
+	if err = pm.removeUninstallRecovery(recovery, func() error { return pm.completeUninstall(ctx, id, recovery.Stage) }); err != nil {
 		return restore(err, true)
 	}
 	installSpanPhase(ctx, "recovery_removed")

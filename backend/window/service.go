@@ -82,7 +82,12 @@ type windowSpec struct {
 // be called off the UI thread.
 type windowEventSink interface {
 	windowFocused(name string)
+	// windowVisibilityChanged says what the platform says of the window, which on macOS is also that another one covers it.
 	windowVisibilityChanged(name string, visible bool)
+	// windowPutAway says that the person hid or minimised the window, or has it back.
+	windowPutAway(name string, away bool)
+	// applicationPutAway says the same of the application with all its windows.
+	applicationPutAway(away bool)
 	windowBoundsChanged(name string, bounds Bounds)
 	shutdownStarted() bool
 	windowClosed(name string)
@@ -168,6 +173,8 @@ type Service struct {
 	// changed and loaded are what [Observe] is told. Guarded by mu.
 	changed func()
 	loaded  func(name string)
+	// applicationAway says that the person hid the application, with every window of it. Guarded by mu.
+	applicationAway bool
 
 	// mu guards registry, drags, shuttingDown and the restore queue. Events
 	// are emitted while holding it so their order matches the state
@@ -578,10 +585,10 @@ func (s *Service) windowFocused(name string) {
 	if !ok || s.shuttingDown {
 		return
 	}
-	shown := entry.hidden
-	entry.hidden = false
+	back := entry.away || s.applicationAway
+	entry.hidden, entry.away, s.applicationAway = false, false, false
 	if s.registry.focusedName() == name {
-		if shown {
+		if back {
 			s.changed()
 		}
 		return
@@ -597,8 +604,25 @@ func (s *Service) windowVisibilityChanged(name string, visible bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if entry, ok := s.registry.get(name); ok && entry.hidden == visible {
+	if entry, ok := s.registry.get(name); ok {
 		entry.hidden = !visible
+	}
+}
+
+func (s *Service) windowPutAway(name string, away bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, ok := s.registry.get(name); ok && entry.away != away {
+		entry.away = away
+		s.changed()
+	}
+}
+
+func (s *Service) applicationPutAway(away bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.applicationAway != away {
+		s.applicationAway = away
 		s.changed()
 	}
 }

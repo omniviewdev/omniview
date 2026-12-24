@@ -270,14 +270,18 @@ export function problemsOfIssued(issuer: IssuerFacts, draft: IssuedDraft, choice
     }
   }
 
-  // A name is trimmed as the entry form trims it (it is a name, not a value an issuer reads), and what is checked is what is sent.
-  const label = draft.label.trim();
   return {
-    label: label === '' ? ISSUED.problems.name : bytesOf(label) > maxLabel ? `Too long. Use ${String(maxLabel)} bytes or fewer.` : !printable(label) ? ISSUED.problems.line : undefined,
+    label: labelProblem(draft.label, maxLabel),
     lease: leaseProblem(draft.lease),
     parameters,
     inputs,
   };
+}
+
+/** A name is trimmed as the entry form trims it (it is a name, not a value an issuer reads), and what is checked is what is sent. */
+export function labelProblem(text: string, maxLabel: number): string | undefined {
+  const label = text.trim();
+  return label === '' ? ISSUED.problems.name : bytesOf(label) > maxLabel ? `Too long. Use ${String(maxLabel)} bytes or fewer.` : !printable(label) ? ISSUED.problems.line : undefined;
 }
 
 /** What is sent to the host for a draft that has no problem: the issuer, the candidate and the cap, the values that were given exactly as they were typed (an optional parameter nobody gave is not sent: the host refuses an empty one), the credentials for the inputs, and the name. */

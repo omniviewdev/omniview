@@ -50,6 +50,7 @@ type Binding struct {
 // Comparison is a comparison of a manifest.
 type Comparison struct {
 	Linked   *string        `json:"linked"`
+	Of       *string        `json:"of"`
 	Field    *string        `json:"field"`
 	Equals   jsontext.Value `json:"equals"`
 	Includes *string        `json:"includes"`
@@ -73,6 +74,7 @@ type Contract struct {
 
 // Linked is a linked of a manifest.
 type Linked struct {
+	Of            *string  `json:"of"`
 	Kinds         []string `json:"kinds"`
 	Relationships []string `json:"relationships"`
 	IncludeWeak   *bool    `json:"includeWeak"`
@@ -144,6 +146,7 @@ var bindingShape = objectShape(map[string]*shape{
 
 var comparisonShape = objectShape(map[string]*shape{
 	"linked":   stringShape(kindString, 256),
+	"of":       stringShape(kindString, 128),
 	"field":    stringShape(kindString, 128),
 	"equals":   stringShape(kindScalar, 256),
 	"includes": stringShape(kindString, 256),
@@ -164,6 +167,7 @@ var contractShape = objectShape(map[string]*shape{
 })
 
 var linkedShape = objectShape(map[string]*shape{
+	"of":            stringShape(kindString, 128),
 	"kinds":         listShape(16, stringShape(kindString, 256)),
 	"relationships": listShape(16, stringShape(kindString, 128)),
 	"includeWeak":   plainShape(kindBoolean),

@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
 
 // A person's choice to remove a plugin erases its credentials, which cannot be taken back. These tests cut that choice off at every change it makes, and the start that follows it, and require the plugin whole with its
@@ -202,4 +205,209 @@ func TestAnEraseThatFailsOverAnotherCopysUninstallIsOwedToTheNextStart(t *testin
 
 	assert.NotEmpty(t, h.erased.ids, "the start erases what is owed")
 	h.requireUninstalledOrWhole()
+}
+
+// A removal chosen in one copy of the home is not a choice of another: there the marker holds the plugin back until a person chooses there.
+func TestARemovalChosenInAnotherCopyOfTheHomeIsNotFinishedByItself(t *testing.T) {
+	h := heldUpdate(t)
+	h.erased.gone = true
+	_, err := h.pm.ResolveInterruptedInstall(cutPlugin, false)
+	require.Error(t, err)
+	h.erased.gone = false
+	h.rewriteMarker(archiveRecoveryName(cutPlugin), otherFiles(t))
+
+	require.NoError(t, h.start())
+
+	assert.Empty(t, h.erased.ids, "nothing is erased for a choice made elsewhere")
+	listed := h.pm.ListPlugins()
+	require.Len(t, listed, 1)
+	assert.Equal(t, plugintypes.InterruptedRemovable, listed[0].Interrupted)
+	assert.True(t, h.exists(cutPlugin), "nothing moved")
+
+	h.erased.gone = true
+	_, err = h.pm.ResolveInterruptedInstall(cutPlugin, false)
+	require.Error(t, err)
+	h.erased.gone = false
+	require.NoError(t, h.start())
+
+	assert.NotEmpty(t, h.erased.ids, "the choice made here is finished here")
+	h.requireRemovedOrWhole()
+}
+
+// keptListed are the folders the host lists as kept of the plugin that hold the file at path.
+func (h *cutHost) keptListed(path ...string) []string {
+	t := h.t
+	t.Helper()
+	listed, err := h.pm.ListKeptPluginFiles()
+	require.NoError(t, err)
+	var holding []string
+	for _, files := range listed {
+		for _, folder := range files.Folders {
+			if _, statErr := os.Stat(filepath.Join(append([]string{folder}, path...)...)); statErr == nil {
+				holding = append(holding, folder)
+			}
+		}
+	}
+	return holding
+}
+
+// foreignUninstallBesideAnInstallation is foreignUninstall where something is in the plugin's place as well, so that what the other copy had staged is moved out of the way.
+func foreignUninstallBesideAnInstallation(t *testing.T) *cutHost {
+	t.Helper()
+	h := foreignUninstall(t)
+	require.NoError(t, h.pm.pluginsRoot.MkdirAll(cutPlugin, 0o700))
+	return h
+}
+
+func TestWhatAnUninstallSetsAsideStaysAndIsListed(t *testing.T) {
+	t.Run("what was added to the staging", func(t *testing.T) {
+		h := foreignUninstall(t)
+		recovery, err := h.pm.readUninstallRecovery(cutPlugin)
+		require.NoError(t, err)
+		require.NoError(t, h.pm.pluginsRoot.WriteFile(filepath.Join(recovery.Stage, "added"), []byte("x"), 0o600))
+
+		_, err = h.pm.UninstallPlugin(cutPlugin)
+
+		require.NoError(t, err)
+		assert.Len(t, h.keptListed("added"), 1)
+	})
+
+	t.Run("what was staged beside an installation, however the uninstall is cut", func(t *testing.T) {
+		counted := foreignUninstallBesideAnInstallation(t)
+		changes := counted.cutAfter(-1)
+		_, err := counted.pm.UninstallPlugin(cutPlugin)
+		require.NoError(t, err)
+		for n := range *changes {
+			h := foreignUninstallBesideAnInstallation(t)
+			h.cutAfter(n)
+			_, _ = h.pm.UninstallPlugin(cutPlugin)
+			h.uncut()
+			require.NoError(t, h.start())
+			if recovery, readErr := h.pm.readUninstallRecovery(cutPlugin); recovery != nil || len(h.erased.ids) == 0 {
+				require.NoError(t, readErr)
+				_, err = h.pm.UninstallPlugin(cutPlugin)
+				require.NoError(t, err, "cut after %d changes", n)
+			}
+
+			require.NotEmpty(t, h.erased.ids, "cut after %d changes", n)
+			assert.Len(t, h.keptListed("plugin", "plugin.yaml"), 1, "cut after %d changes", n)
+		}
+	})
+}
+
+// What the page lists as kept says which folders the uninstall under way leaves, so that its confirm does not say that they are deleted.
+func TestTheKeptListSaysWhichFoldersAPendingUninstallLeaves(t *testing.T) {
+	h := foreignUninstall(t)
+	recovery, err := h.pm.readUninstallRecovery(cutPlugin)
+	require.NoError(t, err)
+	require.NoError(t, h.pm.pluginsRoot.WriteFile(filepath.Join(recovery.Stage, "added"), []byte("x"), 0o600))
+	require.NoError(t, h.pm.pluginsRoot.MkdirAll(filepath.Join(keptPrefix+cutPlugin+"-EARLIER", "installed"), 0o700))
+	h.erased.gone = true
+	_, err = h.pm.UninstallPlugin(cutPlugin)
+	require.Error(t, err)
+
+	listed, err := h.pm.ListKeptPluginFiles()
+
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Len(t, listed[0].Folders, 2)
+	assert.Equal(t, h.keptListed("added"), listed[0].Stays)
+}
+
+// A failed plugin with nothing installed owes its erasure all the same, to the next start too.
+func TestAnUninstallWithNothingInstalledOwesItsErasureToTheNextStart(t *testing.T) {
+	h := newCutHost(t)
+	require.NoError(t, h.install("1.0.0"))
+	require.NoError(t, h.pm.pluginsRoot.RemoveAll(cutPlugin))
+	_, err := h.pm.ReloadPlugin(cutPlugin)
+	require.Error(t, err)
+	h.erased.gone = true
+	_, err = h.pm.UninstallPlugin(cutPlugin)
+	require.Error(t, err)
+	h.erased.gone = false
+
+	require.NoError(t, h.start())
+
+	assert.NotEmpty(t, h.erased.ids)
+	assert.Empty(t, h.pm.ListPlugins())
+	require.NoError(t, h.install("3.0.0"))
+}
+
+// leftovers are the files and folders of the state folder and the plugins folder whose names begin with prefix.
+func (h *cutHost) leftovers(prefix string) []string {
+	t := h.t
+	t.Helper()
+	var names []string
+	for _, root := range []string{h.pm.stateRoot.ResolvePath(""), h.pm.pluginsRoot.ResolvePath("")} {
+		entries, err := os.ReadDir(root)
+		require.NoError(t, err)
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), prefix) {
+				names = append(names, entry.Name())
+			}
+		}
+	}
+	return names
+}
+
+func TestAStartRemovesWhatACutBeforeTheUninstallMarkerLeft(t *testing.T) {
+	installed := func() *cutHost {
+		h := newCutHost(t)
+		require.NoError(t, h.install("1.0.0"))
+		return h
+	}
+	counted := installed()
+	changes := counted.cutAfter(-1)
+	_, err := counted.pm.UninstallPlugin(cutPlugin)
+	require.NoError(t, err)
+	for n := range *changes {
+		h := installed()
+		h.cutAfter(n)
+		_, _ = h.pm.UninstallPlugin(cutPlugin)
+		h.uncut()
+
+		require.NoError(t, h.start())
+
+		if recovery, readErr := h.pm.readUninstallRecovery(cutPlugin); recovery == nil {
+			require.NoError(t, readErr)
+			assert.Empty(t, h.leftovers(".uninstall-"), "cut after %d changes", n)
+		}
+	}
+}
+
+// A removal that moves nothing keeps no folder: the page lists what is kept, and a press that is made again would add another.
+func TestARemovalThatFailsKeepsNoEmptyFolder(t *testing.T) {
+	counted := heldUpdate(t)
+	changes := counted.cutAfter(-1)
+	_, err := counted.pm.ResolveInterruptedInstall(cutPlugin, false)
+	require.NoError(t, err)
+	for m := range *changes {
+		h := heldUpdate(t)
+		asked := 0
+		h.svc.InterruptChanges(func() error {
+			if asked++; asked == m+1 {
+				return errCut
+			}
+			return nil
+		})
+		_, _ = h.pm.ResolveInterruptedInstall(cutPlugin, false)
+		h.uncut()
+
+		for _, name := range h.leftovers(keptPrefix) {
+			entries, readErr := h.pm.pluginsRoot.ReadDir(name)
+			require.NoError(t, readErr)
+			assert.NotEmpty(t, entries, "change %d failed", m)
+		}
+	}
+}
+
+// A host that dies between making a kept folder and moving into it leaves the folder empty.
+func TestAStartRemovesAKeptFolderThatHoldsNothing(t *testing.T) {
+	h := newCutHost(t)
+	require.NoError(t, h.pm.pluginsRoot.MkdirAll(keptPrefix+cutPlugin+"-AAAA", 0o700))
+	require.NoError(t, h.pm.pluginsRoot.MkdirAll(filepath.Join(keptPrefix+cutPlugin+"-BBBB", "installed"), 0o700))
+
+	require.NoError(t, h.start())
+
+	assert.Equal(t, []string{keptPrefix + cutPlugin + "-BBBB"}, h.leftovers(keptPrefix))
 }

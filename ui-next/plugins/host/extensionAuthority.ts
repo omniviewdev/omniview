@@ -1069,9 +1069,9 @@ export class ExtensionAuthority {
     return scopeKey ? { subject, scopeKey, ...(connection === undefined ? {} : { connection }), ...(resource === undefined ? {} : { resource }) } : undefined;
   }
 
-  /** The types that the linked conditions of a binding name: what an item that opens what is linked lists. */
-  linkedKinds(binding: ExtensionBinding): readonly string[] {
-    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => test.linked ?? []) ?? [];
+  /** The types that the linked conditions of a binding name, each with the plugin whose type it is when that is not the contributor: what an item that opens what is linked lists. */
+  linkedKinds(binding: ExtensionBinding): ReadonlyArray<{ readonly kind: string; readonly of?: string | undefined }> {
+    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => (test.linked === undefined ? [] : [{ kind: test.linked, of: test.of }])) ?? [];
   }
 
   /** The one read each contributor to the placements of a visit asks of the page's subject (`wantsOf`). */
@@ -1111,9 +1111,7 @@ export class ExtensionAuthority {
     }
 
     held.set(key, answer);
-    if (answer.state === 'ready') {
-      this.#reportRefused(visit, contributor, answer);
-    }
+    this.#reportRefused(visit, contributor, answer);
 
     this.#relinked(visit);
   }
@@ -1297,8 +1295,12 @@ export class ExtensionAuthority {
     this.#reanswer(lease => lease.outlet.visit === visit, this.#linkedListeners);
   }
 
-  /** An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is. */
-  #reportRefused(visit: Record<string, unknown>, contributor: string, answer: Extract<LinkedAnswer, { readonly state: 'ready' }>): void {
+  /**
+   * An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is; and so is one of whose types the page's plugin shares none with the contributor. An offer
+   * that reads a shared type beside one that is not has no fault. Nothing is said of a plugin that the page is not of: the host answers it as it answers a type that is not shared. A later answer that says neither takes what was said.
+   */
+  #reportRefused(visit: Record<string, unknown>, contributor: string, answer: LinkedAnswer): void {
+    const answered = (ask: { readonly id: string }) => (answer.state === 'ready' ? answer.asks.get(ask.id) : undefined);
     for (const lease of this.#leases.values()) {
       if (lease.outlet.visit !== visit) {
         continue;
@@ -1310,10 +1312,16 @@ export class ExtensionAuthority {
         }
 
         const uses = { contributor, load: row.binding.contributorGeneration, linked: linkedOfferOf(row.binding.declaration), when: row.rule.when };
-        const refused = wantsOf([uses]).flatMap(want => want.asks).map(ask => answer.asks.get(ask.id)?.refused).find(kind => kind !== undefined);
-        if (refused !== undefined) {
+        const asks = wantsOf([uses]).flatMap(want => want.asks);
+        const refused = asks.map(ask => answered(ask)?.refused).find(kind => kind !== undefined);
+        const owner = lease.outlet.owner;
+        const none = asks.find(ask => ask.of === owner && ask.kinds.every(kind => answered(ask)?.notLent?.includes(kind)));
+        const unshared = none?.kinds[0];
+        const why = refused !== undefined ? `${refused} is no type of ${contributor}: nothing is linked through it.`
+          : unshared !== undefined ? `${this.sourceName(owner) ?? owner} does not share ${unshared}.` : undefined;
+        if (why !== undefined) {
           this.#refused.add(row.binding);
-          this.diagnostics.failed(row.binding, 'load', undefined, `${refused} is no type of ${contributor}: nothing is linked through it.`);
+          this.diagnostics.failed(row.binding, 'load', undefined, why);
         } else if (this.#refused.delete(row.binding)) {
           // The catalogue of the contributor was not whole, or has the type now.
           this.diagnostics.forget(row.binding);
@@ -1332,7 +1340,7 @@ export class ExtensionAuthority {
     return (test) => {
       if (test.linked !== undefined) {
         // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
-        return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak);
+        return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak, test.of);
       }
 
       return !!row.peer.edge.rules?.holds(test, lease.outlet, this.#served, lease);
