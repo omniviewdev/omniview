@@ -20,7 +20,7 @@ function setup() {
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
     invalidate: () => undefined, refreshAfterReset: () => undefined, retryFailedDiscovery: () => undefined,
     catalogToken: () => undefined, dispose: () => undefined,
-    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+    instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,
   };
   const runner = createActionRunner(store);

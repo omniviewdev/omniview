@@ -328,13 +328,14 @@ function order(value: Obj, offerId: string): void {
 }
 
 /** What an offer reads through links: the types it names, the relationships it keeps them to, and whether it asks for the links of weak keys. */
-function linked(value: unknown, at: string, source: string): asserts value is Linked {
+/** `said` is how a refusal of a type of the host's names the offer, where the host has the same rule in words of its own. */
+function linked(value: unknown, at: string, source: string, said = `${at}.kinds`): asserts value is Linked {
   record(value, at, MEMBERS.linked);
   if (value.of !== undefined) anotherPlugin(value.of, `${at}.of`, source, 'to be omitted');
   names(value.kinds, `${at}.kinds`, BOUNDS.linked.kinds, BOUNDS.linked.kindsItem);
   if (value.relationships !== undefined) names(value.relationships, `${at}.relationships`, BOUNDS.linked.relationships, BOUNDS.linked.relationshipsItem);
   if (value.includeWeak !== undefined && value.includeWeak !== true) fail(`${at}.includeWeak`, 'true, or to be omitted');
-  if ((value.kinds as string[]).some(isHostType)) fail(`${at}.kinds`, 'a type of the plugin');
+  if ((value.kinds as string[]).some(isHostType)) fail(said, 'a type of the plugin');
 }
 
 /** `of` names the plugin whose types are lent: another one, since a plugin's own types are named with no `of`, and never the host. */
@@ -364,7 +365,7 @@ function offer(value: unknown, at: string, source: string): asserts value is Off
   keyList(value.requests, published ? `requests of offer "${value.id}"` : `${at}.requests`, factsOf(value), 0);
   if (value.linked !== undefined) {
     if (value.kind !== 'view' && value.kind !== 'section') fail(`linked of offer "${value.id}"`, 'this member to be omitted: only a view or a section offer reads links');
-    linked(value.linked, `${at}.linked`, source);
+    linked(value.linked, `${at}.linked`, source, published ? `linked.kinds of offer "${value.id}"` : undefined);
   }
   if (published) order(value, value.id);
   else if (value.order !== undefined) fail(`order of offer "${value.id}"`, 'this member to be omitted: only an offer at a point the host declares has an order');
@@ -533,6 +534,12 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   }
   if (offer.kind === 'menu' && offer.action.kind === 'openView' && ownerOf(offer.action.point) !== owner) {
     fail(`${at}.target`, 'the same owner as the openView destination');
+  }
+  // Only the menu of a resource has a page to open a tab of one on: an item of a bar that named such a tab would do nothing.
+  const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
+  const opened = action?.kind === 'openView' ? hostPointOf(action.point) : undefined;
+  if (opened && !(offer.kind === 'menu' && placed)) {
+    fail(`target of the binding of offer "${offer.id}"`, 'host/resource-item, the menu of the resource whose tab it opens');
   }
   from.targets.add(target);
 }

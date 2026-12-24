@@ -294,6 +294,9 @@ func NewManager(
 	if logger != nil {
 		lifecycle.SetLogger(logger.Named("lifecycle"))
 	}
+	if reading, ok := resourceController.(resourceReading); ok {
+		pm.resources = reading
+	}
 	pm.configureConnectionSharing(resourceController, boundary)
 	pm.configureCredentialSources(resourceController)
 	return pm
@@ -318,6 +321,7 @@ type pluginManager struct {
 	catalog             *Catalog
 	icons               iconCache                                 // the icons the host has described; its own lock
 	extensionInstalls   map[string]*extensionInstall              // recordsMu; bound to one runtime state machine
+	resources           resourceReading                           // the host's own reading of the resources its windows show
 	extensionsOff       bool                                      // startup-only emergency override
 	pendingArchiveState map[string]*plugintypes.PluginStateRecord // recordsMu protects durable preimages until archive commit
 
@@ -400,6 +404,9 @@ type pluginManager struct {
 
 	// borrowerStarts are the loads of plugins that waited for an owner to have an update (loadWaiting). Shutdown joins them.
 	borrowerStarts sync.WaitGroup
+	// ownersToStartFor are owners whose waiting borrowers are still to be looked for: one that a borrower's load started, and one that ran already when a borrower was stored as waiting for it. The next loadWaiting takes
+	// them. Guarded by recordsMu.
+	ownersToStartFor []string
 
 	// devTicker is the clock of the watchers of development links (extension_dev.go). Nil is a time.Ticker of devExtensionInterval: only a test holds another.
 	devTicker func() (<-chan time.Time, func())

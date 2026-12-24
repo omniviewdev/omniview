@@ -60,6 +60,8 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 			return ctx, resourcev2.ResourceType{}, errors.Join(errInventoryCatalogChanged, err)
 		}
 		c.observeReadCatalog(ctx, pluginID, target.Route, captureCatalogAdmission(ctx, generation), catalog, read)
+		// Neither the revision nor the binding says that what is held is other.
+		c.heldChanged()
 		return ctx, resourcev2.ResourceType{}, errInventoryCatalogChanged
 	}
 	current, err := c.inventoryCatalogAuthorityCurrent(ctx, generation, run)

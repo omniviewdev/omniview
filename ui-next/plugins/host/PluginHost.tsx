@@ -803,7 +803,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     return opened.status === 'refused' ? ({ ok: false, reason: opened.message } as const) : ({ ok: true } as const);
   };
 
-  const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true) };
+  const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true, actions.store) };
   const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
@@ -1563,7 +1563,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       // The object as the header's menu names it, to the items that open what is linked to it.
       menu: { plugin: entry.id, connection: readIn, reference: () => resourceReference, tab: tabId },
     };
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), graphs.page, linked);
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), graphs.page, linked, { record: evidence.record, relationships: relationshipsSource, names });
   const gone = requested && state.kind === 'not-found';
   const shown = gone
     ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
@@ -1624,21 +1624,24 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord, generation, readIn]);
 
   return (
-    <DetailPage
-      definition={definition}
-      params={route.params}
-      source={displayed}
-      notFoundAction={returnToList}
-      operationFallback={requested && !gone && view !== undefined ? DELETE_PENDING : undefined}
-      memory={memory}
-      guardedCommands={guardedCommands}
-      menuRevision={actionHeader?.revision}
-      renderStrip={outlets.renderStrip}
-      extendMenu={outlets.extendMenu}
-      hostSections={found}
-      relationships={relationships}
-      layout={layout}
-    />
+    <>
+      {outlets.follower}
+      <DetailPage
+        definition={definition}
+        params={route.params}
+        source={displayed}
+        notFoundAction={returnToList}
+        operationFallback={requested && !gone && view !== undefined ? DELETE_PENDING : undefined}
+        memory={memory}
+        guardedCommands={guardedCommands}
+        menuRevision={actionHeader?.revision}
+        renderStrip={outlets.renderStrip}
+        extendMenu={outlets.extendMenu}
+        hostSections={found}
+        relationships={relationships}
+        layout={layout}
+      />
+    </>
   );
 }
 

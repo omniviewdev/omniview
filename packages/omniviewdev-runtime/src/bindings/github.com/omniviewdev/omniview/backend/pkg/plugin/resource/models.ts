@@ -1977,38 +1977,6 @@ export class LabelTest {
 }
 
 /**
- * LabelsChange is the payload of EventLabelsChanged.
- */
-export class LabelsChange {
-    "pluginId": string;
-    "connectionId": string;
-    "key": string;
-
-    /** Creates a new LabelsChange instance. */
-    constructor($$source: Partial<LabelsChange> = {}) {
-        if (!("pluginId" in $$source)) {
-            this["pluginId"] = "";
-        }
-        if (!("connectionId" in $$source)) {
-            this["connectionId"] = "";
-        }
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new LabelsChange instance from a string or object.
-     */
-    static createFrom($$source: any = {}): LabelsChange {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new LabelsChange($$parsedSource as Partial<LabelsChange>);
-    }
-}
-
-/**
  * ObservedResourceHit contains presentation and identity, not a resource body.
  * A handle is an opaque selection receipt, never a resource grant.
  */
@@ -2607,6 +2575,129 @@ export class ScopeValuesChangedPayload {
     }
 }
 
+/**
+ * ShownAnswers are the answers about one resource: one for each label test, and the host's reading of the resource, which
+ * is nil while the host holds none of it in the asking connection.
+ */
+export class ShownAnswers {
+    "labels": LabelAnswer[];
+    "resource": ShownResource | null;
+
+    /** Creates a new ShownAnswers instance. */
+    constructor($$source: Partial<ShownAnswers> = {}) {
+        if (!("labels" in $$source)) {
+            this["labels"] = [];
+        }
+        if (!("resource" in $$source)) {
+            this["resource"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ShownAnswers instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ShownAnswers {
+        const $$createField0_0 = $$createType59;
+        const $$createField1_0 = $$createType61;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("labels" in $$parsedSource) {
+            $$parsedSource["labels"] = $$createField0_0($$parsedSource["labels"]);
+        }
+        if ("resource" in $$parsedSource) {
+            $$parsedSource["resource"] = $$createField1_0($$parsedSource["resource"]);
+        }
+        return new ShownAnswers($$parsedSource as Partial<ShownAnswers>);
+    }
+}
+
+/**
+ * ShownChange is the payload of EventShownChanged.
+ */
+export class ShownChange {
+    "pluginId": string;
+    "connectionId": string;
+    "key": string;
+
+    /** Creates a new ShownChange instance. */
+    constructor($$source: Partial<ShownChange> = {}) {
+        if (!("pluginId" in $$source)) {
+            this["pluginId"] = "";
+        }
+        if (!("connectionId" in $$source)) {
+            this["connectionId"] = "";
+        }
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ShownChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ShownChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ShownChange($$parsedSource as Partial<ShownChange>);
+    }
+}
+
+/**
+ * ShownResource is the host's reading of a resource it holds.
+ */
+export class ShownResource {
+    /**
+     * Reference is the address and the incarnation the host holds at the key.
+     */
+    "reference": resourcev2$0.ResourceReference;
+
+    /**
+     * Name is what the host calls the object: the plugin's name for it where that may be told, else its id. It is absent
+     * where it is longer than a fact may be.
+     */
+    "name"?: string;
+
+    /**
+     * Scope is "<dimension>=<value>" in the order of the type's identity dimensions, and nil where a fact could not carry it.
+     */
+    "scope": string[];
+
+    /**
+     * Version is the representation the object was served in.
+     */
+    "version"?: string;
+
+    /** Creates a new ShownResource instance. */
+    constructor($$source: Partial<ShownResource> = {}) {
+        if (!("reference" in $$source)) {
+            this["reference"] = (new resourcev2$0.ResourceReference());
+        }
+        if (!("scope" in $$source)) {
+            this["scope"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ShownResource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ShownResource {
+        const $$createField0_0 = $$createType14;
+        const $$createField2_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
+        }
+        if ("scope" in $$parsedSource) {
+            $$parsedSource["scope"] = $$createField2_0($$parsedSource["scope"]);
+        }
+        return new ShownResource($$parsedSource as Partial<ShownResource>);
+    }
+}
+
 export class SourcePageMetadata {
     "nextCursor"?: string | null;
     "count": resourcev2$0.Count;
@@ -2751,7 +2842,7 @@ export class WindowCatalog {
      * Creates a new WindowCatalog instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowCatalog {
-        const $$createField1_0 = $$createType60;
+        const $$createField1_0 = $$createType63;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("writeOnly" in $$parsedSource) {
             $$parsedSource["writeOnly"] = $$createField1_0($$parsedSource["writeOnly"]);
@@ -2783,8 +2874,8 @@ export class WindowSourcePage {
      * Creates a new WindowSourcePage instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowSourcePage {
-        const $$createField0_0 = $$createType62;
-        const $$createField1_0 = $$createType63;
+        const $$createField0_0 = $$createType65;
+        const $$createField1_0 = $$createType66;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
@@ -2856,8 +2947,11 @@ const $$createType55 = $Create.Array($$createType54);
 const $$createType56 = resourcecatalog$0.TypeOverlay.createFrom;
 const $$createType57 = resourcecatalog$0.FieldInfo.createFrom;
 const $$createType58 = $Create.Array($$createType57);
-const $$createType59 = resourcecatalog$0.WriteOnly.createFrom;
-const $$createType60 = $Create.Map($Create.Any, $$createType59);
-const $$createType61 = viewdata$0.ReadRecord.createFrom;
-const $$createType62 = $Create.Array($$createType61);
-const $$createType63 = SourcePageMetadata.createFrom;
+const $$createType59 = $Create.Array($Create.Any);
+const $$createType60 = ShownResource.createFrom;
+const $$createType61 = $Create.Nullable($$createType60);
+const $$createType62 = resourcecatalog$0.WriteOnly.createFrom;
+const $$createType63 = $Create.Map($Create.Any, $$createType62);
+const $$createType64 = viewdata$0.ReadRecord.createFrom;
+const $$createType65 = $Create.Array($$createType64);
+const $$createType66 = SourcePageMetadata.createFrom;

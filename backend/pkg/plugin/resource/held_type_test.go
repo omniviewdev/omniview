@@ -278,9 +278,12 @@ func TestHeldTypeFollowsAnInventoryReadThatRefusesTheSameRevision(t *testing.T) 
 	require.True(t, ok)
 	require.False(t, held.HiddenFromAgents())
 
+	told := 0
+	pageContextOf(t, ctrl).Observe(func() { told++ })
 	catalog.Types[0].AgentValues = resource.AgentValuesHidden
 	_, _, err = ctrl.enumerateInventory(ctx, estateTestPlugin, input, run)
 	require.ErrorIs(t, err, errInventoryCatalogChanged)
+	assert.Positive(t, told, "what is held changed under one revision")
 
 	held, ok = ctrl.HeldType(estateTestPlugin, "route", estateTestKind)
 	require.True(t, ok)

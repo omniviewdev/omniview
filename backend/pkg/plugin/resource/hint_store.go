@@ -109,10 +109,14 @@ func (c *controller) observeHintCatalog(ctx context.Context, pluginID string, ro
 		record.vetting = nil
 	}
 	record.dropChangedFlights(&catalog)
+	moved := record.connection != connection || record.catalog.Revision != catalog.Revision || record.catalog.Provider != catalog.Provider
 	record.order, record.catalog, record.connection, record.retired = order, catalog, connection, false
 	windows := record.windows()
 	c.presentationMu.Unlock()
 	emitWithdrawn(windows, at, gone)
+	if moved {
+		c.heldChanged()
+	}
 	// The ingest plans again from a catalog of another revision, also where no session reads it. Its own read is what it
 	// plans from: it would otherwise wake itself without end where a plugin answers another revision each time.
 	if revised && ctx.Value(planningReadKey{}) == nil {

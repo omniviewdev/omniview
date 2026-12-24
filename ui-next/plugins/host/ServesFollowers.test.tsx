@@ -57,8 +57,8 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQ
 }));
 
 const asked = vi.hoisted(() => ({ calls: [] as unknown[][], released: [] as unknown[][], answer: 'no', refuse: false, hold: false, held: [] as Array<(answer: string) => void> }));
-vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/labels', () => ({
-  LabelAnswers: async (...args: unknown[]) => {
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
+  askShown: async (...args: unknown[]) => {
     asked.calls.push(args);
     const tests = args[4] as unknown[];
     if (asked.refuse) {
@@ -70,12 +70,12 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/labels', () => ({
       asked.held.push(answer => {
         resolve(tests.map(() => answer));
       });
-      return promise;
+      return promise.then(labels => ({ labels, resource: null }));
     }
 
-    return tests.map(() => asked.answer);
+    return { labels: tests.map(() => asked.answer), resource: null };
   },
-  LabelRelease: async (...args: unknown[]) => {
+  releaseShown: async (...args: unknown[]) => {
     asked.released.push(args);
   },
 }));
@@ -85,6 +85,7 @@ vi.mock('./servedNeeds', () => ({
   setServed: (_: unknown, key: string, catalog: unknown) => {
     setServed(key, catalog);
   },
+  setReading: () => undefined,
 }));
 
 describe('the labels that conditions ask about', () => {
@@ -103,7 +104,7 @@ describe('the labels that conditions ask about', () => {
 
     const tell = (key: string) => {
       act(() => {
-        host.told.get('resource/labels/changed')!({ data: { pluginId: 'owner', connectionId: 'c1', key } });
+        host.told.get('resource/shown/changed')!({ data: { pluginId: 'owner', connectionId: 'c1', key } });
       });
     };
 
@@ -148,7 +149,7 @@ describe('the labels that conditions ask about', () => {
 
     const changed = (data: Record<string, unknown>) => {
       act(() => {
-        host.told.get('resource/labels/changed')!({ data });
+        host.told.get('resource/shown/changed')!({ data });
       });
     };
 

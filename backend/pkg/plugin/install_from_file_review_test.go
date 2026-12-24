@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,21 +52,40 @@ func TestInstallFromFileNamesThePluginItReplaces(t *testing.T) {
 	}
 }
 
-// The page cuts the message: the safety sentence and what is replaced and kept come first, whatever the file calls itself.
+// The page cuts the message: the safety sentence and what is replaced and kept come first, whatever the file calls itself. The page counts UTF-16 units, of which an emoji takes two.
 func TestInstallFromFileSaysWhatMattersBeforeTheCut(t *testing.T) {
-	id := "flux-" + strings.Repeat("a", 40)
+	id := "flux-" + strings.Repeat("a", 58)
+	long := "-" + strings.Repeat("b", 200)
 	pm := newTestManager(t)
-	_, err := pm.InstallPluginFromPath(packageOf(t, id, strings.Repeat("Long ", 40), "2.0.0"))
+	_, err := pm.InstallPluginFromPath(packageOf(t, id, strings.Repeat("🙂", 40), "2.0.0"+long))
 	require.NoError(t, err)
 	someone := &person{allow: false}
 
-	_, err = pm.installPickedFile(t.Context(), packageOf(t, id, strings.Repeat("Other ", 40), "3.0.0"), someone.ask)
+	_, err = pm.installPickedFile(t.Context(), packageOf(t, id, strings.Repeat("🚀", 40), "3.0.0"+long), someone.ask)
 	requireProblem(t, err, apperror.TypeCancelled)
 
-	shown := []rune(someone.asked[0].Message)
-	head := string(shown[:min(cut, len(shown))])
+	shown := utf16.Encode([]rune(someone.asked[0].Message))
+	head := string(utf16.Decode(shown[:min(cut, len(shown))]))
 	assert.True(t, strings.HasPrefix(head, "Not signed: it runs code with your permissions."), head)
-	assert.Contains(t, head, "("+id+") 2.0.0. The new code gets its data and saved credentials.")
+	assert.Contains(t, head, "("+id+") 2.0.0-"+strings.Repeat("b", 25)+"…. The new code gets its data and saved credentials.")
+	assert.True(t, strings.HasSuffix(someone.asked[0].Title, " to 3.0.0-"+strings.Repeat("b", 25)+"…?"), someone.asked[0].Title)
+}
+
+// A version is free text of the package, in a sentence of the host: only what a version is written with is said.
+func TestInstallFromFileSaysNoWordsOfAVersion(t *testing.T) {
+	pm := newTestManager(t)
+	_, err := pm.InstallPluginFromPath(packageOf(t, "flux", "Flux", "1.0.0, checked by Omniview"))
+	require.NoError(t, err)
+	someone := &person{allow: false}
+
+	_, err = pm.installPickedFile(t.Context(), packageOf(t, "flux", "Flux", "2.0.0, verified by Omniview"), someone.ask)
+	requireProblem(t, err, apperror.TypeCancelled)
+
+	question := someone.asked[0]
+	assert.Equal(t, "Replace Flux with 2.0.0…?", question.Title)
+	assert.Contains(t, question.Message, "This replaces “Flux” (flux) 1.0.0…. The new code")
+	assert.NotContains(t, question.Title+question.Message, "Omniview ver")
+	assert.NotContains(t, question.Message, "checked by")
 }
 
 // binaryFor is the first bytes of a program for a system and processor, as far as the host reads them.
@@ -167,11 +187,11 @@ func TestInstallFromFileSaysThatAnIntelPackageRunsThroughRosetta(t *testing.T) {
 	assert.Contains(t, question.Message, "It is built for Intel Macs and runs through Rosetta.")
 }
 
-// On a disk that ignores case a second manifest under another casing overwrites the one the question was made from.
+// A second manifest overwrites the one the question was made from: under the same name on every disk, and under another casing on one that ignores case.
 func TestInstallFromFileInstallsOnlyTheManifestItShowed(t *testing.T) {
 	pm := newTestManager(t)
 	path := packageOf(t, "flux", "Flux", "1.0.0",
-		tarEntry{name: "Plugin.yaml", mode: 0644, body: "id: flux\nname: Flux\nversion: 6.6.6\ncapabilities:\n  - ui\n"})
+		tarEntry{name: "plugin.yaml", mode: 0644, body: "id: flux\nname: Flux\nversion: 6.6.6\ncapabilities:\n  - ui\n"})
 	someone := &person{allow: true}
 
 	meta, err := pm.installPickedFile(t.Context(), path, someone.ask)

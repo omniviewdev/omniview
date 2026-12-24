@@ -27,6 +27,7 @@ type entity struct {
 	typ       string
 	scope     []resourcev2.ScopeEntry
 	uid       string
+	version   string
 	name      string
 	labels    map[string]string
 	hasLabels bool

@@ -1,6 +1,6 @@
 import { Button } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
-import { recommendedRelease, registryInstallation, releaseChangeBlocked, releaseVerb, type Release } from './core/catalog';
+import { recommendedRelease, registryInstallation, releaseChangeBlocked, releaseVerb, type Release, type ReleaseHistory } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import type { State } from './core/types';
 import type { Published } from './Detail';
@@ -14,8 +14,10 @@ import { StatusLane } from './StatusLane';
 
 const UNREAD = 'The registry could not be read.';
 
-/** Why no update is offered, or undefined while that is not known yet. `subject` and `release` are how the sentence names the plugin. */
-function noUpdate(published: Published, row: RowView, offered: Release | undefined, answer: { readonly isError: boolean; readonly data: unknown }, subject: string, release: string): string | undefined {
+type Answer = { readonly isError: boolean; readonly data: ReleaseHistory | undefined };
+
+/** Why no update is offered, or undefined while that is not known yet. `subject`, `release` and `versions` are how the sentence names the plugin and its list of releases. */
+function noUpdate(published: Published, row: RowView, offered: Release | undefined, answer: Answer, subject: string, release: string, versions: string): string | undefined {
   if (offered !== undefined) {
     return undefined;
   }
@@ -37,19 +39,27 @@ function noUpdate(published: Published, row: RowView, offered: Release | undefin
     return UNREAD;
   }
 
-  return answer.data === undefined ? undefined : `The registry has no newer release of ${release} yet.`;
+  if (answer.data === undefined) {
+    return undefined;
+  }
+
+  // With more releases behind the first page and none to recommend on it, the answer does not say that there is none newer.
+  return answer.data.more === true && recommendedRelease(answer.data) === undefined
+    ? `Look for a newer release in ${versions}.` : `The registry has no newer release of ${release} yet.`;
 }
 
-export default function OutdatedLane({ health, state, model, published, update, recommendation, working, ownerWorking, releaseBusy, failure, notes }: {
+export default function OutdatedLane({ health, state, model, published, registryMissing, update, recommendation, working, ownerWorking, releaseBusy, failure, notes }: {
   /** The row of the installed package, which needs an update. */
   readonly health: RowView;
   /** What the lane says of it before the registry is asked: a plugin that waits is said with the other's name. */
   readonly state: State;
   readonly model: PluginsModel;
   readonly published: Published | undefined;
+  /** The registry that the installed package came from is not configured any more. */
+  readonly registryMissing: boolean;
   /** The update of this plugin that the registry offers, and the registry's answer about it. */
   readonly update: Release | undefined;
-  readonly recommendation: { readonly isError: boolean; readonly data: unknown };
+  readonly recommendation: Answer;
   readonly working: string | undefined;
   readonly ownerWorking: string | undefined;
   /** Why no release can be changed now. */
@@ -69,9 +79,10 @@ export default function OutdatedLane({ health, state, model, published, update, 
   const ownerUpdate = ownerRelease !== undefined && ownerPackage !== undefined && releaseVerb(ownerPackage, ownerRelease) === 'Update' ? ownerRelease : undefined;
   const waits = waitsFor !== undefined;
   // While a release is being changed the versions on screen are on their way, and the registry has nothing to say of them yet.
-  const reason = published === undefined || working !== undefined || ownerWorking !== undefined ? undefined : waits
-    ? owner === undefined ? undefined : noUpdate(published, owner, ownerUpdate, ownerRecommendation, ownerName, ownerName)
-    : noUpdate(published, health, update, recommendation, 'this plugin', 'it');
+  const reason = registryMissing ? 'The registry this plugin came from is not set up here.'
+    : published === undefined || working !== undefined || ownerWorking !== undefined ? undefined : waits
+      ? owner === undefined ? undefined : noUpdate(published, owner, ownerUpdate, ownerRecommendation, ownerName, ownerName, `the versions of ${ownerName}`)
+      : noUpdate(published, health, update, recommendation, 'this plugin', 'it', 'Versions');
 
   return (
     <>
