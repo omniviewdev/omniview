@@ -13,7 +13,8 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
-import { acme, answering, widgetPage, WIDGETS } from '../testing';
+import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
+import type { TabsStore } from '../../shell/core/tabs';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ExtensionEdge, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 import { runDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
@@ -231,7 +232,7 @@ const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acm
 /** The route of the host's page of the object `id` of `type`, in the bay `east`. */
 const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
-function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority) {
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session']) {
   // The window mounts one host of menus, which the menu of a tree's row is drawn in.
   const connections: ConnectionsApi = {
     ...unusedVerbs,
@@ -242,7 +243,7 @@ function show(link: HostRoute, client = new QueryClient({ defaultOptions: { quer
   };
   const host = (
     <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(graph === undefined ? {} : { graph })} {...(problemsService === undefined ? {} : { problemsService })}
-      {...(authority === undefined ? {} : { connections })}
+      {...(authority === undefined ? {} : { connections })} {...(session === undefined ? {} : { session })}
       terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
   );
   const view = render(
@@ -640,18 +641,15 @@ describe('the schema page of one object', () => {
   it.each([
     ['the plugin cannot read by its ID', 'cogs', 'This plugin cannot read one object of this type by its ID, so its values are not shown.'],
     ['is marked sensitive', 'vaults', 'This type is marked sensitive, so its values are not shown.'],
-  ])('names an object of a type that %s, says why it shows no more, and reads no part of its body', async (_case, type, notice) => {
+  ])('names an object of a type that %s, says why it shows no more, and reads nothing', async (_case, type, notice) => {
     const graph = related();
     show(objectAt(type), undefined, graph.sources);
     expect(await screen.findByText(notice, undefined, LONG)).toBeVisible();
-    // A source that sent a body to a reader that takes none would still have none of it drawn.
-    await object(whole(type, 'alpha', map({ note: text('hand-written') })));
     expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
     expect(pair('bay')).toHaveTextContent('east');
     expect(sections()).toEqual(['identity']);
-    expect(document.body.textContent).not.toContain('hand-written');
     expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
-    expect(opens()).toEqual([expect.objectContaining({ projection: { noBody: true } })]);
+    expect(opens()).toEqual([]);
     expect(reads()).toEqual([]);
     // A live neighbourhood is read from the plugin's collections.
     await act(async () => {
@@ -676,7 +674,7 @@ describe('the schema page of one object', () => {
     await waitFor(() => {
       expect(section('host/findings').textContent).toContain('Vault is open');
     }, LONG);
-    expect(opens()).toEqual([expect.objectContaining({ projection: { noBody: true } })]);
+    expect(opens()).toEqual([]);
   });
 
   it('draws no value of an object that its source read only partly', async () => {
@@ -2093,11 +2091,20 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     expect(await screen.findByRole('menuitem', { name: 'Spin up' }, LONG)).toBeVisible();
   });
 
-  it('offers no Delete and no menu of an object that is gone', async () => {
+  it('offers no Delete and no menu of an object that is gone, and its tab is about no object', async () => {
     deletable();
     holds('valves');
-    show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    let tabs: TabsStore | undefined;
+    const session = startedOn(entries)!;
+    show(objectAt('valves'), undefined, undefined, undefined, await offered(), { ...session, attach: (parts) => {
+      tabs = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } });
+    const about = () => tabs!.getSnapshot().tabs[tabs!.getSnapshot().active!]?.face.context?.resourceKey;
     await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await waitFor(() => {
+      expect(about()).toBe('address-alpha');
+    }, LONG);
     expect(await screen.findByRole('button', { name: 'Delete' }, LONG)).toBeVisible();
     await screen.findByRole('button', { name: /^More actions for/ }, LONG);
     const state = { phase: 'not-found', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
@@ -2105,8 +2112,23 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
       expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+      expect(about()).toBeUndefined();
     }, LONG);
     expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+  });
+
+  it.each([
+    ['cannot be read by its ID', 'cogs'],
+    ['is marked sensitive', 'vaults'],
+  ])('reads the identity of an object of a type that %s where the type has Delete, and no part of its body', async (_case, type) => {
+    deletable();
+    show(objectAt(type), undefined, undefined, undefined, await offered());
+    // A source that sent a body to a reader that takes none would still have none of it drawn.
+    await object(revisioned(whole(type, 'alpha', map({ note: text('hand-written') }))));
+    expect(await screen.findByRole('button', { name: 'Delete' }, LONG)).toBeVisible();
+    expect(opens()).toEqual([expect.objectContaining({ projection: { noBody: true } })]);
+    expect(document.body.textContent).not.toContain('hand-written');
+    expect(sections()).toEqual(['identity']);
   });
 
   it('reads the identity alone of a sensitive object, and gives it the points and Delete with no value', async () => {

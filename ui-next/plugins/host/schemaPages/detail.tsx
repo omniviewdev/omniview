@@ -12,7 +12,7 @@ import type { WindowActionHost } from '../actions/host';
 import type { ConnectionNames } from '../connectionName';
 import type { HostConnections } from '../connections';
 import { routeKey, textParamsOf, type PluginSource } from '../contributions';
-import { useOwnerOutlets } from '../DetailOutlets';
+import { PAGE_POINTS, useOwnerOutlets, useResourceOffers } from '../DetailOutlets';
 import { linkedPageOf, useDetailCommands, useHostDeleteEntry } from '../detailResource';
 import type { PageFrames } from '../frameLifetime';
 import { useGraphShow, type Graphs } from '../graphHost';
@@ -38,7 +38,8 @@ import { CatalogRead, SchemaState, useSchemaType } from './type';
 import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. The values of a sensitive
-// type are not the host's to show, nor are those of a type whose plugin cannot read one object by its ID: the page of either names the object from its route, says why it shows no more, and reads the record's identity alone, no part of its body. Of a
+// type are not the host's to show, nor are those of a type whose plugin cannot read one object by its ID: the page of either names the object from its route, says why it shows no more, and reads no part of its body: the record's identity alone, where
+// something can be done with the object (an action, a Delete or a plugin's entry), and else nothing. Of a
 // record that was read only partly it draws no value either. The record is given to what a plugin's detail page gives its own: the actions and the Delete of the object (`detailResource.ts`) and the host's points of a resource. Where the plugin
 // declares an update of the type, the object can be edited (`ObjectEditorHold`, the host's apply); where it cannot, the page says why. The schema is read by the Raw tab and by an edit alone.
 
@@ -84,9 +85,12 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const graph = graphs.window;
   const address: ResourceAddress = { provider: target.provider, authority: target.authority, type: type.type, ...object };
   const withheld = type.history?.sensitive === true ? SENSITIVE : type.queryDimensions.some(({ selectsId }) => selectsId === true) ? undefined : NOT_BY_ID;
+  // Of an object whose values are not shown, the identity is read for what is done with it alone: a read of a sensitive object is one its cluster can log, and one of an object with no read by ID is a read of its whole collection.
+  const offered = useResourceOffers(...PAGE_POINTS);
+  const used = withheld === undefined || offered || type.capabilities.some(({ operation }) => operation === 'delete' || operation === 'action');
   // The catalog held here may be older than the host's: the host is told what it has to find in its own, at every open of an object whose values are drawn.
   const { data: record, state, refresh } = useBinding(
-    { source: 'object', plugin, subject: { route: { connection }, reference: { address } }, ...(withheld === undefined ? { require: 'pointNotSensitive' as const } : {}) },
+    !used ? undefined : { source: 'object', plugin, subject: { route: { connection }, reference: { address } }, ...(withheld === undefined ? { require: 'pointNotSensitive' as const } : {}) },
     withheld === undefined ? undefined : IDENTITY_ONLY,
   );
   const notice = withheld ?? (record !== undefined && !readWhole(record) ? PARTIAL : undefined);
@@ -245,9 +249,9 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   }, [name, title, visual, pluginName, connectionName, contribution, target, type, plugin, connection]);
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
-    const about = detailAbout(() => record) ?? listAbout(target);
+    const about = detailAbout(recordOf) ?? listAbout(target);
     frames.publish(routeKey(route), { ...face, ...(about === undefined ? {} : { about: { ...about, connection } }) });
-  }, [frames, route, face, record, target, connection, generation]);
+  }, [frames, route, face, recordOf, target, connection, generation]);
 
   return (
     <>
