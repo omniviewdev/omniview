@@ -1,6 +1,6 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
-import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -30,11 +30,15 @@ const NO_LINKS = Object.freeze({ state: 'unavailable' as const });
 function UnlinkedPage({ authority, visit }: { readonly authority: ExtensionAuthority; readonly visit: Record<string, unknown> }): null {
   const subscribe = useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]);
   const wanted = useSyncExternalStore(subscribe, () => JSON.stringify(authority.linkedWants(visit)));
-  useLayoutEffect(() => {
+  // Passive, as the follower's effects are: what the follower that goes clears on its way is gone before this is said, and what is said here is withdrawn before the follower that comes reads.
+  useEffect(() => {
     for (const { contributor, load } of JSON.parse(wanted) as LinkedWant[]) {
       authority.setLinked(visit, contributor, load, NO_LINKS);
     }
   }, [authority, visit, wanted]);
+  useEffect(() => () => {
+    authority.clearLinked(visit);
+  }, [authority, visit]);
   return null;
 }
 
