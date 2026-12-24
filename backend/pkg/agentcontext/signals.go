@@ -179,7 +179,9 @@ func (v *View) signalsOf(ctx context.Context, gate Gate, out *answer) error {
 	if current() != nil {
 		for _, shown := range []*answerSubject{out.Subject, out.Focus} {
 			if shown != nil && shown.Signals != nil {
-				shown.Signals = &answerSignals{NotRead: whyRecordGone}
+				gone := new(answerSignals)
+				gone.NotRead = whyRecordGone
+				shown.Signals = gone
 			}
 		}
 	}
@@ -199,7 +201,8 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 			out.MoreSignals++
 			continue
 		}
-		value := answerValue{Signal: held.ID, Unit: shownID(held.Unit), Value: held.Value}
+		var value answerValue
+		value.Signal, value.Unit, value.Value = held.ID, shownID(held.Unit), held.Value
 		if content(held.Plugin) {
 			value.Name = shownText(held.Name)
 		}
@@ -214,7 +217,8 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 		out.Values = append(out.Values, value)
 	}
 	for _, held := range facts.Events {
-		event := answerEvent{Age: ageOf(now, held.At), Severity: held.Severity, Count: held.Count}
+		var event answerEvent
+		event.Age, event.Severity, event.Count = ageOf(now, held.At), held.Severity, held.Count
 		if !held.At.IsZero() {
 			event.At = held.At.UTC().Format(time.RFC3339)
 		}

@@ -301,7 +301,7 @@ func (f *checkFollower) publish(pass checkPass) {
 	newPart = newPart || pass.part && pass.whole && len(gone) != 0
 	// Asked before the publication, which judges the new versions: afterwards nothing says what had a badge.
 	badged := f.badged(replaced)
-	removed, dropped, entered := f.record(pass, gone)
+	removed, dropped := f.record(pass, gone)
 	switch {
 	case newPart:
 		f.writer.partial(subjectsOf(pass.rows))
@@ -325,7 +325,7 @@ func (f *checkFollower) publish(pass checkPass) {
 	switch {
 	case f.conn.settled(f.typ) || badged || withheld:
 		f.conn.host.findingsChanged(f.conn.key)
-	case entered:
+	case f.entered(pass.rows):
 		// An object that the checks found nothing on is told of too: until now it was not judged.
 		f.conn.host.notify(f.conn.key)
 	}
@@ -411,12 +411,11 @@ func (f *checkFollower) difference(pass checkPass) ([]checks.Subject, []checkRow
 	return changed, replaced, gone
 }
 
-// record makes the rows those of a pass, and answers the subject keys that no address holds any more, the members that
-// no row holds any more and whether an object came in. Only the follower's goroutine writes rows and keys: it reads them
-// without mu, and a badge reads rows under it.
-func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourceMember, bool) {
+// record makes the rows those of a pass, and answers the subject keys that no address holds any more and the members
+// that no row holds any more. Only the follower's goroutine writes rows and keys: it reads them without mu, and a
+// badge reads rows under it.
+func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourceMember) {
 	var dropped []sourceMember
-	entered := false
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.rows == nil {
@@ -442,16 +441,7 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 	}
 	for address, row := range pass.rows {
 		before, known := f.rows[address]
-		same := known && sameObject(before.subject.Reference.Incarnation, row.subject.Reference.Incarnation)
-		// Another object under the name: the one that was held is gone.
-		if known && !same {
-			f.rememberLocked(address, before.subject.Reference.Incarnation)
-		}
-		if same {
-			row.since = before.since
-		} else {
-			row.since, entered = f.published+1, true
-		}
+		f.enterLocked(address, before, known, &row)
 		if !known || before.subject.Key != row.subject.Key {
 			if known {
 				release(before.subject.Key)
@@ -471,7 +461,31 @@ func (f *checkFollower) record(pass checkPass, gone []string) ([]string, []sourc
 			removed = append(removed, key)
 		}
 	}
-	return removed, dropped, entered
+	return removed, dropped
+}
+
+// enterLocked marks a row that comes to an address with the publication that brought its object in. f.mu is held.
+func (f *checkFollower) enterLocked(address string, before checkRow, known bool, row *checkRow) {
+	if known && sameObject(before.subject.Reference.Incarnation, row.subject.Reference.Incarnation) {
+		row.since = before.since
+		return
+	}
+	// Another object under the name: the one that was held is gone.
+	if known {
+		f.rememberLocked(address, before.subject.Reference.Incarnation)
+	}
+	row.since = f.published + 1
+}
+
+// entered says whether the publication that just ended brought an object in. Only the follower's goroutine calls it,
+// which alone writes rows.
+func (f *checkFollower) entered(rows map[string]checkRow) bool {
+	for address := range rows {
+		if f.rows[address].since == f.published {
+			return true
+		}
+	}
+	return false
 }
 
 // settled takes the transitions that reached the sink while the type was being published, when its badge was hidden.

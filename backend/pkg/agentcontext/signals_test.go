@@ -182,7 +182,8 @@ func TestOnlyTheSubjectAndTheFocusSayTheirSignalsAndAWatchReadsNone(t *testing.T
 
 		assert.Len(t, r.signalRequests(), 2)
 		assert.Contains(t, at(tree, "focus"), "signals")
-		picked := entries(t, tree, "selection", "subjects")[0].(members)
+		picked, ok := entries(t, tree, "selection", "subjects")[0].(members)
+		require.True(t, ok)
 		assert.NotContains(t, picked, "signals")
 		r.view.Close()
 	})
@@ -215,9 +216,11 @@ func TestTheTextsOfEventsAreRedactedAndCut(t *testing.T) {
 
 	assert.NotContains(t, body, blob[:40])
 	assert.NotContains(t, body, "hunter2")
-	event := entries(t, tree, "subject", "signals", "events")[1].(members)
+	event, ok := entries(t, tree, "subject", "signals", "events")[1].(members)
+	require.True(t, ok)
 	assert.Equal(t, "two lines", event["reason"])
-	message := event["message"].(string)
+	message, ok := event["message"].(string)
+	require.True(t, ok)
 	assert.LessOrEqual(t, len(message), maxEventBytes)
 	assert.Greater(t, len(message), maxEventBytes-8, "a long message is cut, not left out")
 	assert.Equal(t, "not known", event["age"])

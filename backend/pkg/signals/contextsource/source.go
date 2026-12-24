@@ -156,42 +156,33 @@ func fill(held []agentcontext.SignalValue, claims []hub.Claim, asked []int, answ
 		}
 		return denied
 	}
-	answered := make(map[int]bool, len(asked))
-	for _, none := range answer.NoData {
-		i := asked[none.Signal]
+	answered := make([]bool, len(held))
+	// take puts what the source says of one signal: a value, or why there is none.
+	take := func(i int, status signals.Status, frame *signals.Frame) {
 		answered[i] = true
-		switch status := answer.Frames[none.Frame].Meta.Status; status {
-		case signals.StatusMissing:
-		case signals.StatusDenied:
+		switch {
+		case status == signals.StatusDenied:
 			denied[i] = true
-		default:
+		case status == signals.StatusOK && frame != nil:
+			setValue(&held[i], frame)
+		case status != signals.StatusOK && status != signals.StatusMissing:
 			held[i].NotRead = string(status)
 		}
+	}
+	for _, none := range answer.NoData {
+		take(asked[none.Signal], answer.Frames[none.Frame].Meta.Status, nil)
 	}
 	for f := range answer.Frames {
 		frame := &answer.Frames[f]
 		if frame.Meta.Status != signals.StatusOK || frame.Meta.Kind != signals.KindNumeric || frame.Rows == 0 {
 			continue
 		}
-		value, status, observed := &frame.Fields[numericValue], &frame.Fields[numericStatus], &frame.Fields[numericObservedAt]
-		i := slices.IndexFunc(claims, func(claim hub.Claim) bool { return claim.Descriptor.ID == value.Name })
+		i := slices.IndexFunc(claims, func(claim hub.Claim) bool { return claim.Descriptor.ID == frame.Fields[numericValue].Name })
 		// A frame of another source than the one that was looked at is not shown: nothing says that it may be.
 		if i < 0 || frame.Meta.Source != claims[i].Descriptor.Source {
 			continue
 		}
-		answered[i] = true
-		switch word := signals.StatusFromCode(int(status.Codes[0])); {
-		case word == signals.StatusDenied:
-			denied[i] = true
-		case word != signals.StatusOK && word != signals.StatusMissing:
-			held[i].NotRead = string(word)
-		case word == signals.StatusOK && !value.IsNull(0):
-			number := value.Numbers[0]
-			held[i].Value = &number
-			if !observed.IsNull(0) {
-				held[i].ObservedAt = time.UnixMicro(observed.TimeAt(0))
-			}
-		}
+		take(i, signals.StatusFromCode(int(frame.Fields[numericStatus].Codes[0])), frame)
 	}
 	// A signal that nothing of the answer is about was not read.
 	for _, i := range asked {
@@ -200,6 +191,19 @@ func fill(held []agentcontext.SignalValue, claims []hub.Claim, asked []int, answ
 		}
 	}
 	return denied
+}
+
+// setValue puts the value of the one row of a numeric frame, and when the source measured it.
+func setValue(held *agentcontext.SignalValue, frame *signals.Frame) {
+	value, observed := &frame.Fields[numericValue], &frame.Fields[numericObservedAt]
+	if value.IsNull(0) {
+		return
+	}
+	number := value.Numbers[0]
+	held.Value = &number
+	if !observed.IsNull(0) {
+		held.ObservedAt = time.UnixMicro(observed.TimeAt(0))
+	}
 }
 
 // The places of the fields of a numeric frame.
