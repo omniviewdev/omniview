@@ -405,8 +405,9 @@ func (s *Store) LoadMCPRelayConfig(out any) (bool, error) {
 }
 
 // LoadEarlierMCPRelayConfig decodes into out the document that v0.36.0 saved over
-// the one last written for it. found is false while it has saved none.
-func (s *Store) LoadEarlierMCPRelayConfig(out any) (bool, error) {
+// the one last written for it, and that one into written. found is false while it
+// has saved none.
+func (s *Store) LoadEarlierMCPRelayConfig(out, written any) (bool, error) {
 	found := false
 	err := s.db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket(mcpBucket)
@@ -415,10 +416,15 @@ func (s *Store) LoadEarlierMCPRelayConfig(out any) (bool, error) {
 			return nil
 		}
 		found = true
+		if last := b.Get([]byte(mcpRelayWrittenKey)); last != nil {
+			if err := json.Unmarshal(last, written); err != nil {
+				return err
+			}
+		}
 		return json.Unmarshal(data, out)
 	})
 	if err != nil {
-		return false, fmt.Errorf("load mcp relay config of an earlier release: %w", err)
+		return found, fmt.Errorf("load mcp relay config of an earlier release: %w", err)
 	}
 	return found, nil
 }

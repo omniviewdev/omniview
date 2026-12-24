@@ -77,7 +77,7 @@ describe('the notice that saved rules refuse agents', () => {
 
     expect(made.shown()).toHaveLength(1);
     expect(made.latest()).toMatchObject({ title: 'The agent server is off', severity: 'warning', initiator: 'system' });
-    expect(made.latest()?.text).toBe('An earlier version changed agent access. What it blocked or turned off stays so. Check it, then turn the server on.');
+    expect(made.latest()?.text).toBe('An earlier version changed agent access. Check what agents may reach, then turn the server on.');
     await made.set([taken]);
     expect(made.shown()).toHaveLength(1);
     made.notices.store.run(made.latest()?.id ?? '', 'agent-access');

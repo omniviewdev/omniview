@@ -37,7 +37,7 @@ function detailOf(rows: readonly AgentAccessRow[]): string {
 const EARLIER_NOTICE = {
   key: 'agent-access/earlier',
   title: 'The agent server is off',
-  detail: 'An earlier version changed agent access. What it blocked or turned off stays so. Check it, then turn the server on.',
+  detail: 'An earlier version changed agent access. Check what agents may reach, then turn the server on.',
 } as const;
 
 export const AGENT_ACCESS_NOTICE = {
