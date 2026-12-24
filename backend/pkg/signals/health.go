@@ -121,9 +121,9 @@ func testVerdict(result *signals.TestResult) verdict {
 	return verdict{good: false, failed: class}
 }
 
-// recordLocked writes what an answer said of a source. waiting are the pairs that the answer was for, of which a failure
-// keeps the connections.
-func (h *Hub) recordLocked(id SourceID, heard verdict, waiting []*demand) {
+// recordLocked writes what an answer said of a source. stopped is the connection that the answer was read for, which a
+// failure keeps, and nil for a test.
+func (h *Hub) recordLocked(id SourceID, heard verdict, stopped *access.Key) {
 	if h.closed || (!heard.good && heard.failed == "") {
 		return
 	}
@@ -146,14 +146,12 @@ func (h *Hub) recordLocked(id SourceID, heard verdict, waiting []*demand) {
 		}
 		health.Class = heard.failed
 		health.Failures++
-		for _, p := range waiting {
-			switch {
-			case slices.Contains(health.Stopped, p.key.owner):
-			case len(health.Stopped) < MaxStoppedConnections:
-				health.Stopped = append(health.Stopped, p.key.owner)
-			default:
-				health.StoppedCut = true
-			}
+		switch {
+		case stopped == nil || slices.Contains(health.Stopped, *stopped):
+		case len(health.Stopped) < MaxStoppedConnections:
+			health.Stopped = append(health.Stopped, *stopped)
+		default:
+			health.StoppedCut = true
 		}
 	}
 	h.healthChangedLocked()

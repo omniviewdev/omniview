@@ -170,15 +170,17 @@ func (h *Hub) timeoutLocked(j *job) {
 		h.describedLocked(j.catalog, signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, ClassDeadline)
 		return
 	}
-	h.recordLocked(j.source(), verdict{good: false, failed: ClassDeadline}, j.pairs)
+	h.recordSamplesLocked(j, verdict{good: false, failed: ClassDeadline})
 	for _, p := range j.pairs {
 		h.settleLocked(p, nil, ClassDeadline)
 	}
 }
 
-// source is what a job of samples reads: the pairs of one share a source.
-func (j *job) source() SourceID {
-	return SourceID{Provider: j.key, Datasource: j.pairs[0].key.source.DatasourceUID}
+// recordSamplesLocked writes what a job of samples heard of its source. The pairs of one share a source and the
+// connection that it is read for.
+func (h *Hub) recordSamplesLocked(j *job, heard verdict) {
+	read := &j.pairs[0].key
+	h.recordLocked(SourceID{Provider: j.key, Datasource: read.source.DatasourceUID}, heard, &read.owner)
 }
 
 // A turn is charged to the principal whose oldest eligible demand seeds the call. Other principals
@@ -440,7 +442,7 @@ func (h *Hub) run(j *job) {
 		for _, p := range j.pairs {
 			h.settleLocked(p, results[p.key.resultKey()], failure)
 		}
-		h.recordLocked(j.source(), heard, j.pairs)
+		h.recordSamplesLocked(j, heard)
 	}
 	j.retire()
 	h.scheduleLocked()

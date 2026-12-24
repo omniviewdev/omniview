@@ -73,8 +73,8 @@ func TestAWindowIsToldOfTheHealthAndNobodyElse(t *testing.T) {
 			"a plugin":        invocation.ForPlugin(hubtest.Alpha).Context(t.Context()),
 			"the host":        invocation.HostContext(t.Context()),
 		} {
-			answer, err := service.SourceHealth(ctx)
-			requireRefusal(t, err, "FORBIDDEN", hub.ClassDenied)
+			answer, refused := service.SourceHealth(ctx)
+			requireRefusal(t, refused, "FORBIDDEN", hub.ClassDenied)
 			assert.Nil(t, answer, caller)
 		}
 

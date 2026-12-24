@@ -167,12 +167,12 @@ func TestOnlyAFailureOfTheSourceMarksIt(t *testing.T) {
 		"the plugin failed":    {failing(codes.Internal), hub.ClassFailed},
 		"rows sign-in refused": {rows(signals.StatusDenied), hub.ClassDenied},
 		// What the caller did, and what the source rightly refuses of a query, says nothing of the source.
-		"canceled":           {failing(codes.Canceled), ""},
-		"a wrong query":      {failing(codes.InvalidArgument), ""},
-		"not served":         {failing(codes.Unimplemented), ""},
-		"not known":          {failing(codes.NotFound), ""},
-		"too much asked":     {failing(codes.ResourceExhausted), ""},
-		"rows of a failure":  {rows(signals.StatusFailed), ""},
+		"canceled":            {failing(codes.Canceled), ""},
+		"a wrong query":       {failing(codes.InvalidArgument), ""},
+		"not served":          {failing(codes.Unimplemented), ""},
+		"not known":           {failing(codes.NotFound), ""},
+		"too much asked":      {failing(codes.ResourceExhausted), ""},
+		"rows of a failure":   {rows(signals.StatusFailed), ""},
 		"rows that are wrong": {rows(signals.StatusInvalidMapping), ""},
 		"nothing at all": {func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
 			return signals.QueryResponse{}, nil
@@ -248,7 +248,7 @@ func TestASourceThatDoesNotAnswerIsListedWithNoOtherRead(t *testing.T) {
 		assert.Equal(t, 1, got.Failures)
 		advance(time.Hour)
 		assert.Len(t, h.alpha.Queries(), 1, "the host reads no source to learn its health")
-		assert.Len(t, sent(h.alpha), 0)
+		assert.Empty(t, sent(h.alpha))
 		same, _ := h.of(t, "ds-cpu")
 		assert.Equal(t, got, same, "the late answer is not written")
 	})
@@ -256,7 +256,7 @@ func TestASourceThatDoesNotAnswerIsListedWithNoOtherRead(t *testing.T) {
 
 func TestAnAnswerThatComesAfterAChangeIsNotWritten(t *testing.T) {
 	for name, change := range map[string]func(t *testing.T, h *health){
-		"a new sign-in": func(_ *testing.T, h *health) { h.hub.Retire(hubtest.Alpha, "") },
+		"a new sign-in":        func(_ *testing.T, h *health) { h.hub.Retire(hubtest.Alpha, "") },
 		"a changed connection": func(_ *testing.T, h *health) { h.hub.Retire(hubtest.Alpha, connection) },
 		"a saved datasource": func(t *testing.T, h *health) {
 			_, err := h.do(t, signals.ConfigureRequest{Save: &signals.Datasource{
