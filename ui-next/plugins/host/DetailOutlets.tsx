@@ -127,8 +127,8 @@ function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[], page: stri
  * The object of a header's menu, the same for as long as it is the same object: a page names it anew with every version, and an open menu is of the object. Its reference is the newest one.
  */
 function useSameObject(object: LinkedObject | undefined): LinkedObject | undefined {
-  const reference = object?.reference();
-  const key = object && JSON.stringify([object.plugin, object.connection, reference?.address, reference?.incarnation, object.tab]);
+  // What is written of the object is what tells it from another: functions are not written.
+  const key = object && JSON.stringify([object, object.reference()]);
   const newest = useRef(object);
   useLayoutEffect(() => {
     newest.current = object;

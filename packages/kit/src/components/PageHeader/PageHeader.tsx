@@ -4,9 +4,9 @@ import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
 import type { KindTileTone } from '../KindTile';
-import { followedMenu, latestItems } from '../Menu/following';
+import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
-import { withheldItems } from '../Menu/withheld';
+import { withheldMenuItems } from '../Menu/withheld';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
@@ -109,7 +109,10 @@ export type PageHeaderProps = {
    * and one that is chosen runs what the header was last given.
    */
   readonly menuRevision?: string | undefined;
-  /** An item was chosen in an open command menu that the commands no longer offer, or offer as unavailable: nothing was done. */
+  /**
+   * An item was chosen in an open command menu that the commands no longer offer, or offer as unavailable: nothing was done. The header says nothing itself, so a page that does not pass this refuses the choice without a word: pass it, and
+   * tell the person that nothing was done.
+   */
   readonly onMenuRefused?: (() => void) | undefined;
   /**
    * What a caller adds to the overflow menu: after every item of the header's own and behind one separator, so that it can neither reorder nor remove them. `present` is known while the header renders and says that `items` has something to add, so that a
@@ -169,7 +172,7 @@ function useCommandMenu(menu: CommandMenu, revision: string): string {
   });
   return useMenu(() => {
     const now = () => latest.current.build();
-    const bound = () => latestItems(now(), now, () => latest.current.onRefused?.());
+    const bound = () => latestMenuItems(now(), now, () => latest.current.onRefused?.());
     const { added } = latest.current;
     const own = bound();
     return followedMenu(added === undefined ? own : added(own), ({ restate }) => {
@@ -194,7 +197,7 @@ function useCommandMenu(menu: CommandMenu, revision: string): string {
 function Overflow({ title, entries, visible, extend, menuRevision, onRefused, onOpen }: OverflowProps) {
   const name = `More actions for ${title}`;
   const id = useCommandMenu({
-    // What is chosen was found in these entries just now (`latestItems`), so it is one of them.
+    // What is chosen was found in these entries just now (`latestMenuItems`), so it is one of them.
     build: () => overflowItems(entries, visible, (key) => {
       entries.find((candidate) => candidate.id === key)?.onSelect?.();
     }),
@@ -225,7 +228,7 @@ function Labelled({ command, variant, tone, menuRevision, onRefused }: {
   // A reason takes the menu away and keeps the face: the button does nothing, as any command that cannot be used. A menu that is open stays, with its targets unavailable for the reason, and the button takes its reason once the menu is gone.
   const opens = open || (targets !== undefined && reason === undefined);
   const id = useCommandMenu({
-    build: () => (reason === undefined ? targets ?? NO_TARGETS : withheldItems(targets ?? NO_TARGETS, reason)),
+    build: () => (reason === undefined ? targets ?? NO_TARGETS : withheldMenuItems(targets ?? NO_TARGETS, reason)),
     onRefused,
     onOpen: setOpen,
   }, JSON.stringify([command.label, menuRevision]));

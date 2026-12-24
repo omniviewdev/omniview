@@ -19,7 +19,6 @@ import type { ScopeSelectionStore } from './scopes';
 type Reference = DetailPageViewV1['resourceReference'];
 
 const idle = () => () => undefined;
-const nothing = (): undefined => undefined;
 
 const DELETE_PENDING: PageOperation = {
   title: 'Delete resource', state: 'running', text: 'Deletion requested', progress: 'indeterminate',
@@ -71,13 +70,17 @@ export function useDetailCommands({ actions, entry, tabId, location, connection,
     bind(state.kind === 'ready' && view !== undefined ? { scope: chosen, key, refresh, readDisplayed } : null);
   }, [bind, evidence, state.kind, view, chosen, key, refresh, readDisplayed]);
   const own = useGuardedHeader(view?.commands, entry.id);
-  const guardedCommands = useActionHeader(own, 'instance', header?.target, header?.capture ?? nothing, state.kind === 'not-found');
-  const gone = requested && state.kind === 'not-found';
+  // The header's menus are of the object: they stay through its versions, and end when it is another one or no longer this page's to read.
+  const menuRevision = JSON.stringify([entry.generation, connection, identity, state.kind === 'not-found' || state.kind === 'denied']);
   const onMenuNotice = useMenuNotice();
+  const guardedCommands = useActionHeader(own, 'instance', header?.target, header?.capture ?? (() => {
+    onMenuNotice('Still reading. Nothing was done.');
+    return undefined;
+  }), state.kind === 'not-found', state.kind === 'ready' ? menuRevision : undefined);
+  const gone = requested && state.kind === 'not-found';
   return {
     guardedCommands,
-    // The header's menus are of the object: they stay through its versions, and end when it is another one or no longer this page's to read.
-    menuRevision: JSON.stringify([entry.generation, connection, identity, state.kind === 'not-found' || state.kind === 'denied']),
+    menuRevision,
     onMenuNotice,
     source: gone ? { ...source, state: { ...state, title: 'Resource no longer exists' } } : source,
     gone,

@@ -2732,7 +2732,7 @@ export type KindTileSize = 16 | 20 | 24 | 32;
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 // @public
-export function latestItems(items: readonly MenuItem[], changed: () => readonly MenuItem[] | undefined, refused: () => void, alike?: (id: string) => string): readonly MenuItem[];
+export function latestMenuItems(items: readonly MenuItem[], changed: () => readonly MenuItem[] | undefined, refused: () => void, alike?: (id: string) => string): readonly MenuItem[];
 
 // @public
 export function Legend(input: LegendProps): JSX.Element | null;
@@ -6288,7 +6288,7 @@ export type VisualSourceProviderProps = {
 };
 
 // @public
-export function withheldItems(items: readonly MenuItem[], reason: string): readonly MenuItem[];
+export function withheldMenuItems(items: readonly MenuItem[], reason: string): readonly MenuItem[];
 
 // @public (undocumented)
 export type WizardStep = {

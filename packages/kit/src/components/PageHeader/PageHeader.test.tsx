@@ -741,6 +741,23 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
       expect(refused).toHaveBeenCalledTimes(change === 'disabled' ? 0 : 1);
     });
 
+    it('runs the item of its own submenu where another submenu has the same id, also through newer commands', () => {
+      const run = vi.fn<(what: string) => void>();
+      const at = (version: number) => header({ commands: { menu: ['Logs', 'Shell'].map((of) => ({
+        id: of, label: of, items: [{ kind: 'action' as const, id: 'app', label: `${of} app ${String(version)}`, onSelect: () => {
+          run(`${of} ${String(version)}`);
+        } }],
+      })) } });
+      const { rerender } = render(at(1));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const row = screen.getByRole('menuitem', { name: 'Shell' });
+      row.focus();
+      fireEvent.keyDown(row, { key: 'ArrowRight' });
+      rerender(at(2));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Shell app 2' }));
+      expect(run.mock.calls).toEqual([['Shell 2']]);
+    });
+
     it('keeps an open menu and its trigger while the newer commands have nothing for them', () => {
       const commands = { menu: [{ id: 'copy', label: 'Copy name', onSelect: noop }] };
       const { rerender } = render(header({ commands }));

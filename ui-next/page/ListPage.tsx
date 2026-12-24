@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestItems, resolveColumns, useMenu, withheldItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -918,7 +918,7 @@ function ListCollection<TRow>({
         return null;
       }
 
-      const own = heldReason === undefined ? NO_ITEMS : withheldItems(ownItems(definition, held), heldReason);
+      const own = heldReason === undefined ? NO_ITEMS : withheldMenuItems(ownItems(definition, held), heldReason);
       const items = [...own, ...copying(held, key, trigger)];
       return items.length === 0 ? null : items;
     }
@@ -934,7 +934,7 @@ function ListCollection<TRow>({
     }
 
     // The items of the row `of`, which act on the row as it is when one is chosen.
-    const bind = (those: readonly MenuItem[], of: TRow) => latestItems(those, () => {
+    const bind = (those: readonly MenuItem[], of: TRow) => latestMenuItems(those, () => {
       const now = latest.current?.rows?.find((candidate) => getRowKey(candidate) === key);
       return now === of || now === undefined ? undefined : latest.current?.itemsOf(now, key, trigger)?.items ?? NO_ITEMS;
     }, () => onRowMenuNotice?.(`${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} changed, so nothing was done.`), unplaced);

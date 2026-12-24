@@ -225,8 +225,14 @@ const probe: { extensions: CustomPageContextV1['extensions']; last: readonly Men
 const counts = { usePage: 0 };
 
 /** What the detail page of a `live` item shows: each change is another version of its object, or another object under its name. */
-type LiveItem = { readonly version: number; readonly incarnation: string; readonly tag: string; readonly gone: boolean; readonly exports: boolean };
-const FIRST: LiveItem = { version: 1, incarnation: 'observed-a', tag: 'on', gone: false, exports: true };
+type LiveItem = {
+  readonly version: number; readonly incarnation: string; readonly tag: string; readonly gone: boolean; readonly exports: boolean;
+  /** The page is reading its object again: it keeps what it shows and names no record. */
+  readonly reading: boolean;
+  /** The page has no command of its own and places no outlet: the overflow menu is the host's actions alone. */
+  readonly bare: boolean;
+};
+const FIRST: LiveItem = { version: 1, incarnation: 'observed-a', tag: 'on', gone: false, exports: true, reading: false, bare: false };
 /** What a chosen item of the page's own ran, with the version of the object it was made for. */
 const ran = vi.fn<(what: string) => void>();
 
@@ -241,7 +247,7 @@ const subscribeArrival = (fn: () => void) => {
 
 /** The page of a live item: a record of its object, commands of its own (two of them with targets) and the header's outlet. Everything it answers is new for every version, as a plugin's page answers it. */
 function liveItem(row: Row, shown: LiveItem): DetailPageViewV1 {
-  const { version, incarnation, tag, gone, exports } = shown;
+  const { version, incarnation, tag, gone, exports, reading, bare } = shown;
   const at = (what: string) => () => {
     ran(`${what} ${String(version)}`);
   };
@@ -253,16 +259,16 @@ function liveItem(row: Row, shown: LiveItem): DetailPageViewV1 {
   return {
     source: gone
       ? { state: { kind: 'not-found' }, view: undefined, refreshing: false, refresh: async () => undefined }
-      : { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: {
-        extensionScopeKey: incarnation, headerMenuOutlet: { ...HEADER_OUTLET }, tabs: { overview: { kind: 'overview', sections: [] } },
-        commands: {
+      : { state: { kind: 'ready' }, refreshing: reading, refresh: async () => undefined, view: {
+        extensionScopeKey: incarnation, ...(bare ? {} : { headerMenuOutlet: { ...HEADER_OUTLET } }), tabs: { overview: { kind: 'overview', sections: [] } },
+        commands: bare ? { primary: command('attach', 'Attach') } : {
           primary: { ...command('attach', 'Attach'), menu: targets('Attach') },
           secondary: [command('edit', 'Edit'), command('restart', 'Restart'), { ...command('send', 'Send to'), menu: targets('Send') }],
           menu: exports ? [command('export', 'Export item')] : [],
         },
       } },
     resourceReference: gone ? undefined : record.record.reference,
-    record: gone ? undefined : () => record,
+    record: gone || reading ? undefined : () => record,
   };
 }
 
@@ -2425,4 +2431,37 @@ it('keeps other plugins’ items in the open menu through versions, and reads th
   await userEvent.setup().keyboard('{ArrowRight}');
   expect(await screen.findByRole('menuitem', { name: 'Nothing linked' })).toBeVisible();
   expect(contribution.mock.calls.every(([, subject]) => subject.reference.incarnation === 'observed-a')).toBe(true);
+});
+
+it('keeps the overflow button, and the focus on it, while the page reads each new version of its object', async () => {
+  serveRowActions(ITEM_ACTIONS);
+  await mount('item');
+  change({ bare: true });
+  const button = await screen.findByRole('button', { name: 'More actions for alpha' });
+  act(() => {
+    button.focus();
+  });
+  for (let count = 0; count < 20; count++) {
+    change({ reading: true });
+    await act(async () => undefined);
+    expect(screen.queryByRole('button', { name: 'More actions for alpha' })).toBe(button);
+    change({ reading: false });
+    await act(async () => undefined);
+  }
+
+  expect(screen.getByRole('button', { name: 'More actions for alpha' })).toBe(button);
+  expect(document.activeElement).toBe(button);
+});
+
+it('says that nothing was done for an action chosen while the page reads its object again', async () => {
+  serveRowActions(ITEM_ACTIONS);
+  const { notices } = await mount('item');
+  change({ bare: true });
+  fireEvent.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
+  change({ reading: true });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Share item' }));
+  });
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+  expect(told(notices())).toEqual([['host', 'Still reading. Nothing was done.', '', 'info']]);
 });
