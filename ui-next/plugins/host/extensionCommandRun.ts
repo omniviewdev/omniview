@@ -270,8 +270,8 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
   return result;
 }
 
-/** Ask the native broker once, with the live lease's exact scope and projected facts, never dialog prose. */
-async function askNativeConsent(authority: ExtensionAuthority, demand: ExtensionDemand, contributor: string, about: string | undefined): Promise<boolean> {
+/** Ask the native broker once, with the live lease's exact scope and projected facts, never dialog prose. Nothing where the question could not be asked, which is not a no of the person's. */
+async function askNativeConsent(authority: ExtensionAuthority, demand: ExtensionDemand, contributor: string, about: string | undefined): Promise<boolean | undefined> {
   if (pendingConsent.has(authority)) {
     return false;
   }
@@ -313,8 +313,8 @@ async function askNativeConsent(authority: ExtensionAuthority, demand: Extension
       signal.removeEventListener('abort', cancel);
     }
   } catch {
-    // No native presenter, a closed transport, or an invalid reply cannot approve execution.
-    return false;
+    // No native presenter, a closed transport, or a refused request cannot approve execution.
+    return signal.aborted ? false : undefined;
   } finally {
     pendingConsent.delete(authority);
   }
@@ -332,8 +332,21 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
   const contributor = contributorOf(binding);
   try {
     if (commandActionOf(declaration)?.confirm !== undefined) {
-      if (started.has(demand) || !current() || !await askNativeConsent(authority, demand, contributor, about) ||
-          !current() || !authority.current(demand)) {
+      if (started.has(demand) || !current()) {
+        return;
+      }
+
+      const answer = await askNativeConsent(authority, demand, contributor, about);
+      if (!current() || !authority.current(demand)) {
+        return;
+      }
+
+      if (answer !== true) {
+        if (answer === undefined) {
+          const said = 'Omniview could not ask you to confirm this, so it did not run.';
+          notices.forSource(contributor).notify({ title: noticeTitle(declaration.label, about), detail: said, details: said, severity: 'error', initiator: 'user' });
+        }
+
         return;
       }
 

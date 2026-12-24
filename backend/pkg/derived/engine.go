@@ -371,6 +371,9 @@ func (t Tx) Upsert(o Observed) {
 		e.touchLocal(n, flagUser|flagPack|flagParts|flagDirty)
 		return
 	}
+	if len(n.holders) == 0 {
+		e.changedAt(o.Key) // held again (Held)
+	}
 	if !slices.Contains(n.holders, t.h) {
 		n.holders = append(n.holders, t.h)
 	}
@@ -420,7 +423,8 @@ func (e *Engine) drop(key string, h *Holder, removed bool) {
 	}
 	if e.pins[key] > 0 {
 		if !removed {
-			return // watched: keep the last values
+			e.changedAt(key) // watched: keep the last values, which no session holds any more (Held)
+			return
 		}
 		e.retract(n, nil, routeWatchers)
 	}

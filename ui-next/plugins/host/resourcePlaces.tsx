@@ -10,7 +10,7 @@ import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { useHeaderMenu, type Hosted } from './DetailOutlets';
 import { detailTabPoint, useDetailPoints } from './detailPlacements';
-import { detailResourceParams, heldOf, placeNow, useScopeAt, type DetailScope, type PlaceHost } from './detailScope';
+import { detailResourceParams, heldOf, namedBy, placeNow, recordShown, useScopeAt, type DetailScope, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, type Contributed, type LinkedObject } from './extensionMenu';
@@ -20,6 +20,7 @@ import { contributorName } from './notices';
 import { targetOf } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RelationshipsSource } from './relationships/port';
+import { INTENT_DWELL_MS } from './prefetch';
 import { answered } from './servedNeeds';
 
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
@@ -32,20 +33,6 @@ export function resourceFacts(plugin: string, connection: string, key: string, {
     plugin, connection, resourceType: typeVisualKey(provider, type), resourceKey: key, provider, type, id,
     ...(name ? { name } : {}), ...(scope ? { scope: Object.freeze([...scope]) } : {}), ...(version ? { version } : {}),
   });
-}
-
-/** What a page's record names: the key the host is asked about, the object's incarnation and the connection it was read in. A record with no incarnation names none, and neither does one that the page's code fails to give. */
-function namedBy(record: (() => HostRecord | undefined) | undefined): { readonly key: string; readonly incarnation: string; readonly connection: string } | undefined {
-  try {
-    const shown = record?.();
-    const key: unknown = shown?.addressKey;
-    const incarnation: unknown = shown?.record.reference.incarnation;
-    const connection: unknown = shown?.route.connection;
-    return typeof key === 'string' && key !== '' && key.length <= 4096 && typeof incarnation === 'string' && incarnation !== '' && incarnation.length <= 256 && typeof connection === 'string'
-      ? { key, incarnation, connection } : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 const needOf = (plugin: string, connection: string, key: string): string => JSON.stringify([plugin, connection, key]);
@@ -114,7 +101,10 @@ export function DetailPlaces({ host, entries, record, layout, relationships, nam
   const need = placed && named?.connection === placed.connection ? needOf(entry.id, placed.connection, named.key) : undefined;
   useEffect(() => (need === undefined ? undefined : authority.want(need)), [authority, need]);
   const reading = useSyncExternalStore(useMemo(() => (notify: () => void) => authority.subscribeSlots(notify), [authority]), () => readingOf(authority, need));
-  const shown = reading && reading.reference.incarnation === named?.incarnation ? reading : undefined;
+  const matches = reading?.reference.incarnation === named?.incarnation;
+  // The same object for as long as the host says the same, so that what stands at the page does not end with each answer.
+  const answer = reading && matches ? JSON.stringify(reading) : undefined;
+  const shown = useMemo(() => (answer === undefined ? undefined : JSON.parse(answer) as ShownReading), [answer]);
   const made = useMemo(() => {
     if (need === undefined || !placed || !shown) {
       return undefined;
@@ -145,22 +135,23 @@ export function DetailPlaces({ host, entries, record, layout, relationships, nam
     },
   }), [present]);
   const subject = useMemo(() => made && JSON.stringify(made.subject), [made]);
-  // Awaited while the connection is looked up, and until the host has said what it holds of the record's object and each test asked with it has an answer.
-  const pending = need === undefined ? named !== undefined && looking : reading === undefined || !answered(authority, need);
+  // Awaited while the page has no record yet or its connection is looked up, and until the host has said what it holds of the record's object and each test asked with it has an answer.
+  const at = recordShown(record);
+  const pending = at === undefined || (need === undefined ? named !== undefined && looking : reading === undefined || (reading !== null && !matches) || !answered(authority, need));
   const point = displayed[0];
   useLayoutEffect(() => {
     // A point just placed is shown by the next render: the page is not told it is settled between the two.
     if (snapshot() === displayed) {
-      publish({ scope, point, subject, pending, menu });
+      publish({ scope, point, subject, pending, at, menu });
     }
-  }, [publish, scope, point, subject, pending, menu, snapshot, displayed]);
+  }, [publish, scope, point, subject, pending, at, menu, snapshot, displayed]);
   return made && relationships && names
     ? <LinkedFollower authority={authority} visit={made.scope.visit} page={{ subject: made.subject, menu: made.object, relationships, names }} />
     : null;
 }
 
-/** What a list's row menu takes in of the host's points: `menu` is the row's menu so far, `own` the page's own items of it. */
-export type RowExtension<TRow> = { readonly extend: (row: TRow, menu: Menu, own: readonly MenuItem[]) => Menu };
+/** What a list's row menu takes in of the host's points: `menu` is the row's menu so far, which their items go after. */
+export type RowExtension<TRow> = { readonly extend: (row: TRow, menu: Menu) => Menu };
 
 export type RowPlacesProps<TRow> = {
   readonly host: PlaceHost;
@@ -175,7 +166,7 @@ export type RowPlacesProps<TRow> = {
 type RowOpening = { readonly menu: Contributed; readonly need: string; readonly incarnation: string; readonly key: string; readonly release: () => void; shown: boolean };
 
 /**
- * The host's points of a list's rows. The host is asked about ONE row, when a person shows intent: the pointer is on it or the focus is in it. A menu takes no newcomer once it is open, so an answer that has not come by then leaves the host's items out of that opening.
+ * The host's points of a list's rows. The host is asked about ONE row, when a person shows intent: the pointer rests on it or the focus is in it. A menu takes no newcomer once it is open, so an answer that has not come by then leaves the host's items out of that opening.
  * The rows are the table's own (`data-ov-menu-key` is what its menu is opened by).
  */
 export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, menuScope, publish }: RowPlacesProps<TRow>) {
@@ -209,7 +200,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
       }
     };
 
-    const extend = (row: TRow, menu: Menu, own: readonly MenuItem[]): Menu => {
+    const extend = (row: TRow, menu: Menu): Menu => {
       sweep(false);
       const at = rowNeed(row);
       const reading = readingOf(authority, at?.need);
@@ -237,7 +228,8 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
 
       const made: RowOpening = { menu: contributed, need, incarnation: named.incarnation, key, release: authority.want(need), shown: false };
       openings.add(made);
-      const all = joined(menu, contributed, menu === own ? [SEPARATOR] : []);
+      // A separator of their own, unless what is above them ends with items of contributors: the owner's point's.
+      const all = joined(menu, contributed, itemsOf(menu).at(-1)?.id.startsWith('extension:') ? [] : [SEPARATOR]);
       return !('subscribe' in all) ? all : {
         items: all.items,
         subscribe: (update) => {
@@ -259,23 +251,54 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
   useLayoutEffect(() => {
     const page = [...document.querySelectorAll('[data-page-slot]')].find((slot) => slot.getAttribute('data-tab-id') === tabId);
     let intent: { readonly need: string; readonly release: () => void } | undefined;
-    const meant = ({ target }: Event) => {
-      const key = target instanceof Element ? target.closest('tr[data-ov-menu-key]')?.getAttribute('data-ov-menu-key') : undefined;
-      const row = key === undefined ? undefined : latest.current.rows?.find((candidate) => extension.getRowKey(candidate) === key);
-      const need = row === undefined ? undefined : extension.rowNeed(row)?.need;
-      if (need === undefined || need === intent?.need) {
-        return;
-      }
-
-      intent?.release();
-      intent = { need, release: authority.want(need) };
+    // A row the pointer only crosses is not asked about: it has to rest on it. The focus is put on a row and means it.
+    let resting: { readonly need: string; readonly timer: ReturnType<typeof setTimeout> } | undefined;
+    const rest = () => {
+      clearTimeout(resting?.timer);
+      resting = undefined;
     };
 
-    page?.addEventListener('pointerover', meant);
-    page?.addEventListener('focusin', meant);
+    const ask = (need: string) => {
+      if (need !== intent?.need) {
+        intent?.release();
+        intent = { need, release: authority.want(need) };
+      }
+    };
+
+    const needAt = (target: EventTarget | null) => {
+      const key = target instanceof Element ? target.closest('tr[data-ov-menu-key]')?.getAttribute('data-ov-menu-key') : undefined;
+      const row = key === undefined ? undefined : latest.current.rows?.find((candidate) => extension.getRowKey(candidate) === key);
+      return row === undefined ? undefined : extension.rowNeed(row)?.need;
+    };
+
+    const focused = ({ target }: Event) => {
+      const need = needAt(target);
+      if (need !== undefined) {
+        ask(need);
+      }
+    };
+
+    const pointed = ({ target }: Event) => {
+      const need = needAt(target);
+      if (need !== resting?.need) {
+        rest();
+        if (need !== undefined && need !== intent?.need) {
+          resting = { need, timer: setTimeout(() => {
+            resting = undefined;
+            ask(need);
+          }, INTENT_DWELL_MS) };
+        }
+      }
+    };
+
+    page?.addEventListener('pointerover', pointed);
+    page?.addEventListener('pointerleave', rest);
+    page?.addEventListener('focusin', focused);
     return () => {
-      page?.removeEventListener('pointerover', meant);
-      page?.removeEventListener('focusin', meant);
+      page?.removeEventListener('pointerover', pointed);
+      page?.removeEventListener('pointerleave', rest);
+      page?.removeEventListener('focusin', focused);
+      rest();
       intent?.release();
       extension.sweep(true);
     };

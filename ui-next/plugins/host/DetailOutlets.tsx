@@ -10,7 +10,7 @@ import { ExtensionView } from './ExtensionView';
 import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
-import { ownData, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
+import { ownData, recordShown, useOwnerScope, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -47,6 +47,8 @@ export type Hosted = {
   readonly point: DetailPoint | undefined;
   readonly subject: string | undefined;
   readonly pending: boolean;
+  /** Which object of the page's record the answer is for (`recordShown`). */
+  readonly at?: string | undefined;
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
 };
 /** What a page of an object gives the host's own points: its record of the object, the connection it is read in, and what a view of a contributor reads links through. */
@@ -194,10 +196,12 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   const wanted = useResourceOffers('host/resource-tab', 'host/resource-item') && places !== undefined;
   const [made, publish] = useState<Hosted>();
   const hosted = wanted ? made ?? AWAITED : undefined;
+  // Awaited until the published answer is for the record the page shows NOW: a record that comes after the page is one render ahead of it.
+  const awaited = hosted !== undefined && (hosted.pending || hosted.at !== recordShown(places?.record));
   return {
     follower: wanted ? <Suspense fallback={null}><DetailPlaces {...places} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
     extendMenu: hosted?.menu ? hosted.menu(extendMenu) : extendMenu,
-    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} hosted={hosted} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
+    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} hosted={hosted} awaited={awaited} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };
 }
 
@@ -205,9 +209,8 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
 const AWAITED: Hosted = { scope: undefined, point: undefined, subject: undefined, pending: true, menu: undefined };
 
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
-function DetailOutlets({ strip, owner, hosted, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
-  const { scope } = owner;
-  const pending = owner.pending || hosted?.pending === true;
+function DetailOutlets({ strip, owner, hosted, awaited, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
+  const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
   const { displayed, snapshot } = useDetailPoints(scope, requests);
@@ -253,9 +256,9 @@ function DetailOutlets({ strip, owner, hosted, linked, graphOf, ...host }: Pick<
     }
 
     const detach = here && lanes.some(([, point]) => point) && here.current() ? attachDetailTarget({ scope: here, hosted: hostedKey, resolve }) : undefined;
-    navigation?.onDetailReady(tabId, here?.current() ? here : undefined);
+    navigation?.onDetailReady(tabId, here?.current() ? here : undefined, awaited);
     return detach;
-  }, [here, hostedKey, pending, lanes, resolve, displayed, snapshot, navigation, tabs, tabId, route, source]);
+  }, [here, hostedKey, pending, awaited, lanes, resolve, displayed, snapshot, navigation, tabs, tabId, route, source]);
   const peerId = selected?.id;
   useLayoutEffect(() => {
     if (choice?.focusPanel && peerId && here?.current()) {

@@ -19,12 +19,13 @@ type Held struct {
 	HasLabels bool
 }
 
-// Held is what is held of the resource at key; false while the engine holds none of it.
+// Held is what a session holds of the resource at key now; false while none does, also where the last values are kept
+// for a watched key: a read that was refused or closed is answered from by no one.
 func (e *Engine) Held(key string) (Held, bool) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	n := e.entities[key]
-	if n == nil {
+	if n == nil || len(n.holders) == 0 {
 		var none Held
 		return none, false
 	}
@@ -35,7 +36,7 @@ func (e *Engine) Held(key string) (Held, bool) {
 }
 
 // Watch tells changed, on a goroutine of its own, each time what Held says of the resource at key may have changed: it
-// appeared, went, was relabelled, renamed or replaced by another object. The release it returns ends the watch.
+// appeared, went, stopped or started being held, was relabelled, renamed or replaced by another object. The release it returns ends the watch.
 func (e *Engine) Watch(key string, changed func()) func() {
 	watch := &watcher{changed: changed}
 	e.mu.Lock()

@@ -200,7 +200,9 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     update?.(null);
   };
 
-  // An open menu is dismissed when an item it offered is withdrawn. Once an item is chosen only its demand counts: asking the authority is what ends a demand that no longer holds.
+  // An open menu is dismissed when an item it offered is withdrawn. A menu of the host's points stays, with that item off in its place: what a resource is changes while a person reads its menu, and nothing under the pointer may move to another action.
+  // Once an item is chosen only its demand counts: asking the authority is what ends a demand that no longer holds.
+  let withdrawn: ReadonlySet<ExtensionBinding> = new Set();
   let chosen: ExtensionDemand | undefined;
   const check = () => {
     if (chosen) {
@@ -213,8 +215,14 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     }
 
     const now = authority.eligible(placement, screen);
-    if (offered.some(binding => !now.includes(binding))) {
-      retire();
+    const gone = new Set(offered.filter(binding => !now.includes(binding)));
+    if (owner !== HOST_OWNER) {
+      if (gone.size) {
+        retire();
+      }
+    } else if (gone.size !== withdrawn.size || [...gone].some(binding => !withdrawn.has(binding))) {
+      withdrawn = gone;
+      update?.(itemsNow());
     }
   };
 
@@ -236,7 +244,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   const choose = (binding: ExtensionBinding, open?: () => void) => {
     const command = runnerOf(binding);
     const item = actionItems?.get(binding);
-    if (item?.disabledReason !== undefined) {
+    if (item?.disabledReason !== undefined || withdrawn.has(binding)) {
       return;
     }
 
@@ -304,8 +312,8 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     const backend = actionItems?.get(binding);
     return {
       id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label, metadata,
-      disabled: busy(binding) ? 'Running…' : backend?.disabledReason,
-      destructive: backend?.descriptor.effect === 'destructive',
+      disabled: withdrawn.has(binding) ? 'No longer applies.' : busy(binding) ? 'Running…' : backend?.disabledReason,
+      destructive: backend ? backend.descriptor.effect === 'destructive' : commandActionOf(binding.declaration)?.confirm?.destructive === true,
       onSelect: () => {
         choose(binding);
       },

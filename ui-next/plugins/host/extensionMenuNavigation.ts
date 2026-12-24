@@ -23,7 +23,7 @@ export type ExtensionMenuNavigation = {
   readonly openSidebar: (menu: ExtensionBinding, connection: string | undefined, current: () => boolean) => boolean;
   readonly canOpenDetail: (menu: ExtensionBinding, origin: DetailLaunch) => boolean;
   readonly openDetail: (menu: ExtensionBinding, origin: DetailLaunch, current: () => boolean) => boolean;
-  readonly onDetailReady: (tabId: TabId, origin: DetailOrigin | undefined) => void;
+  readonly onDetailReady: (tabId: TabId, origin: DetailOrigin | undefined, awaited?: boolean) => void;
   /** A command asks to open a page of its OWN plugin in a new tab that does not take the focus (never the owner's, never a route it supplies), read in `connection` when it names one. False when the plugin has no such page. */
   readonly openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, connection: string | undefined) => boolean;
   /** Whether the window has a page that shows a resource. */
@@ -189,8 +189,9 @@ export function useDetailMenuNavigation(tabs: TabsStore, authority: ExtensionAut
         });
         return true;
       },
-      onDetailReady(tabId, detail) {
-        if (intent?.arrival.id !== tabId || !intent.consume()) {
+      onDetailReady(tabId, detail, awaited) {
+        // A tab of the host's points is not refused while the host has yet to answer of the record the page shows.
+        if (intent?.arrival.id !== tabId || (awaited === true && intent.binding.placement === 'resource-tab') || !intent.consume()) {
           return;
         }
 

@@ -100,3 +100,36 @@ func TestACommandOfAResourceIsHeldToWhatTheHostReadsOfIt(t *testing.T) {
 		})
 	}
 }
+
+// The question names the resource: by its id where the host has no name of it that a fact can carry, and never by the
+// window's words. The type test is made again in Go also where the offer is told no type.
+func TestTheQuestionsNameAndTypeAreTheHostsOwn(t *testing.T) {
+	entry, ok := extplace.Lookup("resource-item")
+	require.True(t, ok)
+	uid := "uid-1"
+	pm, request, _ := hostCommandPlugin(t, entry, func(offer map[string]any) { offer["requests"] = []string{} },
+		map[string]any{"type": []any{map[string]any{"provider": "acme", "type": "v1/*"}}})
+	request.Input = map[string]json.RawMessage{}
+	request.Target = actions.CommandTarget{
+		Subject: "owner", ScopeKey: uid, Connection: "west", Label: "the window's words",
+		Resource: &actions.CommandResource{Plugin: "owner", Key: "the key"},
+	}
+	held := func(typ string) *heldResources {
+		return &heldResources{labels: resource.LabelYes, answers: resource.ShownAnswers{Resource: &resource.ShownResource{
+			Reference: resourcev2.ResourceReference{
+				Address:     resourcev2.ResourceAddress{Provider: "acme", Authority: "a1", Type: typ, ID: "w1"},
+				Incarnation: &uid,
+			},
+			Name: "", Scope: []string{}, Version: "v1",
+		}}}
+	}
+
+	pm.resources = held("v1/widgets")
+	contract, ok := pm.ResolveExtensionCommand(t.Context(), request)
+	require.True(t, ok)
+	require.Equal(t, "w1", contract.TargetLabel)
+
+	pm.resources = held("v2/widgets")
+	_, ok = pm.ResolveExtensionCommand(t.Context(), request)
+	require.False(t, ok, "a type that the offer does not test")
+}

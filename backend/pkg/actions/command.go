@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -72,8 +73,13 @@ type CommandContract struct {
 	ContributorName string
 	Destructive     bool
 	// TargetLabel is the host's own name for what the command is chosen on, which the question says in place of the
-	// window's words. It is empty where the host has no reading of its own.
+	// window's words. It is empty where the host has no reading of its own. Where TargetPlugin is set the command is chosen
+	// on a resource of that plugin's connection, and the question is about it: TargetType and TargetScope
+	// ("<dimension>=<value>") are the host's reading of it too.
 	TargetLabel     string
+	TargetPlugin    string
+	TargetType      string
+	TargetScope     []string
 	ManifestDigest  [2][sha256.Size]byte // Owner and contributor, respectively.
 	OwnerLife       context.Context
 	ContributorLife context.Context
@@ -85,7 +91,9 @@ func (c CommandContract) live() bool {
 
 func (c CommandContract) sameQuestion(other CommandContract) bool {
 	return c.ManifestDigest == other.ManifestDigest && c.Title == other.Title && c.Body == other.Body &&
-		c.Verb == other.Verb && c.Label == other.Label && c.TargetLabel == other.TargetLabel && c.ContributorName == other.ContributorName && c.Destructive == other.Destructive
+		c.Verb == other.Verb && c.Label == other.Label && c.TargetLabel == other.TargetLabel && c.TargetPlugin == other.TargetPlugin &&
+		c.TargetType == other.TargetType && slices.Equal(c.TargetScope, other.TargetScope) && c.ContributorName == other.ContributorName &&
+		c.Destructive == other.Destructive
 }
 
 // ConfirmExtensionCommand requests one private decision for an authenticated
@@ -144,6 +152,9 @@ func (h *Hub) confirmAdmittedCommand(
 	if err != nil {
 		return false, err
 	}
+	if contract.TargetPlugin != "" {
+		confirmation.Subject = h.resourceQuestionSubject(input.Target.Connection, contract)
+	}
 	if err = h.askApprover(pending.ctx, confirmation); err != nil {
 		var refusal *resourcev2.ResourceOperationError
 		if errors.As(err, &refusal) && refusal.Code == actionDeclinedCode {
@@ -180,6 +191,17 @@ func recheckCommandReply(
 		return context.DeadlineExceeded
 	}
 	return nil
+}
+
+// resourceQuestionSubject names the resource a command is chosen on in the header of its question, from the host's
+// reading of it: a destructive one asks for that name, and two of one name read apart by their scope and connection. The
+// offer stays in the details.
+func (h *Hub) resourceQuestionSubject(connection string, contract CommandContract) *access.Subject {
+	meta := h.namedConnection(contract.TargetPlugin, connection, connection)
+	if len(contract.TargetScope) > 0 {
+		meta = strings.Join(contract.TargetScope, ", ") + " · " + meta
+	}
+	return &access.Subject{Name: contract.TargetLabel, Kind: contract.TargetType, Meta: meta}
 }
 
 // own validates the host request envelope and takes its own copy of the facts

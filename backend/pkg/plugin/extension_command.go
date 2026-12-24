@@ -14,6 +14,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -166,9 +167,9 @@ func (pm *pluginManager) resolveHostCommand(ctx context.Context, request actions
 	}
 	// The menu of a resource is chosen on one, which the host reads itself. It is read before the lock: the read may ask
 	// the resource's plugin for its catalog.
-	named := ""
+	var on commandSubject
 	if entry.Kind == extplace.KindMenu && entry.Names != "" {
-		if named, ok = pm.commandResource(ctx, binding, request); !ok {
+		if on, ok = pm.commandResource(ctx, binding, request); !ok {
 			return denied, false
 		}
 	}
@@ -179,7 +180,7 @@ func (pm *pluginManager) resolveHostCommand(ctx context.Context, request actions
 		return denied, false
 	}
 	contract := commandContract(offer, question, pm.records[contributorID].Metadata.Name)
-	contract.TargetLabel = named
+	contract.TargetLabel, contract.TargetPlugin, contract.TargetType, contract.TargetScope = on.name, on.plugin, on.typ, on.scope
 	contract.ManifestDigest = [2][sha256.Size]byte{sha256.Sum256([]byte(extplace.HostGeneration)), digest}
 	contract.OwnerLife, contract.ContributorLife = life, contributor.life
 	return contract, true
@@ -432,37 +433,49 @@ func extensionEndpoint(name string) (string, string, bool) {
 	return owner, local, ok && extensionOwnerID(owner) && extensionSegment(local)
 }
 
+// commandSubject is what the host read of the resource a command is chosen on, as the question says it.
+type commandSubject struct {
+	plugin, name, typ string
+	scope             []string
+}
+
 // commandResource holds a command of a resource's menu to what the host itself reads of the resource: the window names
 // the resource by its address key and every fact it sends has to be the host's, the `type` and `label` tests of the
-// binding are tested again, and what comes back is the host's name for the resource, which the question says. A `serves`
-// or `linked` test stays the window's: it decides what a menu offers and grants nothing.
-func (pm *pluginManager) commandResource(ctx context.Context, binding *extmanifest.Binding, request actions.CommandRequest) (string, bool) {
+// binding are tested again, and what comes back is what the question says of the resource: the host's name for it, or its
+// id where it has none that can be shown. A `serves` or `linked` test stays the window's: it decides what a menu offers and
+// grants nothing.
+func (pm *pluginManager) commandResource(ctx context.Context, binding *extmanifest.Binding, request actions.CommandRequest) (commandSubject, bool) {
+	var none commandSubject
 	at := request.Target.Resource
 	if pm.resources == nil || at == nil || request.Target.Connection == "" {
-		return "", false
+		return none, false
 	}
 	tests, ok := commandLabelTests(binding)
 	if !ok {
-		return "", false
+		return none, false
 	}
 	answers, err := pm.resources.ReadShown(ctx, at.Plugin, request.Target.Connection, at.Key, tests)
 	if err != nil || answers.Resource == nil || len(answers.Labels) != len(tests) ||
 		slices.ContainsFunc(answers.Labels, func(answer resource.LabelAnswer) bool { return answer != resource.LabelYes }) {
-		return "", false
+		return none, false
 	}
 	held := answers.Resource
 	incarnation := held.Reference.Incarnation
 	if incarnation == nil || request.Target.ScopeKey != *incarnation || !commandTypeHolds(binding, held.Reference.Address) {
-		return "", false
+		return none, false
 	}
 	facts := resourceCommandFacts(at, request.Target.Connection, held)
 	for field, data := range request.Input {
 		var said any
 		if jsonv2.Unmarshal(data, &said) != nil || !reflect.DeepEqual(said, facts[field]) {
-			return "", false
+			return none, false
 		}
 	}
-	return held.Name, true
+	name := held.Name
+	if apperror.CleanDisplayText(name) == "" {
+		name = held.Reference.Address.ID
+	}
+	return commandSubject{plugin: at.Plugin, name: name, typ: held.Reference.Address.Type, scope: held.Scope}, true
 }
 
 // commandLabelTests are the label tests of a binding, as the host is asked them.

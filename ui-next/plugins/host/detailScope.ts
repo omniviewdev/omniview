@@ -1,3 +1,4 @@
+import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { DetailIdentity, DetailSource } from '@omniviewdev/runtime/ui/pages/v1';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
@@ -45,6 +46,30 @@ export type PlaceTerms = Pick<DetailScope, 'visit' | 'current' | 'watch'>;
 
 /** What the window knows of an owner's scope: the scope while it stands, and whether the connection it waits for is still being looked up. */
 export type OwnerScope = { readonly scope: DetailScope | undefined; readonly pending: boolean };
+
+/** What a page's record names: the key the host is asked about, the object's incarnation and the connection it was read in. A record with no incarnation names none, and neither does one that the page's code fails to give. */
+export function namedBy(record: (() => HostRecord | undefined) | undefined): { readonly key: string; readonly incarnation: string; readonly connection: string } | undefined {
+  try {
+    const shown = record?.();
+    const key: unknown = shown?.addressKey;
+    const incarnation: unknown = shown?.record.reference.incarnation;
+    const connection: unknown = shown?.route.connection;
+    return typeof key === 'string' && key !== '' && key.length <= 4096 && typeof incarnation === 'string' && incarnation !== '' && incarnation.length <= 256 && typeof connection === 'string'
+      ? { key, incarnation, connection } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Which object a page's record shows now, as text: the same for as long as it is the same object. Nothing while the page has a record to give and has not yet given it. */
+export function recordShown(record: (() => HostRecord | undefined) | undefined): string | undefined {
+  try {
+    const shown = record?.();
+    return record && !shown ? undefined : JSON.stringify(namedBy(() => shown) ?? null);
+  } catch {
+    return 'null';
+  }
+}
 
 /** Do not invoke owner accessors or inspect a raw throw. An invalid adapter member costs only that placement. */
 export function ownData(object: unknown, key: string): unknown {

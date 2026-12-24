@@ -90,6 +90,13 @@ func TestAnOlderAskThatArrivesLastReplacesNothing(t *testing.T) {
 		}
 		ask("first", 5)
 		ask("first", 4)
+		// The older ask took nothing from the newer one: its window is still told of a change.
+		told := len(rig.window.heard(&rig.window.labels))
+		ingestChanged(rig.open, ingestObservation(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, map[string]string{}))
+		rig.judge()
+		assert.Len(t, rig.window.heard(&rig.window.labels), told+1)
+		ingestChanged(rig.open, ingestObservation(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, map[string]string{"app": "web"}))
+		rig.judge()
 		release("first", 4)
 		assert.Len(t, rig.ctrl.shownAsks.owners, 1, "the newer ask stands")
 		ask("second", 1)
@@ -328,4 +335,24 @@ func TestTheScopeOfAShownResourceFollowsTheTypesDimensions(t *testing.T) {
 	dimensions := []resourcev2.Dimension{{Name: "region"}, {Name: "account"}}
 	assert.Equal(t, []string{"region=north", "account=a1"}, shownScope(dimensions, held))
 	assert.Nil(t, shownScope(dimensions, []resourcev2.ScopeEntry{{Dimension: "region", Value: strings.Repeat("x", 300)}}))
+}
+
+// Two connections to one cluster have authorities of their own: nothing is answered to one of what only the other read.
+func TestNothingIsAnsweredToAConnectionOfWhatAnotherRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t)
+		rig.node(map[string]string{"app": "web"})
+		rig.start(t, "p1", "conn-2")
+		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
+		ask := func(connection string) ShownAnswers {
+			t.Helper()
+			answers, err := rig.wrapper.ShownResource(ctx, "p1", connection, rig.key, "page", 1, []LabelTest{{Label: "app"}})
+			require.NoError(t, err)
+			return answers
+		}
+		assert.NotNil(t, ask(checkRigConnection).Resource)
+		other := ask("conn-2")
+		assert.Nil(t, other.Resource)
+		assert.Equal(t, []LabelAnswer{LabelUnknown}, other.Labels)
+	})
 }

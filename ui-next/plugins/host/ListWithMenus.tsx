@@ -131,12 +131,8 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
   const [placed, setPlaced] = useState<RowExtension<TRow>>();
   const hosted = wanted ? placed : undefined;
-  const extendContributions = useMemo<ListPageProps<TRow>['extendRowMenu']>(
-    () => hosted === undefined ? owned : (row, own) => hosted.extend(row, owned?.(row, own) ?? own, own),
-    [hosted, owned],
-  );
   const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
-    const menu = extendContributions?.(row, own) ?? own;
+    const menu = owned?.(row, own) ?? own;
     const displayed = committed.read();
     if (actionScope === undefined || displayed?.actionScope !== actionScope || !displayed.visibleRows?.includes(row) ||
         displayed.verifyFilter?.() === false || !plugins.getSnapshot().includes(entry) || entry.generation === undefined) {
@@ -266,12 +262,18 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         };
       },
     };
-  }, [committed, actionScope, extendContributions, entry, route, tabs, tabId, connections, plugins, announcer]);
+  }, [committed, actionScope, owned, entry, route, tabs, tabId, connections, plugins, announcer]);
+  // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
+  const listed = actionScope === undefined ? owned : appendActions;
+  const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(
+    () => hosted === undefined ? listed : (row, own) => hosted.extend(row, listed?.(row, own) ?? own),
+    [hosted, listed],
+  );
   const extendMenu = useListHeaderMenu(host, entries, rows === undefined ? undefined : view, definition.title, menuScope);
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
-  const tableData = extendContributions === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
+  const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu: actionScope === undefined ? extendContributions : appendActions, extendMenu, tableData })}
+    {children({ commands, extendRowMenu, extendMenu, tableData })}
     {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
   </>;
 }

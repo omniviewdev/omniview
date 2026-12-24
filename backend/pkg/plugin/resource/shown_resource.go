@@ -95,7 +95,8 @@ type shownAsk struct {
 	page   string
 	number int
 	// The provider, the type and what may be said of its labels are of the catalog of the admitted connection, and
-	// authorities says which cluster that connection is: nothing is answered of a resource of another.
+	// authorities are that connection's own, also where another connection reaches the same cluster: nothing is answered of
+	// a resource that was read under another's.
 	provider    string
 	history     *resourcev2.HistoryPolicy
 	dimensions  []resourcev2.Dimension

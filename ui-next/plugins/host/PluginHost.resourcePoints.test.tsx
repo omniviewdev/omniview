@@ -23,6 +23,7 @@ import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { ServesGate } from './ServesGate';
 import { PluginHost } from './PluginHost';
+import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
 import { NO_ROUTE } from './route';
 
 // The host's own points of a resource, on pages and rows of a plugin that does nothing for them: no scope key, no outlet. The contributors own no type. What a contributor is told of the resource is the host's
@@ -35,6 +36,12 @@ const host = vi.hoisted(() => ({
   released: [] as unknown[][],
   told: new Set<(event: { data: unknown }) => void>(),
   confirm: vi.fn(),
+  /** What the host answers of each label test. */
+  label: 'yes',
+  /** The backend actions of the plugin of the page. */
+  actions: [] as unknown[],
+  /** While it is set, what the host answers waits for it. */
+  gate: undefined as Promise<void> | undefined,
 }));
 vi.mock('@wailsio/runtime', async (original) => {
   const actual = await original<typeof Wails>();
@@ -58,8 +65,9 @@ vi.mock('@wailsio/runtime', async (original) => {
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
   askShown: async (...args: unknown[]) => {
     host.asks.push(args);
+    await host.gate;
     const [, , key, , tests] = args as [string, string, string, number, unknown[]];
-    return { labels: tests.map(() => 'yes'), resource: host.held.get(key) ?? null };
+    return { labels: tests.map(() => host.label), resource: host.held.get(key) ?? null };
   },
   releaseShown: async (...args: unknown[]) => {
     host.released.push(args);
@@ -76,7 +84,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQ
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
   ...await original<Record<string, unknown>>(),
-  GetActions: async () => [],
+  GetActions: async () => host.actions,
   GetHostActions: async () => ({ revision: 0, actions: [] }),
   confirmExtensionCommand: host.confirm,
 }));
@@ -114,6 +122,10 @@ const bolts = contributor('bolts', [
   { id: 'face', label: 'Bolt face', kind: 'view', protocol: 'host/resource-tab@1', requests: [] },
   { id: 'tell', label: 'Describe bolt', kind: 'menu', protocol: 'host/resource-item@1', requests: ['id', 'name'], action: { kind: 'info' } },
 ], [{ target: 'host/resource-tab', offer: 'face' }, { target: 'host/resource-item', offer: 'tell' }]);
+const tags = contributor('tags', [
+  { id: 'tagged', label: 'Tagged cog', kind: 'menu', protocol: 'host/resource-item@1', requests: ['id', 'name'], action: { kind: 'info' } },
+  { id: 'wipe', label: 'Wipe cog', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'command', confirm: { title: 'Wipe?', body: 'All goes.', verb: 'Wipe', destructive: true } } },
+], [{ target: 'host/resource-item', offer: 'tagged', when: [{ label: 'app' }] }, { target: 'host/resource-item', offer: 'wipe' }]);
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [], offers: [], bindings: [] }) };
 
 const NO_LANE: readonly never[] = [];
@@ -145,7 +157,9 @@ const changed = () => {
 
 const ROWS: readonly Row[] = Array.from({ length: 100 }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
 
-async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSource[] = [cogs, bolts]) {
+type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord };
+
+async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf }: Mounted = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([...contributors, owner]);
   let record: HostRecord | undefined = recordOf('first');
@@ -166,6 +180,26 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
     });
   };
 
+  let arrived = !late;
+  const arrive = () => {
+    act(() => {
+      arrived = true;
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
+  let rows: readonly Row[] = ROWS;
+  const leave = (name: string) => {
+    act(() => {
+      rows = rows.filter((row) => row.name !== name);
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
   let notices!: NoticesStore;
   const detail: DetailPageV1 = {
     kind: 'detail', resourceType: 'type:acme/items',
@@ -174,7 +208,8 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
       notices = useNotices().store;
       const shown = useSyncExternalStore(subscribe, () => record);
       const name = route.params.name ?? '';
-      const recordNow = useCallback(() => (name === 'first' ? shown : recordOf(name)), [name, shown]);
+      const here = useSyncExternalStore(subscribe, () => arrived);
+      const recordNow = useCallback(() => (name === 'first' ? shown : here ? recordOf(name) : undefined), [name, shown, here]);
       const source = useMemo<DetailSource>(() => ({
         state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
         view: { tabs: { main: { kind: 'custom', content: 'Owner overview' } } },
@@ -191,8 +226,9 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
     },
     usePage: (): ListPageViewV1<Row> => {
       notices = useNotices().store;
-      const source = useMemo(() => ({ state: { kind: 'ready' as const }, rows: ROWS, complete: true, refreshing: false, refresh: async () => undefined }), []);
-      return { frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source, record: (row) => recordOf(row.name), typeTarget: { provider: 'acme', authority: 'saved', type: 'items', scope: [] } };
+      const listed = useSyncExternalStore(subscribe, () => rows);
+      const source = useMemo(() => ({ state: { kind: 'ready' as const }, rows: listed, complete: true, refreshing: false, refresh: async () => undefined }), [listed]);
+      return { frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source, record: (row) => recordOfRow(row.name), typeTarget: { provider: 'acme', authority: 'saved', type: 'items', scope: [] } };
     },
   };
   const contribution = acme({ pages: { ...acme().pages, item: detail, items: list }, home: 'items' });
@@ -218,7 +254,7 @@ async function mount(kind: 'detail' | 'list', contributors: readonly ExtensionSo
     });
   }
 
-  return { authority, tabs, show, notices: () => notices };
+  return { authority, tabs, show, arrive, leave, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -255,6 +291,9 @@ beforeEach(async () => {
   host.asks.length = 0;
   host.released.length = 0;
   host.confirm.mockReset();
+  host.label = 'yes';
+  host.actions = [];
+  host.gate = undefined;
   // As the binding answers: a promise that can be cancelled.
   readAsset.mockReset().mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : views));
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
@@ -339,6 +378,8 @@ describe('the host\'s points on the page of a resource', () => {
       point: 'host/resource-item', offer: 'cogs/purge', ownerGeneration: expect.any(String), contributorGeneration: 'cogs-life', input: { name: 'Wheel', type: 'items' },
       target: { subject: 'owner', scopeKey: 'uid-first', connection: 'west', label: 'Wheel', resource: { plugin: 'owner', key: 'key-first' } },
     }]);
+    // The same request is what the host's Go is tested to take (`backend/pkg/actions/command_window_test.go`).
+    expect({ ...host.confirm.mock.calls[0][1] as Record<string, unknown>, ownerGeneration: 'build' }).toEqual(JSON.parse(sent));
   });
 });
 
@@ -412,5 +453,203 @@ describe('the host\'s points on the rows of a list', () => {
     expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
     expect(tabs.getSnapshot().tabs.T.location.route).toMatchObject({ contribution: 'item', params: { name: 'row-5' } });
     expect(await screen.findByText(/"id":"row-5"/)).toBeTruthy();
+  });
+});
+
+/** Waits past the rest a pointer takes on a row before it is asked about. */
+const rest = async (name: string) => {
+  fireEvent.pointerOver(rowOf(name));
+  await waitFor(() => {
+    expect(host.asks.map((ask) => ask[2])).toContain(`key-${name}`);
+  });
+  await act(async () => undefined);
+};
+
+const item = (name: string) => screen.getByRole('menuitem', { name });
+
+describe('an item that opens a tab, on a page that is not yet complete', () => {
+  it('selects the tab when the record of the page comes after the page, and says nothing before', async () => {
+    const { arrive, notices } = await mount('list', [cogs, bolts], { late: true });
+    await rest('row-5');
+    openRow('row-5');
+    await userEvent.click(item('Show cog face'));
+    await screen.findByText('Owner overview');
+    await act(async () => undefined);
+    expect(told(notices())).toEqual([]);
+    arrive();
+    expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+    expect(told(notices())).toEqual([]);
+  });
+
+  it('selects the tab when the host answers of the record after the page is drawn, and says nothing before', async () => {
+    const { arrive, notices } = await mount('list', [cogs, bolts], { late: true });
+    await rest('row-5');
+    openRow('row-5');
+    await userEvent.click(item('Show cog face'));
+    await screen.findByText('Owner overview');
+    // The list and its row are gone: the page asks anew when its record comes, and the answer waits.
+    const { promise, resolve } = Promise.withResolvers<void>();
+    host.gate = promise;
+    arrive();
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(2);
+    });
+    expect(told(notices())).toEqual([]);
+    await act(async () => {
+      resolve();
+    });
+    expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+    expect(told(notices())).toEqual([]);
+  });
+});
+
+describe('a row menu of the host\'s points', () => {
+  it('puts the plugins\' items after the actions of the owner', async () => {
+    host.actions = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
+      { id: 'drain', label: 'Drain', description: '', icon: '', streaming: false, scope: 'instance', effect: 'destructive' }];
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Restart', 'Drain', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    });
+  });
+
+  it('draws a command that destroys as the owner\'s own are drawn', async () => {
+    await mount('list', [cogs, tags]);
+    await rest('row-1');
+    openRow('row-1');
+    expect(item('Wipe cog').hasAttribute('data-ov-destructive')).toBe(true);
+    expect(item('Purge cog').hasAttribute('data-ov-destructive')).toBe(false);
+  });
+
+  it('stays open when a label goes, with that plugin\'s item off in its place', async () => {
+    await mount('list', [cogs, tags]);
+    await rest('row-1');
+    openRow('row-1');
+    const before = menuNames();
+    expect(before).toContain('Tagged cog');
+    host.label = 'no';
+    changed();
+    await waitFor(() => {
+      expect(item('Tagged cog').getAttribute('aria-disabled')).toBe('true');
+    });
+    expect(menuNames()).toEqual(before);
+    expect(item('Describe cog').getAttribute('aria-disabled')).toBeNull();
+    host.label = 'yes';
+    changed();
+    await waitFor(() => {
+      expect(item('Tagged cog').getAttribute('aria-disabled')).toBeNull();
+    });
+  });
+
+  it('asks only of a row the pointer rests on, not of one it crosses', async () => {
+    await mount('list');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (const name of ['row-1', 'row-2', 'row-3']) {
+        fireEvent.pointerOver(rowOf(name));
+        await act(async () => vi.advanceTimersByTimeAsync(20));
+      }
+
+      await act(async () => vi.advanceTimersByTimeAsync(200));
+      expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-3']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks nothing of a row of another connection', async () => {
+    await mount('list', [cogs, bolts], { recordOfRow: (name) => recordOf(name, name === 'row-1' ? { connection: 'east' } : {}) });
+    // The focus asks at once, so that nothing of the row is still on its way when the next is asked.
+    act(() => {
+      screen.getByRole('button', { name: 'row-1' }).focus();
+    });
+    await rest('row-2');
+    expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-2']);
+  });
+
+  it('has no item for a row whose key another object stands at', async () => {
+    host.held.set('key-row-1', { reference: { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: 'row-1' }, incarnation: 'uid-other' }, name: 'Another', scope: [] });
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    expect(screen.queryByRole('menuitem', { name: 'Describe cog' })).toBeNull();
+  });
+
+  it('lets go of the row the pointer left for another', async () => {
+    await mount('list');
+    await rest('row-1');
+    expect(host.released).toEqual([]);
+    await rest('row-2');
+    await waitFor(() => {
+      expect(host.released.map((release) => release[2])).toEqual(['key-row-1']);
+    });
+  });
+
+  it('ends with its row, and with it the question of a command chosen there', async () => {
+    const cancel = vi.fn(async () => undefined);
+    host.confirm.mockReturnValue(Object.assign(new Promise<boolean>(() => undefined), { cancel }));
+    const { leave } = await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await userEvent.click(item('Purge cog'));
+    await waitFor(() => {
+      expect(host.confirm).toHaveBeenCalledOnce();
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    leave('row-1');
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe('the page\'s menu of the host\'s points', () => {
+  it('stays open when a label goes, with that plugin\'s item off in its place', async () => {
+    await mount('detail', [cogs, tags]);
+    await openHeader();
+    await screen.findByRole('menuitem', { name: 'Tagged cog' });
+    const before = menuNames();
+    host.label = 'no';
+    changed();
+    await waitFor(() => {
+      expect(item('Tagged cog').getAttribute('aria-disabled')).toBe('true');
+    });
+    expect(menuNames()).toEqual(before);
+  });
+});
+
+describe('what the page of a resource draws of an object that is not the record\'s', () => {
+  it('draws nothing where the host holds another incarnation at the key', async () => {
+    host.held.set('key-first', { reference: { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: 'first' }, incarnation: 'uid-other' }, name: 'Another', scope: [] });
+    await mount('detail');
+    await waitFor(() => {
+      expect(host.asks).toHaveLength(1);
+    });
+    await act(async () => undefined);
+    expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+  });
+});
+
+describe('a command whose question cannot be asked', () => {
+  it('is said to the person, and one that is declined is not', async () => {
+    const { notices } = await mount('detail');
+    await screen.findByRole('tab', { name: 'Cog face' });
+    host.confirm.mockResolvedValueOnce(false);
+    await openHeader();
+    await userEvent.click(item('Purge cog'));
+    await waitFor(() => {
+      expect(host.confirm).toHaveBeenCalledOnce();
+    });
+    await act(async () => undefined);
+    expect(told(notices())).toEqual([]);
+    host.confirm.mockRejectedValueOnce(new Error('refused'));
+    await openHeader();
+    await userEvent.click(item('Purge cog'));
+    await waitFor(() => {
+      expect(told(notices())).toEqual([['cogs', 'Omniview could not ask you to confirm this, so it did not run.']]);
+    });
   });
 });
