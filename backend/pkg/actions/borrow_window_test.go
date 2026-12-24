@@ -118,7 +118,10 @@ func TestAPersonRunsAnActionOnABorrowedConnectionAfterOneQuestion(t *testing.T) 
 		asked := r.question(t, done)
 		// A read with no confirmation of its own: the loan alone asks, every time.
 		// A name that holds another plugin's id stays a name: the id stands apart.
-		require.Equal(t, &access.Borrowed{Asks: "Acme widgets", AsksID: borrowConsumer, Owner: "Cogs (p1)", OwnerID: borrowOwner}, asked.Borrowed)
+		require.Equal(t, &access.Borrowed{
+			Asks: "Acme widgets", AsksID: borrowConsumer, Owner: "Cogs (p1)", OwnerID: borrowOwner,
+			Given: []access.Given{{Name: "name", Value: "example"}},
+		}, asked.Borrowed)
 		require.Equal(t, borrowConsumer, asked.PluginID)
 		require.Equal(t, borrowedRoute1, asked.ConnectionID)
 		require.Contains(t, asked.ArgumentsJSON, "example", "the person sees what the action was given")

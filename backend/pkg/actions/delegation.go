@@ -2,7 +2,10 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -98,6 +101,65 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner,
 		},
 	}), nil
+}
+
+// givenParameters is what a borrowed run was given as its question lists it: text as it is, everything else as JSON.
+func givenParameters(input resourcev2.Value) []access.Given {
+	values := input.Map
+	switch input.Kind {
+	case "map":
+	case "null":
+		return nil
+	default:
+		values = map[string]resourcev2.Value{"input": input}
+	}
+	var given []access.Given
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		value := values[name]
+		text := value.String
+		if value.Kind != "string" || text == "" {
+			var out strings.Builder
+			encoder := json.NewEncoder(&out)
+			encoder.SetEscapeHTML(false)
+			// A value of an admitted request is valid, so it always encodes.
+			_ = encoder.Encode(plainValue(value))
+			text = strings.TrimSuffix(out.String(), "\n")
+		}
+		given = append(given, access.Given{Name: name, Value: text})
+	}
+	return given
+}
+
+// plainValue is a value without its tags, as JSON writes it. An integer keeps all its digits.
+func plainValue(value resourcev2.Value) any {
+	switch value.Kind {
+	case "bool":
+		return value.Bool
+	case "string":
+		return value.String
+	case "int64":
+		return json.Number(value.Int)
+	case "uint64":
+		return json.Number(value.Uint)
+	case "double":
+		return value.Double
+	case "timestamp":
+		return value.Timestamp
+	case "list":
+		list := make([]any, len(value.List))
+		for i := range value.List {
+			list[i] = plainValue(value.List[i])
+		}
+		return list
+	case "map":
+		entries := make(map[string]any, len(value.Map))
+		for name, entry := range value.Map {
+			entries[name] = plainValue(entry)
+		}
+		return entries
+	default:
+		return nil
+	}
 }
 
 // agentCall says that the admitted caller is an agent, which the relay asked before the call reached the hub.

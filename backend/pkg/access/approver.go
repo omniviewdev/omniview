@@ -268,6 +268,15 @@ type Borrowed struct {
 	AsksID  string `json:"asksID"`
 	Owner   string `json:"owner"`
 	OwnerID string `json:"ownerID"`
+	// Given is everything the action was given, a parameter for each, in the order of their names. Its descriptor names no
+	// object, so this is all that the host can say of what the run is about.
+	Given []Given `json:"given,omitempty"`
+}
+
+// Given is one parameter of a borrowed run as its question says it.
+type Given struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

@@ -73,7 +73,11 @@ func TestAWindowRunsABorrowedActionThroughTheController(t *testing.T) {
 
 	request := sdkresource.ActionRequest{
 		Route: sdkresource.AccessRoute{Connection: "owner-cluster"}, Action: "mark", ExpectedDescriptor: &options[0].Descriptor,
-		Input: sdkresource.Value{Kind: "null"},
+		Input: sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{
+			"node": {Kind: "string", String: "ip-10-0-1-7"},
+			"also": {Kind: "map", Map: map[string]sdkresource.Value{"list": {Kind: "list", List: []sdkresource.Value{{Kind: "int64", Int: "9007199254740993"}, {Kind: "string", String: "<a>"}, {Kind: "null"}}}}},
+			"none": {Kind: "string"},
+		}},
 	}
 	_, err = f.actions.Run(f.owner, actionBaselinePlugin, "unary", encodeActionBaselineWails(t, request))
 	require.NoError(t, err)
@@ -89,7 +93,11 @@ func TestAWindowRunsABorrowedActionThroughTheController(t *testing.T) {
 	require.Len(t, asked, 2, "each run is asked about")
 	require.Equal(t, "Widgets", asked[0].Borrowed.Owner)
 	require.Equal(t, "widgets", asked[0].Borrowed.OwnerID)
-	require.Equal(t, "Production (owner-cluster)", asked[0].Subject.Meta)
+	require.Equal(t, "Production", asked[0].Subject.Name, "the person knows the connection by its name")
+	require.Equal(t, "owner-cluster", asked[0].Subject.Meta)
+	require.Equal(t, []access.Given{
+		{Name: "also", Value: `{"list":[9007199254740993,"<a>",null]}`}, {Name: "node", Value: "ip-10-0-1-7"}, {Name: "none", Value: `""`},
+	}, asked[0].Borrowed.Given)
 	require.Len(t, granted, 2)
 	require.Equal(t, actionBaselinePlugin+" on widgets owner-cluster", granted[1])
 	require.Equal(t, actionBaselinePlugin, accepted.Record.Source.PluginID)

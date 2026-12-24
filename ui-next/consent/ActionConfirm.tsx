@@ -216,13 +216,28 @@ function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
 }
 
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
-function Given({ verb, parameters }: { readonly verb: string; readonly parameters: string }) {
+// Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
+function Given({ verb, parameters }: { readonly verb: string; readonly parameters: NonNullable<NonNullable<ActionConfirmProps['request']['borrowed']>['given']> }) {
   const headingId = useId();
+  const unchecked = `Omniview does not check which objects the action ${verb}, or how many.`;
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
-      <Text as="p">{`Omniview does not check which objects the action ${verb}, or how many. This is all that it was given:`}</Text>
-      <Quote text={parameters} label="Parameters given" />
+      <Text as="p">{parameters.length === 0 ? `${unchecked} It was given no parameters.` : `${unchecked} This is all that it was given:`}</Text>
+      {parameters.length > 0 && <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label="Parameters given">
+        <ul className={styles.given}>
+          {parameters.map(({ name, value }) => {
+            const named = cut(name, NAME_LIMIT);
+            const shown = cut(value, MESSAGE_LIMIT);
+            return (
+              <li key={name}>
+                <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
+                <Cutoff hidden={named.hidden + shown.hidden} />
+              </li>
+            );
+          })}
+        </ul>
+      </blockquote>}
     </section>
   );
 }
@@ -353,7 +368,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
           {borrowed !== undefined && (
             <div role="group" aria-label="Plugins">
-              <Text as="p"><Plugin name={borrowed.asks} id={borrowed.asksID} /> {verb} a connection of <Plugin name={borrowed.owner} id={borrowed.ownerID} />.</Text>
+              <Text as="p"><Plugin name={borrowed.asks} id={borrowed.asksID} /> {verb} something through the connection <bdi>{visibleText(named?.text ?? '')}</bdi> of <Plugin name={borrowed.owner} id={borrowed.ownerID} />.</Text>
             </div>
           )}
           {page !== undefined && (
@@ -365,7 +380,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
         </div>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || borrowed !== undefined || context !== undefined || dependentCounts !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined || rolled !== undefined ? 0 : undefined}>
-        {borrowed !== undefined && <Given verb={verb} parameters={request.argumentsJSON} />}
+        {borrowed !== undefined && <Given verb={verb} parameters={borrowed.given ?? []} />}
         {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
         {rolled !== undefined && <DependentsRollup counts={rolled} />}
         {linkedEvidence !== undefined && <Linked evidence={linkedEvidence} />}

@@ -376,13 +376,16 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	}
 	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
 	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
+	if confirmation.Borrowed != nil {
+		// The person knows the lent connection by its name, which is then the subject, with the id under it.
+		if name, named := h.connectionName(confirmation.Borrowed.OwnerID, confirmation.ConnectionID); named {
+			subject.Name = name
+		}
+		return nil
+	}
 	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
 	if confirmation.Stage != "command" {
-		plugin := confirmation.PluginID
-		if confirmation.Borrowed != nil {
-			plugin = confirmation.Borrowed.OwnerID
-		}
-		subject.Meta = h.namedConnection(plugin, confirmation.ConnectionID, subject.Meta)
+		subject.Meta = h.namedConnection(confirmation.PluginID, confirmation.ConnectionID, subject.Meta)
 	}
 	return nil
 }
@@ -390,14 +393,22 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 // namedConnection is a connection as a question says it: the name the host has for it with what is already said of it,
 // and that alone where the host has none.
 func (h *Hub) namedConnection(plugin, connection, said string) string {
-	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
-	if !ok || said == "" {
+	if said == "" {
 		return said
 	}
-	if text, safe := apperror.PublicText(names.ConsentConnectionName(plugin, connection), subjectLabelRunes); safe && text != said {
-		return text + " (" + said + ")"
+	if name, named := h.connectionName(plugin, connection); named && name != said {
+		return name + " (" + said + ")"
 	}
 	return said
+}
+
+// connectionName is the name the host has for a connection, where it has one that may be shown.
+func (h *Hub) connectionName(plugin, connection string) (string, bool) {
+	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
+	if !ok {
+		return "", false
+	}
+	return apperror.PublicText(names.ConsentConnectionName(plugin, connection), subjectLabelRunes)
 }
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
@@ -575,6 +586,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	}
 	if lent := loanOf(ctx); lent != nil {
 		confirmation.Borrowed = new(lent.plugins)
+		confirmation.Borrowed.Given = givenParameters(action.Request.Input)
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))
