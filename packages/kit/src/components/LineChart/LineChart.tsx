@@ -283,11 +283,11 @@ export function LineChart(props: LineChartProps) {
   return props.view === 'table' ? <Readings chart={props} /> : <Drawing chart={props} />;
 }
 
-/** What the time axis takes under the plot, its gap included: the table has the height of both. */
-const TIME_AXIS_HEIGHT = 20;
+/** A line of the chart beside its plot, its gap included: the time axis, and the reading. The table has the height of all, so little moves when the view changes. */
+const LINE_HEIGHT = 20;
 
 function Readings({ chart }: { readonly chart: LineChartProps }) {
-  const { label, series, range, format = plain, thresholds = NO_THRESHOLDS, height = 160, zone = 'local', annotations } = chart;
+  const { label, series, range, format = plain, thresholds = NO_THRESHOLDS, height = 160, zone = 'local', annotations, inspection } = chart;
   const { start, end } = useMemo(() => windowOf(range, ...spanOf(series)), [range, series]);
   const rows = useMemo(() => {
     const { all, values } = readingsOf(series, start, end);
@@ -318,7 +318,7 @@ function Readings({ chart }: { readonly chart: LineChartProps }) {
   return (
     <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
       {rows.length > 0
-        ? <ReadingsTable label={label} rows={rows} names={names} format={format} timeText={timeText} maxHeight={height + TIME_AXIS_HEIGHT} />
+        ? <ReadingsTable label={label} rows={rows} names={names} format={format} timeText={timeText} maxHeight={height + (inspection ? 2 : 1) * LINE_HEIGHT} />
         : <span className={styles.none} data-ov-part="empty">No data</span>}
       {marks && !marks.visible ? marks.key : null}
       {words.length > 0 ? <Legend items={words} /> : null}
