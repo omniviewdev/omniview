@@ -471,7 +471,6 @@ func main() {
 		os.Getenv("OMNIVIEW_PROCESS_BRIDGE_ENDPOINT") != "" && os.Getenv(diagnostics.StartupExitEnv) != "1" {
 		nativeQuit = &instance.NativeQuit{}
 		options.ShouldQuit = nativeQuit.ShouldQuit
-		options.PostShutdown = nativeQuit.PostShutdown
 	}
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
@@ -582,8 +581,8 @@ func main() {
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
-	// <state>/telemetry/crashes for the next start to collect. It is closed on a clean quit only, so a crash or a log.Fatal leaves
-	// its marker. The error is logged once the logger exists.
+	// <state>/telemetry/crashes for the next start to collect. It is closed at the end of a clean quit only, so a crash, a kill, a hang
+	// of the shutdown or a log.Fatal leaves its marker. The error is logged once the logger exists.
 	hostCrashDir := crashcapture.Root(stateDir.RootDir().ResolvePath(""))
 	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
 		SessionID:  telemetryidentity.SessionID(),
@@ -592,6 +591,15 @@ func main() {
 		Channel:    profile.Descriptor.Channel,
 		Commit:     version.GitCommit,
 	})
+	if options.SingleInstance != nil {
+		if discardErr := discardFinishedQuit(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
+			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
+		}
+	}
+	atQuitEnd := installQuitEnd(&options, hostCrash)
+	if nativeQuit != nil {
+		atQuitEnd.confirm = nativeQuit.PostShutdown
+	}
 	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (crash_trigger_dev.go).
 	fireTestCrash(os.Getenv)
 
@@ -725,14 +733,17 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: diagnostics initialization: %v\n", err)
 		os.Exit(1)
 	}
-	defer applicationDiagnostics.Close()
 	diagnosticsHTTP, err := appdiagnostics.StartHTTP(context.Background(), applicationDiagnostics, appdiagnostics.HTTPOptions{RuntimeDirectory: profile.RuntimeRoot, WorkspaceID: profile.Descriptor.WorkspaceID, StateRoot: profile.Descriptor.StateRoot, Source: diagnosticsSource})
 	if err != nil {
 		// A stale or invalid discovery file must not keep the IDE from starting.
 		// In-app diagnostics keep working; only the agent endpoint is unavailable.
 		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
-	} else {
-		defer diagnosticsHTTP.Close()
+	}
+	atQuitEnd.closeDiagnostics = func() {
+		if diagnosticsHTTP != nil {
+			_ = diagnosticsHTTP.Close()
+		}
+		_ = applicationDiagnostics.Close()
 	}
 
 	// Bootstrap telemetry (tracing, metrics, log shipping, profiling).
@@ -1840,10 +1851,8 @@ func main() {
 		}
 	}
 	perf.Mark("host.wails.run.return")
-	// A clean quit: the session's marker goes, so the next start finds no unclean exit.
-	if closeErr := hostCrash.Close(); closeErr != nil {
-		log.Debugw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(closeErr))
-	}
+	// Wails has not run it when app.Run failed, when the last window closed on Windows, or in the server build.
+	atQuitEnd.run()
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
