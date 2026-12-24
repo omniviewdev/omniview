@@ -22,6 +22,17 @@ func (c *controller) HeldType(pluginID, connection, typ string) (resourcev2.Reso
 	return declared, listed
 }
 
+// heldRevision is the revision of the last catalog that was read of a connection, and false while none is held.
+func (c *controller) heldRevision(pluginID, connection string) (string, bool) {
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
+	if record == nil {
+		return "", false
+	}
+	return record.catalog.Revision, true
+}
+
 // heldDeclaration is [controller.HeldType]: the declaration and whether the catalog lists the type. It says besides whether that catalog says what the type is: it lists it, or it does not and
 // could read every type that the name could be, so that the connection has none of it.
 func (c *controller) heldDeclaration(pluginID, connection, typ string) (resourcev2.ResourceType, bool, bool) {

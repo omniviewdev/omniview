@@ -373,14 +373,15 @@ func TestAccessThatEndsWhileARowIsShownTakesIt(t *testing.T) {
 	}
 }
 
-// readEnding reads the lent pods, and makes end happen while the admission number at of the read waits. It returns how many admissions waited.
-func readEnding(t *testing.T, at int, end func(*lentManifests)) (graphquery.AskAnswer, int) {
+// readWhile reads an ask of a page made ready by prepare, and makes change happen while the admission number at of the read waits. It returns how many admissions waited.
+func readWhile(t *testing.T, at int, ask graphquery.LinkedAsk, prepare, change func(lentPage)) (graphquery.AskAnswer, int) {
 	t.Helper()
 	var got graphquery.Contribution
 	var readErr error
 	held := 0
 	synctest.Test(t, func(t *testing.T) {
 		page := newLentPage(t)
+		prepare(page)
 		gate := make(chan struct{})
 		page.rig.mu.Lock()
 		page.rig.holds[graphquery.OperationLinked] = gate
@@ -388,7 +389,7 @@ func readEnding(t *testing.T, at int, end func(*lentManifests)) (graphquery.AskA
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			got, readErr = page.ask(lentAsk("p1", "pods"))
+			got, readErr = page.ask(ask)
 		}()
 		for finished := false; !finished; {
 			synctest.Wait()
@@ -397,7 +398,7 @@ func readEnding(t *testing.T, at int, end func(*lentManifests)) (graphquery.AskA
 				finished = true
 			default:
 				if held == at {
-					page.manifests.edit(end)
+					change(page)
 				}
 				held++
 				gate <- struct{}{}
@@ -416,13 +417,180 @@ func TestAccessThatEndsDuringAReadWithdrawsIt(t *testing.T) {
 		"the owner is replaced": func(m *lentManifests) { m.stopped = true },
 	} {
 		t.Run(name, func(t *testing.T) {
-			whole, total := readEnding(t, -1, end)
+			read := func(t *testing.T, at int) (graphquery.AskAnswer, int) {
+				return readWhile(t, at, lentAsk("p1", "pods"), func(lentPage) {}, func(page lentPage) { page.manifests.edit(end) })
+			}
+			whole, total := read(t, -1)
 			require.Equal(t, []string{"held"}, rowNames(whole))
 			require.Greater(t, total, 1)
 			for at := range total {
-				got, _ := readEnding(t, at, end)
+				got, _ := read(t, at)
 				assert.Empty(t, got.Nodes, "ended at %d of %d", at, total)
 			}
 		})
+	}
+}
+
+// recatalog gives the plugin of the page another catalog, at a new revision: what change makes of the one it has. The host has read it, and the ingest has not planned from it.
+func (p lentPage) recatalog(t *testing.T, revision string, change func(*resourcev2.Catalog)) {
+	t.Helper()
+	provider := p.rig.provider
+	read := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog, err := read(ctx, request)
+		change(&catalog)
+		return catalog, err
+	})
+	provider.mu.Lock()
+	declarations := provider.declarations
+	provider.mu.Unlock()
+	provider.set(revision, declarations)
+	// As a window's read of a type does, this binds the connection to the catalog.
+	_, _, err := p.rig.ingest.ctrl.ObserveCatalog(invocation.HostContext(t.Context()), "p1", p.reads.busy.Route)
+	require.NoError(t, err)
+}
+
+// replan has the ingest plan from the catalog that the plugin has now.
+func (p lentPage) replan() {
+	for _, held := range p.rig.ingest.held() {
+		held.wake()
+	}
+	synctest.Wait()
+}
+
+func addType(name string) func(*resourcev2.Catalog) {
+	return func(catalog *resourcev2.Catalog) {
+		added := catalog.Types[0]
+		added.Type, added.DisplayName = name, name
+		catalog.Types = append(slices.Clip(catalog.Types), added)
+	}
+}
+
+// The catalog of an open connection gains a type. Until the ingest has planned from it, whether the subject is linked to the type is not known: for a contributor that is lent it, and for the owner.
+func TestATypeThatTheIngestHasNotPlannedYetIsNotSaidToBeUnlinked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := newLentPage(t)
+		page.manifests.exports("cogs")
+		page.manifests.asks([]string{"get"}, "cogs")
+		page.recatalog(t, "r2", addType("cogs"))
+
+		lent := page.one(t, lentAsk("p1", "cogs"))
+
+		assert.Equal(t, graphquery.LinkedUnknown, lent.Linked)
+		if assert.Len(t, lent.Coverage.Skipped, 1) {
+			assert.Empty(t, lent.Coverage.Skipped[0].Connection, "a lent answer names no connection")
+		}
+
+		got, err := page.reads.service.Contribution(page.ctx, PluginGraphCaller{Plugin: "p1", Subject: &page.reads.busy},
+			graphquery.ContributionRequest{Asks: []graphquery.LinkedAsk{{ID: "a", Kinds: []string{"cogs"}}}})
+		require.NoError(t, err)
+		assert.Equal(t, graphquery.LinkedUnknown, got.Asks[0].Linked, "the owner's own ask")
+		assert.Empty(t, got.Asks[0].Refused)
+
+		page.replan()
+		assert.Equal(t, graphquery.LinkedNo, page.one(t, lentAsk("p1", "cogs")).Linked, "planned, and nothing of it is linked")
+	})
+}
+
+// A type that the catalog could not read is not known, and so is the ask that names it beside a lent kind that has nothing linked.
+func TestALentAskOfATypeTheCatalogCouldNotReadIsNotKnown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := newLentPage(t)
+		page.manifests.exports("pods", "cogs")
+		page.manifests.asks([]string{"get"}, "pods", "cogs")
+		indexOf(page.rig, "busy", "pods", "held")
+		page.recatalog(t, "r2", func(catalog *resourcev2.Catalog) {
+			catalog.Unread = []string{"cogs"}
+		})
+		page.replan()
+
+		alone := page.one(t, lentAsk("p1", "cogs"))
+		beside := page.one(t, lentAsk("p1", "pods", "cogs"))
+
+		for name, answer := range map[string]graphquery.AskAnswer{"alone": alone, "beside a lent kind": beside} {
+			assert.Equal(t, graphquery.LinkedUnknown, answer.Linked, name)
+			assert.True(t, answer.Coverage.Partial, name)
+			assert.Empty(t, answer.NotLent, name)
+		}
+	})
+}
+
+// The history's mark alone holds a type back, also one that its plugin lets agents read.
+func TestATypeWithASensitiveHistoryIsNotLentThoughAgentsMayReadIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := newLentPage(t)
+		page.manifests.exports(lentBoth()...)
+		page.manifests.asks([]string{"get"}, lentBoth()...)
+		page.rig.provider.declare("nodes", nil, &resourcev2.HistoryPolicy{Sensitive: true})
+		page.recatalog(t, "r2", func(catalog *resourcev2.Catalog) {
+			for i := range catalog.Types {
+				if catalog.Types[i].Type == "nodes" {
+					catalog.Types[i].AgentValues = resourcev2.AgentValuesReadable
+				}
+			}
+		})
+		page.replan()
+
+		notLent(t, page.one(t, lentAsk("p1", "nodes")), "nodes")
+	})
+}
+
+// lentNodes is the source that the index follows the nodes of busy from.
+func lentNodes() graphextract.KeySource {
+	return graphextract.KeySource{Plugin: "p1", Connection: "busy", Type: "nodes", Session: 2, Polled: false}
+}
+
+// listNodes has the plan say that the nodes of busy bear keys, and begins to list them again.
+func (p lentPage) listNodes() {
+	held := p.rig.ingest.connection("p1", "busy")
+	held.mu.Lock()
+	for i := range held.plan.types {
+		if held.plan.types[i].typ == "nodes" {
+			held.plan.types[i].keys = ingestKeys{owner: "p1", fields: []link.KeyField{{Kind: link.KindAWSVPCID, Path: "spec.vpc"}}}
+		}
+	}
+	held.mu.Unlock()
+	index := p.rig.ingest.linkIndex.index.Load()
+	index.Follow(lentNodes())
+	index.Begin(lentNodes(), "")
+}
+
+func TestALentTypeThatIsStillBeingListedIsNotKnown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		page := newLentPage(t)
+		page.manifests.exports("nodes")
+		page.manifests.asks([]string{"get"}, "nodes")
+		page.listNodes()
+
+		answer := page.one(t, lentAsk("p1", "nodes"))
+
+		assert.Equal(t, graphquery.LinkedUnknown, answer.Linked)
+		require.Len(t, answer.Coverage.Indexing, 1)
+		assert.Equal(t, "nodes", answer.Coverage.Indexing[0].Type)
+		assert.Empty(t, answer.Coverage.Indexing[0].Connection, "a lent answer names no connection")
+	})
+}
+
+// The listing of a lent type ends while the read is on its way: the answer is of the listing as it is when it goes out.
+func TestALentAnswerRestsOnTheListingOfTheLentType(t *testing.T) {
+	end := func(page lentPage) {
+		index := page.rig.ingest.linkIndex.index.Load()
+		index.Part(lentNodes(), "", []graphextract.KeyMember{{Scope: "", Name: "held-node", Incarnation: "uid-held-node", Keys: []graphhistory.Key{vpcHeld()}}})
+		index.End(lentNodes(), "", true, time.Unix(2, 0))
+	}
+	read := func(t *testing.T, at int) (graphquery.AskAnswer, int) {
+		return readWhile(t, at, lentAsk("p1", "nodes"), func(page lentPage) {
+			page.manifests.exports("nodes")
+			page.manifests.asks([]string{"get"}, "nodes")
+			page.listNodes()
+		}, end)
+	}
+	waiting, total := read(t, -1)
+	require.Equal(t, graphquery.LinkedUnknown, waiting.Linked)
+	require.Greater(t, total, 1)
+	for at := range total {
+		got, _ := read(t, at)
+		assert.Equal(t, []string{"held-node"}, rowNames(got), "listed at %d of %d", at, total)
+		assert.False(t, got.Coverage.Partial, "listed at %d of %d", at, total)
 	}
 }
