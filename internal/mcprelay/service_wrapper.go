@@ -118,6 +118,9 @@ type ConfigView struct {
 	// ContextSharing and ContextSearchText are the two global keys of what an agent may be shown of what the person has open.
 	ContextSharing    ContextSharing `json:"contextSharing"`
 	ContextSearchText bool           `json:"contextSearchText"`
+	// ContextSharingUnanswered says that the server was on before the person was shown what sharing shows, and that nothing is
+	// shared until they choose a level.
+	ContextSharingUnanswered bool `json:"contextSharingUnanswered"`
 	// ResponseBytes is the size of one reply to an agent, in bytes of text: the person's setting.
 	ResponseBytes int `json:"responseBytes"`
 	// SavedToolChoices is how many choices for single tools are saved, on the global policy and on connections.
@@ -262,7 +265,8 @@ func (s *ServiceWrapper) configView() ConfigView {
 		BlockConnectionsByDefault: r.cfg.BlockConnectionsByDefault,
 		GlobalPreset:              r.cfg.Global.Preset,
 		UserPresets:               presets,
-		ContextSharing:            r.cfg.Context.Sharing,
+		ContextSharing:            r.cfg.sharing(),
+		ContextSharingUnanswered:  r.cfg.unanswered(),
 		ContextSearchText:         r.cfg.Context.SearchText,
 		ResponseBytes:             r.cfg.Response.Bytes,
 		SavedToolChoices:          r.cfg.toolChoices(),
@@ -421,6 +425,8 @@ func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
 		if !enabled {
 			return settingsWithoutConfirmation(nil)
 		}
+		// The question says what sharing shows.
+		next.Context.Seen = true
 		defaultAccess := actions.AccessAllowed
 		if next.BlockConnectionsByDefault {
 			defaultAccess = actions.AccessBlocked
@@ -626,20 +632,25 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 }
 
 // SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
-// lowering it applies at once.
+// lowering it applies at once, also when it cannot be saved.
 func (s *ServiceWrapper) SetContextSharing(ctx context.Context, level ContextSharing) error {
-	return s.updateKey(ctx, keyChange{
+	return s.updateKey(revoking(ctx, true), keyChange{
 		operation: "context-sharing", plugin: "",
-		value: func(c *Config) string { return string(c.Context.Sharing) },
+		value: func(c *Config) string {
+			if c.unanswered() {
+				return "unanswered" // so that keeping it off is a change, which is saved
+			}
+			return string(c.Context.Sharing)
+		},
 		edit: func(before, next *Config) (access.Confirmation, error) {
-			next.Context.Sharing = level
-			if !sharingWidens(before.Context.Sharing, level) {
+			next.Context.Sharing, next.Context.Seen = level, true
+			if !sharingWidens(before.sharing(), level) {
 				return settingsWithoutConfirmation(nil)
 			}
 			return settingsConfirmation("context-sharing", "Share more of what is open with agents",
-				"Clients with the agent server credential may be shown more of what you have open in Omniview.",
+				"Clients with the agent server credential may be shown more of what you have open in Omniview. "+next.Context.sentence(),
 				"Share more", globalPolicyScope(), map[string]string{
-					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.Context.Sharing), settingsAfterKey: string(level),
+					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.sharing()), settingsAfterKey: string(level),
 				}), nil
 		},
 	})
