@@ -526,7 +526,7 @@ func (c *Config) Validate() error {
 	if !c.presetExists(c.Global.Preset) {
 		return fmt.Errorf("unknown global preset %q", c.Global.Preset)
 	}
-	if !c.Context.Sharing.valid() {
+	if !c.Context.Sharing.Valid() {
 		return fmt.Errorf("context sharing %q is not one of off, page, selection", c.Context.Sharing)
 	}
 	if err := c.Response.validate(); err != nil {
