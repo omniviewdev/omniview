@@ -10,7 +10,7 @@ import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { useHeaderMenu, type Hosted } from './DetailOutlets';
 import { detailTabPoint, useDetailPoints } from './detailPlacements';
-import { detailResourceParams, heldOf, namedBy, placeNow, recordShown, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
+import { detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, type Contributed, type LinkedObject } from './extensionMenu';
@@ -79,12 +79,12 @@ function joined(first: Menu, second: Menu, between: readonly MenuItem[]): Menu {
 }
 
 /**
- * What the page's record names, and what it named last while it has nothing current to say: a record answers nothing while the page takes in a change of its object, and a page leaves it out while it reads again. Neither is a no. `answers` is false where the page says
+ * What the page's record names (`at`, what it answers as `recordShown` writes it), and what it named last while it has nothing current to say: a record answers nothing while the page takes in a change of its object, and a page leaves it out while it reads again. Neither is a no. `answers` is false where the page says
  * there is nothing of the object to read (refused, gone, failed), and a record that names another connection or no incarnation is an answer too. What the host holds of the object decides everything else.
  */
-function useNamed(record: (() => HostRecord | undefined) | undefined, route: PlaceHost['route'], answers: boolean): Named | undefined {
-  const given = namedBy(record);
-  const silent = given === undefined && answers && (record === undefined || recordShown(record) === undefined);
+function useNamed(at: string | undefined, recorded: boolean, route: PlaceHost['route'], answers: boolean): Named | undefined {
+  const given = at === undefined ? undefined : (JSON.parse(at) as Named | null) ?? undefined;
+  const silent = answers && (!recorded || at === undefined);
   const [last, setLast] = useState<{ readonly route: PlaceHost['route']; readonly named: Named }>();
   if (given !== undefined) {
     if (last?.route !== route || last.named.key !== given.key || last.named.incarnation !== given.incarnation || last.named.connection !== given.connection) {
@@ -100,7 +100,9 @@ function useNamed(record: (() => HostRecord | undefined) | undefined, route: Pla
 export type DetailPlacesProps = {
   readonly host: PlaceHost;
   readonly entries: readonly PluginEntry[];
-  readonly record?: (() => HostRecord | undefined) | undefined;
+  /** What the page's record answers in this draw of the page (`useRecordShown`), and whether the page gives a record at all. */
+  readonly at: string | undefined;
+  readonly recorded: boolean;
   /** Whether the page's source still shows its object or reads it: it has not said that there is nothing to read. */
   readonly answers: boolean;
   readonly layout: DetailLayoutBinding | undefined;
@@ -110,18 +112,21 @@ export type DetailPlacesProps = {
 };
 
 /** The host's points of an object's page: its tabs and the items of the header's menu, published to the page's strip and header. */
-export function DetailPlaces({ host, entries, record, answers, layout, relationships, names, publish }: DetailPlacesProps) {
+export function DetailPlaces({ host, entries, at, recorded, answers, layout, relationships, names, publish }: DetailPlacesProps) {
   const authority = useContext(ExtensionAuthorityContext)!;
   const { entry, route, tabId } = host;
   const page = entry.contribution.pages[route.contribution];
   const identity = page?.kind === 'detail' ? page.definition.identity : undefined;
   const params = useMemo(() => (identity ? detailResourceParams(identity, route.params) : undefined), [identity, route.params]);
-  const named = useNamed(record, route, answers);
+  const named = useNamed(at, recorded, route, answers);
   const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined);
   // Asked while the page is on screen and the record is of the connection it is read in.
   const need = placed && named?.connection === placed.connection ? needOf(entry.id, placed.connection, named.key) : undefined;
   useEffect(() => (need === undefined ? undefined : authority.want(need)), [authority, need]);
-  const reading = useSyncExternalStore(useMemo(() => (notify: () => void) => authority.subscribeSlots(notify), [authority]), () => readingOf(authority, need));
+  const subscribe = useMemo(() => (notify: () => void) => authority.subscribeSlots(notify), [authority]);
+  const reading = useSyncExternalStore(subscribe, () => readingOf(authority, need));
+  // Read as the reading is: what it says changes while what it is asked with stays the same.
+  const tested = useSyncExternalStore(subscribe, () => need !== undefined && answered(authority, need));
   const matches = reading?.reference.incarnation === named?.incarnation;
   // The same object for as long as the host says the same, so that what stands at the page does not end with each answer.
   const answer = reading && matches ? JSON.stringify(reading) : undefined;
@@ -157,8 +162,7 @@ export function DetailPlaces({ host, entries, record, answers, layout, relations
   }), [present]);
   const subject = useMemo(() => made && JSON.stringify(made.subject), [made]);
   // Awaited while the page has no record yet or its connection is looked up, and until the host has said what it holds of the record's object and each test asked with it has an answer.
-  const at = recordShown(record);
-  const pending = at === undefined || (need === undefined ? named !== undefined && looking : reading === undefined || (reading !== null && !matches) || !answered(authority, need));
+  const pending = at === undefined || (need === undefined ? named !== undefined && looking : reading === undefined || (reading !== null && !matches) || !tested);
   const point = displayed[0];
   useLayoutEffect(() => {
     // A point just placed is shown by the next render: the page is not told it is settled between the two.

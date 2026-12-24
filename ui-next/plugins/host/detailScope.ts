@@ -74,6 +74,14 @@ export function recordShown(record: (() => HostRecord | undefined) | undefined):
   }
 }
 
+/**
+ * What `recordShown` says of the page's record in this draw of the page. The record is a function whose answer changes while it stays the same function, so no draw may hold an answer of it, and the React compiler holds what a call answered for as long as its
+ * arguments are the same: it is read as a store is, once in each draw, and a draw of the page is all that tells it may answer otherwise.
+ */
+export function useRecordShown(record: (() => HostRecord | undefined) | undefined): string | undefined {
+  return useSyncExternalStore(idle, () => recordShown(record));
+}
+
 /** Do not invoke owner accessors or inspect a raw throw. An invalid adapter member costs only that placement. */
 export function ownData(object: unknown, key: string): unknown {
   try {
