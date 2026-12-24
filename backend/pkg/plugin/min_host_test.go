@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
 
 // The test binary is a development build, so it is compared as the release its source holds: far below 999.0.0 and
@@ -136,7 +138,8 @@ func TestAStartReadsTheMinimumOfAnInstalledPlugin(t *testing.T) {
 			told := toldUnloaded(t, recorder.getEvents())
 			require.Len(t, told, 1)
 			assert.Equal(t, "incompatible", told[0]["cause"])
-			assert.Equal(t, map[string]any{"major": 999.0, "minor": 1.0, "patch": 2.0}, told[0]["incompatibility"].(map[string]any)["minOmniview"])
+			assert.Equal(t, &plugintypes.HostVersion{Major: 999, Minor: 1, Patch: 2}, info.Incompatible.MinOmniview)
+			assert.Contains(t, fmt.Sprint(told[0]["incompatibility"]), "minOmniview:map[major:999 minor:1 patch:2]")
 		})
 	}
 }

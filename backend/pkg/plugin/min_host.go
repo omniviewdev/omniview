@@ -20,11 +20,12 @@ func neededHost(minimum string) *plugintypes.HostVersion {
 	if !version.Older(minimum) {
 		return nil
 	}
-	parts := strings.SplitN(minimum, ".", 3)
+	major, rest, _ := strings.Cut(minimum, ".")
+	minor, patch, _ := strings.Cut(rest, ".")
 	var needed plugintypes.HostVersion
-	needed.Major, _ = strconv.Atoi(parts[0])
-	needed.Minor, _ = strconv.Atoi(parts[1])
-	needed.Patch, _ = strconv.Atoi(parts[2])
+	needed.Major, _ = strconv.Atoi(major)
+	needed.Minor, _ = strconv.Atoi(minor)
+	needed.Patch, _ = strconv.Atoi(patch)
 	return &needed
 }
 

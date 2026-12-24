@@ -43,7 +43,7 @@ func takeMinimum(raw []byte) ([]byte, string, error) {
 }
 
 // release is a release of Omniview: three numbers and nothing else, so no word of a plugin's can travel in one.
-var release = regexp.MustCompile(`^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$`) //nolint:gochecknoglobals // Read-only.
+var release = regexp.MustCompile(`^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$`)
 
 // minimumOf reads the value of the key.
 func minimumOf(value *yaml.Node) (string, bool) {
