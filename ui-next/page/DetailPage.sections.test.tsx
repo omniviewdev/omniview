@@ -939,13 +939,13 @@ describe('the figures of an Overview (pages-summary)', () => {
 
 describe('the charts of an Overview (kit wave B)', () => {
   const start = Date.UTC(2026, 11, 14, 0, 0);
-  const trend: DetailSection = {
+  const trend = {
     id: 'trend',
     kind: 'chart',
     title: 'Throughput',
-    format: (value) => `${String(value)} MB/s`,
+    format: (value: number) => `${String(value)} MB/s`,
     series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: [{ timeMs: start, value: 2 }, { timeMs: start + 3_600_000, value: null }, { timeMs: start + 7_200_000, value: 4 }] }],
-  };
+  } satisfies DetailSection;
   const health: DetailSection = {
     id: 'health',
     kind: 'donut',
@@ -968,6 +968,26 @@ describe('the charts of an Overview (kit wave B)', () => {
 
     rerender(page([details, { ...trend, label: 'Egress, last 2 hours' }]));
     expect(within(section('trend')).getByRole('img', { name: /^Egress, last 2 hours: / })).toBeInTheDocument();
+  });
+
+  it('switches one chart section to its readings as a table, keeps that through a refresh and leaves the plugin\'s command', () => {
+    const onSelect = vi.fn();
+    const other = { ...trend, id: 'other', title: 'Errors' } satisfies DetailSection;
+    const withAction = { ...trend, action: { label: 'Open metrics', onSelect } } satisfies DetailSection;
+    const { rerender } = render(page([details, withAction, other]));
+
+    const card = () => within(section('trend'));
+    expect(card().getByRole('radio', { name: 'Chart' })).toBeChecked();
+    fireEvent.click(card().getByRole('radio', { name: 'Table' }));
+    expect(card().getByRole('columnheader', { name: 'Out' })).toBeInTheDocument();
+    expect(card().queryByRole('img', { name: /^Throughput: / })).toBeNull();
+    expect(within(section('other')).getByRole('img', { name: /^Errors: / })).toBeInTheDocument();
+
+    // A refresh gives the section anew.
+    rerender(page([details, { ...withAction, series: trend.series.map((one) => ({ ...one, points: [...one.points] })) }, other]));
+    expect(card().getByRole('radio', { name: 'Table' })).toBeChecked();
+    fireEvent.click(card().getByRole('button', { name: 'Open metrics' }));
+    expect(onSelect).toHaveBeenCalledOnce();
   });
 
   it('draws a donut section as the kit\'s donut with its key beside it, in the aside it asks for', () => {
