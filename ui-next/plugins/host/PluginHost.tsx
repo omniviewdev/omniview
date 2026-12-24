@@ -2079,9 +2079,17 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   </>;
 }
 
-/** Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own. */
-function RouteTile({ entries, route, face, children }: { readonly entries: readonly PluginEntry[]; readonly route: Route; readonly face: Face | undefined; readonly children: ReactNode }) {
-  return <PageTileProvider tile={pageTile(entries, route, face)}>{children}</PageTileProvider>;
+/**
+ * Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own.
+ * The face is of the page the tab is at (`current`): a page the tab left and holds while the next one loads keeps the glyph it had.
+ */
+function RouteTile({ entries, plugin, face, current, children }: { readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly current: boolean; readonly children: ReactNode }) {
+  const [had, setHad] = useState(face);
+  if (current && had !== face) {
+    setHad(face);
+  }
+
+  return <PageTileProvider tile={pageTile(entries, plugin, current ? face : had)}>{children}</PageTileProvider>;
 }
 
 /** The page the host draws for a state of a plugin or of its page (`PlaceholderPage`), which settles with it: a state that waits for something (the plugin is loading) holds the page before it for as long as the tab does, one that does not is shown at once. */
@@ -3163,12 +3171,16 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           tabs={userTabs}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
           renderPage={(tab: PageTab) => tab.location.route.kind === 'extension-view'
-            ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
-              inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
+            ? tab.id === activeId ? (
+              <RouteTile key={`${activeVisit}:${selection}`} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.face(tabs.getSnapshot(), tab.id)} current>
+                <MountedLocation route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
+                  inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} />
+              </RouteTile>
+            ) : null
             : (
               // An edit of the page's object is held above every state of the page.
               <ObjectEditorHold>
-                <RouteTile entries={entries} route={tab.location.route} face={tabs.selectors.face(tabs.getSnapshot(), tab.id)}>
+                <RouteTile entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.face(tabs.getSnapshot(), tab.id)} current={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location}>
                   <HostPage
                     entries={entries}
                     route={tab.location.route}
