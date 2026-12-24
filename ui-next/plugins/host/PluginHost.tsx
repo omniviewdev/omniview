@@ -116,8 +116,8 @@ import { createPageContext, PageContextSourceContext, readInOf, type PageContext
 import { admitPageApply, type PageApplyWindow } from './pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
-import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, tabGlyph, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
-import { pageTile, routeTile } from './pageTile';
+import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { pageTile } from './pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -1332,8 +1332,6 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows);
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
   useReportSettled(!choosing && listSettled(source, page.kind === 'filter-list'));
-  // The header of a list that names no tile draws what its tab does.
-  const tile = pageTile(tabGlyph(entry.contribution, pageId, frame.tab), entry.contribution.plugin.accent, page.resourceType);
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
   const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, page.resourceType ?? '', chosen ?? null]), [entry.id, entry.generation, readIn, pageId, page.resourceType, chosen]);
   const { refresh, refreshing, state } = source;
@@ -1446,19 +1444,16 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     return <><SelectionCleared /><StatePage title={page.definition.title} state={{ kind: 'loading' }} /></>;
   }
 
-  let list: ReactNode;
   if (page.kind === 'filter-list') {
     if (!isFilterListSource(source)) {
       return <><SelectionCleared /><ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} /></>;
     }
 
-    list = <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
       selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
-  } else {
-    list = <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
   }
 
-  return <PageTileProvider tile={tile}>{list}</PageTileProvider>;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
@@ -2086,7 +2081,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
 
 /** Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own. */
 function RouteTile({ entries, route, face, children }: { readonly entries: readonly PluginEntry[]; readonly route: Route; readonly face: Face | undefined; readonly children: ReactNode }) {
-  return <PageTileProvider tile={routeTile(entries, route, face)}>{children}</PageTileProvider>;
+  return <PageTileProvider tile={pageTile(entries, route, face)}>{children}</PageTileProvider>;
 }
 
 /** The page the host draws for a state of a plugin or of its page (`PlaceholderPage`), which settles with it: a state that waits for something (the plugin is loading) holds the page before it for as long as the tab does, one that does not is shown at once. */
