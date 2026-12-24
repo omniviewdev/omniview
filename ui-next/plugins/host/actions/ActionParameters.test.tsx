@@ -412,6 +412,13 @@ it('keeps what was typed readable and Continue off while the action cannot be se
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+it('tells of every edit, so that a submit which waits is dropped', () => {
+  const onEdit = vi.fn();
+  render(<ActionParameters item={item({ type: 'object', properties: { key: { type: 'string' } } })} onEdit={onEdit} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+  text('key', 'team');
+  expect(onEdit).toHaveBeenCalledOnce();
+});
+
 it('says that the resource changed when the bound revision moves under an open form', () => {
   const action = item({
     type: 'object', required: ['expectedSourceRevision'],

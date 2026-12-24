@@ -325,6 +325,8 @@ describe('foreground actions in the Commands source', () => {
         return items;
       }),
       current: item => origins.get(item) === focused && catalog.current(item),
+      gone: () => false,
+      pin: () => () => true,
       snapshot: () => revision, runner,
       subscribe: listener => {
         listeners.add(listener);
@@ -582,7 +584,7 @@ describe('foreground actions in the Commands source', () => {
       w.focus('three', false);
       form.submit({ kind: 'map', value: {} });
       await vi.advanceTimersByTimeAsync(0);
-      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters', blocked: 'Waiting for the resource to be read again.' });
+      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters', blocked: 'Another resource is in focus now. Go back to this one to continue.' });
     } finally {
       w.dispose();
     }

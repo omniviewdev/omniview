@@ -11,6 +11,7 @@ import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAu
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import { createActionRunner, type ActionRunner } from './run';
+import { sameReference } from './availability';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
 
@@ -44,6 +45,12 @@ export type ActionHost = {
    * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pageApply.ts`).
    */
   applyRecord(): AppliedRecord | undefined;
+  /** A pin of the page on screen as it is now: true while the same tab, visit, plugin load and connection are on screen. It says nothing of the object. */
+  pin(): () => boolean;
+  /** A page says an object it showed is not there (`true`: the object the page is of), or takes that back (`undefined`), under the slot that says it. */
+  markGone(slot: Record<string, unknown>, tabId: TabId, what: ResourceReference | true | undefined): void;
+  /** Whether the page of the tab on screen says the item's object is not there. */
+  gone(item: ActionItemV1): boolean;
 };
 
 /** The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and the check that it is still the one on screen. */
@@ -219,6 +226,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   let instanceEvidence = 0;
   let bindingRevision = 0;
   const bindings = new Map<PageScope, { readonly projection: Projection; readonly header: PageActionBinding }>();
+  // The objects that pages say are not there, by the slot that says it.
+  const absent = new Map<Record<string, unknown>, { readonly tabId: TabId; readonly what: ResourceReference | true }>();
   let projected: Array<Projection | undefined> = [];
   let items: readonly ActionItemV1[] | undefined = EMPTY;
 
@@ -618,6 +627,11 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     }
   }
 
+  function pin() {
+    const pinned = foreground;
+    return () => pinned !== undefined && readForeground() === pinned;
+  }
+
   function binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined {
     if (publication?.slot !== slot || foreground === undefined || readForeground() !== foreground) {
       return undefined;
@@ -645,8 +659,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
           return undefined;
         }
 
-        const pressed = foreground;
-        return () => pressed !== undefined && readForeground() === pressed;
+        return pin();
       },
     };
     bindings.set(scope, { projection, header });
@@ -685,6 +698,30 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === pluginID), lease.owner);
     },
     visit: livePage,
+    pin,
+    markGone(slot, tabId, what) {
+      if (what === undefined) {
+        absent.delete(slot);
+        return;
+      }
+
+      absent.set(slot, { tabId, what });
+      changed();
+    },
+    gone(item) {
+      const reference = item.ref.target.reference;
+      if (reference === undefined || foreground === undefined) {
+        return false;
+      }
+
+      for (const { tabId, what } of absent.values()) {
+        if (tabId === foreground.tabId && (what === true || sameReference(what, reference))) {
+          return true;
+        }
+      }
+
+      return false;
+    },
     evidence() {
       return liveEvidence() ?? coveredEvidence();
     },

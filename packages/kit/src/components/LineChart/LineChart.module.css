@@ -55,6 +55,11 @@
     min-width: 0;
   }
 
+  /* A table with no instant: the words alone, with no axis beside them. */
+  .plot:only-child {
+    grid-column: 1 / -1;
+  }
+
   .plot[data-ov-height='120'] {
     block-size: 120px;
   }

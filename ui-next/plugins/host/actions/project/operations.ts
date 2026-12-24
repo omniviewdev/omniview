@@ -57,7 +57,7 @@ export function projectOperationRetry(items: readonly ActionItemV1[], record: Ac
   });
 }
 
-type RetryHost = Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe'> & {
+type RetryHost = Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'snapshot' | 'subscribe'> & {
   readonly runner: Pick<ActionHost['runner'], 'runAction'>;
 };
 
@@ -89,6 +89,7 @@ export function createOperationRetry(host: RetryHost): OperationRetry {
       await host.runner.runAction(item, {
         retryOf: record.id,
         retryCurrent,
+        current: host.pin(),
         follow: followActive(host, item),
         watch(listener) {
           const stopHost = host.subscribe(listener);

@@ -913,7 +913,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   if (replaced) {
     set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
     expect(await screen.findByRole('dialog', { name: 'Action failed' })).toHaveTextContent(
-      'The resource was replaced after the action was sent. Check Operations to see whether it ran.',
+      'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.',
     );
     expect(cancel).toHaveBeenCalledOnce();
   } else {
@@ -1014,6 +1014,7 @@ it.each(['revised in place', 'redrawn with a new row'] as const)(
 it.each([
   ['replaced', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
   ['removed', 'This resource is no longer here. It was deleted, or it left this view.'],
+  ['recreated under another row key', 'This resource was replaced by another one with the same name. Close this form and open the action on the new one.'],
 ] as const)('keeps the typed text readable and Continue off when the object of a row action form is %s', async (change, message) => {
   const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object', properties: { note: { type: 'string' } } } } satisfies ActionDescriptor;
   serveRowActions([descriptor]);
@@ -1024,7 +1025,9 @@ it.each([
   await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
   const form = screen.getByRole('dialog', { name: 'Report item' });
   await user.type(within(form).getByRole('textbox', { name: 'note' }), 'kept');
-  set(change === 'replaced' ? [observedRow(ROWS[0], 'new-incarnation'), observedRow(ROWS[1])] : [observedRow(ROWS[1])]);
+  const again = observedRow(ROWS[0], 'new-incarnation');
+  const rekeyed = { ...again, key: 'alpha-again', record: { ...again.record!, key: 'alpha-again' } };
+  set(change === 'replaced' ? [again, observedRow(ROWS[1])] : change === 'removed' ? [observedRow(ROWS[1])] : [rekeyed, observedRow(ROWS[1])]);
   expect(await within(form).findByRole('alert')).toHaveTextContent(message);
   expect(within(form).getByRole('textbox', { name: 'note' })).toHaveValue('kept');
   await user.click(within(form).getByRole('button', { name: 'Continue' }));

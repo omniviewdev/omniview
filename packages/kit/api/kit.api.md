@@ -2771,7 +2771,7 @@ export type LevelMeterProps = {
 export function Line(input: LineProps): JSX.Element;
 
 // @public
-export function LineChart(input: LineChartProps): JSX.Element;
+export function LineChart(props: LineChartProps): JSX.Element;
 
 // @public
 export type LineChartHeight = 120 | 160 | 200;
@@ -2797,6 +2797,7 @@ export type LineChartProps = {
     readonly height?: LineChartHeight | undefined;
     readonly legend?: boolean | undefined;
     readonly zone?: TimeZoneMode | undefined;
+    readonly view?: LineChartView | undefined;
     readonly annotations?: ChartAnnotations | undefined;
     readonly inspection?: ChartInspection | undefined;
 } & DataAttributes;
@@ -2817,6 +2818,9 @@ export type LineChartThreshold = {
     readonly label: string;
     readonly tone?: ChipTone | undefined;
 };
+
+// @public
+export type LineChartView = 'chart' | 'table';
 
 // @public
 export type LineElement = 'span' | 'div' | 'li';

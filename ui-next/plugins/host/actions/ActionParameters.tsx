@@ -104,7 +104,7 @@ const UNDRAWN = 'The parameters cannot be shown.';
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, pluginName, blocked, validateInput, preview, autoPreview = false, refused, keep, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, pluginName, blocked, validateInput, preview, autoPreview = false, refused, keep, onEdit, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
@@ -119,6 +119,8 @@ export function ActionParameters({ item, subject, pluginName, blocked, validateI
   readonly autoPreview?: boolean | undefined;
   /** The run of this form's last input, refused by field: the form opens on what was typed. */
   readonly refused?: Refused | undefined;
+  /** Hears every change of the draft. */
+  readonly onEdit?: (() => void) | undefined;
   /** Hears the draft that the submitted input was read from. */
   readonly keep?: ((draft: SchemaFormObject) => void) | undefined;
   readonly onSubmit: (input: Value) => void;
@@ -312,6 +314,7 @@ export function ActionParameters({ item, subject, pluginName, blocked, validateI
   };
 
   const change = (next: SchemaFormObject) => {
+    onEdit?.();
     let known: SubmissionProblem | undefined;
     if (question.current !== undefined || stopped.current?.size) {
       const result = schema === undefined ? undefined : readParameters(schema, next, revision);

@@ -2432,7 +2432,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:09d62c9fcfa3c3df35c6797e9b649c0e2d4f9e3f779029ac512bcfde2222eae6",
+      "digest": "sha256:d0b63083a1ad5b7157e079e778044acd4058c337eb5fc6eb7f7c17bd4c8d03d9",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3907,6 +3907,10 @@
           "since": 0
         },
         {
+          "key": "export:LineChartView",
+          "since": 11
+        },
+        {
           "key": "export:LineElement",
           "since": 0
         },
@@ -4173,10 +4177,6 @@
         {
           "key": "export:MenuFlyoutTriggerAttributes",
           "since": 0
-        },
-        {
-          "key": "export:MenuFollow",
-          "since": 11
         },
         {
           "key": "export:MenuGroup",
@@ -5855,10 +5855,6 @@
           "since": 0
         },
         {
-          "key": "export:followedMenu",
-          "since": 11
-        },
-        {
           "key": "export:formatElapsed",
           "since": 0
         },
@@ -5945,10 +5941,6 @@
         {
           "key": "export:keyboardPlatform",
           "since": 0
-        },
-        {
-          "key": "export:latestItems",
-          "since": 11
         },
         {
           "key": "export:menuTrigger",
@@ -6085,10 +6077,6 @@
         {
           "key": "export:useTheme",
           "since": 0
-        },
-        {
-          "key": "export:withheldItems",
-          "since": 11
         },
         {
           "key": "export:worstStatusRole",
