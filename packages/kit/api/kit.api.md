@@ -2827,17 +2827,30 @@ export type LinkedResource = {
     } | undefined;
 };
 
+// @public
+export type LinkedRowLinkTarget = {
+    readonly linked: string;
+};
+
+// @public
+export type LinkedRowOpening = {
+    readonly href: string;
+    readonly open: (activation: LinkActivation) => void;
+};
+
 // @public (undocumented)
 export type LinkHandler = {
     readonly hrefOf: (target: PageLinkTarget) => string;
     readonly onOpen: (target: PageLinkTarget, activation: LinkActivation) => void;
     readonly resources?: ResourceLinkHandler | undefined;
+    readonly linked?: ((handle: string) => LinkedRowOpening | string | undefined) | undefined;
+    readonly trusts?: ((event: Event) => boolean) | undefined;
     readonly onIntent?: ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
 
 // @public (undocumented)
 export type LinkProps = {
-    readonly to: LinkTarget;
+    readonly to: LinkTarget | LinkedRowLinkTarget;
     readonly children: ReactNode;
     readonly mono?: boolean | undefined;
     readonly label?: string | undefined;

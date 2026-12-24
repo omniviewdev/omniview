@@ -118,10 +118,16 @@ func (p pageReads) rows(plugin string) map[string]pageRead {
 func pluginGraphRig(t *testing.T) (*graphArmRig, *graphReader, pageReads) {
 	t.Helper()
 	host := newHostWindowRealm()
+	rig, reads := pluginGraphRigOver(t, host)
+	return rig, rig.hostReader(host), reads
+}
+
+// pluginGraphRigOver is the history of pluginGraphRig over the windows that a test names.
+func pluginGraphRigOver(t *testing.T, host hostWindowRealm) (*graphArmRig, pageReads) {
+	t.Helper()
 	rig := newGraphArmRigOver(t, &host)
 	rig.certifies = true
 	rig.linkPods()
-	own := rig.hostReader(host)
 	busy := rig.podTarget("busy")
 	incarnation := "uid-busy"
 	busy.Reference.Incarnation = &incarnation
@@ -135,7 +141,7 @@ func pluginGraphRig(t *testing.T) (*graphArmRig, *graphReader, pageReads) {
 	require.NoError(t, rig.history.RecordActionRun(context.Background(), run))
 	rig.updateLinkedPod("busy", "changed")
 	shows := func(plugin string) bool { return plugin == "p1" || plugin == "p2" }
-	return rig, own, pageReads{service: NewPluginGraphService(rig.queries, shows), queries: rig.queries, busy: busy, since: since}
+	return rig, pageReads{service: NewPluginGraphService(rig.queries, shows), queries: rig.queries, busy: busy, since: since}
 }
 
 func TestPluginGraphNeverAnswersMoreThanThePersonsOwnWindow(t *testing.T) {

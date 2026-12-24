@@ -108,7 +108,7 @@ describe('rowsOf: how the last attempt to make a lease failed', () => {
     const [active] = rowsOf(plugin([issued('a', 'active', { failure: 'input-sign-in', input: 'login' })]), names({}));
     expect(active).toMatchObject({ face: { role: 'healthy', word: 'Active' }, attention: true, note: 'Input \u201clogin\u201d can\'t be used now. Omniview tries again.', failure: { label: 'Input can\'t be used' } });
     const [parked] = rowsOf(plugin([issued('b', 'needs-attention', { failure: 'sign-in' })]), names({}));
-    expect(parked).toMatchObject({ attention: true, note: 'The issuer needs you to sign in. Sign in there, then ask again.', failure: { label: 'Sign-in needed' } });
+    expect(parked).toMatchObject({ attention: true, note: 'Sign in to the issuer. Omniview then asks again.', failure: { label: 'Sign-in needed' } });
   });
 
   it('leaves a failure the host tries again by itself to the Lease section: no line, and the row does not ask for attention', () => {

@@ -1,3 +1,4 @@
+import type { LinkedResource } from '@omniviewdev/kit';
 import type { PluginGraphClient } from '@omniviewdev/runtime/api';
 import type { LinkedRowV2, LinkedV2, OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 
@@ -8,6 +9,8 @@ export type AskRows = {
   readonly linked: PluginGraphClient.AskAnswer['linked']; readonly rows: readonly LinkedRowV2[]; readonly truncated: boolean; readonly coverage: PluginGraphClient.AskAnswer['coverage'];
   /** A type the ask names that the contributor's plugin does not have. */
   readonly refused?: string | undefined;
+  /** What each row's handle names, which a contributor is never given: a press on the row opens it ([linkedTargetsFor]). */
+  readonly targets: ReadonlyMap<string, LinkedResource>;
 };
 /** What the host read for one contributor, by ask, or why it has nothing. */
 export type LinkedAnswer = Exclude<LinkedV2, { readonly state: 'ready' }> | { readonly state: 'ready'; readonly asks: ReadonlyMap<string, AskRows> };
@@ -55,13 +58,19 @@ export function wantsOf(uses: readonly LinkedUse[]): LinkedWant[] {
   return [...wants].sort(([a], [b]) => (a < b ? -1 : 1)).map(([contributor, { load, asks }]) => ({ contributor, load, asks: [...asks.values()] }));
 }
 
+const askFor = (answer: LinkedAnswer | undefined, offer: OfferLinkedV2): AskRows | undefined =>
+  (answer?.state === 'ready' ? answer.asks.get(askId(offer.kinds, offer.relationships, offer.includeWeak === true)) : undefined);
+
+/** What a row an offer was given names, by its handle. */
+export const linkedTargetOf = (answer: LinkedAnswer | undefined, offer: OfferLinkedV2, handle: string): LinkedResource | undefined => askFor(answer, offer)?.targets.get(handle);
+
 /** What an offer is shown of its contributor's read: the answer to its own ask. */
 export function linkedFor(answer: LinkedAnswer | undefined, offer: OfferLinkedV2): LinkedV2 {
   if (answer?.state !== 'ready') {
     return answer ?? LOADING;
   }
 
-  const ask = answer.asks.get(askId(offer.kinds, offer.relationships, offer.includeWeak === true));
+  const ask = askFor(answer, offer);
   return ask ? Object.freeze({ state: 'ready', rows: ask.rows, coverage: ask.coverage, truncated: ask.truncated }) : LOADING;
 }
 

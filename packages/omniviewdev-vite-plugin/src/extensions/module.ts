@@ -13,7 +13,10 @@ const runtime = '@omniviewdev/runtime/ui/v2';
 const withheldNames: Readonly<Record<string, string>> = {
   callAction: 'running an action of the backend stays with the plugin\'s own pages',
   extensionRootOf: 'the handle of the owner\'s native root stays with the owner\'s own page',
+  openResource: 'a view opens a row it was given with the kit\'s `Link` with `to={{ linked: handle }}`, on a person\'s press',
   pluginData: 'a plugin\'s own saved data stays with the plugin\'s own pages',
+  runAction: 'running an action of the backend stays with the plugin\'s own pages',
+  telemetry: 'a plugin\'s telemetry is recorded by the plugin\'s own pages',
 };
 const roleEntries = ['extension.ts', 'entry.ts', 'features.ts', 'views.tsx'];
 

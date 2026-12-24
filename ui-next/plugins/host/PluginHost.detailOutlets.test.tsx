@@ -16,6 +16,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
+import { askId } from './extensionLinked';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { DetailFocus } from './DetailFocus';
@@ -31,7 +32,7 @@ const readAsset = vi.fn();
 const confirmation = vi.hoisted(() => vi.fn());
 const contribution = vi.hoisted(() => vi.fn());
 // The host's own Relationships section, drawn as the place it takes: what it reads is its own tests' to say.
-vi.mock('./relationships/ConnectedSection', () => ({ ConnectedSection: () => <section data-detail-section="host/relationships">Relationships</section> }));
+vi.mock('./relationships/ConnectedSection', () => ({ default: () => <section data-detail-section="host/relationships">Relationships</section> }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
   ...await original<Record<string, unknown>>(),
   Contribution: contribution,
@@ -132,7 +133,8 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
   const page: DetailPageV1 = { kind: 'detail', resourceType: 'type:acme/items', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
     tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: '~view/owner/panels/peer/inspect', label: 'Owner reserved' }] }, usePage };
   const landing: OverviewPageV1 = { kind: 'overview', definition: { title: 'Overview', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }] }, usePage };
-  const contribution = acme({ pages: { ...acme().pages, item: page, landing } });
+  // The owner says where one of its resources is shown, which is what opening a resource asks of it.
+  const contribution = acme({ pages: { ...acme().pages, item: page, landing }, palette: { ...acme().palette, resourceTarget: ({ id }) => ({ page: 'item', params: { name: id } }) } });
   const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }]);
   const here = kind === 'detail' ? route : { plugin: 'owner', contribution: 'landing', params: { connection: 'west' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
@@ -162,7 +164,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>);
   await (kind === 'detail' ? screen.findByRole('tab', { name: 'Peer panel (peer/inspect)' }) : screen.findByRole('heading', { name: 'Usage' }));
-  return { tabs, set, authority, changeConnection, notices: () => notices };
+  return { tabs, set, authority, changeConnection, notices: () => notices, plugins };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -263,6 +265,33 @@ it('offers on the page of a resource what opens its links, read for the contribu
     expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(document.querySelector('[data-detail-section="host/relationships"]'));
   });
+});
+
+it('draws a row of a contributed view as a link once the plugin that shows it is there', async () => {
+  const rows = `System.register(['react','react/jsx-runtime','@omniviewdev/kit'],function(ex){var memo,jsx,Link;return {setters:[function(m){memo=m.memo;},function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
+    var Row=memo(function Row(p){return jsx('li',{children:jsx(Link,{to:{linked:p.handle},children:p.name})});});
+    ex('inspect',function Inspect(){return null;});
+    ex('notes',function Notes(p){return jsx('ul',{children:(p.linked.state==='ready'?p.linked.rows:[]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});});
+  }};});`;
+  readAsset.mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : rows));
+  const mounted = await mount();
+  const elsewhere = { plugin: 'widgetry', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'second' } } };
+  const row = { relationship: 'uses', sense: 'outgoing' as const, plugin: 'widgetry', type: 'widgets', connectionLabel: 'West', name: 'second', displayName: 'second', handle: 'h1' };
+  const answer = { state: 'ready' as const, asks: new Map([[askId(['widgets'], undefined, false), {
+    linked: 'yes' as const, rows: [row], targets: new Map([['h1', elsewhere]]), truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+  }]]) };
+  vi.spyOn(mounted.authority, 'linkedOf').mockReturnValue(answer);
+
+  fireEvent.click(tab('Peer panel (peer/notes)'));
+  expect(await screen.findByRole('img', { name: 'Link: No page shows it.' })).toBeInTheDocument();
+
+  const [owned] = mounted.plugins.getSnapshot();
+  act(() => {
+    mounted.plugins.set([owned, { ...owned, id: 'widgetry', name: 'Widgetry' }]);
+  });
+
+  // Its address is the window's own for that resource: a press opens it as any link to it does.
+  expect((await screen.findByRole('link', { name: 'second' })).getAttribute('href')).toContain('widgetry');
 });
 
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {

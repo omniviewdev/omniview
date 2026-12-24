@@ -77,6 +77,34 @@ func TestASignInThatSignsInStartsTheRecipesThatWaitedForIt(t *testing.T) {
 	require.Equal(t, 2, recipeAsks(f))
 }
 
+// endingSurface runs atEnd as the windows are told how a sign-in ended, before they are.
+type endingSurface struct {
+	*signInSurfaceFake
+	atEnd func()
+}
+
+func (s endingSurface) ended(end SignInEnded, err error) {
+	s.atEnd()
+	s.signInSurfaceFake.ended(end, err)
+}
+
+// A window that is told a sign-in ended starts the connection again at once, so what waited is reset before it is told.
+func TestWhatWaitedForASignInIsResetBeforeTheWindowsAreTold(t *testing.T) {
+	var signed *atomic.Bool
+	f, id, signed := waitingRecipe(t, func(context.Context) (credential.IssueResult, error) {
+		signed.Store(true)
+		return signedInLease()
+	})
+	var parked credentialhost.ParkReason
+	surface := endingSurface{signInSurfaceFake: newSurface(), atEnd: func() { parked = f.issued.Cache().State(issuedConsumer, id).Parked }}
+
+	_, err := f.issued.StartSignIn(t.Context(), issuerOne, recipeConnection, surface)
+	require.NoError(t, err)
+	<-surface.over
+
+	require.Equal(t, credentialhost.ParkNone, parked)
+}
+
 func TestASignInThatDoesNotSignTheConnectionInResetsNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		connection string
