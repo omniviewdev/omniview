@@ -163,6 +163,15 @@ export const entries = {
       'Give annotations distinct IDs and labels with their times. Intervals clip to the visible window. Select a label to isolate an event, or select it again to restore all events. Provide at most 32 per chart.',
     ],
   },
+  BarChart: {
+    summary: 'Amounts per bucket of time: a bar for each bucket, stacked for two series or more, with zero, not recorded and no sample told apart.',
+    guidance: [
+      'Supply buckets that are already added up. Each point has the start of its bucket and the amount in it, and bucketMs is the length they share. The chart never bins or adds up over time.',
+      'Report a quiet bucket as zero and one that was not recorded as null. Zero is a mark on the baseline, null is a dashed band, and a bucket with no point is left empty. In a stack a band means that the bar is not the whole amount.',
+      'Stack only parts of one amount, such as 4xx and 5xx. The first series is at the bottom. For amounts that do not add up, use a chart for each.',
+      'Use LineChart for a level or a rate that is sampled, and BarChart for counts of what happened in a span. thresholds, annotations, view and inspection are the same as in LineChart. The cursor takes a whole bucket, whose timeMs is its start.',
+    ],
+  },
   Treemap: {
     summary: 'Compare parts of a whole by area and read the exact measurements in the matching list.',
     guidance: [

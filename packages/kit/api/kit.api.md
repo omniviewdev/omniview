@@ -129,6 +129,23 @@ export type BadgeProps = {
 });
 
 // @public
+export function BarChart(input: BarChartProps): JSX.Element;
+
+// @public (undocumented)
+export type BarChartProps = {
+    readonly series: readonly BarChartSeries[];
+    readonly bucketMs: number;
+} & Omit<LineChartProps, 'series' | 'min'>;
+
+// @public (undocumented)
+export type BarChartSeries = {
+    readonly id: string;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly points: readonly LineChartPoint[];
+};
+
+// @public
 export function BarList(input: BarListProps): JSX.Element | null;
 
 // @public
