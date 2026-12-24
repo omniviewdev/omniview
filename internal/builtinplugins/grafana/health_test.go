@@ -163,6 +163,10 @@ func TestWhatAServerAnswersIsWhatItsSourceIsSaidToBe(t *testing.T) {
 		"the token written back":        {saying(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"thing":"` + secret + `"},"value":[1700000000,"1"]}]}}`), hub.ClassFailed, hub.ClassFailed},
 		"a refused token":               {refusing(http.StatusUnauthorized), hub.ClassDenied, hub.ClassDenied},
 		"not reached":                   {func(h *heard) { h.server.down = true }, hub.ClassUnavailable, hub.ClassUnavailable},
+		"plain HTTP to a port of HTTPS": {func(h *heard) {
+			h.server.refuses = func(string, string) int { return http.StatusBadRequest }
+			h.server.says = "Client sent an HTTP request to an HTTPS server."
+		}, hub.ClassFailed, hub.ClassFailed},
 		"a refused query":               {refusing(http.StatusBadRequest), "", hub.ClassFailed},
 		"a query that failed":           {refusing(http.StatusUnprocessableEntity), "", hub.ClassFailed},
 		"a query that it says is wrong": {saying(`{"status":"error","errorType":"bad_data","error":"x"}`), "", hub.ClassFailed},

@@ -152,7 +152,15 @@ func (p *prometheus) answer(w http.ResponseWriter, path, body string) {
 				w.Header().Set("Location", "http://elsewhere.test/")
 			}
 			w.WriteHeader(code)
-			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+			body := `{"status":"success","data":{"resultType":"vector","result":[]}}`
+			// A server of the Prometheus API says of a query that it refuses that it is an error.
+			if code == http.StatusBadRequest || code == http.StatusUnprocessableEntity {
+				body = `{"status":"error","errorType":"bad_data","error":"x"}`
+			}
+			if p.says != "" {
+				body = p.says
+			}
+			_, _ = io.WriteString(w, body)
 			return
 		}
 	}

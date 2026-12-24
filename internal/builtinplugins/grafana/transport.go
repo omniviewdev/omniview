@@ -3,6 +3,7 @@ package grafana
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -117,6 +118,14 @@ func (c call) address(path string) (*url.URL, error) {
 	return u, nil
 }
 
+// isError says whether a body is an error answer of the Prometheus HTTP API.
+func isError(body io.Reader) bool {
+	var answer struct {
+		Status string `json:"status"`
+	}
+	return json.NewDecoder(io.LimitReader(body, signals.MaxResponseBytes)).Decode(&answer) == nil && answer.Status == "error"
+}
+
 // authorize puts the credential of the datasource on the request, read for it, and returns the token and what gives the
 // lease back. A request of a datasource with no slot carries none.
 func (c call) authorize(ctx context.Context, request *http.Request) (string, func(), error) {
@@ -192,8 +201,9 @@ func (c call) send(ctx context.Context, u *url.URL, form url.Values) ([]byte, er
 		return nil, errDenied
 	case response.StatusCode >= http.StatusInternalServerError:
 		return nil, errServer
-	// What the Prometheus API answers a query that is wrong with.
-	case response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity:
+	// What the Prometheus API answers a query that is wrong with, in an error of its own: anything else that answers so, as
+	// a server of HTTPS asked in plain HTTP does, is no refusal of a query.
+	case (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) && isError(response.Body):
 		return nil, errRefused
 	case response.StatusCode < 200 || response.StatusCode >= 300:
 		return nil, errFailed

@@ -73,8 +73,9 @@ type verdict struct {
 // sourceFailure is the class of a provider's error that says that its source does not work, and empty for any other. What
 // a caller did (it gave up, or asked for what the source rightly refuses: a wrong query, a signal or a subject that it
 // does not serve or know, or more than it can send) says nothing of the source. Unauthenticated, which no error that the
-// SDK names has, is a source that cannot be asked for want of its sign-in.
-func sourceFailure(err error) Class {
+// SDK names has, is a source that cannot be asked for want of its sign-in. A native source that denies a read denies what
+// was asked for, and not its sign-in.
+func sourceFailure(err error, native bool) Class {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return ""
 	}
@@ -85,8 +86,12 @@ func sourceFailure(err error) Class {
 		return ClassIncomplete
 	}
 	switch class := ProviderClassOf(err); class { //nolint:exhaustive // The others are the caller's.
-	case ClassUnavailable, ClassDeadline, ClassDenied, ClassFailed:
+	case ClassUnavailable, ClassDeadline, ClassFailed:
 		return class
+	case ClassDenied:
+		if !native {
+			return class
+		}
 	}
 	return ""
 }

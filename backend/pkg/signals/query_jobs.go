@@ -543,7 +543,7 @@ func (j *job) read() (jobResults, Class, verdict) {
 	if err != nil {
 		failure = ProviderClassOf(err)
 		if failure != ClassDeadline {
-			return nil, failure, verdict{good: false, failed: sourceFailure(err), unanswered: false}
+			return nil, failure, verdict{good: false, failed: sourceFailure(err, ask.Source.Native), unanswered: false}
 		}
 	}
 	// A refused series cannot be attributed reliably to one member of a union. Isolate it before
@@ -554,7 +554,7 @@ func (j *job) read() (jobResults, Class, verdict) {
 	if failure != "" || len(admitted.Refused) != 0 {
 		response.NextCursor = ""
 	}
-	return j.split(admitted, failure, response.NextCursor), failure, judge(admitted.Frames, sourceFailure(err), ask.Source.Native)
+	return j.split(admitted, failure, response.NextCursor), failure, judge(admitted.Frames, sourceFailure(err, ask.Source.Native), ask.Source.Native)
 }
 
 func overLimit(admitted Admitted) bool {

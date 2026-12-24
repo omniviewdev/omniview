@@ -585,10 +585,12 @@ func TestARowThatANativeSourceDeniesIsNotARefusedSignIn(t *testing.T) {
 		})
 
 		h.read(t, "a", "cpu")
+		h.alpha.OnQuery(failing(codes.PermissionDenied))
+		h.read(t, "b", "cpu")
 
 		all, err := h.hub.SourceHealth(window())
 		require.NoError(t, err)
-		assert.Empty(t, all, "a denied row is about one resource")
+		assert.Empty(t, all, "a denied row, or call, is about what was asked for")
 	})
 }
 

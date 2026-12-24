@@ -314,7 +314,7 @@ func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signa
 	case gone != nil:
 		return none, gone
 	case err != nil:
-		h.recordTest(target.op, request.Test, verdict{good: false, failed: sourceFailure(err), unanswered: false})
+		h.recordTest(target.op, request.Test, verdict{good: false, failed: sourceFailure(err, false), unanswered: false})
 		return none, NewError(ProviderClassOf(err))
 	}
 	response = response.Redacted()

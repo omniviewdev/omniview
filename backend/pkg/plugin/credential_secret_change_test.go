@@ -1,10 +1,14 @@
 package plugin
 
 import (
+	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/internal/credentialstore"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -66,4 +70,75 @@ func TestANewSecretOfACredentialIsANewSignInOfTheConnectionsThatUseIt(t *testing
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{issuerTwo + "/" + connTwo + "/", bindingPluginA + "/" + connThree + "/"}, *told,
 		"also what is bound to a credential that is issued from it")
+}
+
+func TestAResetOfTheStoreSaysThatEverythingMayHaveChanged(t *testing.T) {
+	f := newBuiltinFixture(t)
+	id := f.token("t-one")
+	service := NewCredentialService(f.pm, &testRecordingEmitter{}, &answeringApprover{answer: nil}, nil)
+	_, err := service.SetCredentialBinding(t.Context(), builtinID, "one", builtinSlot, string(id), BindingApplyModeNextStart)
+	require.NoError(t, err)
+	told := toldSecretChanges(f.pm)
+
+	_, err = service.ResetCredentialStore(t.Context(), "")
+	require.Error(t, err)
+	require.Empty(t, *told, "a reset that was not confirmed erases nothing")
+
+	_, err = service.ResetCredentialStore(t.Context(), CredentialStoreEraseEverything)
+	require.NoError(t, err)
+	require.Equal(t, []string{"//"}, *told)
+}
+
+// unlistable is a store whose records cannot be listed once something was written to it.
+type unlistable struct {
+	recordStore
+	armed, fails *atomic.Bool
+}
+
+func (u unlistable) Put(ctx context.Context, record credentialstore.Record) error {
+	err := u.recordStore.Put(ctx, record)
+	u.fails.Store(u.armed.Load())
+	return err
+}
+
+func (u unlistable) ListWithDamaged(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
+	if u.fails.Load() {
+		return nil, errors.New("the disk is gone")
+	}
+	return u.recordStore.ListWithDamaged(ctx, owner, kind)
+}
+
+func TestWhatIsBoundThatCannotBeListedSaysThatEverythingMayHaveChanged(t *testing.T) {
+	f := newBuiltinFixture(t)
+	armed := new(atomic.Bool)
+	f.held = unlistable{recordStore: f.held, armed: armed, fails: new(atomic.Bool)}
+	id := f.token("t-one")
+	service := NewCredentialService(f.pm, &testRecordingEmitter{}, &answeringApprover{answer: nil}, nil)
+	told := toldSecretChanges(f.pm)
+	armed.Store(true)
+
+	_, err := service.ReplaceCredentialMaterial(t.Context(), string(id), materialOf(t, map[string]string{"token": "t-new"}))
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"//"}, *told)
+}
+
+func TestASignInOfAConnectionIsANewSignInOfWhatIsIssuedForIt(t *testing.T) {
+	f := newIssuedService(t)
+	f.declareChained()
+	ctx := t.Context()
+	session := f.createToken(issuerTwo, "the-session")
+	made, err := f.service.CreateIssuedCredential(ctx, chainedRequest(map[string]string{"session": string(session)}))
+	require.NoError(t, err)
+	connThree := bindingConnection("three")
+	_, err = f.service.SetCredentialBinding(ctx, bindingPluginA, connThree, api, string(made.ID), BindingApplyModeNextStart)
+	require.NoError(t, err)
+	told := toldSecretChanges(f.pm)
+	signedIn := SignInEnded{ID: "s", PluginID: issuerTwo, ConnectionID: "ttl60s", Outcome: SignInSignedIn, Code: "", Detail: ""}
+
+	signInWindows{service: f.service}.ended(signedIn, ErrSignInNotApproved)
+	require.Empty(t, *told, "a sign-in that failed changes nothing")
+
+	signInWindows{service: f.service}.ended(signedIn, nil)
+	require.Equal(t, []string{issuerTwo + "/ttl60s/", bindingPluginA + "/" + connThree + "/"}, *told)
 }

@@ -144,18 +144,20 @@ One rule set, in `backend/pkg/signals/health.go`; the Grafana built-in says its 
 | A setting that the source does not take | test `invalid` | `invalid` |
 | It answered, and not as a source of its kind does (5xx, 404, 429, a redirect, a page that is no answer), or its plugin failed | `Internal` or an unknown code; test `failed` | `failed` |
 | Rows and frames that all say `failed` | status `failed` | no failure: `unansweredSince` and `unanswered`. A page can say that reads give no answer, and offer a test |
-| A row or frame of `denied` from a native source | status `denied` | nothing: it is about one resource |
+| A `denied` from a native source, of rows, frames or the whole call | status `denied`; `PermissionDenied` | nothing: it is about what was asked for |
 | The caller gave up, the host's own refusal, a query that is wrong or not served, too large an answer | `Canceled`, `InvalidArgument`, `Unimplemented`, `NotFound`, `ResourceExhausted`, statuses `invalid_context`, `invalid_mapping`, `ambiguous`, `unsupported` | nothing |
 
-A refused query is what a server answers with HTTP 400 or 422, or with an error of type `bad_data`; the built-in says it with `invalid_context`. A test
+A refused query is what a server answers with an error answer of the Prometheus API and HTTP 400 or 422, or with an error of type `bad_data`; the built-in says it with `invalid_context`. A test
 asks a query of the host's own, `vector(1)`, which no source refuses: a test that is answered so is `failed`, and so is one that is answered with more than a
 response may be. Otherwise a read and a test of one answer give one class.
 
 429 (asked too often) is `failed`: the server was reached and gave no data, and what a person looks at is empty; written as nothing, a source that answers
 every read so would read as working. The next good read clears it.
 
-A sign-in is new, and the source not read yet, when a binding of a built-in's datasource is saved or cleared, and when the secret of a credential is replaced
-or removed: for every datasource and connection that is bound to it, or to a credential issued from it. A rename changes nothing.
+A sign-in is new, and the source not read yet, when a binding of a built-in's datasource is saved or cleared; when the secret of a credential is replaced
+or removed, for every datasource and connection that is bound to it, or to a credential issued from it; and when a person signs a connection in, for it and
+for what is bound to a credential issued for it. A reset of the credential store, and a list of what is bound that cannot be read, drop everything. A rename
+changes nothing.
 Live sessions, previews, discoveries and catalog reads write nothing.
 
 ## The listeners of the per-line plugin log event
