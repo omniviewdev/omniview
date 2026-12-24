@@ -96,9 +96,8 @@ func TestHeldTypeAnswersNothingOnceItsCatalogNoLongerStands(t *testing.T) {
 	}
 }
 
-// Some reads bind the connection to a catalog of which the host keeps no declaration: the one it holds is then of
-// another catalog and says nothing.
-func TestHeldTypeAnswersNothingForACatalogThatTheConnectionNoLongerHas(t *testing.T) {
+// The reads that bind a connection to a catalog hold it too, so the declarations follow them.
+func TestHeldTypeFollowsAReadThatBindsAnotherCatalog(t *testing.T) {
 	f := newHeldFixture(t)
 	f.read(t)
 	require.True(t, f.holds("widgets"))
@@ -109,9 +108,6 @@ func TestHeldTypeAnswersNothingForACatalogThatTheConnectionNoLongerHas(t *testin
 	})
 	require.NoError(t, err)
 
-	assert.False(t, f.holds("widgets"), "the held declaration is of the catalog before")
-
-	f.read(t)
 	widgets, ok := f.ctrl.HeldType("p1", "conn-1", "widgets")
 	require.True(t, ok)
 	assert.True(t, widgets.HiddenFromAgents())
@@ -140,4 +136,60 @@ func TestHeldTypeWaitsForNoPlugin(t *testing.T) {
 
 	close(release)
 	require.NoError(t, <-done)
+}
+
+// A binding that committed a catalog that the host does not hold leaves the held one to say nothing.
+func TestHeldTypeAnswersNothingForACatalogThatTheConnectionNoLongerHas(t *testing.T) {
+	f := newHeldFixture(t)
+	f.read(t)
+	require.True(t, f.holds("widgets"))
+
+	f.ctrl.pluginsMu.Lock()
+	bound := f.ctrl.plugins["p1"].catalogBindings["conn-1"]
+	bound.revision = "r2"
+	f.ctrl.plugins["p1"].catalogBindings["conn-1"] = bound
+	f.ctrl.pluginsMu.Unlock()
+
+	assert.False(t, f.holds("widgets"))
+}
+
+// A read that names a type is refused before it binds the connection to anything when the plugin's catalog no longer
+// lists the type. What the read saw is held all the same: the declaration of before says nothing any more.
+func TestHeldTypeAnswersNothingOfATypeThatAReadSawGone(t *testing.T) {
+	route := resource.AccessRoute{Connection: "conn-1"}
+	reads := map[string]func(t *testing.T, f *heldFixture) func() error{
+		"a reference is resolved": func(_ *testing.T, f *heldFixture) func() error {
+			return func() error {
+				_, err := f.ctrl.ResolveReference(testInvocationContext(), "p1", ResolveReferenceRequest{
+					Route: route, Type: "gadgets", Scope: []resource.ScopeEntry{}, ID: "g-1",
+				})
+				return err
+			}
+		},
+		"an object is read": func(t *testing.T, f *heldFixture) func() error {
+			resolved, err := f.ctrl.ResolveReference(testInvocationContext(), "p1", ResolveReferenceRequest{
+				Route: route, Type: "gadgets", Scope: []resource.ScopeEntry{}, ID: "g-1",
+			})
+			require.NoError(t, err)
+			return func() error {
+				_, readErr := f.ctrl.Get(testInvocationContext(), "p1", HostGetRequest{TargetID: resolved.TargetID, Request: resource.GetRequest{
+					Route: route, Reference: resolved.Reference, Representation: resolved.Representation,
+				}})
+				return readErr
+			}
+		},
+	}
+	for name, prepare := range reads {
+		t.Run(name, func(t *testing.T) {
+			f := newHeldFixture(t)
+			f.read(t)
+			ask := prepare(t, f)
+			require.True(t, f.holds("gadgets"))
+
+			f.declared, f.revision = f.declared[:1], "r2"
+			require.Error(t, ask(), "the type is gone")
+
+			assert.False(t, f.holds("gadgets"))
+		})
+	}
 }

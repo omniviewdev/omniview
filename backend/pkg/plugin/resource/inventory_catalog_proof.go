@@ -38,6 +38,7 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 	if run == nil {
 		return c.admitOperationCatalog(ctx, pluginID, provider, generation, target.Route, target.Authority, target.Provider, request)
 	}
+	defer c.beginCatalogRead()()
 	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err

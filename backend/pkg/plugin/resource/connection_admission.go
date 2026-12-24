@@ -31,12 +31,16 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 	if generationErr := generation.ctx.Err(); generationErr != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, generationErr
 	}
+	defer c.beginCatalogRead()()
 	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err == nil {
 		err = resourcev2.ValidateCatalog(catalog)
 	}
 	if err == nil {
 		err = graphextract.AdmitKeys(pluginID, catalog)
+	}
+	if err == nil {
+		c.observeReadCatalog(pluginID, route, captureCatalogAdmission(ctx, generation), catalog, read)
 	}
 	if err == nil && catalog.Coverage.Kind != "complete" {
 		err = resourcev2.NewError("UNAVAILABLE", "Connection admission requires complete discovered support.")
