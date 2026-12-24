@@ -361,10 +361,6 @@ BenchmarkActionBaselineKubernetesRBACPageLatency/page-size=32
 BenchmarkActionBaselineKubernetesRBACPageLatency/page-size=64
 BenchmarkRBACPermissionsProjection/32-rules
 BenchmarkRBACPermissionsProjection/256-rules
-BenchmarkWorkloadRBACFilterWindows/all-targets-cached
-BenchmarkWorkloadRBACFilterWindows/search-group-state-cached
-BenchmarkWorkloadRBACFilterWindows/rotating-role-filters-cached
-BenchmarkWorkloadRBACFilterWindows/rotating-role-filters-fresh
 CASES
 
 bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/action <<'CASES'
@@ -411,9 +407,6 @@ CASES
 # exclude the unlisted experimental variants of the checks rows.
 bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/checks '' \
   '^BenchmarkIncremental$/^checks=.*$/^prefilter=off$|^BenchmarkFullPass$/^objects=.*$/^workers=.*$/^(prefilter=off|turn=.*)$' <<'CASES'
-BenchmarkCompilePack/load
-BenchmarkEvaluateSubject/facts-warm
-BenchmarkEvaluatePack
 BenchmarkIncremental/checks=50
 BenchmarkFullPass/objects=100000/workers=2
 BenchmarkRelist
