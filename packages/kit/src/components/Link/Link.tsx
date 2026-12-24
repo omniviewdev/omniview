@@ -38,10 +38,10 @@ export type ResourceLinkTarget = { readonly resource: LinkedResource };
 export type LinkedRowLinkTarget = { readonly linked: string };
 
 /**
- * Where a link goes: one of the pages of the plugin the link is in (`page`, `params`), a resource of any plugin (`resource`), or a resource the host named by a handle (`linked`). The kit reads none of them: each goes to the provider's handler of its kind.
+ * Where a link goes: one of the pages of the plugin the link is in (`page`, `params`), or a resource of any plugin (`resource`). The kit reads neither: it hands the one to the provider's page handler and the other to its `resources` handler.
  * A plugin's own mapping of a record to a page is a page target; a reference to a resource that may be in another plugin is a resource target.
  */
-export type LinkTarget = PageLinkTarget | ResourceLinkTarget | LinkedRowLinkTarget;
+export type LinkTarget = PageLinkTarget | ResourceLinkTarget;
 
 /** What the person did, as the facts of the event: the host maps them to where the destination opens. Structurally a `ModifierEvent` of the shell. */
 export type LinkActivation = {
@@ -131,7 +131,8 @@ export function useLinkHandler(): LinkHandler | null {
 }
 
 export type LinkProps = {
-  readonly to: LinkTarget;
+  /** Where it goes. A row is named only by a link of its own, never by a part that takes a [LinkTarget] from data. */
+  readonly to: LinkTarget | LinkedRowLinkTarget;
   readonly children: ReactNode;
   /** The text is an identifier or a selector: the code face. */
   readonly mono?: boolean | undefined;
@@ -166,7 +167,7 @@ type Opening = { readonly href: string; readonly open: (activation: LinkActivati
  * Where the host takes a target. A page target always goes somewhere. `undefined` for a resource that it has no page for (or no way to open: a host without `resources`), and for a row under a host that handed none out; a row that
  * the host opens nothing for has the reason.
  */
-function openingOf(handler: LinkHandler, to: LinkTarget): Opening | string | undefined {
+function openingOf(handler: LinkHandler, to: LinkTarget | LinkedRowLinkTarget): Opening | string | undefined {
   if ('linked' in to) {
     const row = handler.linked?.(to.linked);
     return typeof row === 'object' ? { href: row.href, open: row.onOpen } : row;
@@ -201,7 +202,7 @@ function openingOf(handler: LinkHandler, to: LinkTarget): Opening | string | und
  */
 export function useOpens(to: LinkTarget | undefined): boolean {
   const handler = useContext(LinkContext);
-  return to !== undefined && handler !== null && typeof openingOf(handler, to) === 'object';
+  return to !== undefined && handler !== null && openingOf(handler, to) !== undefined;
 }
 
 /**

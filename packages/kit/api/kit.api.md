@@ -2849,7 +2849,7 @@ export type LinkHandler = {
 
 // @public (undocumented)
 export type LinkProps = {
-    readonly to: LinkTarget;
+    readonly to: LinkTarget | LinkedRowLinkTarget;
     readonly children: ReactNode;
     readonly mono?: boolean | undefined;
     readonly label?: string | undefined;
@@ -2865,7 +2865,7 @@ export type LinkProviderProps = {
 };
 
 // @public
-export type LinkTarget = PageLinkTarget | ResourceLinkTarget | LinkedRowLinkTarget;
+export type LinkTarget = PageLinkTarget | ResourceLinkTarget;
 
 // @public
 export function ListFilterBar(props: ListFilterBarProps): JSX.Element;
