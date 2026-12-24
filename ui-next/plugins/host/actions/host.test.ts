@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import type * as Runtime from '@omniviewdev/runtime/runtime';
 import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Route } from '../../../shell';
 import { createTabContextStore } from '../../../shell/core/context';
 import { boot } from '../../../shell/core/panel/testing';
@@ -929,4 +929,73 @@ it('withdraws a sent apply when the page moves while the person is asked, and an
       stop();
     }
   }
+});
+
+/** What the engine does to the document of a window that is covered, or shown again. */
+function cover(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+describe('the page while its window is covered', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'hidden');
+  });
+
+  const route = { connection: 'north' };
+  const type: ActionTargetV1 = { pluginID: owner.id, route, typeTarget: widget };
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' }, incarnation: 'first' } };
+
+  it('keeps what the page published, the same object, and admits nothing of the page to act on', () => {
+    const { actions, open } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, instance, current: () => true });
+    const held = actions.evidence();
+    expect(held?.instance).toMatchObject({ reference: { incarnation: 'first' } });
+    const told = vi.fn();
+    stops.push(actions.subscribe(told));
+
+    cover(true);
+    expect(told).toHaveBeenCalled();
+    expect(actions.evidence()).toBe(held);
+    expect(actions.visit(place)).toBeUndefined();
+    expect(actions.applyRecord()).toBeUndefined();
+    expect(actions.active()).toEqual([]);
+
+    // Shown again, it is still the same until the page publishes again.
+    cover(false);
+    expect(actions.evidence()).toBe(held);
+    actions.publish(slot, place, { type, instance, current: () => true });
+    expect(actions.evidence()).toEqual(held);
+    actions.publish(slot, place, { type, current: () => false });
+    expect(actions.evidence()).toBeUndefined();
+  });
+
+  it('keeps nothing of a page that is left while it is covered', () => {
+    const { actions, open, tabs } = windowHost();
+    const place = open('north');
+    actions.publish({}, place, { type, instance, current: () => true });
+
+    cover(true);
+    open('south');
+    expect(actions.evidence()).toBeUndefined();
+    tabs.activate(place.tabId);
+    expect(actions.evidence()).toBeUndefined();
+  });
+
+  it('gives the record of a list its type while the list is covered', () => {
+    const { actions, open, tabs, plugins, connections } = windowHost();
+    const source = createPageContext({ tabs, plugins, connections, scopes: undefined, parts: createTabContextStore(), panel: boot().store, actions: () => actions });
+    const place = open('north');
+    actions.publish({}, place, { type, current: () => true });
+    stops.push(source.subscribe(() => undefined));
+    const shown = source.get();
+    expect(shown?.subject).toMatchObject({ kind: 'type', type: widget.type });
+
+    cover(true);
+    expect(source.get()).toBe(shown);
+    cover(false);
+    expect(source.get()).toBe(shown);
+  });
 });
