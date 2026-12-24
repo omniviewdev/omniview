@@ -1,5 +1,5 @@
 // The readings of a chart as a table: the same instants, values and words as the drawing, and nothing sampled. jsdom has no layout, so the region's size is stubbed.
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { LineChart, type LineChartProps } from './LineChart';
 
@@ -48,7 +48,8 @@ it('shows every instant of the window with its values, and tells a zero, a gap a
     ['Dec 14, 11:02', '—', '70 ms'],
     ['Dec 14, 11:03', '30 ms', '—'],
   ]);
-  expect(screen.getByRole('img', { name: 'No data' })).toBeTruthy();
+  // The tip says to the eye what the name says to a reader.
+  expect(screen.getByRole('img', { name: 'No data' }).getAttribute('data-ov-tip')).toBe('No data');
   expect(screen.getAllByRole('img', { name: 'No sample at this time' })).toHaveLength(3);
   expect(document.querySelector('[data-ov-part="plot"]')).toBeNull();
 });
@@ -66,10 +67,38 @@ it('prints seconds when an instant needs them, so that no two rows read the same
   expect(rows().map((row) => row[0])).toEqual(['Dec 14, 11:00:00', 'Dec 14, 11:00:15']);
 });
 
+const times = (zone: string, instants: readonly number[]) => {
+  render(chart({ zone, range: undefined, series: [{ ...series[0], points: instants.map((timeMs) => ({ timeMs, value: 1 })) }] }));
+  return rows().map((row) => row[0]);
+};
+
+it('tells a repeated hour, two years and parts of a second apart', () => {
+  const change = Date.UTC(2026, 10, 1, 5, 30);
+  expect(times('America/New_York', [change, change + 60 * MINUTE])).toEqual(['Nov 1, 01:30 EDT', 'Nov 1, 01:30 EST']);
+  cleanup();
+  expect(times('utc', [Date.UTC(2025, 11, 14), Date.UTC(2026, 11, 14)])).toEqual(['Dec 14, 2025', 'Dec 14, 2026']);
+  cleanup();
+  expect(times('utc', [START, START + 250])).toEqual(['Dec 14, 11:00:00.000', 'Dec 14, 11:00:00.250']);
+  cleanup();
+  // One reading at midnight is not a daily figure.
+  expect(times('utc', [Date.UTC(2026, 11, 14)])).toEqual(['Dec 14, 00:00']);
+});
+
+it('keeps the sort through an empty answer and the chart, and names a table with no instant', () => {
+  const view = render(chart());
+  fireEvent.click(screen.getByRole('button', { name: 'p99' }));
+  view.rerender(chart({ series: [{ ...series[0], points: [] }] }));
+  expect(screen.getByRole('img', { name: 'Latency: no data' })).toBeTruthy();
+  view.rerender(chart({ view: 'chart' }));
+  view.rerender(chart());
+  expect(screen.getByRole('columnheader', { name: 'p99' }).getAttribute('aria-sort')).toBe('ascending');
+});
+
 it('prints dates alone for daily readings', () => {
   const day = Date.UTC(2026, 11, 13);
   render(chart({ range: undefined, series: [{ ...series[0], points: [{ timeMs: day, value: 1 }, { timeMs: day + 1440 * MINUTE, value: 2 }] }] }));
   expect(rows().map((row) => row[0])).toEqual(['Dec 13', 'Dec 14']);
+  expect(screen.getByRole('columnheader', { name: 'Date' })).toBeTruthy();
 });
 
 it('keeps thresholds and the events of the window in words, with no control that has nothing to act on', () => {
