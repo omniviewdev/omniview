@@ -983,8 +983,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
     };
 
-    /** The form that lapsed: from then on the pages that stand are asked of it. */
-    let lapsed: { readonly id: number; readonly unwatch: () => void } | undefined;
+    /** A form that lapsed stays lapsed, and from then on the pages that stand are asked of it. */
+    let lapsed = false;
+    let unwatch: (() => void) | undefined;
     /**
      * Keeps the open form where it can no longer be sent for a change under it: its connection was made again, or, where the place can open it anew, what it was opened on was read again while the person stayed. Nothing was sent, so nothing
      * failed. A connection that was removed ends the form.
@@ -997,17 +998,13 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
 
       const here = stays?.() === true;
-      if (lapsed === undefined) {
+      if (!lapsed) {
         if (!opened.madeAgain() && !(here && !current())) {
           return false;
         }
 
-        const { id } = dialog;
-        lapsed = { id, unwatch: stays === undefined ? () => undefined : places.watch(() => {
-          if (dialog?.id === id) {
-            keptForm(current);
-          }
-        }) };
+        lapsed = true;
+        unwatch = stays && places.watch(() => keptForm(current));
       }
 
       const blocked = opened.madeAgain() ? remade : changedPage;
@@ -1191,7 +1188,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       interrupted: keptForm,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
       release: () => {
-        lapsed?.unwatch();
+        unwatch?.();
         options?.release?.();
       },
     });

@@ -1143,10 +1143,7 @@ describe('a form belongs to the object, not to one version of it', () => {
     let live = true;
     const second: Array<Promise<void>> = [];
     // No page stands yet that has the object.
-    let ready = false;
-    const stop = places.stand(() => (ready ? () => (typed) => {
-      second.push(runner.runAction(action, { draft: typed }));
-    } : undefined));
+    const none = places.stand(() => undefined);
     const run = runner.runAction(action, {
       current: () => live,
       watch: (changed) => {
@@ -1162,8 +1159,9 @@ describe('a form belongs to the object, not to one version of it', () => {
     expect(formOf(runner)).toMatchObject({ id, blocked: 'This page changed.', again: null });
 
     // A page that stands later is asked without a word from the place the form was opened in.
-    ready = true;
-    places.changed();
+    const stop = places.stand(() => () => (typed) => {
+      second.push(runner.runAction(action, { draft: typed }));
+    });
     const typed = { mode: 'kept' } as unknown as Typed;
     formOf(runner).again?.(typed);
 
@@ -1176,6 +1174,7 @@ describe('a form belongs to the object, not to one version of it', () => {
     expect(native.startResourceAction).not.toHaveBeenCalled();
     formOf(runner).dismiss();
     await expect(second[0]).rejects.toThrow('The action was cancelled.');
+    none();
     stop();
   });
 

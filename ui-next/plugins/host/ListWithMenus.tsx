@@ -193,10 +193,10 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
   const [placed, setPlaced] = useState<RowExtension<TRow>>();
   const hosted = wanted ? placed : undefined;
-  // How a row's action is chosen, as the menu last built says, and that builder as it is now: a form that lapsed is opened anew on the row as the list has it then.
-  const [chooser] = useState(createMenuBinding<(id: string, preview: boolean, typed?: Typed) => void>);
-  const [builder] = useState(createMenuBinding<NonNullable<ListPageProps<TRow>['extendRowMenu']>>);
-  const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
+  /** `pick` is handed how an action of the row is chosen, where its menu would offer any. */
+  type Choose = (id: string, preview: boolean, typed?: Typed) => void;
+  type RowItems = NonNullable<ListPageProps<TRow>['extendRowMenu']>;
+  const appendActions = useCallback<(row: TRow, own: Parameters<RowItems>[1], pick?: (choose: Choose) => void) => ReturnType<RowItems>>((row, own, pick) => {
     const menu = owned?.(row, own) ?? own;
     const displayed = committed.read();
     if (actionScope === undefined || displayed?.actionScope !== actionScope || !displayed.visibleRows?.includes(row) ||
@@ -325,7 +325,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       }
     };
 
-    chooser.publish(choose);
+    pick?.(choose);
 
     const project = (list: typeof items) => projectRowMenu(list, item => {
       choose(item.descriptor.id, false);
@@ -426,11 +426,8 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         };
       },
     };
-  }, [committed, chooser, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
-  useLayoutEffect(() => {
-    builder.publish(appendActions);
-  }, [builder, appendActions]);
-  // A form that lapsed is opened anew on the row of its object, by whichever list of it is on screen then.
+  }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
+  // A form that lapsed is opened anew on the row of its object, by whichever list of it is on screen then: the list says so at each of its commits.
   useLayoutEffect(() => places.stand((item) => {
     const latest = committed.read();
     const { reference } = item.ref.target;
@@ -446,17 +443,15 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     });
     // The row's menu is built anew, as when it is opened, and the action is chosen in it.
     return row === undefined ? undefined : () => {
-      chooser.publish(undefined);
-      builder.read()?.(row, []);
-      const choose = chooser.read();
+      let choose: Choose | undefined;
+      appendActions(row, [], (picked) => {
+        choose = picked;
+      });
       return choose && ((typed, preview) => {
-        choose(item.ref.action, preview, typed);
+        choose!(item.ref.action, preview, typed);
       });
     };
-  }), [committed, chooser, builder, entry.id, tabs, tabId]);
-  useLayoutEffect(() => {
-    places.changed();
-  });
+  }));
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(

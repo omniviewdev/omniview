@@ -152,11 +152,10 @@ export function useActionHeader(
   useLayoutEffect(() => () => {
     authority.unbind();
   }, [authority]);
-  useLayoutEffect(() => places.stand((item) => authority.find(item)), [authority]);
   useLayoutEffect(() => {
     authority.changed();
-    places.changed();
   });
+  useLayoutEffect(() => places.stand((item) => authority.find(item)));
 
   return useMemo(() => {
     if (host === undefined || offered === undefined) {

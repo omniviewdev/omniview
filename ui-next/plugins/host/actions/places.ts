@@ -13,21 +13,16 @@ type Find = (item: ActionItemV1) => Take | undefined;
 const standing = new Set<Find>();
 const watching = new Set<() => void>();
 
-const changed = (): void => {
-  for (const notify of watching) {
-    notify();
-  }
-};
-
 export const places = {
-  changed,
-  /** A page stands: it can be asked until the returned function is called. */
+  /** A page stands, or what it shows changed: it can be asked until the returned function is called. */
   stand(find: Find): () => void {
     standing.add(find);
-    changed();
+    for (const notify of watching) {
+      notify();
+    }
+
     return () => {
       standing.delete(find);
-      changed();
     };
   },
   watch(notify: () => void): () => void {
