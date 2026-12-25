@@ -8,7 +8,7 @@ import { useTabs } from './context';
 import { DrawnPageContext } from './drawn';
 import { keyOfPage, type Held, type PageHold, type PageKey, type PageLayout } from './hold';
 import { useActiveId, useLocation, useMountedIds, useTabsSelector } from './hooks';
-import { useSuspendedModals } from './modals';
+import { PageSurfaceContext, useSuspendedModals } from './modals';
 import { usePageEntry } from './pageFocus';
 import styles from './PageHost.module.css';
 import { SettleContext, StagedPageContext } from './settle';
@@ -231,7 +231,7 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
       <SearchShortcutProvider keys={layer === 'shown' ? searchKeys : undefined} root={entry}>
         <DrawnPageContext value={drawn}>
           <SettleContext value={report}>
-            <StagedPageContext value={staged}>{renderPage({ id, location })}</StagedPageContext>
+            <StagedPageContext value={staged}><PageSurfaceContext value={entry}>{renderPage({ id, location })}</PageSurfaceContext></StagedPageContext>
           </SettleContext>
         </DrawnPageContext>
       </SearchShortcutProvider>
