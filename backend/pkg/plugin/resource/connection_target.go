@@ -387,6 +387,10 @@ func (c *controller) moveLocked(pluginID, connectionID string) (string, bool) {
 	if mark == "" {
 		// A move that is undone before anyone answered it leaves nothing: what a window may still have to tell is the answered one.
 		delete(c.targets.moves, key)
+		// The store is not read for a connection that says nothing of what it reaches.
+		if _, read := c.targets.answered[pluginID]; !read && now == "" {
+			return "", false
+		}
 		return c.answeredLocked(pluginID)[connectionID], false
 	}
 	move := c.targets.moves[key]
