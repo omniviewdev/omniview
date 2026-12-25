@@ -32,6 +32,8 @@ function host() {
     },
     client: {
       list,
+      // `alpha` keeps sources on its one connection; `gamma` keeps none.
+      providers: async () => [{ pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] }],
       health: async () => new Promise<readonly Health[]>((answer) => {
         reads.push(answer);
       }),
@@ -73,7 +75,7 @@ describe('how many sources need the person', () => {
     await settle();
 
     expect(told).toEqual([0]);
-    expect(list.mock.calls.map(([target]) => target)).toEqual([{ plugin: 'gamma', connection: 'east' }, { plugin: 'alpha', connection: 'default' }]);
+    expect(list.mock.calls.map(([target]) => target)).toEqual([{ plugin: 'alpha', connection: 'default' }]);
   });
 
   it('lists nothing while nothing fails', async () => {
@@ -112,6 +114,46 @@ describe('how many sources need the person', () => {
     await settle();
 
     expect(told).toEqual([0]);
+  });
+
+  const busy = () => new Error(JSON.stringify({ type: 'about:blank', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'Another operation on this connection is running.' }));
+  const kept = async () => ({ datasources: [{ id: 'a', name: 'a', type: 'metrics', credentialSlot: '', settings: [] }], droppedValues: 0 });
+
+  it('asks a busy connection again, as when every window lists the same one at once', async () => {
+    const { client, reads, list } = host();
+    list.mockRejectedValueOnce(busy()).mockRejectedValueOnce(busy());
+    const told: number[] = [];
+    followNeeds((count) => told.push(count), client, [0, 0, 0]);
+    reads[0]?.([down('a')]);
+    await vi.waitFor(() => {
+      expect(told).toEqual([1]);
+    });
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it('never takes a list that fails for one with no source: what was said stands, and a source listed before is still counted', async () => {
+    const { client, reads, list, change } = host();
+    list.mockImplementation(async () => {
+      throw new Error('the host did not answer');
+    });
+    const told: number[] = [];
+    followNeeds((count) => told.push(count), client, []);
+    reads[0]?.([down('a')]);
+    await settle();
+    expect(told).toEqual([]);
+
+    list.mockImplementation(kept);
+    change();
+    reads[1]?.([down('a')]);
+    await settle();
+    list.mockImplementation(async () => {
+      throw busy();
+    });
+    change();
+    reads[2]?.([down('a')]);
+    await settle();
+
+    expect(told).toEqual([1, 1]);
   });
 
   it('stops following, and tells nothing of a read that was still running', async () => {
