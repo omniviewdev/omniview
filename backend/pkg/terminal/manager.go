@@ -308,10 +308,14 @@ func (s *session) beginClose(by ClosedBy) {
 // pacing stops, and the shell is hung up.
 func (s *session) startClose() {
 	s.ending.Store(true)
-	// A session whose client stopped taking its output is paused for credit. A dying shell has to be read
+	// A session whose client stopped taking its output is paused for credit, or held for its page. A dying shell has to be read
 	// to finish exiting (on macOS a process cannot exit while the pty it holds has output nobody reads, and
 	// the host closes the master only after the shell has exited), so the pacing stops for good.
 	s.flow.release()
+	if s.channel != nil {
+		s.channel.signalPump()
+	}
+
 	s.ladders.add(s.ladderDone)
 	go s.hangup(HangupTerm, HangupGrace)
 }
