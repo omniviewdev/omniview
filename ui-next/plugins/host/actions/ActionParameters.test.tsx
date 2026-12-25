@@ -594,6 +594,7 @@ it('keeps the last answer when a later read fails, says when a number is outside
     text('Replicas', outside);
     expect(screen.getByText(/3 replicas when read · Outside 2 to 8, set by web-hpa/)).toBeDefined();
   }
+
   view.rerender(form('2', 'This resource was deleted.'));
   expect(screen.queryByText(/replicas/)).toBeNull();
 });
