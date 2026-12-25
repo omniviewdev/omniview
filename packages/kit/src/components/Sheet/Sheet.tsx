@@ -29,6 +29,8 @@ export type SheetProps = {
   readonly icon?: IconName | undefined;
   /** A muted line under the title: what the dialog is about, in a few words. */
   readonly meta?: string | undefined;
+  /** Controls for the sheet as a whole (how its content is shown), at the end of the head, before Close. */
+  readonly actions?: ReactNode;
   /** The actions of the dialog, a `FormActions`: under the body and outside it, so that they stay where they are while the body scrolls. */
   readonly footer?: ReactNode;
   /** The id of the element of the body that says what the dialog is for. It becomes `aria-describedby`: a screen reader reads it after the title when the dialog opens. */
@@ -55,7 +57,7 @@ export type SheetProps = {
  * first editable field. Explicit `autoFocus` still wins; otherwise Close is the fallback. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
  * @category Overlays
  */
-export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, footer, describedBy, ...rest }: SheetProps) {
+export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, actions, footer, describedBy, ...rest }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const step = rest['data-ov-form'];
@@ -161,7 +163,7 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
         }
       }}
     >
-      <SheetFrame titleId={titleId} title={title} size={size} icon={icon} meta={meta} footer={footer} onClose={onClose} closeDisabledReason={closeDisabledReason}>
+      <SheetFrame titleId={titleId} title={title} size={size} icon={icon} meta={meta} actions={actions} footer={footer} onClose={onClose} closeDisabledReason={closeDisabledReason}>
         {children}
       </SheetFrame>
     </dialog>

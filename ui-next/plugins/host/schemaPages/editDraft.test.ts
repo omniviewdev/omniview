@@ -1,6 +1,6 @@
 import { jsonToValue, valueToJSON, type Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
-import { changedPointers, DRAFT_TEXT_LIMIT, editsOf, parseYaml, rebase, yamlTextOf, type Kept } from './editDraft';
+import { changedPointers, DRAFT_TEXT_LIMIT, editsOf, parseYaml, rebase, shownPath, yamlTextOf, type Kept } from './editDraft';
 
 const value = (json: unknown): Value => jsonToValue(json);
 const parsed = (text: string): Value => {
@@ -146,4 +146,8 @@ describe('a rebase onto the latest record', () => {
     const changed = changedPointers(before, after, 3);
     expect(changed).toEqual({ pointers: ['/f0', '/f1', '/f2'], more: 9 });
   });
+});
+
+it('shows a path as its names, one after the other', () => {
+  expect(shownPath('/spec/ports/0/a~1b~0c')).toBe('spec › ports › 0 › a/b~c');
 });
