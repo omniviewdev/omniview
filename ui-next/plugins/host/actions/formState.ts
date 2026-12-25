@@ -130,12 +130,13 @@ const safe = (text: string | undefined): number | undefined => {
   return Number.isSafeInteger(value) ? value : undefined;
 };
 
-function statusOf({ current, minimum, maximum, unit, setBy }: FieldState): string | undefined {
+function statusOf({ current, minimum, maximum, unit, setBy }: FieldState, old: boolean): string | undefined {
   const parts: string[] = [];
   if (current !== undefined) {
     let said = typeof current === 'boolean' ? (current ? 'on' : 'off') : current.replace(new RegExp(UNPLAIN, 'gu'), ' ');
     said = said.length > SAID_CURRENT ? `${said.slice(0, SAID_CURRENT)}…` : said;
-    parts.push(`Now ${said === '' ? 'empty' : said}${unit === undefined ? '' : ` ${unit}`}`);
+    const value = `${said === '' ? 'empty' : said}${unit === undefined ? '' : ` ${unit}`}`;
+    parts.push(old ? `${value} when read` : `Now ${value}`);
   }
 
   if (minimum !== undefined || maximum !== undefined) {
@@ -150,13 +151,13 @@ function statusOf({ current, minimum, maximum, unit, setBy }: FieldState): strin
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
-/** What the form says of each field, by JSON Pointer. */
-export function liveOf(state: FormState): Readonly<Record<string, SchemaFormLive>> {
+/** What the form says of each field, by JSON Pointer. `old`: the object changed before the answer arrived, so nothing of it is called current. */
+export function liveOf(state: FormState, old: boolean): Readonly<Record<string, SchemaFormLive>> {
   return Object.fromEntries(Object.entries(state).map(([name, field]) => [pointerOf([name]), {
-    status: statusOf(field),
+    status: statusOf(field, old),
     minimum: safe(field.minimum),
     maximum: safe(field.maximum),
-    start: typeof field.current === 'string' && safe(field.current) !== undefined ? field.current : undefined,
+    start: !old && typeof field.current === 'string' && safe(field.current) !== undefined ? field.current : undefined,
   }]));
 }
 

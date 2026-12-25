@@ -148,34 +148,55 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   // Without a field the person can fill, no form is drawn and the input is the empty one. An open schema takes members by name.
   const editable = additional !== undefined || fields.some((field) => field.readOnly !== true);
   const [draft, setDraft] = useState(refused?.draft ?? EMPTY);
-  const [stands, setStands] = useState<FormState>();
-  const live = useMemo(() => stands && liveOf(stands), [stands]);
-  const fill = useMemo(() => stands && schema && fillOf(stands, schema), [stands, schema]);
   const read = state?.read;
   const version = state?.version;
-  // Each version of the object is read once; what an earlier read answers is for an object that has changed since, and is dropped. A read that fails says nothing.
+  // The newest answer, and whether the object had changed again before it arrived; `fresh` is the last one that arrived in time, which alone fills fields.
+  const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly of: string | undefined; readonly old: boolean }>();
+  const [fresh, setFresh] = useState<FormState>();
+  const live = useMemo(() => answer && liveOf(answer.stands, answer.old), [answer]);
+  const fill = useMemo(() => fresh && schema && fillOf(fresh, schema), [fresh, schema]);
+  // One read is in flight at a time, so that an object that changes faster than the read answers is not left with none: the next is made once this one answered,
+  // for the version the object has then.
+  const [asked, setAsked] = useState(version);
+  if (answer !== undefined && answer.of === asked && version !== asked) {
+    setAsked(version);
+  }
+
+  const newest = useRef(version);
+  useLayoutEffect(() => {
+    newest.current = version;
+  });
+  // A read that fails says nothing.
   useEffect(() => {
     if (read === undefined || schema === undefined) {
       return undefined;
     }
 
     const abort = new AbortController();
+    const answered = (stands: FormState) => {
+      if (abort.signal.aborted) {
+        return;
+      }
+
+      const old = newest.current !== asked;
+      setAnswer({ stands, of: asked, old });
+      if (!old) {
+        setFresh(stands);
+      }
+    };
+
     read(abort.signal).then(
       (value) => {
-        if (!abort.signal.aborted) {
-          setStands(parseFormState(value, schema) ?? EMPTY_STATE);
-        }
+        answered(parseFormState(value, schema) ?? EMPTY_STATE);
       },
       () => {
-        if (!abort.signal.aborted) {
-          setStands(EMPTY_STATE);
-        }
+        answered(EMPTY_STATE);
       },
     );
     return () => {
       abort.abort();
     };
-  }, [read, version, schema]);
+  }, [read, asked, schema]);
   /** The plugin's map against the form that draws `value`. */
   const refusalOf = (map: Refused['fields'], value: SchemaFormObject): SubmissionProblem => ({
     kind: 'refused',
