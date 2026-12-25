@@ -54,7 +54,8 @@ type hintVerdict struct {
 	admitted           *resourcev2.TypePresentation
 	dropped            bool
 	writeOnly          resourcecatalog.WriteOnly
-	marked             bool // writeOnly is what a reading that answered said
+	sensitive          resourcecatalog.WriteOnly // every place the schema marks secret, which a page covers
+	marked             bool                      // writeOnly and sensitive are what a reading that answered said
 }
 
 // decidedOf says that the verdict was made of the type as this catalog of this connection describes it.
@@ -360,7 +361,8 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 	verdict := hintVerdict{
 		connection: published.Key, revision: published.Revision, provider: published.Provider, authority: published.Authority,
 		descriptor: published.Descriptor, sequence: published.Sequence, failed: published.Err != nil,
-		admitted: nil, dropped: false, writeOnly: resourcecatalog.WriteOnly{Everything: false, Paths: nil}, marked: published.Err == nil,
+		admitted: nil, dropped: false, writeOnly: resourcecatalog.WriteOnly{Everything: false, Paths: nil}, sensitive: resourcecatalog.WriteOnly{Everything: false, Paths: nil},
+		marked: published.Err == nil,
 	}
 	if verdict.failed {
 		return verdict
@@ -371,7 +373,7 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 		verdict.admitted, verdict.dropped = admitPresentation(ctx, descriptor.Presentation, schema, SensitiveType(descriptor))
 	}
 	if schema != nil {
-		verdict.writeOnly = schema.WriteOnly(ctx)
+		verdict.writeOnly, verdict.sensitive = schema.WriteOnly(ctx), schema.Sensitive(ctx)
 	}
 	return verdict
 }
@@ -423,7 +425,7 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 	}
 	old, known := record.verdicts[typ]
 	if next.failed {
-		next.writeOnly, next.marked = old.writeOnly, old.marked
+		next.writeOnly, next.sensitive, next.marked = old.writeOnly, old.sensitive, old.marked
 	}
 	if record.verdicts == nil {
 		record.verdicts = map[string]hintVerdict{}
@@ -442,7 +444,7 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 		change.Withdrawn = true
 	case served:
 		// What a window was served no longer holds if a value it was told it may draw is told otherwise.
-		change.Withdrawn = !reflect.DeepEqual(old.writeOnly, next.writeOnly) ||
+		change.Withdrawn = !reflect.DeepEqual(old.writeOnly, next.writeOnly) || !reflect.DeepEqual(old.sensitive, next.sensitive) ||
 			(namesValues(old.admitted) && !reflect.DeepEqual(old.admitted, next.admitted))
 		same := old.connection == next.connection && old.revision == next.revision && old.authority == next.authority &&
 			reflect.DeepEqual(old.admitted, next.admitted)
@@ -466,17 +468,36 @@ func (c *controller) readMarks(pluginID, connection, typ string) (resourcecatalo
 	defer c.presentationMu.Unlock()
 	var none resourcecatalog.WriteOnly
 	var unread resourcev2.Representation
-	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
-	if record == nil {
-		return none, unread, false
-	}
-	verdict, known := record.verdicts[typ]
-	i := typeIndex(&record.catalog, typ)
-	if !known || !verdict.marked || i < 0 || !verdict.decidedOf(record.connection, &record.catalog, &record.catalog.Types[i]) {
+	verdict, known := c.markedLocked(pluginID, connection, typ)
+	if !known {
 		return none, unread, false
 	}
 	read, ok := defaultRepresentation(&verdict.descriptor)
 	return verdict.writeOnly, read, ok
+}
+
+// sensitivePlaces is the places that the same reading marks secret.
+func (c *controller) sensitivePlaces(pluginID, connection, typ string) (resourcecatalog.WriteOnly, bool) {
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	verdict, known := c.markedLocked(pluginID, connection, typ)
+	return verdict.sensitive, known
+}
+
+// markedLocked is the verdict of the type, where it was made of a schema that answered and of the type as the route has
+// it now. presentationMu is held.
+func (c *controller) markedLocked(pluginID, connection, typ string) (hintVerdict, bool) {
+	var none hintVerdict
+	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
+	if record == nil {
+		return none, false
+	}
+	verdict, known := record.verdicts[typ]
+	i := typeIndex(&record.catalog, typ)
+	if !known || !verdict.marked || i < 0 || !verdict.decidedOf(record.connection, &record.catalog, &record.catalog.Types[i]) {
+		return none, false
+	}
+	return verdict, true
 }
 
 // dropVerdicts drops the route's verdicts that drop says to, and tells its windows once.

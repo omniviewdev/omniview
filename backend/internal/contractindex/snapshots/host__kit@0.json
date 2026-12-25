@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 18,
+  "revision": 19,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a308a29c35aa0284c3169ccb6b365943d9e60fcef89f018353563ce7919289f2",
+  "digest": "sha256:a81c0485d7f6a792d91adad122d770906d37e8f76fea8cd964f20e6968e95f43",
   "items": [
     {
       "key": "export:AccessChip",
@@ -384,6 +384,10 @@
     {
       "key": "export:CompiledThemeDefinition",
       "since": 0
+    },
+    {
+      "key": "export:ConcealedValue",
+      "since": 19
     },
     {
       "key": "export:ConfirmDialog",
@@ -3442,6 +3446,10 @@
       "since": 0
     },
     {
+      "key": "export:concealedValue",
+      "since": 19
+    },
+    {
       "key": "export:createLogViewControls",
       "since": 0
     },
@@ -5252,6 +5260,14 @@
     {
       "key": "member:CompiledThemeDefinition.parent",
       "since": 0
+    },
+    {
+      "key": "member:ConcealedValue.resetKey",
+      "since": 19
+    },
+    {
+      "key": "member:ConcealedValue.reveal",
+      "since": 19
     },
     {
       "key": "member:ConfirmDialogProps.subject",
@@ -11304,6 +11320,10 @@
     {
       "key": "member:OBJECT_TREE_BUDGETS.text",
       "since": 0
+    },
+    {
+      "key": "member:ObjectCopy.hidden",
+      "since": 19
     },
     {
       "key": "member:ObjectCopy.kind",

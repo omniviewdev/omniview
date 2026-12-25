@@ -4,6 +4,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { isTyping, TYPING_MS, type Typed } from '../../shared/typeahead';
 import { createMatcher, Highlight, type Matcher } from '../Highlight';
 import { Icon } from '../Icon';
+import { SensitiveValue } from '../SensitiveValue';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { SearchField } from '../SearchField';
 import { tip } from '../TooltipHost';
@@ -16,6 +17,7 @@ import {
   columnsOf,
   fieldOf,
   flattenRows,
+  hiddenIn,
   isGroup,
   labelOf,
   leafLine,
@@ -41,7 +43,8 @@ import {
 } from './model';
 import styles from './ObjectTree.module.css';
 
-export type { ObjectCopy, ObjectField, ObjectKind, ObjectPath, ObjectTreeBudgets } from './model';
+export { concealedValue } from './model';
+export type { ConcealedValue, ObjectCopy, ObjectField, ObjectKind, ObjectPath, ObjectTreeBudgets } from './model';
 
 export type ObjectTreeProps = {
   /** What the object is ("Container settings"): the tree's name to a reader, and the name of a top-level array that is drawn as a table. */
@@ -112,7 +115,7 @@ function nameOf(entry: ObjectEntry, view: View, expanded: boolean): string {
     words = cells.flatMap((cell, index) => (cell === undefined ? [] : [`${columns[index] ?? ''}: ${shownText(cell)}`])).join(', ');
   } else {
     const columns = expanded ? columnsOf(view, entry) : undefined;
-    words = columns === undefined ? shownText(entry) : `${summaryText(entry)}, columns ${columns.join(', ')}`;
+    words = entry.kind === 'concealed' ? 'hidden' : columns === undefined ? shownText(entry) : `${summaryText(entry)}, columns ${columns.join(', ')}`;
   }
 
   const facts = [
@@ -172,6 +175,15 @@ function ValueArea({ entry, view, expanded, matcher }: { readonly entry: ObjectE
             <Highlight text={lineText(column)} matcher={matcher} />
           </span>
         ))}
+      </span>
+    );
+  }
+
+  const { secret } = entry;
+  if (secret !== undefined) {
+    return (
+      <span className={styles.secret} data-ov-part="value" data-ov-kind={entry.kind}>
+        <SensitiveValue label={labelOf(view, entry)} reveal={secret.reveal} resetKey={secret.resetKey} mono />
       </span>
     );
   }
@@ -354,17 +366,20 @@ export function ObjectTree({ label, value, field, onCopy, expandDepth = 1, searc
           onCopy({ kind: 'path', text: pointerOf(path), path });
         },
       },
-      {
-        kind: 'action',
-        id: 'copy-value',
-        label: 'Copy value',
-        icon: 'copy',
-        onSelect: () => {
-          onCopy({ kind: 'value', text: valueText(entry), path });
-        },
-      },
     ];
-    return items;
+    if (entry.kind === 'concealed') {
+      return items;
+    }
+
+    return [...items, {
+      kind: 'action' as const,
+      id: 'copy-value',
+      label: 'Copy value',
+      icon: 'copy' as const,
+      onSelect: () => {
+        onCopy({ kind: 'value', text: valueText(entry), path, hidden: hiddenIn(entry) });
+      },
+    }];
   });
 
   // The row height is the density's token; it changes when the document's density does. The view's height changes with its place.
@@ -526,7 +541,7 @@ export function ObjectTree({ label, value, field, onCopy, expandDepth = 1, searc
     const row = hit?.own === true ? rowById(hit.id) : undefined;
     if (row !== undefined && window.getSelection()?.isCollapsed !== false) {
       event.preventDefault();
-      onCopy({ kind: 'value', text: valueText(row.node), path: pathOf(row.node) });
+      onCopy({ kind: 'value', text: valueText(row.node), path: pathOf(row.node), hidden: hiddenIn(row.node) });
     }
   };
 

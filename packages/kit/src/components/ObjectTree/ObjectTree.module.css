@@ -152,6 +152,20 @@
     white-space: nowrap;
   }
 
+  /* A concealed value: the kit's Reveal, mask and field on the row's one line. A value that is shown scrolls along it. */
+  .secret {
+    display: flex;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .secret [data-ov-part='value'] {
+    max-block-size: var(--ov-row-target);
+    overflow: auto hidden;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+
   .value[data-ov-part='summary'] {
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);

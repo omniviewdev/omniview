@@ -6,6 +6,7 @@
 // rows, search and copy read the snapshot. Admission reads own enumerable data properties only and never runs a getter, `toJSON` or an iterator. A Proxy runs its
 // traps when it is read (no read of a Proxy can avoid them); a trap that throws makes that member an unreadable leaf.
 import type { TreeRow } from '../../tree';
+import type { SensitiveValueProps } from '../SensitiveValue';
 import type { Matcher, MatchRange } from '../Highlight';
 
 /** Where a value is in the object: a member name for each object it goes through (a string), an index for each array (a number). */
@@ -32,6 +33,8 @@ export type ObjectCopy = {
   readonly kind: 'path' | 'value';
   readonly text: string;
   readonly path: ObjectPath;
+  /** The value has concealed values, which `text` leaves as their mask: the value is one (`all`, and there is nothing to write to a clipboard), or it holds some. Say so to the person. */
+  readonly hidden?: 'all' | 'some' | undefined;
 };
 
 /**
@@ -43,7 +46,25 @@ export type ObjectCopy = {
  */
 export type ObjectKind =
   | 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array'
-  | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted';
+  | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted' | 'concealed';
+
+/** A value that the tree does not hold until a person asks for it: what `SensitiveValue` takes to read it, and to cover it again when `resetKey` changes. */
+export type ConcealedValue = Pick<SensitiveValueProps, 'reveal' | 'resetKey'>;
+
+/** What the tree draws, searches and copies where a concealed value is. */
+const CONCEALED = '••••••••';
+
+const concealments = new WeakMap<WeakKey, ConcealedValue>();
+
+/**
+ * What to put in a value of `ObjectTree` where a value may be secret. The row draws a mask with Reveal, as `SensitiveValue` does: the tree reads the value by `reveal` when the person presses it, and keeps it out of its rows, its names,
+ * its search and what it copies.
+ */
+export function concealedValue(secret: ConcealedValue): Readonly<Record<string, never>> {
+  const held = Object.freeze({});
+  concealments.set(held, secret);
+  return held;
+}
 
 /**
  * How much of a value the tree reads. Past a budget, what is left is a `more` entry: `[not shown: N more]` in a group it was reading, `[not shown]` in a group it
@@ -104,6 +125,8 @@ export type ObjectEntry = {
   readonly size: number | undefined;
   /** A `more` mark: the members it stands for (0: not counted). A string: the characters past the text budget. An `omitted` leaf: its characters. */
   readonly omitted: number;
+  /** A `concealed` leaf: how its value is read. */
+  readonly secret?: ConcealedValue | undefined;
 };
 
 /** A value as the tree holds it: the entry at the top, and every entry in the order it was read (an entry's `id` is its place here). */
@@ -123,6 +146,7 @@ type Draft = {
   kids: Draft[] | undefined;
   size: number | undefined;
   omitted: number;
+  secret: ConcealedValue | undefined;
 };
 
 /** The members of a group of the caller's, listed once for each object however many places hold it: names, or an array's present indices and its length. */
@@ -131,7 +155,7 @@ type Listing = { readonly keys: ReadonlyArray<string | number>; readonly length:
 /** An object of the caller's: read only through `Reflect` and the built-ins below. */
 type Source = Readonly<Record<PropertyKey, unknown>>;
 
-type Read = { readonly kind: ObjectKind; readonly text: string; readonly source?: Source };
+type Read = { readonly kind: ObjectKind; readonly text: string; readonly source?: Source; readonly secret?: ConcealedValue };
 
 const CIRCULAR: Read = { kind: 'circular', text: '[circular]' };
 const ACCESSOR: Read = { kind: 'accessor', text: '[accessor]' };
@@ -208,6 +232,11 @@ function dateText(date: Source): string | undefined {
 
 /** What a value is, read without running its code (a Proxy runs its traps). Throws what a trap throws. */
 function readOf(value: unknown): Read {
+  const secret = typeof value === 'object' && value !== null ? concealments.get(value) : undefined;
+  if (secret !== undefined) {
+    return { kind: 'concealed', text: CONCEALED, secret };
+  }
+
   switch (typeof value) {
     case 'string':
       return { kind: 'string', text: value };
@@ -319,7 +348,7 @@ export function admit(value: unknown, budgets: ObjectTreeBudgets = OBJECT_TREE_B
 
   const make = (parent: Draft | undefined, segment: string | number | undefined, read: Read): Draft => {
     const kept = read.source === undefined && MARKS[read.kind] !== true ? leaf(read) : { kind: read.kind, text: read.text, omitted: 0 };
-    const entry: Draft = { id: String(entries.length), parent, segment, kind: kept.kind, text: kept.text, kids: read.source === undefined ? undefined : [], size: 0, omitted: kept.omitted };
+    const entry: Draft = { id: String(entries.length), parent, segment, kind: kept.kind, text: kept.text, kids: read.source === undefined ? undefined : [], size: 0, omitted: kept.omitted, secret: read.secret };
     entries.push(entry);
     parent?.kids?.push(entry);
     return entry;
@@ -590,6 +619,26 @@ function jsonLeaf(entry: ObjectEntry): string {
   }
 
   return jsonString(wholeText(entry));
+}
+
+/** Whether what `valueText` writes of an entry has concealed values left as their mask: the whole of it, or some. */
+export function hiddenIn(entry: ObjectEntry): 'all' | 'some' | undefined {
+  if (entry.kind === 'concealed') {
+    return 'all';
+  }
+
+  const stack = [...entry.kids ?? []];
+  for (let kid = stack.pop(); kid !== undefined; kid = stack.pop()) {
+    if (kid.kind === 'concealed') {
+      return 'some';
+    }
+
+    for (const under of kid.kids ?? []) {
+      stack.push(under);
+    }
+  }
+
+  return undefined;
 }
 
 /**

@@ -1,0 +1,100 @@
+import { concealedValue } from '@omniviewdev/kit';
+import { ResourceClient } from '@omniviewdev/runtime/api';
+import { valueToJSON, type Value } from '@omniviewdev/runtime/ui/v2';
+import { useEffect, useState } from 'react';
+
+// What of a record a page covers until the person asks for it. The host says which values may be secret (`ConcealedValues`): the page keeps no rule of names, marks or shapes of its own, and draws nothing of a body before it has the answer.
+
+/** What the page's own words hold where a covered value is. */
+export const COVERED = { kind: 'string', value: '(hidden: may be secret)' } as const;
+
+/** The values to cover, each as the steps to it from the root of the body. */
+export type Covered = ReadonlyArray<readonly string[]>;
+
+/** The paths that go on through each step beneath `depth`, by the step. */
+function beneath(paths: Covered, depth: number): ReadonlyMap<string, Covered> {
+  const under = new Map<string, Array<readonly string[]>>();
+  for (const path of paths) {
+    const step = path[depth] ?? '';
+    let held = under.get(step);
+    if (held === undefined) {
+      under.set(step, held = []);
+    }
+
+    held.push(path);
+  }
+
+  return under;
+}
+
+/** `value` with `shown` at each of the paths. Only what a path goes through is copied. */
+export function cover(value: Value, paths: Covered, shown: Value, depth = 0): Value {
+  if (paths.some((path) => path.length === depth)) {
+    return shown;
+  }
+
+  if (value.kind !== 'map' && value.kind !== 'list' || paths.length === 0) {
+    return value;
+  }
+
+  const under = beneath(paths, depth);
+  const next = (item: Value, step: string): Value => {
+    const on = under.get(step);
+    return on === undefined ? item : cover(item, on, shown, depth + 1);
+  };
+
+  return value.kind === 'list'
+    ? { kind: 'list', value: value.value.map((item, index) => next(item, String(index))) }
+    : { kind: 'map', value: Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, next(item, name)])) };
+}
+
+/** `value` as the JSON a tree draws, with a value that the tree reads only when the person asks for it at each of the paths. `depth` is the steps already taken to `value`. */
+export function coveredJSON(value: Value, paths: Covered, depth: number): unknown {
+  if (paths.length === 0) {
+    return valueToJSON(value);
+  }
+
+  if (paths.some((path) => path.length === depth)) {
+    const text = String(valueToJSON(value));
+    return concealedValue({ reveal: async () => text, resetKey: text });
+  }
+
+  const under = beneath(paths, depth);
+  const next = (item: Value, step: string) => coveredJSON(item, under.get(step) ?? [], depth + 1);
+  if (value.kind === 'list') {
+    return value.value.map((item, index) => next(item, String(index)));
+  }
+
+  return value.kind === 'map' ? Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, next(item, name)])) : valueToJSON(value);
+}
+
+type Screen = { readonly verdict: unknown; readonly body: Value; readonly paths: Covered | undefined };
+
+/**
+ * The body a page may draw from, with the paths to cover in it: `undefined` until the host has said, and `paths` left out where it could not. While it is asked about a newer body of the same object, the body and the paths it last answered for
+ * stand. `verdict` is what the host said of the type's schema: another one asks again, and nothing answered under the one before is drawn.
+ */
+export function useCovered(plugin: string, connection: string, type: string, verdict: unknown, body: Value | undefined): { readonly body: Value; readonly paths: Covered | undefined } | undefined {
+  const [screen, setScreen] = useState<Screen>();
+  useEffect(() => {
+    if (body === undefined) {
+      return undefined;
+    }
+
+    let wanted = true;
+    const call = ResourceClient.ConcealedValues(plugin, { connection }, type, body);
+    const answer = (paths: Covered | undefined) => {
+      if (wanted) {
+        setScreen({ verdict, body, paths });
+      }
+    };
+
+    call.then(answer, () => {
+      answer(undefined);
+    });
+    return () => {
+      wanted = false;
+    };
+  }, [plugin, connection, type, verdict, body]);
+  return body === undefined || screen?.verdict !== verdict ? undefined : screen;
+}

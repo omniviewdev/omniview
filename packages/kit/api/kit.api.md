@@ -753,6 +753,12 @@ export type CompiledThemeDefinition = ThemeDefinition & {
 };
 
 // @public
+export type ConcealedValue = Pick<SensitiveValueProps, 'reveal' | 'resetKey'>;
+
+// @public
+export function concealedValue(secret: ConcealedValue): Readonly<Record<string, never>>;
+
+// @public
 export function ConfirmDialog(input: ConfirmDialogProps): JSX.Element;
 
 // Warning: (ae-forgotten-export) The symbol "ConfirmBase" needs to be exported by the entry point index.d.ts
@@ -3678,6 +3684,7 @@ export type ObjectCopy = {
     readonly kind: 'path' | 'value';
     readonly text: string;
     readonly path: ObjectPath;
+    readonly hidden?: 'all' | 'some' | undefined;
 };
 
 // @public
@@ -3691,7 +3698,7 @@ export type ObjectField = {
 };
 
 // @public
-export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted';
+export type ObjectKind = 'null' | 'boolean' | 'number' | 'string' | 'bigint' | 'undefined' | 'symbol' | 'function' | 'date' | 'typed-array' | 'object' | 'array' | 'circular' | 'accessor' | 'unreadable' | 'more' | 'omitted' | 'concealed';
 
 // @public
 export type ObjectPath = ReadonlyArray<string | number>;

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '../Menu';
 import { CLIP_AT, CLIP_MARK, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
 import * as examples from './ObjectTree.examples';
-import { ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps } from './ObjectTree';
+import { concealedValue, ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps } from './ObjectTree';
 
 type Value = Record<string, unknown>;
 
@@ -737,6 +737,44 @@ describe('ObjectTree at scale', () => {
 
     render(<Harness value={big} height="content" />);
     expect(rows()).toHaveLength(500);
+  });
+});
+
+describe('ObjectTree concealed values', () => {
+  const secret = (value: string) => concealedValue({ reveal: async () => value, resetKey: value });
+  const held = () => document.documentElement.outerHTML;
+
+  it('draws a mask that finds, names and copies nothing of the value, until Reveal is pressed', async () => {
+    const copied: ObjectCopy[] = [];
+    render(<Harness value={{ login: { user: 'app', password: secret('hunter2') } }} onCopy={(copy) => copied.push(copy)} />);
+    expect(screen.getByRole('treeitem', { name: 'password, hidden' })).toBeDefined();
+    expect(held()).not.toContain('hunter2');
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'hunter' } });
+    await act(async () => Promise.resolve());
+    expect(screen.queryAllByRole('treeitem')).toHaveLength(0);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+    await act(async () => Promise.resolve());
+
+    fireEvent.copy(screen.getByRole('treeitem', { name: 'password, hidden' }));
+    fireEvent.copy(screen.getByRole('treeitem', { name: /^login/ }));
+    expect(copied.map(({ hidden }) => hidden)).toEqual(['all', 'some']);
+    expect(copied.map(({ text }) => text).join()).not.toContain('hunter2');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal password' }));
+    });
+    expect(screen.getByRole('textbox', { name: 'password' }).textContent).toBe('hunter2');
+  });
+
+  it('covers a value that was shown when another one is at its place', async () => {
+    const shown = render(<Harness value={{ password: secret('first') }} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal password' }));
+    });
+    shown.rerender(<Harness value={{ password: secret('second') }} />);
+    expect(held()).not.toContain('first');
+    expect(held()).not.toContain('second');
   });
 });
 

@@ -273,6 +273,24 @@ func Withhold(value resourcev2.Value, places WriteOnly) (resourcev2.Value, bool)
 // read and each one above it, those that lead on from it. It grows no longer than the paths times their depth.
 type withholder struct{ paths [][]WriteOnlyStep }
 
+// Under is the paths that lead on beneath a member, or an item, of the place that paths reach after depth steps, and
+// whether one of them ends there: the member is then a marked place.
+func Under(paths [][]WriteOnlyStep, depth int, name string, item bool) ([][]WriteOnlyStep, bool) {
+	var beneath [][]WriteOnlyStep
+	marked := false
+	for _, path := range paths {
+		if len(path) <= depth || !path[depth].takes(name, item) {
+			continue
+		}
+		if len(path) == depth+1 {
+			marked = true
+			continue
+		}
+		beneath = append(beneath, path)
+	}
+	return beneath, marked
+}
+
 // walk replaces the marked values beneath a place that the paths from start to end lead to, each depth steps long so far.
 func (w *withholder) walk(value resourcev2.Value, start, end, depth int) (resourcev2.Value, bool) {
 	// The list and the members are both read whatever the kind says, so that no value goes past unread.

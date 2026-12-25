@@ -83,7 +83,7 @@ const wire = await vi.hoisted(async () => {
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
   // What the host holds of a resource, by address key (`ShownResource`).
   const shown = new Map<string, unknown>();
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
@@ -115,6 +115,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', targetId: 't', target: { route: { connection: 'north' } } };
     case 'Preview': return wire.preview();
     case 'Run': return wire.run();
+    case 'ConcealedValues': return wire.covered();
     case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
     default: return {};
   }
@@ -317,6 +318,7 @@ beforeEach(() => {
   wire.calls.length = 0;
   wire.types = [...TYPES];
   wire.writeOnly = {};
+  wire.covered = () => [];
   wire.unresolved = false;
   wire.after = undefined;
   wire.checked = 'CONNECTED';
@@ -1934,6 +1936,85 @@ describe('a type the catalog did not hold', () => {
     await screen.findByText('This list is not available.', undefined, LONG);
     await settled();
     expect(catalogs()).toBe(2);
+  });
+});
+
+describe('values that may be secret on the host page of one object', () => {
+  const PLANTED = /planted-/;
+  const SAFE = map({
+    spec: map({ password: text('planted-password'), plain: text('in-the-open'), keys: list([map({ apiKey: text('planted-key') })]) }),
+    meta: map({ annotations: map({ copy: text('{"token":"planted-copy"}') }) }),
+    checks: list([map({ name: text('Ready'), ok: text('True'), note: text('planted-message') })]),
+  });
+  const COVERED = [['spec', 'password'], ['spec', 'keys', '0', 'apiKey'], ['meta', 'annotations', 'copy'], ['checks', '0', 'note']];
+  const openSafe = async () => {
+    wire.types = [addressed('safes', 'Safe', { presentation: { conditionsField: { path: ['checks'], type: 'name', status: 'ok', message: 'note' } } })];
+    const told = valve(SAFE);
+
+    return openValve(SAFE, 'safes', { ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, type: 'safes' } } } });
+  };
+
+  /** Everything the document holds: the text, and every name, tip and value of an attribute. */
+  const held = () => document.documentElement.outerHTML;
+  const openEveryGroup = async (user: ReturnType<typeof userEvent.setup>) => {
+    for (let closed = document.querySelector('[role="treeitem"][aria-expanded="false"] [data-ov-part="disclosure"]'); closed !== null; closed = document.querySelector('[role="treeitem"][aria-expanded="false"] [data-ov-part="disclosure"]')) {
+      await user.click(closed);
+    }
+  };
+
+  it('covers each in every part of the overview until a person asks for one', async () => {
+    wire.covered = () => COVERED;
+    const user = userEvent.setup();
+    await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:spec');
+    }, LONG);
+    await openEveryGroup(user);
+    expect(held()).toContain('in-the-open');
+    expect(held()).toContain('(hidden: may be secret)');
+    expect(held()).not.toMatch(PLANTED);
+
+    await user.click(screen.getByRole('button', { name: 'Reveal password' }));
+    expect(await screen.findByRole('textbox', { name: 'password' })).toHaveTextContent('planted-password');
+    expect(held()).not.toMatch(/planted-(key|copy|message)/);
+    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(held()).not.toMatch(PLANTED);
+  });
+
+  it('writes no covered value to the clipboard with the object that holds it', async () => {
+    wire.covered = () => COVERED;
+    const user = userEvent.setup();
+    const written = vi.spyOn(navigator.clipboard, 'writeText');
+    await openSafe();
+    const row = await screen.findByRole('treeitem', { name: /^keys/ }, LONG);
+    fireEvent.contextMenu(row);
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy value' }));
+    await waitFor(() => {
+      expect(written).toHaveBeenCalledTimes(1);
+    });
+    expect(written.mock.calls[0]?.[0]).not.toMatch(PLANTED);
+    expect(written.mock.calls[0]?.[0]).toContain('"apiKey": "••••••••"');
+
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'password, hidden' }));
+    await screen.findByRole('menuitem', { name: 'Copy path' });
+    expect(screen.queryByRole('menuitem', { name: 'Copy value' })).toBeNull();
+  });
+
+  it('draws nothing of the body before the host has said, and says so where it cannot', async () => {
+    const answered = Promise.withResolvers<unknown>();
+    wire.covered = async () => answered.promise;
+    await openSafe();
+    await waitFor(() => {
+      expect(wire.calls.some((call) => call.method === 'ConcealedValues')).toBe(true);
+    }, LONG);
+    expect(held()).not.toMatch(PLANTED);
+    expect(sections()).not.toContain('field:spec');
+    await act(async () => {
+      answered.reject(new Error('no'));
+      await answered.promise.catch(() => undefined);
+    });
+    expect(await screen.findByText('The host cannot say which values of this object may be secret, so they are not shown.')).toBeVisible();
+    expect(held()).not.toMatch(PLANTED);
   });
 });
 
