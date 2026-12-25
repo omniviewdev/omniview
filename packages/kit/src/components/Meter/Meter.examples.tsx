@@ -1,4 +1,4 @@
-import { DATA_COLORS, Legend, Meter, SectionCard, Stack, Text, usageScale, type MeterMark, type MeterPart, type MeterReference } from '@omniviewdev/kit';
+import { DATA_COLORS, Legend, Meter, MeterStrip, SectionCard, Stack, Text, usageScale, type MeterMark, type MeterPart, type MeterReference } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './Meter.examples.module.css';
 
@@ -173,3 +173,14 @@ export const Old = () => <Usage value={214} age="2 min ago" />;
 
 /** Still being read: the shape of a value. */
 export const Reading = () => <Usage />;
+
+/** One object's usage: each amount with its share of what bounds it, and why a value is not there. */
+export const Strip = () => (
+  <MeterStrip
+    label="Usage"
+    items={[
+      { id: 'memory', label: 'Memory', value: 214, references: bounds, format: mebibytes },
+      { id: 'compute', label: 'Compute', references: bounds, format: mebibytes, note: 'Could not be read.' },
+    ]}
+  />
+);
