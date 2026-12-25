@@ -26,6 +26,7 @@ export function TopRowButton({ part, label, icon, command, opens, onPress }: Top
   return (
     <button
       type="button"
+      tabIndex={0}
       className={styles.button}
       aria-label={label}
       aria-haspopup={opens}

@@ -52,6 +52,7 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
     <>
       <button
         type="button"
+        tabIndex={0}
         className={styles.control}
         aria-label={state === undefined ? `${face.label}: ${face.text}` : `${face.label}: ${face.text}, ${state.word}`}
         {...triggerProps}

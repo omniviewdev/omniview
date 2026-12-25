@@ -52,7 +52,7 @@ export function FieldButton({ ref, label, children, variant, size, shape, presse
       data-ov-variant={variant}
       data-ov-tone="neutral"
       data-ov-size={size}
-      tabIndex={tabStop ? undefined : -1}
+      tabIndex={tabStop ? 0 : -1}
       aria-label={label}
       aria-pressed={pressed}
       aria-disabled={command.reason === undefined ? undefined : 'true'}

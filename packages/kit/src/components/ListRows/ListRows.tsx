@@ -130,6 +130,7 @@ function Item({ row }: { readonly row: ListRow }) {
     body = (
       <button
         type="button"
+        tabIndex={0}
         data-ov-action="button"
         aria-pressed={row.selected}
         aria-disabled={reason === undefined ? undefined : 'true'}
