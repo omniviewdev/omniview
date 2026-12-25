@@ -1065,8 +1065,8 @@ describe('next consent window', () => {
     for (const label of ['Target', 'Connection', 'Asked by', 'Dependents']) {
       expect(follows(factOf(prompt, label), said)).toBe(true);
     }
-    // It is in the part of the page that scrolls, which a keyboard can then reach.
 
+    // It is in the part of the page that scrolls, which a keyboard can then reach.
     const details = prompt.getByRole('region', { name: 'Question details' });
     expect(details).toContainElement(said);
     expect(details).toHaveAttribute('tabindex', '0');
