@@ -38,8 +38,10 @@
     --_label: 160px;
   }
 
+  /* A row of the list is as high as what it holds. Left to the rows' least height, WebKit kept a row's height when a change of width made its value take another line, which was then drawn over the next row. */
   .list {
     display: grid;
+    grid-auto-rows: max-content;
     grid-template-columns: minmax(0, 1fr);
     gap: 0 var(--ov-spacing-24);
     margin: 0;

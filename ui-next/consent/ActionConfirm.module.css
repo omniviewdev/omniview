@@ -156,6 +156,11 @@
     color: var(--ov-fg-muted);
   }
 
+  /* The room of a glyph, where a row has none. */
+  .noGlyph {
+    flex: 0 0 var(--ov-spacing-16);
+  }
+
   .row > dd {
     display: flex;
     flex-wrap: wrap;

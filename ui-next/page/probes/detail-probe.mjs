@@ -231,6 +231,29 @@ async function gone(browser, engine, viewportName, origin) {
   }
 }
 
+/**
+ * The window made wider or narrower lays the facts out again: every row of a key-value list is as high as what it holds, so that no value is drawn over the next row. WebKit kept a row's height from the old width where the list let its
+ * rows be sized by their least height, and a value that came to wrap ran into the row under it.
+ */
+async function resized(browser, engine, viewportName, origin) {
+  const where = `${engine} ${viewportName} resized`;
+  const { page, context } = await openCase(browser, origin, 'detail', NATIVE[viewportName], { ready: '[data-ov-part="tabs"]', extra: '&state=ready' });
+  // A value of two lines where the window is narrow and one where it is wide, as a Deployment's strategy is.
+  await page.evaluate(() => {
+    document.querySelector('[data-detail-section="details"] [data-ov-part="value"]').textContent = 'Rolling update · max surge 25%, max unavailable 1, one at a time';
+  });
+  for (const width of [1440, 900, 820, 1440, 820]) {
+    await page.setViewportSize({ width, height: NATIVE[viewportName].height });
+    await sleep(150);
+    const spilled = await page.evaluate(() => [...document.querySelectorAll('[data-ov-part="key-value"] [data-ov-part="row"]')].flatMap((row) => {
+      const { bottom } = row.getBoundingClientRect();
+      return [...row.children].some((cell) => cell.getBoundingClientRect().bottom > bottom + 1) ? [row.textContent.slice(0, 40)] : [];
+    }));
+    say(spilled.length === 0, where, `at ${width} px every fact stays in its own row`, spilled.join(' | '));
+  }
+  await context.close();
+}
+
 const dist = buildFixture();
 const { server, origin } = await serve(dist);
 try {
@@ -242,6 +265,7 @@ try {
         await shift(browser, engine, viewportName, origin);
         await keys(browser, engine, viewportName, origin);
         await gone(browser, engine, viewportName, origin);
+        await resized(browser, engine, viewportName, origin);
       }
     } finally {
       await browser.close();
