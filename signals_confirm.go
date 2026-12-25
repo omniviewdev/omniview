@@ -54,7 +54,7 @@ func configApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 	case autoApprover:
 		return approver
 	case *grantApprover:
-		return &signalsApprover{questionGate: newQuestionGate(window), asking: asking}
+		return &signalsApprover{questionGate: newQuestionGate(window), asking: asking, bound: func(context.Context, string, string) string { return "" }}
 	}
 	return nil
 }
@@ -66,6 +66,8 @@ func (autoApprover) ApproveConfig(context.Context, hubsignals.ConfigQuestion) er
 type signalsApprover struct {
 	questionGate
 	asking func(open bool)
+	// bound is the name of the credential that the datasource's slot holds, or empty where it cannot be said.
+	bound func(ctx context.Context, plugin, datasource string) string
 }
 
 // ApproveConfig answers nil only when a person pressed the button that allows the question as it was shown, in time.
@@ -74,11 +76,11 @@ func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals
 	if !fits {
 		return hubsignals.ErrQuestionTooLong
 	}
-	confirmation, err := configConfirmation(&question, title, message)
+	confirmation, err := configConfirmation(&question, title, message, a.bound(ctx, question.Plugin, question.DatasourceID))
 	if err != nil {
 		return hubsignals.ErrNotConfirmed
 	}
-	switch a.put(ctx, question.Plugin, sha256.Sum256([]byte(title+"\n"+message)), confirmation, a.asking) {
+	switch a.put(ctx, func() bool { return hubsignals.GaveUp(ctx) }, question.Plugin, sha256.Sum256([]byte(title+"\n"+message)), confirmation, a.asking) {
 	case answeredYes:
 		return nil
 	case heldBack:
@@ -89,7 +91,7 @@ func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals
 }
 
 // configConfirmation is the question as the consent window shows it: the host's title and lines, and in the details the ids and the settings by their own names.
-func configConfirmation(q *hubsignals.ConfigQuestion, title, message string) (access.Confirmation, error) {
+func configConfirmation(q *hubsignals.ConfigQuestion, title, message, bound string) (access.Confirmation, error) {
 	var out access.Confirmation
 	settings := make(map[string]string, len(q.Settings))
 	for _, setting := range q.Settings {
@@ -110,7 +112,15 @@ func configConfirmation(q *hubsignals.ConfigQuestion, title, message string) (ac
 		return out, err
 	}
 	out.Kind, out.SessionID, out.Stage = string(invocation.KindWindow), q.Session, "settings"
-	out.Title, out.Message, out.Label, out.Effect = title, message, "Allow", string(sdkaction.EffectWrite)
+	// The window draws the rows; what only explains is behind its glyph, and the whole in lines is in its details.
+	facts, open := questionFacts(q, bound)
+	_, why, _ := strings.Cut(message, "\n\n")
+	said := strings.Join(open, "\n")
+	if why != "" {
+		said += "\n\n" + why
+	}
+	out.Title, out.TitleParts, out.Facts, out.Label, out.Effect = title, questionTitleParts(q), facts, "Allow", string(sdkaction.EffectWrite)
+	out.Message, out.Detail = said, message
 	if q.Operation == hubsignals.ConfigDelete {
 		out.Label, out.Effect = "Delete", string(sdkaction.EffectDestructive)
 	}
@@ -195,7 +205,6 @@ func questionMessage(q *hubsignals.ConfigQuestion) (string, bool) {
 	default:
 		writeQuestion(out, q)
 	}
-	out.explain("Allow it only if you asked for it yourself.")
 	return out.message()
 }
 
@@ -229,46 +238,21 @@ func middle(text string, head, tail int) string {
 	return text[:head] + ".." + text[from:]
 }
 
+// questionTitle is the title as one text ([questionTitleParts]), which the question is told apart by.
 func questionTitle(q *hubsignals.ConfigQuestion) string {
-	name := q.Datasource
-	switch q.Operation {
-	case hubsignals.ConfigSave:
-		if q.Replaces != nil {
-			return titleOf("Replace datasource", q.Replaces.Name, "Replace a datasource?")
-		}
-		return titleOf("Save datasource", name, "Save a new datasource?")
-	case hubsignals.ConfigDelete:
-		return titleOf("Delete datasource", name, "Delete a datasource?")
-	case hubsignals.ConfigTest:
-		return titleOf("Test datasource", name, "Test a datasource?")
-	case hubsignals.ConfigDiscover:
-		return titleOf("Read label values from", name, "Read label values?")
-	case hubsignals.ConfigPreview:
-		recipe := ""
-		if len(q.Details) != 0 && q.Details[0].Kind == hubsignals.DetailRecipe {
-			recipe = q.Details[0].Value.Text
-		}
-		return titleOf("Run query preview", recipe, "Run a query preview?")
-	case hubsignals.ConfigBind:
-		told := ""
-		if q.Binding != nil {
-			told = q.Binding.Told.PluginName
-		}
-		return titleOf("Share resource names with", told, "Share resource names with a plugin?")
-	case hubsignals.ConfigSendSignIn:
+	if q.Operation == hubsignals.ConfigSendSignIn {
 		return "Send " + shortened(q.SignIn.Name) + " to " + sentTo(q) + "?"
-	case hubsignals.ConfigSetUp:
-		return titleOf("Add datasource", name, "Add a datasource?")
 	}
-	return "Change datasource settings?"
+	return titleText(questionTitleParts(q))
 }
 
-// titleOf is a title in the one form of the window's: the action and the object first, or without the object where it has no name.
-func titleOf(action, object, unnamed string) string {
-	if object == "" {
-		return unnamed
+// titleText is the parts of a title as one text.
+func titleText(parts []access.TitlePart) string {
+	var out strings.Builder
+	for _, part := range parts {
+		out.WriteString(part.Text)
 	}
-	return action + " " + shortened(object) + "?"
+	return out.String()
 }
 
 // sentTo is the host and port that the sign-in goes to, which the message says with their scheme. A long one is cut in its middle, never at its end.
@@ -674,8 +658,11 @@ func writeDestinations(out *questionLines, q *hubsignals.ConfigQuestion) {
 func writeMayName(out *questionLines, q *hubsignals.ConfigQuestion) {
 	var names []string
 	for _, setting := range q.Settings {
-		at := slices.IndexFunc(q.Fields, func(f signals.SettingField) bool { return f.Name == setting.Name })
-		if setting.URL || len(setting.URLOrigins) != 0 || setting.Value == "" || at >= 0 && (q.Fields[at].Type == signals.SettingBoolean || q.Fields[at].Type == signals.SettingInteger) {
+		var kind signals.SettingType
+		if at := slices.IndexFunc(q.Fields, func(f signals.SettingField) bool { return f.Name == setting.Name }); at >= 0 {
+			kind = q.Fields[at].Type
+		}
+		if setting.URL || len(setting.URLOrigins) != 0 || !mayNameAnAddress(kind, setting.Value) {
 			continue
 		}
 		name, _ := settingWords(q, setting)
@@ -684,6 +671,12 @@ func writeMayName(out *questionLines, q *hubsignals.ConfigQuestion) {
 	if len(names) != 0 {
 		out.addf("May also name an address: %s", strings.Join(names, ", "))
 	}
+}
+
+// mayNameAnAddress says whether a setting with no address that was read may still name one, as a proxy's host does: any text may, and a yes, a no or a number
+// cannot.
+func mayNameAnAddress(kind signals.SettingType, value string) bool {
+	return value != "" && kind != signals.SettingBoolean && kind != signals.SettingInteger
 }
 
 // writeDestination writes where one setting's value sends, and answers whether it named an address or said that it could not.

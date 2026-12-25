@@ -120,7 +120,10 @@ func newGrantHarness(t *testing.T) grantHarness {
 	approver := newGrantApprover(actions.NewBroker(consent), func(context.Context) (invocation.Principal, error) { return scope.Principal(), nil })
 	approver.now = clock.Now
 	approver.watch = closed.watch
-	approver.about = func(_ context.Context, request *plugin.GrantRequest) { request.ConnectionName = "prod" }
+	approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+		request.ConnectionName = "prod"
+		return nil
+	}
 	return grantHarness{approver: approver, consent: consent, asking: window, clock: clock, closed: closed}
 }
 
@@ -174,9 +177,13 @@ func TestAGrantIsAskedInTheConsentWindowAndAnsweredByThePerson(t *testing.T) {
 		question := h.consent.next(t)
 		named := boundRequest()
 		named.ConnectionName = "prod"
-		title, message := named.Prompt()
-		assert.Equal(t, title, question.Title)
-		assert.Equal(t, message, question.Message)
+		parts, facts, reach := named.Rows()
+		_, message := named.Prompt()
+		assert.Equal(t, titleText(parts), question.Title)
+		assert.Equal(t, parts, question.TitleParts)
+		assert.Equal(t, facts, question.Facts)
+		assert.Equal(t, reach, question.Message)
+		assert.Equal(t, message, question.Detail)
 		assert.Equal(t, "settings", question.Stage)
 		assert.Equal(t, "window", question.Kind)
 		assert.NotEmpty(t, question.SessionID)
@@ -265,6 +272,37 @@ func TestAGrantNobodyAnswersIsSaidSo(t *testing.T) {
 		<-h.consent.asked
 		<-h.consent.down
 	})
+}
+
+// What a yes already named is bound without another.
+func TestAGrantThatIsCoveredPutsNoQuestion(t *testing.T) {
+	h := newGrantHarness(t)
+	h.approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+		request.Covered = true
+		return nil
+	}
+	require.NoError(t, h.approver.ApproveGrant(t.Context(), boundRequest()))
+	assert.Empty(t, h.consent.asked)
+}
+
+// A question of what cannot be told is not put.
+func TestAGrantOfWhatIsNotKnownPutsNoQuestion(t *testing.T) {
+	h := newGrantHarness(t)
+	h.approver.about = func(context.Context, *plugin.GrantRequest) error { return plugin.ErrCredentialGrantTargetUnknown }
+	require.ErrorIs(t, h.approver.ApproveGrant(t.Context(), boundRequest()), plugin.ErrCredentialGrantTargetUnknown)
+	assert.Empty(t, h.consent.asked)
+}
+
+// A question that the host took down, as when a connection list changes, is nothing that the asker did: it holds nothing.
+func TestQuestionsThatTheHostTookDownHoldNothing(t *testing.T) {
+	h := newGrantHarness(t)
+	for range maxWithdrawals + 1 {
+		answered := ask(t.Context(), h.approver, boundRequest())
+		h.consent.next(t)
+		h.closed.closed(boundRequest().Plugin, "c-1")
+		require.ErrorIs(t, within(t, answered), context.Canceled)
+		h.takenDown(t)
+	}
 }
 
 // phases is a plugin manager as a question watches it.

@@ -246,7 +246,9 @@ function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
 }
 
 /** `isHosts` says that the message is the host's own, whose line feeds are its lines; in anyone else's a line feed is a character to be seen. */
-function Prose({ request: { title, titleParts, message }, isHosts }: { readonly request: Pick<ActionConfirmProps['request'], 'title' | 'titleParts' | 'message'>; readonly isHosts: boolean }) {
+function Prose({ request: { title, titleParts, message: said, detail }, isHosts }: { readonly request: Pick<ActionConfirmProps['request'], 'title' | 'titleParts' | 'message' | 'detail'>; readonly isHosts: boolean }) {
+  // Where the window draws rows, the whole of the question in lines stands here in their place.
+  const message = detail ?? said;
   return (
     <>
       {title && <p>{isHosts && !titleParts ? <bdi>{isolatedText(title)}</bdi> : <Titled title={visibleText(title)} parts={titleParts?.map(part => ({ ...part, text: visibleText(part.text) }))} />}</p>}

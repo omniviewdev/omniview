@@ -40,7 +40,7 @@ const (
 // stands at a time and a second one is not kept. The host cannot tell a question that a person pressed for from one that a page asked on its own, so one no holds
 // nothing: a person may try again. A second no to the same question within a cool-down holds it for a cool-down, and a third no to a plugin's questions holds all of
 // them, since a page can change a question's text at will. A question that was shown and that nobody answered in time holds at once. One that was withdrawn is no
-// answer, but after a few of a plugin within a cool-down its questions are held too. One that was never shown counts for nothing.
+// answer, but after a few of a plugin that the caller itself took back within a cool-down its questions are held too; what the host took down counts for nothing. One that was never shown counts for nothing.
 type questionGate struct {
 	window *actions.Broker
 	now    func() time.Time
@@ -62,8 +62,11 @@ func newQuestionGate(window *actions.Broker) questionGate {
 	}
 }
 
-// put asks the question, which is the plugin's, and is told apart from its others by asked. open hears that it is put, and that it is over.
-func (g *questionGate) put(ctx context.Context, plugin string, asked [sha256.Size]byte, question access.Confirmation, open func(bool)) questionAnswer {
+// put asks the question, which is the plugin's, and is told apart from its others by asked. gaveUp says whether the caller itself ended the call, and open hears that
+// the question is put, and that it is over.
+func (g *questionGate) put(
+	ctx context.Context, gaveUp func() bool, plugin string, asked [sha256.Size]byte, question access.Confirmation, open func(bool),
+) questionAnswer {
 	if ctx.Err() != nil {
 		return withdrawn
 	}
@@ -84,7 +87,7 @@ func (g *questionGate) put(ctx context.Context, plugin string, asked [sha256.Siz
 	case approved && ctx.Err() == nil:
 		return answeredYes
 	case ctx.Err() != nil || reason == "cancelled":
-		if shown.Load() {
+		if shown.Load() && gaveUp() {
 			g.countWithdrawal(plugin)
 		}
 		return withdrawn

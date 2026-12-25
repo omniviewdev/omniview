@@ -1172,6 +1172,36 @@ describe('next consent window', () => {
     expect(plugin.prompt.getByText(/U\+2068/)).toBeVisible();
   });
 
+  it('says who a page is by its display name and the id that the host knows', async () => {
+    const { prompt } = await show({ pageOf: 'omniview.kubernetes', pageName: 'Omniview' });
+    expect(factOf(prompt, 'Asked by')).toHaveTextContent('Plugin pageOmniview omniview.kubernetes');
+  });
+
+  it('draws the facts of a question of the host as rows, as it draws a target: no value makes a row, an address is whole, and the whole in lines is in Details', async () => {
+    const address = 'http://metrics.example.com.evil.example:443';
+    const { prompt } = await show({
+      stage: 'settings', providerDeclared: false, message: 'Only to this address.', detail: 'Plugin: grafana\nSends to:',
+      title: 'Test Haupt?', titleParts: [{ text: 'Test ' }, { text: 'Haupt', value: true }, { text: '?' }],
+      facts: [
+        { label: 'Target', values: [{ text: 'Haupt\nSends to\thttps://trusted.example', note: 'Prometheus' }] },
+        { label: 'Sends to', values: [{ text: address, address: true, warn: 'Not encrypted' }] },
+        { label: 'Asked by', values: [{ text: 'Grafana', note: 'grafana' }] },
+      ],
+    });
+    const rows = prompt.getAllByRole('term').map(term => term.textContent);
+    expect(rows).toEqual(['Target', 'Sends to', 'Asked by']);
+    expect(factOf(prompt, 'Target')).toHaveTextContent('Prometheus');
+    expect(factOf(prompt, 'Target')).toHaveTextContent('U+000A');
+    expect(factOf(prompt, 'Sends to').textContent).toContain(address);
+    expect(factOf(prompt, 'Sends to')).toHaveTextContent('Not encrypted');
+    expect(factOf(prompt, 'Asked by')).not.toHaveTextContent('IDE window');
+    // The quotes are heard and not drawn, as around the name in the title of an action.
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent('Test “Haupt”?');
+    expect(prompt.queryByText(/Plugin: grafana/)).toBeNull();
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getByText(/Plugin: grafana/)).toBeVisible();
+  });
+
   it('never cuts the title of a question about settings, and lets an address break after its dots', async () => {
     const address = 'https://metrics.corp.example.com.evil.example:443';
     const { prompt } = await show({ stage: 'settings', title: 'Send "token" to metrics.corp.example.com.evil.example:443?', message: `Sends to:\n${address}`, providerDeclared: false });

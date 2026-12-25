@@ -46,15 +46,15 @@ type grantApprover struct {
 	asker func(context.Context) (invocation.Principal, error)
 	// watch has gone called when the plugin ends or the connection is closed, and answers what ends the watch.
 	watch func(pluginID, connectionID string, gone func()) (stop func())
-	// about fills what the host knows of where the credential would be used.
-	about func(context.Context, *plugin.GrantRequest)
+	// about fills what the host knows of where the credential would be used, and fails when that cannot be told: nothing is asked then.
+	about func(context.Context, *plugin.GrantRequest) error
 }
 
 func newGrantApprover(window *actions.Broker, asker func(context.Context) (invocation.Principal, error)) *grantApprover {
 	return &grantApprover{
 		questionGate: newQuestionGate(window), asker: asker,
 		watch: func(string, string, func()) func() { return func() {} },
-		about: func(context.Context, *plugin.GrantRequest) {},
+		about: func(context.Context, *plugin.GrantRequest) error { return nil },
 	}
 }
 
@@ -67,7 +67,9 @@ func (a *grantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 	if err != nil {
 		return plugin.ErrCredentialGrantNoWindow
 	}
-	a.about(ctx, &request)
+	if err = a.about(ctx, &request); err != nil || request.Covered {
+		return err
+	}
 	standing, gone := context.WithCancel(ctx)
 	defer gone()
 	defer context.AfterFunc(principal.WindowLifetime(), gone)()
@@ -77,7 +79,7 @@ func (a *grantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 		return err
 	}
 	pair := sha256.Sum256([]byte(request.Plugin + "\x00" + string(request.Credential)))
-	switch a.put(standing, request.Plugin, pair, question, nil) {
+	switch a.put(standing, func() bool { return ctx.Err() != nil }, request.Plugin, pair, question, nil) {
 	case answeredYes:
 		return nil
 	case answeredNo:
@@ -108,7 +110,11 @@ func grantConfirmation(request plugin.GrantRequest, session string) (access.Conf
 		return out, err
 	}
 	out.Kind, out.SessionID, out.Stage = string(invocation.KindWindow), session, "settings"
-	out.Title, out.Message = request.Prompt()
+	var reach string
+	out.TitleParts, out.Facts, reach = request.Rows()
+	out.Title = titleText(out.TitleParts)
+	out.Message = reach
+	_, out.Detail = request.Prompt()
 	out.Label, out.Effect, out.ArgumentsJSON = "Allow", string(sdkaction.EffectWrite), string(details)
 	out.PluginID, out.PluginName, out.ConnectionID, out.ConnectionName = request.Plugin, request.PluginName, request.ConnectionID, request.ConnectionName
 	out.CredentialID = string(request.Credential)

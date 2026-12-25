@@ -460,7 +460,7 @@ func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, reque
 
 const (
 	// applyTitle is the title of an apply, whoever asks: the action and the object first, and who asks on the line under it (PageOf).
-	applyTitle = "Apply changes to “" + namePlaceholder + "”?"
+	applyTitle = "Apply changes to " + namePlaceholder + "?"
 	// applyPageRecord is what the activity operation of a page's apply says of where it came from.
 	applyPageRecord = "Started by a page of the plugin."
 )

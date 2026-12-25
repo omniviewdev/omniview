@@ -34,6 +34,18 @@ type Target = Readonly<Record<typeof targetFields[number], string>> & {
 };
 type JsonObject = Readonly<Record<string, unknown>>;
 
+/** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
+export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
+
+function isFactValue(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['text', 'note', 'help', 'warn', 'address']) && isText(value.text) && isOptionalText(value.note) && isOptionalText(value.help) && isOptionalText(value.warn)
+    && (value.address === undefined || value.address === true);
+}
+
+function isFact(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['label', 'values']) && isText(value.label) && value.label !== '' && Array.isArray(value.values) && value.values.length > 0 && value.values.every(isFactValue);
+}
+
 /** What the host says the question is about, for display. Only `target` carries authority. */
 export type Subject = Readonly<Record<typeof subjectFields[number], string>> & {
   /** Where the target is, where the question's target does not say it. */
@@ -107,6 +119,11 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly showConnectionID?: true;
   /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
   readonly pageOf?: string;
+  /** What that plugin's manifest calls it, beside its id. */
+  readonly pageName?: string;
+  /** The rows of a question of the host's about data sources or a credential, and the whole of it in lines, for the details. */
+  readonly facts?: readonly Fact[];
+  readonly detail?: string;
   /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
   readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
     /** The object the host filled parameters from, as it holds it on the lent connection. */
@@ -341,6 +358,10 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (data.typeTarget !== undefined && !isTypeTarget(data.typeTarget))
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
+    || (data.pageName !== undefined && (typeof data.pageName !== 'string' || data.pageOf === undefined))
+    // The rows and the lines are of the host's own questions alone.
+    || (data.facts !== undefined && (data.providerDeclared !== false || !Array.isArray(data.facts) || !data.facts.every(isFact)))
+    || (data.detail !== undefined && (data.providerDeclared !== false || typeof data.detail !== 'string'))
     // So is a borrowed connection: a window's question, with both plugins named.
     || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))

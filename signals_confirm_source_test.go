@@ -57,7 +57,7 @@ func TestTheQuestionOfASavedSignInNamesItTheHostTheWholeAddressAndThePlugin(t *t
 func TestATestOfATypedSignInSaysThatItIsSent(t *testing.T) {
 	title, message, fits := configQuestionText(sourceQuestionOf(hubsignals.ConfigTest, &hubsignals.QuestionSignIn{Name: "typed", Typed: true}))
 	require.True(t, fits)
-	assert.Equal(t, `Test datasource "main"?`, plain(title))
+	assert.Equal(t, "Test main?", plain(title))
 	read := plain(message)
 	assert.Contains(t, read, "It sends the sign-in that was typed.")
 	assert.Contains(t, read, `"https://metrics.example/api"`)
@@ -75,7 +75,7 @@ func TestTheQuestionOfASetUpSaysEverythingThatIsDone(t *testing.T) {
 	question.Shares = []hubsignals.BindingQuestion{share}
 	title, message, fits := configQuestionText(question)
 	require.True(t, fits)
-	assert.Equal(t, `Add datasource "main"?`, plain(title))
+	assert.Equal(t, "Add data source main?", plain(title))
 	read := plain(message)
 	for _, said := range []string{
 		`New datasource: "main"`, `Saved sign-in: "Prod token"`, "The plugin is then let read it.", `"https://metrics.example/api"`,

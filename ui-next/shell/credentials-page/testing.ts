@@ -444,8 +444,8 @@ export function createTwin(initial: World): Twin {
         notify({ kind: 'changed', credential: id, change: 'renamed' });
       }),
     // The host checks what a binding needs before it changes anything (the plugin runs, the slot is declared, the credential is the plugin's and of a type the slot takes) and refuses with its fixed codes.
-    bind: async (plugin, connection, slot, credential, apply) =>
-      serve({ name: 'bind', plugin, connection, slot, credential, apply }, new AbortController().signal, () => {
+    bind: async (plugin, connection, slot, credential, apply, signal) =>
+      serve({ name: 'bind', plugin, connection, slot, credential, apply }, signal ?? new AbortController().signal, () => {
         const declared = declarationsOf(plugin);
         const slotted = declared.slots?.find((candidate) => candidate.name === slot);
         const held = (world.credentials[plugin] ?? []).find((entry) => entry.id === credential);

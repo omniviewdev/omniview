@@ -226,7 +226,7 @@ func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
 	_, facts, _ := strings.Cut(got, "\n")
 	assert.Less(t, strings.Index(facts, "leave one connection"), strings.Index(facts, "MMMMMMMMMM"))
 	for _, part := range []string{
-		`Share resource names with "MMMMMMMMMM Nothing is sent"?`, `Receives the names: plugin "MMMMMMMMMM Nothing is sent"`, `its id "beta"`, `connection "metrics"`, `its id "b1"`,
+		"Share resource names with MMMMMMMMMM Nothing is sent?", `Receives the names: plugin "MMMMMMMMMM Nothing is sent"`, `its id "beta"`, `connection "metrics"`, `its id "b1"`,
 		`Whose names: plugin "Atlas"`, `its id "atlas"`, `connection "production"`, `its id "a1"`, `Datasource: "main"`, `its id "ds-1"`,
 		"Only this datasource is asked about this connection's resources.", "until you remove this sharing",
 		"That plugin also runs queries that the plugin of those resources wrote, with the credentials of its own connection.",

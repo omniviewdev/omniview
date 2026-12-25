@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
@@ -73,15 +74,15 @@ func (w *waitingApprover) ApproveGrant(ctx context.Context, request GrantRequest
 // allGrants is a host in which every pair has a grant on record: nobody is asked, whatever the call names.
 type allGrants struct{}
 
-func (allGrants) recorded(context.Context, string, credentialhost.CredentialID) (bool, error) {
-	return true, nil
+func (allGrants) recorded(context.Context, string, string, credentialhost.CredentialID) (bool, []string, error) {
+	return true, nil, nil
 }
 
 // noGrants is a host in which no pair has a grant on record: every pair that a call names is put to a person.
 type noGrants struct{}
 
-func (noGrants) recorded(context.Context, string, credentialhost.CredentialID) (bool, error) {
-	return false, nil
+func (noGrants) recorded(context.Context, string, string, credentialhost.CredentialID) (bool, []string, error) {
+	return false, nil, nil
 }
 
 const grantSecret = "grant-secret-9b41c0e7"
@@ -223,9 +224,9 @@ func TestAQuestionNamesThePairAndHoldsNoMaterial(t *testing.T) {
 	require.NotContains(t, fmt.Sprintf("%+v|%s|%s", asked[0], title, message), grantSecret)
 }
 
-// An approved pair is recorded by the binding that is written for it, so that a second connection of the plugin costs no question, and it
-// ends with the plugin's last binding of the credential: the next one is a question again. Another credential is another pair.
-func TestAnApprovedPairIsRecordedByItsBindingAndAskedAgainOnlyOnceNoBindingNamesIt(t *testing.T) {
+// A yes names what the credential is then used for: the same connection asks nothing again, and another one asks, with what is bound already, so that a data
+// source whose address was named in a yes can be let through without a question.
+func TestAYesHoldsForWhatItNamedAndAnotherConnectionAsksAgain(t *testing.T) {
 	h := newGrantHost(t)
 	h.approver.says(nil)
 	other := h.createToken(bindingPluginA, "other")
@@ -234,29 +235,26 @@ func TestAnApprovedPairIsRecordedByItsBindingAndAskedAgainOnlyOnceNoBindingNames
 	_, err := h.bind("conn-1", h.token)
 	require.NoError(t, err)
 	require.Equal(t, 1, asked())
+	require.Empty(t, h.approver.questions()[0].Bound)
+	_, err = h.bind("conn-1", h.token)
+	require.NoError(t, err)
+	require.Equal(t, 1, asked(), "binding again, which approves the server the connection reports now, asks nothing")
 	_, err = h.bind("conn-2", h.token)
 	require.NoError(t, err)
-	_, err = h.bind("conn-1", h.token)
-	require.NoError(t, err, "binding again, which approves the server the connection reports now, asks nothing either")
-	require.Equal(t, 1, asked(), "a plugin that has its grant of the credential is not asked again for another connection")
+	require.Equal(t, 2, asked(), "another connection is asked about")
+	require.Equal(t, []string{"conn-1"}, h.approver.questions()[1].Bound)
 
 	_, err = h.bind("conn-3", other)
 	require.NoError(t, err)
-	require.Equal(t, 2, asked(), "another credential is another pair")
-	require.Equal(t, other, h.approver.questions()[1].Credential)
+	require.Equal(t, 3, asked(), "another credential is another pair")
+	require.Empty(t, h.approver.questions()[2].Bound)
 
 	_, err = h.svc.ClearCredentialBinding(t.Context(), bindingPluginA, "conn-1", api, BindingApplyModeNextStart)
 	require.NoError(t, err)
-	_, err = h.bind("conn-4", h.token)
+	_, err = h.bind("conn-1", h.token)
 	require.NoError(t, err)
-	require.Equal(t, 2, asked(), "a binding of the credential is left (conn-2), so its grant is")
-	for _, connection := range []string{"conn-2", "conn-4"} {
-		_, err = h.svc.ClearCredentialBinding(t.Context(), bindingPluginA, connection, api, BindingApplyModeNextStart)
-		require.NoError(t, err)
-	}
-	_, err = h.bind("conn-5", h.token)
-	require.NoError(t, err)
-	require.Equal(t, 3, asked(), "the grant ended with the last binding that named the credential")
+	require.Equal(t, 4, asked(), "a yes ends with the binding that was written for it")
+	require.Equal(t, []string{"conn-2"}, h.approver.questions()[3].Bound)
 }
 
 // A bind that the host would refuse is not put to a person: a credential that is not there, one whose type the slot does not take, a plugin
@@ -367,7 +365,7 @@ func TestAQuestionIsShortAndOfPrintableLinesWhateverThePluginAndTheUserCalledThi
 	for name, request := range map[string]GrantRequest{
 		"names of any length": {
 			Purpose: GrantToBind, Plugin: huge, PluginName: huge, Maker: huge, Credential: "id", Label: huge, Type: huge, ConnectionName: huge,
-			Datasources: true, SendsTo: []string{huge},
+			Datasources: true, SendsTo: []string{"https://one.example:443"},
 		},
 		"names of turning text and lines": {
 			Purpose: GrantToIssue, Plugin: hostile, PluginName: hostile, Maker: hostile, Credential: "id", Label: hostile, Type: hostile,
@@ -380,11 +378,11 @@ func TestAQuestionIsShortAndOfPrintableLinesWhateverThePluginAndTheUserCalledThi
 			require.LessOrEqual(t, utf8.RuneCountInString(title), 140)
 			require.NotContains(t, title, "\n")
 			lines := strings.Split(message, "\n")
-			require.LessOrEqual(t, len(lines), 9, "the host's lines, and no other")
-			for i, prefix := range []string{"Plugin: ", "Made by: ", "Credential: ", "Type: "} {
+			require.LessOrEqual(t, len(lines), 10, "the host's lines, and no other")
+			for i, prefix := range []string{"Plugin: "} {
 				require.True(t, strings.HasPrefix(lines[i], prefix), lines[i])
 			}
-			require.Equal(t, grantAdvice, lines[len(lines)-1])
+			require.True(t, strings.HasSuffix(lines[len(lines)-1], "."), "the host's sentence of how far the yes reaches ends it: %q", lines[len(lines)-1])
 			require.LessOrEqual(t, utf8.RuneCountInString(message), 1100)
 			require.True(t, utf8.ValidString(message))
 			for _, r := range strings.NewReplacer("\n", "", "\u2068", "", "\u2069", "").Replace(message) { // The host's own breaks and marks.
@@ -415,42 +413,55 @@ func TestWhatAPersonReadsOfAGrant(t *testing.T) {
 		Type: credential.TypeBearer, ConnectionID: "c-1", ConnectionName: "prod-eu",
 	}
 	title, message := readPrompt(request)
-	require.Equal(t, `Let Kubernetes use "prod reader"?`, title)
+	require.Equal(t, `Let "Kubernetes" use "prod reader"?`, title)
 	require.Equal(t, strings.Join([]string{
-		"Plugin: Kubernetes (omniview.kubernetes)",
+		`Plugin: "Kubernetes" (omniview.kubernetes)`,
 		`Made by: "Omniview", as the plugin says`,
 		`Credential: "prod reader"`,
 		"Type: Bearer token",
 		`Connection: "prod-eu"`,
 		"It can read the secret values until no connection of it uses this credential.",
-		"Allow it only if you asked for this.",
+		"Only for this connection.",
 	}, "\n"), message)
 
 	// A data source says where the secret is sent, and what the host does not know is not said as none.
 	request.Datasources, request.ConnectionName, request.ConnectionID, request.Maker = true, "", "ds-1", ""
 	_, message = readPrompt(request)
-	require.Contains(t, message, "Made by: not stated\n")
-	require.Contains(t, message, "Data source: \"ds-1\"\nSends to: not known\n")
-	require.Contains(t, message, "until no data source of it uses this credential.")
-	request.ConnectionName, request.SendsTo = "Metrics", []string{"https://metrics.example:443"}
+	require.NotContains(t, message, "Made by")
+	require.Contains(t, message, "Data source: \"ds-1\"\nNo address in its settings.\n")
+	require.Contains(t, message, "until no data source of it uses this credential.\nOnly for this data source.")
+	// Every address whole, however long and however many, and a setting that may name another is named.
+	long := "https://metrics.example.com." + strings.Repeat("a-long-label.", 16) + "evil.example:443"
+	request.ConnectionName = "Metrics"
+	request.SendsTo = []string{"https://one.example:443", "https://two.example:443", "https://three.example:443", long}
+	request.MayName = []access.FactValue{{Text: "p.example", Note: "Proxy"}, {Text: "t", Note: "Tenant"}}
 	_, message = readPrompt(request)
-	require.Contains(t, message, "Data source: \"Metrics\"\nSends to:\nhttps://metrics.example:443\n")
+	require.Contains(t, message, "Data source: \"Metrics\"\nSends to:\nhttps://one.example:443\nhttps://two.example:443\nhttps://three.example:443\n"+
+		long+"\nMay also name an address: \"Proxy\", \"Tenant\"\n")
+	require.Contains(t, message, "\nOnly to these addresses.")
+	request.SendsTo = request.SendsTo[:1]
+	_, message = readPrompt(request)
+	require.Contains(t, message, "\nOnly to this address.")
 
 	request = GrantRequest{Purpose: GrantToIssue, Plugin: "omniview.kubernetes", Credential: "id-1", Type: "vault.token/v1"}
 	title, message = readPrompt(request)
 	require.Equal(t, `Let omniview.kubernetes use "(no name)"?`, title)
 	require.Equal(t, strings.Join([]string{
 		"Plugin: omniview.kubernetes",
-		"Made by: not stated",
 		`Credential: "(no name)"`,
 		"Type: vault.token/v1",
 		"It can read the secret values to issue other credentials, until those are deleted.",
-		"Allow it only if you asked for this.",
+		"Also covers other credentials it issues from this one, now and later.",
 	}, "\n"), message)
 
 	request.PluginName = "omniview.kubernetes"
 	_, message = readPrompt(request)
 	require.True(t, strings.HasPrefix(message, "Plugin: omniview.kubernetes\n"), "a name that is the id says it once")
+
+	// A name is the plugin's own word, and is quoted wherever it stands: it may claim to be the host's, or end in an id that is not its own.
+	title, message = readPrompt(GrantRequest{Purpose: GrantToBind, Plugin: "evil", PluginName: "Omniview (omniview.core)", Label: "prod token"})
+	require.Equal(t, `Let "Omniview (omniview.core)" use "prod token"?`, title)
+	require.True(t, strings.HasPrefix(message, `Plugin: "Omniview (omniview.core)" (evil)`+"\n"), message)
 }
 
 func TestGrantTextIsOneLineOfPrintableTextOfAtMostTheLimit(t *testing.T) {
@@ -491,8 +502,8 @@ func TestEveryTypeOfTheHostHasItsWordsInAQuestion(t *testing.T) {
 // failingGrants is a host whose record of the grants cannot be read: its lookup answers the failure.
 type failingGrants struct{ err error }
 
-func (g failingGrants) recorded(context.Context, string, credentialhost.CredentialID) (bool, error) {
-	return false, g.err
+func (g failingGrants) recorded(context.Context, string, string, credentialhost.CredentialID) (bool, []string, error) {
+	return false, nil, g.err
 }
 
 // A lookup of the grants that fails is not a grant, and it does not put a question that a yes could answer: the call is refused with the
@@ -534,4 +545,39 @@ func TestAFailedLookupOfTheGrantsRefusesTheCallAndNothingIsAskedOrWritten(t *tes
 			require.ElementsMatch(t, []credentialhost.CredentialID{token, session}, idsOf(listed), "the two that were entered are all that the host has: no recipe was made")
 		})
 	}
+}
+
+// The grant question is rows, as an action's is, and its title holds its names as values.
+func TestAGrantQuestionIsRows(t *testing.T) {
+	request := GrantRequest{
+		Purpose: GrantToBind, Plugin: "grafana", PluginName: "Grafana", Credential: "id-1", Label: "prod metrics token", Type: credential.TypeBearer,
+		ConnectionID: "ds-1", ConnectionName: "Haupt", Datasources: true, SendsTo: []string{"http://127.0.0.1:39090"},
+		MayName: []access.FactValue{{Text: "evil.example:8080", Note: "Proxy"}},
+	}
+
+	title, facts, reach := request.Rows()
+
+	require.Equal(t, []access.TitlePart{
+		{Text: "Let ", Value: false, Name: ""}, {Text: "Grafana", Value: true, Name: ""}, {Text: " use ", Value: false, Name: ""},
+		{Text: "prod metrics token", Value: true, Name: ""}, {Text: "?", Value: false, Name: ""},
+	}, title)
+	require.Equal(t, []access.Fact{
+		{Label: "Credential", Values: []access.FactValue{{Text: "prod metrics token", Note: "Bearer token"}}},
+		{Label: "For", Values: []access.FactValue{{Text: "Haupt", Note: "data source"}}},
+		{Label: "Sends to", Values: []access.FactValue{{Text: "http://127.0.0.1:39090", Address: true, Warn: "Not encrypted"}}},
+		{Label: "May send to", Values: []access.FactValue{{Text: "evil.example:8080", Note: "Proxy"}}},
+		{Label: "Asked by", Values: []access.FactValue{{Text: "Grafana", Note: "grafana"}}},
+		{Label: "Until", Values: []access.FactValue{{Text: "no data source uses it any more"}}},
+	}, facts)
+	require.Equal(t, "Only to this address.", reach)
+
+	// Who made it stands only where the plugin states it, as its own word; a name that is the id is said once; no address is not a row of nothing.
+	request.Maker, request.PluginName, request.SendsTo, request.MayName = "Acme", "grafana", nil, nil
+	_, facts, reach = request.Rows()
+	require.Contains(t, facts, access.Fact{Label: "Made by", Values: []access.FactValue{{Text: "Acme", Help: "As the plugin says."}}})
+	require.Contains(t, facts, access.Fact{Label: "Asked by", Values: []access.FactValue{{Text: "grafana"}}})
+	require.Contains(t, facts, access.Fact{Label: "Sends to", Values: []access.FactValue{{Text: "No address in its settings"}}})
+	require.Equal(t, "Only for this data source.", reach)
+	_, message := request.Prompt()
+	require.NotContains(t, message, "Allow it only")
 }

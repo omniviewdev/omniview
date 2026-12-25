@@ -1,7 +1,6 @@
 package actions
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"sync"
@@ -88,7 +87,7 @@ func WithAutomation(approver access.Approver) BrokerOption {
 	}
 }
 
-// WithPluginNames has a page's question name its plugin as a person knows it, and not by its id. Without a name that can be shown the id stands.
+// WithPluginNames has a page's question name its plugin as a person knows it, beside its id. Without a name that can be shown the id stands alone.
 func WithPluginNames(name func(pluginID string) string) BrokerOption {
 	return func(b *Broker) { b.pluginName = name }
 }
@@ -205,7 +204,10 @@ func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation
 	line, hold := place.line, place.hold
 	req.RequestedAt = time.Now()
 	if req.PageOf != "" && b.pluginName != nil {
-		req.PageOf = cmp.Or(consentText(unquoted(b.pluginName(req.PageOf)), pluginNameRunes), req.PageOf)
+		// A name that only repeats the id says nothing more.
+		if name := consentText(unquoted(b.pluginName(req.PageOf)), pluginNameRunes); name != req.PageOf {
+			req.PageName = name
+		}
 	}
 	ctx, span := b.tracer.Start(ctx, "resource.action.confirm_wait")
 	defer span.End()

@@ -4,6 +4,7 @@ import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, 
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
+import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
 import { useArmed } from './armed';
 import { EndOperations } from './EndOperations';
 import { useContentHeight } from './contentHeight';
@@ -346,6 +347,25 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
   );
 }
 
+// The glyph of each row of a question of the host's, by its label.
+const FACT_ICONS: Readonly<Record<string, IconName>> = {
+  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May send to': 'globe', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
+  Plugin: 'blocks', Connection: 'server', 'Shared with': 'link', 'Made by': 'package', Told: 'link', 'Its connection': 'server', 'Whose names': 'box', 'Data source': 'box',
+  'Queries sent with': 'sliders-horizontal', 'Stays shared': 'link',
+};
+
+/** One value of a row: an address is whole, and wraps after the dots of its host; a note, a warning and what only explains stand beside it. */
+function FactLine({ label, value: { text, note = '', help = '', warn = '', address } }: { readonly label: string; readonly value: HostFact['values'][number] }) {
+  return (
+    <span className={styles.fact}>
+      {address === true ? <span className={styles.path}><bdi>{breakableAfterDots(visibleText(text))}</bdi></span> : <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}><Named text={text} /></Text>}
+      {note !== '' && <Text variant="caption" tone="muted"><bdi>{visibleText(note)}</bdi></Text>}
+      {warn !== '' && <Chip size="small" tone="warning">{warn}</Chip>}
+      {help !== '' && <Badge icon="circle-help" label={`About ${label}`} detail={help} />}
+    </span>
+  );
+}
+
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
 // What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
 function Given({ parameters }: { readonly parameters: Parameters }) {
@@ -428,7 +448,7 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
 
   const isArmed = useArmed();
 
-  const { subject, context, pageOf, borrowed } = request;
+  const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
@@ -504,12 +524,17 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
           )}
           <ScopeRows parts={scope} />
           {borrowed !== undefined && <Row icon="blocks" label="Owned by"><Plugin name={borrowed.owner} id={borrowed.ownerID} /></Row>}
-          <Row icon="user" label="Asked by">
+          {facts.map(({ label, values }) => (
+            <Row key={label} icon={FACT_ICONS[label] ?? 'info'} label={label}>
+              {values.map((value, at) => <FactLine key={at} label={label} value={value} />)}
+            </Row>
+          ))}
+          {!facts.some(fact => fact.label === 'Asked by') && <Row icon="user" label="Asked by">
             {isAgent ? <Chip tone="warning">External agent</Chip> : pageOf === undefined ? 'IDE window' : <>
               <Chip tone="warning">Plugin page</Chip>
-              <Named text={pageOf} />
+              <Plugin name={pageName} id={pageOf} />
             </>}
-          </Row>
+          </Row>}
           {borrowed !== undefined && (borrowed.given ?? []).length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>

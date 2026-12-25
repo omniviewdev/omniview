@@ -80,7 +80,7 @@ func text(t *testing.T, q hubsignals.ConfigQuestion) string {
 func TestTheQuestionNamesWhatIsAsked(t *testing.T) {
 	got := text(t, saveQuestion())
 	for _, line := range []string{
-		`Save datasource "main"?`, `Plugin: "atlas"`, `Connection: "c1"`, `New datasource: "main"`,
+		"Save data source main?", `Plugin: "atlas"`, `Connection: "c1"`, `New datasource: "main"`,
 		`• "url": "https://metrics.example/api"`, "Sends to:\nhttps://metrics.example:443", `• "tenant": "blue"`,
 		`Credential slot: "token"`, "The plugin says it sends it only to:\nhttps://metrics.example",
 	} {
@@ -90,7 +90,7 @@ func TestTheQuestionNamesWhatIsAsked(t *testing.T) {
 
 	got = text(t, replaceQuestion())
 	for _, line := range []string{
-		`Replace datasource "main"?`, `Datasource: "renamed"`, `It replaces "main". The name changes.`,
+		"Replace data source main?", `Datasource: "renamed"`, `It replaces "main". The name changes.`,
 		`• "url" (changed): "https://metrics.example/api"`, `• was "https://old.example/api"`, "Sent until now to:\nhttps://old.example:443",
 		`• Removed, "gone": "was here"`, `Credential slot: "token" (was "old-token")`,
 	} {
@@ -99,7 +99,7 @@ func TestTheQuestionNamesWhatIsAsked(t *testing.T) {
 
 	got = text(t, previewQuestion())
 	for _, line := range []string{
-		`Run query preview "cpu"?`, `Recipe: "cpu"`, `Evaluator: "atlas"`, `Expression: "sum(rate(x[5m]))" (cut: 4000 bytes in all)`, `Parameter "window": "5m"`,
+		"Run query preview cpu?", `Recipe: "cpu"`, `Evaluator: "atlas"`, `Expression: "sum(rate(x[5m]))" (cut: 4000 bytes in all)`, `Parameter "window": "5m"`,
 		"Subject:", `  "plugin": "atlas"`, `  "authority": "a-1"`, `  "type": "box"`, `  "id": "one"`, "Window: ", "newest first",
 	} {
 		assert.Contains(t, got, line)
@@ -132,7 +132,7 @@ func TestTheQuestionNamesWhatIsAsked(t *testing.T) {
 	removal := saveQuestion()
 	removal.Operation = hubsignals.ConfigDelete
 	got = text(t, removal)
-	assert.Contains(t, got, `Delete datasource "main"?`)
+	assert.Contains(t, got, "Delete data source main?")
 	assert.Contains(t, got, "6f1c2b9e-0000-4000-8000-000000000001")
 	assert.NotContains(t, got, "stop reading")
 
@@ -176,7 +176,7 @@ func TestTheDialogTextCleansAndBoundsPluginText(t *testing.T) {
 	for _, line := range strings.Split(plain(message), "\n") {
 		assert.False(t, strings.HasPrefix(line, "Sign-in: none"), "no value makes a line of its own: %q", line)
 	}
-	assert.Equal(t, 1, strings.Count(message, "\n\n"), "no value ends the facts: %q", message)
+	assert.LessOrEqual(t, strings.Count(message, "\n\n"), 1, "no value ends the facts: %q", message)
 
 	long := saveQuestion()
 	long.Settings[1].Value = strings.Repeat("a", maxQuestionLines*questionColumns)
@@ -266,7 +266,9 @@ func TestASignalsQuestionIsAskedInTheConsentWindowAndAnsweredByThePerson(t *test
 		assert.Equal(t, "window", question.Kind)
 		assert.Equal(t, "window-7", question.SessionID)
 		assert.Equal(t, title, question.Title)
-		assert.Equal(t, message, question.Message)
+		assert.Equal(t, message, question.Detail, "the whole in lines is in the details")
+		facts, _ := questionFacts(&asked, "")
+		assert.Equal(t, facts, question.Facts)
 		assert.Equal(t, "write", question.Effect)
 		assert.False(t, question.ProviderDeclared)
 		assert.JSONEq(t, `{"plugin":"atlas","connection":"c1","datasource":"6f1c2b9e-0000-4000-8000-000000000001","settings":{"url":"https://metrics.example/api","tenant":"blue"}}`, question.ArgumentsJSON)

@@ -347,6 +347,19 @@ func otherWords(code string) credentialText {
 			named: "Omniview asks you what a credential does before a plugin can use it, and %s is not running to say. Start it " +
 				"and try again. Nothing was changed.",
 		}
+	case "CREDENTIAL_GRANT_TARGET_UNKNOWN":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "No such data source",
+			detail: "The plugin has no data source of that ID, so Omniview did not ask you, and nothing was changed.",
+			named:  "",
+		}
+	case "CREDENTIAL_GRANT_TARGET_UNREAD":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "Cannot say what it is for",
+			detail: "Omniview could not read the connection or data source that the credential would be used for, so it did not ask you, and " +
+				"nothing was changed. Try again.",
+			named: "",
+		}
 	case "CREDENTIAL_GRANT_BUSY":
 		return credentialText{
 			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "Question waiting",
@@ -447,6 +460,10 @@ func frontendErrorFor(err error, keychain bool) error {
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_NO_WINDOW"), "")
 	case errors.Is(err, ErrCredentialGrantUnanswered):
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_UNANSWERED"), "")
+	case errors.Is(err, ErrCredentialGrantTargetUnknown):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_TARGET_UNKNOWN"), "")
+	case errors.Is(err, ErrCredentialGrantTargetUnread):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_TARGET_UNREAD"), "")
 	case errors.Is(err, ErrCredentialGrantBusy):
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_BUSY"), "")
 	case errors.Is(err, ErrCredentialGrantRefusedRecently):
