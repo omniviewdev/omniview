@@ -921,14 +921,14 @@ describe('an item of the host\'s menu that opens its own plugin\'s view in the s
 });
 
 describe('a row menu of the host\'s points', () => {
-  it('puts the plugins\' items after the actions of the owner', async () => {
+  it('puts the plugins\' items after the actions of the owner and before its destructive ones', async () => {
     host.actions = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
       { id: 'drain', label: 'Drain', description: '', icon: '', streaming: false, scope: 'instance', effect: 'destructive' }];
     await mount('list');
     await rest('row-1');
     openRow('row-1');
     await waitFor(() => {
-      expect(menuNames()).toEqual(['Restart', 'Drain', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+      expect(menuNames()).toEqual(['Restart', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog', 'Drain']);
     });
   });
 
