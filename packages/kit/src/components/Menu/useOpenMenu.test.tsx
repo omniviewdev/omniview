@@ -19,7 +19,7 @@ describe('useOpenMenu', () => {
     render(
       <MenuHost menus={{ why: (key) => {
         asked.push(key);
-        return [{ kind: 'action', id: 'shell', label: 'Shell', disabled: 'No running container', onSelect: () => undefined }];
+        return [{ kind: 'action', id: 'shell', label: 'Shell', disabled: 'Nothing is running', onSelect: () => undefined }];
       } }}>
         <Opens />
       </MenuHost>,
