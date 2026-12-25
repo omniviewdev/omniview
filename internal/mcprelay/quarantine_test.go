@@ -456,7 +456,22 @@ func TestTheOverrideQuestionSaysTheToolAndWhatChanges(t *testing.T) {
 	require.Error(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true), Confirm: new(false)}))
 
 	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
-	// And where: a choice for every connection says which ones it does not reach.
-	require.Equal(t, "alpha_ping on every connection that has no setting of its own: asks → does not ask.\n"+
-		"alpha_ping on every connection that has no setting of its own: disabled → enabled.", open)
+	// And which connections it reaches, which is not the same for each half: a connection keeps its confirmation only by its own confirmation choice for the tool.
+	require.Equal(t, "alpha_ping everywhere: asks → does not ask.\nalpha_ping everywhere: disabled → enabled.", open)
+}
+
+// A connection with only a preset of its own stops asking when the confirmation is waived for every connection, so the question must not say that it is left out.
+func TestTheOverrideQuestionCountsAConnectionThatHasOnlyAPreset(t *testing.T) {
+	h := newHarness(t)
+	const tool = "kubernetes_delete_resource"
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetAll))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool, ToolOverride{Enabled: new(false), Confirm: new(true)}))
+	person := &askedBroker{answer: false}
+	setBroker(h.relay, person.broker())
+
+	require.Error(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, tool, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	open, _, _ := strings.Cut(person.questions()[0].Message, "\n\n")
+	require.Equal(t, tool+" on every connection without its own confirmation choice for this tool: asks → does not ask.\n"+
+		tool+" on every connection without its own preset or choice for this tool: disabled → enabled.", open)
 }

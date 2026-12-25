@@ -767,18 +767,27 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 			"confirmation after":  overrideSetting(override.Confirm, "ask", "do not ask"),
 		}
 		// What the override takes from the person's say is a line each, with the tool's name.
-		// And where: a choice for every connection does not reach one that has its own.
-		where := " on every connection that has no setting of its own"
-		if !scope.global() {
-			where = " on " + apperror.CleanDisplayText(label)
+		// And where. A choice for every connection does not reach the same connections in each half: a confirmation is kept only by a connection's own confirmation choice for the tool
+		// (`confirmOperation`), while its own preset keeps what is enabled too (`AgentToolPolicy.Enabled`). A tool that runs on no connection has only the one place.
+		var asksWhere, enabledWhere string
+		switch {
+		case !scope.global():
+			asksWhere = " on " + apperror.CleanDisplayText(label)
+			enabledWhere = asksWhere
+		case s.Relay.runsOnNoConnectionLocked(mcpName):
+			asksWhere, enabledWhere = " everywhere", " everywhere"
+		default:
+			asksWhere = " on every connection without its own confirmation choice for this tool"
+			enabledWhere = " on every connection without its own preset or choice for this tool"
 		}
-		tool := apperror.CleanDisplayText(mcpName) + where
+
+		tool := apperror.CleanDisplayText(mcpName)
 		var takes []string
 		if overrideWidens(old.Confirm, override.Confirm, false) {
-			takes = append(takes, tool+": "+overrideSetting(old.Confirm, "asks", "does not ask")+" → "+overrideSetting(override.Confirm, "asks", "does not ask")+".")
+			takes = append(takes, tool+asksWhere+": "+overrideSetting(old.Confirm, "asks", "does not ask")+" → "+overrideSetting(override.Confirm, "asks", "does not ask")+".")
 		}
 		if overrideWidens(old.Enabled, override.Enabled, true) {
-			takes = append(takes, tool+": "+overrideSetting(old.Enabled, "enabled", "disabled")+" → "+overrideSetting(override.Enabled, "enabled", "disabled")+".")
+			takes = append(takes, tool+enabledWhere+": "+overrideSetting(old.Enabled, "enabled", "disabled")+" → "+overrideSetting(override.Enabled, "enabled", "disabled")+".")
 		}
 		return settingsConfirmation("tool-override", "Change agent tool permissions",
 			strings.Join(takes, "\n")+explains+"Mandatory confirmations still apply.",
