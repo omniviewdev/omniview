@@ -1059,13 +1059,13 @@ describe('what a field is for, and what it is when nothing is sent', () => {
     render(<Draft fields={[{ name: 'skip', label: 'Skip', types: ['boolean'], default: true }]} seen={seen} unsetLabel="Default" />);
     const control = screen.getByRole('switch', { name: 'Skip' });
     const mark = screen.getByText('default');
-    const at = () => [control.getAttribute('aria-checked'), mark.style.visibility, described(control).trim()];
+    const at = () => [control.getAttribute('aria-checked'), mark.hasAttribute('data-ov-unsaid'), described(control).trim()];
 
-    expect(at()).toEqual(['true', '', 'default']);
+    expect(at()).toEqual(['true', false, 'default']);
     await userEvent.click(control);
-    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['false', 'hidden', ''], { skip: false }]);
+    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['false', true, ''], { skip: false }]);
     await userEvent.click(control);
-    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['true', '', 'default'], {}]);
+    expect([at(), seen.mock.lastCall?.[0]]).toEqual([['true', false, 'default'], {}]);
   });
 });
 

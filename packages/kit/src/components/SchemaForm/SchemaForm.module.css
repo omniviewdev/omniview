@@ -67,6 +67,10 @@
     line-height: var(--ov-lh-16);
   }
 
+  .word[data-ov-unsaid] {
+    visibility: hidden;
+  }
+
   /* The sentence of an error on a group: the words and the role carry it, the colour only repeats it. */
   .message {
     margin: 0;

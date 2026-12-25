@@ -434,12 +434,10 @@ function Stands({ word, shown, children }: { readonly word: string; readonly sho
   return (
     <div className={styles.stands}>
       <FieldContext.Provider value={context}>{children}</FieldContext.Provider>
-      <span id={id} className={styles.word} style={shown ? undefined : HIDDEN}>{word}</span>
+      <span id={id} className={styles.word} data-ov-unsaid={shown ? undefined : ''}>{word}</span>
     </div>
   );
 }
-
-const HIDDEN = { visibility: 'hidden' } as const;
 
 /** A plain yes or no. With a default the switch shows what the server uses until it is pressed; without one, neither answer is claimed. */
 function YesNo({ node, label, path, value, element, message, actions }: Pick<LeafProps, 'node' | 'label' | 'path' | 'value' | 'element' | 'actions'> & { readonly message: FieldMessage | undefined }) {
