@@ -134,7 +134,8 @@ export function ConfirmDialog({ title, icon, subject, tier, message, typedName, 
             // A question's own text says what it does ('Type 30 to delete').
             label={typedName === undefined ? `Type ${phrase} to confirm` : `Type ${phrase} to ${confirmLabel.toLowerCase()}`}
             layout="stacked"
-            lane
+            // Room for the line under the field only where there is one.
+            lane={typedName === undefined}
             message={isMismatch && typedName === undefined ? { kind: 'hint', text: `${confirmLabel} stays off until the name matches.` } : undefined}
           >
             <TextInput
