@@ -1345,3 +1345,23 @@ func BenchmarkCatalogAdmit(b *testing.B) {
 		})
 	}
 }
+
+// A warm lookup of a type's action does not read every type of the catalog: only a question about it says the type's name, and only then does it matter whether another type is shown under it.
+func TestAWarmLookupDoesNotReadEveryTypeOfTheCatalog(t *testing.T) {
+	warm := func(types int) float64 {
+		fixture := newRegistryFixture(t, types, 1)
+		input, source := fixture.request(), fixture.source(t.Context())
+		r := NewRegistry()
+		now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+		r.now = func() time.Time { return now }
+		_, err := r.Resolve(t.Context(), source, registryTestPlugin, input, nil)
+		require.NoError(t, err)
+		return testing.AllocsPerRun(20, func() {
+			_, err = r.Resolve(t.Context(), source, registryTestPlugin, input, nil)
+			require.NoError(t, err)
+		})
+	}
+
+	// What a lookup allocates is a count of its work that no load on the machine changes.
+	require.InDelta(t, warm(4), warm(256), 100, "a lookup among 256 types does the work of a lookup among 4")
+}

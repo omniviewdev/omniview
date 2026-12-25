@@ -36,12 +36,20 @@ const CUT = 'data-ov-cut';
 
 let watcher: ResizeObserver | undefined;
 
-/** Every name is measured by one observer, all the widths read before any is written. The width of the root is that of the whole name whichever way it is drawn. */
+/** Is the name cut, along the axis its text runs in: its width, or its height where it stands upright (a Matrix column). The hidden copy of the whole name gives the root that size whichever way it is drawn. */
+function overflows(target: Element): boolean {
+  return getComputedStyle(target).writingMode.startsWith('vertical') ? target.scrollHeight > target.clientHeight : target.scrollWidth > target.clientWidth;
+}
+
+/** Every name is measured by one observer, all of them read before any is written.
+ *  It is done in the next frame: drawing the halves can change the size of another observed box, which WebKit reports as a resize loop when it happens while sizes are being delivered. */
 function measure(entries: readonly ResizeObserverEntry[]): void {
-  const cut = entries.map(({ target }) => target.scrollWidth > target.clientWidth);
-  for (const [index, { target }] of entries.entries()) {
-    target.toggleAttribute(CUT, cut[index] === true);
-  }
+  requestAnimationFrame(() => {
+    const cut = entries.map(({ target }) => overflows(target));
+    for (const [index, { target }] of entries.entries()) {
+      target.toggleAttribute(CUT, cut[index] === true);
+    }
+  });
 }
 
 export type MiddleEllipsisProps = {

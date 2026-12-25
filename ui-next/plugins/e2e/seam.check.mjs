@@ -1841,6 +1841,7 @@ async function checkPalette(page, base, engine) {
       'Command: Credentials, Window', // #977
       'Command: Data sources, Window',
       'Command: Dev plugins, Window', // #1011
+      'Command: Relationships: show as Graph, Layout', 'Command: Data sources: show as Workbench, Layout', // #1963, #2015: one for each layout that is not on
     ],
     `${engine}: the other commands are the host's, and only those`,
   );
@@ -12880,11 +12881,18 @@ async function checkTerminalIntegration(page, host, engine) {
         .sort((a, b) => a.at - b.at);
     };
     const inWindow = (marks, window) => marks.filter((mark) => mark.at >= window.from && mark.at < window.to);
-    /** Types a line at the prompt and waits until the shell says it is ready for input again (the next input-start mark): the window of the output that the line made. */
+    /**
+     * Types a line at the prompt and waits until the shell says it is ready for input again after it ran (the input-start mark that follows the line's command-start): the window of the output that the line made. The prompt of
+     * the command before may still be on its way when the line is typed, and its input-start alone would end the window before the line ran.
+     */
     const typeBare = async (id, line) => {
       const from = outputEnd(id);
       await typeLine(page, line);
-      await waitUntil(`the prompt after ${line}`, async () => marksOf(id).some((mark) => mark.kind === 'input-start' && mark.at >= from), 30_000);
+      await waitUntil(`the prompt after ${line}`, async () => {
+        const marks = marksOf(id);
+        const start = marks.find((mark) => mark.kind === 'command-start' && mark.at >= from);
+        return start !== undefined && marks.some((mark) => mark.kind === 'input-start' && mark.at > start.at);
+      }, 30_000);
       return { from, to: outputEnd(id) };
     };
     /** The position in the output of a text the shell printed after `from`, in bytes. */
@@ -15258,6 +15266,9 @@ async function checkExtensions(browser, engine, binary, work) {
     const edgesBody = () => page.getByRole('region', { name: 'Edges', exact: true });
 
     // 0. THE WINDOW is opened at the owner's list before its connection is started; the owner's three things are listed, and alpha opens its page, which draws none of the contributor's contributions: it is not installed.
+    // `open` to another hash of the loaded window returns before the window has drawn the list asked for. A link of the list it is leaving, taken for a click then, is hidden a moment later and never shows again,
+    // so after such a step the link is asked for by the connection it leads to.
+    const northAlpha = () => page.getByRole('link', { name: 'alpha', exact: true }).and(page.locator(`[href*="connection=${NORTH_KEY}&"]`));
     await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
     await page.getByRole('link', { name: 'gamma', exact: true }).waitFor({ timeout: 30_000 });
     assert.deepEqual(await page.getByRole('table').getByRole('link').allTextContents(), ['alpha', 'beta', 'gamma'], `${engine}: the owner's list shows its three things`);
@@ -15830,7 +15841,7 @@ async function checkExtensions(browser, engine, binary, work) {
     // brings them back in the same document with no reload; one offer turned off takes that one away and every other stays; and a window opened afterwards reads the setting before it draws anything, so it never draws that offer. Nothing asks the person anything: the call is all there is.
     const switchTo = async (values) => callBound(host.base, SETTINGS_SERVICE, 'Commit', { kind: 'host' }, values);
     await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
-    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await northAlpha().click();
     await reaches(shown('one'), 'the window to draw the contributions before any switch is touched');
     await page.evaluate(() => {
       window.__sameDocument = true;
@@ -16613,7 +16624,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await install(pair.archives.bare, 'the build with no backend');
     await issue(PEER, 'the install of the build with no backend');
     await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
-    await page.getByRole('link', { name: 'alpha', exact: true }).click();
+    await northAlpha().click();
     await reaches(shown('one'), "the window to draw the first thing's page with the contributions of the build with no backend");
     await strip.getByRole('tab', { name: 'Edges' }).click();
     const refusal = () => page.getByRole('region', { name: 'Extension view' }).getByText(/^.+ › Edges failed in Seam Extension Owner › .+: It has no backend, so it has no data to read\.$/);

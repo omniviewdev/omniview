@@ -69,8 +69,8 @@ type Plan struct {
 	Context context.Context
 	Request resourcev2.ActionRequest
 	Type    resourcev2.ResourceType
-	// TypeNameShared says that another type of the route's catalog is shown under the name of Type.
-	TypeNameShared     bool
+	// sharedNames are the types of the route's catalog that are shown under the name of another, read once for the catalog and only when asked.
+	sharedNames        func() map[string]bool
 	PreparedActions    bool
 	ActionCancellation bool
 	ActionPreview      bool
@@ -79,6 +79,12 @@ type Plan struct {
 	Verify             func(context.Context) error
 	Invalidate         func()
 	observation        ActionObservation
+}
+
+// TypeNameShared says that another type of the route's catalog is shown under the name of Type. Only a question about a type
+// says its name, so only a type's action looks at the names of the others, and only when the question is made: a lookup does not.
+func (p *Plan) TypeNameShared() bool {
+	return p.Request.TypeTarget != nil && p.sharedNames != nil && p.sharedNames()[p.Type.Type]
 }
 
 func (p *Plan) requireObservation(approved ActionObservation) {
@@ -117,10 +123,12 @@ type registryEntry struct {
 }
 
 type catalogSnapshot struct {
-	value   Catalog
-	byType  map[string]int
-	version uint64
-	expires time.Time
+	value  Catalog
+	byType map[string]int
+	// sharedNames are [SharedTypeNames] of the value's types, which reads every name of the catalog.
+	sharedNames func() map[string]bool
+	version     uint64
+	expires     time.Time
 }
 
 type actionFeatures struct {
@@ -376,11 +384,10 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 	}
 	id := input.Action
 	plan := Plan{
-		Context: catalogContext(ctx, input.Route, catalog.value.Resource.Revision),
-		Request: input,
-		Type:    ownResourceType(descriptor),
-		// Only a question about a type says its name, so only a type's action looks at the names of the others.
-		TypeNameShared:     input.TypeTarget != nil && SharedTypeNames(catalog.value.Resource.Types)[descriptor.Type],
+		Context:            catalogContext(ctx, input.Route, catalog.value.Resource.Revision),
+		Request:            input,
+		Type:               ownResourceType(descriptor),
+		sharedNames:        catalog.sharedNames,
 		PreparedActions:    entry.features.prepared,
 		ActionCancellation: entry.features.cancellation,
 		ActionPreview:      entry.features.preview,
@@ -954,7 +961,9 @@ func ownCatalog(value Catalog, expires time.Time) *catalogSnapshot {
 	}
 	value.Resource.Coverage.Paths = slices.Clone(value.Resource.Coverage.Paths)
 	value.Authorities = maps.Clone(value.Authorities)
-	return &catalogSnapshot{value: value, byType: byType, version: 0, expires: expires}
+	types := value.Resource.Types
+	sharedNames := sync.OnceValue(func() map[string]bool { return SharedTypeNames(types) })
+	return &catalogSnapshot{value: value, byType: byType, sharedNames: sharedNames, version: 0, expires: expires}
 }
 
 func ownDescriptors(descriptors []sdkaction.Descriptor, features actionFeatures, expires time.Time, observation ActionObservation) *descriptorSnapshot {
