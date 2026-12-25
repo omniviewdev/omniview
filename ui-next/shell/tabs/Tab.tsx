@@ -62,9 +62,12 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
 
   const { identity } = item;
   const title = labels === 'short' ? identity.shortTitle : identity.title;
-  // A title that says "{name} · {Kind}" of the tab's resource: the name is cut keeping its end, which tells it from its siblings, and the kind, which the glyph says too, is drawn whole beside a whole name or not at all.
-  const kind = title !== identity.shortTitle && title.startsWith(`${identity.shortTitle} · `) ? title.slice(identity.shortTitle.length) : '';
-  const [head, tail] = kind === '' ? splitTitle(title) : splitName(identity.shortTitle);
+  // A title that says "{name} · {Kind}", whoever made it (the host of a resource's page, a page that publishes its own, a saved tab): the name is cut keeping its end, which tells it from its siblings, and the kind,
+  // which the glyph says too, is drawn whole beside a whole name or not at all.
+  const at = title.lastIndexOf(' · ');
+  const [name, kind] = at > 0 ? [title.slice(0, at), title.slice(at)] : [title, ''];
+  // A resource's own name, which the short label is, keeps the same end.
+  const [head, tail] = kind !== '' || title !== identity.title ? splitName(name) : splitTitle(name);
   const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
   const closeLabel = `Close ${identity.title}`;
   return (
