@@ -6,9 +6,9 @@ import { registerPluginScripts, registerSourceKinds, unregisterPluginScripts } f
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
 import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
-import { runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
+import { runFrontAction, runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
 import { mayGoWithout } from './noConnectionGate';
-import { runPageRequest } from './pageApplyGate';
+import { pageFront, runPageRequest } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
@@ -88,14 +88,14 @@ function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { rea
 }
 
 /** The members of a page's `runAction` options, each read once as own data (`dataOf`); `undefined` for an accessor, an inherited member, a trap that throws, or a signal that is not one. */
-function pageRunOptions(options: unknown): { readonly requested: unknown; readonly request: unknown; readonly requestSignal: AbortSignal | undefined } | undefined {
-  const members = dataOf(options, ['pluginID', 'request', 'signal']);
+function pageRunOptions(options: unknown): { readonly requested: unknown; readonly request: unknown; readonly requestSignal: AbortSignal | undefined; readonly reviewed: boolean } | undefined {
+  const members = dataOf(options, ['pluginID', 'request', 'signal', 'reviewed']);
   if (members === undefined) {
     return undefined;
   }
 
-  const [requested, request, requestSignal] = members;
-  return requestSignal === undefined || requestSignal instanceof AbortSignal ? { requested, request, requestSignal } : undefined;
+  const [requested, request, requestSignal, reviewed] = members;
+  return requestSignal === undefined || requestSignal instanceof AbortSignal ? { requested, request, requestSignal, reviewed: reviewed === true } : undefined;
 }
 
 const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
@@ -174,7 +174,7 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
       return { status: 'denied' };
     }
 
-    const { requested, request, requestSignal } = asked;
+    const { requested, request, requestSignal, reviewed } = asked;
     if (signal.aborted || requestSignal?.aborted === true) {
       return { status: 'cancelled' };
     }
@@ -186,8 +186,21 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
     const bound = underLoad(signal, requestSignal);
     try {
       return await runPageRequest(pluginID, request, bound.signal, {
-        run: async (sent, sending) => mayGoWithout(pluginID, sent.route.connection) ? runtime.runAction({ pluginID, request: sent, signal: sending }) : { status: 'error', code: 'FORBIDDEN', message: UNDECLARED },
-        apply: async (sent, sending, hooks) => runPageApply({ pluginID, request: sent, signal: sending }, hooks),
+        run: async (sent, sending) => {
+          if (!mayGoWithout(pluginID, sent.route.connection)) {
+            return { status: 'error', code: 'FORBIDDEN', message: UNDECLARED };
+          }
+
+          const options = { pluginID, request: sent, signal: sending };
+          const ask = pageFront(pluginID, sent, sending);
+          return ask === undefined ? runtime.runAction(options) : runFrontAction(options, { ask, reviewed });
+        },
+        apply: async (sent, sending, hooks) => {
+          const options = { pluginID, request: sent, signal: sending };
+          const ask = pageFront(pluginID, sent, sending);
+          // A yes given after the page moved sends nothing.
+          return ask === undefined ? runPageApply(options, hooks) : runPageApply(options, hooks, { ask: async (question) => (await ask(question)) && hooks.current() });
+        },
         withdraw: async (sent) => withdrawPageApply(pluginID, sent),
       });
     } finally {

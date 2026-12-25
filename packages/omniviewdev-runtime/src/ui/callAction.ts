@@ -114,8 +114,8 @@ export function callAction(input: CallActionOptions): Promise<Value> {
  * change, and bounds the runs a window has in flight. A refusal before the action is sent says so (`notDispatched`) and never carries a sentence the connection's provider wrote.
  * Not exported from `ui/v2`: a page gets `runAction`, which answers an outcome and not a rejection.
  */
-export function callPageRun(input: CallActionOptions): Promise<ActionAnswer> {
-  return callOnce(input, 'run', true);
+export function callPageRun(input: CallActionOptions, approval?: Approval): Promise<ActionAnswer> {
+  return callOnce({ ...input, approval }, approval === undefined ? 'run' : 'front', true);
 }
 
 /** What the window's loader holds a page's apply to on the run lane (`ui-next/plugins/loader/pageApplyGate.ts`). */
@@ -130,8 +130,8 @@ export type PageApplyHooks = {
  * A page's apply of the host's `omniview/resource.apply.v1`, as the window's loader sends it: `callPageRun`, with the window's check of the page on screen immediately before send and word of the send.
  * Not exported from `ui/v2`.
  */
-export function callPageApply(input: CallActionOptions, hooks: PageApplyHooks): Promise<Value> {
-  return callOnce(input, 'run', true, hooks).then(valueOf);
+export function callPageApply(input: CallActionOptions, hooks: PageApplyHooks, approval?: Approval): Promise<Value> {
+  return callOnce({ ...input, approval }, approval === undefined ? 'run' : 'front', true, hooks).then(valueOf);
 }
 
 /**

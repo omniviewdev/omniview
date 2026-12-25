@@ -1,4 +1,5 @@
 import type { PageApplyHooks } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
+import type { Approval } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ActionOutcome } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
 import type { ActionRequest, PluginActionRequest, ResourceReference, Value } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 
@@ -51,6 +52,25 @@ export type PageRunTransport = {
   readonly apply: (request: ActionRequest, signal: AbortSignal, hooks: PageApplyHooks) => Promise<ActionOutcome>;
   readonly withdraw: (request: ActionRequest) => Promise<boolean>;
 };
+
+/**
+ * The window's side of a run of its page in front (`host/pageFront.ts`): how a question the host answers is put to the person in the window, or `undefined` where the page is not in front, and the host then asks
+ * in its own window.
+ */
+export type PageFront = (pluginID: string, request: ActionRequest | PluginActionRequest, signal: AbortSignal) => Approval['ask'] | undefined;
+
+let front: PageFront | undefined;
+
+export function providePageFront(next: PageFront): () => void {
+  front = next;
+  return () => {
+    if (front === next) {
+      front = undefined;
+    }
+  };
+}
+
+export const pageFront: PageFront = (pluginID, request, signal) => front?.(pluginID, request, signal);
 
 let gate: PageApplyGate | undefined;
 

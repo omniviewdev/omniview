@@ -1,10 +1,17 @@
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import type { Value } from '../resource/v2/domain';
+import type { Approval } from '../action/hostTypes';
 import { callPageApply, callPageRun, type CallActionOptions, type PageApplyHooks } from './callAction';
 
 /** What a page's `runAction` asks for. The same shape as `callAction`'s: the plugin whose backend runs the action, the request, and a signal that stops the call. */
-export type RunActionOptions = CallActionOptions;
+export type RunActionOptions = CallActionOptions & {
+  /**
+   * The person pressed the button of the plugin's own review sheet, which showed what the run does: that press is their yes, and no second question is put for it. The window takes it only from the page in front;
+   * the host's own rules still ask where they must.
+   */
+  readonly reviewed?: boolean | undefined;
+};
 
 /**
  * What came of a `runAction`. It is one of four, and a page reads it by `status`.
@@ -51,9 +58,9 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
 }
 
 /** `runAction` of a page's apply, as the window's loader sends it (`callPageApply`). Not exported from `ui/v2`. */
-export async function runPageApply(input: RunActionOptions, hooks: PageApplyHooks): Promise<ActionOutcome> {
+export async function runPageApply(input: CallActionOptions, hooks: PageApplyHooks, approval?: Approval): Promise<ActionOutcome> {
   try {
-    return { status: 'ok', value: await callPageApply(input, hooks) };
+    return { status: 'ok', value: await callPageApply(input, hooks, approval) };
   } catch (error) {
     return outcomeOf(error, input.signal);
   }
@@ -79,8 +86,17 @@ export async function runPageApply(input: RunActionOptions, hooks: PageApplyHook
  * `callAction` is the quiet lane for reads: it rejects instead of answering an outcome, and the host refuses an action that is not a read on it. A page runs a write with `runAction`.
  */
 export async function runAction(input: RunActionOptions): Promise<ActionOutcome> {
+  return pageRun(input);
+}
+
+/** `runAction` of the page in front, for the window's loader alone (not exported from `ui/v2`): a question of the host's is put by `approval`, in the window. */
+export function runFrontAction(input: CallActionOptions, approval: Approval): Promise<ActionOutcome> {
+  return pageRun(input, approval);
+}
+
+async function pageRun(input: CallActionOptions, approval?: Approval): Promise<ActionOutcome> {
   try {
-    const { value, activityId } = await callPageRun(input);
+    const { value, activityId } = await callPageRun(input, approval);
     return { status: 'ok', value, ...(activityId === undefined ? undefined : { activityId }) };
   } catch (error) {
     return outcomeOf(error, input.signal);
