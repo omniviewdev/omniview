@@ -14,6 +14,11 @@ import (
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 )
 
+// How a window that asks is had by the person.
+func hidden() windowView  { return windowView{visible: false, focused: false} }
+func visible() windowView { return windowView{visible: true, focused: false} }
+func focused() windowView { return windowView{visible: true, focused: true} }
+
 func aWindow() invocation.Principal { return invocation.NewScope(invocation.KindWindow).Principal() }
 
 func endedRun(t *testing.T, s *Service, starter invocation.Principal) string {
@@ -33,10 +38,10 @@ func TestTheWindowThatStartedARunTellsOfIt(t *testing.T) {
 	s, _ := testService(t)
 	starter, other := aWindow(), aWindow()
 	id := endedRun(t, s, starter)
-	require.Equal(t, later(id), s.takeNotices([]string{id}, false, true, other), "the focus of another window does not take it")
-	require.Equal(t, mine(id), s.takeNotices([]string{id}, false, false, starter))
+	require.Equal(t, later(id), s.takeNotices([]string{id}, false, focused(), other), "the focus of another window does not take it")
+	require.Equal(t, mine(id), s.takeNotices([]string{id}, false, visible(), starter))
 	for _, window := range []invocation.Principal{starter, other} {
-		require.Equal(t, none(), s.takeNotices([]string{id}, false, true, window), "it is told once, also after a reload")
+		require.Equal(t, none(), s.takeNotices([]string{id}, false, focused(), window), "it is told once, also after a reload")
 	}
 }
 
@@ -46,19 +51,19 @@ func TestWithoutItsWindowTheFocusedOneTells(t *testing.T) {
 		defer func() { require.NoError(t, s.Shutdown()) }()
 		one, two := aWindow(), aWindow()
 		id := endedRun(t, s, invocation.Principal{})
-		require.Equal(t, later(id), s.takeNotices([]string{id}, false, false, one))
-		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, true, two))
-		require.Equal(t, none(), s.takeNotices([]string{id}, false, true, one))
+		require.Equal(t, later(id), s.takeNotices([]string{id}, false, visible(), one))
+		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, focused(), two))
+		require.Equal(t, none(), s.takeNotices([]string{id}, false, focused(), one))
 
 		id = endedRun(t, s, invocation.Principal{})
-		require.Equal(t, later(id), s.takeNotices([]string{id}, false, false, one))
+		require.Equal(t, later(id), s.takeNotices([]string{id}, false, visible(), one))
 		time.Sleep(focusWait)
-		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, false, two), "with the person in another app, one of them tells")
+		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, visible(), two), "with the person in another app, one of them tells")
 
 		id = endedRun(t, s, one)
-		require.Equal(t, later(id), s.takeNotices([]string{id}, false, true, two))
+		require.Equal(t, later(id), s.takeNotices([]string{id}, false, focused(), two))
 		time.Sleep(starterWait)
-		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, true, two), "a window that does not come does not lose it")
+		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, focused(), two), "a window that does not come does not lose it")
 	})
 }
 
@@ -78,7 +83,7 @@ func TestAWindowThatIsGoneTellsNothing(t *testing.T) {
 		id := endedRun(t, s, starter)
 		closed.Store(true)
 		time.Sleep(3 * time.Second)
-		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, true, aWindow()))
+		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, focused(), aWindow()))
 	})
 }
 
@@ -86,14 +91,14 @@ func TestAQuestionAndAnEndAreToldEachOnce(t *testing.T) {
 	s, _ := testService(t)
 	window := aWindow()
 	id := beginRunTask(t, s)
-	require.Equal(t, none(), s.takeNotices([]string{id, "gone"}, true, true, window), "it asks nothing")
-	require.Equal(t, none(), s.takeNotices([]string{id}, false, true, window), "it has not ended")
+	require.Equal(t, none(), s.takeNotices([]string{id, "gone"}, true, focused(), window), "it asks nothing")
+	require.Equal(t, none(), s.takeNotices([]string{id}, false, focused(), window), "it has not ended")
 	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, id, "question"))
-	require.Equal(t, mine(id), s.takeNotices([]string{id}, true, true, window))
-	require.Equal(t, none(), s.takeNotices([]string{id}, true, true, window))
+	require.Equal(t, mine(id), s.takeNotices([]string{id}, true, focused(), window))
+	require.Equal(t, none(), s.takeNotices([]string{id}, true, focused(), window))
 	_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateFailed})
 	require.NoError(t, err)
-	require.Equal(t, mine(id), s.takeNotices([]string{id}, false, true, window))
+	require.Equal(t, mine(id), s.takeNotices([]string{id}, false, focused(), window))
 }
 
 // The window of a run is in nothing that is told or written, and is forgotten with the record.
@@ -117,8 +122,35 @@ func TestTheWindowOfARunIsToldToNobody(t *testing.T) {
 func TestOnlyAWindowTakesNotices(t *testing.T) {
 	s, _ := testService(t)
 	f := &FrontendService{Service: s, Realm: invocation.NewScope(invocation.KindWindow)}
-	_, err := f.TakeNotices(t.Context(), nil, false, true)
+	_, err := f.TakeNotices(t.Context(), nil, false, true, true)
 	require.Error(t, err)
-	_, err = f.TakeNotices(frontendCaller(1), make([]string, maxNoticeRuns+1), false, true)
+	_, err = f.TakeNotices(frontendCaller(1), make([]string, maxNoticeRuns+1), false, true, true)
 	require.ErrorIs(t, err, ErrLimit)
+}
+
+// A notice in a window that nobody can see is told to nobody.
+func TestAHiddenWindowLeavesItsNoticeToOneInSight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := testService(t)
+		defer func() { require.NoError(t, s.Shutdown()) }()
+		starter, other := aWindow(), aWindow()
+
+		id := endedRun(t, s, starter)
+		require.Equal(t, later(id), s.takeNotices([]string{id}, false, hidden(), starter))
+		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, focused(), other), "at once")
+
+		id = endedRun(t, s, starter)
+		require.Equal(t, later(id), s.takeNotices([]string{id}, false, focused(), other), "the window that started it has not said that it is hidden")
+		require.Equal(t, later(id), s.takeNotices([]string{id}, false, hidden(), starter))
+		time.Sleep(focusWait)
+		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, visible(), other), "one that is in sight will do")
+
+		id = endedRun(t, s, starter)
+		for _, window := range []invocation.Principal{starter, other} {
+			require.Equal(t, later(id), s.takeNotices([]string{id}, false, hidden(), window))
+		}
+		time.Sleep(time.Hour)
+		require.Equal(t, later(id), s.takeNotices([]string{id}, false, hidden(), other), "it waits for a window in sight, however long")
+		require.Equal(t, mine(id), s.takeNotices([]string{id}, false, visible(), starter))
+	})
 }

@@ -396,7 +396,7 @@ func TestARunOfAPersonKeepsTheWindowItWasStartedIn(t *testing.T) {
 		_, err = service.FinishOwnedTask(nativeActionOwnerPrefix+"alpha", sdkactivity.FinishTaskRequest{ID: id, State: "failed"})
 		require.NoError(t, err)
 		frontend := &hostactivity.FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
-		turns, turnErr := frontend.TakeNotices(context.WithValue(t.Context(), application.WindowKey, noticeWindow{}), []string{id}, false, true)
+		turns, turnErr := frontend.TakeNotices(context.WithValue(t.Context(), application.WindowKey, noticeWindow{}), []string{id}, false, true, true)
 		require.NoError(t, turnErr)
 		require.Equal(t, name == "mine", len(turns.Mine) == 1, name)
 	}

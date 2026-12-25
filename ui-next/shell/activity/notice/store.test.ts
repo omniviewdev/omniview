@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createActivityFeed, type ActivityFeed, type ActivityRecordLike } from '../../panel/activity';
-import { createOperations } from '../../panel/operations';
-import { names, task } from '../../panel/operations/testing';
-import type { OpenSubject } from '../../panel/subject';
-import { segmentsOf, tally } from '../model';
-import { lineOf } from './model';
-import { createRunNotices } from './store';
-
-const START = Date.UTC(2026, 11, 25, 12);
-const iso = (at: number): string => new Date(at).toISOString();
+import { all, follow, show, START, wait, type Take } from './testing';
 
 beforeEach(() => {
   vi.useFakeTimers({ now: START });
@@ -18,52 +9,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
-
-type Take = NonNullable<ActivityFeed['takeNotices']>;
-const all: Take = async (ids) => ({ mine: ids, later: [] });
-
-function follow({ take = vi.fn(all), sight = new Set<string>() }: { readonly take?: ReturnType<typeof vi.fn<Take>>; readonly sight?: Set<string> } = {}) {
-  let records: readonly ActivityRecordLike[] = [];
-  const nothing = async () => undefined;
-  const markRead = vi.fn(async (id: string) => {
-    put({ id, visibility: { read: true } });
-  });
-  const control = createActivityFeed({ cancel: nothing, markRead, clear: nothing, restore: nothing });
-  const operations = createOperations({ feed: control.feed, resolve: names().resolve });
-  operations.attach();
-  const open = vi.fn<OpenSubject>();
-  const runs = createRunNotices({ operations, take, inSight: ({ id }) => sight.has(id), open });
-  const said: string[] = [];
-  runs.subscribe(() => {
-    const now = runs.getSnapshot();
-    const line = now === undefined ? '' : lineOf(now);
-    if (line !== (said.at(-1) ?? '')) {
-      said.push(line);
-    }
-  });
-  function put(change: Partial<ActivityRecordLike> & { readonly id: string }): void {
-    records = records.map((record) => (record.id === change.id ? { ...record, ...change } : record));
-    control.push(records);
-  }
-
-  return {
-    runs, said, take, open, markRead, put,
-    begin: (id: string, more: Partial<ActivityRecordLike> = {}) => {
-      records = [...records, { ...task(id, { title: id, createdAt: iso(Date.now()) }), actor: { kind: 'you' }, ...more }];
-      control.push(records);
-    },
-    end: (id: string, state: 'failed' | 'succeeded' | 'unknown' = 'failed') => {
-      put({ id, finishedAt: iso(Date.now()), task: { state, cancellation: 'unsupported' } });
-    },
-    line: () => {
-      const now = runs.getSnapshot();
-      return now === undefined ? undefined : lineOf(now);
-    },
-    bar: () => segmentsOf(tally(operations.getSnapshot(), { count: 0, running: [], recent: [] } as never), runs.told()).map(({ text }) => text),
-  };
-}
-
-const wait = async (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 describe('the notice of a window', () => {
   it('tells once what ended together, and what ended before the window came not at all', async () => {
@@ -98,22 +43,6 @@ describe('the notice of a window', () => {
     expect(f.line()).toBeUndefined();
   });
 
-  it('lets a success of minutes go, but not under the pointer', async () => {
-    const f = follow();
-    f.runs.attach();
-    f.begin('one');
-    await wait(180_000);
-    f.end('one', 'succeeded');
-    await wait(5000);
-    expect(f.line()).toBe('one succeeded');
-    f.runs.hold?.(true);
-    await wait(60_000);
-    expect(f.line()).toBe('one succeeded');
-    f.runs.hold?.(false);
-    await wait(8000);
-    expect(f.said).toEqual(['one succeeded', '']);
-  });
-
   it('leaves out a run that is on screen, though this window took it', async () => {
     const f = follow({ sight: new Set(['one']) });
     f.runs.attach();
@@ -132,11 +61,11 @@ describe('the notice of a window', () => {
     f.begin('one');
     await wait(10_000);
     f.end('one');
-    await wait(1500);
+    await wait(1200);
     expect(f.line()).toBeUndefined();
-    expect(f.bar()).toEqual(['one']);
-    await wait(3000);
+    await wait(500);
     expect(f.line()).toBe('one failed');
+    expect(f.bar()).toEqual(['1 failed']);
 
     const other = follow({ take: vi.fn<Take>(async () => ({ mine: [], later: [] })) });
     other.runs.attach();
@@ -174,6 +103,8 @@ describe('the notice of a window', () => {
     await wait(2000);
     expect(f.bar()).toEqual(['1 failed']);
     f.runs.open(f.runs.getSnapshot()!, {} as never);
+    expect(f.bar()).toEqual(['1 failed']);
+    await wait(3000);
     expect(f.bar()).toEqual(['one']);
     expect(f.open).toHaveBeenCalledWith({ kind: 'host', page: 'operations', params: { id: 'one' } }, {});
   });
@@ -208,5 +139,73 @@ describe('the notice of a window', () => {
     f.end('two');
     await wait(3000);
     await expect(short).resolves.toBe(false);
+  });
+
+  it('gives a notice up while nobody sees the window, and asks again when it is back', async () => {
+    const take = vi.fn<Take>(async (ids, _question, isVisible) => (isVisible ? { mine: ids, later: [] } : { mine: [], later: ids }));
+    const f = follow({ take });
+    f.runs.attach();
+    f.begin('bad');
+    f.begin('good');
+    f.begin('seen');
+    await wait(200_000);
+    show(false);
+    f.end('bad');
+    f.end('good', 'succeeded');
+    f.end('seen');
+    await wait(600_000);
+    expect(take.mock.calls).toEqual([[['bad', 'good', 'seen'], false, false, false]]);
+    expect(f.said).toEqual([]);
+    f.put({ id: 'seen', visibility: { read: true } });
+    show(true);
+    await wait(100);
+    expect(f.said).toEqual(['bad failed']);
+    expect(take.mock.lastCall).toEqual([['bad'], false, true, true]);
+  });
+
+  it('asks again soon, and after a call that failed', async () => {
+    const take = vi.fn<Take>().mockRejectedValueOnce(new Error('gone')).mockImplementation(all);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const f = follow({ take });
+    f.runs.attach();
+    f.begin('one');
+    await wait(10_000);
+    f.end('one');
+    await wait(1600);
+    expect(f.line()).toBe('one failed');
+  });
+
+  it('asks for many in parts that the host takes', async () => {
+    const f = follow();
+    f.runs.attach();
+    const ids = Array.from({ length: 300 }, (_, index) => `r${String(index)}`);
+    ids.forEach((id) => {
+      f.begin(id);
+    });
+    await wait(10_000);
+    ids.forEach((id) => {
+      f.end(id);
+    });
+    await wait(1100);
+    expect(f.take.mock.calls.map(([part]) => part.length)).toEqual([256, 44]);
+    expect(f.line()).toMatch(/^300 failed/u);
+  });
+
+  it('does not have the bar name for a moment what was just closed', async () => {
+    const f = follow();
+    f.runs.attach();
+    f.begin('one');
+    await wait(10_000);
+    f.end('one');
+    await wait(2000);
+    const bars: string[][] = [];
+    f.runs.subscribe(() => bars.push([...f.bar()]));
+    f.markRead.mockImplementationOnce(async (id) => {
+      await wait(20);
+      f.put({ id, visibility: { read: true } });
+    });
+    f.runs.close(f.runs.getSnapshot()!);
+    await wait(100);
+    expect(bars).not.toContainEqual(['one']);
   });
 });

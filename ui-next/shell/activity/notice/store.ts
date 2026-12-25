@@ -26,8 +26,8 @@ type Pending = { readonly question: boolean; due: number; tries: number };
 
 const keyOf = (row: Operation): string => row.attempt?.id ?? row.id;
 const NOBODY: ReadonlySet<string> = new Set();
-/** After it was held, or came back in sight, a success has at least this long. */
-const GRACE = 2000;
+/** How long the bar goes on to only count a run whose notice was closed, or opened, while the word that it was seen comes back. */
+const SETTLES = 3000;
 
 const sameNotice = (a: RunNotice | undefined, b: RunNotice | undefined): boolean => a === b ||
   (a !== undefined && b !== undefined && a.class === b.class && lineOf(a) === lineOf(b) && a.rows.length === b.rows.length && a.rows.every((row, index) => row === b.rows[index]));
@@ -53,40 +53,39 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
   let told = NOBODY;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
-  let left = 0;
-  let from = 0;
-  let isHeld = false;
+  /** What has the notice now. */
+  const holders = new Set<'pointer' | 'focus'>();
+  /** Runs that the person has just dealt with here. */
+  const settling = new Map<string, ReturnType<typeof setTimeout>>();
   let isAttached = false;
 
   const rowsByKey = (): Map<string, Operation> => new Map(operations.getSnapshot().rows.map((row) => [keyOf(row), row]));
 
-  const stopClock = (): void => {
-    if (expiry !== undefined) {
-      clearTimeout(expiry);
-      expiry = undefined;
-      left = Math.max(GRACE, left - (Date.now() - from));
-    }
-  };
+  const isVisible = (): boolean => document.visibilityState !== 'hidden';
 
-  const runClock = (): void => {
-    if (expiry !== undefined || notice === undefined || notice.stays || isHeld || document.visibilityState === 'hidden') {
+  /** A success has its whole time each time that it is let go of, or that the window comes back in sight. */
+  const wind = (): void => {
+    clearTimeout(expiry);
+    if (notice === undefined || notice.stays || holders.size > 0 || !isVisible()) {
       return;
     }
 
-    from = Date.now();
     expiry = setTimeout(() => {
-      expiry = undefined;
       standing.clear();
       publish();
-    }, left);
+    }, NOTICE_TIMES.shown);
+  };
+
+  const isSeen = (row: Operation): boolean => {
+    const kind = classOf(row);
+    return kind === undefined || ((kind === 'failed' || kind === 'unknown') && row.unread === undefined);
   };
 
   function publish(): void {
     const rows = rowsByKey();
     for (const [key, isQuestion] of standing) {
       const row = rows.get(key);
-      const kind = row === undefined ? undefined : classOf(row);
-      if (row === undefined || kind === undefined || isQuestion !== (kind === 'asks') || ((kind === 'failed' || kind === 'unknown') && row.unread === undefined)) {
+      if (row === undefined || isSeen(row) || isQuestion !== (row.asks === true)) {
         standing.delete(key);
       }
     }
@@ -102,7 +101,14 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     const names = new Set(next?.rows.map((row) => row.id));
     for (const [key, { question, tries }] of pending) {
       const row = rows.get(key);
-      if (!question && tries === 0 && row !== undefined) {
+      if (!question && tries <= 1 && row !== undefined) {
+        names.add(row.id);
+      }
+    }
+
+    for (const key of settling.keys()) {
+      const row = rows.get(key);
+      if (row !== undefined && !isSeen(row)) {
         names.add(row.id);
       }
     }
@@ -115,12 +121,13 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     if (!isSame) {
       const isAnother = notice?.stays !== false || next?.stays !== false || notice.rows[0] !== next.rows[0];
       notice = next;
-      if (isAnother) {
-        stopClock();
-        left = NOTICE_TIMES.shown;
+      if (next === undefined) {
+        holders.clear(); // An element that goes away does not say that the pointer has left it.
       }
 
-      runClock();
+      if (isAnother) {
+        wind();
+      }
     }
 
     told = sameSet(told, names) ? told : names;
@@ -140,13 +147,35 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     }
   };
 
+  async function turnsOf(ids: readonly string[], question: boolean, inView: boolean): Promise<NoticeTurns> {
+    if (take === undefined) {
+      return { mine: [], later: [] };
+    }
+
+    const parts = Array.from({ length: Math.ceil(ids.length / NOTICE_TIMES.most) }, (_, index) => ids.slice(index * NOTICE_TIMES.most, (index + 1) * NOTICE_TIMES.most));
+    const answers = await Promise.all(parts.map(async (part) => take(part, question, inView, inView && document.hasFocus()).catch((error: unknown): NoticeTurns => {
+      console.warn('The host did not say which window tells of a run', error);
+      return { mine: [], later: part };
+    })));
+    return { mine: answers.flatMap((answer) => answer.mine), later: answers.flatMap((answer) => answer.later) };
+  }
+
   async function ask(): Promise<void> {
     const now = Date.now();
+    const known = rowsByKey();
+    for (const key of [...pending.keys()]) {
+      const row = known.get(key);
+      if (row === undefined || isSeen(row)) {
+        pending.delete(key);
+      }
+    }
+
     const isDue = [...pending.values()].some((one) => !one.question && one.due <= now);
+    const inView = isVisible();
     await Promise.all([false, true].map(async (question) => {
       // What ended since the first of them is told with it.
       const ids = [...pending].filter(([, one]) => one.question === question && (one.due <= now || (!question && isDue && one.tries === 0))).map(([key]) => key);
-      if (ids.length === 0 || take === undefined) {
+      if (ids.length === 0) {
         return;
       }
 
@@ -157,10 +186,9 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
         }
       }
 
-      const turns = await take(ids, question, document.hasFocus()).catch((error: unknown): NoticeTurns => {
-        console.warn('The host did not say which window tells of a run', error);
-        return { mine: [], later: [] };
-      });
+      const turns = await turnsOf(ids, question, inView);
+      const later = new Set(turns.later);
+      const own = new Set(turns.mine);
       const rows = rowsByKey();
       for (const key of ids) {
         const one = pending.get(key);
@@ -169,14 +197,16 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
         }
 
         const row = rows.get(key);
-        if (turns.later.includes(key) && one.tries + 1 < NOTICE_TIMES.tries) {
+        const wait = NOTICE_TIMES.again[one.tries];
+        if (later.has(key) && row !== undefined && (inView ? wait !== undefined : classOf(row) !== 'ended')) {
           one.tries += 1;
-          one.due = Date.now() + NOTICE_TIMES.again;
+          // Out of sight it waits for the window to come back, which `onVisible` tells.
+          one.due = !inView && !isVisible() ? Infinity : Date.now() + (wait ?? 0);
           continue;
         }
 
         pending.delete(key);
-        if (turns.mine.includes(key) && row !== undefined) {
+        if (own.has(key) && row !== undefined) {
           if (!question) {
             mine.add(key);
           }
@@ -247,8 +277,28 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
   };
 
   const onVisible = (): void => {
-    stopClock();
-    runClock();
+    wind();
+    if (isVisible()) {
+      for (const one of pending.values()) {
+        if (one.due === Infinity) {
+          one.due = Date.now();
+          one.tries = 1;
+        }
+      }
+
+      schedule();
+    }
+  };
+
+  /** The bar does not name for a moment what the person has just dealt with. */
+  const settle = (rows: readonly Operation[]): void => {
+    for (const key of rows.map(keyOf)) {
+      clearTimeout(settling.get(key));
+      settling.set(key, setTimeout(() => {
+        settling.delete(key);
+        publish();
+      }, SETTLES));
+    }
   };
 
   return {
@@ -274,11 +324,14 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
         stop();
         document.removeEventListener('visibilitychange', onVisible);
         clearTimeout(timer);
-        stopClock();
+        clearTimeout(expiry);
+        settling.forEach(clearTimeout);
+        settling.clear();
       };
     },
     open: (of, event) => {
       const [first, second] = of.rows;
+      settle(of.rows);
       drop(of);
       open({ kind: 'host', page: OPERATIONS_PAGE, params: first === undefined || second !== undefined ? undefined : { id: first.id } }, event);
     },
@@ -289,15 +342,20 @@ export function createRunNotices({ operations, take, inSight, open }: RunNotices
     },
     close: (of) => {
       const seen = of.rows.filter((row) => row.unread !== undefined).map(keyOf);
+      settle(of.rows);
       drop(of);
       if (seen.length > 0) {
         void operations.markRead(seen);
       }
     },
-    hold: (on) => {
-      isHeld = on;
-      stopClock();
-      runClock();
+    hold: (by, on) => {
+      if (on) {
+        holders.add(by);
+      } else {
+        holders.delete(by);
+      }
+
+      wind();
     },
     tells: async (plugin, since) => {
       const candidates = (): string[] => operations.getSnapshot().rows

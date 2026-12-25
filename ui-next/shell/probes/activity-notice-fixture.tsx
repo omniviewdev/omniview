@@ -37,7 +37,9 @@ const goes = run('g', 'Copy archive', 'running', { on: 'c-2', took: 40 });
 
 const SCENES: Readonly<Record<string, readonly ActivityRecordLike[]>> = {
   failed: [failed, goes],
-  long: [run('a', 'Upgrade payments-reconciliation-worker-europe-west', 'failed', { on: 'c-3', message: 'timed out after 5 minutes: 2 of 6 instances of payments-reconciliation-worker-europe-west are not ready' })],
+  long: [run('a', 'Upgrade payments-reconciliation-worker-europe-west-4-primary-canary-blue-group-b', 'failed', { on: 'c-3', more: { source: { pluginID: 'acme', connectionID: 'c-3', resource: {
+    route: { connection: 'c-3' }, reference: { address: { provider: 'acme', authority: '', type: 'service', id: 'orders-api', scope: [] } },
+  } } }, message: 'timed out after 5 minutes: 2 of 6 instances of payments-reconciliation-worker-europe-west are not ready' })],
   unknown: [run('a', 'Upgrade checkout', 'unknown', { message: 'Contact lost' })],
   batch,
   asks: [asks, goes],

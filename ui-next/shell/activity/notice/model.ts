@@ -14,9 +14,10 @@ export const NOTICE_TIMES = {
   shown: 8000,
   /** What ends within this time of each other is told at once. */
   gather: 1000,
-  /** When it is asked again for a run that another window may tell of first, and how often. */
-  again: 3000,
-  tries: 5,
+  /** After how long it is asked again for a run that another window may tell of first. The last time is after the host has stopped to wait for that one. */
+  again: [500, 1500, 3000, 3000, 3000],
+  /** The most runs that the host takes in one call. */
+  most: 256,
 } as const;
 
 export type NoticeClass = 'failed' | 'unknown' | 'asks' | 'ended';
@@ -52,6 +53,8 @@ export type RunNotice = {
   readonly rows: readonly Operation[];
   /** What it is about: the run by its name, or how many of each kind. */
   readonly title: string;
+  /** What the run is on, as a word of its name. */
+  readonly object?: string | undefined;
   readonly place?: string | undefined;
   /** How it stands, for one run. */
   readonly word?: string | undefined;
@@ -86,7 +89,7 @@ export function noticeOf(rows: readonly Operation[]): RunNotice | undefined {
   const base = { class: first.kind, rows: shown.map(({ row }) => row), stays: first.kind !== 'ended' };
   if (second === undefined) {
     const { row } = first;
-    return { ...base, title: nameOf(row), place: row.target === undefined ? undefined : middle(row.target, 24), word: stateOf(row), cause: first.kind === 'asks' ? undefined : row.message, raw: row.raw };
+    return { ...base, title: nameOf(row), object: row.object, place: row.target, word: stateOf(row), cause: first.kind === 'asks' ? undefined : row.message, raw: row.raw };
   }
 
   const counts = WORST_FIRST.flatMap((kind) => {
@@ -94,6 +97,27 @@ export function noticeOf(rows: readonly Operation[]): RunNotice | undefined {
     return count === 0 ? [] : [`${String(count)} ${kind === 'asks' && count === 1 ? 'needs an answer' : COUNT_WORDS[kind]}`];
   });
   return { ...base, title: counts.join(', '), cause: shown.map(({ row }) => nameOf(row)).join(', ') };
+}
+
+/** What is drawn of a notice, part by part. */
+export type Line = { readonly before: string; readonly object: string; readonly after: string; readonly place: string; readonly word: string; readonly cause: string };
+
+/** About what the widest notice holds, in characters. The stylesheet cuts what is still too wide, in the same order. */
+const ROOM = 80;
+const LEAST = 16;
+
+/** The object of a run stays whole longest, then the connection. What is done to it and the cause give way first, and keep both their ends. */
+export function fit({ title, object = '', place = '', word = '', cause = '' }: RunNotice): Line {
+  const at = object === '' ? -1 : ` ${title} `.indexOf(` ${object} `);
+  const [before, on, after] = at < 0 ? [title, '', ''] : [title.slice(0, at), middle(object, 48), title.slice(at + object.length)];
+  const where = middle(place, on.length > 24 ? 16 : 24);
+  const left = ROOM - on.length - after.length - where.length - word.length;
+  // What one of them does not need, the other has.
+  const half = Math.max(LEAST, Math.floor(left / 2));
+  return {
+    before: middle(before, Math.max(half, left - cause.length)), object: on, after, place: where, word,
+    cause: middle(cause, Math.max(half, left - before.length)),
+  };
 }
 
 /** A line that a toast has no room for. The width is chosen by the words, not measured, so that it never changes while the notice stands. */

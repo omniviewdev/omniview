@@ -112,7 +112,7 @@ export type ActivityFeed = {
   /** Brings the question a run waits for to the front. False: there is none to bring. */
   readonly showQuestion: (id: string) => Promise<QuestionShown>;
   /** Asks which of these runs this window tells of (`TakeNotices`): that they ended, or that they wait for an answer. Absent: the window tells of none. */
-  readonly takeNotices?: ((ids: readonly string[], question: boolean, focused: boolean) => Promise<NoticeTurns>) | undefined;
+  readonly takeNotices?: ((ids: readonly string[], question: boolean, isVisible: boolean, isFocused: boolean) => Promise<NoticeTurns>) | undefined;
   /** How a run stands, for this window only. Absent: the window reads none. */
   readonly readRun?: ((id: string) => Promise<RunAnswer>) | undefined;
 };

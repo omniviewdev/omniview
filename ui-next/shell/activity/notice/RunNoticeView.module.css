@@ -57,7 +57,7 @@
     color: var(--ov-warning-fg);
   }
 
-  /* One line. The end of a long cause is cut first, then the place, and the name of what it is about last. */
+  /* One line, whose parts are cut to the widest notice already (`fit`). In a narrower one the cause gives way first, then what is done, then the place, and the object last. */
   .line {
     display: flex;
     gap: var(--ov-spacing-4);
@@ -65,21 +65,32 @@
     white-space: pre;
   }
 
-  .title,
+  .name {
+    display: flex;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    font-weight: 600;
+  }
+
+  .verb,
+  .object,
   .place,
-  .word,
   .cause {
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .title {
+  .verb {
+    flex: 0 100 auto;
+    min-inline-size: 0;
+  }
+
+  .object {
     flex: 0 1 auto;
-    font-weight: 600;
   }
 
   .place {
-    flex: 0 100 auto;
+    flex: 0 1 auto;
     color: var(--ov-fg-muted);
   }
 
@@ -90,14 +101,5 @@
   .cause {
     flex: 0 10000 auto;
     color: var(--ov-fg-muted);
-  }
-
-  /* What is longer than this keeps its beginning. */
-  .place[data-long] {
-    min-inline-size: 40px;
-  }
-
-  .cause[data-long] {
-    min-inline-size: 96px;
   }
 }

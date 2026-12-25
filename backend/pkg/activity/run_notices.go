@@ -26,7 +26,8 @@ type runNotice struct {
 type noticeTurn struct {
 	// asked is when the first window asked to tell of it.
 	asked time.Time
-	told  bool
+	// passed says that the window which started the run asked while nobody could see it.
+	passed, told bool
 }
 
 // NoticeTurns says what a window does about runs that it asked to tell of. A run that is in neither has been told of, or has nothing to tell.
@@ -37,12 +38,15 @@ type NoticeTurns struct {
 	Later []string `json:"later"`
 }
 
+// windowView says how the person has the window that asks.
+type windowView struct{ visible, focused bool }
+
 // StartedIn keeps which window a person started a run in, for its notice alone.
 func (s *Service) StartedIn(id string, window invocation.Principal) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.state.Records[id]; ok && window.Kind() == invocation.KindWindow {
-		s.setRunNoticeLocked(id, runNotice{starter: window, end: noticeTurn{asked: time.Time{}, told: false}, question: noticeTurn{asked: time.Time{}, told: false}})
+		s.setRunNoticeLocked(id, runNotice{starter: window, end: noticeTurn{asked: time.Time{}, passed: false, told: false}, question: noticeTurn{asked: time.Time{}, passed: false, told: false}})
 	}
 }
 
@@ -53,9 +57,9 @@ func (s *Service) setRunNoticeLocked(id string, notice runNotice) {
 	s.runNotices[id] = notice
 }
 
-// takeNotices gives each run to one window, once for its end and once for its question: the window that started it, else the one that has
-// the focus. Where neither comes, the one that asks.
-func (s *Service) takeNotices(ids []string, question, focused bool, window invocation.Principal) NoticeTurns {
+// takeNotices gives each run to one window in sight, once for its end and once for its question: the window that started it, else the one
+// that has the focus, else any. While no window is in sight nobody is given it.
+func (s *Service) takeNotices(ids []string, question bool, view windowView, window invocation.Principal) NoticeTurns {
 	turns := NoticeTurns{Mine: []string{}, Later: []string{}}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -80,11 +84,13 @@ func (s *Service) takeNotices(ids []string, question, focused bool, window invoc
 		isStarter := starter.Owner() != "" && starter.Owner() == window.Owner()
 		waited := now.Sub(turn.asked)
 		switch {
+		case !view.visible:
+			turn.passed = turn.passed || isStarter
 		case isStarter:
 			turn.told = true
-		case starter.Owner() != "" && starter.WindowLifetime().Err() == nil && waited < starterWait:
+		case !turn.passed && starter.Owner() != "" && starter.WindowLifetime().Err() == nil && waited < starterWait:
 		default:
-			turn.told = focused || waited >= focusWait
+			turn.told = view.focused || waited >= focusWait
 		}
 		if turn.told {
 			turns.Mine = append(turns.Mine, id)
@@ -97,12 +103,12 @@ func (s *Service) takeNotices(ids []string, question, focused bool, window invoc
 }
 
 // TakeNotices asks which of these runs the calling window tells the person of: that they ended, or that they wait for an answer.
-func (f *FrontendService) TakeNotices(ctx context.Context, ids []string, question, focused bool) (NoticeTurns, error) {
+func (f *FrontendService) TakeNotices(ctx context.Context, ids []string, question, visible, focused bool) (NoticeTurns, error) {
 	if _, err := f.caller(ctx); err != nil {
 		return NoticeTurns{Mine: nil, Later: nil}, err
 	}
 	if len(ids) > maxNoticeRuns {
 		return NoticeTurns{Mine: nil, Later: nil}, ErrLimit
 	}
-	return f.Service.takeNotices(ids, question, focused, f.viewPrincipal(ctx)), nil
+	return f.Service.takeNotices(ids, question, windowView{visible: visible, focused: focused}, f.viewPrincipal(ctx)), nil
 }
