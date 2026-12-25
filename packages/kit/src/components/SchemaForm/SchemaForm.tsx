@@ -156,6 +156,8 @@ export type SchemaFormProps = {
    * (no `disabledReason`, not `busy`) and nothing the form can check stands in the way among the fields that are drawn.
    */
   readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
+  /** Whether Enter, also with Ctrl or Cmd, submits from a field (default). Off for a run that destroys: only a press of its command sends it. */
+  readonly enterSubmits?: boolean | undefined;
   /** The submit command, in a lane at the end of the form. Without it the form draws none and the caller puts its own. */
   readonly submit?: SchemaFormSubmit | undefined;
   /** The command that leaves without sending anything. */
@@ -1056,7 +1058,7 @@ type BodyProps = Omit<SchemaFormProps, 'fields' | 'value' | 'errors' | 'unsetLab
   readonly errors: ErrorList;
 };
 
-function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, submit, cancel, ...rest }: BodyProps) {
+function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, submit, cancel, enterSubmits = true, ...rest }: BodyProps) {
   const notes = useContext(Notes);
   const [stored, setLocal] = useState<Local>(() => fresh(draft, errors, 0));
   const [tried, setTried] = useState(false);
@@ -1382,9 +1384,9 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
           errors: shiftMap(kept.errors, list, index),
         });
       },
-      submit: attempt,
+      submit: enterSubmits ? attempt : () => undefined,
     };
-  }, [emit, attempt]);
+  }, [emit, attempt, enterSubmits]);
 
   // A submit that was held back puts the focus on the first field that says why.
   useEffect(() => {
@@ -1411,6 +1413,11 @@ function Body({ label, model, draft, errors, fill, onValueChange, onSubmit, subm
       {...dataAttributes(rest)} ref={form} className={styles.form} aria-label={label} noValidate onSubmit={onFormSubmit}
       // A key pressed in a field is an edit, also one that leaves the value as it was.
       onKeyDownCapture={(event) => {
+        // Enter is no press of a switch or a choice, which Space turns: it neither changes one nor submits from it.
+        if (event.key === 'Enter' && (event.target as Element).matches('[role="switch"], [role="radio"], input[type="checkbox"], input[type="radio"]')) {
+          event.preventDefault();
+        }
+
         const pointer = NOT_EDITING.has(event.key) ? undefined : fieldOf(event.target);
         if (pointer !== undefined) {
           edited.current.add(pointer);
@@ -1504,7 +1511,7 @@ function withoutKey(held: ReadonlyMap<string, Pending>, key: string): ReadonlyMa
  * @category Inputs
  * @icon list-checks
  */
-export function SchemaForm({ label, fields, additional, value, onValueChange, errors, notes, onSubmit, submit, cancel, unsetLabel, secretsWithheld = false, live, fill, ...rest }: SchemaFormProps) {
+export function SchemaForm({ label, fields, additional, value, onValueChange, errors, notes, onSubmit, submit, cancel, enterSubmits, unsetLabel, secretsWithheld = false, live, fill, ...rest }: SchemaFormProps) {
   const model = useMemo(() => admitModel(fields, undefined, additional, secretsWithheld), [fields, additional, secretsWithheld]);
   const draft = useMemo(() => admitDraft(value), [value]);
   const list = useMemo(() => ('refusal' in model ? NO_ERRORS : redactErrors(model.model, admitErrors(errors))), [model, errors]);
@@ -1528,7 +1535,7 @@ export function SchemaForm({ label, fields, additional, value, onValueChange, er
     <UnsetLabel.Provider value={unsetLabel}>
       <Live.Provider value={live}>
         <Notes.Provider value={notes}>
-          <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} model={model.model} draft={draft.draft} errors={list} fill={fill} />
+          <Body {...dataAttributes(rest)} label={label} onValueChange={onValueChange} onSubmit={onSubmit} submit={submit} cancel={cancel} enterSubmits={enterSubmits} model={model.model} draft={draft.draft} errors={list} fill={fill} />
         </Notes.Provider>
       </Live.Provider>
     </UnsetLabel.Provider>

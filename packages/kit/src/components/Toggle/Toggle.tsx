@@ -41,18 +41,6 @@ export function Toggle({ checked, onCheckedChange, label, readOnly, disabledReas
       aria-label={control.ariaLabel}
       aria-describedby={control.describedBy}
       aria-disabled={control.locked ? 'true' : undefined}
-      // In a form, Enter is the form's as it is from any field, and never turns the switch: Space does.
-      onKeyDown={(event) => {
-        const { form } = event.currentTarget;
-        if (event.key !== 'Enter' || form === null || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
-          return;
-        }
-
-        event.preventDefault();
-        if (!event.repeat) {
-          form.requestSubmit();
-        }
-      }}
       onClick={(event) => {
         if (control.locked) {
           event.preventDefault();

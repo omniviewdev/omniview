@@ -1071,17 +1071,17 @@ describe('what a field is for, and what it is when nothing is sent', () => {
 
 
 describe('Enter in a form', () => {
-  it('submits from a switch as from a field, and never turns it', () => {
+  it('does nothing on a switch or a choice: it neither turns them nor submits', () => {
     const sent = vi.fn();
     const seen = vi.fn();
-    render(<Draft fields={[{ name: 'wipe', label: 'Wipe', types: ['boolean'], default: true }]} unsetLabel="Default" seen={seen} onSubmit={sent} />);
-    const toggle = screen.getByRole('switch', { name: 'Wipe' });
+    render(<Draft fields={[{ name: 'wipe', label: 'Wipe', types: ['boolean'], default: true }, { name: 'skip', label: 'Skip', types: ['boolean'] }]} unsetLabel="Default" seen={seen} onSubmit={sent} />);
     // A button's own Enter is a click: the key is taken, so none follows.
-    expect(fireEvent.keyDown(toggle, { key: 'Enter' })).toBe(false);
-    expect([sent.mock.calls.length, seen.mock.calls.length, toggle.getAttribute('aria-checked')]).toEqual([1, 0, 'true']);
-    // A key held down is one press.
-    fireEvent.keyDown(toggle, { key: 'Enter', repeat: true });
-    expect(sent).toHaveBeenCalledOnce();
+    for (const control of [screen.getByRole('switch', { name: 'Wipe' }), screen.getByRole('radio', { name: 'On' })]) {
+      expect(fireEvent.keyDown(control, { key: 'Enter' })).toBe(false);
+      expect(fireEvent.keyDown(control, { key: ' ' })).toBe(true);
+    }
+
+    expect([sent.mock.calls.length, seen.mock.calls.length]).toEqual([0, 0]);
   });
 
   it('submits from a field of one line, which still takes a break with Shift and keeps a pasted one', () => {
