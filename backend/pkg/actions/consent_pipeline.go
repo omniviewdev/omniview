@@ -365,7 +365,6 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 		return nil
 	}
 	// Do not shorten an admitted identifier the person may need to type.
-	// A connection's local name is display only; keep its ID alongside it.
 	const maxIdentityBytes = 4096
 	if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
@@ -376,39 +375,52 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	}
 	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
 	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
-	if confirmation.Borrowed != nil {
-		// The person knows the lent connection by its name, which is then the subject, with the id under it.
-		if name, named := h.connectionName(confirmation.Borrowed.OwnerID, confirmation.ConnectionID); named {
-			subject.Name = name
-		}
+	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
+	if confirmation.ConnectionID == "" || confirmation.Stage == "command" {
 		return nil
 	}
-	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
-	if confirmation.Stage != "command" {
-		subject.Meta = h.namedConnection(confirmation.PluginID, confirmation.ConnectionID, subject.Meta)
+	owner := confirmation.PluginID
+	if confirmation.Borrowed != nil {
+		owner = confirmation.Borrowed.OwnerID
+	}
+	subject.Meta, confirmation.ShowConnectionID = h.connectionLabel(owner, confirmation.ConnectionID)
+	if confirmation.Borrowed != nil {
+		// The person knows the lent connection by its name, which is then the subject.
+		subject.Name = subject.Meta
 	}
 	return nil
 }
 
-// namedConnection is a connection as a question says it: the name the host has for it with what is already said of it,
-// and that alone where the host has none.
-func (h *Hub) namedConnection(plugin, connection, said string) string {
-	if said == "" {
-		return said
+// connectionLabel is a connection as a question says it, and whether its id must stand beside that ([ConnectionLabel]).
+func (h *Hub) connectionLabel(plugin, connection string) (string, bool) {
+	names, ok := h.host.(interface {
+		ConsentConnectionLabel(plugin, connection string) (string, bool)
+	})
+	if !ok {
+		return connection, true
 	}
-	if name, named := h.connectionName(plugin, connection); named && name != said {
-		return name + " (" + said + ")"
-	}
-	return said
+	return names.ConsentConnectionLabel(plugin, connection)
 }
 
-// connectionName is the name the host has for a connection, where it has one that may be shown.
-func (h *Hub) connectionName(plugin, connection string) (string, bool) {
-	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
-	if !ok {
-		return "", false
+// NameTypeTarget says which type a question is about, where its target is a type and no object of it.
+func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType) {
+	if confirmation.Target.Object != "" || confirmation.Target.ResourceType == "" {
+		return
 	}
-	return apperror.PublicText(names.ConsentConnectionName(plugin, connection), subjectLabelRunes)
+	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
+	about := &access.TypeTarget{Name: name, IDDimension: ""}
+	for _, dimension := range typ.QueryDimensions {
+		if dimension.SelectsID {
+			about.IDDimension = dimension.Name
+		}
+	}
+	confirmation.TypeTarget = about
+	if confirmation.Subject != nil {
+		confirmation.Subject.Kind = "Type"
+		if name != "" {
+			confirmation.Subject.Name = name
+		}
+	}
 }
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
@@ -419,7 +431,7 @@ func resourceSubject(target invocation.Target, displayName string, count int) *a
 	name := target.Object
 	switch {
 	case count > 1:
-		name = fmt.Sprintf("%d resources of %s", count, kind)
+		name = fmt.Sprintf("%d resources", count)
 	case name != "":
 	case target.ResourceType != "":
 		name = target.ResourceType
@@ -475,6 +487,7 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
+	NameTypeTarget(&confirmation, &action.Type)
 	confirmation.ProviderDeclared = true
 	return confirmation, nil
 }
@@ -901,7 +914,7 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	if err != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "The deletion arguments cannot be confirmed.")
 	}
-	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
+	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: deleteIsFinal, Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, displayName, 1)
 	evidence := h.Evidence(ctx, target.Provider, input.Route, input.Reference)

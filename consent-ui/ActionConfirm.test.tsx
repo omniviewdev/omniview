@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within, type BoundFunctions, type queries } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -89,6 +89,9 @@ async function findDialog() {
   return prompt;
 }
 
+/** The value of a fact, by the host's label for it: the first of that name, which is on the front of the page. */
+const factOf = (prompt: BoundFunctions<typeof queries>, label: string) => prompt.getAllByText((_, element) => element?.localName === 'dt' && element.textContent === label)[0].nextElementSibling as HTMLElement;
+
 function expectDecision(fetch: Mock<typeof globalThis.fetch>, approved: boolean) {
   const calls = exchange(fetch);
   expect(calls.map(([url]) => url)).toEqual([requestURL, answerURL]);
@@ -134,7 +137,8 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       const stage = prompt.getByText('Exact action');
       const actionID = prompt.getByText('Action ID').nextElementSibling;
       const requestID = prompt.getByText(request.id);
-      const actor = prompt.getByText('External agent');
+      const actor = prompt.getByText('Actor').nextElementSibling;
+      expect(actor).toHaveTextContent('External agent');
       const session = prompt.getByText(request.sessionID);
       const effect = prompt.getByText('Effect').nextElementSibling;
       const incarnation = prompt.getByText('Incarnation').nextElementSibling;
@@ -208,7 +212,7 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       const prompt = within(await open());
       const stage = prompt.getByText('Approval stage').nextElementSibling;
       expect(stage).toHaveTextContent('Copy bearer credential to clipboard');
-      expect(stage).toHaveTextContent('Anyone with the copied credential can use the relay as allowed by its policy.');
+      expect(stage).toHaveTextContent('Anyone with it can use the relay as its policy allows');
       expect(stage!.compareDocumentPosition(prompt.getByLabelText('Parameters')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
       expect(prompt.queryByText('Host settings change')).toBeNull();
     });
@@ -247,16 +251,15 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
 }
 
 it.each([
-  { stage: 'group', label: 'Connection and resolution', description: 'It does not approve an exact action.', proseHeading: 'Request details (may include provider text)' },
-  { stage: 'exact', label: 'Exact action', description: 'Allows the requested action on the target shown below.', proseHeading: 'Request details (may include provider text)' },
-  { stage: 'settings', label: 'Host settings change', description: 'Allows the specified change to host settings.', proseHeading: 'Host details' },
+  { stage: 'group', label: 'Connection and resolution', description: 'Does not approve an exact action', proseHeading: 'Request details (may include provider text)' },
+  { stage: 'exact', label: 'Exact action', description: '', proseHeading: 'Request details (may include provider text)' },
+  { stage: 'settings', label: 'Host settings change', description: '', proseHeading: 'Host details' },
 ])('distinguishes $stage effect classification from prose provenance', async ({ stage, label, description, proseHeading }) => {
   privateChannel(Response.json({ request: { ...request, stage, providerDeclared: false }, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
   const prompt = within(await findDialog());
   const stageRow = prompt.getByText('Approval stage').nextElementSibling;
-  expect(stageRow).toHaveTextContent(label);
-  expect(stageRow).toHaveTextContent(description);
+  expect(stageRow?.textContent).toBe(`${label}${description}`);
   expect(prompt.getByText('Effect').nextElementSibling).toHaveTextContent('Host classification: destructive');
   expect(within(prompt.getByRole('region', { name: proseHeading })).getByText(request.title)).toBeVisible();
   if (stage !== 'settings') {
@@ -297,7 +300,7 @@ it.each([
 
   const stage = within(dialog).getByText('Approval stage').nextElementSibling;
   expect(stage).toHaveTextContent('Plugin installation from a file');
-  expect(stage).toHaveTextContent('Allows this package to be installed and its code to run.');
+  expect(stage).toHaveTextContent('Its code will run');
 });
 
 it.each([
@@ -771,15 +774,37 @@ describe('next consent window', () => {
       object: { kind: `Node\u202E${'k'.repeat(60)}`, id: 'ip-10-0-1-7', scope: ['zone=west', 'rack=r1'] },
       given: [{ name: 'node', value: 'uid-1', filled: true as const }, { name: 'note', value: 'x, taken by Omniview from the object' }] };
     const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
-    // Said whichever fact was filled: a UID alone names nothing to a person. The owner's word for the type is cut.
-    expect(prompt.getByRole('group', { name: 'Object' })).toHaveTextContent(`Object: Node⟦U+202E⟧${'k'.repeat(43)}…17 more characters ip-10-0-1-7, zone=west, rack=r1`);
-    // The id and each entry of the scope are elements of their own, so that no value of one passes for another entry.
-    expect([...prompt.getByRole('group', { name: 'Object' }).querySelectorAll('code')].map(code => code.textContent)).toEqual(['ip-10-0-1-7', 'zone=west', 'rack=r1']);
+    // Said whichever fact was filled: a UID alone names nothing to a person. It is in the header, which no parameter pushes out of view.
+    expect(factOf(prompt, 'Object')).toHaveTextContent(`ip-10-0-1-7Node⟦U+202E⟧${'k'.repeat(60)}`);
+    expect(factOf(prompt, 'Object').closest('header')).not.toBeNull();
+    // Each part of its scope is a line of its own, so that no value of one passes for another.
+    expect(factOf(prompt, 'Zone')).toHaveTextContent(/^west$/);
+    expect(factOf(prompt, 'Rack')).toHaveTextContent(/^r1$/);
+    // Which object it was filled from is not which ones the action changes: that stays unknown beside it.
+    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
     const lines = (name: string) => within(prompt.getByRole('region', { name })).getAllByRole('listitem').map(line => line.textContent);
     expect(lines('Parameters taken from the object')).toEqual(['node: uid-1']);
     // A value that says the host's words stands under the other heading.
     expect(lines('Parameters given')).toEqual(['note: x, taken by Omniview from the object']);
     expect(within(prompt.getByRole('region', { name: 'Parameters' })).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Taken by Omniview from the object', 'Given to the action']);
+
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    const row = (term: string) => prompt.getAllByText(term, { selector: 'dt' }).at(-1)?.nextElementSibling;
+    expect(row('Object')).toHaveTextContent(/ip-10-0-1-7, zone=west, rack=r1$/);
+    expect(row('Taken by Omniview from the object')).toHaveTextContent(/^node$/);
+    expect(row('Objects changed')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
+  });
+
+  it('keeps a scope of the chosen object apart from the host\'s own labels, and clips a long id rather than cutting it', async () => {
+    const id = `ip-${'1'.repeat(200)}`;
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node', id, scope: ['changes=none', 'path=a=b'] }, given: [{ name: 'node', value: id, filled: true as const }] };
+    const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    expect(factOf(prompt, 'Object')).toHaveTextContent(id);
+    expect(prompt.getAllByText('Changes', { selector: 'dt' })).toHaveLength(1);
+    expect(factOf(prompt, 'Scope: changes')).toHaveTextContent(/^none$/);
+    expect(factOf(prompt, 'Path')).toHaveTextContent(/^a=b$/);
+    // Nothing was given beside what was taken: no heading says that something was.
+    expect(prompt.queryByRole('region', { name: 'Parameters given' })).toBeNull();
   });
 
   it('says in the current window, which draws Details alone, what object a run was filled from and which parameters it took', async () => {
@@ -797,17 +822,18 @@ describe('next consent window', () => {
   it('names both plugins and the lent connection of a question, and lists what the action was given', async () => {
     const borrowed = { asks: 'Acme\u202E', asksID: 'acme', owner: 'Widgets (acme)', ownerID: 'widgets',
       given: [{ name: 'node', value: 'ip-10-0-1-7\nforce: true' }, { name: 'labels', value: `["${'a'.repeat(400)}"]` }] };
-    const subject = { name: 'Production', kind: 'Connection', meta: 'cluster-1' };
+    const subject = { name: 'Production', kind: 'Connection', meta: 'Production' };
     const argumentsJSON = '{"input":{"kind":"map","value":{}}}';
     const { prompt } = await show({ borrowed, subject, argumentsJSON });
-    const plugins = prompt.getByRole('group', { name: 'Plugins' });
-    expect(plugins).toHaveTextContent('Acme⟦U+202E⟧ acme changes something through the connection Production of Widgets (acme) widgets.');
+    expect(factOf(prompt, 'Plugin')).toHaveTextContent('Acme⟦U+202E⟧ acme');
+    expect(factOf(prompt, 'Connection')).toHaveTextContent(/^Production$/);
+    expect(factOf(prompt, 'Owned by')).toHaveTextContent('Widgets (acme) widgets');
     // Each id is an element of its own, which no name is drawn in: a name cannot pass for one.
-    expect([...plugins.querySelectorAll('code')].map(id => id.textContent)).toEqual(['acme', 'widgets']);
+    expect(['Plugin', 'Owned by'].map(label => factOf(prompt, label).querySelector('code')?.textContent)).toEqual(['acme', 'widgets']);
     // Ahead of Details: what the action was given is all that says which object it changes. One line for each parameter,
     // which no value can break in two, and a long one is cut.
     expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
-    expect(prompt.getByText('Omniview does not check which objects the action changes, or how many. This is all that it was given:')).toBeVisible();
+    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
     const lines = within(prompt.getByRole('region', { name: 'Parameters given' })).getAllByRole('listitem').map(line => line.textContent);
     expect(lines).toEqual(['node: ip-10-0-1-7⟦U+000A⟧force: true', `labels: ["${'a'.repeat(298)}…104 more characters`]);
     // Named as given also where the host filled nothing.
@@ -818,15 +844,19 @@ describe('next consent window', () => {
     privateChannel(Response.json({ request: { ...userRequest, effect: 'read', subject, borrowed: { asks: 'a'.repeat(128), asksID: 'acme', owner: '', ownerID: 'widgets' } }, challenge }));
     render(<ConsentPage Confirm={NextActionConfirm} />);
     const read = await findPrompt();
-    expect(within(read).getByRole('group', { name: 'Plugins' })).toHaveTextContent(`${'a'.repeat(100)}…28 more characters acme reads something through the connection Production of widgets.`);
-    expect(within(read).getByText('Omniview does not check which objects the action reads, or how many. It was given no parameters.')).toBeVisible();
+    expect(factOf(within(read), 'Plugin')).toHaveTextContent(`${'a'.repeat(128)} acme`);
+    expect(factOf(within(read), 'Owned by')).toHaveTextContent(/^widgets$/);
+    expect(factOf(within(read), 'Reads')).toHaveTextContent(/^Unknown$/);
+    expect(factOf(within(read), 'Parameters')).toHaveTextContent(/^None$/);
     expect(within(read).queryByRole('region', { name: 'Parameters given' })).toBeNull();
+    fireEvent.click(within(read).getByRole('button', { name: 'Details' }));
+    expect(factOf(within(read), 'Objects read')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
   });
 
   it('falls back to the action and to Allow when the action declares no wording', async () => {
     const { prompt } = await show({ title: '', message: '', label: undefined });
     expect(prompt.getByRole('heading', { level: 1, name: 'Run remove?' })).toBeVisible();
-    expect(prompt.getByText('Approval applies only to this request. Canceling or closing the window denies it.')).toBeVisible();
+    expect(prompt.queryByText(/Approval applies/)).toBeNull();
     expect(prompt.getByRole('button', { name: 'Allow' })).toBeVisible();
   });
 
@@ -903,9 +933,129 @@ describe('next consent window', () => {
     expectDecision(fetch, false);
   });
 
-  it('says an external agent asked', async () => {
-    const { prompt } = await show({ kind: 'agent' });
-    expect(prompt.getByText('Requested by an external agent.')).toBeVisible();
+  it('says of an agent\'s question who asks, about which object and on which connection', async () => {
+    const { prompt } = await show({ kind: 'agent', target: { ...userRequest.target, Object: 'grafana' } });
+    expect(factOf(prompt, 'Asked by')).toHaveTextContent(/^External agent$/);
+    expect(factOf(prompt, 'Target')).toHaveTextContent(/^grafana$/);
+    expect(factOf(prompt, 'Connection')).toHaveTextContent(/^Sample connection$/);
+    cleanup();
+
+    // Without a name for the connection, or an object, the question says what the host bound to it.
+    const bare = await show({ kind: 'agent', connectionName: '', target: { ...userRequest.target, Object: '' } });
+    expect(factOf(bare.prompt, 'Target')).toHaveTextContent(/^objects\/v1$/);
+    expect(factOf(bare.prompt, 'Connection')).toHaveTextContent(/^connection-42$/);
+  });
+
+  it('draws the id of a connection as an element of its own, never as part of its name', async () => {
+    const target = { ...userRequest.target, Connection: 'c1' };
+    // This connection is called what another one with its id beside it would read as.
+    const imitator = await show({ kind: 'agent', connectionName: 'prod (c1)', target: { ...target, Connection: 'c2' } });
+    expect(factOf(imitator.prompt, 'Connection').querySelector('code')).toBeNull();
+    cleanup();
+
+    const shared = await show({ kind: 'agent', connectionName: 'prod', showConnectionID: true, target });
+    const connection = factOf(shared.prompt, 'Connection');
+    expect(within(connection).getByText('prod', { selector: 'bdi' }).closest('code')).toBeNull();
+    expect(within(connection).getByText('c1', { selector: 'code bdi' })).toBeVisible();
+    await userEvent.setup().click(shared.prompt.getByRole('button', { name: 'Details' }));
+    expect(factOf(shared.prompt, 'Connection ID')).toHaveTextContent(/^c1$/);
+    expect(factOf(shared.prompt, 'Connection name')).toHaveTextContent(/^prod$/);
+    cleanup();
+
+    // Where the host has no name to say, the id stands alone, as an id. A long one keeps both of its ends.
+    const id = `${'h'.repeat(60)}/${'t'.repeat(60)}`;
+    const unnamed = await show({ subject: { name: 'web', kind: '', meta: id }, showConnectionID: true, target: { ...target, Connection: id } });
+    expect(factOf(unnamed.prompt, 'Connection').querySelectorAll('bdi')).toHaveLength(1);
+    expect(factOf(unnamed.prompt, 'Connection').querySelector('code')?.textContent).toMatch(/^h+…t+$/);
+  });
+
+  it('says the scope of the target by the label its contract gives it', async () => {
+    const scoped = (scope: unknown) => ({ ...userRequest.target, Scope: { 'resource-scope': JSON.stringify(scope) } });
+    const { prompt } = await show({ target: scoped([{ dimension: 'namespace', value: 'shop\u202E' }, { dimension: 'connection', value: 'x' }]) });
+    expect(factOf(prompt, 'Namespace')).toHaveTextContent(/^shop⟦U\+202E⟧$/);
+    // A plugin's label never passes for the host's own.
+    expect(prompt.getAllByText('Connection', { selector: 'dt' })).toHaveLength(1);
+    expect(factOf(prompt, 'Scope: connection')).toHaveTextContent(/^x$/);
+    cleanup();
+
+    const agent = await show({ kind: 'agent', target: scoped([{ dimension: 'namespace', value: 'shop' }]) });
+    expect(factOf(agent.prompt, 'Namespace')).toHaveTextContent(/^shop$/);
+    cleanup();
+
+    for (const none of [[], null]) {
+      const bare = await show({ target: scoped(none) });
+      expect(bare.prompt.getAllByRole('term').map(term => term.textContent)).toEqual(['Target', 'Connection', 'Asked by']);
+      cleanup();
+    }
+  });
+
+  it('says the scope of an action on a type, which selects values of each dimension', async () => {
+    const onType = (scope: unknown) => ({ ...userRequest.target, Object: '', Scope: { 'query-scope': typeof scope === 'string' ? scope : JSON.stringify(scope), authority: 'a' } });
+    for (const [constraint, said] of [
+      [{ match: 'oneOf', values: ['shop'] }, 'shop'], [{ match: 'oneOf', values: ['shop', 'web', 'data'] }, '3shopweb+1'],
+      [{ match: 'oneOf', values: [''] }, 'Empty'], [{ match: 'oneOf', values: [] }, 'None'], [{ match: 'any' }, 'All'],
+    ] as const) {
+      for (const kind of ['window', 'agent'] as const) {
+        const { prompt } = await show({ kind, target: onType([{ dimension: 'namespace', ...constraint }]) });
+        expect(factOf(prompt, 'Namespace').textContent).toBe(said);
+        cleanup();
+      }
+    }
+
+    // A scope that is there and cannot be read is never left out.
+    for (const broken of ['{', [{ dimension: 'namespace', match: 'like', values: ['x'] }], [{ dimension: 'namespace', match: 'any', values: ['x'] }], [{ dimension: 'namespace', match: 'oneOf' }],
+      '[{"dimension":"namespace","match":"oneOf","values":["a"],"values":["b"]}]']) {
+      const { prompt } = await show({ target: onType(broken) });
+      expect(factOf(prompt, 'Scope')).toHaveTextContent(/^Unknown$/);
+      cleanup();
+    }
+
+    const instance = await show({ target: { ...userRequest.target, Scope: { 'resource-scope': '{', 'query-scope': '[]' } } });
+    expect(factOf(instance.prompt, 'Scope')).toHaveTextContent(/^Unknown$/);
+  });
+
+  it('names the type of an action on a type as a person reads it, and claims no object that nobody named', async () => {
+    const scope = [{ dimension: 'name', match: 'any' }, { dimension: 'namespace', match: 'oneOf', values: ['shop'] }];
+    const target = (query: unknown) => ({ ...userRequest.target, ResourceType: 'acme:widgets', Object: '', Scope: { 'query-scope': JSON.stringify(query), authority: 'a' } });
+    const typeTarget = { name: 'Widget', idDimension: 'name' };
+    for (const asked of [{ kind: 'window', subject: { name: 'Widget', kind: 'Type', meta: 'prod' } }, { kind: 'agent' }] as const) {
+      const { prompt } = await show({ ...asked, typeTarget, target: target(scope) });
+      expect(factOf(prompt, 'Target')).toHaveTextContent(/^WidgetType$/);
+      expect(factOf(prompt, 'Namespace')).toHaveTextContent(/^shop$/);
+      expect(prompt.queryByText('Name', { selector: 'dt' })).toBeNull();
+      expect(prompt.queryByText('acme:widgets')).toBeNull();
+      // Details keep the id and the whole scope.
+      await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+      expect(prompt.getByRole('group', { name: 'Question' }).parentElement).toHaveTextContent('acme:widgets');
+      cleanup();
+    }
+
+    // Objects that the action does name, and a dimension of any that selects no id, are facts.
+    const named = await show({ typeTarget, target: target([{ dimension: 'name', match: 'oneOf', values: ['web'] }, { dimension: 'namespace', match: 'any' }]) });
+    expect(factOf(named.prompt, 'Name')).toHaveTextContent(/^web$/);
+    expect(factOf(named.prompt, 'Namespace')).toHaveTextContent(/^All$/);
+    cleanup();
+    // A type with no name that can be shown keeps its id.
+    const unnamed = await show({ kind: 'agent', typeTarget: { name: '' }, target: target(scope) });
+    expect(factOf(unnamed.prompt, 'Target')).toHaveTextContent('acme:widgets');
+    expect(factOf(unnamed.prompt, 'Name')).toHaveTextContent(/^All$/);
+  });
+
+  it('says a scope that the host sends with the subject, and one that it could not carry as unknown', async () => {
+    const subject = { name: 'web', kind: '', meta: 'prod' };
+    const { prompt } = await show({ subject: { ...subject, scope: [{ dimension: 'region', value: 'north' }] } });
+    expect(factOf(prompt, 'Region')).toHaveTextContent(/^north$/);
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(factOf(prompt, 'Scope: region')).toHaveTextContent(/^north$/);
+    cleanup();
+    const unknown = await show({ subject: { ...subject, scopeUnknown: true } });
+    expect(factOf(unknown.prompt, 'Scope')).toHaveTextContent(/^Unknown$/);
+  });
+
+  it('describes itself to assistive technology by its message and its facts', async () => {
+    const { prompt } = await show();
+    const described = prompt.getByRole('heading', { level: 1 }).closest('[role=alertdialog]');
+    expect(described).toHaveAccessibleDescription(/The pods of this deployment restart one by one\..*Connection.*Sample connection.*Asked by.*IDE window/);
   });
 
   it('has no close control, no inner modal and no card', async () => {
@@ -959,8 +1109,7 @@ function outline(root: Element) {
   return lines.join('\n');
 }
 
-// What a question that has none of the members a fix run adds (a subject, an origin, a context) looked like on main, before the page had a place for
-// them. Each tree below was written from that page, not from this one, and none is to change with it.
+// What a question looks like that has none of the members a fix run adds (a subject, an origin, a context).
 describe('a question with none of the new members', () => {
   const person = {
     ...request, kind: 'window', sessionID: 'human-window', effect: 'write', label: 'Restart Pods',
@@ -971,9 +1120,9 @@ describe('a question with none of the new members', () => {
     privateChannel(Response.json({ request: person, challenge }));
     render(<ConsentPage Confirm={NextActionConfirm} />);
     expect(outline(await findPrompt())).toMatchInlineSnapshot(`
-      "div aria-describedby="id-1" aria-labelledby="id-2" class="_root" role="alertdialog"
-        header class="_header"
-          div class="_title" id="id-2"
+      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" role="alertdialog"
+        header aria-label="Question" class="_header" data-ov-scroll-region="" role="group"
+          div class="_title" id="id-3"
             h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
               bdi
                 "Restart Deployment grafana?"
@@ -981,11 +1130,35 @@ describe('a question with none of the new members', () => {
             p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
               bdi
                 "The pods of this deployment restart one by one."
+          dl class="_rows" id="id-2"
+            div class="_row"
+              dt
+                svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="box" data-ov-size="16" viewBox="0 0 24 24"
+                "Target"
+              dd
+                span class="Text-module_root" data-ov-tone="default" data-ov-variant="title"
+                  span class="_clip"
+                    bdi
+                      "<img src=x onerror=globalThis.injected=true>"
+            div class="_row"
+              dt
+                svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="server" data-ov-size="16" viewBox="0 0 24 24"
+                "Connection"
+              dd
+                span class="_clip"
+                  bdi
+                    "Sample connection"
+            div class="_row"
+              dt
+                svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="user" data-ov-size="16" viewBox="0 0 24 24"
+                "Asked by"
+              dd
+                "IDE window"
         div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region"
           div class="Disclosure-module_root" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
-                button aria-expanded="false" class="Disclosure-module_trigger" id="id-3" tabindex="0" type="button"
+                button aria-expanded="false" class="Disclosure-module_trigger" id="id-4" tabindex="0" type="button"
                   svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="chevron-right" data-ov-size="16" viewBox="0 0 24 24"
                   span class="Disclosure-module_title"
                     "Details"
@@ -993,9 +1166,9 @@ describe('a question with none of the new members', () => {
           div class="FormActions-module_root" data-ov-part="actions" role="group"
             button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button aria-describedby="id-4" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
+            button aria-describedby="id-5" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
               "Restart Pods"
-              span hidden="" id="id-4"
+              span hidden="" id="id-5"
                 "Wait a moment to enable Restart Pods""
     `);
   });
@@ -1004,9 +1177,9 @@ describe('a question with none of the new members', () => {
     privateChannel(Response.json({ request, challenge }));
     render(<ConsentPage Confirm={NextActionConfirm} />);
     expect(outline(await findDialog())).toMatchInlineSnapshot(`
-      "div aria-describedby="id-1" aria-labelledby="id-2" class="_root" role="alertdialog"
-        header class="_header"
-          div class="_title" id="id-2"
+      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" role="alertdialog"
+        header aria-label="Question" class="_header" data-ov-scroll-region="" role="group"
+          div class="_title" id="id-3"
             h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
               bdi
                 "Detail <img src=x onerror=globalThis.injected=true>"
@@ -1014,17 +1187,41 @@ describe('a question with none of the new members', () => {
             p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
               bdi
                 "This is only a preliminary request to start the connection."
-            p class="Text-module_root" data-ov-tone="muted" data-ov-variant="caption"
-              "Requested by an external agent."
+          dl class="_rows" id="id-2"
+            div class="_row"
+              dt
+                svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="box" data-ov-size="16" viewBox="0 0 24 24"
+                "Target"
+              dd
+                span class="Text-module_root" data-ov-tone="default" data-ov-variant="title"
+                  span class="_clip"
+                    bdi
+                      "<img src=x onerror=globalThis.injected=true>"
+            div class="_row"
+              dt
+                svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="server" data-ov-size="16" viewBox="0 0 24 24"
+                "Connection"
+              dd
+                span class="_clip"
+                  bdi
+                    "Sample connection"
+            div class="_row"
+              dt
+                svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="user" data-ov-size="16" viewBox="0 0 24 24"
+                "Asked by"
+              dd
+                span class="Chip-module_root" data-ov-shape="static" data-ov-tone="warning"
+                  span class="Chip-module_label" data-ov-clip=""
+                    "External agent"
         div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
           div class="Disclosure-module_root" data-ov-open="true" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
-                button aria-controls="id-3" aria-expanded="true" class="Disclosure-module_trigger" id="id-4" tabindex="0" type="button"
+                button aria-controls="id-4" aria-expanded="true" class="Disclosure-module_trigger" id="id-5" tabindex="0" type="button"
                   svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="chevron-right" data-ov-size="16" viewBox="0 0 24 24"
                   span class="Disclosure-module_title"
                     "Details"
-            div aria-labelledby="id-4" class="Disclosure-module_body" data-ov-part="body" id="id-3" role="region"
+            div aria-labelledby="id-5" class="Disclosure-module_body" data-ov-part="body" id="id-4" role="region"
               div class="_details"
                 dl
                   dt
@@ -1032,8 +1229,6 @@ describe('a question with none of the new members', () => {
                   dd
                     strong
                       "Exact action"
-                    br
-                    "Allows the requested action on the target shown below."
                   dt
                     "Action ID"
                   dd
@@ -1060,11 +1255,10 @@ describe('a question with none of the new members', () => {
                     bdi
                       "destructive"
                   dt
-                    "Credential"
+                    "Access credential"
                   dd
                     bdi
                       "host-credential"
-                    " (authenticates access, not a person or client name)"
                   dt
                     "Tool ID"
                   dd
@@ -1075,6 +1269,11 @@ describe('a question with none of the new members', () => {
                   dd
                     bdi
                       "object-incarnation"
+                  dt
+                    "Connection ID"
+                  dd
+                    bdi
+                      "connection-42"
                 h2
                   "Target"
                 pre aria-label="Target" data-ov-selectable="" dir="ltr"
@@ -1108,15 +1307,15 @@ describe('a question with none of the new members', () => {
         footer class="_footer"
           div class="_typed"
             div class="Field-module_root" data-ov-layout="stacked"
-              label class="Field-module_label" data-ov-part="label" for="id-5" id="id-6"
+              label class="Field-module_label" data-ov-part="label" for="id-6" id="id-7"
                 "Type delete to confirm"
-              input autocapitalize="off" autocomplete="off" class="control-module_face TextInput-module_input" data-ov-mono="true" data-ov-width="fill" id="id-5" spellcheck="false" type="text" value=""
+              input autocapitalize="off" autocomplete="off" class="control-module_face TextInput-module_input" data-ov-mono="true" data-ov-width="fill" id="id-6" spellcheck="false" type="text" value=""
           div class="FormActions-module_root" data-ov-part="actions" role="group"
             button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button aria-describedby="id-7" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
+            button aria-describedby="id-8" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
               "Allow"
-              span hidden="" id="id-7"
+              span hidden="" id="id-8"
                 "Wait a moment to enable Allow""
     `);
   });
@@ -1137,8 +1336,6 @@ describe('a question with none of the new members', () => {
             dd
               strong
                 "Exact action"
-              br
-              "Allows the requested action on the target shown below."
             dt
               "Action ID"
             dd
@@ -1165,11 +1362,10 @@ describe('a question with none of the new members', () => {
               bdi
                 "destructive"
             dt
-              "Credential"
+              "Access credential"
             dd
               bdi
                 "host-credential"
-              " (authenticates access, not a person or client name)"
             dt
               "Tool ID"
             dd
@@ -1180,6 +1376,11 @@ describe('a question with none of the new members', () => {
             dd
               bdi
                 "object-incarnation"
+            dt
+              "Connection ID"
+            dd
+              bdi
+                "connection-42"
           h2
             "Target"
           pre aria-label="Target" data-ov-selectable="" dir="ltr"
@@ -1232,7 +1433,7 @@ const fixRun = {
   credentialID: '',
   incarnation: 'incarnation-1',
   target: { Provider: 'sample-plugin', Connection: 'connection-42', ResourceType: 'apps/Deployment', Object: 'grafana', Action: 'scale', Scope: { namespace: 'monitoring' } },
-  subject: { name: 'grafana', kind: 'Deployment', meta: 'Production (connection-42)' },
+  subject: { name: 'grafana', kind: 'Deployment', meta: 'Production' },
   origin: { kind: 'fix', checkID: 'fixture-check', checkVersion: '1.2.0', findingID: 'finding-1', fixID: 'scale-up', evidenceHash: '9f2c0d' },
   context: {
     checkID: 'fixture-check',
@@ -1264,42 +1465,49 @@ async function showWire(wire: Record<string, unknown>) {
 const follows = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 describe('the next window for a question that names its subject', () => {
-  it('names what is acted on in the header, ahead of the message and of the commands', async () => {
+  it('names what is acted on and the connection in the header, ahead of the commands', async () => {
     const { prompt } = await showWire(removal);
-    const subject = prompt.getByRole('group', { name: 'Subject' });
+    const subject = factOf(prompt, 'Target');
     expect(subject.closest('header')).not.toBeNull();
     expect(within(subject).getByText('grafana')).toBeVisible();
-    expect(within(subject).getByText('Deployment · Production (connection-42)')).toBeVisible();
-    expect(follows(prompt.getByRole('heading', { level: 1 }), subject)).toBe(true);
-    expect(follows(subject, prompt.getByText('Deleting it cannot be undone.'))).toBe(true);
+    expect(within(subject).getByText('Deployment')).toBeVisible();
+    expect(factOf(prompt, 'Connection')).toHaveTextContent(/^Production$/);
+    expect(factOf(prompt, 'Connection').closest('header')).not.toBeNull();
+    // The message says what happens, and the facts to what.
+    expect(follows(prompt.getByText('Deleting it cannot be undone.'), subject)).toBe(true);
     expect(follows(subject, prompt.getByRole('button', { name: 'Delete' }))).toBe(true);
   });
 
-  it('says who asks with a mark, in the place of the sentence an agent had', async () => {
+  it('says who asks, and marks an agent', async () => {
     const { prompt } = await showWire(removal);
-    expect(within(prompt.getByRole('group', { name: 'Subject' })).getByText('IDE window')).toBeVisible();
+    expect(factOf(prompt, 'Asked by')).toHaveTextContent(/^IDE window$/);
     cleanup();
 
     const agent = await showWire({ ...removal, kind: 'agent' });
-    expect(within(agent.prompt.getByRole('group', { name: 'Subject' })).getByText('External agent')).toBeVisible();
-    expect(agent.prompt.queryByText('Requested by an external agent.')).toBeNull();
+    expect(within(factOf(agent.prompt, 'Asked by')).getByText('External agent').closest('[data-ov-tone]')).toHaveAttribute('data-ov-tone', 'warning');
   });
 
   it('names a batch by its count and keeps one target by its name', async () => {
     const wire = {
       ...nativeDelete, label: 'Delete', title: 'Delete resources', message: 'Deleting these resources cannot be undone.',
-      subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
+      subject: { name: '2 resources', kind: 'Widget', meta: 'connection-42' },
       argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
     };
     const { prompt } = await showWire(wire);
-    expect(within(prompt.getByRole('group', { name: 'Subject' })).getByText('2 resources of Widget')).toBeVisible();
+    expect(factOf(prompt, 'Target')).toHaveTextContent('2 resourcesWidget');
+    // One scope of every target is said once, and each of several is named.
+    expect(factOf(prompt, 'Scope: scope')).toHaveTextContent(/^test-scope$/);
+    cleanup();
+    const [first, second] = [deleteTarget(1), deleteTarget(2)];
+    second.reference.address.scope[0].value = 'other';
+    const mixed = await showWire({ ...wire, argumentsJSON: deleteArguments([first, second]) });
+    expect(factOf(mixed.prompt, 'Scope: scope')).toHaveTextContent(/^2test-scopeother$/);
   });
 
   it('draws a subject with no kind and no connection as its name alone', async () => {
     const { prompt } = await showWire({ ...removal, subject: { name: 'grafana', kind: '', meta: '' } });
-    const subject = within(prompt.getByRole('group', { name: 'Subject' }));
-    expect(subject.getByText('grafana')).toBeVisible();
-    expect(subject.queryByText('·', { exact: false })).toBeNull();
+    expect(factOf(prompt, 'Target')).toHaveTextContent(/^grafana$/);
+    expect(prompt.queryByText('Connection')).toBeNull();
   });
 
   it('puts the subject and the origin in the details, whole', async () => {
@@ -1309,7 +1517,8 @@ describe('the next window for a question that names its subject', () => {
     const row = (name: string) => details.getByText(name, { selector: 'dt' }).nextElementSibling;
     expect(row('Subject')).toHaveTextContent('grafana');
     expect(row('Subject type')).toHaveTextContent('Deployment');
-    expect(row('Subject connection')).toHaveTextContent('Production (connection-42)');
+    expect(row('Subject connection')).toHaveTextContent(/^Production$/);
+    expect(row('Connection ID')).toHaveTextContent(/^connection-42$/);
     expect(row('Origin')).toHaveTextContent('Fix');
     expect(row('Check')).toHaveTextContent('fixture-check');
     expect(row('Check version')).toHaveTextContent('1.2.0');
@@ -1472,9 +1681,8 @@ describe('the next window for a destructive request that names its subject', () 
 
   it('asks for the verb of the command when the name is too long to be read whole', async () => {
     const name = `${'n'.repeat(99)}x${'y'.repeat(10)}`;
-    const { prompt, field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name } });
+    const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name } });
     expect(field).toHaveAccessibleName('Type delete to confirm');
-    expect(prompt.getByText('…10 more characters')).toBeVisible();
     await user.type(field, name);
     expect(allow).toHaveAttribute('aria-disabled', 'true');
     await user.clear(field);
@@ -1557,8 +1765,7 @@ describe('the next window for an apply', () => {
   it('says the server has not checked the change list, and lists the changes as quoted data', async () => {
     const { prompt } = await showWire(applyRun);
     const why = within(prompt.getByRole('region', { name: 'Why' }));
-    expect(why.getByText('Not checked')).toHaveAttribute('data-ov-role', 'attention');
-    expect(why.getByText('The server has not checked this change.')).toBeVisible();
+    expect(why.getByText('Not checked by server')).toHaveAttribute('data-ov-role', 'attention');
     expect(why.queryByText('Previewed')).toBeNull();
     const [replace, add] = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
     expect(replace).toHaveTextContent('Replace/spec/replicasBefore1After3');
@@ -1571,24 +1778,20 @@ describe('the next window for an apply', () => {
   it('says when a page of a plugin asked, names the plugin as text, and keeps the window\'s own apply as it was', async () => {
     const { prompt } = await showWire({ ...applyRun, title: 'A page of sample-plugin asks to apply changes', pageOf: 'sample\u202eplugin' });
     expect(prompt.getByRole('heading', { level: 1, name: 'A page of sample-plugin asks to apply changes' })).toBeVisible();
-    const asks = prompt.getByRole('group', { name: 'Asked by' });
-    expect(asks).toHaveTextContent('A page of sample⟦U+202E⟧plugin asks.');
-    expect(prompt.getByText('Plugin page')).toBeVisible();
+    expect(factOf(prompt, 'Asked by')).toHaveTextContent('Plugin pagesample⟦U+202E⟧plugin');
     expect(prompt.queryByText('IDE window')).toBeNull();
     cleanup();
 
     const own = await showWire(applyRun);
-    expect(own.prompt.queryByRole('group', { name: 'Asked by' })).toBeNull();
-    expect(own.prompt.getByText('IDE window')).toBeVisible();
+    expect(factOf(own.prompt, 'Asked by')).toHaveTextContent(/^IDE window$/);
   });
 
   it('draws a question whose list the server checked as before', async () => {
     const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined } });
     const why = within(prompt.getByRole('region', { name: 'Why' }));
     expect(why.getByText('Previewed')).toHaveAttribute('data-ov-role', 'info');
-    expect(why.queryByText('Not checked')).toBeNull();
-    expect(why.queryByText('The server has not checked this change.')).toBeNull();
-    expect(why.queryByRole('list', { name: 'The server would also change, or would not keep' })).toBeNull();
+    expect(why.queryByText('Not checked by server')).toBeNull();
+    expect(why.queryByRole('list', { name: 'Server differences' })).toBeNull();
   });
 
   it('lists what the server would store instead beside what was asked for, as quoted data', async () => {
@@ -1599,12 +1802,12 @@ describe('the next window for an apply', () => {
     ];
     const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined, serverChanges } });
     const why = within(prompt.getByRole('region', { name: 'Why' }));
-    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (3)' })).toBeVisible();
-    const [also, dropped, instead] = within(why.getByRole('list', { name: 'The server would also change, or would not keep' })).getAllByRole('listitem');
-    expect(also).toHaveTextContent('Also adds/spec/injectedServer would store');
+    expect(why.getByRole('heading', { level: 3, name: 'Server differences (3)' })).toBeVisible();
+    const [also, dropped, instead] = within(why.getByRole('list', { name: 'Server differences' })).getAllByRole('listitem');
+    expect(also).toHaveTextContent('Also adds/spec/injectedWould store');
     expect(also.textContent).not.toContain('\u202e');
-    expect(dropped).toHaveTextContent('Would not keep/spec/droppedYou asked for"kept"');
-    expect(instead).toHaveTextContent('Stores instead/spec/replicasYou asked for3Server would store1');
+    expect(dropped).toHaveTextContent('Would not keep/spec/droppedAsked"kept"');
+    expect(instead).toHaveTextContent('Stores instead/spec/replicasAsked3Would store1');
     // What was asked for stays a list of its own.
     expect(within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem')).toHaveLength(2);
   });
@@ -1613,15 +1816,15 @@ describe('the next window for an apply', () => {
     const context = { ...applyRun.context, unchecked: undefined };
     const some = await showWire({ ...applyRun, context: { ...context, serverChanges: [{ path: '/a', op: 'add', after: '1' }], omittedServerChanges: 5 } });
     let why = within(some.prompt.getByRole('region', { name: 'Why' }));
-    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (6)' })).toBeVisible();
+    expect(why.getByRole('heading', { level: 3, name: 'Server differences (6)' })).toBeVisible();
     expect(why.getByText('+5 more not shown')).toBeVisible();
     cleanup();
 
     const none = await showWire({ ...applyRun, context: { ...context, omittedServerChanges: 2 } });
     why = within(none.prompt.getByRole('region', { name: 'Why' }));
-    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (2)' })).toBeVisible();
+    expect(why.getByRole('heading', { level: 3, name: 'Server differences (2)' })).toBeVisible();
     expect(why.getByText('+2 more not shown')).toBeVisible();
-    expect(why.queryByRole('list', { name: 'The server would also change, or would not keep' })).toBeNull();
+    expect(why.queryByRole('list', { name: 'Server differences' })).toBeNull();
   });
 });
 
@@ -1932,13 +2135,12 @@ describe('the next window for a question that is long', () => {
     const message = `${'m'.repeat(300)}${'n'.repeat(500)}`;
     const subject = { name: 'grafana', kind: 'k'.repeat(60), meta: 'c'.repeat(80) };
     const prompt = await opening({ ...fixRun, title, message, subject });
-    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent(/^t{120}$/);
-    expect(prompt.getByText('…30 more characters')).toBeVisible();
+    // The title and the facts are whole in the page, which clips each at two lines.
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent(title);
     expect(prompt.getByText('m'.repeat(300))).toBeVisible();
     expect(prompt.getByText('…500 more characters')).toBeVisible();
-    // The kind is cut at 48 and the connection at 72, apart: a long kind never takes the connection's place in the line.
-    expect(prompt.getByText(`${'k'.repeat(48)} · ${'c'.repeat(72)}`)).toBeVisible();
-    expect(prompt.getByText('…20 more characters')).toBeVisible();
+    expect(factOf(prompt, 'Target')).toHaveTextContent(`grafana${'k'.repeat(60)}`);
+    expect(factOf(prompt, 'Connection')).toHaveTextContent('c'.repeat(80));
 
     await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
     expect(prompt.getAllByText(title).length).toBeGreaterThan(0);
@@ -1948,22 +2150,20 @@ describe('the next window for a question that is long', () => {
   });
 
   it('never cuts in the middle of a pair', async () => {
-    const prompt = await opening({ ...fixRun, title: `${'t'.repeat(119)}😀${'u'.repeat(5)}` });
-    const heading = prompt.getByRole('heading', { level: 1 });
-    // A cut at 120 would leave the first half of the pair: the pair stays out, and is counted as the two units it is.
-    expect(heading).toHaveTextContent(/^t{119}$/);
+    const prompt = await opening({ ...fixRun, message: `${'m'.repeat(299)}😀${'n'.repeat(5)}` });
+    // A cut at 300 would leave the first half of the pair: the pair stays out, and is counted as the two units it is.
+    expect(prompt.getByText('m'.repeat(299))).toBeVisible();
     expect(prompt.getByText('…7 more characters')).toBeVisible();
-    expect(heading.textContent).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
-    expect(heading.textContent).not.toContain('⟦');
   });
 
-  it('draws a question that names no subject, an origin or a context in full, as it always was', async () => {
+  it('cuts the message of a question about a target, an agent\'s too, and draws one about none in full', async () => {
     const message = 'm'.repeat(1200);
-    privateChannel(Response.json({ request: { ...request, kind: 'window', effect: 'write', title: 't'.repeat(300), message }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
-    const prompt = within(await findPrompt());
-    expect(prompt.getByText(message)).toBeVisible();
-    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent('t'.repeat(300));
+    const agent = await opening({ ...request, message });
+    expect(agent.getByText('…900 more characters')).toBeVisible();
+    cleanup();
+
+    const settings = await opening({ ...request, stage: 'settings', kind: 'window', effect: 'write', message });
+    expect(settings.getByText(message)).toBeVisible();
     expect(document.querySelector('[data-cut]')).toBeNull();
   });
 });
@@ -2006,6 +2206,9 @@ it.each([
   { problem: 'a count of server changes that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, omittedServerChanges: 1 } } },
   { problem: 'server changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, serverChanges: [{ path: '/a', op: 'add' }] } } },
   { problem: 'server changes beside a mark that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, serverChanges: [{ path: '/a', op: 'add' }] } } },
+  { problem: 'a scope entry without a dimension', overrides: { subject: { ...fixRun.subject, scope: [{ value: 'x' }] } } },
+  { problem: 'a scope that is both given and unknown', overrides: { subject: { ...fixRun.subject, scope: [{ dimension: 'a', value: 'x' }], scopeUnknown: true } } },
+  { problem: 'a mark for the id that is not true', overrides: { showConnectionID: false } },
   { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
   { problem: 'an empty page origin', overrides: { pageOf: '' } },
   { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },
@@ -2038,70 +2241,66 @@ it('reads an instant with any number of digits of fraction, and an offset', asyn
 
 describe('the next window for what depends on the target of a destructive request', () => {
   const counted = { total: { n: 5 }, byType: [{ type: 'Pod', n: 3 }, { type: 'ReplicaSet', n: 2 }] };
+  const front = (prompt: BoundFunctions<typeof queries>) => factOf(prompt, 'Dependents');
+  /** The one line of the front, and the row of the details that says the rest. */
   const section = async (counts: unknown, wire: Record<string, unknown> = removal) => {
     const { prompt } = await showWire({ ...wire, dependentCounts: counts });
-    return { prompt, dependents: within(prompt.getByRole('region', { name: 'Dependents' })) };
+    const line = front(prompt);
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    await person().click(prompt.getByRole('button', { name: 'Details' }));
+    return { prompt, line, details: factOf(prompt, 'Counted by the graph') };
   };
 
-  it('says how many resources depend on the one target, by type, in a section ahead of the details', async () => {
-    const { prompt, dependents } = await section(counted);
-    expect(dependents.getByRole('heading', { level: 2, name: 'Dependents' })).toBeVisible();
-    expect(dependents.getByText('The graph counted 5 dependency links to this.')).toBeVisible();
-    expect(dependents.getByText('Counted when this was asked. A resource may be counted more than once.')).toBeVisible();
-    const types = within(dependents.getByLabelText('Dependents by type')).getByRole('list');
+  it('says how many resources depend on the one target, by type, on one line ahead of the details', async () => {
+    const { prompt, line, details } = await section(counted);
+    expect(line).toHaveTextContent(/^5Pod 3ReplicaSet 2$/);
+    expect(follows(line, prompt.getByRole('button', { name: 'Details' }))).toBe(true);
+    expect(details).toHaveTextContent('5 dependency links');
+    expect(details).toHaveTextContent('Counted when asked. A resource can count twice.');
+    const types = within(details).getByRole('list', { name: 'Dependents by type' });
     expect(types).toHaveTextContent('Pod: 3');
     expect(types).toHaveTextContent('ReplicaSet: 2');
-    expect(dependents.queryByText('Not counted')).toBeNull();
-    expect(follows(dependents.getByRole('heading', { level: 2 }), prompt.getByRole('button', { name: 'Details' }))).toBe(true);
-    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('says that the graph gave no count, and never that nothing depends on the target', async () => {
-    const { dependents } = await section({ reason: 'notCounted' });
-    expect(dependents.getByText('The graph gave no count of what depends on this, so nothing can be said about it.')).toBeVisible();
-    expect(dependents.getByText('Not counted')).toBeVisible();
-    expect(dependents.queryByText(/counted no dependency/)).toBeNull();
-    expect(dependents.queryByText(/Counted when this was asked/)).toBeNull();
-    expect(dependents.queryByRole('list')).toBeNull();
+  it('says that the count is unknown, and never that nothing depends on the target', async () => {
+    const { line, details } = await section({ reason: 'notCounted' });
+    expect(line).toHaveTextContent(/^Unknown$/);
+    expect(line.querySelector('[data-ov-glyph=circle-help]')).not.toBeNull();
+    expect(details).toHaveTextContent(/^Unknown: no count from the graph$/);
   });
 
   it('says none only for a graph that read everything, and never for one that did not', async () => {
     const exact = await section({ total: { n: 0 } });
-    expect(exact.dependents.getByText('The graph counted no dependency links to this.')).toBeVisible();
-    expect(exact.dependents.queryByText('Partly counted')).toBeNull();
+    expect(exact.line).toHaveTextContent(/^None$/);
     cleanup();
     const partial = await section({ total: { n: 0 }, partial: true });
-    expect(partial.dependents.getByText('The graph counted no dependency links to this. The graph does not cover everything that could depend on this.')).toBeVisible();
-    expect(partial.dependents.getByText('Partly counted')).toBeVisible();
+    expect(partial.line).toHaveTextContent(/^Unknown$/);
+    expect(partial.details).toHaveTextContent('Unknown: none found, not everything was read');
+    cleanup();
+    const some = await section({ total: { n: 1 }, partial: true });
+    expect(some.line).toHaveTextContent(/^At least 1$/);
+    expect(some.details).toHaveTextContent('At least 1 dependency link; not everything was read');
   });
 
   it('says at least when a bound stopped the count, for the total and for a type', async () => {
-    const { dependents } = await section({ total: { n: 50000, atLeast: true }, byType: [{ type: 'Pod', n: 50000, atLeast: true }], omittedTypes: 2 });
-    expect(dependents.getByText('The graph counted at least 50000 dependency links to this.')).toBeVisible();
-    expect(dependents.getByLabelText('Dependents by type')).toHaveTextContent('Pod: at least 50000');
-    expect(dependents.getByText('+2 more not shown')).toBeVisible();
+    const { line, details } = await section({ total: { n: 50000, atLeast: true }, byType: [{ type: 'Pod', n: 50000, atLeast: true }], omittedTypes: 2 });
+    expect(line).toHaveTextContent(/^At least 50000Pod\+2$/);
+    expect(details).toHaveTextContent('Pod: at least 50000');
+    expect(within(details).getByText('+2 more not shown')).toBeVisible();
   });
 
-  it('draws a type name as quoted data, escaped, and never inside a sentence of the host', async () => {
-    const { dependents } = await section({ total: { n: 1 }, byType: [{ type: `Pod\u202E${inert}`, n: 1 }] });
-    const quoted = dependents.getByLabelText('Dependents by type').closest('blockquote');
-    expect(quoted).not.toBeNull();
-    expect(quoted).toHaveTextContent(`Pod⟦U+202E⟧${inert}: 1`);
+  it('draws a type name as data in a box of its own, escaped', async () => {
+    const { line, details } = await section({ total: { n: 1 }, byType: [{ type: `Pod\u202E${inert}`, n: 1 }] });
+    expect(line.querySelector('[data-ov-shape=static]')).toHaveTextContent(`Pod⟦U+202E⟧${inert} 1`);
+    expect(details).toHaveTextContent(`Pod⟦U+202E⟧${inert}: 1`);
     expect(document.body.querySelector('img')).toBeNull();
-    expect(dependents.getByText('The graph counted 1 dependency link to this.')).toBeVisible();
   });
 
   it('draws the question as it was when the member is absent', async () => {
     const { prompt } = await showWire(removal);
-    expect(prompt.queryByRole('region', { name: 'Dependents' })).toBeNull();
+    expect(prompt.queryByText('Dependents')).toBeNull();
     await person().click(prompt.getByRole('button', { name: 'Details' }));
     expect(prompt.queryByText('Counted by the graph')).toBeNull();
-  });
-
-  it('puts the same counts in the rows of the details', async () => {
-    const { prompt } = await section(counted);
-    await person().click(prompt.getByRole('button', { name: 'Details' }));
-    expect(prompt.getByText('Counted by the graph', { selector: 'dt' }).nextElementSibling).toHaveTextContent('The graph counted 5 dependency links to this.');
   });
 
   it.each([
@@ -2147,15 +2346,14 @@ describe('the next window for what depends on the target of a destructive reques
 
     it('shows the count of the one target beside its exact list, outside the details as well', async () => {
       const { prompt } = await showWire(single(counted));
-      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('The graph counted 5 dependency links to this.')).toBeVisible();
+      expect(front(prompt)).toHaveTextContent(/^5Pod 3/);
       await person().click(prompt.getByRole('button', { name: 'Details' }));
-      expect(prompt.getByText('Counted by the graph', { selector: 'dt' }).nextElementSibling).toHaveTextContent('The graph counted 5 dependency links to this.');
+      expect(factOf(prompt, 'Counted by the graph')).toHaveTextContent('5 dependency links');
     });
 
     it('says the graph gave no count for a target that has none, and never reads it as none', async () => {
       const { prompt } = await showWire(single({ reason: 'notCounted' }));
-      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText(/gave no count/)).toBeVisible();
-      expect(prompt.queryByText(/counted no dependency/)).toBeNull();
+      expect(front(prompt)).toHaveTextContent(/^Unknown$/);
     });
 
     it('keeps the counts of each target of several with the target, in the details', async () => {
@@ -2165,8 +2363,8 @@ describe('the next window for what depends on the target of a destructive reques
       });
       await person().click(prompt.getByRole('button', { name: 'Details' }));
       const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
-      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
-      expect(targets[1]).toHaveTextContent('The graph gave no count of what depends on this');
+      expect(targets[0]).toHaveTextContent('5 dependency links');
+      expect(targets[1]).toHaveTextContent('Unknown: no count from the graph');
     });
 
     it('says, ahead of the details, how many of several targets have dependents, and never adds an uncounted target up as none', async () => {
@@ -2179,9 +2377,7 @@ describe('the next window for what depends on the target of a destructive reques
           evidence({ total: { n: 0 }, partial: true }, 4),
         ]),
       });
-      const section = within(prompt.getByRole('region', { name: 'Dependents' }));
-      expect(section.getByText('At least 1 of 4 targets have dependency links; 2 not counted in full.')).toBeVisible();
-      expect(section.getByText('Counted when this was asked. A resource may be counted more than once.')).toBeVisible();
+      expect(front(prompt)).toHaveTextContent(/^At least 1 of 4 targets · 2 incomplete$/);
       expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
     });
 
@@ -2190,14 +2386,12 @@ describe('the next window for what depends on the target of a destructive reques
         ...nativeDelete,
         argumentsJSON: deleteArguments([evidence({ reason: 'notCounted' }), evidence({ reason: 'notCounted' }, 2)]),
       });
-      const section = within(prompt.getByRole('region', { name: 'Dependents' }));
-      expect(section.getByText('No targets could be assessed.')).toBeVisible();
-      expect(section.queryByText(/0 of 2/)).toBeNull();
+      expect(front(prompt)).toHaveTextContent(/^Unknown$/);
     });
 
     it('says everything that was counted as it is, without a mark for what was not', async () => {
       const { prompt } = await showWire({ ...nativeDelete, argumentsJSON: deleteArguments([evidence(counted), evidence({ total: { n: 2 } }, 2)]) });
-      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('2 of 2 targets have dependency links.')).toBeVisible();
+      expect(front(prompt)).toHaveTextContent(/^2 of 2 targets$/);
     });
 
     it('still says the plugin gave no evidence when only the graph counted', async () => {
@@ -2205,7 +2399,7 @@ describe('the next window for what depends on the target of a destructive reques
       await person().click(prompt.getByRole('button', { name: 'Details' }));
       const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
       expect(targets[0]).toHaveTextContent('Deletion evidence unavailable.');
-      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
+      expect(targets[0]).toHaveTextContent('5 dependency links');
     });
 
     it('refuses evidence whose count is malformed', async () => {
@@ -2226,9 +2420,9 @@ describe('the next window for what depends on the target of a destructive reques
       ]));
       await person().click(prompt.getByRole('button', { name: 'Details' }));
       const targets = prompt.getByRole('list', { name: 'Affected targets' }).children;
-      expect(targets[0]).toHaveTextContent('The graph counted 5 dependency links to this.');
-      expect(targets[1]).toHaveTextContent('The graph gave no count of what depends on this');
-      expect(within(prompt.getByRole('region', { name: 'Dependents' })).getByText('At least 1 of 2 targets have dependency links; 1 not counted in full.')).toBeVisible();
+      expect(targets[0]).toHaveTextContent('5 dependency links');
+      expect(targets[1]).toHaveTextContent('Unknown: no count from the graph');
+      expect(front(prompt)).toHaveTextContent(/^At least 1 of 2 targets · 1 incomplete$/);
     });
 
     it('refuses a count on the target of a batch that is not destructive', async () => {
@@ -2412,6 +2606,15 @@ describe('window height', () => {
         return { height, width: 460, x: 0, y: 0, top: 0, left: 0, right: 460, bottom: height, toJSON: () => ({}) };
       });
     }
+
+    it('counts a header that the window is too short for', async () => {
+      layout({ collapsed: 40, open: 400 });
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function scrollHeight(this: Element) {
+        return this.localName === 'header' ? 260 : 0;
+      });
+      // The page less the scroller's slack, and the 260 px of a header that has none of them.
+      expect(windowCalls(await drawn(NextActionConfirm))).toEqual([sizeCall(renderedURL, 460)]);
+    });
 
     it('reports the height its content needs, and a new one each time the details open or close', async () => {
       layout({ collapsed: 40, open: 400.4 });

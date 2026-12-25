@@ -126,6 +126,8 @@ type Manager interface {
 	PreviewRegistryTheme(ctx context.Context, pluginID string, selection RegistryThemeSelection) ([]json.RawMessage, error)
 	// ThemeAppearance reads the confirmed policy without copying colors.
 	ThemeAppearance(id string) ThemeMaterialPolicy
+	// BuiltinTheme is the built-in theme that stands for id where only those can be drawn, of the scheme if it is set.
+	BuiltinTheme(id, scheme string) string
 	ConfirmThemeAppearance(id, revision string, selection hostsettings.ThemeSelection, admitted bool) bool
 	ReportThemeRefusals(ownerID, revision string, refusals []ThemeVariantRefusal)
 	// GetRailLayout, MoveRailEntry and SetRailEntryHidden are the order of the window's rail (manager_rail.go): one for every window, kept by the host.

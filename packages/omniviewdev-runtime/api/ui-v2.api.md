@@ -155,6 +155,7 @@ export interface ActionOrigin {
 export type ActionOutcome = {
     readonly status: 'ok';
     readonly value: Value;
+    readonly activityId?: string;
 } | {
     readonly status: 'error';
     readonly code: string;

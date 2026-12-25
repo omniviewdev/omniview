@@ -258,6 +258,8 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 type sourcePart struct {
 	// scope is the scope of a list.
 	scope resourcev2.QueryScope
+	// named are the keys of the rows, for a list that names them by their IDs (namedRowKeys), and nil for any other.
+	named map[string]struct{}
 	// object is the one object, with its phase in what the session holds, and nil for a list. The session's lock guards the phase.
 	object *sourceObject
 }
@@ -269,9 +271,22 @@ func (v *sourceView) holds(header *sourceMemberHeader) bool {
 		return true
 	case v.part.object != nil:
 		return header.key == v.part.object.key && v.part.object.phase == viewdata.PhaseReady
+	case v.part.named != nil:
+		_, named := v.part.named[header.key]
+		return named
 	default:
 		return addressWithinScope(header.reference.Address, v.part.scope)
 	}
+}
+
+// selects says that a reference is of a row of the list that the reader asked for.
+func (p *sourcePart) selects(ref resourcev2.ResourceReference) bool {
+	if p.named == nil {
+		return addressWithinScope(ref.Address, p.scope)
+	}
+	key, err := sourceReferenceKey(ref)
+	_, named := p.named[key]
+	return err == nil && named
 }
 
 // rowsLocked are the rows of the session that the reader asked for, and how many there are. The caller holds the session's lock.
@@ -284,6 +299,13 @@ func (v *sourceView) rowsLocked() (iter.Seq[sourceMember], int) {
 		members = map[string]sourceMember{}
 		if member := v.session.members[object.key]; member.header != nil {
 			members[object.key] = member
+		}
+	} else if named := v.part.named; named != nil {
+		members = make(map[string]sourceMember, len(named))
+		for key := range named {
+			if member := v.session.members[key]; member.header != nil {
+				members[key] = member
+			}
 		}
 	}
 	count := 0
@@ -307,7 +329,7 @@ func (v *sourceView) changesOfPartLocked(members []sourceMember, refs []resource
 	object := v.part.object
 	if object == nil {
 		members = slices.DeleteFunc(slices.Clone(members), func(member sourceMember) bool { return !v.holds(member.header) })
-		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !addressWithinScope(ref.Address, v.part.scope) })
+		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !v.part.selects(ref) })
 		return members, refs, len(members)+len(refs) != 0
 	}
 	refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool {
@@ -342,11 +364,15 @@ func (v *sourceView) object() *sourceObject {
 	return v.session.object
 }
 
-// lostObjectLocked says that a list that was read again no longer holds the one object of the view, and says that rows are missing: it cannot tell whether the object is gone. The caller
-// holds the session's lock.
-func (v *sourceView) lostObjectLocked() bool {
+// lostRowLocked says that a list that was read again no longer holds the one object of the view, or a row that the view names, and says that rows are missing: it cannot tell whether the row
+// is gone. The caller holds the session's lock.
+func (v *sourceView) lostRowLocked() bool {
 	s := v.session
-	return v.part.object != nil && s.status.State == sourceStateFollowing && s.members[v.part.object.key].header == nil &&
+	lost := !s.holdsRowsLocked(v.part.named)
+	if v.part.object != nil {
+		lost = s.members[v.part.object.key].header == nil
+	}
+	return lost && s.status.State == sourceStateFollowing &&
 		s.provenance != nil && s.provenance.coverage.Enumeration != resourcev2.EnumerationExhausted
 }
 
@@ -1102,7 +1128,7 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 }
 
 func (v *sourceView) syncLocked(reason string) {
-	if v.part != nil && (v.session.status.State == sourceStateFailed || v.lostObjectLocked()) {
+	if v.part != nil && (v.session.status.State == sourceStateFailed || v.lostRowLocked()) {
 		v.leaveLocked()
 		return
 	}

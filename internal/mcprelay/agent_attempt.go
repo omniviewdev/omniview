@@ -160,8 +160,10 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	if !confirm {
 		return ctx, nil
 	}
+	// Without a name for the connection the question says its id.
+	req.ShowConnectionID = req.ConnectionID != ""
 	if attempt.connection != nil {
-		req.ConnectionName = r.shownName(ctx, tool, *attempt.connection)
+		req.ConnectionName, req.ShowConnectionID = r.askedName(ctx, tool, *attempt.connection)
 	}
 	return ctx, r.askConsent(ctx, req, approve)
 }

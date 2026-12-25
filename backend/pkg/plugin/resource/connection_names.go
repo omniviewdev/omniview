@@ -618,6 +618,18 @@ func (c *controller) connectionNameOf(pluginID, connectionID string) string {
 	return ""
 }
 
+// connectionNamesOf is what a window calls every listed connection of a plugin, by id.
+func (c *controller) connectionNamesOf(pluginID string) map[string]string {
+	c.connsMu.RLock()
+	listed := c.connections[pluginID]
+	c.connsMu.RUnlock()
+	names := make(map[string]string, len(listed))
+	for _, connection := range listed {
+		names[connection.ID] = c.displayedName(pluginID, connection.ID, connection.Name)
+	}
+	return names
+}
+
 // displayedStatus is the answer of a start or a check as a window reads it.
 func (c *controller) displayedStatus(pluginID string, status types.ConnectionStatus) types.ConnectionStatus {
 	if status.Connection != nil {
