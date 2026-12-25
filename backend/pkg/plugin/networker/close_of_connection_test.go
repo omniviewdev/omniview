@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -36,7 +37,7 @@ func TestTheForwardsOfOneConnectionAreClosed(t *testing.T) {
 		"other connection": {pluginID: "p", connectionID: "d"},
 		"other plugin":     {pluginID: "q", connectionID: "c"},
 	}}
-	c.CloseSessionsOf("p", "c")
+	require.NoError(t, c.CloseSessionsOf("p", "c"))
 	require.ElementsMatch(t, []string{"one", "two"}, provider.closed)
 	require.Zero(t, c.CountSessions("p", "c"))
 	require.Equal(t, 1, c.CountSessions("p", "d"))
@@ -56,7 +57,7 @@ func (p *overtaken) StartPortForwardSession(*sdktypes.PluginContext, networker.P
 func TestAForwardOvertakenByAMoveIsNotKept(t *testing.T) {
 	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: nil}
 	c := &controller{logger: logging.NewNop(), resourceClient: listed{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
-	provider.during = func() { c.CloseSessionsOf("p", "c") }
+	provider.during = func() { assert.NoError(t, c.CloseSessionsOf("p", "c")) }
 
 	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
 
@@ -80,7 +81,7 @@ func TestAForwardWhoseConnectionMovedDuringItsLookupIsNotKept(t *testing.T) {
 	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: func() {}}
 	lookup := movingLookup{listed: listed{}, during: nil}
 	c := &controller{logger: logging.NewNop(), clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
-	lookup.during = func() { c.CloseSessionsOf("p", "c") }
+	lookup.during = func() { assert.NoError(t, c.CloseSessionsOf("p", "c")) }
 	c.resourceClient = lookup
 
 	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
