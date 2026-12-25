@@ -1,4 +1,5 @@
 import type { DataTableRowButton, MenuItem, MenuSource } from '@omniviewdev/kit';
+import { ROW_BUTTON_LIMIT } from './pageButtons';
 import { unplaced } from './unplaced';
 
 // The buttons a person added to the rows of a list. A button is an item of the row's own menu, drawn on every row: a press asks that menu for it, so what runs, what is asked first and why something cannot run are the menu's.
@@ -6,7 +7,6 @@ import { unplaced } from './unplaced';
 /** A button a person can add: `id` is what their choice keeps, `item` the item of the row's menu that a press runs (`page:<id>` for one of the page's own, whatever place the menu gives it). */
 export type OfferedRowButton = Omit<DataTableRowButton, 'disabled'> & { readonly item: string };
 
-export const ROW_BUTTON_LIMIT = 4;
 /** The offered buttons the person chose, in their order. A choice that is not offered now is kept in the layout and not drawn. */
 export function chosenButtons(offered: readonly OfferedRowButton[], chosen: readonly string[] | undefined): readonly OfferedRowButton[] {
   return (chosen ?? []).flatMap((id) => offered.find((button) => button.id === id) ?? []).slice(0, ROW_BUTTON_LIMIT);

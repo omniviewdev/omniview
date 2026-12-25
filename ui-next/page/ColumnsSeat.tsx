@@ -2,7 +2,8 @@ import { ChooserPanel, ColumnChooser, type ColumnChooserColumn, type DataTableCo
 import { createContext, useContext, useMemo } from 'react';
 import type { ListFilterCatalog, ListFilterField } from '@omniviewdev/runtime/ui/pages/v1';
 import styles from './ListPage.module.css';
-import { ROW_BUTTON_LIMIT, type OfferedRowButton } from './rowButtons';
+import { ROW_BUTTON_LIMIT } from './pageButtons';
+import type { OfferedRowButton } from './rowButtons';
 
 // The seat of the Columns command, at the end of the toolbar lane (`ListPage.tsx`, `COLUMNS_SLOT`). The lane is drawn by the filter bar, which the page makes before it knows the table's columns, so the seat is one constant element and
 // the command it holds reads what it needs from the list that draws it: the table's columns, the person's layout, how to change it and where the rows could offer more.
