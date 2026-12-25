@@ -2,8 +2,10 @@ package signals_test
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -83,5 +85,78 @@ func TestAProviderThatNeverAnswersStillEndsTheRead(t *testing.T) {
 		require.Equal(t, signals.StatusFailed, answer.Frames[0].Meta.Status)
 		require.LessOrEqual(t, time.Since(started), hub.CoalesceDelay+hub.MetricDeadline+hub.DeadlineGrace)
 		close(release)
+	})
+}
+
+// A metrics source that is slow to answer is waited for, longer than the description of a source is.
+func TestAMetricsReadIsGivenFifteenSeconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu")
+		warm(t, h)
+		fake.OnQuery(func(ctx context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+			require.Equal(t, 15*time.Second, q.Deadline)
+			advance(10 * time.Second)
+			return echo(ctx, q)
+		})
+
+		answer := mustQuery(t, h, current("a", "cpu"))
+
+		require.Equal(t, signals.StatusOK, answer.Frames[0].Meta.Status)
+	})
+}
+
+func TestADescriptionOfASourceStillEndsAfterFiveSeconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu")
+		release := make(chan struct{})
+		fake.OnDescribe(func(context.Context, signals.DescribeRequest) (signals.Catalog, error) {
+			<-release
+			return signals.Catalog{}, nil
+		})
+		started := time.Now()
+
+		_, _ = h.Catalog(t.Context(), host(), catalogRequest(connection))
+
+		require.Equal(t, hub.CoalesceDelay+5*time.Second+hub.DeadlineGrace, time.Since(started))
+		close(release)
+	})
+}
+
+// Every slot that a source that does not answer could hold is one that another source waits for.
+func TestOneSlowSourceLeavesSlotsForAnother(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu")
+		_, err := h.Catalog(t.Context(), host(), catalogRequest("slow"))
+		require.NoError(t, err)
+		warm(t, h)
+		release := make(chan struct{})
+		var held atomic.Int32
+		fake.OnQuery(func(ctx context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+			if q.Connection == "slow" {
+				held.Add(1)
+				<-release
+			}
+			return echo(context.WithoutCancel(ctx), q)
+		})
+		var waiting []<-chan queryReply
+		for i := range hub.MaxJobs {
+			q := current("a", "cpu")
+			q.Subjects = []signals.QuerySubject{hubtest.Subject(hubtest.Alpha, "slow", "pods", fmt.Sprint(i))}
+			waiting = append(waiting, start(t.Context(), h, host(), q))
+			synctest.Wait()
+			advance(hub.CoalesceDelay + hub.DispatchInterval)
+		}
+		require.EqualValues(t, hub.MaxSourceJobs, held.Load())
+		require.Less(t, hub.MaxSourceJobs, hub.MaxJobs)
+		started := time.Now()
+
+		answer := mustQuery(t, h, current("a", "cpu"))
+
+		require.Equal(t, signals.StatusOK, answer.Frames[0].Meta.Status)
+		require.LessOrEqual(t, time.Since(started), hub.CoalesceDelay+hub.DispatchInterval)
+		close(release)
+		for _, reply := range waiting {
+			<-reply
+		}
 	})
 }
