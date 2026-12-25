@@ -752,18 +752,18 @@ describe('the focus on a row\'s button when the row goes', () => {
 
 describe('a row that stands for the problems of one owner', () => {
   const FOLDED = condition('group:g1', {
-    label: 'Image cannot be pulled', target: 'web · 3 Pods', subject: undefined, group: { id: 'g1', count: 3, owner: 'web', things: 'Pods', open: false },
+    label: 'Cannot start', target: 'web · 3 Widgets', subject: undefined, group: { id: 'g1', count: 3, owner: 'web', things: 'Widgets', open: false },
   });
 
   it('is opened by its button and by its row, and by the keyboard, and counts as its problems', async () => {
     const { user, problems, view } = mount([FOLDED, ERROR]);
-    const button = screen.getByRole('button', { name: 'List the 3 Pods of web' });
+    const button = screen.getByRole('button', { name: 'List the 3 Widgets of web' });
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(footer(view.container)).toContain('4 problems');
 
     button.focus();
     await user.keyboard('{Enter}');
-    await user.click(screen.getByText('web · 3 Pods'));
+    await user.click(screen.getByText('web · 3 Widgets'));
     expect(problems.toggled).toEqual(['g1', 'g1']);
   });
 });

@@ -101,6 +101,11 @@
     align-items: center;
   }
 
+  /* In a table the buttons are in a box, so the cell cannot give its padding back to them: the box takes the cell's line and the buttons reach into the padding, as in Operations. Else a row of two is 32 px beside rows of 24. */
+  .view td > .actions {
+    block-size: var(--ov-lh-16);
+  }
+
   /* The full sentence of a condition, for a screen reader: in the cell and read, never drawn. It takes no room and holds no focus. */
   .description {
     position: absolute;

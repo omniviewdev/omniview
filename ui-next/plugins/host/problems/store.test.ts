@@ -480,7 +480,7 @@ describe('what bounds a read and a publication', () => {
 
 describe('the problems of one owner, which the host folds into one row', () => {
   const head = (id: string, members: number): Row => row(id, {
-    label: 'Image cannot be pulled', targetName: id, members, group: 'g1', typeName: 'Pod', labels: { owner: 'web', ownerKind: 'Set' },
+    label: 'Cannot start', targetName: id, members, group: 'g1', typeName: 'Widget', labels: { owner: 'web', ownerKind: 'Set' },
   });
 
   it('is one row that says how many of what, under one key while the members come and go', async () => {
@@ -490,13 +490,13 @@ describe('the problems of one owner, which the host folds into one row', () => {
     expect(of.asked[0].fold).toBe(true);
     await of.asked[0].reply(answer([head('web-b', 2)], { total: 2 }));
     const [before] = store.getSnapshot().rows;
-    expect([before.key, before.target, before.group]).toEqual(['group:g1', 'web · 2 Pods', { id: 'g1', count: 2, owner: 'web', things: 'Pods', open: false }]);
+    expect([before.key, before.target, before.group]).toEqual(['group:g1', 'web · 2 Widgets', { id: 'g1', count: 2, owner: 'web', things: 'Widgets', open: false }]);
 
     of.change();
     // A member whose name sorts first joins: the host now lists the row under it.
     await of.asked[1].reply(answer([head('web-a', 3)], { total: 3 }));
     const [after] = store.getSnapshot().rows;
-    expect([after.key, after.target]).toEqual(['group:g1', 'web · 3 Pods']);
+    expect([after.key, after.target]).toEqual(['group:g1', 'web · 3 Widgets']);
   });
 
   it('opens into its members, which follow it, and closes at once', async () => {
