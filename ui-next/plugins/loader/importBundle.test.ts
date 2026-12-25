@@ -120,7 +120,8 @@ describe('importBundle', () => {
     let declares = '';
     const refused = async (page: ActionPage & RunPage) => {
       await expect(page.act({ pluginID, request })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-      await expect(page.run({ pluginID, request })).resolves.toEqual({ status: 'denied' });
+      // Nobody was asked, so it is no decline: a person can leave the page while a run of it goes on, whose next call is refused so.
+      await expect(page.run({ pluginID, request })).resolves.toMatchObject({ status: 'error', code: 'FORBIDDEN' });
     };
 
     files[entryUrl(pluginID)] = { body: 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("act",m.callAction);e("run",m.runAction)}],execute:function(){}}});' };
