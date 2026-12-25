@@ -1,0 +1,34 @@
+@layer ov.shell {
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8) var(--ov-spacing-16);
+    min-width: 0;
+    min-height: var(--ov-control-height);
+  }
+
+  .row + .row {
+    padding-block-start: var(--ov-spacing-8);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .name,
+  .more,
+  .choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .name {
+    flex: 1 1 180px;
+    overflow-wrap: anywhere;
+  }
+
+  .more {
+    flex: 2 1 240px;
+  }
+}

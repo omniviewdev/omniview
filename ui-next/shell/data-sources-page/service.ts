@@ -1,7 +1,8 @@
 import { PluginManager } from '@omniviewdev/runtime/api';
+import { Events } from '@omniviewdev/runtime/runtime';
 import { PluginCapability } from '@omniviewdev/runtime/models';
 import * as SignalService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
-import type { Datasource, DatasourcesClient, Target } from './types';
+import type { Datasource, DatasourcesClient, Target, TestResult } from './types';
 
 // The datasource calls of the signals service as the page uses them. Plugin code runs in this realm and imports `@omniviewdev/runtime`, so a binding exported from there is one every plugin can call: these calls are not exported from it, and are imported
 // from here alone, as the host's other private bindings are. That keeps them out of the shared modules; it is NOT an access check. The host asks a person before it saves, deletes or tests.
@@ -10,10 +11,12 @@ const named = (target: Target) => ({ pluginId: target.plugin, connection: target
 const request = (target: Target, more?: Readonly<Record<string, unknown>>): string => JSON.stringify({ ...named(target), ...more });
 const about = (target: Target, more?: Readonly<Record<string, unknown>>): string => JSON.stringify({ about: named(target), ...more });
 
+const NO_ANSWER: TestResult = { ok: false, issues: [] };
+
 export const datasourcesClient: DatasourcesClient = {
   bindings: async (target) => (await SignalService.ListBindings(about(target)))?.bindings ?? [],
-  addBinding: async (target, provider, datasource) => {
-    await SignalService.AddBinding(about(target, { provider: named(provider), datasource }));
+  addBinding: async (target, provider, datasource, values) => {
+    await SignalService.AddBinding(about(target, { provider: named(provider), datasource, ...(values === undefined ? {} : { values }) }));
   },
   removeBinding: async (target, provider, datasource) => {
     await SignalService.RemoveBinding(about(target, { provider: named(provider), datasource }));
@@ -35,5 +38,14 @@ export const datasourcesClient: DatasourcesClient = {
   remove: async (target, id) => {
     await SignalService.DeleteDatasource(request(target, { id }));
   },
-  test: async (target, datasource) => await SignalService.TestDatasource(request(target, { datasource })) ?? { ok: false, issues: [] },
+  test: async (target, datasource) => await SignalService.TestDatasource(request(target, { datasource })) ?? NO_ANSWER,
+  trySource: async (target, datasource, signIn) => await SignalService.TrySource(request(target, { datasource, signIn })) ?? NO_ANSWER,
+  setUp: async (target, datasource, signIn, share) => {
+    const made = await SignalService.SetUpSource(request(target, { datasource, signIn, share: share.map((each) => ({ about: named(each.about), values: each.values })) }));
+    return made?.datasource ?? datasource;
+  },
+  health: async () => (await SignalService.SourceHealth())?.sources ?? [],
+  onHealth: (listener) => Events.On('signals/health', () => {
+    listener();
+  }),
 };
