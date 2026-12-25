@@ -4,7 +4,7 @@ import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../she
 import { HOST_SOURCE } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../shell/panel/subject';
-import { OPERATIONS_TOOL_ID, type CancelFailure, type Operations } from '../../shell/panel/operations';
+import { OPERATIONS_TOOL_ID, type AnotherQuestion, type CancelFailure, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID, type Fixes } from '../../shell/panel/problems';
 import type { HostProblems } from './problems/store';
 import type { WindowActionHost } from './actions/host';
@@ -450,7 +450,15 @@ export function cancelFailed(store: NoticesStore, { title, error, running, retry
 }
 
 /** Says that the question of an operation could not be brought to the front. */
-export function questionNotShown(store: NoticesStore, title: string): void {
+export function questionNotShown(store: NoticesStore, title: string, another?: AnotherQuestion): void {
+  if (another !== undefined) {
+    store.notify({
+      severity: 'info', title: 'Another question is open', initiator: 'user',
+      actions: another.answer === undefined ? [] : [{ id: 'answer', label: `Answer ${another.title}`, primary: true, run: another.answer }],
+    });
+    return;
+  }
+
   store.notify({ severity: 'warning', title: `Couldn't show the question of ${title}`, detail: 'It may have been answered.', initiator: 'user' });
 }
 

@@ -841,8 +841,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined }).feed;
   const operations = createOperations({ feed, resolve, retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
-  }, unanswerable: (title) => {
-    questionNotShown(notices.store, title);
+  }, unanswerable: (title, another) => {
+    questionNotShown(notices.store, title, another);
   } });
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),

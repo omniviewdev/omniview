@@ -30,7 +30,13 @@ import { ANSWER, CANCELING, OPEN_ICON, OPENING_RETRY } from './words';
 const TOOLS_LABEL = `${OPERATIONS_WORDS.name} tools`;
 
 /** A cell is a function of its row alone, so what it can do comes down by context. */
-type List = { readonly commands: RunCommands; readonly chosen: string | undefined; readonly choose: (id: string) => void };
+type List = {
+  readonly commands: RunCommands;
+  readonly chosen: string | undefined;
+  readonly choose: (id: string) => void;
+  /** The list draws no progress, whose place Answer has: the actions give it theirs. */
+  readonly isShort: boolean;
+};
 const ListContext = createContext<List | null>(null);
 
 function useList(): List {
@@ -57,12 +63,18 @@ function NameCell({ row }: { readonly row: Operation }) {
   );
 }
 
-function ProgressCell({ row }: { readonly row: Operation }) {
+function AnswerButton({ row }: { readonly row: Operation }) {
   const { commands } = useList();
-  if (row.asks) {
-    return <Button size="compact" description={nameOf(row)} onClick={() => {
+  return (
+    <Button size="compact" description={nameOf(row)} onClick={() => {
       commands.answer(row);
-    }}>{ANSWER}</Button>;
+    }}>{ANSWER}</Button>
+  );
+}
+
+function ProgressCell({ row }: { readonly row: Operation }) {
+  if (row.asks) {
+    return <AnswerButton row={row} />;
   }
 
   const track = trackOf(row);
@@ -110,7 +122,11 @@ function PlaceCell({ row }: { readonly row: Operation }) {
 
 /** Stop, Retry, Open: each has a place of its own, so that none comes under a pointer that was on its way to another. */
 function ActionsCell({ row }: { readonly row: Operation }) {
-  const { commands } = useList();
+  const { commands, isShort } = useList();
+  if (row.asks && isShort) {
+    return <span className={styles.answer}><AnswerButton row={row} /></span>;
+  }
+
   const name = nameOf(row);
   const stopping = row.cancel === 'requested';
   const opening = row.retry === 'requested';
@@ -251,7 +267,9 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const detail = useMemo(() => told ?? (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [told, shown, snapshot.rows]);
 
   const commands = useRunCommands(operations, open, setStopping);
-  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen }), [commands, shown?.id]);
+  const drawn = shown === undefined || isNarrow ? room : BESIDE;
+  const isShort = !drawn.some(({ id }) => id === 'progress') || columns.layout?.hidden?.includes('progress') === true;
+  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen, isShort }), [commands, shown?.id, isShort]);
 
   const frame = (content: ReactNode): ReactElement => (
     <div className={styles.operations}>
@@ -363,7 +381,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
                 label={OPERATIONS_WORDS.name}
                 state={rows.length > 0 ? { kind: 'ready' } : { kind: 'no-match', title: 'No match' }}
                 table={{
-                  rows, getRowKey: keyOf, columns: shown === undefined || isNarrow ? room : BESIDE, layout: columns.layout, onLayoutChange: shown === undefined && room === COLUMNS ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
+                  rows, getRowKey: keyOf, columns: drawn, layout: columns.layout, onLayoutChange: shown === undefined && room === COLUMNS ? columns.onLayoutChange : undefined, lines: 1, rowsAreImmutable: true,
                   onRowActivate: (row) => {
                     if (!isSection(row)) {
                       context.choose(row.id);

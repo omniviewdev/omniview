@@ -42,6 +42,42 @@ export class Actor {
 }
 
 /**
+ * QuestionShown says what became of the wish to see the question of a run.
+ */
+export class QuestionShown {
+    /**
+     * Shown says that its window is at the front.
+     */
+    "shown": boolean;
+
+    /**
+     * Another says that the question which is asked now is not of this run. Other is the run it is of, where it is of one.
+     */
+    "another": boolean;
+    "other"?: string;
+
+    /** Creates a new QuestionShown instance. */
+    constructor($$source: Partial<QuestionShown> = {}) {
+        if (!("shown" in $$source)) {
+            this["shown"] = false;
+        }
+        if (!("another" in $$source)) {
+            this["another"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new QuestionShown instance from a string or object.
+     */
+    static createFrom($$source: any = {}): QuestionShown {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new QuestionShown($$parsedSource as Partial<QuestionShown>);
+    }
+}
+
+/**
  * Record is the activity view. Producers only report and receive SDK records.
  */
 export class Record {

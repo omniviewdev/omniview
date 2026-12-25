@@ -1,5 +1,5 @@
 import type { RunAnswer } from '../../activity/run/types';
-import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type SourceResolver } from '../activity';
+import { retryableActivity, subjectOf, type ActivityRecordLike, type ActivitySeverity, type QuestionShown, type SourceResolver } from '../activity';
 import type { ToolBadge } from '../badge';
 import { failureText } from '../../core/failure';
 import { cleanText } from '../../core/fields/text';
@@ -470,13 +470,23 @@ export function createOperations(deps: OperationsDeps): Operations {
       return;
     }
 
-    const shown = await asked(async () => feed.showQuestion(entry.record.id)).catch((error: unknown) => {
+    const told = await asked(async () => feed.showQuestion(entry.record.id)).catch((error: unknown): QuestionShown => {
       console.warn(`The question of "${entry.row.title}" could not be shown`, error);
-      return false;
+      return { shown: false, another: false };
     });
-    if (!shown && isAsking()) {
-      deps.unanswerable?.(entry.row.title);
+    if (told.shown || !isAsking()) {
+      return;
     }
+
+    if (!told.another) {
+      deps.unanswerable?.(entry.row.title);
+      return;
+    }
+
+    const other = [...entries.values()].find(({ record }) => record.id === told.other)?.row;
+    deps.unanswerable?.(entry.row.title, other === undefined ? {} : { title: other.title, answer: () => {
+      void answer(other.id);
+    } });
   }
 
   async function markRead(ids: readonly string[]): Promise<void> {

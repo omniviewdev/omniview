@@ -307,17 +307,17 @@ func askingAbout(ctx context.Context, recording Recording) context.Context {
 	return context.WithValue(ctx, questionRecordingKey{}, recording)
 }
 
-// markAsking says in the record of the run that its question is open, until the answer it returns is called.
-func markAsking(ctx context.Context) func() {
-	recording, ok := ctx.Value(questionRecordingKey{}).(interface{ setAsking(asking bool) })
+// markAsking says in the record of the run which question of it is open, until the answer it returns is called.
+func markAsking(ctx context.Context, question string) func() {
+	recording, ok := ctx.Value(questionRecordingKey{}).(interface{ setAsking(question string) })
 	if run := agentRunFromContext(ctx); !ok && run != nil {
 		recording, ok = run, true
 	}
 	if !ok {
 		return func() {}
 	}
-	recording.setAsking(true)
-	return func() { recording.setAsking(false) }
+	recording.setAsking(question)
+	return func() { recording.setAsking("") }
 }
 
 // openQuestion says in the record of a run that its question is before the person. The asker ends it when it has its answer or gives up, and the window may let go
@@ -328,11 +328,11 @@ type openQuestion struct {
 	answered func()
 }
 
-func (q *openQuestion) begin(ctx context.Context) {
+func (q *openQuestion) begin(ctx context.Context, question string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !q.ended {
-		q.answered = markAsking(ctx)
+		q.answered = markAsking(ctx, question)
 	}
 }
 

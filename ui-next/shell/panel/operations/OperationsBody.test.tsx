@@ -2,12 +2,12 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { Profiler, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createActivityFeed, type ActivityRecordLike, type TaskState } from '../activity';
+import { createActivityFeed, type ActivityFeed, type ActivityRecordLike, type TaskState } from '../activity';
 import type { OpenSubject } from '../subject';
 import { createOperations } from './model';
 import { OperationsBody } from './OperationsBody';
 import { names, other, T0, task, units, type TaskOptions } from './testing';
-import type { CancelFailure, OperationRetry } from './types';
+import type { CancelFailure, OperationRetry, OperationsDeps } from './types';
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, the table, and the cells of one row, against the real model over the real feed. jsdom lays nothing out, so the table's region
 // gets the size a browser would give it (rows are in view) and what is asserted of the layout is what the markup and the stylesheet carry; the measured layout is the probe's.
@@ -33,13 +33,13 @@ dialog.close ??= function close(this: HTMLDialogElement) {
 const NOW = T0 + 30_000;
 
 /** `error` is the sentence of a failed observation of the activity service: what the provider says when it could not read it. */
-function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: (id: string) => Promise<boolean> } = {}) {
+function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: ActivityFeed['showQuestion'] } = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(id: string) => Promise<unknown>>(async () => undefined);
   const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined, showQuestion: options.showQuestion });
   const known = names();
   const failures: CancelFailure[] = [];
-  const unanswerable = vi.fn<(title: string) => void>();
+  const unanswerable = vi.fn<NonNullable<OperationsDeps['unanswerable']>>();
   const operations = createOperations({
     feed: control.feed,
     resolve: known.resolve,
@@ -291,7 +291,7 @@ describe('a run that needs an answer', () => {
   const asks = (): ActivityRecordLike => ({ ...task('q', { title: 'Delete the archive', state: 'starting' }), asking: true });
 
   it('has Answer in its row and first in its detail, which brings its question to the front', async () => {
-    const showQuestion = vi.fn(async () => true);
+    const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
     const { user, unanswerable } = mount([asks()], { showQuestion });
     await user.click(screen.getByRole('button', { name: 'Answer' }));
     expect(showQuestion).toHaveBeenLastCalledWith('q');
@@ -304,11 +304,39 @@ describe('a run that needs an answer', () => {
   });
 
   it('is said when there is no question to show', async () => {
-    const { user, unanswerable } = mount([asks()], { showQuestion: async () => false });
+    const { user, unanswerable } = mount([asks()], { showQuestion: async () => ({ shown: false, another: false }) });
     await user.click(screen.getByRole('button', { name: 'Answer' }));
     await vi.waitFor(() => {
       expect(unanswerable).toHaveBeenCalledExactlyOnceWith('Delete the archive');
     });
+  });
+
+  it('never brings up another one: it says that one is open, and offers it by its name', async () => {
+    const showQuestion = vi.fn<ActivityFeed['showQuestion']>(async (id) => (id === 'q' ? { shown: false, another: true, other: 'p' } : { shown: true, another: false }));
+    const { user, unanswerable } = mount([asks(), { ...task('p', { title: 'Move the archive', state: 'starting' }), asking: true }], { showQuestion });
+    const [first] = screen.getAllByRole('button', { name: 'Answer' }).filter((button) => button.closest('tr')?.querySelector('[data-run="q"]') != null);
+    await user.click(first);
+    await vi.waitFor(() => {
+      expect(unanswerable).toHaveBeenCalledExactlyOnceWith('Delete the archive', { title: 'Move the archive', answer: expect.any(Function) });
+    });
+    unanswerable.mock.calls[0]?.[1]?.answer?.();
+    await vi.waitFor(() => {
+      expect(showQuestion).toHaveBeenLastCalledWith('p');
+    });
+  });
+
+  it('keeps Answer in its row where the view has no room for the progress', async () => {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!;
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 640 });
+    try {
+      const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
+      const { user } = mount([asks()], { showQuestion });
+      expect(screen.queryByRole('columnheader', { name: 'Progress' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Answer' }));
+      expect(showQuestion).toHaveBeenCalledExactlyOnceWith('q');
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
+    }
   });
 });
 

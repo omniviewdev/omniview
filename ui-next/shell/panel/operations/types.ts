@@ -116,6 +116,9 @@ export type OperationRetry = {
   readonly run: (record: ActivityRecordLike, retryCurrent: () => boolean, watchActivity: ActivityFeed['subscribe']) => Promise<boolean>;
 };
 
+/** The question that is open while another one was asked for: the operation it is of and the way to it, where it is of one. */
+export type AnotherQuestion = { readonly title: string; readonly answer: () => void } | { readonly title?: undefined; readonly answer?: undefined };
+
 export type OperationsDeps = {
   readonly feed: ActivityFeed;
   readonly resolve: SourceResolver;
@@ -123,7 +126,7 @@ export type OperationsDeps = {
   /** Told once for each cancel that failed. */
   readonly fail?: ((failure: CancelFailure) => void) | undefined;
   /** Told when the question of an operation that still waits could not be brought to the front. */
-  readonly unanswerable?: ((title: string) => void) | undefined;
+  readonly unanswerable?: ((title: string, another?: AnotherQuestion) => void) | undefined;
 };
 
 export type Operations = {

@@ -83,6 +83,9 @@ export function retryableActivity(record: ActivityRecordLike): boolean {
     (state === 'failed' || state === 'denied' || state === 'cancelled');
 }
 
+/** What became of the wish to see a question. `another`: the one that is open is not of this run; `other` is the run it is of, where it is of one. */
+export type QuestionShown = { readonly shown: boolean; readonly another: boolean; readonly other?: string | undefined };
+
 /** The records as the window holds them, what a failed observation of the service says, and the two things a tool asks of the service. `getSnapshot` answers the same array until the records change. */
 export type ActivityFeed = {
   readonly getSnapshot: () => readonly ActivityRecordLike[];
@@ -102,7 +105,7 @@ export type ActivityFeed = {
   /** Takes `clear` back. */
   readonly restore: (id: string) => Promise<unknown>;
   /** Brings the question a run waits for to the front. False: there is none to bring. */
-  readonly showQuestion: (id: string) => Promise<boolean>;
+  readonly showQuestion: (id: string) => Promise<QuestionShown>;
   /** How a run stands, for this window only. Absent: the window reads none. */
   readonly readRun?: ((id: string) => Promise<RunAnswer>) | undefined;
 };
@@ -172,7 +175,7 @@ export function createActivityFeed(calls: Pick<ActivityFeed, 'cancel' | 'markRea
       markRead: async (id) => calls.markRead(id),
       clear: async (id) => calls.clear(id),
       restore: async (id) => calls.restore(id),
-      showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? false,
+      showQuestion: async (id) => (await calls.showQuestion?.(id)) ?? { shown: false, another: false },
       readRun: calls.readRun,
     },
     push: (next, unavailable) => {

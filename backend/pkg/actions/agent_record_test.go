@@ -301,7 +301,7 @@ type askedRecording struct {
 	asked int
 }
 
-func (r *askedRecording) setAsking(bool) { r.asked++ }
+func (r *askedRecording) setAsking(string) { r.asked++ }
 
 // Only the question that the person has before them can be answered: a run whose question waits in the line asks nothing yet, and one that was held back never does.
 func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {

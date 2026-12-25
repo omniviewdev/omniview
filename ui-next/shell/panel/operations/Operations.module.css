@@ -223,6 +223,11 @@
     outline-offset: -2px;
   }
 
+  .answer {
+    display: flex;
+    justify-content: flex-end;
+  }
+
   /* The box takes the cell's line, so that its 24 px buttons do not make the row higher. */
   .actions {
     display: grid;

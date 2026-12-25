@@ -127,8 +127,8 @@ type Service struct {
 	subscriptions map[string]subscription
 	producers     map[string]bool
 	cancellations map[string]taskCancellation
-	// asking holds the tasks whose question is open.
-	asking      map[string]bool
+	// asking holds the tasks whose question is open, each with the id of its question.
+	asking      map[string]string
 	emit        func(string, Change)
 	loadFailure *LoadFailure
 	stopping    bool
@@ -197,7 +197,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		cancellations: map[string]taskCancellation{},
 		runs:          map[string]heldRun{},
 		runRevision:   uint64(time.Now().UnixMicro()), // Above that of every earlier host.
-		asking:        map[string]bool{},
+		asking:        map[string]string{},
 		emit:          emit,
 		afterActionProgress: func(delay time.Duration, flush func()) actionProgressTimer {
 			return time.AfterFunc(delay, flush)
@@ -1036,27 +1036,38 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	return cloneRecord(r), nil
 }
 
-func (s *Service) isAsking(id string) bool {
+// questionOf is the question that a task waits for the answer to, or none.
+func (s *Service) questionOf(id string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.asking[id]
 }
 
-// SetOwnedTaskAsking tells the windows that a task waits for the answer to its question, or no longer does. No file has it.
-func (s *Service) SetOwnedTaskAsking(owner, id string, asking bool) error {
+// askingTask is the task whose question is open, or none. The person is asked one question at a time.
+func (s *Service) askingTask() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id := range s.asking {
+		return id
+	}
+	return ""
+}
+
+// SetOwnedTaskAsking tells the windows that a task waits for the answer to a question, by its id, or with none that it no longer does. No file has it.
+func (s *Service) SetOwnedTaskAsking(owner, id, question string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, id)
 	if err != nil {
 		return err
 	}
-	if !active(v.Record) || s.asking[id] == asking {
+	if !active(v.Record) || s.asking[id] == question {
 		return nil
 	}
-	if asking {
-		s.asking[id] = true
-	} else {
+	if question == "" {
 		delete(s.asking, id)
+	} else {
+		s.asking[id] = question
 	}
 	_, err = s.commitProgressLocked(v)
 	return err
