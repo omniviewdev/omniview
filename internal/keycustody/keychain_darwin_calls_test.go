@@ -121,7 +121,9 @@ func operations() []operation {
 		},
 		{
 			name: "remove", kind: operationDelete, recorded: "delete",
-			call:       func(k systemKeychain, interactive bool) int32 { return k.remove(context.Background(), testedItem, interactive) },
+			call: func(k systemKeychain, interactive bool) int32 {
+				return k.remove(context.Background(), testedItem, interactive)
+			},
 			attributes: with(map[string]string{"searchList": "array(1)"}),
 		},
 	}

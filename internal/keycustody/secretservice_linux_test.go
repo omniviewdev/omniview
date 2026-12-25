@@ -1,24 +1,337 @@
-//go:build linux && !android && !server
+//go:build !server && !android
 
 package keycustody
 
 import (
+	"bufio"
+	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+
+	"github.com/godbus/dbus/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-// The tests in this file run against a real Secret Service on the session bus. They leave items behind in its default keyring, so
-// they run only where the environment says that the keyring is a throwaway: a container.
+// The tests in this file run the custody against a real D-Bus daemon, and most against a real gnome-keyring, each test with a bus
+// and a home of its own. They need dbus-daemon and gnome-keyring-daemon, and they run only where the environment asks for them,
+// which is a container:
+//
+//	OMNIVIEW_TEST_SECRET_SERVICE=1 go test ./internal/keycustody
 const secretServiceTestEnv = "OMNIVIEW_TEST_SECRET_SERVICE"
 
-func requireThrowawaySecretService(t *testing.T) {
+func requireSecretServiceTest(t *testing.T) {
 	t.Helper()
 	if os.Getenv(secretServiceTestEnv) == "" {
-		t.Skip("set " + secretServiceTestEnv + "=1 in a container with a throwaway Secret Service")
+		t.Skip("set " + secretServiceTestEnv + "=1 in a container with dbus-daemon and gnome-keyring")
 	}
 }
 
+// startBus starts a D-Bus daemon of the test's own with the configuration arguments, and makes it the session bus of the test. The
+// home directory and the runtime directory, which the services that the daemon activates take, are the test's too.
+func startBus(t *testing.T, config ...string) string {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	runtimeDir, err := os.MkdirTemp("", "run") // A socket path has a short limit, which the directory of a test's name can pass.
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(runtimeDir) })
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	daemon := exec.Command("dbus-daemon", append(config, "--nofork", "--print-address=1")...)
+	out, err := daemon.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, daemon.Start())
+	t.Cleanup(func() {
+		_ = daemon.Process.Kill()
+		_ = daemon.Wait()
+	})
+	address, err := bufio.NewReader(out).ReadString('\n')
+	require.NoError(t, err)
+	address = strings.TrimSpace(address)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", address)
+	return address
+}
+
+// startBareBus is a bus that activates no service.
+func startBareBus(t *testing.T) string {
+	t.Helper()
+	config := filepath.Join(t.TempDir(), "bus.conf")
+	require.NoError(t, os.WriteFile(config, []byte(`<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>`+
+		`<auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>`), 0o600))
+	return startBus(t, "--config-file="+config)
+}
+
+// startKeyring starts a bus with a gnome-keyring whose default keyring is unlocked, and returns a connection of the test's to it.
+func startKeyring(t *testing.T) *dbus.Conn {
+	t.Helper()
+	startBus(t, "--session")
+	unlock := exec.Command("gnome-keyring-daemon", "--daemonize", "--unlock", "--components=secrets")
+	unlock.Stdin = strings.NewReader("throwaway")
+	require.NoError(t, unlock.Run())
+	conn, err := dbus.ConnectSessionBus()
+	require.NoError(t, err)
+	// The first call activates the service, which finds the daemon that holds the unlocked keyring.
+	var keyring dbus.ObjectPath
+	require.NoError(t, conn.Object(secretBusName, secretBusPath).Call(secretServiceName+".ReadAlias", 0, "default").Store(&keyring))
+	require.NotEqual(t, noObject, keyring, "the keyring that the password unlocked is the default one")
+	var pid uint32
+	require.NoError(t, conn.BusObject().Call("org.freedesktop.DBus.GetConnectionUnixProcessID", 0, secretBusName).Store(&pid))
+	t.Cleanup(func() {
+		_ = conn.Close()
+		if process, findErr := os.FindProcess(int(pid)); findErr == nil {
+			_ = process.Kill()
+		}
+	})
+	return conn
+}
+
+// lockDefaultKeyring locks the default keyring of the service, as a person does in their keyring application.
+func lockDefaultKeyring(t *testing.T, conn *dbus.Conn) {
+	t.Helper()
+	service := conn.Object(secretBusName, secretBusPath)
+	var keyring, prompt dbus.ObjectPath
+	require.NoError(t, service.Call(secretServiceName+".ReadAlias", 0, "default").Store(&keyring))
+	var locked []dbus.ObjectPath
+	require.NoError(t, service.Call(secretServiceName+".Lock", 0, []dbus.ObjectPath{keyring}).Store(&locked, &prompt))
+	require.Contains(t, locked, keyring)
+}
+
+func secretCustody(t *testing.T) Custody {
+	t.Helper()
+	return ForProduction(newProductionMarker(t, "stable"))
+}
+
 func TestTheSecretServiceCustodyMeetsTheContractOfACustody(t *testing.T) {
-	requireThrowawaySecretService(t)
-	testCustodyContract(t, func(t *testing.T) Custody { return ForProduction(newProductionMarker(t, "feature-secretservice-test")) })
+	requireSecretServiceTest(t)
+	startKeyring(t)
+
+	testCustodyContract(t, secretCustody)
+}
+
+func TestARegistryTokenIsReplacedAndRemovedInTheSecretService(t *testing.T) {
+	requireSecretServiceTest(t)
+	conn := startKeyring(t)
+	store := NewRegistryTokenStore()
+	ctx := WithoutPrompts(t.Context())
+	const account = "registry-account"
+
+	require.NoError(t, store.Set(ctx, account, "first-token"))
+	require.NoError(t, store.Set(ctx, account, "second-token"))
+	got, err := store.Get(ctx, account)
+	require.NoError(t, err)
+	assert.Equal(t, "second-token", got)
+	var open, shut []dbus.ObjectPath
+	require.NoError(t, conn.Object(secretBusName, secretBusPath).Call(secretServiceName+".SearchItems", 0,
+		map[string]string{"application": registryService, "account": account}).Store(&open, &shut))
+	assert.Len(t, open, 1, "the second token took the place of the first")
+
+	require.NoError(t, store.Delete(ctx, account))
+	_, err = store.Get(ctx, account)
+	require.ErrorIs(t, err, ErrNoKey)
+}
+
+func TestALockedKeyringIsLockedAndNeverAKeyThatIsGone(t *testing.T) {
+	requireSecretServiceTest(t)
+	conn := startKeyring(t)
+	custody := secretCustody(t)
+	scope := NewKeyID()
+	key, err := custody.Create(t.Context(), scope)
+	require.NoError(t, err)
+	key.Destroy()
+	lockDefaultKeyring(t, conn)
+	quiet := WithoutPrompts(t.Context())
+
+	for name, operate := range map[string]func() error{
+		"open the key":                 func() error { _, err := custody.Open(quiet, scope); return err },
+		"open a key that is not there": func() error { _, err := custody.Open(quiet, NewKeyID()); return err },
+		"make a key":                   func() error { _, err := custody.Create(quiet, NewKeyID()); return err },
+		"delete the key":               func() error { return custody.Delete(quiet, scope) },
+	} {
+		err = operate()
+
+		require.ErrorIs(t, err, ErrLocked, name)
+		assert.Equal(t, errKeyringLocked.sentence, Advice(err), name)
+		assert.NotContains(t, err.Error(), string(scope), name)
+	}
+
+	// A person is asked, and here there is no display to ask on: gnome-keyring answers that the prompt was dismissed.
+	_, err = custody.Open(t.Context(), scope)
+	require.ErrorIs(t, err, ErrLocked)
+	assert.Equal(t, errKeyringDismissed.sentence, Advice(err))
+	var open, shut []dbus.ObjectPath
+	require.NoError(t, conn.Object(secretBusName, secretBusPath).Call(secretServiceName+".SearchItems", 0,
+		map[string]string{"application": "dev.omniview.credential-key.v1.stable", "account": string(scope)}).Store(&open, &shut))
+	assert.Len(t, shut, 1, "and the key is still in the locked keyring")
+}
+
+func TestABusOrAServiceThatIsMissingIsSaidInWords(t *testing.T) {
+	requireSecretServiceTest(t)
+	for name, c := range map[string]struct {
+		start    func(t *testing.T)
+		sentence string
+	}{
+		"no session bus": {func(t *testing.T) {
+			t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(t.TempDir(), "nothing"))
+		}, errNoSessionBus.sentence},
+		"no Secret Service": {func(t *testing.T) { startBareBus(t) }, errNoSecretService.sentence},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.start(t)
+			custody := secretCustody(t)
+
+			_, openErr := custody.Open(t.Context(), NewKeyID())
+			_, createErr := custody.Create(t.Context(), NewKeyID())
+			deleteErr := custody.Delete(t.Context(), NewKeyID())
+
+			for _, err := range []error{openErr, createErr, deleteErr} {
+				require.ErrorIs(t, err, ErrUnavailable)
+				assert.Equal(t, c.sentence, Advice(err))
+			}
+		})
+	}
+}
+
+// scriptedService is a Secret Service on a real bus that holds one item in a locked keyring, or answers nothing: what
+// gnome-keyring cannot be made to do.
+type scriptedService struct {
+	conn *dbus.Conn
+	// silent says that a search is never answered, and unfinished that a prompt is never completed.
+	silent, unfinished bool
+	// called is told of each search or prompt that has arrived.
+	called  chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	locked  bool
+}
+
+const scriptedItem, scriptedPrompt = dbus.ObjectPath("/item"), dbus.ObjectPath("/prompt")
+
+func startScripted(t *testing.T, service *scriptedService) {
+	t.Helper()
+	startBareBus(t)
+	conn, err := dbus.ConnectSessionBus()
+	require.NoError(t, err)
+	service.conn, service.called, service.release, service.locked = conn, make(chan struct{}, 8), make(chan struct{}), true
+	t.Cleanup(func() {
+		close(service.release)
+		_ = conn.Close()
+	})
+	methods := map[dbus.ObjectPath]map[string]any{
+		secretBusPath: {
+			secretServiceName: map[string]any{"SearchItems": service.search, "Unlock": service.unlock, "OpenSession": service.open},
+		},
+		scriptedItem:   {secretItemName: map[string]any{"GetSecret": service.get}},
+		scriptedPrompt: {secretPromptName: map[string]any{"Prompt": service.prompt}},
+	}
+	for path, interfaces := range methods {
+		for name, table := range interfaces {
+			require.NoError(t, conn.ExportMethodTable(table.(map[string]any), path, name))
+		}
+	}
+	reply, err := conn.RequestName(secretBusName, dbus.NameFlagDoNotQueue)
+	require.NoError(t, err)
+	require.Equal(t, dbus.RequestNameReplyPrimaryOwner, reply)
+}
+
+func (s *scriptedService) search(map[string]string) ([]dbus.ObjectPath, []dbus.ObjectPath, *dbus.Error) {
+	if s.silent {
+		s.called <- struct{}{}
+		<-s.release
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.locked {
+		return nil, []dbus.ObjectPath{scriptedItem}, nil
+	}
+	return []dbus.ObjectPath{scriptedItem}, nil, nil
+}
+
+func (s *scriptedService) unlock([]dbus.ObjectPath) ([]dbus.ObjectPath, dbus.ObjectPath, *dbus.Error) {
+	return nil, scriptedPrompt, nil
+}
+
+// prompt completes as a person who unlocks the keyring does, unless the prompt is one that nobody sees.
+func (s *scriptedService) prompt(string) *dbus.Error {
+	if s.unfinished {
+		s.called <- struct{}{}
+		return nil
+	}
+	s.mu.Lock()
+	s.locked = false
+	s.mu.Unlock()
+	if err := s.conn.Emit(scriptedPrompt, secretPromptCompleted, false, dbus.MakeVariant("")); err != nil {
+		return dbus.MakeFailedError(err)
+	}
+	return nil
+}
+
+func (s *scriptedService) open(string, dbus.Variant) (dbus.Variant, dbus.ObjectPath, *dbus.Error) {
+	return dbus.MakeVariant(""), "/session", nil
+}
+
+func (s *scriptedService) get(session dbus.ObjectPath) (sessionSecret, *dbus.Error) {
+	value := make([]byte, KeySize)
+	value[0] = 1
+	return sessionSecret{Session: session, Parameters: nil, Value: value, ContentType: "application/octet-stream"}, nil
+}
+
+func TestAPromptThatAPersonAnswersUnlocksTheKeyring(t *testing.T) {
+	requireSecretServiceTest(t)
+	startScripted(t, &scriptedService{silent: false, unfinished: false})
+
+	key, err := secretCustody(t).Open(t.Context(), NewKeyID())
+
+	require.NoError(t, err)
+	key.Destroy()
+}
+
+// The wait for a reply is bounded by the caller's context, and by a limit of its own for a caller that sets none. The limit here
+// is ended by the test, once the service has the call.
+func TestAServiceThatNeverAnswersIsSaidInWords(t *testing.T) {
+	requireSecretServiceTest(t)
+	service := &scriptedService{silent: true, unfinished: false}
+	startScripted(t, service)
+	var mu sync.Mutex
+	var cancels []context.CancelFunc
+	limit := func(ctx context.Context) (context.Context, context.CancelFunc) {
+		bounded, cancel := context.WithCancel(ctx)
+		mu.Lock()
+		cancels = append(cancels, cancel)
+		mu.Unlock()
+		return bounded, cancel
+	}
+	custody, err := newKeystoreCustody(secretKeystore, newSecretService(limit), newProductionMarker(t, "stable"), newGate())
+	require.NoError(t, err)
+	go func() {
+		<-service.called
+		mu.Lock()
+		defer mu.Unlock()
+		cancels[len(cancels)-1]()
+	}()
+
+	_, err = custody.Open(t.Context(), NewKeyID())
+
+	require.ErrorIs(t, err, ErrUnavailable)
+	assert.Equal(t, errSecretServiceSilent.sentence, Advice(err))
+}
+
+func TestACallerThatGivesUpOnAPromptIsLetGoAndSoIsTheNext(t *testing.T) {
+	requireSecretServiceTest(t)
+	service := &scriptedService{silent: false, unfinished: true}
+	startScripted(t, service)
+	custody := secretCustody(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		<-service.called
+		cancel()
+	}()
+
+	_, err := custody.Open(ctx, NewKeyID())
+
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = custody.Open(WithoutPrompts(t.Context()), NewKeyID())
+	require.ErrorIs(t, err, ErrLocked, "the abandoned prompt holds nothing")
 }
