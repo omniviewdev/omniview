@@ -29,6 +29,8 @@ import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/se
 import { memoryStorage } from '../../shell/session/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { neighbourhood, node } from '../../graph/testing';
+import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
 import { createSourceDouble } from './relationships/testing';
 import { projectHeader } from './actions/project/header';
@@ -347,6 +349,8 @@ const baselineCounts = (): BaselineCounts => ({ windowCommits: 0, listCellRender
 const listRenders = (baseline: BaselineCounts) => ({ listCellRenders: baseline.listCellRenders, listDataRenders: counts.usePage });
 
 type Options = {
+  /** The window's store of chosen columns and row buttons; a list without one offers neither. */
+  readonly layouts?: ColumnLayouts;
   /** The route of the tab names no connection. */
   readonly unnamed?: boolean;
   readonly contributing?: ExtensionSource;
@@ -383,7 +387,7 @@ function change(next: Partial<LiveItem> = {}) {
   });
 }
 
-async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing, unnamed = false, graph = false }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing, unnamed = false, graph = false, layouts }: Options = {}) {
   const sources = graph ? createSourceDouble(neighbourhood([node('item', 'alpha', 0)], [])) : undefined;
   hub.use = sources?.double.use as typeof hub.use;
   const authority = new ExtensionAuthority();
@@ -537,7 +541,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
           statuses.delete(notify);
         };
       } }} /></ExtensionAuthorityContext.Provider></MenuHost>;
-  const root = <QueryClientProvider client={new QueryClient()}>{tree}</QueryClientProvider>;
+  const root = <ColumnLayoutsContext.Provider value={layouts}><QueryClientProvider client={new QueryClient()}>{tree}</QueryClientProvider></ColumnLayoutsContext.Provider>;
   render(baseline === undefined ? root : <Profiler id="page-menus" onRender={() => {
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
@@ -2469,3 +2473,22 @@ it('says that nothing was done for an action chosen while the page reads its obj
   expect(nativeActions.callHostAction).not.toHaveBeenCalled();
   expect(told(notices())).toEqual([['host', 'Still reading. Nothing was done.', '', 'info']]);
 });
+
+it('lists what other plugins offer at the point of the list\'s rows when the Columns command opens, and keeps the chosen one on every row', async () => {
+  const backend = fakeBackend();
+  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  layouts.activate();
+  backend.answer();
+  const { notices } = await mount('list', { layouts });
+  expect(rowOutlet).not.toHaveBeenCalled();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Columns' }));
+  await userEvent.click(await screen.findByRole('checkbox', { name: /^Always item · / }));
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(await screen.findByRole('button', { name: /^Always item · .* for alpha$/ }));
+
+  await waitFor(() => {
+    expect(told(notices())).toHaveLength(1);
+  });
+});
+
