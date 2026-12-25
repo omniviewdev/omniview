@@ -271,7 +271,7 @@ describe('when there are no rows to show', () => {
     const { container } = render(<List model={model} catalog={{ ...blankCatalog, entries: new Map([[alpha.id, alpha]]) }} />);
 
     expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('No plugins installed');
-    expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('Plugins add pages, tools and connections to Omniview.');
+    expect(container.querySelector('[data-pl-part="list-empty"]')).not.toHaveTextContent('Plugins add pages, tools and connections');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Browse the registry' }));
     expect(screen.getByRole('radio', { name: 'Registry 1' })).toBeChecked();
     expect(names()).toEqual(['Alpha']);
