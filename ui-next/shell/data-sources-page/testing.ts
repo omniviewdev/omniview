@@ -1,0 +1,146 @@
+import { vi } from 'vitest';
+import type { Binding, CatalogSignal, Datasource, DatasourcesClient, Form, Health, Preference, Provider, SignIn, Target, TestResult } from './types';
+
+// The host's signals service kept in memory, for the page's tests and its browser checks: invented plugins and sources.
+
+const slot = [{ name: 'token', origins: [] }];
+const field = (name: string, display: string, type: string, required = false) => ({ name, display, help: '', type, required, choices: [] });
+
+/** A form with two products, as a plugin built with them answers. */
+export const TYPED: Form = {
+  fields: [field('url', 'Address', 'url', true), field('username', 'User name', 'string'), field('datasource_uid', 'Data source UID', 'string'), field('allow_insecure_http', 'Allow plain HTTP', 'boolean')],
+  credentialSlots: slot,
+  types: [
+    { id: 'metrics', name: 'Metrics server', description: 'A metrics server you run.', icon: 'database', kinds: ['series', 'numeric'], fields: [{ name: 'url', required: true, help: 'Where it answers.', example: 'https://metrics.example' }, { name: 'username', required: false, help: '', example: '' }, { name: 'allow_insecure_http', required: false, help: '', example: '' }], credentialSlots: ['token'], signInRequired: false, triesSignIn: true },
+    { id: 'cloud', name: 'Metrics cloud', description: 'Hosted metrics.', icon: 'cloud', kinds: ['series'], fields: [{ name: 'url', required: true, help: '', example: '' }, { name: 'datasource_uid', required: true, help: '', example: '' }], credentialSlots: ['token'], signInRequired: true, triesSignIn: true },
+  ],
+};
+
+/** A form of a plugin built before products. */
+export const PLAIN: Form = {
+  fields: [field('url', 'URL', 'url', true), { ...field('kind', 'Kind', 'choice'), choices: ['one', 'two'] }, field('plain', 'Allow plain HTTP', 'boolean')],
+  credentialSlots: slot,
+};
+
+export const FIXED: Provider = { pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] };
+/** A plugin whose connections are listed as its resources' and that takes no datasource. */
+export const NATIVE: Provider = { pluginId: 'beta', name: 'Beta', connections: [] };
+
+export const source = (id: string, name: string, type = 'metrics', url = 'https://a.example', credentialSlot = 'token'): Datasource => ({ id, name, type, credentialSlot, settings: [{ name: 'url', value: url }] });
+
+export const PASSED: TestResult = {
+  ok: true,
+  issues: [],
+  checks: [{ step: 'answered', result: 'passed', milliseconds: 34 }, { step: 'signedIn', result: 'passed' }, { step: 'hasData', result: 'passed' }],
+  sample: { name: 'CPU in use', unit: 'cores', value: 2.9, points: [{ time: 1_000_000, value: 2 }, { time: 2_000_000, value: 2.9 }] },
+};
+
+export type World = {
+  form?: Form;
+  saved?: Datasource[];
+  providers?: Provider[];
+  notRunning?: string[];
+  health?: Health[];
+  droppedValues?: number;
+  bindings?: Record<string, Binding[]>;
+  preferences?: Preference[];
+  signals?: CatalogSignal[];
+  tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
+  setUp?: (datasource: Datasource) => Promise<void>;
+  save?: (datasource: Datasource) => Promise<void>;
+};
+
+const listening = new Set<() => void>();
+
+export function world(over: World = {}) {
+  let saved = [...(over.saved ?? [])];
+  let health = [...(over.health ?? [])];
+  const bindings = new Map(Object.entries(over.bindings ?? {}));
+  const keyOf = (target: Target) => `${target.plugin}/${target.connection}`;
+  const calls: string[] = [];
+  const client = {
+    providers: async () => over.providers ?? [FIXED, NATIVE],
+    notRunning: async () => over.notRunning ?? [],
+    settings: async (target: Target) => {
+      if (target.plugin === NATIVE.pluginId) {
+        throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'No datasources.' }));
+      }
+
+      return over.form ?? TYPED;
+    },
+    list: async (target: Target) => {
+      calls.push(`list ${keyOf(target)}`);
+      return { datasources: saved, droppedValues: over.droppedValues ?? 0 };
+    },
+    save: vi.fn(async (_target: Target, datasource: Datasource) => {
+      await over.save?.(datasource);
+      saved = saved.map((each) => (each.id === datasource.id ? datasource : each));
+    }),
+    remove: vi.fn(async (_target: Target, id: string) => {
+      saved = saved.filter((each) => each.id !== id);
+    }),
+    test: vi.fn(async (_target: Target, _datasource: Datasource) => PASSED),
+    trySource: vi.fn(async (_target: Target, datasource: Datasource, signIn: SignIn | null, _signal?: AbortSignal) => (over.tried === undefined ? PASSED : over.tried(datasource, signIn))),
+    setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>) => {
+      await over.setUp?.(datasource);
+      const made = { ...datasource, id: 'ds-new' };
+      saved = [...saved, made];
+      for (const each of share) {
+        bindings.set(keyOf(each.about), [...(bindings.get(keyOf(each.about)) ?? []), { provider: { pluginId: 'alpha', connection: 'default' }, datasource: made.id, values: [] }]);
+      }
+
+      return made;
+    }),
+    bindings: async (about: Target) => bindings.get(keyOf(about)) ?? [],
+    addBinding: vi.fn(async (about: Target, provider: Target, datasource: string) => {
+      bindings.set(keyOf(about), [...(bindings.get(keyOf(about)) ?? []), { provider: { pluginId: provider.plugin, connection: provider.connection }, datasource, values: [] }]);
+    }),
+    removeBinding: vi.fn(async (about: Target, _provider: Target, datasource: string) => {
+      bindings.set(keyOf(about), (bindings.get(keyOf(about)) ?? []).filter((each) => each.datasource !== datasource));
+    }),
+    preferences: async () => over.preferences ?? [],
+    setPreference: vi.fn(async () => undefined),
+    signals: async () => over.signals ?? [],
+    health: async () => health,
+    onHealth: (listener: () => void) => {
+      listening.add(listener);
+      return () => {
+        listening.delete(listener);
+      };
+    },
+  } satisfies DatasourcesClient;
+  return {
+    client,
+    calls,
+    /** The host heard something new of a source. */
+    hear: (next: Health[]) => {
+      health = next;
+      for (const listener of listening) {
+        listener();
+      }
+    },
+  };
+}
+
+/** The window's tabs, as far as the page reads them: whether one of them holds it. */
+export function tabStrip() {
+  let state: { order: string[]; tabs: Record<string, unknown> } = { order: ['t'], tabs: { t: { location: { route: { plugin: 'host', contribution: 'data-sources' } } } } };
+  const listeners = new Set<() => void>();
+  return {
+    tabs: {
+      getSnapshot: () => state,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
+    close: () => {
+      state = { order: [], tabs: {} };
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+  };
+}

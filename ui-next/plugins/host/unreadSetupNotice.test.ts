@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NoticeHandle, NoticeInput } from '../../shell/core/notices/types';
-import { DATA_SOURCES_ROUTE } from '../../shell/data-sources-page/DataSourcesPage';
+import { DATA_SOURCES_ROUTE } from '../../shell/data-sources-page';
 import type { WindowState } from '../../shell/session/window';
 import { takeEarlierTabs, tellUnreadSetups } from './unreadSetupNotice';
 

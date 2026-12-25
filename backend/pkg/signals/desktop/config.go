@@ -14,6 +14,7 @@ import (
 // The sentences of what a window is refused of its datasources.
 const (
 	sentenceNotConfirmed = "The change was not confirmed."
+	sentenceTooSoon      = "Omniview did not ask: this was refused or not answered a moment ago. Wait a minute, then try again."
 	sentenceBusy         = "Another operation on this connection is running."
 	sentenceTooLong      = "This change is too long to show whole in a question, so it was not made. Make the datasource's settings shorter, or delete it."
 )
@@ -371,6 +372,8 @@ func datasourceError(err error) error {
 		return sessionError(hub.ClassUnavailable, sentenceBusy)
 	case errors.Is(err, hub.ErrQuestionTooLong):
 		return sessionError(hub.ClassTooLarge, sentenceTooLong)
+	case errors.Is(err, hub.ErrAskedTooSoon):
+		return sessionError(hub.ClassDenied, sentenceTooSoon)
 	case errors.Is(err, hub.ErrNotConfirmed):
 		return sessionError(hub.ClassDenied, sentenceNotConfirmed)
 	}

@@ -2456,7 +2456,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:c54dc82689164614172353625aa4b8b5bb3dfd73c632295ddb4217ef9d3ea7c1",
+      "digest": "sha256:100ea3fb565178221df2594fca8c2863892018e26cc92385e1cbadc861ff2a5f",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4469,14 +4469,6 @@
         {
           "key": "export:PageLinkTarget",
           "since": 0
-        },
-        {
-          "key": "export:PageLiveChoice",
-          "since": 20
-        },
-        {
-          "key": "export:PageLiveProvider",
-          "since": 20
         },
         {
           "key": "export:PageOperation",

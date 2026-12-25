@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
 // uiReferenceAdmitter admits a resource reference for the window that makes a call, against the catalog of its route.
@@ -139,6 +140,14 @@ func fixedConnections() map[string]signalsdesktop.FixedConnection {
 	return map[string]signalsdesktop.FixedConnection{grafana.ID: {ID: grafana.ConnectionID, Name: grafana.Name}}
 }
 
+// builtInRefuses is what a built-in refuses of its own datasources before the host asks a person about them.
+func builtInRefuses(plugin string, source signals.Datasource) *signals.TestResult {
+	if plugin != grafana.ID {
+		return nil
+	}
+	return grafana.Refuses(source)
+}
+
 // signalProviders lists the plugins that serve signals, by the names that the plugin manager knows them by.
 func signalProviders(list func() ([]string, error), pluginName func(id string) (string, error)) func() ([]signalsdesktop.ProviderAnswer, error) {
 	return func() ([]signalsdesktop.ProviderAnswer, error) {
@@ -178,7 +187,7 @@ func newHostSignals(
 	}
 	connected = hostConnected(providers.HasPlugin, connected)
 	hub, err := hubsignals.New(hubsignals.Config{
-		Providers: providers, Policy: hostReadsOpen(policy, connected), Sources: nil, Preferences: nil, Approver: approver, Saved: saved,
+		Providers: providers, Policy: hostReadsOpen(policy, connected), Sources: nil, Preferences: nil, Approver: approver, Saved: saved, Refuses: builtInRefuses,
 	})
 	if err != nil {
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)

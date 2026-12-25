@@ -1,0 +1,142 @@
+@layer ov.shell {
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .grid > li {
+    min-width: 0;
+  }
+
+  .draft,
+  .nativeHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  .draft {
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-popup);
+  }
+
+  .draftName,
+  .nativeHead > strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .end {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    margin-inline-start: auto;
+  }
+
+  /* A view that opens takes the focus so that it is said, and draws no ring: it is nothing to press. */
+  .source {
+    outline: none;
+  }
+
+  .native + .native {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  /* The wizard's step and, beside it where there is room, what was chosen so far. */
+  .wizard {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* The step scrolls, and its buttons stay at the foot of the page. */
+  .wizard > .scroll {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    min-width: 0;
+    min-height: 0;
+    padding: var(--ov-spacing-12);
+    overflow: auto;
+  }
+
+  .wizardFoot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-12);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-16);
+    min-width: 0;
+  }
+
+  .top > :last-child {
+    flex: 1 1 320px;
+    max-width: 640px;
+  }
+
+  .columns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--ov-spacing-24);
+    min-width: 0;
+  }
+
+  .step {
+    flex: 3 1 420px;
+    min-width: 0;
+    max-width: 720px;
+  }
+
+  .aside {
+    flex: 1 1 240px;
+    min-width: 0;
+    max-width: 360px;
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-popup);
+  }
+
+  .asideHead {
+    display: flex;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+    margin-block-end: var(--ov-spacing-12);
+    overflow-wrap: anywhere;
+  }
+
+  .heading {
+    margin: 0;
+    outline: none;
+    font-size: var(--ov-fs-16);
+    line-height: var(--ov-lh-20);
+  }
+
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+    padding-block-start: var(--ov-spacing-12);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+}

@@ -141,8 +141,11 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if h.unfinished(key.Plugin, namedDatasource(request)) {
 		return none, NewError(ClassNotFound)
 	}
+	if request.Save != nil && h.refusal(key.Plugin, *request.Save) != nil {
+		return none, NewError(ClassInvalid)
+	}
 	if asked {
-		if err = h.askFirst(target, request, fresh); err != nil {
+		if err = h.askFirst(target, request, fresh, call.Names); err != nil {
 			return none, err
 		}
 	}
@@ -202,10 +205,13 @@ func (h *Hub) retireConfigsLocked(matches func(access.Key) bool, writing *config
 }
 
 // askFirst puts an operation that is not a read to a person.
-func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool) error {
+func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool, names ConnectionNames) error {
 	question, err := h.question(target, request, fresh)
 	if err != nil {
 		return err
+	}
+	if request.Delete != nil {
+		question.Stops = h.readersOf(target.op.key, request.Delete.ID, names)
 	}
 	if target.cross != nil {
 		about, receiver := target.cross.about, target.cross.receiver
@@ -216,6 +222,31 @@ func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fr
 		})
 	}
 	return h.confirm(target, question)
+}
+
+// readersOf are the connections that read a datasource of a provider's connection: those bound to it, and those bound to every datasource of that connection. One that the
+// names no longer know is named by its ids.
+func (h *Hub) readersOf(provider access.Key, datasource string, names ConnectionNames) []NamedConnection {
+	if h.saved == nil {
+		return nil
+	}
+	set, _ := h.saved.current()
+	var out []NamedConnection
+	for _, binding := range set.bindings {
+		if binding.Provider != provider || (binding.Datasource != datasource && binding.Datasource != "") {
+			continue
+		}
+		reader := NamedConnection{
+			Plugin: binding.Subject.Plugin, PluginName: binding.Subject.Plugin, Connection: binding.Subject.Connection, ConnectionName: binding.Subject.Connection,
+		}
+		if names != nil {
+			if plugin, connection, err := names(binding.Subject); err == nil {
+				reader.PluginName, reader.ConnectionName = plugin, connection
+			}
+		}
+		out = append(out, reader)
+	}
+	return out
 }
 
 // refusedUnrun reports whether a failure says that the operation was refused before anything was done: the SDK answers InvalidArgument for a request that it or the
@@ -317,6 +348,8 @@ func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	switch {
 	case errors.Is(verdict, ErrQuestionTooLong):
 		return &Error{Class: ClassTooLarge, cause: ErrQuestionTooLong}
+	case errors.Is(verdict, ErrAskedTooSoon):
+		return &Error{Class: ClassDenied, cause: ErrAskedTooSoon}
 	case verdict != nil:
 		return &Error{Class: ClassDenied, cause: ErrNotConfirmed}
 	}

@@ -130,6 +130,12 @@ func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 	got = text(t, removal)
 	assert.Contains(t, got, "Delete a datasource?")
 	assert.Contains(t, got, "6f1c2b9e-0000-4000-8000-000000000001")
+	assert.NotContains(t, got, "stop reading")
+
+	removal.Stops = []hubsignals.NamedConnection{{Plugin: "beta", PluginName: "Beta", Connection: "kind-ds8", ConnectionName: "kind-ds8"}}
+	got = text(t, removal)
+	assert.Contains(t, got, "These connections stop reading from it:")
+	assert.Contains(t, got, "kind-ds8")
 }
 
 func TestASettingThatCanDeceiveIsMarked(t *testing.T) {
@@ -317,6 +323,21 @@ func TestAQuestionThatDoesNotFitIsNotPut(t *testing.T) {
 	assert.False(t, decided(t, decide(t.Context(), approver, long)))
 	put, _ := stub.counts()
 	assert.Zero(t, put)
+}
+
+// The same question is not put again for a while after a no, and the caller is told that apart from a no that was just given.
+func TestARepeatAfterANoIsToldApart(t *testing.T) {
+	stub := newQuestionStub()
+	approver, _, _ := signalsOver(t, stub)
+	first := make(chan error, 1)
+	go func() { first <- approver.ApproveConfig(t.Context(), saveQuestion()) }()
+	stub.next(t).deny()
+	refused := <-first
+	require.ErrorIs(t, refused, hubsignals.ErrNotConfirmed)
+	require.NotErrorIs(t, refused, hubsignals.ErrAskedTooSoon)
+	again := approver.ApproveConfig(t.Context(), saveQuestion())
+	require.ErrorIs(t, again, hubsignals.ErrAskedTooSoon)
+	require.ErrorIs(t, again, hubsignals.ErrNotConfirmed)
 }
 
 func TestTheSignalsApproverOfAnInstanceFollowsItsKind(t *testing.T) {

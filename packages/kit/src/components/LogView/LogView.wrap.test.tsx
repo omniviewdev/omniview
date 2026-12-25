@@ -1013,7 +1013,7 @@ describe('the rules of a view with wrap', () => {
 
 describe('the row of a line that is cut', () => {
   const entry = { kind: 'line', n: 1, seq: 1, source: '', timestamp: '', text: 'k'.repeat(8000), level: undefined, runs: undefined } as const;
-  const props: LogWrappedRowProps = { entry, id: 'row-1', position: 2, selected: false, current: false, active: false, pattern: undefined, sourceColumn: false, source: undefined, timestamps: 'local', height: 924, rows: 50, control: 'more', refused: false, cut: 4000, measure: false };
+  const props: LogWrappedRowProps = { entry, id: 'row-1', position: 2, selected: false, current: false, active: false, pattern: undefined, sourceColumn: false, levelColumn: true, source: undefined, timestamps: 'local', height: 924, rows: 50, control: 'more', refused: false, cut: 4000, measure: false };
 
   it('says why the line cannot be expanded beside its control, in a status the row already has when there is nothing to say: a live region that appears together with its words is not announced', () => {
     const view = render(<LogWrappedRow {...props} />);

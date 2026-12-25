@@ -1,0 +1,110 @@
+import type { SignIn, TestResult } from './types';
+import { holdsUser, type Asked } from './model';
+
+// What a person has open and has typed, above the layout: it stays while the page is not drawn (another tab is on screen), for as long as the window lives. A typed secret is held here and nowhere else, and is dropped with its draft.
+
+export type Step = 'type' | 'address' | 'test' | 'use';
+
+/** `from`: the source that was open, or whose card gets the focus back. */
+export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string };
+
+/** A test that runs or ran: `result` is absent while it runs, and after a refusal, which `refused` says in the host's words. */
+export type Tried = { readonly asked: Asked; readonly running: boolean; readonly result?: TestResult | undefined; readonly refused?: string | undefined };
+
+/** `none`, `saved:<credential id>` or `new:<credential type>`. */
+export type SignInChoice = string;
+
+export type Draft = {
+  /** The key of the product, and empty while none is chosen. */
+  readonly product: string;
+  readonly step: Step;
+  readonly name: string;
+  readonly values: ReadonlyMap<string, string>;
+  readonly signIn: SignInChoice;
+  /** The fields of a sign-in that is typed now. */
+  readonly material: ReadonlyMap<string, string>;
+  readonly tried?: Tried | undefined;
+  /** The connections that will read the source, by their keys. */
+  readonly share: ReadonlySet<string>;
+  readonly saving: boolean;
+  /** Why the save did not happen, in the host's words. */
+  readonly refused?: string | undefined;
+};
+
+export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: new Map(), signIn: '', material: new Map(), share: new Set(), saving: false };
+
+/** A change of a saved source that is not saved yet. */
+export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined };
+
+export type PageState = {
+  readonly view: View;
+  readonly draft: Draft | undefined;
+  readonly edit: Edit | undefined;
+  /** The last test of each saved source made in this window, by its key. */
+  readonly tests: ReadonlyMap<string, Tried>;
+  /** The ids of sources that were saved after a test that failed. */
+  readonly untested: ReadonlySet<string>;
+  readonly search: string;
+};
+
+export type PageStore = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly getSnapshot: () => PageState;
+  readonly set: (next: (state: PageState) => Partial<PageState>) => void;
+  /** Changes the draft, when there is one. */
+  readonly write: (next: (draft: Draft) => Partial<Draft>) => void;
+};
+
+export function createPageStore(): PageStore {
+  let state: PageState = { view: { kind: 'overview' }, draft: undefined, edit: undefined, tests: new Map(), untested: new Set(), search: '' };
+  const listeners = new Set<() => void>();
+  const set: PageStore['set'] = (next) => {
+    state = { ...state, ...next(state) };
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => state,
+    set,
+    write: (next) => {
+      set(({ draft }) => (draft === undefined ? {} : { draft: { ...draft, ...next(draft) } }));
+    },
+  };
+}
+
+/** The sign-in of a choice, as the host takes it; `null` for none. */
+export function signInOf(choice: SignInChoice, material: ReadonlyMap<string, string>, name: string): SignIn | null {
+  if (choice.startsWith('saved:')) {
+    return { credential: choice.slice('saved:'.length) };
+  }
+
+  if (choice.startsWith('new:')) {
+    return { type: choice.slice('new:'.length), name, material: Object.fromEntries(material) };
+  }
+
+  return null;
+}
+
+/** A typed secret is held only while its wizard is open: what was tried with it goes with it, and the sign-in is asked for again. So is a password typed into an address. */
+export function forgetSecrets(store: PageStore): void {
+  const draft = store.getSnapshot().draft;
+  const inAddress = [...draft?.values ?? []].filter(([, value]) => holdsUser(value)).map(([name]) => name);
+  if ((draft?.material.size ?? 0) === 0 && inAddress.length === 0) {
+    return;
+  }
+
+  store.write((now) => ({
+    material: new Map(),
+    values: new Map([...now.values].filter(([name]) => !inAddress.includes(name))),
+    tried: undefined,
+    step: now.step === 'type' ? 'type' : 'address',
+  }));
+}

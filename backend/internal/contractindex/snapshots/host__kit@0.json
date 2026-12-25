@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:c54dc82689164614172353625aa4b8b5bb3dfd73c632295ddb4217ef9d3ea7c1",
+  "digest": "sha256:100ea3fb565178221df2594fca8c2863892018e26cc92385e1cbadc861ff2a5f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2020,14 +2020,6 @@
     {
       "key": "export:PageLinkTarget",
       "since": 0
-    },
-    {
-      "key": "export:PageLiveChoice",
-      "since": 20
-    },
-    {
-      "key": "export:PageLiveProvider",
-      "since": 20
     },
     {
       "key": "export:PageOperation",
@@ -10094,6 +10086,10 @@
       "since": 0
     },
     {
+      "key": "member:LogViewProps.excerpt",
+      "since": 20
+    },
+    {
       "key": "member:LogViewProps.feed",
       "since": 0
     },
@@ -11620,42 +11616,6 @@
     {
       "key": "member:PageLinkTarget.params",
       "since": 0
-    },
-    {
-      "key": "member:PageLiveChoice.label",
-      "since": 20
-    },
-    {
-      "key": "member:PageLiveChoice.onChange",
-      "since": 20
-    },
-    {
-      "key": "member:PageLiveChoice.options",
-      "since": 20
-    },
-    {
-      "key": "member:PageLiveChoice.options.face",
-      "since": 20
-    },
-    {
-      "key": "member:PageLiveChoice.options.id",
-      "since": 20
-    },
-    {
-      "key": "member:PageLiveChoice.options.label",
-      "since": 20
-    },
-    {
-      "key": "member:PageLiveChoice.value",
-      "since": 20
-    },
-    {
-      "key": "member:PageLiveProvider.(0).children",
-      "since": 20
-    },
-    {
-      "key": "member:PageLiveProvider.(0).choice",
-      "since": 20
     },
     {
       "key": "member:PageOperation.actions",

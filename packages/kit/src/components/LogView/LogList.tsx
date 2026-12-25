@@ -24,6 +24,10 @@ type LogListProps = {
   readonly listRef: RefObject<HTMLDivElement | null>;
   /** The clock the rows show, and a copy carries. */
   readonly timestamps: LogTimestamps;
+  /** The rows have a cell for the level. */
+  readonly levelColumn: boolean;
+  /** The list is as high as its rows, so what a measure of it finds can change its height. */
+  readonly grows: boolean;
 };
 
 /**
@@ -32,7 +36,7 @@ type LogListProps = {
  * of event, on the scroller, whatever the rows (T-07). Follow pins to the end after every commit that the model asked it to (HLT-9); nothing here decides
  * what follows: the model does, and the list reports what it measures and where it scrolls.
  */
-export function LogList({ model, snapshot, label, listRef, timestamps }: LogListProps) {
+export function LogList({ model, snapshot, label, listRef, timestamps, levelColumn, grows }: LogListProps) {
   const uid = useId();
   const headerRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
@@ -91,14 +95,24 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
       return undefined;
     }
 
-    const observer = new ResizeObserver(measure);
+    // Rows that wrap anew make a list that grows another height, inside the notification that told of the width: the browser calls that an observer loop and reports it as an error. The next frame measures instead.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      if (grows) {
+        frame = requestAnimationFrame(measure);
+      } else {
+        measure();
+      }
+    });
     observer.observe(width);
     observer.observe(character);
     observer.observe(line);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [model, wrapped]);
+  }, [model, wrapped, grows]);
 
   // A scroll command from the model (pin to the end, show a match, stay on a line when the head goes) is applied once, after the commit that carries
   // it, and the place it landed is reported so the scroll event that follows is not taken for the reader (HLT-9: `scrollTop` written in a layout
@@ -266,6 +280,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
           active={selection?.focus === entry.n}
           pattern={hit ? (search.pattern ?? undefined) : undefined}
           sourceColumn={snapshot.sourceColumn}
+          levelColumn={levelColumn}
           source={source}
           timestamps={timestamps}
           height={wrap.height}
@@ -285,6 +300,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
           current={hit && entry.n === search.current}
           pattern={hit ? (search.pattern ?? undefined) : undefined}
           sourceColumn={snapshot.sourceColumn}
+          levelColumn={levelColumn}
           source={source}
           timestamps={timestamps}
         />
@@ -304,7 +320,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
       data-ov-scroll-region=""
       aria-label={`Log lines, ${label}`}
       aria-rowcount={snapshot.count + 1}
-      aria-colcount={snapshot.sourceColumn ? 4 : 3}
+      aria-colcount={2 + Number(levelColumn) + Number(snapshot.sourceColumn)}
       aria-multiselectable="true"
       aria-activedescendant={activeId}
       onScroll={(event) => {
@@ -326,9 +342,11 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
           <span role="columnheader" className={styles.head} data-ov-column="time">
             Time
           </span>
-          <span role="columnheader" className={styles.head} data-ov-column="level">
-            Level
-          </span>
+          {levelColumn ? (
+            <span role="columnheader" className={styles.head} data-ov-column="level">
+              Level
+            </span>
+          ) : null}
           {snapshot.sourceColumn ? (
             <span role="columnheader" className={styles.head} data-ov-column="source">
               Source
@@ -354,7 +372,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
         {snapshot.wrap === undefined ? null : (
           <div className={styles.wrapProbe} aria-hidden="true">
             <span className={styles.time} />
-            <span className={styles.level} />
+            {levelColumn ? <span className={styles.level} /> : null}
             {snapshot.sourceColumn ? <span className={styles.source} /> : null}
             <span className={styles.text}>
               <span ref={widthRef} className={styles.widthProbe} data-ov-probe="width" />

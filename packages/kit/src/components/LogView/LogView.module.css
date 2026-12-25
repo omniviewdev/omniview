@@ -30,6 +30,32 @@
     --_time: 120px;
   }
 
+  /* ---- an excerpt (`excerpt`): the last lines of a log inside another page. It is as high as its lines, up to `--_most` rows, and the heads of its columns are for a screen reader alone. ---- */
+  .root[data-ov-excerpt='true'] {
+    height: auto;
+  }
+
+  .root[data-ov-excerpt='true'] .list {
+    flex: 0 1 auto;
+    max-height: calc(var(--_most, 12) * var(--_row));
+  }
+
+  .root[data-ov-excerpt='true'] .header {
+    height: 0;
+    border-bottom: 0;
+    overflow: hidden;
+  }
+
+  .root[data-ov-excerpt='true'] .overlay {
+    position: static;
+    margin: 0;
+    padding: 0;
+  }
+
+  .root[data-ov-excerpt='true'] .empty {
+    padding-block: var(--ov-spacing-12);
+  }
+
   /* ---- the filter row: a find bar and the level filter, one 38 px line with the border (28 px controls, 5 px above and below) ---- */
   .filters {
     display: flex;

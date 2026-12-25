@@ -221,12 +221,15 @@ func (n *normalizer) unresolvedRef(value any) bool {
 
 // Marked says that a sensitive schema applies to the value that names lead to, or to one above it, by any rule that can reach it: a declared property, a pattern that matches the name, and additionalProperties of a branch that
 // does not declare it (the scope of navigate.go). A name of digits also reads the items of a list. It is for a type whose names are not withheld (WithholdsNames): the parts of its document that the scope does not model are then
-// not its own. A walk that runs out of its budget says true: what was not read is not known to be unmarked.
+// not its own. It also says true below an embedded resource, whose own payloads the names of its members do not tell apart from any other member. A walk that runs out of its budget says true: what was not read is not known to be unmarked.
 func (s *Schema) Marked(ctx context.Context, names []string) bool {
 	privacy := NewPointerPrivacy(ctx, s, DefaultPolicy())
 	privacy.closed = false
 	at := privacy.Root()
 	for _, name := range names {
+		if slices.ContainsFunc(at.s.nodes, func(id NodeID) bool { return s.Document.Nodes[id].Embedded }) {
+			return true
+		}
 		at = privacy.Child(at, name)
 	}
 	return at.Sensitive()
