@@ -96,6 +96,14 @@ export function SetPresentation(request: activity$0.SetPresentationRequest): $Ca
     });
 }
 
+/**
+ * ShowQuestion brings the window that asks about a run to the front, for the person to answer there, and says whether one is shown. It takes no answer. Questions
+ * are asked one after another, so the one in front may be of an earlier run.
+ */
+export function ShowQuestion(id: string): $CancellablePromise<boolean> {
+    return $Call.ByID(3905410464, id);
+}
+
 export function Snapshot(): $CancellablePromise<$models.Snapshot> {
     return $Call.ByID(2308285389).then(($result: any) => {
         return $$createType0($result);

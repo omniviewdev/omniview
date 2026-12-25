@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { memoryBindings } from '../../shell/chords/testing';
 import { provideKeymapBindings } from '../../shell/chords/windowBindings';
 import { GetActions } from '../../../packages/omniviewdev-runtime/src/action/host';
+import '../../shell/panel/operations/OperationsBody';
 import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import {
@@ -1212,7 +1213,7 @@ async function showOperations(report: (current: number) => void) {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Panel' }));
   await user.click(screen.getByRole('tab', { name: 'Operations' }));
-  const progress = screen.getByRole('progressbar', { name: 'Restart' });
+  const progress = await screen.findByRole('progressbar', { name: 'Restart' });
   expect(progress).toHaveAttribute('aria-valuetext', '0 of 100 items');
   return progress;
 }

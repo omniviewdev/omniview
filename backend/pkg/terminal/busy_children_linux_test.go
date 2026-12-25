@@ -209,41 +209,19 @@ func TestBusyHelperProcess(t *testing.T) {
 	time.Sleep(10 * time.Minute)
 }
 
+// noName is a system that names no process.
+func noName(int) string { return "" }
+
 // countJobs counts the jobs of jobGroups and says how many of them are stopped.
 func countJobs(shell procInfo, rows []procInfo) (int, int) {
 	stopped := 0
-	groups := jobGroups(shell, rows)
+	groups := jobGroups(shell, rows, nil, noName)
 	for _, g := range groups {
 		if g.stopped {
 			stopped++
 		}
 	}
 	return len(groups), stopped
-}
-
-// A worker that lives in a session of its own (the async worker of zsh prompt themes) and a setsid child are no jobs of the terminal.
-func TestAProcessInAnotherSessionIsNoJobOfTheShell(t *testing.T) {
-	shell := procInfo{pid: 100, ppid: 1, pgid: 100, session: 100, start: 7, tty: 0, state: 'S'}
-	worker := procInfo{pid: 150, ppid: 100, pgid: 150, session: 150, start: 9, tty: 0, state: 'S'}
-	jobs, _ := countJobs(shell, []procInfo{shell, worker})
-	assert.Zero(t, jobs)
-}
-
-func TestARealSessionLeaderWorkerAndASetsidChildAreNotJobsButARealJobIs(t *testing.T) {
-	m, info := busyManager(t)
-	dir := t.TempDir()
-	send(t, m, info.ID, "setsid -w sleep 61010 &")
-	send(t, m, info.ID, "(setsid sleep 61011 &) ; echo ready > "+filepath.Join(dir, "r"))
-	waitFile(t, filepath.Join(dir, "r"))
-	for range 20 {
-		got, err := m.Busy(info.ID)
-		require.NoError(t, err)
-		// `setsid -w sleep &` is one job of the shell (the setsid process, in its job's group and the shell's session) and its sleep is in another session.
-		assert.LessOrEqual(t, got.Jobs, 1, "the child that left the session is not a second job: %+v", got)
-		time.Sleep(10 * time.Millisecond)
-	}
-	got := busyWhen(t, m, info.ID, holdingChildren(1, 0), "the setsid -w that the shell waits for is the one job")
-	assert.Equal(t, 1, got.Jobs)
 }
 
 // `exec zsh` in a bash profile: the shell at the pid is another shell, and at its prompt it holds nothing.
@@ -315,9 +293,22 @@ func TestTheJobsBelowAShellAreTheLiveGroupsThatAreNotItsOwn(t *testing.T) {
 		assert.Equal(t, 2, jobs)
 		assert.Equal(t, 1, stopped)
 	})
-	t.Run("a process that is not a descendant of the shell is not below it", func(t *testing.T) {
+	t.Run("a process of the terminal that was handed to init is a job", func(t *testing.T) {
 		jobs, _ := countJobs(shell, []procInfo{shell, row(200, 1, 200, 'S')})
-		assert.Zero(t, jobs)
+		assert.Equal(t, 1, jobs)
+	})
+	t.Run("a helper is a process of another session that ran at the first Enter, with what it started", func(t *testing.T) {
+		at := func(pid, ppid, session int, start uint64) procInfo {
+			return procInfo{pid: pid, ppid: ppid, pgid: pid, session: uint64(session), start: start, tty: 0, state: 'S'}
+		}
+		rows := []procInfo{
+			shell, at(150, 100, 150, 9), at(151, 150, 150, 12), at(152, 1, 150, 13), // the worker, its child, and what it orphaned
+			at(160, 100, 160, 14), // another session, and not the process that had the pid then
+			at(170, 100, 100, 9),  // a startup file's job, in the shell's own session
+		}
+		atStartup := map[int]uint64{100: 7, 150: 9, 160: 11, 170: 9}
+		assert.Len(t, jobGroups(shell, rows, atStartup, noName), 2, "the startup file's job and the one that has a helper's pid now")
+		assert.Len(t, jobGroups(shell, rows, nil, noName), 1, "before the first Enter every other session is a helper's")
 	})
 	t.Run("a zombie is not alive", func(t *testing.T) {
 		jobs, _ := countJobs(shell, []procInfo{shell, row(101, 100, 101, 'Z')})
@@ -332,28 +323,28 @@ func TestTheFactAboutChildrenSaysUnknownWhereItCouldNotLookAndNeverIdle(t *testi
 	idle := Foreground{State: StateIdle, Cause: CauseIdle, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
 	name := func(pgid int) string { return "job" + strconv.Itoa(pgid) }
 	t.Run("a table that could not be read at all is not nothing", func(t *testing.T) {
-		got := childrenFact(idle, snapshot{members: nil, session: 0, tty: 0, complete: false}, false, 100, name)
+		got := childrenFact(idle, snapshot{members: nil, session: 0, tty: 0, complete: false}, false, 100, nil, name)
 		assert.Equal(t, UnknownForeground(ReasonQueryFailed), got)
 	})
 	t.Run("a table with a row of the user's own that could not be read is not whole: no children seen are not no children", func(t *testing.T) {
-		got := childrenFact(idle, snapshot{members: []procInfo{shell}, session: 100, tty: 0, complete: false}, true, 100, name)
+		got := childrenFact(idle, snapshot{members: []procInfo{shell}, session: 100, tty: 0, complete: false}, true, 100, nil, name)
 		assert.Equal(t, UnknownForeground(ReasonQueryFailed), got)
 	})
 	t.Run("a table without the shell that is whole says the shell has nothing below it", func(t *testing.T) {
-		got := childrenFact(idle, snapshot{members: nil, session: 0, tty: 0, complete: true}, true, 100, name)
+		got := childrenFact(idle, snapshot{members: nil, session: 0, tty: 0, complete: true}, true, 100, nil, name)
 		assert.Equal(t, idle, got)
 	})
 	t.Run("a child that was seen is a child, whatever was not", func(t *testing.T) {
-		got := childrenFact(idle, snapshot{members: []procInfo{shell, job}, session: 100, tty: 0, complete: false}, true, 100, name)
+		got := childrenFact(idle, snapshot{members: []procInfo{shell, job}, session: 100, tty: 0, complete: false}, true, 100, nil, name)
 		assert.Equal(t, Foreground{State: StateBusy, Cause: CauseChildren, Name: "job101", PGID: 0, Jobs: 1, Stopped: 1, Reason: ""}, got)
 	})
 	t.Run("what is already unknown stays so, and what is already busy is not asked", func(t *testing.T) {
 		unknown := UnknownForeground(ReasonQueryFailed)
-		assert.Equal(t, unknown, childrenFact(unknown, snapshot{members: []procInfo{shell}, session: 100, tty: 0, complete: true}, true, 100, name))
+		assert.Equal(t, unknown, childrenFact(unknown, snapshot{members: []procInfo{shell}, session: 100, tty: 0, complete: true}, true, 100, nil, name))
 	})
 	t.Run("a process that is the shell's pid and not the shell that was started is not looked below", func(t *testing.T) {
 		other := procInfo{pid: 555, ppid: 1, pgid: 555, session: 555, start: 1, tty: 0, state: 'S'}
-		got := childrenFact(idle, snapshot{members: []procInfo{other, job}, session: 100, tty: 0, complete: true}, true, 100, name)
+		got := childrenFact(idle, snapshot{members: []procInfo{other, job}, session: 100, tty: 0, complete: true}, true, 100, nil, name)
 		assert.Equal(t, idle, got, "the rows of a process that is not the shell are not the shell's children")
 	})
 }

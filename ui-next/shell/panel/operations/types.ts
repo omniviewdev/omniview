@@ -26,9 +26,7 @@ export type Operation = {
   readonly id: string;
   readonly attempt?: { readonly id: string; readonly number: number };
   readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly skipped: boolean };
-  /** The one object the work is on, by its id and where it is, for work on one object: an action's title alone does not say of what. */
-  readonly resource?: string;
-  /** The id of that object, for a place with no room for where it is. */
+  /** The id of the one object the work is on: an action's title alone does not say of what. */
   readonly object?: string;
   /** Where that object is within its connection: the values of its scope, without what each is called. */
   readonly scope?: string;
@@ -36,6 +34,10 @@ export type Operation = {
   readonly unanswered?: boolean;
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
+  /** The connection of the work, when the window knows it. */
+  readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
+  /** Its question is open: a person has to answer before it begins. */
+  readonly asks?: boolean;
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
   readonly retry?: 'available' | 'requested';
   readonly title: string;
@@ -43,7 +45,7 @@ export type Operation = {
   readonly state: OperationState;
   /** `starting`, `running` or `paused`: the work has not finished. */
   readonly active: boolean;
-  /** Only for work that has not finished; `undefined` for none, for work that cannot be measured (`indeterminate`) and for a task that finished. */
+  /** How far the work is, or was when it ended before its end; `undefined` for none, for work that cannot be measured (`indeterminate`) and for a task that succeeded. */
   readonly progress: ProgressFace | undefined;
   /** Who started it: the plugin as a person reads it (its name when the window knows it), or the host's own work (`{ id: HOST_SOURCE, name: 'Omniview' }`). */
   readonly source: { readonly id: string; readonly name: string };
@@ -69,6 +71,8 @@ export type Operation = {
   readonly subject: Subject | undefined;
   /** What the producer says of the state (a failure's cause), else why the host says it ended so. */
   readonly message: string | undefined;
+  /** The text it came in, where `message` says it in other words. */
+  readonly raw?: string | undefined;
 };
 
 export type OperationsSnapshot = {
@@ -115,6 +119,8 @@ export type OperationsDeps = {
   readonly retry?: OperationRetry | undefined;
   /** Told once for each cancel that failed. */
   readonly fail?: ((failure: CancelFailure) => void) | undefined;
+  /** Told when the question of an operation that still waits could not be brought to the front. */
+  readonly unanswerable?: ((title: string) => void) | undefined;
 };
 
 export type Operations = {
@@ -127,6 +133,8 @@ export type Operations = {
   readonly refresh: () => void;
   /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
   readonly cancel: (id: string, attemptId?: string) => Promise<void>;
+  /** Brings the question the operation waits for to the front. Never rejects: what could not be shown goes to `unanswerable`. */
+  readonly answer: (id: string) => Promise<void>;
   /** Opens a fresh launch for the specified attempt, only while it remains the latest eligible attempt. */
   readonly retry: (id: string, attemptId: string) => Promise<void>;
   /** Marks records read, each one on its own. Never rejects: a failure is logged and the row stays unread. */

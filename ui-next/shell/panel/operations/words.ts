@@ -26,19 +26,20 @@ export const BATCH_WORDS = [
   ['unknown', 'unknown'], ['running', 'running'], ['paused', 'paused'], ['starting', 'waiting'],
 ] as const;
 
-/** S84: a request to stop is "Canceling…" until the producer acknowledges it, and never claims a rollback. A change is in motion, so the loader, whatever state the work was in. */
-export const CANCELING = 'Canceling…';
+/** S84: a request to stop is "Stopping…" until the producer acknowledges it, and never claims a rollback. A change is in motion, so the loader, whatever state the work was in. */
+export const CANCELING = 'Stopping…';
 export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word: CANCELING };
 
+export const ASKS_FACE: StateFace = { role: 'attention', word: 'Needs an answer' };
 export const UNANSWERED_FACE: StateFace = { role: 'stopped', word: 'Not answered' };
 export const PARTIAL_FACE: StateFace = { role: 'error', word: 'Partially succeeded' };
-export const SKIPPED_FACE: StateFace = { role: 'stopped', word: 'Skipped' };
+/** Brings the question of a run to the front. */
+export const ANSWER = 'Answer';
 export const OPENING_RETRY = 'Opening retry…';
-
-/** What a dash in a cell is named by what is missing (design 13 D7): its words are never drawn, they are the dash's accessible name. */
-export const NO_TARGET = 'No target';
-export const NO_PROGRESS = 'No progress reported';
-export const NO_START = 'No start time';
+/** Why the outcome of a run is unknown: nobody was left to say it. */
+export const CONTACT_LOST = 'Contact lost';
+/** Why Stop does nothing on a run that ended while it was shown. */
+export const ENDED = 'Ended';
 
 /** The glyph of Open: the mock's `LuExternalLink`, by name: the kit's registry has it since G3. */
 export const OPEN_ICON: IconName = 'external-link';

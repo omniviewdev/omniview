@@ -3,9 +3,11 @@
 package terminal
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -16,7 +18,7 @@ import (
 // it names one process for good, so that a pid that was reused is not taken for the one it was.
 type procInfo struct {
 	pid, ppid, pgid int
-	// session names the process's session: the session leader's pid on Linux, the kernel's session record on macOS. Zero is unknown.
+	// session is the id of the process's session, the pid of its leader. Zero is unknown.
 	session uint64
 	start   uint64
 	// tty names the process's controlling terminal (the device number the system gives it); zero when it has none.
@@ -36,12 +38,16 @@ type lineage struct {
 	session uint64
 	tty     uint64
 	known   map[int]procInfo
+	// refused is the processes the system did not let the host signal, each with its start time.
+	refused map[int]uint64
 	// list reads the table and kill sends a signal: the system's, unless a test puts its own in their place.
 	list       func() ([]procInfo, bool)
 	startOf    func(pid int) (uint64, bool)
 	holders    func() ([]int, uint64)
 	shellStart uint64
-	kill       func(pid int, sig syscall.Signal)
+	// reapedAt says when the shell was reaped, as a process\'s start time is written: zero until then.
+	reapedAt func() uint64
+	kill     func(pid int, sig syscall.Signal) error
 	// sessionPids lists the processes of a session by one system call each (getsid), without reading a row of the table: a quick scan then
 	// finds what the shell's death orphaned and left in the session. Where the system is not asked it lists none, and the scan reads the whole table.
 	sessionPids func(session uint64) ([]int, bool)
@@ -61,14 +67,29 @@ type lineage struct {
 
 func newLineage(shell int, shellStart uint64, master *os.File) *lineage {
 	l := &lineage{
-		shell: shell, shellStart: shellStart, mu: sync.Mutex{}, session: 0, tty: 0, known: map[int]procInfo{},
+		shell: shell, shellStart: shellStart, mu: sync.Mutex{}, session: 0, tty: 0, known: map[int]procInfo{}, refused: map[int]uint64{},
 		list: processTable, tree: treeRows, sessionPids: sessionPids, startOf: processStart, holders: func() ([]int, uint64) { return ptyHolders(master) },
-		kill:   func(pid int, sig syscall.Signal) { _ = syscall.Kill(pid, sig) },
-		ticket: atomic.Uint64{}, committed: 0, afterRead: nil,
+		kill:     syscall.Kill,
+		reapedAt: func() uint64 { return 0 },
+		ticket:   atomic.Uint64{}, committed: 0, afterRead: nil,
 		ownPid: os.Getpid(), ownGroup: syscall.Getpgrp(), listing: listingSupported,
 	}
 	l.learnSession()
 	return l
+}
+
+// stillRunning names what the system refused to signal and is still there (a `sudo` job of another user): "name (pid N)".
+func (l *lineage) stillRunning() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var left []string
+	for pid, start := range l.refused {
+		if now, runs := runningStart(pid); runs && now == start {
+			left = append(left, processName(pid)+" (pid "+strconv.Itoa(pid)+")")
+		}
+	}
+	slices.Sort(left)
+	return left
 }
 
 // snapshot is what one reading of the table found: the terminal's processes, and the session and controlling terminal they were
@@ -89,7 +110,7 @@ func (s snapshot) owned(p procInfo) bool {
 }
 
 // scan reads the table and finds the terminal's processes. The shell is the process with its pid and the start time it had at its spawn,
-// and only while it has not been reaped (a reaped shell's pid may be anyone's); the session's members are found after the shell is gone too. What was seen before counts while it is the same process (same start time). It keeps
+// and only while it has not been reaped (a reaped shell's pid may be anyone's); the session's members are found after the shell is gone too (seed). What was seen before counts while it is the same process (same start time). It keeps
 // nothing but the table and the set it returns (no index of the table): it runs after the terminal has ended, when the host's heap is read.
 // The table is read without the lock, so two scans can overlap: a scan keeps its result only if no scan that began after it has kept
 // its own (an older reading must not take back what a newer one found); one that is older is still given what the newer one knew, whose
@@ -249,10 +270,13 @@ func (m *memberSet) descend(table []procInfo) {
 }
 
 // seed adds what is the terminal's without being a descendant of anything found yet: the shell, what was seen before and is the same
-// process, the members of the session (until a whole scan finds nothing of it, which is how a job that the shell's death orphaned is
-// still found: a session id is not reused while a process of it lives),
-// and the processes that hold the terminal's pts and have no controlling terminal or this one: a process that has another terminal's
-// belongs to that terminal, which holds this pts by its own doing, and is left alone.
+// process, the members of the session (see below), and the processes that hold the terminal's pts and have no controlling terminal or this
+// one: a process that has another terminal's belongs to that terminal, which holds this pts by its own doing, and is left alone.
+//
+// The session's number is the shell's pid, and no other session can have it while the shell is not reaped. So a process of the session is
+// the terminal's when the shell is not reaped yet, or when the process started before it was: seen before or not, as a job that was orphaned
+// before the close. After the reap the number is free once the session is empty, and a process that started later may be a stranger's (the
+// child of a new session leader that took the number and is gone): it is the terminal's only while a member that was seen before is there.
 func (l *lineage) seed(members *memberSet, table []procInfo, shellLives bool, holders map[int]struct{}, tty uint64) {
 	for _, p := range table {
 		if p.pid == l.shell && shellLives && (l.shellStart == 0 || p.start == l.shellStart) {
@@ -262,11 +286,17 @@ func (l *lineage) seed(members *memberSet, table []procInfo, shellLives bool, ho
 			members.add(p)
 		}
 	}
+	// Asked after the table was read: a shell that is not reaped now was not while it was.
+	reapedAt := l.reapedAt()
+	open := (shellLives && reapedAt == 0) || slices.ContainsFunc(table, func(p procInfo) bool {
+		kept, wasSeen := l.known[p.pid]
+		return wasSeen && kept.start == p.start && p.session == l.session
+	})
 	for _, p := range table {
 		_, held := holders[p.pid]
 		isHolder := held && (p.tty == 0 || p.tty == tty)
 		kept, wasSeen := l.known[p.pid]
-		inSession := l.session != 0 && p.session == l.session
+		inSession := l.session != 0 && p.session == l.session && (open || p.start <= reapedAt)
 		if isHolder || (wasSeen && kept.start == p.start) || inSession {
 			members.add(p)
 		}
@@ -318,7 +348,7 @@ func (l *lineage) signalWith(sig syscall.Signal, shellLives, cont, withHolders, 
 	}
 	for group, of := range groups {
 		if l.anySame(of) {
-			l.deliver(-group, sig, cont)
+			l.deliver(-group, of, sig, cont)
 		}
 	}
 	for _, p := range members {
@@ -326,18 +356,25 @@ func (l *lineage) signalWith(sig syscall.Signal, shellLives, cont, withHolders, 
 			continue
 		}
 		if l.same(p) {
-			l.deliver(p.pid, sig, cont)
+			l.deliver(p.pid, []procInfo{p}, sig, cont)
 		}
 	}
 	// A table that was not whole has said nothing of the shell if its own row was one that could not be read: the fallback is still needed.
 	return snap.complete || slices.ContainsFunc(members, func(p procInfo) bool { return p.pid == l.shell })
 }
 
-// deliver sends the signal to a pid, or to a group when the number is negative, and the continue after it when asked.
-func (l *lineage) deliver(target int, sig syscall.Signal, cont bool) {
-	l.kill(target, sig)
+// deliver sends the signal to a pid, or to a group when the number is negative, and the continue after it when asked. Where the system refuses, which for a group
+// says that it refused every member, the processes it was for are remembered.
+func (l *lineage) deliver(target int, of []procInfo, sig syscall.Signal, cont bool) {
+	if errors.Is(l.kill(target, sig), syscall.EPERM) {
+		l.mu.Lock()
+		for _, p := range of {
+			l.refused[p.pid] = p.start
+		}
+		l.mu.Unlock()
+	}
 	if cont {
-		l.kill(target, syscall.SIGCONT)
+		_ = l.kill(target, syscall.SIGCONT)
 	}
 }
 

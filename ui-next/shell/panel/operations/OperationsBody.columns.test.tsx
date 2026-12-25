@@ -148,7 +148,7 @@ describe('the Columns command of the Operations tool', () => {
     mount(records(2), { provided: false });
     expect(screen.queryByRole('toolbar', { name: 'Operations tools' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Columns' })).toBeNull();
-    expect(headers()).toEqual(['Operation', 'Source', 'Target', 'State', 'Progress', 'Started', 'Actions']);
+    expect(headers()).toEqual(['Operation', 'State', 'Progress', 'Connection', 'Plugin', 'Time', 'Actions']);
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
   });
 
@@ -157,7 +157,7 @@ describe('the Columns command of the Operations tool', () => {
     fireEvent.click(trigger());
 
     expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([
-      ['Source', false], ['Target', true], ['State', true], ['Progress', true], ['Started', false],
+      ['Plugin', false], ['Connection', true], ['State', true], ['Progress', true], ['Time', false],
     ]);
     expect(within(dialog()).getByText('Required')).toBeInTheDocument();
     expect(within(dialog()).queryByText('Actions')).toBeNull();
@@ -168,10 +168,11 @@ describe('the columns the host holds for the Operations tool', () => {
   it('draws them from the first frame, and calls the cell of a column that is hidden for no row: not at the mount, and not for the rows that arrive after', () => {
     mount(records(3), { document: stored(HIDING) });
 
-    expect(headers()).toEqual(['Operation', 'Target', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Operation', 'Connection', 'State', 'Progress', 'Actions']);
     expect(held.tables).toHaveLength(1);
     expect(lastTable()?.layout).toEqual({ order: ['operation', 'source', 'target', 'state', 'progress', 'started'], hidden: ['source', 'started'] });
-    expect(held.cells.get('operation')).toBe(3);
+    // Three runs and the heading over them.
+    expect(held.cells.get('operation')).toBe(4);
     expect(held.cells.get('source')).toBeUndefined();
     expect(held.cells.get('started')).toBeUndefined();
   });
@@ -203,14 +204,14 @@ describe('the columns the host holds for the Operations tool', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(FIRST_READ_MS);
     });
-    expect(headers()).toEqual(['Operation', 'Source', 'Target', 'State', 'Progress', 'Started', 'Actions']);
+    expect(headers()).toEqual(['Operation', 'State', 'Progress', 'Connection', 'Plugin', 'Time', 'Actions']);
     expect(lastTable()?.onLayoutChange).toBeUndefined();
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
 
     act(() => {
       backend.answer();
     });
-    expect(headers()).toEqual(['Operation', 'Target', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Operation', 'Connection', 'State', 'Progress', 'Actions']);
     expect(lastTable()?.onLayoutChange).toBeTypeOf('function');
   });
 });
@@ -225,8 +226,9 @@ describe('what a choice costs the Operations tool', () => {
     fireEvent.click(box('Progress'));
 
     expect(commits).toEqual(['update']);
-    expect(headers()).toEqual(['Operation', 'Target', 'State', 'Actions']);
-    expect(held.cells.get('operation')).toBe(3);
+    expect(headers()).toEqual(['Operation', 'Connection', 'State', 'Actions']);
+    // Three runs and the heading over them.
+    expect(held.cells.get('operation')).toBe(4);
     expect(held.cells.get('progress')).toBeUndefined();
     expect(box('Progress').checked).toBe(false);
   });
@@ -252,7 +254,7 @@ describe('what a choice costs the Operations tool', () => {
     const { backend } = mount(records(2), { document: stored(HIDING) });
     fireEvent.click(trigger());
     fireEvent.click(box('Progress'));
-    fireEvent.click(box('Source'));
+    fireEvent.click(box('Plugin'));
     expect(backend.swaps).toHaveLength(0);
 
     await act(async () => {
@@ -288,7 +290,7 @@ describe('the choices persist', () => {
     // The next start: a new window, a new store, over what the host holds.
     mount(records(2), { document: kept });
 
-    expect(headers()).toEqual(['Operation', 'Target', 'State', 'Progress', 'Actions']);
+    expect(headers()).toEqual(['Operation', 'Connection', 'State', 'Progress', 'Actions']);
     expect(held.tables).toHaveLength(1);
     expect(lastTable()?.layout?.widths?.target).toBeGreaterThan(160);
   });
@@ -317,5 +319,5 @@ it('fits the Operation column to the whole of what its cell says, the object too
     },
   } })]);
   const table = lastTable();
-  expect(table.columns[0]?.text?.(table.rows[0])).toBe('Scale · web (zone: shop)');
+  expect(table.columns[0]?.text?.(table.rows[1])).toBe('Scale web');
 });

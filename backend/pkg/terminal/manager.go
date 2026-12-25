@@ -203,6 +203,8 @@ type session struct {
 	injection *injection
 	// reaped has the result of the shell's Wait, once: the reaper of the shell runs from its start.
 	reaped <-chan error
+	// reapedAt is when the shell was reaped, as a process's start time is written (stampNow): zero until then.
+	reapedAt *atomic.Uint64
 
 	cmd    *exec.Cmd
 	master *os.File
@@ -230,6 +232,9 @@ type session struct {
 
 	// ending is set as soon as the session is on its way out: it is no longer found, listed or written to.
 	ending atomic.Bool
+	// startup is the processes under the terminal at the first Enter, by pid and start time (see beforeInput); nil before it.
+	startup atomic.Pointer[map[int]uint64]
+	log     logging.Logger
 	// exited is closed when the shell has been reaped; status is read after it.
 	exited chan struct{}
 	status exitStatus
@@ -322,15 +327,17 @@ func (s *session) startClose() {
 
 // hangup ends the shell the way closing a real terminal does, and what it started with it: the ladder of ladder.go. Every process of
 // the terminal gets SIGHUP (the kernel sends it to the foreground program and the shell when the master of a pty closes; the host
-// sends it itself, to the jobs too, so that a job the user did not nohup or disown ends with its terminal, as in VS Code and in a
-// terminal window that is closed), SIGTERM at HangupTerm to what ignored it and SIGKILL at HangupGrace to what ignored both. A process
-// of the terminal is a member of its session, or a descendant of one: a process that called setsid or setpgid is still found. What
-// was not found when the shell started a process of its own after the hangup began is found at the next step.
+// sends it itself, to the jobs too, as a terminal window that is closed does), SIGTERM at HangupTerm to what ignored it and SIGKILL at
+// HangupGrace to what ignored both. So `nohup` and `disown`, which keep a job from the hangup, do not keep it here: a closed terminal
+// leaves nothing of its own running (#834), and the close asks before it ends a job (busy.go). A process of the terminal is a member of
+// its session, or a descendant of one: a process that called setsid or setpgid is still found. What was not found when the shell started
+// a process of its own after the hangup began is found at the next step. What the system refuses to signal (`sudo`) stays, and is logged.
 func (s *session) hangup(term, grace time.Duration) {
 	// The closures hold what the ladder needs and not the session: its ring is not kept in memory while the ladder looks for survivors.
 	cmd, master, exited, cancel := s.cmd, s.master, s.exited, s.cancel
-	ladderDone, once, book := s.ladderDone, &s.ladderOnce, s.ladders
+	ladderDone, once, book, log := s.ladderDone, &s.ladderOnce, s.ladders, s.log
 	l := newLineage(cmd.Process.Pid, s.shellStart, master)
+	l.reapedAt = s.reapedAt.Load
 	shellLives := func() bool {
 		select {
 		case <-exited:
@@ -349,10 +356,18 @@ func (s *session) hangup(term, grace time.Duration) {
 		fallback: func(sig syscall.Signal) int {
 			return fallbackGroupAndShell(cmd, master, sig, sig != syscall.SIGKILL)
 		},
-		prime:   func() { _, _ = l.scanWith(shellLives(), false, true) },
-		empty:   func() bool { return l.empty(shellLives()) },
-		kill:    cancel,
-		finish:  func() { once.Do(func() { close(ladderDone); book.remove(ladderDone) }) },
+		prime: func() { _, _ = l.scanWith(shellLives(), false, true) },
+		empty: func() bool { return l.empty(shellLives()) },
+		kill:  cancel,
+		finish: func() {
+			once.Do(func() {
+				if left := l.stillRunning(); len(left) > 0 {
+					log.Warnw(context.Background(), "still running after their terminal was closed: the system refused to end them", "processes", left)
+				}
+				close(ladderDone)
+				book.remove(ladderDone)
+			})
+		},
 		arrived: nil, terminate: newTermGate(), delivery: sync.Mutex{}, mu: sync.Mutex{},
 		timers:  nil,
 		stopped: false,
@@ -637,11 +652,11 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 			Cwd: dir, Cols: int(cols), Rows: int(rows), Limits: m.limits(), Environment: environmentOf(m.probe()),
 			Integration: started.fact, LeaseMs: int(lease / time.Millisecond), Cap: "",
 		},
-		nonce: started.nonce, injection: started.pending, reaped: started.reaped,
+		nonce: started.nonce, injection: started.pending, reaped: started.reaped, reapedAt: started.reapedAt,
 		cmd: cmd, master: polled, cancel: started.cancel, ladderDone: make(chan struct{}), ladders: m.ladders, outMu: sync.Mutex{}, emitMu: sync.Mutex{},
 		ring:  newReplayRing(m.ringLimit(opts), Size{Cols: int(cols), Rows: int(rows)}),
 		queue: nil, flow: m.newCredit(id),
-		ending: atomic.Bool{}, exited: make(chan struct{}), status: exitStatus{code: 0, signal: 0, coreDumped: false, err: nil},
+		ending: atomic.Bool{}, startup: atomic.Pointer[map[int]uint64]{}, log: m.log, exited: make(chan struct{}), status: exitStatus{code: 0, signal: 0, coreDumped: false, err: nil},
 		drainEnd: atomic.Int64{}, capped: false, dropped: 0, done: make(chan struct{}),
 		mu: sync.Mutex{}, fate: fate{set: false, closedBy: "", failure: nil}, attached: false,
 		owner: owner, detached: false, leaseGen: 0, leaseTimer: nil, leaseEnd: time.Time{}, leaseLen: 0, attachment: 0, channel: newChannelState(opts.Channel, secret),
@@ -652,7 +667,7 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 	if opts.Channel {
 		s.ring.title = newTitleTracker()
 	}
-	s.queue = newInputQueue(ptyDevice{master: polled, applied: s.noteSize}, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes, ahead: MaxSeqAhead, gapWait: GapWait})
+	s.queue = newInputQueue(ptyDevice{master: polled, applied: s.noteSize, entering: s.beforeInput}, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes, ahead: MaxSeqAhead, gapWait: GapWait})
 	return s, nil
 }
 
@@ -662,8 +677,9 @@ type process struct {
 	cmd    *exec.Cmd
 	master *os.File
 	cancel context.CancelFunc
-	// reaped has the result of the shell's Wait, once.
-	reaped chan error
+	// reaped has the result of the shell's Wait, once, and reapedAt the stamp of that moment (session.reapedAt).
+	reaped   chan error
+	reapedAt *atomic.Uint64
 }
 
 // discard ends a shell that has already been reaped and lets its pty go.
@@ -795,8 +811,14 @@ func (m *Manager) spawn(id, path string, args []string, dir string, env []string
 		return nil, startError(err)
 	}
 	reaped := make(chan error, 1)
-	go func() { reaped <- cmd.Wait() }()
-	return &process{cmd: cmd, master: polled, cancel: cancel, reaped: reaped}, nil
+	reapedAt := &atomic.Uint64{}
+	go func() {
+		waitErr := cmd.Wait()
+		// Before the result is handed over: whoever knows that the shell is reaped finds the stamp.
+		reapedAt.Store(stampNow())
+		reaped <- waitErr
+	}()
+	return &process{cmd: cmd, master: polled, cancel: cancel, reaped: reaped, reapedAt: reapedAt}, nil
 }
 
 // replaceEnvironment is env with the entries of set in place of the ones that have the same names.

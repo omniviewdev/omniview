@@ -127,9 +127,11 @@ type Service struct {
 	subscriptions map[string]subscription
 	producers     map[string]bool
 	cancellations map[string]taskCancellation
-	emit          func(string, Change)
-	loadFailure   *LoadFailure
-	stopping      bool
+	// asking holds the tasks whose question is open.
+	asking      map[string]bool
+	emit        func(string, Change)
+	loadFailure *LoadFailure
+	stopping    bool
 	// writtenRevision is the revision the file holds. roomBytes and roomNodes are what progress may still add to the state before it
 	// could pass the replay limits, and checkpoint is the timer that writes it: nil while nothing is unwritten.
 	writtenRevision      uint64
@@ -195,6 +197,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		cancellations: map[string]taskCancellation{},
 		runs:          map[string]heldRun{},
 		runRevision:   uint64(time.Now().UnixMicro()), // Above that of every earlier host.
+		asking:        map[string]bool{},
 		emit:          emit,
 		afterActionProgress: func(delay time.Duration, flush func()) actionProgressTimer {
 			return time.AfterFunc(delay, flush)
@@ -1002,8 +1005,13 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 		if err = validateTaskPresentation(presentation, owner); err != nil {
 			return sdk.Record{}, err
 		}
+		progress := v.Record.Presentation.Progress
 		s.takeRunLocked(req.ID, owner, &presentation)
 		v.Record.Presentation = storedPresentation(presentation)
+		// How far work was that did not reach its end is what a person asks next, and the last report has it.
+		if v.Record.Presentation.Progress == nil && req.State != stateSucceeded {
+			v.Record.Presentation.Progress = progress
+		}
 	}
 	v.Record.Task.State = req.State
 	switch req.State {
@@ -1029,7 +1037,34 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 		return sdk.Record{}, err
 	}
 	delete(s.cancellations, req.ID)
+	delete(s.asking, req.ID)
 	return cloneRecord(r), nil
+}
+
+func (s *Service) isAsking(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asking[id]
+}
+
+// SetOwnedTaskAsking tells the windows that a task waits for the answer to its question, or no longer does. No file has it.
+func (s *Service) SetOwnedTaskAsking(owner, id string, asking bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.ownedLocked(owner, id)
+	if err != nil {
+		return err
+	}
+	if !active(v.Record) || s.asking[id] == asking {
+		return nil
+	}
+	if asking {
+		s.asking[id] = true
+	} else {
+		delete(s.asking, id)
+	}
+	_, err = s.commitProgressLocked(v)
+	return err
 }
 
 func newer(a, b string) bool {
