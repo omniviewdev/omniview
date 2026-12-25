@@ -398,7 +398,10 @@ describe('the schema list of a type no page claims', () => {
     const body = map({ phase: text('Spinning'), made: text('2026-12-20T00:00:00Z') });
     await rows([record('sprockets', 'whole', body), record('sprockets', 'part', body, 'partial')]);
     const region = await table('Sprocket');
-    expect(cellsOf(region, 'whole').join('|')).toContain('Spinning');
+    // The texts of a column are drawn once the host has said which of them may be.
+    await waitFor(() => {
+      expect(cellsOf(region, 'whole').join('|')).toContain('Spinning');
+    }, LONG);
     expect(cellsOf(region, 'part').join('|')).not.toContain('Spinning');
     expect(cellsOf(region, 'part').join('|')).toContain('part|east|');
   });
