@@ -43,6 +43,7 @@
   }
 
   .viewport {
+    container-type: inline-size;
     position: relative;
     flex: 1 1 auto;
     min-inline-size: 0;
@@ -73,6 +74,15 @@
     position: absolute;
     inset-block-start: calc(var(--_start) * var(--_row-height));
     inset-inline: 0;
+  }
+
+  /* A tree as tall as its rows draws them all, in the flow, so that a row that takes a second line moves the rows under it and cuts none off. */
+  .root[data-ov-height='content'] .canvas {
+    block-size: auto;
+  }
+
+  .root[data-ov-height='content'] .window {
+    position: static;
   }
 
   /* A row starts at the row inset plus its depth times the indent step, then holds the chevron slot, the name (as wide as the value column allows, so that values line up), the value, and what the field model knows. */
@@ -164,6 +174,28 @@
     overflow: auto hidden;
     scrollbar-width: none;
     white-space: nowrap;
+  }
+
+  /* A tree as narrow as a side column: a value that is shown takes a line of its own under its name, and wraps there. */
+  @container (width < 420px) {
+    .row {
+      --_key-col: 16ch;
+    }
+
+    .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) {
+      flex-wrap: wrap;
+      block-size: auto;
+    }
+
+    .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) .secret {
+      flex-basis: 100%;
+    }
+
+    .secret [data-ov-state='revealed'] [data-ov-part='value'] {
+      max-block-size: calc(var(--ov-lh-16) * 7);
+      overflow: hidden auto;
+      white-space: pre-wrap;
+    }
   }
 
   .value[data-ov-part='summary'] {

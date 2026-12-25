@@ -45,7 +45,7 @@ func (s *Schema) Sensitive(ctx context.Context) WriteOnly {
 	if s.missesMarks() {
 		return WriteOnly{Everything: true, Paths: nil}
 	}
-	return s.places(ctx, s.Document.marksSensitive, (*Node).sensitive, map[walkedAt]bool{})
+	return s.places(ctx, s.Document.marksSensitive, (*Node).sensitive, map[walkedAt]bool{}, true)
 }
 
 // missesMarks says that a walk of the schema's nodes may miss a mark: the document marks something, and either a mark or a reference of a schema stands where no node does (beside a reference whose siblings the dialect ignores,

@@ -285,7 +285,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {unscreened === undefined ? null : <Notice>{unscreened}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
-            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} presentation={type.presentation} />}
+            {screen?.paths === undefined ? null : <ObjectSections body={screen.body} covered={screen.paths} incarnation={record?.record.reference.incarnation ?? ''} presentation={type.presentation} />}
           </>
         )}
         relationships={relationships}

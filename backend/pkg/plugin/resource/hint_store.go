@@ -373,7 +373,7 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 		verdict.admitted, verdict.dropped = admitPresentation(ctx, descriptor.Presentation, schema, SensitiveType(descriptor))
 	}
 	if schema != nil {
-		verdict.writeOnly, verdict.sensitive = schema.WriteOnly(ctx), schema.Sensitive(ctx)
+		verdict.writeOnly, verdict.sensitive = schema.WriteOnly(ctx), schema.Covered(ctx)
 	}
 	return verdict
 }

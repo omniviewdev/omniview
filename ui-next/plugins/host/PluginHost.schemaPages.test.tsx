@@ -1947,11 +1947,16 @@ describe('values that may be secret on the host page of one object', () => {
     checks: list([map({ name: text('Ready'), ok: text('True'), note: text('planted-message') })]),
   });
   const COVERED = [['spec', 'password'], ['spec', 'keys', '0', 'apiKey'], ['meta', 'annotations', 'copy'], ['checks', '0', 'note']];
+  const safeOf = (body: Value) => {
+    const told = valve(body);
+
+    return { ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, type: 'safes' } } } };
+  };
+
   const openSafe = async () => {
     wire.types = [addressed('safes', 'Safe', { presentation: { conditionsField: { path: ['checks'], type: 'name', status: 'ok', message: 'note' } } })];
-    const told = valve(SAFE);
 
-    return openValve(SAFE, 'safes', { ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, type: 'safes' } } } });
+    return openValve(SAFE, 'safes', safeOf(SAFE));
   };
 
   /** Everything the document holds: the text, and every name, tip and value of an attribute. */
@@ -1998,6 +2003,32 @@ describe('values that may be secret on the host page of one object', () => {
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'password, hidden' }));
     await screen.findByRole('menuitem', { name: 'Copy path' });
     expect(screen.queryByRole('menuitem', { name: 'Copy value' })).toBeNull();
+  });
+
+  it('asks about the newest body when the answer on its way is in, and draws each answer', async () => {
+    const answers: Array<PromiseWithResolvers<unknown>> = [];
+    wire.covered = async () => {
+      answers.push(Promise.withResolvers<unknown>());
+
+      return answers.at(-1)!.promise;
+    };
+
+    const asked = () => wire.calls.filter((call) => call.method === 'ConcealedValues').length;
+    const shown = await openSafe();
+    await waitFor(() => {
+      expect(asked()).toBe(1);
+    }, LONG);
+    for (const [at, plain] of ['newer', 'newest'].entries()) {
+      await shown.later(safeOf(map({ spec: map({ plain: text(plain) }) })));
+      expect(asked()).toBe(at + 1);
+      await act(async () => {
+        answers[at].resolve([]);
+        await answers[at].promise;
+      });
+      await waitFor(() => {
+        expect(asked()).toBe(at + 2);
+      }, LONG);
+    }
   });
 
   it('draws nothing of the body before the host has said, and says so where it cannot', async () => {

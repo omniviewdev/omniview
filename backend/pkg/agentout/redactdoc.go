@@ -43,7 +43,19 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 	edit := redaction{doc: doc, out: nil, copied: 0}
 	spanEnd, ruledEnd := 0, 0    // the strings before spanEnd are under a key that names a credential; no key before ruledEnd is asked
 	lastKey, lastValue := "", -1 // the last key that was read, and where its value starts
+	var pairs map[int]int        // where a value that a pair names starts, and where it ends
 	for i := 0; i < len(doc); {
+		if end, named := pairs[i]; named {
+			spanEnd = max(spanEnd, end)
+		}
+		if doc[i] == '{' && !declarations {
+			if from, to := pairValue(doc, i); to != 0 {
+				if pairs == nil {
+					pairs = map[int]int{}
+				}
+				pairs[from] = to
+			}
+		}
 		if doc[i] != '"' {
 			i++
 			continue
@@ -81,6 +93,56 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 // CredentialKey says whether a member of a document, as it is written, names a credential: a character that hides in the
 // name does not hide it.
 func CredentialKey(name string) bool { return SecretKey(strings.Map(dropFormat, clean(name))) }
+
+// NamesPairValue says that a text, held by the member "name" or "key" of an object, names a credential, so that the
+// member "value" beside it holds one, as in an entry of a list of settings: {"name": "DB_PASSWORD", "value": "x"}.
+func NamesPairValue(label string) bool {
+	lower := strings.ToLower(label)
+	return CredentialKey(label) || strings.Contains(lower, "passphrase") || strings.Contains(lower, "pwd")
+}
+
+// pairValue is where the member "value" of the object that opens at start stands, when its "name" or its "key" says
+// that it holds a credential; 0 and 0 otherwise.
+func pairValue(doc []byte, start int) (int, int) {
+	from, to, named := 0, 0, false
+	for i := skipSpace(doc, start+1); i < len(doc) && doc[i] == '"'; {
+		end, key := readString(doc, i)
+		at, isKey := valueStart(doc, end)
+		if !isKey || at >= len(doc) {
+			break
+		}
+		after := valueEnd(doc, at)
+		switch key {
+		case "value":
+			from, to = at, after
+		case "name", "key":
+			named = named || NamesPairValue(pairLabel(doc, at))
+		}
+		if i = skipSpace(doc, after); i < len(doc) && doc[i] == ',' {
+			i = skipSpace(doc, i+1)
+		}
+	}
+	if !named {
+		return 0, 0
+	}
+	return from, to
+}
+
+// pairLabel is the text of the value that starts at at: a string, or a tagged value that holds one.
+func pairLabel(doc []byte, at int) string {
+	if doc[at] == '"' {
+		_, text := readString(doc, at)
+		return text
+	}
+	var tagged struct {
+		Value any `json:"value"`
+	}
+	if doc[at] != '{' || json.Unmarshal(doc[at:valueEnd(doc, at)], &tagged) != nil {
+		return ""
+	}
+	text, _ := tagged.Value.(string)
+	return text
+}
 
 // openSpan looks at the value of the member called key, which starts at start. It answers where what stands under a name of a
 // credential ends, and where a body that ruled answers for ends; 0 for each that the member is not.

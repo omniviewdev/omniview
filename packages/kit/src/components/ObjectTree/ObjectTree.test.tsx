@@ -765,6 +765,7 @@ describe('ObjectTree concealed values', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reveal password' }));
     });
     expect(screen.getByRole('textbox', { name: 'password' }).textContent).toBe('hunter2');
+    expect(screen.getByRole('treeitem', { name: 'password, shown' })).toBeDefined();
   });
 
   it('covers a value that was shown when another one is at its place', async () => {

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 19,
+  "revision": 20,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a81c0485d7f6a792d91adad122d770906d37e8f76fea8cd964f20e6968e95f43",
+  "digest": "sha256:b92660291aa669b93f0d9f0b6fd57614a02fc960c5c94eeb05ac28b569ead6a4",
   "items": [
     {
       "key": "export:AccessChip",
@@ -387,7 +387,7 @@
     },
     {
       "key": "export:ConcealedValue",
-      "since": 19
+      "since": 20
     },
     {
       "key": "export:ConfirmDialog",
@@ -1872,6 +1872,10 @@
     {
       "key": "export:MeterProps",
       "since": 0
+    },
+    {
+      "key": "export:MeterReference",
+      "since": 19
     },
     {
       "key": "export:MiddleEllipsis",
@@ -3447,7 +3451,7 @@
     },
     {
       "key": "export:concealedValue",
-      "since": 19
+      "since": 20
     },
     {
       "key": "export:createLogViewControls",
@@ -3668,6 +3672,10 @@
     {
       "key": "export:undatedChangeTimes",
       "since": 0
+    },
+    {
+      "key": "export:usageScale",
+      "since": 19
     },
     {
       "key": "export:useAge",
@@ -5263,11 +5271,11 @@
     },
     {
       "key": "member:ConcealedValue.resetKey",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:ConcealedValue.reveal",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:ConfirmDialogProps.subject",
@@ -11034,6 +11042,14 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.age",
+      "since": 19
+    },
+    {
+      "key": "member:MeterProps.cap",
+      "since": 19
+    },
+    {
       "key": "member:MeterProps.end",
       "since": 0
     },
@@ -11058,12 +11074,28 @@
       "since": 0
     },
     {
+      "key": "member:MeterProps.valuePlace",
+      "since": 19
+    },
+    {
       "key": "member:MeterProps.valueText",
       "since": 0
     },
     {
       "key": "member:MeterProps.valueWidth",
       "since": 0
+    },
+    {
+      "key": "member:MeterReference.name",
+      "since": 19
+    },
+    {
+      "key": "member:MeterReference.role",
+      "since": 19
+    },
+    {
+      "key": "member:MeterReference.value",
+      "since": 19
     },
     {
       "key": "member:MiddleEllipsisProps.children",
@@ -11323,7 +11355,7 @@
     },
     {
       "key": "member:ObjectCopy.hidden",
-      "since": 19
+      "since": 20
     },
     {
       "key": "member:ObjectCopy.kind",
@@ -16676,6 +16708,26 @@
     {
       "key": "member:sortableStep.().before",
       "since": 0
+    },
+    {
+      "key": "member:usageScale.().cap",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().end",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().marks",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().max",
+      "since": 19
+    },
+    {
+      "key": "member:usageScale.().parts",
+      "since": 19
     }
   ]
 }

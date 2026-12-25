@@ -48,19 +48,20 @@ export function cover(value: Value, paths: Covered, shown: Value, depth = 0): Va
     : { kind: 'map', value: Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, next(item, name)])) };
 }
 
-/** `value` as the JSON a tree draws, with a value that the tree reads only when the person asks for it at each of the paths. `depth` is the steps already taken to `value`. */
-export function coveredJSON(value: Value, paths: Covered, depth: number): unknown {
+/** `value` as the JSON a tree draws, with a value that the tree reads only when the person asks for it at each of the paths. `depth` is the steps already taken to `value`, and `of` names the object it is of. */
+export function coveredJSON(value: Value, paths: Covered, depth: number, of: string): unknown {
   if (paths.length === 0) {
     return valueToJSON(value);
   }
 
   if (paths.some((path) => path.length === depth)) {
     const text = String(valueToJSON(value));
-    return concealedValue({ reveal: async () => text, resetKey: text });
+    // A value shown of one object is covered again on another at its place, as one made again under its name is.
+    return concealedValue({ reveal: async () => text, resetKey: `${of}\u0000${text}` });
   }
 
   const under = beneath(paths, depth);
-  const next = (item: Value, step: string) => coveredJSON(item, under.get(step) ?? [], depth + 1);
+  const next = (item: Value, step: string) => coveredJSON(item, under.get(step) ?? [], depth + 1, of);
   if (value.kind === 'list') {
     return value.value.map((item, index) => next(item, String(index)));
   }
@@ -71,30 +72,36 @@ export function coveredJSON(value: Value, paths: Covered, depth: number): unknow
 type Screen = { readonly verdict: unknown; readonly body: Value; readonly paths: Covered | undefined };
 
 /**
- * The body a page may draw from, with the paths to cover in it: `undefined` until the host has said, and `paths` left out where it could not. While it is asked about a newer body of the same object, the body and the paths it last answered for
- * stand. `verdict` is what the host said of the type's schema: another one asks again, and nothing answered under the one before is drawn.
+ * The body a page may draw from, with the paths to cover in it: `undefined` until the host has said, and `paths` left out where it could not. One question is out at a time: while a newer body of the same object waits, the body and the paths the
+ * host last answered for stand, and the newest is asked about when the answer is in, so that an object that changes faster than the host answers is still drawn. `verdict` is what the host said of the type's schema: another one asks again, and
+ * nothing answered under the one before is drawn.
  */
 export function useCovered(plugin: string, connection: string, type: string, verdict: unknown, body: Value | undefined): { readonly body: Value; readonly paths: Covered | undefined } | undefined {
   const [screen, setScreen] = useState<Screen>();
+  const [asked, setAsked] = useState<{ readonly verdict: unknown; readonly body: Value }>();
+  if (body !== undefined && asked?.verdict !== verdict && (screen?.body !== body || screen.verdict !== verdict)) {
+    setAsked({ verdict, body });
+  }
+
   useEffect(() => {
-    if (body === undefined) {
+    if (asked === undefined) {
       return undefined;
     }
 
     let wanted = true;
-    const call = ResourceClient.ConcealedValues(plugin, { connection }, type, body);
     const answer = (paths: Covered | undefined) => {
       if (wanted) {
-        setScreen({ verdict, body, paths });
+        setScreen({ ...asked, paths });
+        setAsked(undefined);
       }
     };
 
-    call.then(answer, () => {
+    ResourceClient.ConcealedValues(plugin, { connection }, type, asked.body).then(answer, () => {
       answer(undefined);
     });
     return () => {
       wanted = false;
     };
-  }, [plugin, connection, type, verdict, body]);
+  }, [plugin, connection, type, asked]);
   return body === undefined || screen?.verdict !== verdict ? undefined : screen;
 }

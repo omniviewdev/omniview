@@ -31,14 +31,14 @@ function openRows(value: unknown): number {
 }
 
 /** One tree for each top-level field of the body that no section of cells draws, as many as a view draws sections. The values at `covered` are drawn as a mask until the person reveals one. */
-export function ObjectSections({ body, covered, presentation }: { readonly body: Value; readonly covered: Covered; readonly presentation: TypePresentation | undefined }) {
+export function ObjectSections({ body, covered, incarnation, presentation }: { readonly body: Value; readonly covered: Covered; readonly incarnation: string; readonly presentation: TypePresentation | undefined }) {
   const say = useMaybeNotices()?.announcer.polite.announce;
   const { fields, hidden } = useMemo(() => {
     const all = treeFields(body, presentation);
     // The kit reads a value once for its identity, so each is made here once for the record.
-    const shown = all.slice(0, SECTION_LIMITS.sections).map(([name, value]) => ({ name, value: coveredJSON(value, covered.filter(([field]) => field === name), 1) }));
+    const shown = all.slice(0, SECTION_LIMITS.sections).map(([name, value]) => ({ name, value: coveredJSON(value, covered.filter(([field]) => field === name), 1, incarnation) }));
     return { fields: shown, hidden: all.length - shown.length };
-  }, [body, covered, presentation]);
+  }, [body, covered, incarnation, presentation]);
   // A tree knows its field alone: the path a person copies is that of the object.
   const copy = (field: string, { kind, text, hidden }: ObjectCopy): void => {
     // A covered value is not written to the clipboard unsaid: it is copied from its own row once it is shown.

@@ -20,7 +20,7 @@ func coveredList(items ...resourcev2.Value) resourcev2.Value {
 
 func concealedOf(body resourcev2.Value, places resourcecatalog.WriteOnly) []string {
 	c := concealer{found: [][]string{}, path: nil}
-	c.walk(body, places.Paths, 0, places.Everything)
+	c.walk(body, places.Paths, 0, places.Everything, false)
 	out := []string{}
 	for _, path := range c.found {
 		out = append(out, strings.Join(path, "/"))
@@ -68,5 +68,44 @@ func TestEveryValueIsCoveredWhereThePlacesCannotBeListed(t *testing.T) {
 	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{"host": coveredText("db"), "tls": {Kind: "bool", Bool: true}})})
 	if got := concealedOf(body, resourcecatalog.WriteOnly{Everything: true}); !slices.Equal(got, []string{"spec/host"}) {
 		t.Fatalf("concealed %q", got)
+	}
+}
+
+func TestAnEntryNamedForASecretCoversItsValueAndAReferenceKeepsItsNames(t *testing.T) {
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"env":                 coveredList(coveredObject(map[string]resourcev2.Value{"name": coveredText("DB_PASSWORD"), "value": coveredText("hunter2")}), coveredObject(map[string]resourcev2.Value{"name": coveredText("MODE"), "value": coveredText("fast")})),
+		"args":                coveredList(coveredText("--token"), coveredText("x-1"), coveredText("--mode"), coveredText("fast")),
+		"dsn":                 coveredText("app:hunter2@tcp(db:3306)/shop"),
+		"secretName":          coveredText("web-tls"),
+		"tlsSecretName":       coveredText("Not A Name"),
+		"privateKeySecretRef": coveredObject(map[string]resourcev2.Value{"name": coveredText("acme-key"), "key": coveredText("tls.key"), "value": coveredText("hunter2")}),
+		"secretKeyRef":        coveredObject(map[string]resourcev2.Value{"name": coveredText("a b")}),
+		"secrets":             coveredObject(map[string]resourcev2.Value{"clientSecretRef": coveredObject(map[string]resourcev2.Value{"name": coveredText("oidc")})}),
+	})})
+	want := []string{
+		"spec/args/1", "spec/dsn", "spec/env/0/value", "spec/privateKeySecretRef/value", "spec/secretKeyRef/name",
+		"spec/secrets/clientSecretRef/name", "spec/tlsSecretName",
+	}
+	if got := concealedOf(body, resourcecatalog.WriteOnly{}); !slices.Equal(got, want) {
+		t.Fatalf("concealed %q, want %q", got, want)
+	}
+}
+
+func TestPairsOfOtherShapesAreCoveredAndPlainLinksAreNot(t *testing.T) {
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"parameters":       coveredList(coveredObject(map[string]resourcev2.Value{"name": coveredText("db.password"), "value": coveredText("hunter2")})),
+		"imagePullSecrets": coveredList(coveredObject(map[string]resourcev2.Value{"name": coveredText("regcred")})),
+		"otherSecrets":     coveredList(coveredObject(map[string]resourcev2.Value{"name": coveredText("a"), "data": coveredText("x")})),
+		"page":             coveredText("https://example.com/orders?tab=orders"),
+		"hook":             coveredText("https://example.com/hook?token=abc"),
+		"signed":           coveredText("https://example.com/o?X-Amz-Signature=abc"),
+		"login":            coveredText("https://app:hunter2@example.com/"),
+		"args":             coveredList(coveredText("--password"), coveredText("hunter2")),
+	})})
+	want := []string{
+		"spec/args/1", "spec/hook", "spec/login", "spec/otherSecrets/0/data", "spec/otherSecrets/0/name", "spec/parameters/0/value", "spec/signed",
+	}
+	if got := concealedOf(body, resourcecatalog.WriteOnly{}); !slices.Equal(got, want) {
+		t.Fatalf("concealed %q, want %q", got, want)
 	}
 }

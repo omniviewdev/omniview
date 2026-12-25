@@ -449,7 +449,7 @@ func normalizedMemberName(name string) string {
 }
 
 // sensitiveMemberWords are the words that make a member name sensitive wherever they appear in it, once normalized.
-const sensitiveMemberWords = "secret password passwd token credential kubeconfig privatekey clientkey authorization cookie"
+const sensitiveMemberWords = "secret password passwd passphrase pwd token credential kubeconfig privatekey clientkey authorization cookie"
 
 func sensitiveMemberName(normalized string) bool {
 	for word := range strings.FieldsSeq(sensitiveMemberWords) {

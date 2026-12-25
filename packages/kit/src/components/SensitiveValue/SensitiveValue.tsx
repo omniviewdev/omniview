@@ -34,6 +34,8 @@ export type SensitiveValueProps = {
    * that is left out of the key leaves the value of the old read on the screen beside the new source. A new key (or another `label`) covers a value that is shown again, in the render that carries it, and drops and cancels a read that was out.
    */
   readonly resetKey: string;
+  /** Told whenever the value comes to be shown or is covered again, for a caller that names what holds the part. It is told no value. */
+  readonly onShownChange?: ((shown: boolean) => void) | undefined;
   /** The value is an identifier or a token: the code face. */
   readonly mono?: boolean | undefined;
 } & DataAttributes;
@@ -106,7 +108,7 @@ function Shown({ label, read, size, fieldRef, rootRef }: ShownProps) {
  * @category Inputs
  * @icon eye-off
  */
-export function SensitiveValue({ label, size, reveal, encoding = 'text', unavailable, resetKey, mono, ...rest }: SensitiveValueProps): ReactElement {
+export function SensitiveValue({ label, size, reveal, encoding = 'text', unavailable, resetKey, onShownChange, mono, ...rest }: SensitiveValueProps): ReactElement {
   const [held, setHeld] = useState<Held | null>(null);
   const [wait, setWait] = useState<Wait>('idle');
   const [copying, setCopying] = useState<Copying>(undefined);
@@ -159,6 +161,9 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
   // A value that was read for another key, or for another name, is not shown, whether or not the cleanup above has run yet.
   const shown = held?.label === label && held.key === resetKey ? held.read : undefined;
   const revealed = shown !== undefined;
+  useEffect(() => {
+    onShownChange?.(revealed);
+  }, [revealed, onShownChange]);
   const reason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const sizeText = size !== undefined && Number.isFinite(size) && size >= 0 ? sizeOf(size) : undefined;
 
