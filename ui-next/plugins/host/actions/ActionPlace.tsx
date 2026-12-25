@@ -35,7 +35,7 @@ function scopesOf(items: readonly ActionItemV1[]): ReadonlyArray<readonly [strin
   return [...parts].map(([dimension, values]) => [dimension, [...values]]);
 }
 
-/** "5 namespaces"; a part whose name is not one plain word is said as it is named. */
+/** "5 zones"; a part whose name is not one plain word is said as it is named. */
 function counted(dimension: string, count: number): string {
   if (!/^[a-z]+$/i.test(dimension)) {
     return `${drawnText(dimension)}: ${String(count)}`;
