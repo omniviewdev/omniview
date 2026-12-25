@@ -71,7 +71,7 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Works with', value: worksWith },
     { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
     { label: 'Reads', value: installed?.reads ?? '' },
-    { label: 'Shares', value: installed?.sharesTypes === undefined ? installed?.shares ?? '' : <span {...tip(installed.sharesTypes)}>{installed.shares}</span> },
+    { label: 'Shares', value: installed?.sharesTypes === undefined ? installed?.shares ?? '' : <span tabIndex={0} data-ov-tip-target="" {...tip(installed.sharesTypes)}>{installed.shares}</span> },
     { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
     { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
     { label: 'Channel', value: channel },

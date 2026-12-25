@@ -50,7 +50,7 @@ describe('the pages', () => {
     expect(compiled.ok ? compiled.problems : []).toEqual([]);
     expect(model.schema.sections.map((section) => section.id)).toEqual([
       'appearance/theme', 'appearance/layout-text', 'appearance/window-material', 'appearance/opacity', 'appearance/accessibility',
-      'general/language-region', 'general/startup', 'general/updates',
+      'general/language-region', 'general/startup', 'general/updates', 'general/metrics',
       'editor/appearance', 'editor/font', 'editor/code-editing', 'editor/gutter', 'editor/minimap',
       'terminal/shell', 'terminal/appearance', 'terminal/cursor', 'terminal/behavior', 'terminal/performance',
       'telemetry/sharing', 'telemetry/export',

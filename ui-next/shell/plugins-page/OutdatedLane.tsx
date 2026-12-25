@@ -43,15 +43,19 @@ function noUpdate(published: Published, row: RowView, offered: Release | undefin
     return undefined;
   }
 
-  // The newest release cannot run here either: its reason says which is needed.
+  // Of an older format: every release behind it is older still.
   const newest = answer.data.versions[0];
-  if (newest !== undefined && !newest.compatible && newest.compatibility_reason !== '') {
-    return newest.no_version_yet === undefined ? newest.compatibility_reason : `${newest.no_version_yet}.`;
+  if (newest?.no_version_yet !== undefined) {
+    return `${newest.no_version_yet}.`;
   }
 
   // With more releases behind the first page and none to recommend on it, the answer does not say that there is none newer.
-  return answer.data.more === true && recommendedRelease(answer.data) === undefined
-    ? `Look for a newer release in ${versions}.` : `The registry has no newer release of ${release} yet.`;
+  if (answer.data.more === true && recommendedRelease(answer.data) === undefined) {
+    return `Look for a newer release in ${versions}.`;
+  }
+
+  // The newest release cannot run here either: its reason says which is needed.
+  return newest !== undefined && !newest.compatible && newest.compatibility_reason !== '' ? newest.compatibility_reason : `The registry has no newer release of ${release} yet.`;
 }
 
 export default function OutdatedLane({ health, state, model, published, registryMissing, update, recommendation, working, ownerWorking, releaseBusy, failure, notes }: {

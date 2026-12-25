@@ -13,7 +13,7 @@ function Moment({ time }: { readonly time: RevocationTime }) {
   const age = useAge(time.at, compactAge);
   return (
     <>
-      <span data-cu-part="revocation-time">{age.startsWith('in ') ? age : `${age} ago`}</span> <span className={styles.muted} {...tip(stampOf(time.at))}>{localOf(time.at)}</span>
+      <span data-cu-part="revocation-time">{age.startsWith('in ') ? age : `${age} ago`}</span> <span tabIndex={0} data-ov-tip-target="" className={styles.muted} {...tip(stampOf(time.at))}>{localOf(time.at)}</span>
       {time.note === '' ? null : (
         <span className={styles.note} data-cu-part="revocation-cause">
           {time.note}

@@ -63,7 +63,7 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
   const name = plugin.name || plugin.id;
   const rating = ratingOf(plugin);
   return (
-    <button type="button" className={rowStyles.row} data-pl-part="row" data-pl-id={plugin.id} data-pl-selected={selected ? 'true' : 'false'} aria-current={selected ? 'true' : undefined} onClick={() => {
+    <button type="button" className={rowStyles.row} data-pl-part="row" data-pl-id={plugin.id} data-pl-selected={selected ? 'true' : 'false'} aria-current={selected ? 'true' : undefined} {...(unverified === undefined || releaseBusy ? {} : tip(unverified))} onClick={() => {
       choose(plugin.id);
     }}>
       <Tile tile={row?.tile ?? CATALOG_TILE} size={24} data-pl-part="row-tile" />
@@ -74,7 +74,7 @@ const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selecte
         </span>
         {' '}
         <Line gap={6} data-pl-part="row-line2">
-          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <><span data-pl-part={update ? 'row-update' : undefined} {...(unverified === undefined || releaseBusy ? {} : tip(unverified))}>{status}</span>{' · '}</>}
+          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <><span data-pl-part={update ? 'row-update' : undefined}>{status}</span>{' · '}</>}
           <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
         </Line>
       </span>

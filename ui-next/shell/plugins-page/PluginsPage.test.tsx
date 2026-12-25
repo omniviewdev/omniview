@@ -528,7 +528,8 @@ describe('registry', () => {
     const row = rowOf('Berry');
     // One word in the row, which has no room for a sentence, and the sentence in its tooltip.
     expect(row).not.toHaveTextContent(sentence);
-    expect(within(row).getByText('Installed')).toHaveAttribute('data-ov-tip', sentence);
+    // On the row, which the keyboard reaches.
+    expect(row).toHaveAttribute('data-ov-tip', sentence);
     // The version that is installed, not the newest listed.
     expect(row).toHaveTextContent('1.0.0');
     expect(row).not.toHaveTextContent('2.0.0');

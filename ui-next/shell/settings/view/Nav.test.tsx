@@ -35,7 +35,7 @@ function page(id: string, title: string, branch: 'core' | 'plugins', extra: Part
 }
 
 const pages: readonly PageView[] = [
-  page('appearance', 'Appearance', 'core', { specs: [{ id: 'a.theme', label: 'Theme', group: 'Colors', keywords: ['dark mode'], help: 'Self-hosted palettes too.', modified: true }] }),
+  page('appearance', 'Appearance', 'core', { specs: [{ id: 'a.theme', label: 'Theme', group: 'Colors', keywords: ['dark mode'], help: 'Self-hosted palettes too, veiled ones included.', modified: true }, { id: 'a.veiled', label: 'Veiled palette', group: 'Colors', hidden: true }] }),
   page('editor', 'Editor', 'core', { keywords: ['code'] }),
   page('editor.minimap', 'Minimap', 'core', { parent: 'editor', specs: [{ id: 'm.scale', label: 'Minimap scale' }] }),
   page('plugin/zeta', 'Zeta', 'plugins'),
@@ -99,6 +99,12 @@ describe('the settings navigation', () => {
   it('finds a setting by a word of the description it keeps', async () => {
     const m = mount();
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'self-hosted');
+    expect(screen.getByRole('button', { name: /Theme.*Appearance/ })).toBeInTheDocument();
+  });
+
+  it('finds by description where the setting of that name is hidden', async () => {
+    const m = mount();
+    await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'veiled');
     expect(screen.getByRole('button', { name: /Theme.*Appearance/ })).toBeInTheDocument();
   });
 

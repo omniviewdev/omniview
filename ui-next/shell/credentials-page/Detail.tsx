@@ -24,7 +24,7 @@ function Expiry({ at }: { readonly at: number }) {
   const age = useAge(at, compactAge);
   return (
     <>
-      <span data-cu-part="expiry">{age.startsWith('in ') ? age : `${age} ago`}</span> <span className={styles.muted} {...tip(stampOf(at))}>{localOf(at)}</span>
+      <span data-cu-part="expiry">{age.startsWith('in ') ? age : `${age} ago`}</span> <span tabIndex={0} data-ov-tip-target="" className={styles.muted} {...tip(stampOf(at))}>{localOf(at)}</span>
     </>
   );
 }
@@ -68,11 +68,11 @@ function Facts({ row }: { readonly row: Row }) {
   }
 
   if (row.created !== undefined) {
-    facts.push({ label: 'Created', value: <span {...tip(stampOf(row.created))}>{localOf(row.created)}</span> });
+    facts.push({ label: 'Created', value: <span tabIndex={0} data-ov-tip-target="" {...tip(stampOf(row.created))}>{localOf(row.created)}</span> });
   }
 
   if (row.updated !== undefined) {
-    facts.push({ label: 'Updated', value: <span {...tip(stampOf(row.updated))}>{localOf(row.updated)}</span> });
+    facts.push({ label: 'Updated', value: <span tabIndex={0} data-ov-tip-target="" {...tip(stampOf(row.updated))}>{localOf(row.updated)}</span> });
   }
 
   if (row.form === 'credential' && row.kind === 'stored') {

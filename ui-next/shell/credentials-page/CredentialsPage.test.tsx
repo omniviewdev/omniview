@@ -314,6 +314,8 @@ describe('the detail', () => {
     // The person's own clock, with the instant in UTC in the tooltip.
     expect(created?.textContent).toBe(clock('2026-11-20T08:00:00Z'));
     expect(created?.firstElementChild).toHaveAttribute('data-ov-tip', '2026-11-20 08:00 UTC');
+    // The tip shows on focus, so the time takes it.
+    expect(created?.firstElementChild).toHaveAttribute('tabindex', '0');
     const used = within(detail.getByRole('list', { name: 'What uses this credential' }));
     expect(used.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['ProductionConnected \u00b7 Slot api', 'StagingDisconnected \u00b7 Slot api']);
     expect(detail.queryByText('Lease')).toBeNull();
