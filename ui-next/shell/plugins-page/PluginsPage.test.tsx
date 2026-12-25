@@ -478,6 +478,25 @@ describe('registry', () => {
     expect(screen.getByLabelText('Registry plugins')).not.toHaveTextContent(CANARY);
   });
 
+  it('lends a listing to no package opened from a file, whatever ID it names', async () => {
+    const official = catalogEntry('berry', { official: true, download_count: 48200, average_rating: 4.7, review_count: 210 });
+    const registry = registryFixture({ catalog: async () => [official] });
+    await mount([inventoryEntry('berry', { archiveProvenance: { kind: 'local' } })], { entries: [], registry });
+    // The registry has answered: the list counts its listings.
+    expect(await screen.findByRole('radio', { name: 'Registry 1' })).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Official listing');
+    expect(within(detail()).queryByRole('img', { name: /downloads|out of 5 stars/ })).not.toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('downloads');
+    expect(within(detail()).getAllByRole('tab').map((tab) => tab.textContent)).toContain('Reviews');
+  });
+
+  it('says of a package the registry signed that its listing is official', async () => {
+    const official = catalogEntry('berry', { official: true });
+    const registry = registryFixture({ catalog: async () => [official] });
+    await mount([inventoryEntry('berry', { archiveProvenance: { kind: 'registry', registryID: '' } })], { entries: [], registry });
+    await waitFor(() => expect(detail()).toHaveTextContent('Official listing'));
+  });
+
   it('renders the README and six sections, and installs only the confirmed release', async () => {
     const plugin = catalogEntry('berry', { review_count: 210, average_rating: 4.7, download_count: 48200, repository: 'https://example.test/berry' });
     const release = publishedRelease('2.0.0', { capabilities: ['exec'], changelog: '## Changes in this release', artifact_size: 12 * 1024 * 1024, min_ide_version: '0.36.0', published_at: '2026-11-10T12:00:00Z' });

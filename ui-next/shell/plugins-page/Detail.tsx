@@ -90,7 +90,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
     : conflictingRegistry !== undefined ? `This plugin is installed from ${conflictingRegistry}. Manage that installation in Installed.`
       : `${unmatched.builtin ? 'A built-in plugin' : 'A development link'} uses this ID. Manage it in Installed.`;
   const noInstallation = unconfirmed ? 'Installed package not yet confirmed' : otherSource === undefined ? 'Not installed' : 'Registry package not installed';
-  const reviewListing = browse || installedPackage !== undefined ? entry : undefined;
+  // A listing speaks of what its registry publishes. An installed package is that only where the host verified the registry's signature on it: a file from disk may name any ID.
+  const reviewListing = browse || installedPackage?.archiveProvenance?.kind === 'registry' ? entry : undefined;
   const reviewCount = reviewListing?.review_count ?? 0;
   const sections = useMemo(() => reviewCount > 0 ? SECTIONS.map((section) => section.id === 'reviews' ? { ...section, count: reviewCount } : section) : SECTIONS, [reviewCount]);
   const installedChannel = installedPackage?.releaseChannel ?? '';
