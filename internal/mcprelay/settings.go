@@ -179,7 +179,11 @@ func (s *ServiceWrapper) updateSettings(ctx context.Context, change settingsChan
 func (r *Relay) HasConnectionGrants(pluginID, connectionID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return !r.loaded || r.cfg.clone().endGrants(pluginID, connectionID, r.readTools())
+	if !r.loaded {
+		return true
+	}
+	ended := r.cfg.clone()
+	return ended.endGrants(pluginID, connectionID, r.readTools())
 }
 
 // EndConnectionGrants ends what the rules of a connection give agents (Config.endGrants): it was given for the system that the connection

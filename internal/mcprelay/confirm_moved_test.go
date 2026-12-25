@@ -29,3 +29,8 @@ func TestAQuestionAboutAConnectionThatMovedCloses(t *testing.T) {
 	require.ErrorIs(t, err, errConsentMoved)
 	require.EqualError(t, err, "North now points at another cluster. A yes can no longer work.")
 }
+
+// Rules that are not loaded may give a connection something: it is not taken for one nothing was given to.
+func TestARelayWithoutItsRulesCannotSayThatNothingWasGiven(t *testing.T) {
+	require.True(t, (&Relay{}).HasConnectionGrants("plugin", "north"))
+}
