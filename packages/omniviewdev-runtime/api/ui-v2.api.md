@@ -98,6 +98,7 @@ export interface ActionDescriptor {
     description: string;
     // (undocumented)
     effect: ActionEffect;
+    formState?: string;
     // (undocumented)
     group?: string;
     // (undocumented)
@@ -3361,6 +3362,8 @@ export type SchemaFieldType = 'null' | 'boolean' | 'string' | 'integer' | 'numbe
 // @public (undocumented)
 export type SchemaProperty<Numeric extends string | number = string> = {
     description?: string;
+    title?: string;
+    default?: string;
 } & (Schema<Numeric> | {
     type: 'array';
     items?: SchemaProperty<Numeric>;

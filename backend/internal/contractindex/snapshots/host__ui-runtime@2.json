@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 45,
+  "revision": 46,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:bfcccd6cdcf8dcef0cc381db6890ab129c323dd451ffeec2a30d1d18bbe8f04a",
+  "digest": "sha256:4f7c1ce83f6a9c6a0190b076638852645d044d784d2d727d38061f4d617c4e45",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1720,6 +1720,10 @@
     {
       "key": "member:ActionDescriptor.effect",
       "since": 0
+    },
+    {
+      "key": "member:ActionDescriptor.formState",
+      "since": 46
     },
     {
       "key": "member:ActionDescriptor.group",
@@ -8178,6 +8182,10 @@
       "since": 19
     },
     {
+      "key": "member:Schema.properties.default",
+      "since": 46
+    },
+    {
       "key": "member:Schema.properties.description",
       "since": 19
     },
@@ -8192,6 +8200,10 @@
     {
       "key": "member:Schema.properties.items.additionalProperties",
       "since": 19
+    },
+    {
+      "key": "member:Schema.properties.items.default",
+      "since": 46
     },
     {
       "key": "member:Schema.properties.items.description",
@@ -8222,6 +8234,10 @@
       "since": 19
     },
     {
+      "key": "member:Schema.properties.items.title",
+      "since": 46
+    },
+    {
       "key": "member:Schema.properties.items.type",
       "since": 19
     },
@@ -8244,6 +8260,10 @@
     {
       "key": "member:Schema.properties.required",
       "since": 19
+    },
+    {
+      "key": "member:Schema.properties.title",
+      "since": 46
     },
     {
       "key": "member:Schema.properties.type",
@@ -8346,6 +8366,10 @@
       "since": 0
     },
     {
+      "key": "member:SchemaProperty.default",
+      "since": 46
+    },
+    {
       "key": "member:SchemaProperty.description",
       "since": 0
     },
@@ -8376,6 +8400,10 @@
     {
       "key": "member:SchemaProperty.required",
       "since": 0
+    },
+    {
+      "key": "member:SchemaProperty.title",
+      "since": 46
     },
     {
       "key": "member:SchemaProperty.type",
