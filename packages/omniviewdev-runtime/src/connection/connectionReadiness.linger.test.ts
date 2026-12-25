@@ -99,12 +99,25 @@ describe('a connection that nobody observes for a moment', () => {
     expect([...fresh.phases, ...phases]).not.toContain('checking');
   });
 
+  it.each([
+    ['plugin/state_change', { to: 'Failed', reason: 'force: shutdown resource: rpc error: code = Unavailable desc = resource transport failed' }],
+    ['plugin/crash', { error: 'rpc error: code = Unavailable desc = transport: error while dialing' }],
+    ['plugin/crash_recovery_failed', { error: 'fork/exec /tmp/plugin: no such file or directory' }],
+  ])('says why a plugin is gone in words of its own, never with what the host logged: %s', async (name, said) => {
+    await leftConnected();
+    emit(name, { pluginID: options.pluginID, ...said });
+    const gone = mountPage();
+    expect(gone.result.current.phase).toBe('error');
+    expect(gone.result.current.message).not.toMatch(/rpc error|force:|fork\/exec/);
+    expect(gone.result.current.message).toMatch(/plugin/i);
+  });
+
   it('hears a plugin crash and its recovery while it lingers', async () => {
     const kept = await leftConnected();
     emit('plugin/crash', { pluginID: options.pluginID, error: 'The plugin stopped.' });
     expect(generation()).not.toBe(kept);
     const crashed = mountPage();
-    expect(crashed.result.current).toMatchObject({ phase: 'error', message: 'The plugin stopped.' });
+    expect(crashed.result.current).toMatchObject({ phase: 'error', message: 'The plugin stopped unexpectedly.' });
     // Nothing is asked of a plugin that is down.
     await act(async () => {});
     expect(transport.check).toHaveBeenCalledTimes(1);
