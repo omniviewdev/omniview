@@ -55,7 +55,7 @@ type ValidateInput = (input: Value) => void;
 type About = { readonly items: readonly ActionItemV1[]; readonly subject: string | undefined };
 type DialogBase = { readonly id: number; readonly about: About };
 type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
-type ActionDialog = DialogBase & (
+export type ActionDialog = DialogBase & (
   | {
     readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
     /** Why the newest version of the object cannot take the action now: the form stays and nothing is sent. */

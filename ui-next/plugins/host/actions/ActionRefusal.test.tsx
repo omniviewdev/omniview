@@ -103,7 +103,7 @@ it('opens the form again with what was typed when a run that answers the window 
 
   expect(native.callHostAction).toHaveBeenCalledTimes(2);
   expect(native.callHostAction.mock.lastCall?.[0].request.input).toEqual({ kind: 'map', value: { name: { kind: 'string', value: 'quiet' } } });
-  expect(screen.getByRole('dialog', { name: 'Look up' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Look up' })).toBeInTheDocument();
 });
 
 it('refreshes the catalog and says so, and reopens no stale form, when a run that refuses fields says the actions changed', async () => {
@@ -118,7 +118,7 @@ it('refreshes the catalog and says so, and reopens no stale form, when a run tha
   await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
   expect(screen.queryByRole('dialog', { name: 'Look up' })).toBeNull();
-  expect(screen.getByRole('dialog', { name: / failed$/ })).toHaveTextContent('The available actions changed.');
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent('The available actions changed.');
   expect(store.refreshAfterReset).toHaveBeenCalledOnce();
 });
 
@@ -175,5 +175,5 @@ it('says the run failed, as before, when the refusal names no field', async () =
 
   await user.click(within(form()).getByRole('button', { name: /^(Resize|Look up)$/ }));
 
-  expect(screen.getByRole('dialog', { name: / failed$/ })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeInTheDocument();
 });
