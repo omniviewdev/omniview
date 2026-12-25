@@ -61,14 +61,14 @@ function subjectOf(entry: HostConnection): ConfirmSubject {
 }
 
 /** The question of a stop: what it reaches, in the host's words, and a verb that fills the button with the error role, as the design's Tier 1 confirmations do (the mock's K58.2). */
-function disconnectQuestion(entry: HostConnection, { tabs, sessions }: Reach): Question {
-  const reached = [tabs === 0 ? '' : `${String(tabs)} open ${tabs === 1 ? 'tab' : 'tabs'}`, sessions === 0 ? '' : `${String(sessions)} ${sessions === 1 ? 'session' : 'sessions'}`].filter((part) => part !== '');
+function disconnectQuestion(entry: HostConnection, { tabs, sessions, also }: Reach): Question {
+  const reached = [tabs === 0 ? '' : `${String(tabs)} open ${tabs === 1 ? 'tab' : 'tabs'}`, sessions === 0 ? '' : `${String(sessions)} ${sessions === 1 ? 'session' : 'sessions'}`, ...(also?.split(', ') ?? [])].filter((part) => part !== '');
   return {
     title: 'Disconnect',
     icon: 'unplug',
     tone: 'danger',
     subject: subjectOf(entry),
-    message: reached.length === 0 ? `Stops browsing ${entry.name}.` : `${reached.join(' and ')} of ${entry.name} will lose the connection.`,
+    message: reached.length === 0 ? `Stops browsing ${entry.name}.` : `${reached.length === 1 ? reached[0] : `${reached.slice(0, -1).join(', ')} and ${reached.at(-1) ?? ''}`} of ${entry.name} will lose the connection.`,
     confirmLabel: 'Disconnect',
   };
 }

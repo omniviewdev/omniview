@@ -48,8 +48,15 @@ function host(first: Partial<StateRecord>) {
     say({ readiness: 'CONNECTED' });
     return { status: 'CONNECTED' };
   });
+  const holding = new Set<(plugin: string, key: string, held: boolean) => void>();
   const api: ConnectionsApi = {
     ...unusedVerbs,
+    onHeld: (listener) => {
+      holding.add(listener);
+      return () => {
+        holding.delete(listener);
+      };
+    },
     states: async () => ({ acme: [record] }),
     start,
     onStatus: (listener) => {
@@ -60,10 +67,19 @@ function host(first: Partial<StateRecord>) {
     },
     onSync: () => () => undefined,
   };
-  return { api, start, say: (next: Partial<StateRecord>) => {
+  /** The host's word of a hold, which comes before its list says anything else. */
+  const hold = () => {
     act(() => {
-      say(next); 
-    }); 
+      for (const listener of [...holding]) {
+        listener('acme', 'north', true);
+      }
+    });
+  };
+
+  return { api, start, hold, say: (next: Partial<StateRecord>) => {
+    act(() => {
+      say(next);
+    });
   } };
 }
 
@@ -120,4 +136,29 @@ describe('a page of a connection a person disconnected', () => {
     await screen.findByLabelText('Draft');
     expect(screen.queryByText('Disconnected')).toBeNull();
   });
+
+  it('is stopped and says Disconnected as soon as the host says it holds the connection, before anything else of it is read', async () => {
+    const { api, hold, start, say } = host({});
+    mount(api);
+    await screen.findByLabelText('Draft');
+    say({});
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    hold();
+
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy();
+    expect(running).toBe(0);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('has the connection in its header, as a control, when it was never drawn', async () => {
+    mount(host({ readiness: 'DISCONNECTED', held: true }).api);
+
+    await screen.findByRole('button', { name: 'Connect' });
+    expect(await screen.findByRole('button', { name: /North/ })).toBeTruthy();
+    expect(running).toBe(0);
+  });
 });
+
