@@ -433,7 +433,7 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	var none sdkactivity.Record
 	request := resourcev2.ActionRequest{
 		Route: input.Route, Reference: input.Reference, TypeTarget: nil, Action: ApplyActionID, Input: input.Input, OperationID: "", ExpectedDescriptor: nil,
-		DelegationToken: nil,
+		DelegationToken: nil, ExpectedRevision: nil,
 	}
 	key, named := pageDeclineKeyOf(ctx, pluginID, request)
 	ctx, ask, err := h.askingPage(ctx, pluginID, request)
