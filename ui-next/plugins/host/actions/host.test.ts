@@ -12,7 +12,7 @@ import { createScopeSelection } from '../scopes';
 import type { ActionOutcome, ActionRequest as ActionRequestV2 } from '@omniviewdev/runtime/ui/v2';
 import type { PageApplyHooks } from '../../../../packages/omniviewdev-runtime/src/ui/callAction';
 import { APPLY_ACTION, providePageApplyGate, runPageRequest, type PageRunTransport } from '../../loader/pageApplyGate';
-import { admitPageApply } from '../pageApply';
+import { admitPageApply, takenBackSentence } from '../pageApply';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';
@@ -998,6 +998,14 @@ it('leaves the object as read out where the request would not carry it beside th
   const input = { kind: 'map', value: { ...asked.input.value, object } };
   await runPageRequest(owner.id, { ...asked, input }, new AbortController().signal, send);
   expect(sent).toEqual([expect.objectContaining({ input })]);
+});
+
+// The window can take an apply back after the person's yes too, while the host reads the object once more: what it says claims nothing about their answer.
+it('says of an apply it took back that nothing was changed, and nothing of whether it was approved', () => {
+  for (const replaced of [false, true]) {
+    expect(takenBackSentence(replaced)).toMatch(/Nothing was changed\.$/);
+    expect(takenBackSentence(replaced)).not.toMatch(/approv/i);
+  }
 });
 
 /** A sent apply whose question is open, and the window's own record of the object published under it. */

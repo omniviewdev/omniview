@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { installDialog } from '../../../shell/palette/testing';
+import { ConnectionNames } from '../connectionName';
 import { ActionDialogs } from './ActionDialogs';
 import { createActionRunner, triggerAction } from './run';
 import type { ActionStore } from './store';
@@ -14,7 +16,7 @@ beforeAll(installDialog);
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 
-function setup() {
+function setup(names?: ConnectionNames) {
   const store: ActionStore = {
     current: () => true, subscribe: () => () => undefined,
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
@@ -24,7 +26,7 @@ function setup() {
     requestAccess: () => () => undefined,
   };
   const runner = createActionRunner(store);
-  render(<ActionDialogs runner={runner} />);
+  render(<QueryClientProvider client={new QueryClient()}><ActionDialogs runner={runner} names={names} /></QueryClientProvider>);
   const action: ActionItemV1 = {
     ref: {
       action: 'preview', target: { pluginID: 'fixture', route: { connection: '' } },
@@ -111,4 +113,20 @@ it('says which action failed and on what', async () => {
   });
   const dialog = screen.getByRole('dialog', { name: 'Inspect pump failed' });
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The action could not be completed.');
+});
+
+it.each(['result', 'failure'] as const)('reads where the action ran as part of the description of its %s', async (kind) => {
+  const names = new ConnectionNames();
+  names.learn('fixture', 'c-1', 'North lab');
+  const { runner, action } = setup(names);
+  if (kind === 'result') {
+    native.callHostAction.mockResolvedValue({ kind: 'null' });
+  } else {
+    native.callHostAction.mockRejectedValue(new Error('refused'));
+  }
+
+  await act(async () => {
+    await runner.runAction({ ...action, ref: { ...action.ref, target: { pluginID: 'fixture', route: { connection: 'c-1' } } } }).catch(() => undefined);
+  });
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/North lab/);
 });

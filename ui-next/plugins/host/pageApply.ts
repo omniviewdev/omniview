@@ -8,7 +8,7 @@ import type { PageFacts } from './context';
 export type PageApplyWindow = {
   readonly facts: () => PageFacts | undefined;
   readonly record: () => AppliedRecord | undefined;
-  /** Tells the person that the window took an apply back before they approved it, and whether because another object of the same name stands there. */
+  /** Tells the person that the window took an apply back before it was sent, and whether because another object of the same name stands there. */
   readonly closed: (replaced: boolean) => void;
   readonly subscribe: (listener: () => void) => () => void;
 };
@@ -17,6 +17,13 @@ export type PageApplyWindow = {
 function onScreen(facts: PageFacts | undefined, record: AppliedRecord | undefined, pluginID: string, connection: string): record is AppliedRecord {
   return facts?.entry !== undefined && facts.route.plugin === pluginID && facts.connection.verified === connection && record !== undefined
     && record.tabId === facts.active.tabId && record.visit === facts.active.visit && record.subject.route.connection === connection;
+}
+
+/**
+ * What the person is told of an apply the window took back: before it was sent, which may be after their yes, while the host reads the object once more. `replaced`: another object of the name stands there.
+ */
+export function takenBackSentence(replaced: boolean): string {
+  return replaced ? 'The object changed. Review again. Nothing was changed.' : 'The page or connection changed before the change was sent. Nothing was changed.';
 }
 
 /**

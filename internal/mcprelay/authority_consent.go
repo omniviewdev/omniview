@@ -79,7 +79,7 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 	req.DescriptorDigest = tool.descriptorDigest
 	if tool.Resource != nil {
 		req.Generation, _ = tool.Resource.Observation.Generation()
-		actions.NameTypeTarget(&req, &tool.Resource.Descriptor)
+		actions.NameTypeTarget(&req, &tool.Resource.Descriptor, tool.Resource.SharedName)
 	}
 	if tool.ConnectionOwner != "" {
 		req.PluginName += " via " + tool.ConnectionOwner

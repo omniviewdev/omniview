@@ -28,18 +28,28 @@ function named() {
   return names;
 }
 
-it('says the type, the scope and the connection by name, never by key', () => {
-  show(<ActionPlace items={[item('east', 'a')]} names={named()} />);
-  for (const text of ['Gadget', 'zone: east', 'North lab']) {
-    expect(screen.getByText(text)).toBeVisible();
-  }
+/** The chips as drawn, in order. */
+const chips = () => [...document.querySelector('[data-ov-action-place]')!.children].map((chip) => chip.textContent || chip.querySelector('[data-ov-full]')?.getAttribute('data-ov-full'));
 
+it('says the connection first, then the type and the scope as bare values, never a key', () => {
+  show(<ActionPlace items={[item('east', 'a')]} names={named()} />);
+  expect(chips()).toEqual(['North lab', 'Gadget', 'east']);
   expect(screen.queryByText('north-1f2e', { exact: false })).toBeNull();
 });
 
-it('says every scope that a batch reaches, and no connection it has no name for', () => {
+it.each(['payments-production-eu', 'payments-production-us'])('keeps the end of the connection %s, which is what tells it from its sibling, and folds nothing away', (name) => {
+  const names = new ConnectionNames();
+  names.learn('acme', 'north-1f2e', name);
+  show(<div style={{ width: 640 }}><ActionPlace items={[item('a'.repeat(63), 'a')]} names={names} /></div>);
+  const connection = document.querySelector('[data-ov-action-place] > :first-child [data-ov-full]')!;
+  expect(connection.getAttribute('data-ov-full')).toBe(name);
+  expect(connection.lastElementChild?.previousElementSibling?.getAttribute('data-ov-text')).toContain(name.slice(-3));
+  expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
+});
+
+it('counts the values of a scope that a batch spreads over, with all of them on the count, and says that a connection is not known', () => {
   show(<ActionPlace items={[item('east', 'a'), item('west', 'b'), item('east', 'c')]} names={new ConnectionNames()} />);
-  expect(screen.getByText('zone: east')).toBeVisible();
-  expect(screen.getByText('zone: west')).toBeVisible();
+  expect(screen.getByRole('button', { name: '2 zones: east, west' })).toHaveAttribute('data-ov-tip', 'east\nwest');
+  expect(screen.getByText('Connection not known')).toBeVisible();
   expect(screen.queryByText('north-1f2e', { exact: false })).toBeNull();
 });

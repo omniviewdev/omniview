@@ -1,11 +1,12 @@
-import { Chip, ChipRow } from '@omniviewdev/kit';
+import { Chip, Sheet, Stack, tip, type SheetProps } from '@omniviewdev/kit';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useId, useSyncExternalStore } from 'react';
 import { catalogQueryKey } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { connectionNameOf, type ConnectionNames } from '../connectionName';
 import { drawnText } from './title';
 import type { ActionItemV1 } from './types';
+import styles from './ActionPlace.module.css';
 
 /** The name of a type in the catalogs the window already holds of a route. Nothing is read for it: a dialog opens over a page that has read them, or says no type. */
 function useHeldTypeName(plugin: string, route: ActionItemV1['ref']['target']['route'], type: string | undefined): string | undefined {
@@ -19,8 +20,8 @@ function useHeldTypeName(plugin: string, route: ActionItemV1['ref']['target']['r
   return held.flatMap(([, catalog]) => catalog?.types ?? []).findLast((one) => one.type === type)?.displayName;
 }
 
-/** How many values of one part of a scope are named beside each other before the rest are counted. */
-const NAMED = 3;
+/** The most values of a scope that the tip and the name of its count list before they count the rest. */
+const LISTED = 40;
 
 /** Each part of the targets' scopes with every value once: what differs between the targets of a batch is all said. */
 function scopesOf(items: readonly ActionItemV1[]): ReadonlyArray<readonly [string, readonly string[]]> {
@@ -34,13 +35,24 @@ function scopesOf(items: readonly ActionItemV1[]): ReadonlyArray<readonly [strin
   return [...parts].map(([dimension, values]) => [dimension, [...values]]);
 }
 
-const chip = (key: string, label: string) => ({ key, label, chrome: 14, node: <Chip size="small" tone="neutral">{label}</Chip> });
+/** "5 zones"; a part whose name is not one plain word is said as it is named. */
+function counted(dimension: string, count: number): string {
+  if (!/^[a-z]+$/i.test(dimension)) {
+    return `${drawnText(dimension)}: ${String(count)}`;
+  }
+
+  const plural = /(?:s|x|ch|sh)$/.test(dimension) ? `${dimension}es` : /[^aeiou]y$/.test(dimension) ? `${dimension.slice(0, -1)}ies` : `${dimension}s`;
+  return `${String(count)} ${plural}`;
+}
+
+/** A name that is cut in its middle where the line is too short, so that the end that tells it from its siblings is kept. */
+const chip = (key: string, text: string, said: string = text) => <Chip key={key} size="small" tone="neutral" cut="middle" tip={said}>{text}</Chip>;
 
 /**
- * Where an action runs, as chips: the type of its target, the parts of its scope and the connection, each only where it is known. A connection is said by its name and never by its key
- * (`../connectionName.ts`). The items are one action's targets: several for a batch.
+ * Where an action runs, as chips: first the connection, which is said by its name and never by its key (`../connectionName.ts`), then the type of its target and the parts of its scope. All are shown. The items are one action's
+ * targets: several for a batch, where a part with several values is their number and the list of them.
  */
-export function ActionPlace({ items, names }: { readonly items: readonly ActionItemV1[]; readonly names: ConnectionNames }) {
+export function ActionPlace({ id, items, names }: { readonly id?: string | undefined; readonly items: readonly ActionItemV1[]; readonly names: ConnectionNames }) {
   const [{ descriptor, ref: { target } }] = items;
   const { pluginID, route: { connection }, reference } = target;
   // A borrowed action runs on another plugin's connection: its name and its types are that plugin's.
@@ -48,14 +60,40 @@ export function ActionPlace({ items, names }: { readonly items: readonly ActionI
   const subscribe = useCallback((changed: () => void) => names.onListed(changed), [names]);
   const name = useSyncExternalStore(subscribe, () => (connection === '' ? undefined : connectionNameOf(undefined, names, owner, connection)));
   const type = useHeldTypeName(owner, target.route, reference?.address.type);
-  const chips = [
-    ...(type === undefined || type === '' ? [] : [chip('type', drawnText(type))]),
-    ...scopesOf(items).flatMap(([dimension, values]) => [
-      ...values.slice(0, NAMED).map((value) => chip(`${dimension}\u0000${value}`, `${drawnText(dimension)}: ${drawnText(value)}`)),
-      ...(values.length > NAMED ? [chip(dimension, `${drawnText(dimension)}: +${String(values.length - NAMED)} more`)] : []),
-    ]),
-    ...(name === undefined ? [] : [chip('connection', drawnText(name))]),
-  ];
+  return (
+    <div id={id} className={styles.place} data-ov-action-place="">
+      {connection === '' ? null : chip('connection', name === undefined ? 'Connection not known' : drawnText(name))}
+      {type === undefined || type === '' ? null : chip('type', drawnText(type))}
+      {scopesOf(items).map(([dimension, values]) => {
+        const [first, second] = values;
+        if (second === undefined) {
+          return chip(dimension, drawnText(first ?? ''), `${drawnText(dimension)} ${drawnText(first ?? '')}`);
+        }
 
-  return chips.length === 0 ? null : <ChipRow items={chips} data-ov-action-place="" />;
+        const listed = [...values.slice(0, LISTED).map(drawnText), ...(values.length > LISTED ? [`and ${String(values.length - LISTED)} more`] : [])];
+        const count = counted(dimension, values.length);
+        return (
+          <button key={dimension} type="button" tabIndex={0} className={styles.count} aria-label={`${count}: ${listed.join(', ')}`} {...tip(listed.join('\n'))}>
+            <Chip size="small" tone="neutral">{count}</Chip>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The anatomy of every dialog of an action: where it runs comes first in the body and is read with the dialog's description. `names` is the window's names of its connections; a caller that has none draws no place.
+ */
+export function ActionSheet({ items, names, describedBy, children, ...sheet }: Omit<SheetProps, 'size'> & { readonly items: readonly ActionItemV1[]; readonly names: ConnectionNames | undefined }) {
+  const placeId = useId();
+  const described = [names === undefined ? undefined : placeId, describedBy].filter((part) => part !== undefined).join(' ');
+  return (
+    <Sheet {...sheet} size="narrow" describedBy={described === '' ? undefined : described}>
+      <Stack gap={12} align="stretch">
+        {names === undefined ? null : <ActionPlace id={placeId} items={items} names={names} />}
+        {children}
+      </Stack>
+    </Sheet>
+  );
 }

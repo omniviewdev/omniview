@@ -1,8 +1,10 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
+import { ConnectionNames } from '../connectionName';
 import { ActionParameters } from './ActionParameters';
 import { emptyParameters, needsParameters } from './parameters';
 import type { ActionItemV1 } from './types';
@@ -475,4 +477,27 @@ it('says keys as words, draws a whole number with steppers and a yes-or-no as it
   fireEvent.click(screen.getByRole('button', { name: 'Increase Grace period seconds' }));
   click('Test input');
   expect(onSubmit).toHaveBeenLastCalledWith({ kind: 'map', value: { gracePeriodSeconds: { kind: 'int64', value: '0' } } });
+});
+
+it.each([
+  ['Cancel', 'Cancel web'],
+  [' preview ', 'preview web'],
+  ['Close', 'Close web'],
+  ['   ', 'test.input'],
+  ['​‎', 'test.input'],
+  ['Restart‮ all', 'Restart⟦U+202E⟧ all'],
+  ['Roll '.repeat(40), `${'Roll '.repeat(40).slice(0, 39)}…`],
+])('names the button of an action labelled %j so that it says what it does and is no other button', (label, button) => {
+  const action = item({ type: 'object', properties: { note: { type: 'string' } } });
+  render(<ActionParameters item={{ ...action, descriptor: { ...action.descriptor, label } }} subject="web" onSubmit={vi.fn()} onCancel={vi.fn()} />);
+  expect(screen.getAllByRole('button', { name: button })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+});
+
+it('reads where the action runs as part of the description of the form', () => {
+  const names = new ConnectionNames();
+  names.learn('test', 'c-1', 'North lab');
+  const action = item({ type: 'object', properties: { note: { type: 'string' } } });
+  render(<QueryClientProvider client={new QueryClient()}><ActionParameters item={{ ...action, ref: { ...action.ref, target: { pluginID: 'test', route: { connection: 'c-1' } } } }} names={names} onSubmit={vi.fn()} onCancel={vi.fn()} /></QueryClientProvider>);
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/North lab/);
 });

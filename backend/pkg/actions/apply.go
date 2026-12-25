@@ -80,6 +80,8 @@ const (
 	// applyReplaces and applyPatches are what the question says of the write it asks about.
 	applyReplaces = "Replaces the whole resource."
 	applyPatches  = "Changes only the listed fields."
+	// applyStoresOther is what the question adds where the server's dry run stores more, or something else, than is sent.
+	applyStoresOther = "The server would store something else too."
 )
 
 // ApplyHubEntry is the host's apply as the catalog lists it: a write of one edited object, fenced by the revision it was read at. The window runs it
@@ -448,7 +450,7 @@ func (h *Hub) beginApplyRecording(pending *pendingConsent, plan ApplyPlan, reque
 	caller, _ := invocation.FromContext(plan.Context)
 	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
 	var presentation *resourcev2.ActivityPresentation
-	if applyPageOf(plan.Context, caller.Target()) != "" {
+	if pageOf(plan.Context, caller.Target()) != "" {
 		run := applyRunRequest(request)
 		presentation = new(actionRecordPresentation(&run))
 		presentation.Message = applyPageRecord
@@ -462,9 +464,9 @@ const (
 	applyPageRecord   = "Started by a page of the plugin."
 )
 
-// applyPageOf is the plugin whose page started this apply, or empty for the window's own.
-func applyPageOf(ctx context.Context, target invocation.Target) string {
-	if pageLaneOf(ctx) != laneRun {
+// pageOf is the plugin whose page started this run, or empty for the window's own.
+func pageOf(ctx context.Context, target invocation.Target) string {
+	if pageLaneOf(ctx) == "" {
 		return ""
 	}
 	return target.Provider
@@ -494,7 +496,7 @@ func (h *Hub) askApply(pending *pendingConsent, place *seat, plan ApplyPlan, wri
 		return invalidApply("The apply cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: "Apply changes", Message: review.message(write), Label: applyLabel}
-	page := applyPageOf(plan.Context, target)
+	page := pageOf(plan.Context, target)
 	if page != "" {
 		text.Title = fmt.Sprintf(applyPageQuestion, page)
 	}
@@ -566,10 +568,19 @@ func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input res
 	if err = readElsewhere(input.Input, plan.Representation); err != nil {
 		return none, err
 	}
-	if request, _, err = writeOnto(plan, input.Input, request); err != nil {
+	var preview ApplyPreview
+	err = whileMoved(plan.Context, &plan, func() error {
+		onNow, _, ontoErr := writeOnto(plan, input.Input, request)
+		if ontoErr != nil {
+			return ontoErr
+		}
+		preview, ontoErr = h.previewApplyPlan(plan, onNow)
+		return ontoErr
+	})
+	if err != nil {
 		return none, err
 	}
-	return h.previewApplyPlan(plan, request)
+	return preview, nil
 }
 
 func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationRequest) (ApplyPreview, error) {

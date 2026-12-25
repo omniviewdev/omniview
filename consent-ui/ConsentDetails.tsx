@@ -51,7 +51,7 @@ const known = (text: string): Fact => ({ text, isUnknown: false });
 const unknown = (text = 'Unknown'): Fact => ({ text, isUnknown: true });
 
 /**
- * How many dependency links the graph counted to a target. No count, and a none that was not read in full, are unknown and never none; a number that was read in part or to a bound is a least number.
+ * How many resources the graph counted as depending on a target. No count, and a none that was not read in full, are unknown and never none; a number that was read in part or to a bound is a least number.
  * Nothing of a plugin is in these words: the resource types are drawn apart.
  */
 export function dependentsFact({ total, partial = false }: DependentCounts): Fact {
@@ -69,7 +69,7 @@ export function linkedFact({ items = [], omitted = 0, partial = false, reason }:
   return reason !== undefined || linked === 0 ? unknown() : known(`${partial ? 'At least ' : ''}${String(linked)}`);
 }
 
-/** The same fact for the details, with what the number counts and why it is not known. The number is of links: the graph can reach one resource in two ways. */
+/** The same fact for the details, with what the number counts and why it is not known. */
 export function dependentsSummary(counts: DependentCounts): string {
   const { total, partial } = counts;
   if (total === undefined) {
@@ -80,11 +80,11 @@ export function dependentsSummary(counts: DependentCounts): string {
     return dependentsFact(counts).isUnknown ? 'Unknown: none found, not everything was read' : 'None';
   }
 
-  return `${dependentsFact(counts).text} dependency ${total.n === 1 ? 'link' : 'links'}${partial === true ? '; not everything was read' : ''}`;
+  return `${dependentsFact(counts).text} ${total.n === 1 ? 'dependent' : 'dependents'}${partial === true ? '; not everything was read' : ''}`;
 }
 
 /** What a count is, said once in the details: advisory, from the moment the review was made. */
-export const DEPENDENTS_ADVISORY = 'Counted when asked. A resource can count twice.';
+export const DEPENDENTS_ADVISORY = 'Counted when asked.';
 
 /**
  * What the facts of several targets say together. `withLinks` targets have at least one link, whatever else was not read; `open` were not read in full, and a target can be in both.
@@ -223,11 +223,12 @@ function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
   );
 }
 
-function Prose({ title, message }: { readonly title: string; readonly message: string }) {
+/** `isHosts` says that the message is the host's own, whose line feeds are its lines; in anyone else's a line feed is a character to be seen. */
+function Prose({ title, message, isHosts }: { readonly title: string; readonly message: string; readonly isHosts: boolean }) {
   return (
     <>
       {title && <p><bdi>{visibleText(title)}</bdi></p>}
-      {message && <p><bdi>{visibleText(message)}</bdi></p>}
+      {message && <p><bdi>{visibleText(message, isHosts)}</bdi></p>}
     </>
   );
 }
@@ -348,6 +349,8 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
   // Effect classification does not attest who authored the display text.
   const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete' || request.stage === 'plugin-install';
   const hasProse = request.title !== '' || request.message !== '';
+  // What changed since a deletion was asked names what a plugin named, so its line feeds are not the host's.
+  const isHostLines = !request.providerDeclared && request.stage !== 'resource-delete';
   const hasDisplayNames = request.pluginName !== '' || request.connectionName !== '';
   const details = request.stage === 'action-batch' || request.stage === 'resource-delete' || request.stage === 'command'
     ? request.details : undefined;
@@ -472,13 +475,13 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
       {hasHostProse && hasProse && (
         <section aria-label="Host details">
           <h2>Host details</h2>
-          <Prose title={request.title} message={request.message} />
+          <Prose title={request.title} message={request.message} isHosts={isHostLines} />
         </section>
       )}
       {((!hasHostProse && hasProse) || hasDisplayNames) && (
         <section aria-label={REQUEST_DETAILS}>
           <h2>{REQUEST_DETAILS}</h2>
-          {!hasHostProse && <Prose title={request.title} message={request.message} />}
+          {!hasHostProse && <Prose title={request.title} message={request.message} isHosts={isHostLines} />}
           {hasDisplayNames && <dl>
             {request.pluginName && <>
               <dt>Provider name</dt>

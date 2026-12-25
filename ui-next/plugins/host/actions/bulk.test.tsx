@@ -375,7 +375,8 @@ describe('list bulk actions', () => {
     }
 
     fireEvent.click(proceed);
-    expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeVisible();
+    await screen.findByRole('alert');
+    expect(screen.getByRole('dialog', { name: /^Restart: \d+ resources$/ })).toBeVisible();
     expect(native.runBulkAction).not.toHaveBeenCalled();
   });
 
@@ -395,7 +396,8 @@ describe('list bulk actions', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select worker' }));
 
-    expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeVisible();
+    await screen.findByRole('alert');
+    expect(screen.getByRole('dialog', { name: /^Restart: \d+ resources$/ })).toBeVisible();
     expect(cancel).toHaveBeenCalledOnce();
     expect(screen.getByText('2 selected')).toBeVisible();
   });
@@ -422,7 +424,8 @@ describe('list bulk actions', () => {
     await selectAll();
     run();
 
-    expect(await screen.findByRole('dialog', { name: / failed$/ })).toBeVisible();
+    await screen.findByRole('alert');
+    expect(screen.getByRole('dialog', { name: /^Restart: \d+ resources$/ })).toBeVisible();
     expect(selected()).toBeChecked();
     expect(screen.getByText('3 selected')).toBeVisible();
   });

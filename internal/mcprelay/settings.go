@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -38,6 +39,10 @@ func revoking(ctx context.Context, takesAway bool) context.Context {
 	}
 	return context.WithValue(ctx, revokeKey{}, true)
 }
+
+// explains divides a question of the host's: each line ahead of it is a consequence that stays in the open, and what follows it
+// explains (see [access.Confirmation]).
+const explains = "\n\n"
 
 func settingsConfirmation(operation, title, message, label string, scope Scope, details map[string]string) access.Confirmation {
 	var request access.Confirmation
@@ -259,7 +264,10 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		// One disclosure for every grant, including future tools, saved presets
 		// and connections that inherit the default and are not yet discovered.
 		if next.GraphReads {
-			request.Message += " Graph reads include resources, relationships, the facts recorded of them and counts of them, changes, trimmed action runs and the rows of read-only statements of connections the agent may read."
+			// That they are read is one more line in the open; what a graph read holds explains it.
+			open, why, _ := strings.Cut(request.Message, explains)
+			request.Message = open + "\nGraph reads are on: agents can read what is recorded of the connections they may read." + explains +
+				strings.TrimSpace(why+" Graph reads include resources, relationships, the facts recorded of them and counts of them, changes, trimmed action runs and the rows of read-only statements.")
 		}
 		if err = s.approveSettingsLocked(ctx, request); err != nil {
 			return false, err

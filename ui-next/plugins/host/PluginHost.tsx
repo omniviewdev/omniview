@@ -97,7 +97,6 @@ import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, Cont
 import { canRetry } from '../loader/failure';
 import { providePageApplyGate } from '../loader/pageApplyGate';
 import { ActionDialogs } from './actions/ActionDialogs';
-import type { ActionItemV1 } from './actions/types';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
 import { ListActionHeader } from './actions/header';
@@ -115,7 +114,7 @@ import { ConnectionQuestion, createConnectionActions, createConnectionsStore, cr
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
 import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
-import { admitPageApply, type PageApplyWindow } from './pageApply';
+import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
@@ -2457,14 +2456,10 @@ function useSidebarMenuNavigation(
   }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation]);
 }
 
-// Loaded with the first dialog of an action, as its form is.
-const ActionPlace = lazy(async () => import('./actions/ActionPlace').then((module) => ({ default: module.ActionPlace }), () => ({ default: () => null })));
-
 /** The runner is replaced with its store on a React effect replay. Only its dialog outlet needs the new handle. */
 function WindowActionDialogs({ actions, pluginName, names }: { readonly actions: ActionHost; readonly pluginName: (id: string) => string; readonly names: ConnectionNames }) {
   const runner = useSyncExternalStore(actions.subscribe, () => actions.runner);
-  const where = useCallback((items: readonly ActionItemV1[]) => <Suspense fallback={null}><ActionPlace items={items} names={names} /></Suspense>, [names]);
-  return <ActionDialogs runner={runner} pluginName={pluginName} where={where} />;
+  return <ActionDialogs runner={runner} pluginName={pluginName} names={names} />;
 }
 
 function WindowProviders({ actions, pageContext, commands, navigation, children }: {
@@ -2517,7 +2512,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       closed: (replaced) => {
         host.notices.store.notify({
           title: 'Couldn’t apply changes', severity: 'error', initiator: 'user',
-          detail: replaced ? 'The object changed. Review again. Nothing was changed.' : 'The page or connection changed before you approved the change. Nothing was changed.',
+          detail: takenBackSentence(replaced),
         });
       },
       subscribe: (listener) => {
