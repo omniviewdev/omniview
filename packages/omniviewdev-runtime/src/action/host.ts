@@ -15,7 +15,7 @@ export { callHostAction, watchHostActionReadiness, withHostActionConnectionReady
 export type { CallHostActionOptions } from '../ui/callAction';
 export { confirmExtensionCommand, retryAction, runBulkAction, runDeleteBatch, withdrawDeleteBatch } from './hostClient';
 export type {
-  BulkActionRequest, ConfirmExtensionCommandRequest, DeleteBatchOutcome, DeleteBatchRequest, DeleteBatchResult,
+  BulkActionRequest, ChosenObject, ConfirmExtensionCommandRequest, DeleteBatchOutcome, DeleteBatchRequest, DeleteBatchResult,
   DeleteBatchTarget, DeleteBatchWithdrawRequest, HostActionBudgetRequest, HostActionRequest, HostStartResourceActionRequest, RetryActionRequest,
 } from './hostTypes';
 export { assertHostActionRequestBudget } from '../resource/v2/requestJSON';

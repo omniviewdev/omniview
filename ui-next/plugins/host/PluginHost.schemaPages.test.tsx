@@ -49,7 +49,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
 vi.mock('@omniviewdev/kit', async (importOriginal) => ({
   ...(await importOriginal<typeof Kit>()),
   CodeEditor: (props: Kit.CodeEditorProps) => (
-    <textarea aria-label={props.accessibleLabel} value={props.value} readOnly={props.readOnly} data-writes={String(props.onChange !== undefined)} data-language={props.language as string} data-schema={JSON.stringify(props.schema ?? null)} onChange={(event) => props.onChange?.(event.target.value)} />
+    <textarea aria-label={props.accessibleLabel} value={props.value} readOnly={props.readOnly} data-writes={String(props.onChange !== undefined)} data-language={props.language as string} data-schema={JSON.stringify(props.schema ?? null)} onChange={(event) => props.onChange?.(event.target.value, { history: false })} />
   ),
 }));
 
@@ -303,8 +303,10 @@ async function rows(records: ReadonlyArray<{ readonly displayName: string }>) {
 
 /** The list's table, by its scroll region, which the page names with its title. */
 const table = async (title: string) => screen.findByRole('region', { name: title }, LONG);
-const headers = (within_: HTMLElement) => within(within_).getAllByRole('columnheader').map((header) => header.textContent?.trim()).filter(Boolean);
-const cellsOf = (region: HTMLElement, name: string) => within(within(region).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').map((cell) => cell.textContent);
+// Both without the column of the rows' menu buttons, which every list has.
+const ofData = (cell: HTMLElement) => cell.getAttribute('data-ov-kind') !== 'menu';
+const headers = (within_: HTMLElement) => within(within_).getAllByRole('columnheader').filter(ofData).map((header) => header.textContent?.trim()).filter(Boolean);
+const cellsOf = (region: HTMLElement, name: string) => within(within(region).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').filter(ofData).map((cell) => cell.textContent);
 
 const width = window.innerWidth;
 beforeAll(() => {
@@ -970,6 +972,18 @@ describe('an edit on the schema page of one object', () => {
     expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
   });
 
+  it.each(['Review', 'Continue'])('brings what refused %s to the person, whose press was at the foot of the form', async (refused) => {
+    wire[refused === 'Review' ? 'preview' : 'run'] = failure('UNSUPPORTED', { notDispatched: true });
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    if (refused === 'Continue') {
+      await press(user, 'Continue');
+    }
+
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('The host\'s sentence.'));
+  });
+
   it.each([
     ['declined', failure('DECLINED', { notDispatched: true }), 'Not approved. Nothing was changed. Your draft is kept.'],
     ['refused before it was sent', failure('UNSUPPORTED', { notDispatched: true }), 'Nothing was changed. The host\'s sentence.'],
@@ -993,7 +1007,7 @@ describe('an edit on the schema page of one object', () => {
     const editor = await typedLabel(user);
     await press(user, 'Review');
     await press(user, 'Continue');
-    await says(/The object changed since you read it, so the edit was not made/);
+    await says(/The edit was not made\. Your draft is kept\./);
     await later(valve(map({ size: int('9007199254740993'), label: text('old'), phase: text('Shut'), uid: text('u-1') }), '42'));
     await says('Changed since you read it: /phase');
     expect(editor.value).toContain('label: new');
@@ -2093,7 +2107,7 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     }, LONG);
     const [plugin, request] = vi.mocked(runDeleteBatch).mock.calls[0];
     expect(plugin).toBe('acme');
-    expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ expectedRevision: '7', reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
+    expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
   });
 
   it('draws no card before the values of the object are drawn, so that they push none', async () => {

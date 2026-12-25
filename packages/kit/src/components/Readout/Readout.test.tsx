@@ -8,6 +8,12 @@ import { Readout, type ReadoutProps } from './Readout';
 import * as examples from './Readout.examples';
 
 describe('Readout', () => {
+  it('distinguishes a measured zero from a share with no denominator', () => {
+    render(<examples.PartialMetrics />);
+    expect(screen.getByText('0 MiB')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Cache share: No limit reported' })).toBeTruthy();
+    expect(screen.queryByText('0%')).toBeNull();
+  });
   it('holds its value as body text in a slot that is short unless it is told otherwise', () => {
     const { rerender } = render(<Readout data-testid="slot">12%</Readout>);
 

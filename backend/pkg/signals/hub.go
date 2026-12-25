@@ -91,6 +91,11 @@ type Hub struct {
 	// approver asks a person, and configuring is the operation on the settings of each connection that has one running.
 	approver    ConfigApprover
 	configuring map[access.Key]*configOp
+	// health is what was heard of each source (health.go). healthTold is told of its changes, and healthTimer is armed
+	// while one waits to be told.
+	health      map[SourceID]*sourceRecord
+	healthTold  func()
+	healthTimer *time.Timer
 }
 
 // New returns a hub over the ports of config. It refuses a config that has no providers or no policy: a hub that cannot ask who may read would read for anyone.
@@ -124,6 +129,7 @@ func New(config Config) (*Hub, error) {
 	h.pollers = make(map[*reader]*poll)
 	h.cursors = newCursors()
 	h.live = make(map[*Live]struct{})
+	h.health = make(map[SourceID]*sourceRecord)
 	h.liveShares = make(map[principalKey]int)
 	h.approver, h.configuring = config.Approver, make(map[access.Key]*configOp)
 	h.shutdown, h.endShutdown = context.WithCancel(context.Background())
@@ -201,6 +207,9 @@ func (h *Hub) shut() []*Live {
 	}
 	clear(h.catalogs)
 	h.cache.clear()
+	if h.healthTimer != nil {
+		h.healthTimer.Stop()
+	}
 	h.scheduleLocked()
 	return told
 }
@@ -210,7 +219,13 @@ func (h *Hub) shut() []*Live {
 // may have changed. A provider ignoring cancellation keeps its slot until it returns.
 // The live sessions that the connection serves or is the origin of end, as reconfigured, or as restarted for
 // an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
-func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connection, nil) }
+func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connection, nil, "") }
+
+// SignInChanged is [Hub.Retire] for a new sign-in: of a connection, or, with no connection, of one datasource of a plugin that reads its sign-ins at each request.
+// Such a plugin is retired whole, and of what was heard of its sources only that datasource's is dropped.
+func (h *Hub) SignInChanged(plugin, connection, datasource string) {
+	h.retireExcept(plugin, connection, nil, datasource)
+}
 
 // retiredBy is the cause that the sessions of a retired connection end with, and of a plugin when the connection is empty.
 func retiredBy(connection string) EndCause {
@@ -220,16 +235,17 @@ func retiredBy(connection string) EndCause {
 	return EndReconfigured
 }
 
-// retireExcept is Retire, which leaves the one operation on settings standing: the write that retires its connection.
-func (h *Hub) retireExcept(plugin, connection string, writing *configOp) {
-	h.retireUntold(plugin, connection, writing)()
+// retireExcept is Retire, which leaves the one operation on settings standing: the write that retires its connection. A datasource that is named is the only one that
+// changed: the records of the health of the others stay.
+func (h *Hub) retireExcept(plugin, connection string, writing *configOp, datasource string) {
+	h.retireUntold(plugin, connection, writing, datasource)()
 }
 
 // retireUntold is retireExcept without the sinks, and answers what tells them. Nothing of what is retired is delivered once it returns, and it runs no code of a caller
 // of the hub, so that it may be called under a lock of one.
-func (h *Hub) retireUntold(plugin, connection string, writing *configOp) func() {
+func (h *Hub) retireUntold(plugin, connection string, writing *configOp, datasource string) func() {
 	cause := retiredBy(connection)
-	ended := h.retire(plugin, connection, cause, writing)
+	ended := h.retire(plugin, connection, cause, writing, datasource)
 	return func() {
 		for _, l := range ended {
 			l.sink.End(cause)
@@ -243,21 +259,23 @@ func retires(plugin, connection string, key access.Key) bool {
 }
 
 // retire is Retire under the lock, and returns the sessions whose sinks are to be told.
-func (h *Hub) retire(plugin, connection string, cause EndCause, writing *configOp) []*Live {
-	ended, told := h.retireHeld(plugin, connection, cause, writing)
+func (h *Hub) retire(plugin, connection string, cause EndCause, writing *configOp, datasource string) []*Live {
+	ended, told := h.retireHeld(plugin, connection, cause, writing, datasource)
 	if told != nil {
 		told(plugin, connection)
 	}
 	return ended
 }
 
-func (h *Hub) retireHeld(plugin, connection string, cause EndCause, writing *configOp) ([]*Live, func(string, string)) {
+func (h *Hub) retireHeld(
+	plugin, connection string, cause EndCause, writing *configOp, datasource string,
+) ([]*Live, func(string, string)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.retireLocked(plugin, connection, cause, writing), h.retired
+	return h.retireLocked(plugin, connection, cause, writing, datasource), h.retired
 }
 
-func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *configOp) []*Live {
+func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *configOp, datasource string) []*Live {
 	matches := func(key access.Key) bool { return retires(plugin, connection, key) }
 	for r := range h.readers {
 		if p := h.pollers[r]; p != nil && p.matches(matches) {
@@ -282,6 +300,7 @@ func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *c
 		}
 	}
 	h.retireConfigsLocked(matches, writing)
+	h.forgetHealthLocked(matches, datasource)
 	told := h.endMatchingLocked(matches, cause)
 	h.scheduleLocked()
 	return told
@@ -319,8 +338,17 @@ func (h *Hub) reach(r *reader, key access.Key) (signals.Provider, error) {
 	return provider, err
 }
 
+// permits says whether the reader may read a connection: by its own rules where the call gave some, and by the hub's
+// policy otherwise.
+func (h *Hub) permits(r *reader, key access.Key) bool {
+	if r.rules != nil {
+		return r.rules(key)
+	}
+	return h.policy.Permits(r.caller, key)
+}
+
 func (h *Hub) providerFor(r *reader, key access.Key) (signals.Provider, error) {
-	if !h.policy.Permits(r.caller, key) {
+	if !h.permits(r, key) {
 		return nil, denied()
 	}
 	// Register the authorized key before calling the registry. Retire can then fence a lookup in

@@ -1,6 +1,7 @@
 package agentcontext
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
@@ -29,6 +30,8 @@ type View struct {
 	store       *Store
 	connections Connections
 	types       Types
+	health      Health
+	signals     Signals
 	windows     Windows
 	now         func() time.Time
 
@@ -40,12 +43,16 @@ type View struct {
 	wake    chan struct{}
 	stop    chan struct{}
 	stopped chan struct{}
+	// unfollow ends the following of the findings, which starts with the goroutine.
+	unfollow func()
 }
 
 // NewView makes a view of what store holds, with now as its clock. A store has one view.
-func NewView(store *Store, connections Connections, types Types, windows Windows, now func() time.Time) *View {
+func NewView(
+	store *Store, connections Connections, types Types, health Health, signals Signals, windows Windows, now func() time.Time,
+) *View {
 	v := new(View)
-	v.store, v.connections, v.types, v.windows, v.now = store, connections, types, windows, now
+	v.store, v.connections, v.types, v.health, v.signals, v.windows, v.now = store, connections, types, health, signals, windows, now
 	v.watches = make(map[*watch]struct{})
 	v.wake, v.stop = make(chan struct{}, 1), make(chan struct{})
 	store.observe(v.Changed)
@@ -56,11 +63,17 @@ func NewView(store *Store, connections Connections, types Types, windows Windows
 // in, which is the first visible one in focus order and never another. It is at most 8 KiB, and fits says whether a body
 // has the room of the call: what does not fit is cut, and the answer says how much.
 //
+// The signals of the subject and of the focus are read from their sources, which ctx bounds; a ctx that ends is an
+// error and no answer. A watch reads none.
+//
 // gate is the call's. A window that the host does not have answers [ErrNoWindow], but while sharing is off, when every
 // read answers that it is off and nothing else.
-func (v *View) Read(gate Gate, window string, fits func(body []byte) bool) ([]byte, error) {
+func (v *View) Read(ctx context.Context, gate Gate, window string, fits func(body []byte) bool) ([]byte, error) {
 	out, err := v.answer(gate, window)
 	if err != nil {
+		return nil, err
+	}
+	if err = v.signalsOf(ctx, gate, out); err != nil {
 		return nil, err
 	}
 	return out.render(fits)
@@ -88,6 +101,7 @@ func (v *View) answer(gate Gate, window string) (*answer, error) {
 	at := v.now().UTC().Format(time.RFC3339)
 	out := bare(level, noteSeen+at+noteNotAsk)
 	out.Window, out.Hidden, out.OtherWindows, out.ObservedAt = chosen, hidden, others, at
+	out.record = record
 	out.Withheld, out.Truncated = new(withheld), new(truncated)
 	reading := new(pageReading)
 	reading.view, reading.gate, reading.record, reading.out = v, gate, record, out
@@ -198,6 +212,7 @@ func (r *pageReading) subjects() bool {
 	if record.Subject != nil {
 		r.out.Subject = r.own(record.Subject)
 		named = r.out.Subject.named()
+		r.health(r.out.Subject, record.Subject)
 	}
 	if focus := record.Focus; focus != nil {
 		// The links of a graph, also of a page's, reach across connections, and a node can be of another plugin's
@@ -208,6 +223,7 @@ func (r *pageReading) subjects() bool {
 			r.out.Focus = r.own(focus)
 		}
 		named = named && r.out.Focus.named()
+		r.health(r.out.Focus, focus)
 	}
 	if selection != nil {
 		served := &answerSelection{Count: selection.Count, Subjects: []*answerSubject{}}
@@ -262,6 +278,9 @@ func (r *pageReading) subject(subject *Subject, owners []string) *answerSubject 
 	}
 	out := new(answerSubject)
 	out.Kind = subject.Kind
+	if len(owners) == 1 {
+		out.plugin = owners[0]
+	}
 	if r.out.Connection == nil || r.out.Connection.ID != connection {
 		out.Connection = connection
 	}

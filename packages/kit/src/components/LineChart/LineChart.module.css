@@ -23,6 +23,11 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* Reserve a common gutter for linked charts with short units; longer ticks can still grow. It stays while no reading is shown. */
+  .chart[data-ov-inspection] {
+    grid-template-columns: minmax(7ch, max-content) minmax(0, 1fr);
+  }
+
   .values {
     position: relative;
     text-align: end;
@@ -48,6 +53,11 @@
   .plot {
     position: relative;
     min-width: 0;
+  }
+
+  /* A table with no instant: the words alone, with no axis beside them. */
+  .plot:only-child {
+    grid-column: 1 / -1;
   }
 
   .plot[data-ov-height='120'] {
@@ -157,6 +167,25 @@
     stroke: none;
   }
 
+  .bar {
+    fill: var(--_tone);
+  }
+
+  /* A bucket of zero: a mark on the baseline, so that quiet is told from no sample. */
+  .zero {
+    fill: none;
+    stroke: var(--ov-fg-muted);
+    stroke-width: 3;
+  }
+
+  /* A bucket that was not recorded, over the whole height. */
+  .gap {
+    fill: var(--ov-fg);
+    fill-opacity: 0.05;
+    stroke: var(--ov-chart-axis);
+    stroke-dasharray: 3 3;
+  }
+
   .threshold {
     stroke: var(--_tone);
     stroke-dasharray: 4 4;
@@ -172,6 +201,10 @@
     color: var(--ov-fg-muted);
     transform: translateY(-100%);
     white-space: nowrap;
+  }
+
+  .thresholdLabel[data-ov-under] {
+    transform: none;
   }
 
   /* The tip of an instant covers the plot from halfway to the instant before it to halfway to the next; on hover, a guide stands at the instant. */
@@ -194,6 +227,148 @@
 
   .column:hover::after {
     opacity: 1;
+  }
+
+  .annotations,
+  .cursor {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  /* An event on the edge of the window is drawn whole, as a series is. */
+  .annotations {
+    overflow: visible;
+    clip-path: inset(0 calc(-1 * var(--ov-spacing-4)));
+    pointer-events: none;
+  }
+
+  .annotations line {
+    stroke: var(--_tone);
+    stroke-width: 2;
+  }
+
+  .annotations rect {
+    fill: var(--_tone);
+    fill-opacity: 0.12;
+    stroke: var(--_tone);
+  }
+
+  .annotation {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    min-block-size: 24px;
+    gap: var(--ov-spacing-6);
+    padding: 0 var(--ov-spacing-6);
+    border: 1px solid var(--ov-border-rest);
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: default;
+  }
+
+  /* The event's own dashes, painted: engines draw a short dashed border differently. The mark keeps its tone under forced colours, as the plot does. */
+  .annotation::before {
+    flex: none;
+    forced-color-adjust: none;
+    inline-size: 2px;
+    block-size: 11px;
+    background-image: repeating-linear-gradient(to bottom, var(--_tone) 0 4px, transparent 4px 7px);
+    content: '';
+  }
+
+  .annotation[data-ov-band]::before {
+    box-sizing: border-box;
+    inline-size: 10px;
+    block-size: 10px;
+    border: 1px solid var(--_tone);
+    background-image: none;
+  }
+
+  /* Not on the plot while another event is isolated. */
+  .annotation[data-ov-hidden] {
+    color: var(--ov-fg-muted);
+  }
+
+  .annotation[data-ov-hidden]::before {
+    opacity: 0.4;
+  }
+
+  /* Pressed and hovered as an action chip: the outline is the focus ring's alone. */
+  .annotation[aria-pressed='true'] {
+    border-color: var(--ov-border-raised);
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .annotation:hover {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  /* A layer of its own: WebKit otherwise paints every line of the chart again for each move of the guide. */
+  .cursor {
+    will-change: transform;
+    cursor: crosshair;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .cursor:focus-visible,
+  .annotation:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .guide {
+    position: absolute;
+    inset-block: 0;
+    left: clamp(0px, calc(var(--_at, 0) * 100%), 100% - 1px);
+    width: 1px;
+    background-color: var(--ov-fg);
+    pointer-events: none;
+  }
+
+  /* On bars the guide is the whole bucket: its two edges, and a wash that leaves the colours of the bar. */
+  .guide[data-ov-bucket] {
+    left: calc(var(--_at, 0) * 100%);
+    box-sizing: border-box;
+    width: max(1px, calc(var(--_width, 0) * 100%));
+    border-inline: 1px solid var(--ov-fg);
+    background-color: var(--ov-hover-row);
+  }
+
+  @media (forced-colors: active) {
+    /* A system colour, private so that the token guard on colour properties still holds everywhere else. */
+    .guide {
+      --_system-ink: CanvasText;
+
+      background-color: var(--_system-ink);
+    }
+  }
+
+  .reading {
+    display: grid;
+    grid-column: 2;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    color: var(--ov-fg);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .reading > * {
+    grid-area: 1 / 1;
+  }
+
+  /* The tallest reading, laid out but not seen. */
+  .room {
+    visibility: hidden;
   }
 
   .empty {

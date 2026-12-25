@@ -52,6 +52,7 @@ type Hub struct {
 	// providerCalls counts the provider access calls still running, including those the host stopped waiting for.
 	providerCalls sync.WaitGroup
 	delegator     Delegator
+	borrowing     Borrowing
 	grants        liveGrants
 	// changeListConsent says the consent window draws an apply's change list (SetChangeListConsent).
 	changeListConsent bool
@@ -65,7 +66,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
-		delegator: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
+		delegator: nil, borrowing: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
 	}
 }
 

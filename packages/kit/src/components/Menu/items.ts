@@ -84,15 +84,18 @@ export type MenuSeparator = {
 
 export type MenuItem = MenuAction | MenuCheckbox | MenuRadioGroup | MenuSubmenu | MenuGroup | MenuSeparator;
 
-/** A single menu opening. Subscribe after the initial items are visible; publish replacement items or null to dismiss. */
+/**
+ * A single menu opening. Subscribe after the initial items are visible; publish replacement items or null to dismiss. A menu that opened upward keeps its bottom edge and says so (`upward`): rows that come to it go
+ * above the others, so that those do not move, and a row that only stands for them (`Reading…`) is published there at once.
+ */
 export type MenuSource = {
   readonly items: readonly MenuItem[];
   /** Cleanup runs on every dismissal, before the selected row's callback. Only selection supplies an entry ID. */
-  readonly subscribe: (update: (items: readonly MenuItem[] | null) => void) => (selected?: string) => void;
+  readonly subscribe: (update: (items: readonly MenuItem[] | null) => void, upward?: boolean) => (selected?: string) => void;
 };
 
 /** A list or a resolver called only on invocation. An array is a snapshot; a source can update only its own opening. */
-export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined) => readonly MenuItem[] | MenuSource | null | undefined);
+export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined, trigger: HTMLElement) => readonly MenuItem[] | MenuSource | null | undefined);
 
 export type MenuRegistry = Readonly<Record<string, MenuDefinition>>;
 

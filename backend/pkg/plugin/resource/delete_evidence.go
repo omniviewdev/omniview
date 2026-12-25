@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -45,8 +46,18 @@ func deleteRepresentation(descriptor resourcev2.ResourceType) string {
 	return ""
 }
 
-// The native record can contradict the selected revision, but never replaces
-// it. Delete-only grants still use the provider's exact mutation preconditions.
+// A target that is no longer the object the person chose. The incarnation decides that, never the version. The window knows the two by their titles, and says
+// them of the object by its name.
+var (
+	errDeleteGone = &resourcev2.ResourceOperationError{
+		Code: hostGraphNotFoundCode, Title: "Resource gone", Message: "This resource is gone. It was not deleted.", Suggestions: nil, Fields: nil, Err: nil,
+	}
+	errDeleteReplaced = &resourcev2.ResourceOperationError{
+		Code: scopeCodeResetRequired, Title: "Resource replaced", Message: "This resource was replaced by another one with the same name. It was not deleted.", Suggestions: nil, Fields: nil, Err: nil,
+	}
+)
+
+// The native record says whether the selected object is still there. Delete-only grants still use the provider's exact mutation preconditions.
 func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
 	var record resourcev2.Record
 	getter, ok := source.provider.(resourcev2.Getter)
@@ -78,6 +89,12 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 	}
 	observed, err := getter.Get(ctx, request)
 	if err != nil {
+		switch apperror.ForResource(err, "").Code {
+		case hostGraphNotFoundCode:
+			return record, errDeleteGone
+		case scopeCodeResetRequired:
+			return record, errDeleteReplaced
+		}
 		return record, optionalDeleteReadError(err)
 	}
 	if err = invocation.Recheck(ctx); err != nil {
@@ -87,13 +104,10 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 		return record, err
 	}
 	if observed.Reference.Incarnation == nil || *observed.Reference.Incarnation != *mutation.Reference.Incarnation {
-		return record, resourcev2.NewError("RESET_REQUIRED", "The selected resource incarnation changed.")
+		return record, errDeleteReplaced
 	}
 	if err = resourcev2.ValidateOperationResult(request, observed, descriptor); err != nil {
 		return record, err
-	}
-	if observed.SourceRevision != nil && *observed.SourceRevision != *mutation.ExpectedRevision {
-		return record, resourcev2.NewError("CONFLICT", "The selected resource revision changed.")
 	}
 	return observed, nil
 }
@@ -124,13 +138,24 @@ type deletePreview struct {
 	limited   bool
 	cited     map[string]struct{}
 	inspected int
+	// lost is why the target is no longer the object that was chosen.
+	lost error
+}
+
+// loses keeps err as the reason the target is lost, where it is one.
+func (p *deletePreview) loses(err error) bool {
+	if err == errDeleteGone || err == errDeleteReplaced { //nolint:errorlint // the two values themselves: the host's own, never wrapped.
+		p.lost = err
+		return true
+	}
+	return false
 }
 
 // read groups the targets in first-seen scope order. Each root is checked before its scope is listed and again before using the listing; the consent stays in request order.
 // The verified evidence (the record reads and the ownership walk) is read first, exactly as it always was, under the whole of the review's deadline. Every target then carries the graph's count
 // of what depends on it, read last and all of them together under one bound of what is left of the review's time: the review always says either the count or that the graph gave none, and the
-// advisory count never takes time that the evidence needs.
-func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationRequest) ([]*actions.DeleteEvidence, error) {
+// advisory count never takes time that the evidence needs. A target that is gone or replaced fails nothing here: it is returned as lost, by its place.
+func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
 	proof, cancel := context.WithTimeout(ctx, deleteReadTimeout)
 	defer cancel()
 	read, stop := context.WithTimeout(proof, deleteReadTimeout-deleteProofTime)
@@ -138,19 +163,25 @@ func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationR
 	previews := make([]deletePreview, len(requests))
 	for _, group := range deleteScopes(requests, previews) {
 		if err := r.readScope(proof, read, group); err != nil {
-			return nil, err
+			return actions.DeleteRecheck{}, err
 		}
 	}
 	r.countDependents(proof, previews)
-	evidence := make([]*actions.DeleteEvidence, len(previews))
+	result := actions.DeleteRecheck{Evidence: make([]*actions.DeleteEvidence, len(previews)), Lost: nil}
 	for i := range previews {
 		p := &previews[i]
 		if p.limited {
-			p.Warnings = append(p.Warnings, deleteEvidenceLimited)
+			p.Warnings, p.Limited = append(p.Warnings, deleteEvidenceLimited), true
 		}
-		evidence[i] = &p.DeleteEvidence
+		result.Evidence[i] = &p.DeleteEvidence
+		if p.lost != nil {
+			if result.Lost == nil {
+				result.Lost = make(map[int]error)
+			}
+			result.Lost[i] = p.lost
+		}
 	}
-	return evidence, ctx.Err()
+	return result, ctx.Err()
 }
 
 // All targets already share a route, authority and type; only exact scopes may differ.
@@ -175,7 +206,7 @@ func (r *deleteReview) readScope(proof, read context.Context, group []*deletePre
 	roots := group[:0]
 	for _, preview := range group {
 		if read.Err() != nil {
-			preview.limited = true
+			preview.limited, preview.Unrecorded = true, true
 			continue
 		}
 		graph, err := r.record(read, preview)
@@ -210,20 +241,20 @@ func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, erro
 	c := r.source.ctrl
 	record, err := c.observeDeleteRecord(ctx, r.source, r.catalog, r.descriptor, *p.request)
 	switch {
+	case p.loses(err):
 	case missingDeleteRead(ctx, err):
 		c.logDeleteGap(r.descriptor.Type, "root read refused or timed out", err)
-		p.limited = true
+		p.limited, p.Unrecorded = true, true
 	case err != nil:
 		return false, err
 	case record.SourceRevision == nil:
 		// A record without a revision cannot be taken for the selected resource.
-		p.limited = graph
+		p.limited, p.Unrecorded = graph, true
 		if p.limited {
 			c.logDeleteGap(r.descriptor.Type, "missing root revision", nil)
 		}
 	default:
-		c.addDerivedDeleteEvidence(r.descriptor, record.Derived, p)
-		p.addRepresentationFinalizers(record)
+		c.readDeleteRoot(r.descriptor, record, p)
 		return graph, nil
 	}
 	return false, nil
@@ -242,6 +273,14 @@ func offersRelationships(source actionCatalogSource) bool {
 	return relationships
 }
 
+// readDeleteRoot puts what a read of the root says of it into the review, in place of what an earlier read said. What the walk found of its dependents is not the record's and stays.
+func (c *controller) readDeleteRoot(descriptor resourcev2.ResourceType, record resourcev2.Record, p *deletePreview) {
+	p.Propagation, p.Finalizers, p.Warnings, p.FinalizersCut, p.WarningsCut = "", nil, nil, false, false
+	p.PropagationDigest, p.FinalizersDigest, p.WarningsDigest = actions.Digest{Count: 0, Sum: 0}, actions.Digest{Count: 0, Sum: 0}, actions.Digest{Count: 0, Sum: 0}
+	c.addDerivedDeleteEvidence(descriptor, record.Derived, p)
+	p.addRepresentationFinalizers(record)
+}
+
 // addDerivedDeleteEvidence adds what the plugin gave with its record: its facts. The evidence is the plugin's to give for the types that declare it, and one fact that the type does not
 // declare makes all of it invalid: none of it is shown, and the review says that it is missing.
 func (c *controller) addDerivedDeleteEvidence(descriptor resourcev2.ResourceType, derived *resourcev2.DerivedFacts, preview *deletePreview) {
@@ -257,41 +296,51 @@ func (c *controller) addDerivedDeleteEvidence(descriptor resourcev2.ResourceType
 }
 
 // addRepresentationFinalizers adds the finalizers that the representation of a record names. Kubernetes already declares its versioned representation, which supplies finalizers
-// without requiring a new SDK field or copying source bodies.
+// without requiring a new SDK field or copying source bodies. What the plugin gave as facts is what is shown; these are compared all the same.
 func (p *deletePreview) addRepresentationFinalizers(record resourcev2.Record) {
-	if len(p.Finalizers) != 0 || !strings.HasPrefix(record.Representation.ID, "kubernetes.object.v1/") {
+	if !strings.HasPrefix(record.Representation.ID, "kubernetes.object.v1/") {
 		return
 	}
-	p.addFinalizers(record.Body.Map["metadata"])
+	shown := len(p.Finalizers) == 0
+	p.addFinalizers(record.Body.Map["metadata"], shown)
 	if record.Body.Map["kind"].String == "Namespace" {
-		p.addFinalizers(record.Body.Map["spec"])
+		p.addFinalizers(record.Body.Map["spec"], shown)
 	}
 }
 
 func (p *deletePreview) addFacts(facts map[string]resourcev2.FactValue) {
 	if propagation := facts[deletePropagationFact].String; propagation != nil {
+		p.PropagationDigest.Add(*propagation)
 		p.Propagation = p.publicText(*propagation)
 	}
 	for _, text := range facts[deleteFinalizersFact].Strings {
-		p.appendText(&p.Finalizers, text)
+		p.addFinalizer(text)
 	}
 	for _, text := range facts[deleteWarningsFact].Strings {
+		p.WarningsDigest.Add(text)
 		p.appendText(&p.Warnings, text)
+		p.WarningsCut = p.WarningsCut || !slices.Contains(p.Warnings, text)
 	}
 }
 
-func (p *deletePreview) addFinalizers(object resourcev2.Value) {
-	for i, value := range object.Map["finalizers"].List {
-		if i >= deleteEvidenceItems || len(p.Finalizers) >= deleteEvidenceItems {
+func (p *deletePreview) addFinalizers(object resourcev2.Value, shown bool) {
+	for _, value := range object.Map["finalizers"].List {
+		switch {
+		case value.Kind != valueKindString:
 			p.limited = true
-			return
+		case shown:
+			p.addFinalizer(value.String)
+		default:
+			p.FinalizersDigest.Add(value.String)
 		}
-		if value.Kind != valueKindString {
-			p.limited = true
-			continue
-		}
-		p.appendText(&p.Finalizers, value.String)
 	}
+}
+
+// addFinalizer compares every finalizer and shows as many as a question lists.
+func (p *deletePreview) addFinalizer(text string) {
+	p.FinalizersDigest.Add(text)
+	p.appendText(&p.Finalizers, text)
+	p.FinalizersCut = p.FinalizersCut || !slices.Contains(p.Finalizers, text)
 }
 
 func (p *deletePreview) appendText(values *[]string, text string) {
@@ -321,7 +370,8 @@ func (r *deleteReview) relationships(proof, read context.Context, roots []*delet
 	if live != nil && r.observation.admission.generation != nil && read.Err() == nil {
 		proof = WithObservation(proof, r.observation)
 		var err error
-		walk, err = live.ownership(proof, WithObservation(read, r.observation), r.source.plugin, r.source.route, roots[0].request.Reference, deleteEvidenceItems)
+		// The walk holds all it can, past what the review lists: the next review is compared with all of it.
+		walk, err = live.ownership(proof, WithObservation(read, r.observation), r.source.plugin, r.source.route, roots[0].request.Reference, graphquery.MaxNeighbourhoodNodes-1)
 		if err == nil {
 			defer walk.close()
 		} else {
@@ -332,7 +382,7 @@ func (r *deleteReview) relationships(proof, read context.Context, roots []*delet
 	}
 	for _, p := range roots {
 		if walk == nil || proof.Err() != nil {
-			p.limited = true
+			p.limited, p.DependentsUnread = true, true
 			continue
 		}
 		if err := r.checkRoot(proof, walk, p); err != nil {
@@ -348,14 +398,26 @@ func (r *deleteReview) checkRoot(ctx context.Context, walk *liveWalk, p *deleteP
 	again, err := c.observeDeleteRecord(ctx, r.source, r.catalog, r.descriptor, *p.request)
 	if missingDeleteRead(ctx, err) || (err == nil && again.SourceRevision == nil) {
 		c.logDeleteGap(r.descriptor.Type, "root recheck unavailable", err)
-		p.limited = true
+		p.limited, p.RecheckFailed, p.DependentsUnread = true, true, true
+		return nil
+	}
+	if p.loses(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	// What the second read says of the object replaces what the first said.
+	c.readDeleteRoot(r.descriptor, again, p)
 	owned, complete := walk.owned(ctx, again.Reference)
 	p.limited = p.limited || !complete
+	// The walk holds so many nodes, the root included: a full one that is not complete has more behind it, and any other that is not complete was not read.
+	p.DependentsCut = !complete && len(owned) >= graphquery.MaxNeighbourhoodNodes-1
+	p.DependentsUnread = !complete && !p.DependentsCut
+	p.Owned = make([]uint64, len(owned))
+	for i, reference := range owned {
+		p.Owned[i] = actions.DependentFingerprint(reference)
+	}
 	for _, reference := range owned {
 		if !c.addDeleteDependent(ctx, r.source, r.catalog, p, reference, "") {
 			break

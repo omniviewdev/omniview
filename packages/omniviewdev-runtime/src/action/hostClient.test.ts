@@ -91,7 +91,7 @@ describe('host action run lanes', () => {
   });
 
   it('returns the native deletion dispositions without treating an uncertain target as accepted', async () => {
-    const targets = [{ reference, expectedRevision: 'rev/7' }, { reference: second }];
+    const targets = [{ reference }, { reference: second }];
     const result: DeleteBatchResult = { record, outcomes: [
       { target: targets[0]!, status: 'accepted', reference },
       { target: targets[1]!, status: 'uncertain', error: {

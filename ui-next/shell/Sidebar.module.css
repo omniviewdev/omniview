@@ -50,6 +50,41 @@
     overflow-y: auto;
   }
 
+  /* The panes, and what the list of them stands against. */
+  .stack {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  /* What a pane says in the place of its tree, in line with the labels of a tree's entries. */
+  .words {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-4) var(--ov-spacing-8) var(--ov-spacing-4) var(--ov-spacing-24);
+    outline: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .words:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* Between the main tree's items and the panes'. */
+  .columnLine {
+    flex: none;
+    inline-size: 24px;
+    block-size: 1px;
+    margin: var(--ov-spacing-4) auto;
+    background-color: var(--ov-border-subtle);
+  }
+
   .columnHeader {
     display: flex;
     flex: 0 0 41px;

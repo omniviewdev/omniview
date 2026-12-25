@@ -1,4 +1,4 @@
-import { DATA_COLORS, Meter, Text, type MeterMark, type MeterPart } from '@omniviewdev/kit';
+import { DATA_COLORS, Legend, Meter, SectionCard, Stack, Text, type MeterMark, type MeterPart } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './Meter.examples.module.css';
 
@@ -20,6 +20,31 @@ export const Default = () => (
     <Row name="Memory">
       <Meter label="Memory" max={1000} valueWidth={18} parts={[{ value: 1000, label: 'Request 1000 MiB' }]} marks={[{ at: 1000, label: 'Limit 1000 MiB', tone: 'error' }]} valueText="1000 / 1000 MiB" />
     </Row>
+  </div>
+);
+
+/** The track uses supplied fractions. The legend gives the original measurements, not figures reconstructed from the fill or the dashed mark. */
+export const Allocation = () => (
+  <div className={styles.frame}>
+    <SectionCard title="Memory" meta="worker-03" pad>
+      <Stack gap={8}>
+        <Meter
+          label="Memory"
+          size="tall"
+          max={1}
+          parts={[{ value: 0.91, label: 'In use 29.1 GiB', tone: 'warning' }]}
+          marks={[{ at: 0.8, label: 'Warning threshold 25.6 GiB', dashed: true, tone: 'error' }]}
+        />
+        <Legend
+          label="Memory allocation"
+          layout="column"
+          items={[
+            { label: 'In use', value: '29.1 GiB', tone: 'warning' },
+            { label: 'Warning threshold', value: '25.6 GiB', mark: 'dashed', tone: 'error' },
+          ]}
+        />
+      </Stack>
+    </SectionCard>
   </div>
 );
 

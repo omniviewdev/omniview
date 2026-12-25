@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 6,
+  "revision": 10,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:27f4e042e1d83137a50a835c0754512b017133163b8d67d2667c4688c70ff7a4",
+  "digest": "sha256:61392f66daa1f48e3be0289789e53621eb77a47afa58377d929747279cef964c",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -87,6 +87,10 @@
     {
       "key": "export:DetailBarSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailBucketsSection",
+      "since": 10
     },
     {
       "key": "export:DetailChartSection",
@@ -425,6 +429,10 @@
       "since": 0
     },
     {
+      "key": "export:PaneContextV1",
+      "since": 7
+    },
+    {
       "key": "export:PanelBodyPropsV1",
       "since": 0
     },
@@ -545,6 +553,18 @@
       "since": 0
     },
     {
+      "key": "export:SidebarPaneActionV1",
+      "since": 7
+    },
+    {
+      "key": "export:SidebarPaneHeaderV1",
+      "since": 7
+    },
+    {
+      "key": "export:SidebarPaneV1",
+      "since": 7
+    },
+    {
       "key": "export:SidebarPluginScopeV1",
       "since": 0
     },
@@ -563,6 +583,10 @@
     {
       "key": "export:TerminalSessionsV1",
       "since": 0
+    },
+    {
+      "key": "export:TreeV1",
+      "since": 7
     },
     {
       "key": "member:ColumnLayoutSnapshotV1.layout",
@@ -877,6 +901,10 @@
       "since": 0
     },
     {
+      "key": "member:ContextV1.findings",
+      "since": 9
+    },
+    {
       "key": "member:ContextV1.graph",
       "since": 1
     },
@@ -1089,6 +1117,10 @@
       "since": 0
     },
     {
+      "key": "member:CustomPageContextV1.findings",
+      "since": 9
+    },
+    {
       "key": "member:CustomPageContextV1.graph",
       "since": 1
     },
@@ -1259,6 +1291,74 @@
     {
       "key": "member:DetailBarSection.title",
       "since": 0
+    },
+    {
+      "key": "member:DetailBucketsSection.action",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.bucketMs",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.count",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.format",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.height",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.id",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.kind",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.label",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.max",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.placement",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.priority",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.range",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.range.endMs",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.range.startMs",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.series",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.thresholds",
+      "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.title",
+      "since": 10
     },
     {
       "key": "member:DetailChartSection.action",
@@ -1857,6 +1957,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection.bucketMs",
+      "since": 10
+    },
+    {
       "key": "member:DetailSection.center",
       "since": 0
     },
@@ -2035,6 +2139,66 @@
     {
       "key": "member:DetailSection[kind=bar].title",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].action",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].bucketMs",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].count",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].format",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].height",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].id",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].kind",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].label",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].max",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].placement",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].priority",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].range",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].series",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].thresholds",
+      "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].title",
+      "since": 10
     },
     {
       "key": "member:DetailSection[kind=chart].action",
@@ -4749,6 +4913,50 @@
       "since": 0
     },
     {
+      "key": "member:PaneContextV1.connections",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.deleteResources",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.findings",
+      "since": 9
+    },
+    {
+      "key": "member:PaneContextV1.graph",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.open",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.pane",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.panel",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.plugin",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.route",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.scope",
+      "since": 7
+    },
+    {
+      "key": "member:PaneContextV1.settings",
+      "since": 7
+    },
+    {
       "key": "member:PanelBodyPropsV1.session",
       "since": 0
     },
@@ -5329,6 +5537,10 @@
       "since": 0
     },
     {
+      "key": "member:SidebarContextV1.findings",
+      "since": 9
+    },
+    {
       "key": "member:SidebarContextV1.graph",
       "since": 1
     },
@@ -5409,6 +5621,86 @@
       "since": 0
     },
     {
+      "key": "member:SidebarPaneActionV1.busy",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.connection",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.disabledReason",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.icon",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.id",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.label",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.onSelect",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.page",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneActionV1.params",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneHeaderV1.actions",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneHeaderV1.status",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.collapsed",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.icon",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.id",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.nodes",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.size",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.title",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.useHeader",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.useTree",
+      "since": 7
+    },
+    {
+      "key": "member:SidebarPaneV1.visual",
+      "since": 7
+    },
+    {
       "key": "member:SidebarPluginScopeV1.label",
       "since": 0
     },
@@ -5429,6 +5721,10 @@
       "since": 0
     },
     {
+      "key": "member:SidebarV1.panes",
+      "since": 7
+    },
+    {
       "key": "member:SidebarV1.pluginScope",
       "since": 0
     },
@@ -5443,6 +5739,10 @@
     {
       "key": "member:SidebarV1.useOutletContext",
       "since": 0
+    },
+    {
+      "key": "member:SidebarV1.usePanes",
+      "since": 8
     },
     {
       "key": "member:TerminalMenuOriginV1.connection",
@@ -5495,6 +5795,46 @@
     {
       "key": "member:TerminalSessionsV1.useMenuOutlet",
       "since": 0
+    },
+    {
+      "key": "member:TreeV1.actions",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1.nodes",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1.reason",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1.state",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=loading].state",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=ready].actions",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=ready].nodes",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=ready].state",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=unavailable].reason",
+      "since": 7
+    },
+    {
+      "key": "member:TreeV1[state=unavailable].state",
+      "since": 7
     }
   ]
 }

@@ -1,14 +1,14 @@
 // The shell frame against the pinned mock reference (ui-next/shell/probes/mock-shell.json): the window, the top row, the rail, the sidebar, the island, the lane, the page and the status bar, at the reference's two viewports
 // until the probe viewports switch (tracker row N23). It builds its own fixtures (the repository's `vite build` of ui-next/shell/probes/*.html, once for production and once for React's development build, which the commit
 // counts read), so it does not read PROBE_DIST. Linux Chromium needs the hinting flag the kit probes use, which the probes pass themselves. It also reads the right region (LH4b: the kit's InspectorPanel beside the page, its landmark, focus
-// and keys, the least window, axe) at 1440 x 900 and 1280 x 800, whatever the frame's viewports are.
+// and keys, the least window, axe) and a sidebar with more trees (panes-checks.mjs: the division, the drag, the keys, closing, F6, the collapsed column) at 1440 x 900 and 1280 x 800, whatever the frame's viewports are.
 export const units = [
   {
     id: 'shell',
     name: 'Probe the shell frame against the pinned mock reference',
     script: 'ui-next/shell/probes/shell-probe.mjs',
     env: { REPORT: '$RUNNER_TEMP/shell-probe.json' },
-    seconds: 50,
+    seconds: 65,
   },
 
   // The negative controls of the right region (inspector-checks.mjs), each a fault planted in the loaded page and seen by the assertion it is named for and by no other (exit 0 detected, 1 NOT DETECTED, 2 another assertion trips,

@@ -7,7 +7,7 @@ const viewport = { width: 800, height: 600 };
 describe('menu placement', () => {
   it('flips an anchored menu and clamps the inline edge', () => {
     expect(placeMenu({ kind: 'trigger', align: 'end', rect: { left: 774, right: 798, top: 560, bottom: 584 } }, size, viewport, false))
-      .toEqual({ side: 'top', left: 596, top: 436, maxWidth: 792, maxHeight: undefined });
+      .toEqual({ side: 'top', left: 596, top: 436, bottom: 556, maxWidth: 792, maxHeight: undefined });
   });
 
   it('places a too-tall menu on the roomier side and caps its height', () => {

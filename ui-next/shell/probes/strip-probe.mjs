@@ -569,10 +569,9 @@ async function counts(browser, engine, viewportName, viewport, originDev) {
     return (await commits()) - before;
   })();
   report.counts[`${engine} ${viewportName}`] = { 'switch to another tab': switchCost, 'and to a third': again, 'the tab already on screen': same, 'a roving arrow key': key };
-  // Three commits: the switch itself, and two more that React makes for the two Activity boundaries it changes (the page hidden, the page shown) [INFERENCE: the count is observed, the cause is not
-  // traced]. Observed in both engines at both viewports; a fourth would be a page rendering for a tab it does not belong to.
-  if (switchCost !== 3) fail(where, `a tab switch is ${switchCost} commits, wanted 3`);
-  if (again !== 3) fail(where, `a second tab switch is ${again} commits, wanted 3`);
+  // Two commits, since #1413 (three before it, and the same in both engines at both viewports). [INFERENCE] the switch itself and the deferred render of the Activity boundary; more would be a page rendering for a tab it does not belong to.
+  if (switchCost !== 2) fail(where, `a tab switch is ${switchCost} commits, wanted 2`);
+  if (again !== 2) fail(where, `a second tab switch is ${again} commits, wanted 2`);
   if (same !== 0) fail(where, `a click on the tab on screen is ${same} commits, wanted 0`);
   if (key !== 1) fail(where, `a roving arrow key is ${key} commits, wanted 1 (the focus is state of the strip)`);
   await context.close();
@@ -585,13 +584,14 @@ async function keepAlive(browser, engine, viewportName, viewport, origin) {
   await page.waitForSelector('[role=region][aria-label="Widgets"] tbody tr');
   const log = {};
   const slots = () => page.evaluate(() => [...document.querySelectorAll('[data-page-slot]')].map((el) => ({ id: el.dataset.tabId, display: getComputedStyle(el).display, size: el.getBoundingClientRect().height, nodes: el.querySelectorAll('*').length })));
-  // Tab 1 is Widgets, with 500 rows. Scroll its list and type in its search; open a second tab on Gadgets by Control or Command click (a background tab), then Clock.
+  // Tab 1 is Widgets, with 500 rows. Type in its search and scroll what it leaves (the search narrows the list, which clamps an offset); open a second tab on Gadgets by Control or Command click (a background tab), then Clock.
   const region = page.locator('[role=region][aria-label="Widgets"]').first();
-  await region.evaluate((el) => { el.scrollTop = 4000; });
-  await sleep(200);
-  const scrolledTo = await region.evaluate((el) => el.scrollTop);
   await page.getByRole('searchbox', { name: 'Search Widgets' }).first().fill('widget-04');
   await sleep(300);
+  await region.evaluate((el) => { el.scrollTop = 1000; });
+  await sleep(200);
+  const scrolledTo = await region.evaluate((el) => el.scrollTop);
+  if (scrolledTo !== 1000) fail(where, `the list cannot be scrolled to 1000 px (it is at ${scrolledTo}): the premise of the offset check does not hold`);
   await page.getByRole('treeitem', { name: 'Gadgets' }).click({ modifiers: ['ControlOrMeta'] });
   await page.getByRole('treeitem', { name: 'Clock' }).click({ modifiers: ['ControlOrMeta'] });
   await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 3, STRIP_TABS);

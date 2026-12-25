@@ -18,7 +18,7 @@ describe('Icon', () => {
     const css = await readFile(path.join(import.meta.dirname, 'Icon.module.css'), 'utf8');
     rerender(<Icon name="loader-circle" motion="spin" />);
     expect(svg.getAttribute('data-ov-icon-motion')).toBe('spin');
-    const spin = '.root[data-ov-icon-motion=\'spin\'] > *';
+    const spin = '.root[data-ov-icon-motion=\'spin\']';
     expect(declarationsOf(css, `:where(:root:not([data-ov-motion='reduced'])) ${spin}`).animation).toContain('infinite');
     const reduced = ':where(:root:not([data-ov-motion=\'normal\']))';
     expect(declarationsOf(css, `${reduced} ${spin}`, 'prefers-reduced-motion: reduce').animation).toBe('none');

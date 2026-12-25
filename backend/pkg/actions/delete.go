@@ -1,15 +1,21 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"hash/maphash"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -75,12 +81,12 @@ type DeleteBatchRequest struct {
 	Token string `json:"token"`
 }
 
+// DeleteBatchTarget names an object by its incarnation and no version of it: a person deletes the object, whatever version it is at.
 type DeleteBatchTarget struct {
-	Reference        resourcev2.ResourceReference `json:"reference"`
-	ExpectedRevision *string                      `json:"expectedRevision,omitempty"`
+	Reference resourcev2.ResourceReference `json:"reference"`
 }
 
-// UnmarshalJSON refuses case aliases and explicit null preconditions.
+// UnmarshalJSON refuses case aliases and unknown fields.
 func (t *DeleteBatchTarget) UnmarshalJSON(data []byte) error {
 	if err := resourcev2.ValidateJSON(data); err != nil {
 		return err
@@ -96,12 +102,6 @@ func (t *DeleteBatchTarget) UnmarshalJSON(data []byte) error {
 	var result DeleteBatchTarget
 	if err := json.Unmarshal(reference, &result.Reference); err != nil {
 		return err
-	}
-	if revision, present := fields["expectedRevision"]; present {
-		if err := json.Unmarshal(revision, &result.ExpectedRevision); err != nil || result.ExpectedRevision == nil {
-			return invalidDelete("Invalid deletion revision.")
-		}
-		delete(fields, "expectedRevision")
 	}
 	if len(fields) != 1 {
 		return invalidDelete("Unknown deletion target field.")
@@ -134,6 +134,51 @@ type DeleteEvidence struct {
 	DependentCounts *access.DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to the target, as the person who deletes it can read them. It is absent where all of them were read and there is none.
 	LinkedEvidence *access.LinkedEvidence `json:"linkedEvidence,omitempty"`
+
+	// The rest is no part of a question: it is what the next review of the target is compared by, of what a question does not show.
+
+	// Owned holds a [DependentFingerprint] of every dependent the ownership walk found, the ones Dependents leaves out included.
+	Owned []uint64 `json:"-"`
+	// DependentsCut says that the walk met its bound: what it holds can then change while nothing is new.
+	DependentsCut bool `json:"-"`
+	// FinalizersDigest, WarningsDigest and PropagationDigest stand for all that the record named, shown or not.
+	FinalizersDigest  Digest `json:"-"`
+	WarningsDigest    Digest `json:"-"`
+	PropagationDigest Digest `json:"-"`
+	// FinalizersCut and WarningsCut say that Finalizers and Warnings do not hold all that the record named.
+	FinalizersCut bool `json:"-"`
+	WarningsCut   bool `json:"-"`
+	// Limited says that the last of Warnings is the host's own, that not everything could be shown.
+	Limited bool `json:"-"`
+	// Unrecorded says that no read of the object gave its record, RecheckFailed that a later one did not, and DependentsUnread that the ownership walk did not end.
+	Unrecorded       bool `json:"-"`
+	RecheckFailed    bool `json:"-"`
+	DependentsUnread bool `json:"-"`
+}
+
+// Digest stands for a whole list of which a question may show a part: the same values in any order give the same digest, and it holds none of them.
+type Digest struct {
+	Count int
+	Sum   uint64
+}
+
+// Add takes one value of the list.
+func (d *Digest) Add(value string) {
+	d.Count++
+	d.Sum += maphash.String(reviewSeed, value)
+}
+
+// reviewSeed makes the fingerprints of the reviews of one process comparable with each other, and with nothing else.
+var reviewSeed = maphash.MakeSeed() //nolint:gochecknoglobals // one seed for the process, never written again.
+
+// DependentFingerprint stands for one incarnation of a dependent in the comparison of two reviews. A dependent with no address key or incarnation has one too.
+func DependentFingerprint(reference resourcev2.ResourceReference) uint64 {
+	key, _ := resourcev2.AddressKey(reference.Address)
+	var incarnation string
+	if reference.Incarnation != nil {
+		incarnation = *reference.Incarnation
+	}
+	return maphash.Comparable(reviewSeed, [2]string{key, incarnation})
 }
 
 // NativeDeletePlan is assembled by the resource controller, not decoded from a
@@ -148,9 +193,19 @@ type NativeDeletePlan struct {
 	DisplayName string
 	Revision    uint64
 	Evidence    []*DeleteEvidence
-	Recheck     func(context.Context) error
-	Dispatch    func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error)
-	Release     func()
+	// TypeName is the name a person knows a resource type of the provider by; a type it has none for keeps its own text.
+	TypeName func(string) string
+	Recheck  func(context.Context) (DeleteRecheck, error)
+	Dispatch func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error)
+	Release  func()
+}
+
+// DeleteRecheck is what the resource controller reads after an answer.
+type DeleteRecheck struct {
+	// Evidence is what each target shows now.
+	Evidence []*DeleteEvidence
+	// Lost says why, for each target (by its place in the batch) that is no longer the object asked about.
+	Lost map[int]error
 }
 
 // DeleteDispatchGate consumes one private child approval. The resource source
@@ -184,12 +239,14 @@ func ownDeleteBatch(input DeleteBatchRequest) ([]resourcev2.MutationRequest, err
 		if address.Provider != first.Provider || address.Authority != first.Authority || address.Type != first.Type {
 			return nil, invalidDelete("All deletion targets must share a provider, authority, and resource type.")
 		}
-		if target.Reference.Incarnation == nil || target.ExpectedRevision == nil {
-			return nil, invalidDelete("Deletion requires an exact incarnation and source revision for each target.")
+		if target.Reference.Incarnation == nil {
+			return nil, invalidDelete("Deletion requires an exact incarnation for each target.")
 		}
 		var options resourcev2.Value
 		options.Kind = "null"
-		request := resourcev2.MutationRequest{Route: input.Route, Reference: target.Reference, Operation: "delete", Input: options, ExpectedRevision: target.ExpectedRevision}
+		request := resourcev2.MutationRequest{
+			Route: input.Route, Reference: target.Reference, Operation: "delete", Input: options, ExpectedRevision: nil, DryRun: false, Patch: nil,
+		}
 		if err := resourcev2.ValidateMutationRequest(request); err != nil {
 			return nil, err
 		}
@@ -274,7 +331,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	ctx := plan.Context
 	var result DeleteBatchResult
 	caller, _ := invocation.FromContext(ctx)
-	confirmation, records, err := deleteBatchConfirmation(caller.Target(), plan, requests)
+	confirmation, records, err := deleteBatchConfirmation(caller.Target(), plan, requests, "")
 	if err != nil {
 		return result, err
 	}
@@ -286,9 +343,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	defer approval.end()
-	_, err = observeDeleteCall(approval.ctx, h.runs, cancel, func(*actionReservation) (struct{}, error) {
-		return struct{}{}, plan.Recheck(approval.ctx)
-	}, nil)
+	lost, err := h.settleDelete(approval, plan, requests, cancel)
 	// Provider reads may outlive the displayed evidence. Ask for the echo only
 	// after they finish; the native commit still reauthorizes the operation.
 	if err == nil && approval.ctx.Value(wailsDeleteOriginKey{}) != nil {
@@ -306,10 +361,306 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		result.Record = parent.Current()
 		return result, err
 	}
-	return h.runNativeDeleteChildren(runCtx, approval, plan, requests, parent, children), nil
+	return h.runNativeDeleteChildren(runCtx, approval, plan, requests, lost, parent, children), nil
 }
 
-func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, parent Recording, children []Recording) DeleteBatchResult {
+// settleDelete reads the targets after each yes, and asks again while they hold something the last question did not show. It returns why each target that is no longer
+// there to delete is not deleted; when none is left, the first of those reasons ends the delete.
+func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, cancel context.CancelFunc) (map[int]error, error) {
+	// A target once lost stays lost for this delete, whatever a later read says of it.
+	lost := make(map[int]error)
+	for {
+		// The read is the whole review again: it is not charged the time the person took to answer.
+		approval.renew()
+		now, err := observeDeleteCall(approval.ctx, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
+			return plan.Recheck(approval.ctx)
+		}, nil)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(lost, now.Lost)
+		now.Lost = lost
+		if len(now.Lost) == len(requests) {
+			return nil, now.Lost[0]
+		}
+		changed := deleteChanges(plan.Evidence, now, plan.TypeName)
+		if changed == "" {
+			return now.Lost, nil
+		}
+		for i, reason := range now.Lost {
+			now.Evidence[i] = new(DeleteEvidence)
+			now.Evidence[i].Warnings = []string{apperror.ForResource(reason, "").Detail}
+		}
+		plan.Evidence = now.Evidence
+		caller, _ := invocation.FromContext(plan.Context)
+		confirmation, _, err := deleteBatchConfirmation(caller.Target(), plan, requests, changed)
+		if err != nil {
+			return nil, err
+		}
+		approval.renew()
+		if err = h.askApprover(approval.ctx, confirmation); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// How many things of one kind of change a question asked again names; the rest it counts.
+const deleteChangesNamed = 3
+
+// deleteNews is one kind of change: what it can name, and how many more it can only count.
+type deleteNews struct {
+	names []string
+	more  int
+}
+
+// add names one thing, cleaned as the name of the question's subject is.
+func (n *deleteNews) add(kind, name string) {
+	name = agentout.Redact(apperror.CleanDisplayText(name))
+	if kind != "" {
+		name = agentout.Redact(apperror.CleanDisplayText(kind)) + " " + name
+	}
+	n.names = append(n.names, name)
+}
+
+// addNew names each value of after that before does not hold, once over all the targets.
+func (n *deleteNews) addNew(before, after []string) {
+	for _, value := range after {
+		if !slices.Contains(before, value) && !slices.Contains(n.names, value) {
+			n.names = append(n.names, value)
+		}
+	}
+}
+
+func (n deleteNews) sentence(one, many string) string {
+	count := len(n.names) + n.more
+	if count == 0 {
+		return ""
+	}
+	label := one
+	if count > 1 {
+		label = many
+	}
+	named := n.names[:min(len(n.names), deleteChangesNamed)]
+	if len(named) == 0 {
+		return fmt.Sprintf("%s: %d more.", label, count)
+	}
+	text := strings.TrimSuffix(strings.Join(named, ", "), ".")
+	if rest := count - len(named); rest > 0 {
+		text = fmt.Sprintf("%s and %d more", text, rest)
+	}
+	return label + ": " + text + "."
+}
+
+// deleteDifference is what the targets hold that the last question did not show.
+type deleteDifference struct {
+	dependents, links, finalizers, removed, propagation, warnings, limited deleteNews
+	// What changed and cannot be named, and what was not read again.
+	finalizersChanged, propagationChanged, warningsChanged, unread, unlisted, uncounted, unchecked bool
+}
+
+// deleteChanges says what the targets hold now that the last question did not show, and that a person has to see first: a dependent, a linked resource, a finalizer
+// that was added or removed, another propagation, a warning, and a read that no longer gives what it gave. Fewer dependents or links are not such a thing. It
+// compares all that was read, shown or not, and is empty when there is nothing to ask about.
+func deleteChanges(shown []*DeleteEvidence, now DeleteRecheck, typeName func(string) string) string {
+	var difference deleteDifference
+	for i, before := range shown {
+		if i < len(now.Evidence) && now.Lost[i] == nil {
+			difference.add(before, now.Evidence[i], typeName)
+		}
+	}
+	return difference.said()
+}
+
+func (d *deleteDifference) add(before, after *DeleteEvidence, typeName func(string) string) {
+	d.dependents.addDependents(before, after, typeName)
+	d.links.addLinks(before.LinkedEvidence, after.LinkedEvidence, typeName)
+	if after.Limited && !before.Limited {
+		d.limited.addNew(nil, after.Warnings[len(after.Warnings)-1:])
+	}
+	d.unread = d.unread || (after.Unrecorded && !before.Unrecorded) || (after.RecheckFailed && !before.RecheckFailed)
+	d.unlisted = d.unlisted || (after.DependentsUnread && !before.DependentsUnread)
+	d.uncounted = d.uncounted || countLost(before.DependentCounts, after.DependentCounts)
+	d.unchecked = d.unchecked || linksLost(before.LinkedEvidence, after.LinkedEvidence)
+	// An object whose record was not read says nothing of its finalizers, propagation or warnings.
+	if !after.Unrecorded {
+		d.addRecord(before, after)
+	}
+}
+
+func (d *deleteDifference) addRecord(before, after *DeleteEvidence) {
+	if before.WarningsDigest != after.WarningsDigest {
+		d.warningsChanged = true
+		// The host's own warning is no part of the record's list.
+		if !before.WarningsCut && !after.WarningsCut {
+			d.warnings.addNew(before.recordWarnings(), after.recordWarnings())
+		}
+	}
+	if before.FinalizersDigest != after.FinalizersDigest {
+		d.finalizersChanged = true
+		// Of a list that was not shown whole, what moved into view is not new.
+		if !before.FinalizersCut && !after.FinalizersCut {
+			d.finalizers.addNew(before.Finalizers, after.Finalizers)
+			d.removed.addNew(after.Finalizers, before.Finalizers)
+		}
+	}
+	switch {
+	case before.Propagation != after.Propagation:
+		d.propagation.addNew(nil, []string{cmp.Or(after.Propagation, "not stated")})
+	case before.PropagationDigest != after.PropagationDigest:
+		d.propagationChanged = true
+	}
+}
+
+func (d *deleteDifference) said() string {
+	said := []string{
+		d.dependents.sentence("New dependent", "New dependents"), d.links.sentence("New linked resource", "New linked resources"),
+		d.finalizers.sentence("New finalizer", "New finalizers"), d.removed.sentence("Finalizer removed", "Finalizers removed"),
+		d.propagation.sentence("Propagation is now", "Propagation is now"), d.warnings.sentence("New warning", "New warnings"),
+		d.limited.sentence("New warning", "New warnings"),
+	}
+	for _, one := range []struct {
+		say      bool
+		sentence string
+	}{
+		{d.finalizersChanged && len(d.finalizers.names)+len(d.removed.names) == 0, "Finalizers changed."},
+		{d.propagationChanged, "Propagation changed."},
+		{d.warningsChanged && len(d.warnings.names) == 0, "Warnings changed."},
+		{d.unread, "The resource could not be read again."},
+		{d.unlisted, "The dependents could not be read again."},
+		{d.uncounted, "The dependents could not be counted again."},
+		{d.unchecked && len(d.links.names)+d.links.more == 0, "Linked resources could not be checked again."},
+	} {
+		if one.say {
+			said = append(said, one.sentence)
+		}
+	}
+	return strings.Join(slices.DeleteFunc(said, func(sentence string) bool { return sentence == "" }), " ")
+}
+
+// recordWarnings is what the record warned of, as far as Warnings holds it.
+func (e *DeleteEvidence) recordWarnings() []string {
+	if e.Limited {
+		return e.Warnings[:len(e.Warnings)-1]
+	}
+	return e.Warnings
+}
+
+// countLost says whether the graph counted before and does not now, or not all that it counted then.
+func countLost(before, after *access.DependentCounts) bool {
+	return before != nil && before.Total != nil && (after == nil || after.Total == nil || (after.Partial && !before.Partial))
+}
+
+// linksLost says whether the linked resources were read before and are not now, or not all of them.
+func linksLost(before, after *access.LinkedEvidence) bool {
+	if after == nil || (before != nil && before.Reason != "") {
+		return false
+	}
+	return after.Reason != "" || (after.Partial && (before == nil || !before.Partial))
+}
+
+// addDependents adds what a target has more of: the dependents that were not known, and those that the graph alone counts. Of a walk that met its bound, what moved
+// into it is not new, so the counts alone say.
+func (n *deleteNews) addDependents(before, after *DeleteEvidence, typeName func(string) string) {
+	named, unlisted := 0, 0
+	if !before.DependentsCut {
+		known := make(map[uint64]bool, len(before.Owned)+len(before.Dependents))
+		for _, one := range before.Owned {
+			known[one] = true
+		}
+		for _, reference := range before.Dependents {
+			known[DependentFingerprint(reference)] = true
+		}
+		for _, reference := range after.Dependents {
+			if one := DependentFingerprint(reference); !known[one] {
+				n.add(typeName(reference.Address.Type), reference.Address.ID)
+				known[one] = true
+				named++
+			}
+		}
+		for _, one := range after.Owned {
+			if !known[one] {
+				unlisted++
+			}
+		}
+	}
+	n.more += unlisted + max(countGrown(before.DependentCounts, after.DependentCounts)-named-unlisted, 0)
+}
+
+// countGrown is how many more dependents the graph counts, in all or of single types. Where the types an earlier count left out of its list are not held, one of
+// them may have been there already.
+func countGrown(before, after *access.DependentCounts) int {
+	if before == nil || after == nil || before.Total == nil || after.Total == nil {
+		return 0
+	}
+	earlier, all := before.EveryType, true
+	if earlier == nil {
+		earlier, all = before.ByType, before.OmittedTypes == 0
+	}
+	later := after.EveryType
+	if later == nil {
+		later = after.ByType
+	}
+	counted := make(map[string]int, len(earlier))
+	for _, one := range earlier {
+		counted[one.Type] = one.N
+	}
+	byType := 0
+	for _, one := range later {
+		if was, listed := counted[one.Type]; one.N > was && (listed || all) {
+			byType += one.N - was
+		}
+	}
+	return max(after.Total.N-before.Total.N, byType, 0)
+}
+
+// addLinks adds the linked resources that were not there before. Links that were not read before say nothing of what is new. Which are new is decided over all of
+// them, listed or not; hidden links of one plugin, type and relationship are equal values, so how many there are of each counts.
+func (n *deleteNews) addLinks(before, after *access.LinkedEvidence, typeName func(string) string) {
+	if after == nil || (before != nil && before.Reason != "") {
+		return
+	}
+	var earlier access.LinkedEvidence
+	if before != nil {
+		earlier = *before
+	}
+	unlisted := notAmong(earlier.Items, after.Items)
+	count := len(unlisted) + max(after.Omitted-earlier.Omitted, 0)
+	if after.Every != nil {
+		count = len(notAmong(earlier.Every, after.Every))
+	}
+	// Of a list that was cut, what moved into view is not new: the new ones are counted and not named.
+	if earlier.Omitted > 0 {
+		unlisted = nil
+	}
+	unlisted = unlisted[:min(len(unlisted), count)]
+	for _, one := range unlisted {
+		if one.Name == "" {
+			n.add("", typeName(one.Type)+" (hidden)")
+		} else {
+			n.add(typeName(one.Type), one.Name)
+		}
+	}
+	n.more += count - len(unlisted)
+}
+
+// notAmong is what after holds that before does not, each value as many times as it is there more often.
+func notAmong[T comparable](before, after []T) []T {
+	held := make(map[T]int, len(before))
+	for _, one := range before {
+		held[one]++
+	}
+	var out []T
+	for _, one := range after {
+		if held[one] > 0 {
+			held[one]--
+		} else {
+			out = append(out, one)
+		}
+	}
+	return out
+}
+
+func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, lost map[int]error, parent Recording, children []Recording) DeleteBatchResult {
 	ctx, stop := context.WithTimeout(ctx, actionExecutionDeadline)
 	defer stop()
 	recordActionSnapshot(parent, ActionSnapshot{
@@ -319,7 +670,16 @@ func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApprov
 	outcomes := make([]DeleteBatchOutcome, len(requests))
 	var tally batchTally
 	for i, request := range requests {
-		outcome, snapshot := h.runNativeDeleteChild(ctx, approval, plan, request, children[i], stop)
+		var outcome DeleteBatchOutcome
+		var snapshot ActionSnapshot
+		if reason := lost[i]; reason != nil {
+			var none resourcev2.ResourceReference
+			caller, _ := invocation.FromContext(ctx)
+			outcome, snapshot = deleteChildOutcome(request, none, caller.ID(), false, reason)
+			outcome.Status = deleteSkipped
+		} else {
+			outcome, snapshot = h.runNativeDeleteChild(ctx, approval, plan, request, children[i], stop)
+		}
 		outcomes[i] = outcome
 		switch outcome.Status {
 		case deleteAccepted:
@@ -371,7 +731,8 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 	recordActionSnapshot(child, snapshot)
 }
 
-func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest) (access.Confirmation, []resourcev2.ActionRequest, error) {
+// deleteBatchConfirmation is the question of a delete. changed, for a question asked again, says what differs from the last one.
+func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest, changed string) (access.Confirmation, []resourcev2.ActionRequest, error) {
 	first := requests[0]
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: deleteLabel}
 	incarnation := first.Reference.Incarnation
@@ -380,11 +741,15 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 		text.Title = "Delete resources"
 		text.Message = "Deleting these resources cannot be undone. Acceptance does not mean all resources are removed."
 	}
+	if changed != "" {
+		text.Title = "Changed since you were asked"
+		text.Message = changed + " " + text.Message
+	}
 	target.Action = DeleteActionID
 	args := deleteApprovalArguments{Route: first.Route, Input: first.Input, Targets: make([]deleteApprovalTarget, len(requests))}
 	records := make([]resourcev2.ActionRequest, len(requests))
 	for i, request := range requests {
-		args.Targets[i] = deleteApprovalTarget{DeleteBatchTarget: DeleteBatchTarget{Reference: request.Reference, ExpectedRevision: request.ExpectedRevision}, Evidence: plan.Evidence[i]}
+		args.Targets[i] = deleteApprovalTarget{DeleteBatchTarget: DeleteBatchTarget{Reference: request.Reference}, Evidence: plan.Evidence[i]}
 		records[i] = deleteRunRequest(request)
 	}
 	encoded, err := json.Marshal(args)
@@ -503,7 +868,7 @@ func (g *nativeDeleteGate) seal() (bool, string) {
 
 func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2.ResourceReference, requestID string, sent bool, err error) (DeleteBatchOutcome, ActionSnapshot) {
 	outcome := DeleteBatchOutcome{
-		Target: DeleteBatchTarget{Reference: request.Reference, ExpectedRevision: request.ExpectedRevision},
+		Target: DeleteBatchTarget{Reference: request.Reference},
 		Status: deleteFailed, Reference: nil, Error: nil,
 	}
 	event := sdkaction.EventError

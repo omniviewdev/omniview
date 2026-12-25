@@ -52,9 +52,9 @@ function Clipped({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function operationCell({ title, actorLabel, attempt, batch }: Operation): ReactNode {
+function operationCell({ title, actorLabel, attempt, batch, resource }: Operation): ReactNode {
   const retry = attempt !== undefined && attempt.number > 1;
-  if (actorLabel === undefined && batch === undefined && !retry) {
+  if (actorLabel === undefined && batch === undefined && !retry && resource === undefined) {
     return <Clipped>{title}</Clipped>;
   }
 
@@ -71,7 +71,7 @@ function operationCell({ title, actorLabel, attempt, batch }: Operation): ReactN
       )}
       {retry ? <><Chip size="small" tone="muted">{`Attempt ${String(attempt.number)}`}</Chip>{' '}</> : null}
       <span>{title}</span>
-      {batch?.kind !== 'child' || batch.resource === undefined ? null : <>{' · '}<span>{batch.resource}</span></>}
+      {resource === undefined ? null : <>{' · '}<span>{resource}</span></>}
     </Clipped>
   );
 }
@@ -223,7 +223,7 @@ function ActionsCell({ row }: { readonly row: Operation }) {
  * collapsed on a narrow table) and clips last. One list for the life of the module: the table's cells and its fit are made from it once.
  */
 const COLUMNS: ReadonlyArray<DataTableColumn<Operation>> = [
-  { id: 'operation', header: 'Operation', fit: 'id', text: (row) => row.actorLabel === undefined ? row.title : `${row.actorLabel} ${row.title}`, cell: operationCell },
+  { id: 'operation', header: 'Operation', fit: 'id', text: ({ actorLabel, title, resource }) => `${actorLabel === undefined ? '' : `${actorLabel} `}${title}${resource === undefined ? '' : ` · ${resource}`}`, cell: operationCell },
   { id: 'source', header: 'Source', fit: 'fixed', width: 128, cell: (row) => <Clipped>{row.source.name}</Clipped> },
   { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />) },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: stateCell },

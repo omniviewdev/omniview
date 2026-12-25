@@ -164,6 +164,7 @@ export type ActionOutcome = {
     readonly status: 'cancelled';
 } | {
     readonly status: 'denied';
+    readonly withdrawn?: true;
 };
 
 // @public (undocumented)
@@ -834,6 +835,44 @@ export interface FieldInfo {
 
 // @public
 export type FieldPath = readonly string[];
+
+// @public
+export type FindingsHostV1 = {
+    readonly subscribe: (target: GraphResourceTarget, listener: () => void) => () => void;
+    readonly getSnapshot: (target: GraphResourceTarget) => FindingsV1 | undefined;
+};
+
+// @public
+export type FindingsV1 = {
+    readonly state: 'loading';
+} | {
+    readonly state: 'unavailable';
+} | {
+    readonly state: 'ready';
+    readonly checked: true;
+    readonly couldNotJudge: number;
+    readonly findings: readonly FindingV1[];
+} | {
+    readonly state: 'ready';
+    readonly checked: false;
+    readonly why: string;
+    readonly findings: readonly FindingV1[];
+};
+
+// @public
+export type FindingV1 = {
+    readonly id: string;
+    readonly check: string;
+    readonly severity: 'info' | 'warning' | 'error' | 'fatal';
+    readonly sentence: string;
+    readonly stale: boolean;
+    readonly part?: {
+        readonly kind: string;
+        readonly name: string;
+    } | undefined;
+    readonly firstSeen: string;
+    readonly lastSeen: string;
+};
 
 // @public (undocumented)
 export function folderVisualKey(pluginId: string, folderId: string): VisualKey;
@@ -3757,6 +3796,9 @@ export const useConnections: (input: UseConnectionsOptions) => {
 export type UseConnectionsOptions = {
     plugin?: string;
 };
+
+// @public
+export function useFindings(host: FindingsHostV1 | undefined, target: GraphResourceTarget | undefined): FindingsV1;
 
 // @public
 export function useGraphSignalDemand(subjects: readonly GraphSignalSubject[], measures: readonly string[] | 'catalog', enabled?: boolean): GraphSignalDemand;

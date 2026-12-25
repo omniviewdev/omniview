@@ -1,15 +1,19 @@
-import { useLayoutEffect, useRef } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
 import type { KindTileTone } from '../KindTile';
+import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
+import { withheldMenuItems } from '../Menu/withheld';
+import { PluginIcon } from '../PluginIcon';
+import { isBrandMarkId } from '../BrandMark/marks';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { laneMode } from './lane';
-import { isDisabled, overflowItems, withAdded, type OverflowEntry } from './overflow';
+import { overflowItems, withAdded, type OverflowEntry } from './overflow';
 import type { PageOperation } from './operation';
 import styles from './PageHeader.module.css';
 import { PageOperationView } from './PageOperation';
@@ -88,12 +92,17 @@ export type PageHeaderProps = {
   /**
    * The tile of the page's kind, before the title: it differs by kind (design 13 GL1). It is 32 px and stands beside the title and the identity line both when the header has an identity line (a state, a fact, a reason or a note), and the
    * 20 px glyph beside the title when it has none. `visual` and `type` are the keys of the object's and its type's resolved visuals (`ResourceGlyph`); the glyph and tone are the fallback, and the tile's geometry never changes with them.
+   * A page's header (level 1) that names none takes the one of the `PageTileProvider` it is under, which says nothing to a screen reader beside the title.
    */
   readonly tile?: {
     readonly icon: IconName;
     readonly tone?: KindTileTone | undefined;
     readonly visual?: string | undefined;
     readonly type?: string | undefined;
+    /** The id of the brand the page's object is the product of (`BRAND_MARK_IDS`): its mark is drawn in the tile's place. An id the kit has no mark for is no brand. */
+    readonly brand?: string | undefined;
+    /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */
+    readonly image?: string | undefined;
   } | undefined;
   /** The lifecycle state, first in the identity line. */
   readonly state?: PageHeaderState | undefined;
@@ -102,8 +111,16 @@ export type PageHeaderProps = {
   /** One plain muted line instead of facts (a flow's "Name and group · step 1 of 3"). */
   readonly note?: string | undefined;
   readonly commands?: PageHeaderCommands | undefined;
-  /** Change when open command menus belong to a retired scope. Dismisses them without remounting the header. */
+  /**
+   * Change when open command menus belong to a retired scope, or to another object. Dismisses them without remounting the header. While it (and the title) stay, an open command menu stays through new commands: its items are redrawn in place,
+   * and one that is chosen runs what the header was last given.
+   */
   readonly menuRevision?: string | undefined;
+  /**
+   * An item was chosen in an open command menu that the commands no longer offer, or offer as unavailable: nothing was done. The header says nothing itself, so a page that does not pass this refuses the choice without a word: pass it, and
+   * tell the person that nothing was done.
+   */
+  readonly onMenuRefused?: (() => void) | undefined;
   /**
    * What a caller adds to the overflow menu: after every item of the header's own and behind one separator, so that it can neither reorder nor remove them. `present` is known while the header renders and says that `items` has something to add, so that a
    * header with no item of its own still draws its trigger for these alone. `items` is called each time the menu opens, with the header's own items to read (a label not to repeat), and answers the items to add or a source of them that keeps the open menu current.
@@ -134,46 +151,74 @@ export type PageHeaderProps = {
 const MAX_SECONDARY = 2;
 const MAX_FACTS = 4;
 
+const PageTile = createContext<PageHeaderProps['tile']>(undefined);
+
+/** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. */
+export function PageTileProvider({ tile, children }: { readonly tile: PageHeaderProps['tile']; readonly children?: ReactNode }) {
+  return <PageTile value={tile}>{children}</PageTile>;
+}
+
 type OverflowProps = {
   readonly title: string;
   readonly entries: readonly OverflowEntry[];
   readonly visible: ReadonlySet<string>;
   readonly extend: PageHeaderProps['extendMenu'];
   readonly menuRevision: PageHeaderProps['menuRevision'];
+  readonly onRefused: PageHeaderProps['onMenuRefused'];
+  readonly onOpen: (open: boolean) => void;
 };
 
-/** Overflow registers its own commands; the window's menu host opens and draws them. */
-function Overflow({ title, entries, visible, extend, menuRevision }: OverflowProps) {
-  const name = `More actions for ${title}`;
-  const latest = useRef({ entries, visible });
+type CommandMenu = {
+  /** The items as the header is given them now. */
+  readonly build: () => readonly MenuItem[];
+  readonly onRefused: PageHeaderProps['onMenuRefused'];
+  readonly onOpen: (open: boolean) => void;
+  readonly added?: ((own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
+};
+
+/** Register a command menu that stays open through newer commands, until `revision` changes. */
+function useCommandMenu(menu: CommandMenu, revision: string): string {
+  const latest = useRef(menu);
+  const opening = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
-    latest.current = { entries, visible };
-  }, [entries, visible]);
+    latest.current = menu;
+    opening.current?.();
+  });
+  return useMenu(() => {
+    const now = () => latest.current.build();
+    const bound = () => latestMenuItems(now(), now, () => latest.current.onRefused?.());
+    const { added } = latest.current;
+    const own = bound();
+    return followedMenu(added === undefined ? own : added(own), ({ restate }) => {
+      const say = () => {
+        restate(bound());
+      };
 
-  // Invalidate an open snapshot when the drawn entries, extension availability, or owning scope changes.
-  const revision = JSON.stringify([
-    title,
-    menuRevision,
-    extend?.present === true,
-    entries.filter((entry) => !visible.has(entry.id)).map(({ id, label, icon, disabled, destructive, separatorBefore, items }) => [id, label, icon ?? null, disabled ?? false, destructive === true, separatorBefore === true, items ?? null]),
-  ]);
-  const id = useMenu(
-    () => {
-      const own = overflowItems(entries, visible, (key) => {
-        const current = latest.current;
-        if (current.visible.has(key)) {
-          return;
+      opening.current = say;
+      latest.current.onOpen(true);
+      say();
+      return () => {
+        if (opening.current === say) {
+          opening.current = undefined;
+          latest.current.onOpen(false);
         }
+      };
+    });
+  }, revision);
+}
 
-        const entry = current.entries.find((candidate) => candidate.id === key);
-        if (entry !== undefined && entry.items === undefined && !isDisabled(entry)) {
-          entry.onSelect();
-        }
-      });
-      return extend?.present === true ? withAdded(own, extend.items(own)) : own;
-    },
-    revision,
-  );
+/** Overflow registers its own commands; the window's menu host opens and draws them. */
+function Overflow({ title, entries, visible, extend, menuRevision, onRefused, onOpen }: OverflowProps) {
+  const name = `More actions for ${title}`;
+  const id = useCommandMenu({
+    // What is chosen was found in these entries just now (`latestMenuItems`), so it is one of them.
+    build: () => overflowItems(entries, visible, (key) => {
+      entries.find((candidate) => candidate.id === key)?.onSelect?.();
+    }),
+    onRefused,
+    onOpen,
+    added: extend?.present === true ? (own) => withAdded(own, extend.items(own)) : undefined,
+  }, JSON.stringify([title, menuRevision, extend?.present === true]));
   return <IconButton {...dataAttributes(extend ?? {})} icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
 }
 
@@ -183,17 +228,24 @@ const hasTargets = (command: PageHeaderCommand): command is PageHeaderCommand & 
 const NO_TARGETS: readonly MenuItem[] = [];
 
 /** A labelled command. With targets it is a menu button: it registers its items with the window's menu host and opens them as a dropdown instead of running. */
-function Labelled({ command, variant, tone, menuRevision }: {
+function Labelled({ command, variant, tone, menuRevision, onRefused }: {
   readonly command: PageHeaderCommand;
   readonly variant: 'primary' | 'secondary';
   readonly tone?: 'danger';
   readonly menuRevision: PageHeaderProps['menuRevision'];
+  readonly onRefused: PageHeaderProps['onMenuRefused'];
 }) {
   const targets = hasTargets(command) ? command.menu : undefined;
-  // A reason takes the menu away and keeps the face: the button does nothing, as any command that cannot be used. An empty reason is no reason, as the button reads it.
-  const opens = targets !== undefined && (command.disabledReason?.trim() ?? '') === '';
-  // Dismiss the snapshotted targets when their presentation or owning scope changes.
-  const id = useMenu(targets ?? NO_TARGETS, targets === undefined ? undefined : JSON.stringify([command.label, targets, menuRevision]));
+  const [open, setOpen] = useState(false);
+  // An empty reason is no reason, as the button reads it.
+  const reason = command.disabledReason?.trim() === '' ? undefined : command.disabledReason;
+  // A reason takes the menu away and keeps the face: the button does nothing, as any command that cannot be used. A menu that is open stays, with its targets unavailable for the reason, and the button takes its reason once the menu is gone.
+  const opens = open || (targets !== undefined && reason === undefined);
+  const id = useCommandMenu({
+    build: () => (reason === undefined ? targets ?? NO_TARGETS : withheldMenuItems(targets ?? NO_TARGETS, reason)),
+    onRefused,
+    onOpen: setOpen,
+  }, JSON.stringify([command.label, menuRevision]));
   return (
     <Button
       {...dataAttributes(opens ? menuTrigger(id) : {})}
@@ -202,7 +254,8 @@ function Labelled({ command, variant, tone, menuRevision }: {
       icon={command.icon}
       chevron={targets !== undefined}
       busy={command.busy}
-      disabledReason={command.disabledReason}
+      // The window's menu host ends a menu whose trigger cannot be used.
+      disabledReason={open ? undefined : command.disabledReason}
       aria-haspopup={opens ? 'menu' : undefined}
       onClick={opens ? undefined : command.onSelect}
     >
@@ -233,12 +286,16 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * @category Page structure
  * @icon heading
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, stale, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile: named, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, label, ...rest }: PageHeaderProps) {
+  const inherited = useContext(PageTile);
+  const tile = named ?? (level === 1 ? inherited : undefined);
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
 
   const Heading = HEADINGS[level - 1] ?? 'h1';
+  // An open overflow menu keeps its trigger, also while a newer version of the page has nothing for it.
+  const [overflowOpen, setOverflowOpen] = useState(false);
 
   const primary = commands?.primary;
   const danger = commands?.danger;
@@ -254,7 +311,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
     : { id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: held ?? command.disabledReason });
   const entries = [...moved, ...(held === undefined ? commands?.menu ?? [] : (commands?.menu ?? []).map((entry): OverflowEntry => ({ ...entry, disabled: held })))];
   const hasOverflow = entries.some((entry) => !visible.has(entry.id));
-  const hasMenu = hasOverflow || extendMenu?.present === true;
+  const hasMenu = hasOverflow || extendMenu?.present === true || overflowOpen;
 
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
@@ -311,8 +368,11 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
         </nav>
       )}
       <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''} data-ov-slot-row={inRow ? '' : undefined}>
-        {tile === undefined ? null : (
-          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20}
+        {tile === undefined ? null : tile.image !== undefined || isBrandMarkId(tile.brand) ? (
+          // The mark as a plugin's is drawn: the image, else the brand's mark. It is centred in the tile's width. A brand with no mark is the plain tile.
+          <PluginIcon data-ov-header-tile="" src={tile.image} brand={tile.brand} fallback={tile.icon} tone={tile.tone} size={tall ? 24 : 16} />
+        ) : (
+          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20} decorative={!named}
             label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
         )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">
@@ -362,11 +422,11 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
         {inRow ? slot : null}
         {hasLane ? (
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
-            {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} />}
+            {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {drawn.map((command) => (
-              <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} />
+              <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} onRefused={onMenuRefused} />
             ))}
-            {danger === undefined ? null : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} />}
+            {danger === undefined ? null : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
             {utility === undefined ? null : (
               <IconButton
@@ -378,7 +438,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
                 data-ov-tip={utility.label}
               />
             )}
-            {hasMenu ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} menuRevision={menuRevision} /> : null}
+            {hasMenu ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} menuRevision={menuRevision} onRefused={onMenuRefused} onOpen={setOverflowOpen} /> : null}
           </div>
         ) : null}
       </div>

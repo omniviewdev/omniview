@@ -102,6 +102,7 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"plugin/state_write_error",
 		"plugin/deprecated_protocol",
 		"signals/s1",
+		"signals/health",
 		// A deny rule wins over an allow suffix.
 		"signals/x/connection/sync",
 		"mcp/x/connection/sync",

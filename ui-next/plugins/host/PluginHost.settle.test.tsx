@@ -1,7 +1,9 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { VisualSourceProvider } from '@omniviewdev/kit';
 import { PAGE_HOLD_MS, createPanelStore, useReportSettled, type TabsStore } from '../../shell';
+import { fakeVisuals } from '../../shell/testingVisuals';
 import type { LoadedSession } from '../../shell/session';
 import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView, FilterListPageV1, ListFilterSource, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
@@ -50,7 +52,7 @@ type DetailPhase = 'loading' | 'ready without a view' | 'ready' | 'not found' | 
 
 const phases = { list: controlled<ListPhase>('loading'), filter: controlled<FilterPhase>('loading'), detail: controlled<DetailPhase>('loading'), overview: controlled<DetailPhase>('loading') };
 const refresh = async (): Promise<void> => undefined;
-const frame = (title: string): ListPageViewV1<Widget>['frame'] => ({ tab: { title, icon: 'box' }, path: ['Acme', title], scope: [{ label: 'Scope', icon: 'server', text: 'none' }] });
+const frame = (title: string, icon: 'box' | 'rocket' = 'box'): ListPageViewV1<Widget>['frame'] => ({ tab: { title, icon }, path: ['Acme', title], scope: [{ label: 'Scope', icon: 'server', text: 'none' }] });
 
 function listSource(phase: ListPhase): ListSource<Widget> {
   switch (phase) {
@@ -68,7 +70,7 @@ function listSource(phase: ListPhase): ListSource<Widget> {
   }
 }
 
-const slow: ListPageV1<Widget> = widgetPage('Slow', (_context: ContextV1) => ({ frame: frame('Slow'), source: listSource(phases.list.use()) }));
+const slow: ListPageV1<Widget> = { ...widgetPage('Slow', (_context: ContextV1) => ({ frame: frame('Slow', 'rocket'), source: listSource(phases.list.use()) })), resourceType: 'type:acme/slow' };
 
 function filterSource(phase: FilterPhase): ListFilterSource<Widget> {
   const evidence = (access: ListFilterSource<Widget>['filtering']['access'], received: ListFilterSource<Widget>['filtering']['received']): ListFilterSource<Widget>['filtering'] => ({ contextKey: 'scope/target', access, received, enumeration: received === 'none' ? 'unknown' : 'exhausted' });
@@ -149,6 +151,7 @@ const late: PluginEntry = { id: 'late', name: 'Late plugin', phase: 'loading' };
 const gone: PluginEntry = { id: 'gone', name: 'Gone plugin', phase: 'failed', failure: { kind: 'missing', message: 'The plugin\'s interface could not be read.', detail: 'SECRET' } };
 
 let store: TabsStore | undefined;
+let visuals = fakeVisuals();
 
 function mount() {
   const started = startedOn([acmeEntry]);
@@ -156,7 +159,11 @@ function mount() {
     store = parts.tabs as TabsStore;
     return started.attach(parts);
   } };
-  render(<PluginHost plugins={pluginSource([acmeEntry, late, gone])} inventory="ready" link={NO_ROUTE} session={session} panel={createPanelStore()} onRetry={vi.fn()} onRetryInventory={vi.fn()} />);
+  render(
+    <VisualSourceProvider source={visuals.source}>
+      <PluginHost plugins={pluginSource([acmeEntry, late, gone])} inventory="ready" link={NO_ROUTE} session={session} panel={createPanelStore()} onRetry={vi.fn()} onRetryInventory={vi.fn()} />
+    </VisualSourceProvider>,
+  );
 }
 
 /** The tab on screen moves to a page, in place. */
@@ -173,6 +180,7 @@ const holding = (): boolean => layer('held') !== null && layer('staged') !== nul
 const shown = (): boolean => layer('held') === null && layer('staged') === null && layer('shown') !== null;
 
 beforeEach(() => {
+  visuals = fakeVisuals();
   phases.list.set('loading');
   phases.filter.set('loading');
   phases.detail.set('loading');
@@ -236,6 +244,78 @@ describe('a list page', () => {
 
     expect(shown()).toBe(true);
     expect(screen.getByRole('heading', { name: 'Slow' })).toBeInTheDocument();
+  });
+});
+
+/** The glyph beside the title of the page a person can see. */
+const glyphBeside = (name: string): string | null | undefined => screen.getByRole('heading', { level: 1, name }).closest('header')?.querySelector('[data-ov-header-tile] svg')?.getAttribute('data-ov-glyph');
+
+/** Back or Forward of the tab on screen. */
+function travel(to: 'back' | 'forward'): void {
+  act(() => {
+    const id = store?.getSnapshot().active;
+    if (id !== null && id !== undefined) {
+      store?.[to](id);
+    }
+  });
+}
+
+describe('the glyph of a header while the tab holds the page it left', () => {
+  it('stays the held page\'s, and changes with the title in the commit that shows the new page', () => {
+    mount();
+    expect(glyphBeside('Widgets')).toBe('box');
+
+    go('slow');
+    expect(holding()).toBe(true);
+    expect(glyphBeside('Widgets')).toBe('box');
+
+    phases.list.set('rows');
+    expect(glyphBeside('Slow')).toBe('rocket');
+  });
+
+  it.each(['back', 'forward'] as const)('stays the held page\'s on %s', (to) => {
+    phases.list.set('rows');
+    mount();
+    go('slow');
+    go('widgets');
+    if (to === 'forward') {
+      travel('back');
+      travel('back');
+    }
+
+    phases.list.set('loading');
+    travel(to);
+    expect(holding()).toBe(true);
+    expect(glyphBeside('Widgets')).toBe('box');
+
+    phases.list.set('rows');
+    expect(glyphBeside('Slow')).toBe('rocket');
+  });
+
+  it('takes the visual of the held page\'s own type when it arrives late, and not the new page\'s', () => {
+    phases.list.set('rows');
+    mount();
+    go('slow');
+    go('filtered');
+    expect(holding()).toBe(true);
+    expect(glyphBeside('Slow')).toBe('rocket');
+
+    visuals.set('type:acme/slow', { icon: 'layers' });
+    expect(glyphBeside('Slow')).toBe('layers');
+  });
+});
+
+describe('an extension view whose plugin does not run', () => {
+  it('has the glyph of its tab beside its title', () => {
+    mount();
+
+    act(() => {
+      store?.open({ route: { kind: 'extension-view', plugin: 'gone', point: 'sidebar', offer: 'peer/manager' } }, { how: 'here', source: 'test' });
+    });
+
+    const tab = screen.getByRole('tab').querySelector('svg')?.getAttribute('data-ov-glyph');
+    expect(tab).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).closest('header')?.querySelector('[data-ov-header-tile] svg')?.getAttribute('data-ov-glyph')).toBe(tab);
   });
 });
 

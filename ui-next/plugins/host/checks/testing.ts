@@ -1,6 +1,6 @@
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import type { CoverageAnswer, Explanation, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { Check, CoverageAnswer, Explanation, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
 
@@ -31,6 +31,8 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const listeners = new Set<() => void>();
   let explanation = initial;
   let coverage: Partial<CoverageAnswer> = {};
+  /** The checks of the connection's plugin, as far as a test says them. */
+  let loaded: ReadonlyArray<Partial<Check>> = [];
   let suppressions: readonly Suppression[] = [];
   let problem: Partial<Row> | undefined = { id: 'r-1', source: 'checks', key: 'f:f-1', state: 'open' };
   /** Pages of other rows that a search answers before the finding's own. */
@@ -46,6 +48,11 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   let subjectFails = 0;
   let subjectAnswersNothing = false;
   const subjects: Array<{ plugin: string; connection: string; addressKey: string }> = [];
+  /** The reads of a connection's coverage and of its checks, each as it was asked. */
+  const coverageReads: string[] = [];
+  const checkReads: string[] = [];
+  /** A read of the coverage that is out until a test ends it, answered with what was held when it was asked. */
+  let holdCoverage: PromiseWithResolvers<void> | undefined;
   const refusals: Error[] = [];
   const opened: string[] = [];
   const asked: string[] = [];
@@ -80,7 +87,22 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
         && subject.reference !== undefined && subject.reference !== null && addressKey(subject.reference.address as ResourceAddress) === wanted.addressKey);
       return { rows };
     },
-    coverage: async () => ({ off: false, types: [], skipped: [], turnedOff: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage }),
+    coverage: async (encoded) => {
+      coverageReads.push(encoded);
+      const answer = { off: false, types: [], skipped: [], turnedOff: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage };
+      const held = holdCoverage;
+      holdCoverage = undefined;
+      await held?.promise;
+      return answer;
+    },
+    checks: async (encoded) => {
+      checkReads.push(encoded);
+      return {
+        checks: loaded.map((check) => ({
+          id: '', version: '1', title: '', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', ...check,
+        })), notLoaded: [], unreadable: false,
+      };
+    },
     suppressions: async () => ({ suppressions: [...suppressions], next: '' }),
     problem: async () => {
       if (problem === undefined) {
@@ -139,6 +161,9 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     covers: (next: Partial<CoverageAnswer>): void => {
       coverage = next;
     },
+    runsChecks: (next: ReadonlyArray<Partial<Check>>): void => {
+      loaded = next;
+    },
     suppressed: (next: readonly Suppression[]): void => {
       suppressions = next;
     },
@@ -151,6 +176,14 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     },
     searched,
     subjects,
+    coverageReads,
+    checkReads,
+    /** The next read of the coverage is out until the function this answers is called. */
+    waitsCoverage: (): (() => void) => {
+      const held = Promise.withResolvers<void>();
+      holdCoverage = held;
+      return held.resolve;
+    },
     changed,
     /** The host now holds these rows of resources, and says that findings changed. */
     ofResources: (next: readonly Row[]): void => {

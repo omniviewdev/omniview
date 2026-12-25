@@ -55,6 +55,12 @@ const SMALL: readonly ListFilterBarField[] = [
 const MANY: readonly ListFilterBarField[] = Array.from({ length: 60 }, (_, index) => ({ id: `f${index}`, label: `Field ${index}` }));
 
 describe('ListFilterInspector', () => {
+  it('heads its groups one level under the heading of the page it is docked beside', () => {
+    render(<Harness fields={SMALL} startOpen />);
+    const titles = within(screen.getByTestId('dock')).getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(titles).toEqual(['Quick filtersCustomize', 'Conditions · 1']);
+  });
+
   it('draws nothing in the container until opened, then creates editors only for expanded fields', () => {
     const renderEditor = vi.fn((id: string) => <div>{`editor ${id}`}</div>);
     render(<Harness fields={SMALL} renderEditor={renderEditor} />);

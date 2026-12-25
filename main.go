@@ -36,6 +36,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/healthsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	checksettings "github.com/omniviewdev/omniview/backend/pkg/checks/settings"
@@ -64,6 +65,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
@@ -1017,21 +1019,6 @@ func main() {
 		meta, metaErr := pluginManager.GetPluginMeta(id)
 		return meta.Name, metaErr
 	}
-	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
-	// answers of it and of what the host holds of its plugins.
-	pageStore := agentcontext.NewStore()
-	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
-		name, nameErr := pluginName(id)
-		return name, nameErr == nil
-	})
-	if pageHostErr != nil {
-		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
-		os.Exit(1)
-	}
-	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageWindows{&windowService}, time.Now)
-	app.OnShutdown(pageView.Close)
-	pageHost.Observe(pageView.Changed)
-	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	names := connectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
@@ -1103,6 +1090,28 @@ func main() {
 	defer checkFacts.Close()
 	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
+	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
+	// answers of it, of what the host holds of its plugins and of what the checks found.
+	pageStore := agentcontext.NewStore()
+	pageHost, pageHostErr := resource.NewPageContext(resourceController, func(id string) (string, bool) {
+		name, nameErr := pluginName(id)
+		return name, nameErr == nil
+	})
+	if pageHostErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", pageHostErr)
+		os.Exit(1)
+	}
+	pageHealth := healthsource.New(healthsource.Config{
+		Host: checkHost, Registry: problemList, Published: checkProblems, Checks: checkHost.Engine().Checks,
+	})
+	pageSignals := contextsource.New(contextsource.Config{
+		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
+		AfterFunc: func(wait time.Duration, run func()) { time.AfterFunc(wait, run) },
+	})
+	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageSignals, pageWindows{&windowService}, time.Now)
+	app.OnShutdown(pageView.Close)
+	pageHost.Observe(pageView.Changed)
+	pageEvents := agentcontextdesktop.NewEvents(pageStore, func(topic, payload string) { app.Event.Emit(topic, payload) })
 	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
 	// worded again after each of its reads.
 	problemPlugin := func(id string) string {
@@ -1252,8 +1261,8 @@ func main() {
 	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
 	pluginManager.AddUninstallObserver(signals.uninstalls)
-	// A token that a person binds to a datasource is used at the next read.
-	plugin.OnBuiltinBindingChange(pluginManager, func(pluginID string) { signals.hub.Retire(pluginID, "") })
+	// A token that a person binds, replaces or removes is used at the next read, and nothing read with the one before is kept.
+	plugin.OnBoundSecretChange(pluginManager, signals.hub.SignInChanged)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
 	// it was, and nothing of its parameters or its answer.

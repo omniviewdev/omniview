@@ -111,7 +111,9 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 		return info, apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Invalid plugin source path")
 	}
 	metadata, manifest, err := pm.readDevInstallManifest(path)
-	if errors.Is(err, errInvalidPluginManifest) {
+	// A refusal of the manifest, or of this host for it, says what it is.
+	var refused *apperror.AppError
+	if errors.Is(err, errInvalidPluginManifest) || errors.As(err, &refused) {
 		return info, err
 	}
 	if err != nil {
@@ -626,6 +628,11 @@ func (pm *pluginManager) installPluginArchive(
 	}
 
 	if err := checkTarball(path); err != nil {
+		var problem *apperror.AppError
+		if errors.As(err, &problem) {
+			log.Warnw(ctx, "plugin package rejected", "reason", "needs_newer_host", "pluginID", requestedID)
+			return nil, problem
+		}
 		if errors.Is(err, errInvalidPluginManifest) {
 			log.Warnw(ctx, "plugin package rejected", "reason", "incompatible_manifest", "pluginID", requestedID,
 				"errorClass", telemetryutil.ErrorClass(err))

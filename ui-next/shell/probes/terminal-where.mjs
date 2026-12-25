@@ -282,8 +282,9 @@ export function createWhereSections({ check, note, report, runAxe }) {
       await menu.waitFor({ timeout: 5_000 });
       await menu.getByRole('menuitem', { name: /^zsh/ }).click();
       const tabbed = await until(async () => (await page.evaluate(() => window.__where.labels())).some((label) => /^zsh/.test(label)));
+      // The tab of the first terminal is called zsh already, so the request is waited for in its own right: it goes out after the choice's tab is drawn.
+      const asked = await page.waitForFunction(() => window.__where.calls.some((body) => body.includes('/usr/bin/zsh')), null, { timeout: 10_000 }).then(() => true, () => false);
       const calls = await page.evaluate(() => window.__where.calls.filter((body) => body.includes('/usr/bin/zsh') || body.includes('/bin/sh')));
-      const asked = calls.some((body) => body.includes('/usr/bin/zsh'));
       check('where.menu-start', tabbed && asked, `${tag}: zsh chosen in the menu: ${tabbed ? 'a tab named zsh' : 'NO tab named zsh'}, ${asked ? 'and the host was asked for /usr/bin/zsh' : `and the host was NOT asked for /usr/bin/zsh (${String(calls.length)} calls name a shell)`}`);
     } finally {
       await session.close();

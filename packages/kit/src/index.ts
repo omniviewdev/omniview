@@ -7,6 +7,7 @@
 export * from './components/AccessChip';
 export * from './components/Avatar';
 export * from './components/Badge';
+export * from './components/BarChart';
 export * from './components/BarList';
 export * from './components/BrandMark';
 export * from './components/Button';
@@ -53,6 +54,7 @@ export * from './components/KeyHint';
 export * from './components/KeyValue';
 export * from './components/KindLabel';
 export * from './components/KindTile';
+export * from './components/LayoutSwitch';
 export * from './components/Legend';
 export * from './components/LevelMeter';
 export * from './components/Line';

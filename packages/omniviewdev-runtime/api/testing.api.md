@@ -1062,7 +1062,7 @@ export const MAX_TIP_WORDS = 3;
 export const MAX_WORDS = 4;
 
 // @public
-export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record<string, unknown>>): readonly SidebarNodeV1[];
+export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record<string, unknown>>, bound?: boolean): readonly SidebarNodeV1[];
 
 // @public
 interface PlainBody {

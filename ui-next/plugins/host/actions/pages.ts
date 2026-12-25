@@ -248,14 +248,22 @@ export function useListActionPage<TRow>(options: PageOptions & {
     }
 
     const focused = focus.current;
-    if (focused !== undefined && (!current() || previous?.visit !== visit || !previous.current() || previous.chosen !== chosen || previous.scope !== scope ||
-      rows?.includes(focused.row) !== true || recordOf === undefined ||
-      !matchesWitness(focused.witness, instanceAt(place, () => recordOf(focused.row), type.typeTarget), focused.witness.target.reference))) {
-      focus.current = undefined;
+    if (focused !== undefined) {
+      // The focus is of the object: a new version of it, or a new row that says it, is followed. Another object under its key is not.
+      const stands = current() && previous?.visit === visit && previous.current() && previous.chosen === chosen && previous.scope === scope;
+      const row = !stands ? undefined : rows?.includes(focused.row) === true ? focused.row : rows?.find(one => getRowKey(one) === focused.key);
+      const witness = row === undefined || recordOf === undefined ? undefined : instanceAt(place, () => recordOf(row), type.typeTarget);
+      const other = witness !== undefined && !sameReference(focused.witness.target.reference, witness.target.reference);
+      focus.current = row === undefined || witness === undefined || other ? undefined
+        : { row, key: focused.key, witness: matchesWitness(focused.witness, witness, witness.target.reference) ? focused.witness : witness };
+      // A list that no longer holds the row, or holds another object under its key, says so: nothing waits for the one that was there.
+      if (stands && rows !== undefined && (row === undefined || other)) {
+        actions.markGone(slot, binding.place.tabId, focused.witness.target.reference);
+      }
     }
 
     publish(binding);
-  }, [actions, place, visit, clear, chosen, selection, type, recordOf, getRowKey, publish]);
+  }, [actions, slot, place, visit, clear, chosen, selection, type, recordOf, getRowKey, publish]);
 
   const onRowFocus = useCallback((row: TRow | undefined, key: string | undefined) => {
     const binding = latest.current;
@@ -280,6 +288,7 @@ export function useListActionPage<TRow>(options: PageOptions & {
         return;
       }
 
+      actions.markGone(slot, binding.place.tabId, undefined);
       focus.current = { row, key, witness };
     } else {
       if (before === undefined) {
@@ -290,7 +299,7 @@ export function useListActionPage<TRow>(options: PageOptions & {
     }
 
     publish(binding);
-  }, [actions, publish]);
+  }, [actions, slot, publish]);
 
   const referenceOf = useMemo(() => place === undefined || type === undefined || recordOf === undefined ? undefined : (row: TRow, read?: () => HostRecord | undefined): RowReference | undefined => {
     const witness = instanceAt(place, read ?? (() => recordOf(row)), type.typeTarget);
@@ -307,6 +316,10 @@ export function useListActionPage<TRow>(options: PageOptions & {
 
     return { route: witness.target.route, reference: witness.target.reference, name: typeof name === 'string' ? name : undefined };
   }, [place, type, recordOf]);
+
+  useLayoutEffect(() => () => {
+    actions.markGone(slot, options.tabId, undefined);
+  }, [actions, slot, options.tabId]);
 
   return { bind: type === undefined ? undefined : bind, clear, onRowFocus: recordOf === undefined || type === undefined ? undefined : onRowFocus, referenceOf, header };
 }
@@ -331,7 +344,7 @@ export function ListActionPublication<TRow>({ bind, clear, rows, scope, verifyFi
 
 type DetailActionPage = {
   readonly header: PageActionBinding | undefined;
-  readonly readDisplayed: (pinned?: DisplayedDeleteTarget) => DisplayedDeleteTarget | undefined;
+  readonly readDisplayed: () => DisplayedDeleteTarget | undefined;
 };
 
 type Retirement = 'root retired' | 'readiness retired';
@@ -448,17 +461,22 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
     }
 
     previous.offRoot();
-    // Clearing the action publication wakes any pending Delete's existing action-store watch.
     actions.clear(slot);
   }, [actions, slot]);
-  const readDisplayed = useCallback<DetailActionPage['readDisplayed']>((pinned) => {
-    // Only a new invocation may rearm. An in-flight request can verify its original observation only.
-    if (pinned === undefined && held.current?.state !== 'current') {
+  // The page of one object says when that object is not there; a page that is only reading it again says nothing of it.
+  const absent = source.state.kind === 'not-found';
+  useLayoutEffect(() => {
+    actions.markGone(slot, options.tabId, absent ? true : undefined);
+    return () => {
+      actions.markGone(slot, options.tabId, undefined);
+    };
+  }, [actions, slot, options.tabId, absent]);
+  const readDisplayed = useCallback<DetailActionPage['readDisplayed']>(() => {
+    if (held.current?.state !== 'current') {
       reacquire.current?.();
     }
 
-    const current = held.current;
-    return current?.state === 'current' && (pinned === undefined || current.displayed === pinned) ? current.readDisplayed() : undefined;
+    return held.current?.state === 'current' ? held.current.readDisplayed() : undefined;
   }, []);
 
   useLayoutEffect(() => clear, [clear]);

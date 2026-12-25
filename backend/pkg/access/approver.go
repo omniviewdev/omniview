@@ -115,6 +115,8 @@ type DependentCounts struct {
 	Partial bool `json:"partial,omitempty"`
 	// Reason is [DependentsNotCounted] when the graph gave no count.
 	Reason string `json:"reason,omitempty"`
+	// EveryType is not part of a question. Where ByType leaves types out, it holds all of them, for the host to compare two counts by.
+	EveryType []DependentCount `json:"-"`
 }
 
 // NotCounted is the answer of a graph that gave no count.
@@ -166,6 +168,8 @@ type LinkedEvidence struct {
 	Partial bool `json:"partial,omitempty"`
 	// Reason is [LinksNotCheckedReason] when nothing was read, and then there is no other member.
 	Reason string `json:"reason,omitempty"`
+	// Every is not part of a question. It holds a fingerprint of each linked resource, the ones Items leaves out included, for the host to compare two readings by.
+	Every []uint64 `json:"-"`
 }
 
 // LinkedResource is one resource that a key links to the target. Every string but the direction is a plugin's: it is drawn as data and never as the host's words.
@@ -248,13 +252,48 @@ type Confirmation struct {
 	Origin  *Origin  `json:"origin,omitempty"`
 	// PageOf is the plugin whose page asked the question, when a page started the run (a page's apply). The host sets it from the lane the call came
 	// on, never from the request; empty for every other question.
-	PageOf  string      `json:"pageOf,omitempty"`
-	Context *RunContext `json:"context,omitempty"`
+	PageOf string `json:"pageOf,omitempty"`
+	// Borrowed is set on a question about an action that runs on a connection of another plugin than the one whose action it is.
+	// The host sets it from the manifests, never from the request.
+	Borrowed *Borrowed   `json:"borrowed,omitempty"`
+	Context  *RunContext `json:"context,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
 	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.
 	DependentCounts *DependentCounts `json:"dependentCounts,omitempty"`
 	// LinkedEvidence is the resources that keys link to that one target, set on the same questions as DependentCounts and no others. A batch carries it for each target with the target.
 	LinkedEvidence *LinkedEvidence `json:"linkedEvidence,omitempty"`
+}
+
+// Borrowed names the two plugins of a question about an action on a borrowed connection.
+type Borrowed struct {
+	// Asks is the plugin whose action runs, and Owner the plugin whose connection it runs on: each the name its manifest
+	// gives it, which is the plugin's own text and may be empty, and apart from it the id, which no other plugin can claim.
+	Asks    string `json:"asks"`
+	AsksID  string `json:"asksID"`
+	Owner   string `json:"owner"`
+	OwnerID string `json:"ownerID"`
+	// Object is the object that the host filled parameters from, nil where it filled none.
+	Object *BorrowedObject `json:"object,omitempty"`
+	// Given is everything the action was given, a parameter for each, in the order of their names. Its descriptor names no
+	// object, so this and Object are all that the host can say of what the run is about.
+	Given []Given `json:"given,omitempty"`
+}
+
+// BorrowedObject is the object of a borrowed run as the host holds it on the lent connection.
+type BorrowedObject struct {
+	// Kind is what the owner calls the object's type.
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	// Scope is "<dimension>=<value>" for each dimension of the object's scope.
+	Scope []string `json:"scope,omitempty"`
+}
+
+// Given is one parameter of a borrowed run as its question says it.
+type Given struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	// Filled says that the host took the value from [Borrowed.Object].
+	Filled bool `json:"filled,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

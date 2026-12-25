@@ -73,10 +73,9 @@ describe('the page', () => {
     expect(view.queryByRole('status', { name: 'Loading dev plugins' })).toBeNull();
   });
 
-  it('has the page\'s one heading, its subtitle and a scroll region named for its content', async () => {
+  it('has the page\'s one heading, which says its name alone, and a scroll region named for its content', async () => {
     const { view } = await drawn();
-    expect(view.getByRole('heading', { level: 1, name: /Dev plugins/ })).toBeTruthy();
-    expect(view.getByText('Plugins linked for development: their dev servers and builds.')).toBeTruthy();
+    expect(view.getByRole('heading', { level: 1, name: 'Dev plugins' })).toBeTruthy();
     expect(view.getByRole('region', { name: 'Dev plugins content' })).toBeTruthy();
   });
 

@@ -2,9 +2,14 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -12,7 +17,8 @@ import (
 // A connection action whose descriptor names a ConnectionOwner runs on a connection that the plugin borrows from the owner.
 // The host plans such an action with no token, as the SDK allows, and mints the grant for one call only after the question
 // that its caller was asked for that exact call. The plugin's handler never holds the token: the SDK binds it to the call
-// and clears it first. The hub runs the action for an agent's call and for no other caller (see admitScopedKind).
+// and clears it first. The hub runs the action for an agent's call, which the relay asked, and for a person's press in a
+// window, which the hub asks itself (see admitScopedKind and Borrowing), and for no other caller.
 //
 // The token is a bearer credential. The messages that carry it are protobuf messages, and Go's protobuf prints every byte
 // of them (it ignores debug_redact): never format, log, trace or wrap one of the request messages in an error. The host
@@ -27,6 +33,156 @@ type Delegator func(ctx context.Context, consumer string, descriptor sdkaction.D
 
 // SetDelegator installs the delegator during native composition, before the hub serves a request.
 func (h *Hub) SetDelegator(delegator Delegator) { h.delegator = delegator }
+
+// Borrowing is the host's side of a window's run on a borrowed connection. A person presses the item; the hub asks them every time,
+// and the grant for the one call is made after their yes, as for an agent.
+type Borrowing interface {
+	// MayBorrow refuses what no grant of consumer on descriptor.ConnectionOwner allows as the two plugins are now: a write needs
+	// the grant of `update`. It reads what the host holds and asks no plugin.
+	MayBorrow(consumer string, descriptor sdkaction.Descriptor) error
+	// Borrow pins connection, a started connection of descriptor.ConnectionOwner, for one run, before the person is asked.
+	// chosen is the object whose facts the host filled parameters with, nil where it filled none. It is refused unless its
+	// type is one of the owner's connection that consumer is lent and the host itself holds that object on the connection.
+	Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, chosen *resourcev2.ResourceReference) (Loan, error)
+}
+
+// Loan is one window's run on a borrowed connection, as it was when the person was asked.
+type Loan struct {
+	// Context carries the pin of the owner's connection (connshare.WithOwnerPin) and ends when that connection, the owner or the
+	// sharing does. The grant is made on the pinned instance or not at all.
+	Context context.Context
+	// PluginName and OwnerName are what the manifests call the plugin that acts and the plugin whose connection it is.
+	PluginName, OwnerName string
+	// ChosenKind is what the owner calls the type of the chosen object, empty where nothing was chosen.
+	ChosenKind string
+	// Check refuses a loan whose grant ended, or whose chosen object is gone or replaced. It is asked again as the grant for the
+	// call is made.
+	Check func() error
+}
+
+// SetBorrowing installs what lends a window's run during native composition, before the hub serves a request. Without it no
+// window runs an action that borrows a connection.
+func (h *Hub) SetBorrowing(borrowing Borrowing) { h.borrowing = borrowing }
+
+type loanKey struct{}
+
+// lentRun is what a window's run keeps of its loan: the check of it, the two plugins as the question names them, and the owner
+// and its connection as the record does. It travels in the run's context, which every lane keeps as far as the call.
+type lentRun struct {
+	check   func() error
+	plugins access.Borrowed
+	record  recordedOwner
+	// kind is what the question calls the chosen object, empty where the host filled nothing.
+	kind string
+}
+
+func loanOf(ctx context.Context) *lentRun {
+	lent, _ := ctx.Value(loanKey{}).(*lentRun)
+	return lent
+}
+
+func (h *Hub) mayBorrow(consumer string, descriptor sdkaction.Descriptor) error {
+	if h.borrowing == nil {
+		return resourcev2.DelegationNotActive()
+	}
+	return h.borrowing.MayBorrow(consumer, descriptor)
+}
+
+// borrow takes the loan of a window's run, before anything is asked, recorded or dispatched.
+func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string) (context.Context, error) {
+	if h.borrowing == nil {
+		return ctx, resourcev2.DelegationNotActive()
+	}
+	var reference *resourcev2.ResourceReference
+	if chosen := chosenOf(ctx); chosen != nil {
+		reference = &chosen.Reference
+	}
+	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection, reference)
+	if err != nil {
+		return ctx, err
+	}
+	var called string
+	if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok {
+		called = names.ConsentConnectionName(descriptor.ConnectionOwner, connection)
+	}
+	return context.WithValue(loan.Context, loanKey{}, &lentRun{
+		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
+		kind: consentText(loan.ChosenKind, subjectLabelRunes),
+		plugins: access.Borrowed{
+			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
+			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil,
+		},
+	}), nil
+}
+
+// givenTimestampKind is the kind of a value that names an instant.
+const givenTimestampKind = "timestamp"
+
+// givenParameters is what a borrowed run was given as its question lists it: text as it is, everything else as JSON.
+func givenParameters(input resourcev2.Value) ([]access.Given, error) {
+	values := input.Map
+	switch input.Kind {
+	case "map":
+	case valueKindNull:
+		return nil, nil
+	default:
+		values = map[string]resourcev2.Value{mcpInputArgument: input}
+	}
+	var given []access.Given
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		value := values[name]
+		text := value.String
+		if value.Kind != applyStringKind || text == "" {
+			var out strings.Builder
+			encoder := json.NewEncoder(&out)
+			encoder.SetEscapeHTML(false)
+			if err := encoder.Encode(plainValue(value)); err != nil {
+				return nil, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
+			}
+			text = strings.TrimSuffix(out.String(), "\n")
+		}
+		given = append(given, access.Given{Name: name, Value: text, Filled: false})
+	}
+	return given, nil
+}
+
+// plainValue is a value without its tags, as JSON writes it. An integer keeps all its digits.
+func plainValue(value resourcev2.Value) any {
+	switch value.Kind {
+	case applyBoolKind:
+		return value.Bool
+	case applyStringKind:
+		return value.String
+	case applyIntKind:
+		return json.Number(value.Int)
+	case applyUintKind:
+		return json.Number(value.Uint)
+	case applyDoubleKind:
+		return value.Double
+	case givenTimestampKind:
+		return value.Timestamp
+	case applyListKind:
+		list := make([]any, len(value.List))
+		for i := range value.List {
+			list[i] = plainValue(value.List[i])
+		}
+		return list
+	case "map":
+		entries := make(map[string]any, len(value.Map))
+		for name, entry := range value.Map {
+			entries[name] = plainValue(entry)
+		}
+		return entries
+	default:
+		return nil
+	}
+}
+
+// agentCall says that the admitted caller is an agent, which the relay asked before the call reached the hub.
+func agentCall(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	return ok && request.OwnedBy(ctx) && request.Principal().Kind() == invocation.KindAgent
+}
 
 type borrowedRouteKey struct{}
 
@@ -184,6 +340,12 @@ func (h *Hub) callDelegated(ctx context.Context, plugin string, a preparedAction
 // reply, the registry's verification of the source or the terminal record. A grant made once shutdown began is retired unsent, and
 // shutdown retires one that was sent.
 func (h *Hub) callGranted(ctx context.Context, plugin string, a preparedAction, prepared preparedActioner, onDispatch func()) (resourcev2.Value, bool, error) {
+	// The person said yes to this loan some time ago: the grant under it is looked at again as the call's own is made.
+	if lent := loanOf(ctx); lent != nil {
+		if err := lent.check(); err != nil {
+			return resourcev2.Value{}, false, err
+		}
+	}
 	token, release, err := h.delegator(ctx, plugin, *a.Request.ExpectedDescriptor, a.Request.Route.Connection)
 	if err != nil {
 		return resourcev2.Value{}, false, err

@@ -1,0 +1,21 @@
+@layer ov.shell {
+  /* The tile of a mark: a raised square with an edge, so that marks of every shape take one place. The badge of the state sits on its corner. */
+  .root {
+    display: inline-flex;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-tab);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .root[data-ov-size='24'] {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--ov-radius-control);
+  }
+}

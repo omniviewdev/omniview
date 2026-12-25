@@ -645,8 +645,21 @@ func (pm *pluginManager) ownerUpdateNeeded(cause error, owner, title string) *ap
 		name = shownName(record.Metadata.Name, owner)
 	}
 	pm.recordsMu.RUnlock()
-	return apperror.WrapWithDetail(cause, apperror.TypePluginOwnerUpdateNeeded, http.StatusUnprocessableEntity, title,
-		fmt.Sprintf("This plugin needs the “%s” update first.", name))
+	detail := fmt.Sprintf("This plugin needs the “%s” update first.", name)
+	if facts, refused := plugintypes.IncompatibilityOf(cause); refused && facts.MinOmniview != nil {
+		detail = fmt.Sprintf("This plugin needs “%s”, which needs a newer Omniview.", name)
+	}
+	return apperror.WrapWithDetail(cause, apperror.TypePluginOwnerUpdateNeeded, http.StatusUnprocessableEntity, title, detail)
+}
+
+// incompatibleInstall is the refusal of a release that started and is not for this host, in the host's words and with what became of the install.
+func incompatibleInstall(cause error, facts plugintypes.Incompatibility, installed bool) *apperror.AppError {
+	if installed {
+		return apperror.WrapWithDetail(cause, apperror.TypePluginIncompatible, http.StatusUnprocessableEntity,
+			"Version not installed", facts.String()+" The installed version was kept.")
+	}
+	return apperror.WrapWithDetail(cause, apperror.TypePluginIncompatible, http.StatusUnprocessableEntity,
+		"Plugin not installed", facts.String()+" Nothing was installed.")
 }
 
 // unreviewedCodeUpdate is the refusal of an update that was not chosen in a release
@@ -867,6 +880,8 @@ func (pm *pluginManager) installArchiveCandidate(
 				title = "Plugin not installed"
 			}
 			cause = pm.ownerUpdateNeeded(err, facts.WaitsFor, title)
+		} else if refused {
+			cause = incompatibleInstall(err, facts, previous != nil)
 		}
 		return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, true, cause)
 	}

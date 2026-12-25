@@ -64,7 +64,7 @@ function DevPluginsView({ store }: { readonly store: DevPluginsStore }) {
     <ViewFrame
       label={PAGE.region}
       data-dp-page=""
-      header={<PageHeader title={PAGE.title} subtitle={PAGE.subtitle} tile={{ icon: PAGE.icon }} state={state} />}
+      header={<PageHeader title={PAGE.title} tile={{ icon: PAGE.icon }} state={state} />}
     >
       <Body store={store} />
     </ViewFrame>

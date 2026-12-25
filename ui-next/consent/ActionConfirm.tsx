@@ -204,6 +204,82 @@ function LinkedRollup({ text }: { readonly text: string }) {
   );
 }
 
+// One plugin of a borrowed question. The name is the plugin's own text, cut where it is long; the id is the host's and an element of its own, so that no name passes for one.
+function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
+  const named = cut(name, NAME_LIMIT);
+  return (
+    <>
+      {named.text !== '' && <><bdi>{visibleText(named.text)}</bdi><Cutoff hidden={named.hidden} />{' '}</>}
+      <code className={styles.path}><bdi>{visibleText(id)}</bdi></code>
+    </>
+  );
+}
+
+type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
+type Parameters = NonNullable<Borrowed['given']>;
+
+// One group of the parameters. Each parameter is one line: a line feed in a value is drawn as its escape, so that no value passes for a second parameter.
+function ParameterList({ label, parameters }: { readonly label: string; readonly parameters: Parameters }) {
+  return (
+    <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}>
+      <ul className={styles.given}>
+        {parameters.map(({ name, value }) => {
+          const named = cut(name, NAME_LIMIT);
+          const shown = cut(value, MESSAGE_LIMIT);
+          return (
+            <li key={name}>
+              <code className={styles.path}><bdi>{visibleText(named.text)}</bdi></code>: <bdi>{visibleText(shown.text)}</bdi>
+              <Cutoff hidden={named.hidden + shown.hidden} />
+            </li>
+          );
+        })}
+      </ul>
+    </blockquote>
+  );
+}
+
+// The object that parameters were filled from, named whichever of its facts they took.
+function FilledObject({ object }: { readonly object: NonNullable<Borrowed['object']> }) {
+  const kind = cut(object.kind, KIND_LIMIT);
+  const id = cut(object.id, MESSAGE_LIMIT);
+  return (
+    <div role="group" aria-label="Object">
+      <Text as="p">
+        Object: <bdi>{visibleText(kind.text)}</bdi><Cutoff hidden={kind.hidden} />{' '}
+        <code className={styles.path}><bdi>{visibleText(id.text)}</bdi></code><Cutoff hidden={id.hidden} />
+        {object.scope?.map(entry => {
+          const shown = cut(entry, MESSAGE_LIMIT);
+          return <Fragment key={entry}>, <code className={styles.path}><bdi>{visibleText(shown.text)}</bdi></code><Cutoff hidden={shown.hidden} /></Fragment>;
+        })}
+      </Text>
+    </div>
+  );
+}
+
+// What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
+// What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
+function Given({ verb, object, parameters }: { readonly verb: string; readonly object: Borrowed['object']; readonly parameters: Parameters }) {
+  const headingId = useId();
+  const unchecked = `Omniview does not check which objects the action ${verb}, or how many.`;
+  const taken = parameters.filter(parameter => parameter.filled);
+  const given = parameters.filter(parameter => !parameter.filled);
+  return (
+    <section className={styles.why} aria-labelledby={headingId}>
+      <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
+      {object !== undefined && <FilledObject object={object} />}
+      <Text as="p">{parameters.length === 0 ? `${unchecked} It was given no parameters.` : `${unchecked} This is all that it was given:`}</Text>
+      {taken.length > 0 && <>
+        <Text as="h3" variant="body">Taken by Omniview from the object</Text>
+        <ParameterList label="Parameters taken from the object" parameters={taken} />
+      </>}
+      {given.length > 0 && <>
+        <Text as="h3" variant="body">Given to the action</Text>
+        <ParameterList label="Parameters given" parameters={given} />
+      </>}
+    </section>
+  );
+}
+
 // The page is the window: no card, no backdrop, no close control. The native window's own close denies.
 export function ActionConfirm({ request, onDecision, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
@@ -268,7 +344,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     };
   }, []);
 
-  const { subject, origin, context, pageOf } = request;
+  const { subject, origin, context, pageOf, borrowed } = request;
+  const verb = request.effect === 'read' ? 'reads' : 'changes';
   // The plugin whose page asked, as text: its id is the host's, and still shown escaped and cut.
   const page = pageOf === undefined ? undefined : cut(pageOf, KIND_LIMIT);
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
@@ -327,6 +404,11 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           <Text as="p"><bdi>{message}</bdi></Text>
           <Cutoff hidden={messaged.hidden} />
           {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
+          {borrowed !== undefined && (
+            <div role="group" aria-label="Plugins">
+              <Text as="p"><Plugin name={borrowed.asks} id={borrowed.asksID} /> {verb} something through the connection <bdi>{visibleText(named?.text ?? '')}</bdi> of <Plugin name={borrowed.owner} id={borrowed.ownerID} />.</Text>
+            </div>
+          )}
           {page !== undefined && (
             <div role="group" aria-label="Asked by">
               <Text as="p" variant="caption" tone="muted">A page of <bdi>{visibleText(page.text)}</bdi> asks.</Text>
@@ -335,7 +417,8 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           )}
         </div>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || context !== undefined || dependentCounts !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined || rolled !== undefined ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || borrowed !== undefined || context !== undefined || dependentCounts !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined || rolled !== undefined ? 0 : undefined}>
+        {borrowed !== undefined && <Given verb={verb} object={borrowed.object} parameters={borrowed.given ?? []} />}
         {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
         {rolled !== undefined && <DependentsRollup counts={rolled} />}
         {linkedEvidence !== undefined && <Linked evidence={linkedEvidence} />}

@@ -592,7 +592,7 @@ const EXTENSIONS_CONTROLS = {
   'command-web-context': /the browser command request separates the displayed row name from its opaque key and carries only the projected facts/,
   'command-web-refusal': /the host refuses native consent in a browser with UNAVAILABLE/,
   'command-web-no-prompt': /the browser never presents a local approval dialog for the refused command/,
-  'command-web-no-run': /refusing native consent starts no contributor code, makes no backend call, and tells no outcome/,
+  'command-web-no-run': /refusing native consent starts no contributor code, makes no backend call, and tells only that the command did not run/,
   'command-names-told': /the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it/,
   'command-withdrawn': /a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire/,
   'command-gone': /after the uninstall the menu of a task's row and the header menu hold the owner's items alone/,
@@ -3640,9 +3640,12 @@ async function checkPluginsPage(browser, engine, binary, work) {
     });
 
     // 2. THE LIST is the host's inventory: the rows, their versions and their order, and the count the heading and the footer say, in both windows.
+    // A window starts the plugins the host holds itself (H5 S3), so the reading waits until the host and both windows have them running.
+    await waitUntil('the plugins the host holds to run', async () => (await callBound(host.base, PLUGIN_SERVICE, 'ListPlugins')).every((entry) => entry.origin !== 'builtin' || entry.phase === 'Running'), 30_000);
+    for (const target of [page, second]) await waitUntil('a window to say that they run', async () => (await rowsOf(target)).every((entry) => entry.state === 'running'), 15_000);
     const inventory = await callBound(host.base, PLUGIN_SERVICE, 'ListPlugins');
     const builtins = inventory.filter((entry) => entry.origin === 'builtin');
-    assert.ok(builtins.length > 0 && builtins.every((entry) => entry.phase === 'Installed' && entry.enabled), `${engine}: the host holds its own plugins, which no window has started: ${JSON.stringify(builtins.map((entry) => [entry.id, entry.phase]))}`);
+    assert.ok(builtins.length > 0 && builtins.every((entry) => entry.phase === 'Running' && entry.enabled), `${engine}: the host holds its own plugins, which a window starts: ${JSON.stringify(builtins.map((entry) => [entry.id, entry.phase]))}`);
     assert.deepEqual(
       inventory.filter((entry) => entry.origin !== 'builtin').map((entry) => [entry.id, entry.phase, entry.enabled]).sort(),
       [[OK, 'Running', true], [DUP, 'Running', true]],
@@ -3651,8 +3654,8 @@ async function checkPluginsPage(browser, engine, binary, work) {
     for (const [target, which] of [[page, 'first'], [second, 'second']]) {
       assert.deepEqual(
         (await rowsOf(target)).map((entry) => [entry.id, entry.state, entry.chip, entry.selected]),
-        inventory.toSorted(byName).map((entry, index) => [entry.id, entry.origin === 'builtin' ? 'stopped' : 'running', entry.origin === 'builtin' ? 'Stopped' : '', index === 0]),
-        `${engine}: the rows say what the host's phases mean (a plugin nobody started is Stopped, one that runs says nothing) and the first is the one shown (${which} window)`,
+        inventory.toSorted(byName).map((entry, index) => [entry.id, 'running', '', index === 0]),
+        `${engine}: the rows say what the host's phases mean (one that runs says nothing) and the first is the one shown (${which} window)`,
       );
       assert.equal(await target.locator('[data-shell-part="rail"] [aria-current="true"]').count(), 0, `${engine}: no entry of the rail is current on the Plugins page, which is no plugin's (${which} window)`);
     }
@@ -4261,7 +4264,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       .evaluateAll((rows) => rows.map((row) => row.querySelector('[data-ov-clip]')?.textContent ?? ''));
   const homeRow = (target, name) => target.locator('[data-home-part="connection"]', { has: target.getByText(name, { exact: true }) }).filter({ visible: true });
   /** The rows of the table the page on screen draws, the name and the connection each says: the Items list's, or, on the overview (HM3: the page a connection lands on), the Items table of its own, which lists the same three. */
-  const itemsShown = async (target) => target.locator('[data-shell-region="island"] tbody tr').filter({ visible: true }).evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent ?? '')));
+  const itemsShown = async (target) => target.locator('[data-shell-region="island"] tbody tr').filter({ visible: true }).evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll('td:not([data-ov-kind="menu"])')].map((cell) => cell.textContent ?? '')));
   /** The page's headings of level 1: a page has one, and on the overview (HM3) it is the connection's name. */
   const headingsOf = async (target) => target.getByRole('heading', { level: 1 }).allTextContents();
   /** The sections the overview draws, in order: the id its card is keyed by, its heading, and what it holds (a list, a table or key and value pairs). */
@@ -6344,7 +6347,8 @@ async function checkSession(browser, getHost, restart, engine) {
     await again.getByText('No tabs are open.').waitFor({ timeout: 30_000 });
     assert.equal(await strip(again).getByRole('tab').count(), 0, `${engine}: a session that cannot be used opens an empty window`);
     const aside = await until('the text kept aside', kept, (entries) => entries.length === count);
-    assert.ok(notes.some((note) => note.includes('kept aside')), `${engine}: the console says so (${notes.join(' | ')})`);
+    // The page says it when the host's answer to the keeping has reached it, which is after the host holds the text.
+    await waitUntil('the console to say that the text was kept aside', () => notes.some((note) => note.includes('kept aside')), 10_000);
     // The slot holds the record as a JSON string: the record is JSON text inside it.
     const record = JSON.parse(JSON.parse(aside.at(-1)[1]));
     assert.equal(record.text, text, `${engine}: the text is kept exactly as it was`);
@@ -15818,7 +15822,8 @@ async function checkExtensions(browser, engine, binary, work) {
     // again, with the owner back), a right click on the first thing's row opens the owner's `Copy name` and, after a separator, the contributor's two items for that row's facts; the second thing, whose manager the items are not for, has its own and the contributor's `Show edges`, which is for its manager; Shift+F10 on the third thing's link opens the first's menu.
     // The list's header menu adds the two after the owner's `Export things`, and the keyboard chooses the last item of a row's menu, which opens the contributor's tool in the window's one tab. The board's header menu and the menu of its first card say the same, and its second card's has the owner's item alone.
     // The contributor uninstalled while a row's menu is open closes that menu by itself, and the menus of the rows and of the list's header are the owner's alone.
-    const ROW_OWN = ['Copy name'];
+    // The list page offers Copy, a submenu of what the row says, after the owner's own items (#1877).
+    const ROW_OWN = ['Copy name', 'Copy'];
     const ROW_SHOWN = [...ROW_OWN, '—', 'Describe', 'Open'];
     const ROW_BETA = [...ROW_OWN, '—', 'Show edges'];
     const thing = (name) => page.getByRole('table').getByRole('link', { name, exact: true });
@@ -15850,6 +15855,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await thing('gamma').focus();
     await page.keyboard.press('Shift+F10');
     await page.getByRole('menu').waitFor({ timeout: 30_000 });
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
@@ -16235,7 +16241,7 @@ async function checkExtensions(browser, engine, binary, work) {
     const task = (name) => page.getByRole('table').getByText(name, { exact: true });
     await task('deploy').waitFor({ timeout: 30_000 });
     const COMMANDS = ['Probe backend', 'Purge cache', 'Refuse'];
-    const TASK_ROW_MENU = ['Copy name', '—', ...COMMANDS];
+    const TASK_ROW_MENU = ['Copy name', 'Copy', '—', ...COMMANDS];
     const taskOpener = (name) => async () => task(name).click({ button: 'right' });
     const taskMenu = async (name) => readMenu(taskOpener(name));
     const compileDecoy = decoyIn(taskOpener('compile'));
@@ -16362,7 +16368,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await inRow('deploy', 'Probe backend');
     await given(before3);
     await setKind('Thing');
-    await waitUntil("the row's menu to offer none of the commands now that the row is a Thing", async () => JSON.stringify(await taskMenu('deploy')) === JSON.stringify(['Copy name']), 30_000);
+    await waitUntil("the row's menu to offer none of the commands now that the row is a Thing", async () => JSON.stringify(await taskMenu('deploy')) === JSON.stringify(['Copy name', 'Copy']), 30_000);
     await release();
     await run(3).waitFor({ timeout: 30_000 });
     const flipped = hiding(page.locator('[role="status"][aria-label^="Info: Probe backend"]', { hasText: '#3:' }));
@@ -16370,7 +16376,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'command-flipped',
       flipped.perturb,
       flipped.undo,
-      async () => assert.deepEqual([await taskMenu('deploy'), await labelsOf(run(3)), await messages(run(3))], [['Copy name'], ['Info: Probe backend · deploy'], ['Probed cluster (one) #3: its own backend serves tarn']], `${engine}: a command whose own offer stops being eligible while it runs, because the fact that gates it changed, still reports its result, and the row's menu no longer offers it`),
+      async () => assert.deepEqual([await taskMenu('deploy'), await labelsOf(run(3)), await messages(run(3))], [['Copy name', 'Copy'], ['Info: Probe backend · deploy'], ['Probed cluster (one) #3: its own backend serves tarn']], `${engine}: a command whose own offer stops being eligible while it runs, because the fact that gates it changed, still reports its result, and the row's menu no longer offers it`),
     );
     await setKind('Task');
     const openTabs = page.getByRole('tablist', { name: 'Open tabs' });
@@ -16485,12 +16491,18 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual([appeared, await dialogs.count()], [false, 0], `${engine}: the browser never presents a local approval dialog for the refused command`),
     );
 
-    const purgeNotices = page.locator('[aria-label*=": Purge cache"]');
+    // The one thing told of it is that nothing ran: a person who chose the command is not left without a word (XT1 PR 6). No notice says an outcome of the command.
+    const purgeNotices = page.locator('[aria-label*=": Purge cache"]:not([aria-label^="Dismiss"])');
+    await waitUntil('the window to say that the refused command did not run', async () => (await purgeNotices.count()) === 1, 15_000);
     await asserting(
       'command-web-no-run',
       async () => plant('main', '<div role="status" aria-label="Info: Purge cache" data-decoy>Purged</div>'),
       unplant,
-      async () => assert.deepEqual([await purgeNotices.count(), askedOfPeer.length - askedBeforePurge, await purgeSeen() - beganBeforePurge], [0, 0, 0], `${engine}: refusing native consent starts no contributor code, makes no backend call, and tells no outcome`),
+      async () => assert.deepEqual(
+        [await purgeNotices.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label'))), await purgeNotices.locator('[data-notices-part="message"]').allTextContents(), askedOfPeer.length - askedBeforePurge, await purgeSeen() - beganBeforePurge],
+        [['Error: Purge cache \u00b7 deploy'], ['This was not confirmed, so it did not run.'], 0, 0],
+        `${engine}: refusing native consent starts no contributor code, makes no backend call, and tells only that the command did not run`,
+      ),
     );
 
     // The contributor uninstalled while a command runs: nothing is told, and the code, let go, is refused its call of the backend by its own copy of the runtime.
@@ -16501,7 +16513,7 @@ async function checkExtensions(browser, engine, binary, work) {
     const heldRun = await seenBy();
     const askedHeld = askedOfPeer.length;
     await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
-    await waitUntil("the row's menu to hold the owner's item alone", async () => JSON.stringify(await taskMenu('compile')) === JSON.stringify(['Copy name']), 30_000);
+    await waitUntil("the row's menu to hold the owner's item alone", async () => JSON.stringify(await taskMenu('compile')) === JSON.stringify(['Copy name', 'Copy']), 30_000);
     await release();
     await waitUntil('the command that was let go to have ended', async () => (await endedBy()) >= heldRun, 30_000);
     await quiet();
@@ -16515,7 +16527,7 @@ async function checkExtensions(browser, engine, binary, work) {
       'command-gone',
       compileDecoy.perturb,
       compileDecoy.undo,
-      async () => assert.deepEqual([await taskMenu('compile'), await headerMenu()], [['Copy name'], ['Export tasks']], `${engine}: after the uninstall the menu of a task's row and the header menu hold the owner's items alone`),
+      async () => assert.deepEqual([await taskMenu('compile'), await headerMenu()], [['Copy name', 'Copy'], ['Export tasks']], `${engine}: after the uninstall the menu of a task's row and the header menu hold the owner's items alone`),
     );
 
     // 8. A CONTRIBUTOR WITH NO BACKEND (EX9): the contributor, uninstalled by the step before, is installed again as the same build with no process at all (`bare`: the capability `ui` alone). Its Edges tab asks for data, and the host, which knows from the inventory that the plugin serves nothing, refuses the call in
@@ -16981,7 +16993,7 @@ async function checkRename(browser, engine, binary, work) {
     await closePalette(page);
     await tabNamed(page, `Items, ${PERSON}`).click();
     await until('the Items page to say the name in its path', async () => crumbsOf(page), ['Seam Connections', PERSON, 'Items']);
-    assert.deepEqual(await island(page).locator('tbody tr').filter({ visible: true }).evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((cell) => cell.textContent ?? ''))), ['orders-api', 'ledger-sync', 'billing-sync'].map((item) => [item, PERSON]), `${engine}: the Items of the renamed connection are its own and say the name`);
+    assert.deepEqual(await island(page).locator('tbody tr').filter({ visible: true }).evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td:not([data-ov-kind="menu"])')].map((cell) => cell.textContent ?? ''))), ['orders-api', 'ledger-sync', 'billing-sync'].map((item) => [item, PERSON]), `${engine}: the Items of the renamed connection are its own and say the name`);
     await tabNamed(page, 'Home').click();
     await until('Home to say the name', async () => homeOf(page), [[PERSON, NORTH_DESCRIPTION], ['south', SOUTH_DESCRIPTION]]);
     // The second window follows with no reload.
@@ -17677,8 +17689,18 @@ try {
     failedRequests.length = 0;
     // Every page of the engine's run, whoever opens it, has its failed requests recorded (`watchRequests`).
     const openPage = browser.newPage.bind(browser);
+    // The script that opens a served page's events socket is answered by the check, outside the browser's six connections to the host: the host holds a page's first calls until that socket is up, and behind them the script waits
+    // until the window has given up its saved session and starts empty. The app's own windows have no such socket; a page served to a browser can still lose this race.
+    const socketScriptFirst = async (context) => context.route('**/wails/custom.js', async (route) => route.fulfill({ response: await route.fetch() }));
+    const openContext = browser.newContext.bind(browser);
+    browser.newContext = async (...options) => {
+      const context = await openContext(...options);
+      await socketScriptFirst(context);
+      return context;
+    };
     browser.newPage = async (...options) => {
       const page = await openPage(...options);
+      await socketScriptFirst(page.context());
       watchRequests(page);
       return page;
     };

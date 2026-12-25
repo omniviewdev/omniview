@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { BarChartSeries } from '@omniviewdev/kit';
 import type { Cell } from '@omniviewdev/kit';
 import type { ChipTone } from '@omniviewdev/kit';
 import type { ComponentType } from 'react';
@@ -16,6 +17,7 @@ import type { DonutPart } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import type { FacetVisual } from '@omniviewdev/kit';
 import type { FindingCell } from '@omniviewdev/kit';
+import type { FindingsHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { GraphHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { IconName } from '@omniviewdev/kit';
@@ -149,6 +151,7 @@ export type ContextV1 = {
     readonly route: RouteV1;
     readonly panel?: PanelHostV1 | undefined;
     readonly graph?: GraphHostV1 | undefined;
+    readonly findings?: FindingsHostV1 | undefined;
     readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
     readonly scope?: readonly ScopeSelectionV1[] | undefined;
     readonly deleteResources?: ((targets: readonly ResourceDeleteTargetV1[]) => void) | undefined;
@@ -203,6 +206,20 @@ export type DetailBarSection = DetailSectionBase & {
     readonly parts: readonly StackBarPart[];
     readonly max?: number | undefined;
     readonly legend?: 'row' | 'column' | undefined;
+};
+
+// @public
+export type DetailBucketsSection = DetailSectionBase & {
+    readonly kind: 'buckets';
+    readonly placement?: DetailPlacement | undefined;
+    readonly label?: string | undefined;
+    readonly bucketMs: number;
+    readonly series: readonly BarChartSeries[];
+    readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
+    readonly format?: ((value: number) => string) | undefined;
+    readonly max?: number | undefined;
+    readonly thresholds?: readonly LineChartThreshold[] | undefined;
+    readonly height?: LineChartHeight | undefined;
 };
 
 // @public
@@ -309,7 +326,7 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailDonutSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
 // @public
 export type DetailSectionBase = {
@@ -900,6 +917,9 @@ export type PaletteV1 = {
 };
 
 // @public
+export type PaneContextV1 = SidebarContextV1 & { readonly pane: string };
+
+// @public
 export type PanelBodyPropsV1 = {
     readonly session: PanelSessionV1;
     readonly visible: boolean;
@@ -1148,6 +1168,37 @@ export type SidebarNodeV1 = Omit<ShellTreeNode, 'children'> & {
 };
 
 // @public
+export type SidebarPaneActionV1 = {
+    readonly id: string;
+    readonly label: string;
+    readonly icon: IconName;
+    readonly disabledReason?: string | undefined;
+    readonly busy?: boolean | undefined;
+} & (
+| { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined; /** As an entry's: the connection the page is opened in. */ readonly connection?: string | undefined; readonly onSelect?: undefined }
+| { readonly onSelect: () => void; readonly page?: undefined }
+);
+
+// @public (undocumented)
+export type SidebarPaneHeaderV1 = {
+    readonly status?: ShellRowStatus | undefined;
+    readonly actions?: readonly SidebarPaneActionV1[] | undefined;
+};
+
+// @public
+export type SidebarPaneV1 = {
+    readonly id: string;
+    readonly title: string;
+    readonly icon: IconName;
+    readonly visual?: string | undefined;
+    readonly nodes?: readonly SidebarNodeV1[] | undefined;
+    readonly useTree?: ((context: PaneContextV1) => TreeV1) | undefined;
+    readonly useHeader?: ((context: PaneContextV1) => SidebarPaneHeaderV1 | undefined) | undefined;
+    readonly size?: number | undefined;
+    readonly collapsed?: true | undefined;
+};
+
+// @public
 export type SidebarPluginScopeV1 = {
     readonly label?: string | undefined;
     readonly title?: string | undefined;
@@ -1161,6 +1212,8 @@ export type SidebarV1 = {
     readonly outlet?: string | undefined;
     readonly nodes: readonly SidebarNodeV1[];
     readonly useNodes?: ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined) | undefined;
+    readonly panes?: readonly SidebarPaneV1[] | undefined;
+    readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
     readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
 
@@ -1183,6 +1236,16 @@ export type TerminalMenuOutletV1 = {
 export type TerminalSessionsV1 = PanelSessionsV1 & {
     readonly useMenuOutlet?: ((origin: TerminalMenuOriginV1) => TerminalMenuOutletV1 | undefined) | undefined;
 };
+
+// @public
+export type TreeV1 =
+| { readonly state: 'loading' }
+| {
+    readonly state: 'ready';
+    readonly nodes: readonly SidebarNodeV1[];
+    readonly actions?: readonly SidebarPaneActionV1[] | undefined;
+}
+| { readonly state: 'unavailable'; readonly reason: 'no-access' | 'not-lent' | 'not-running' | 'failed' };
 
 // (No @packageDocumentation comment for this package)
 

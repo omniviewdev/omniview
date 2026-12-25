@@ -1,6 +1,6 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
-import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -14,10 +14,10 @@ import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetai
 import { ownData, useOwnerScope, useRecordShown, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import type { LinkedWant } from './extensionLinked';
-import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
+import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensionMenuNavigation';
-import { contributorName } from './notices';
+import { contributorName, contributorSignature } from './notices';
 import type { PluginEntry } from './pluginStore';
 import { ANCHOR, type Graphs } from './graphHost';
 import type { DetailPlacesProps } from './resourcePlaces';
@@ -70,7 +70,7 @@ export type Hosted = {
   readonly at?: string | undefined;
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
   /** The cards of the host's point in the page's Overview, after everything of the page's own. */
-  readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected'>) => ReactNode) | undefined;
+  readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>) => ReactNode) | undefined;
 };
 /** What a page of an object gives the host's own points: its record of the object, the connection it is read in, and what a view of a contributor reads links through. */
 export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & {
@@ -106,7 +106,7 @@ type Selection = { readonly placement: ExtensionPlacement; readonly offer: strin
 type Lane = readonly [scope: DetailScope | undefined, point: DetailPoint | undefined, subject: string | undefined];
 
 /** The tabs of others, after the owner's: the owner's point first and then the host's. */
-function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[]): readonly Face[] {
+function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[], page: string, entries: readonly PluginEntry[]): readonly Face[] {
   const ids = new Set(owner.map(t => t.id));
   const labels = new Set(owner.map(t => t.label));
   const all = lanes.flatMap(([, point]) => point?.bindings ?? []);
@@ -117,8 +117,27 @@ function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[]): readonly 
       id = `~${id}`;
     }
 
-    return { binding, scope, point, subject, id, label: bindingLabel(binding, all, labels) };
+    const plugin = pluginOf(binding.offer);
+    const note = plugin === page ? undefined : `From ${contributorSignature(entries, scope.authority, plugin)}`;
+    return { binding, scope, point, subject, id, label: bindingLabel(binding, all, labels), note };
   }));
+}
+
+/**
+ * The object of a header's menu, the same for as long as it is the same object: a page names it anew with every version, and an open menu is of the object. Its reference is the newest one.
+ */
+function useSameObject(object: LinkedObject | undefined): LinkedObject | undefined {
+  // What is written of the object is what tells it from another: functions are not written.
+  const key = object && JSON.stringify([object, object.reference()]);
+  const newest = useRef(object);
+  useLayoutEffect(() => {
+    newest.current = object;
+  });
+  return useMemo(
+    () => object && { ...object, reference: () => newest.current?.reference() },
+    // A version of the same object is not another object.
+    [key], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 }
 
 /**
@@ -133,6 +152,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
   const actions = useActionHost();
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
   const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
+  const linked = useSameObject(object);
   const acts = useMemo<MenuActs | undefined>(() => {
     if (!scope || !notices) {
       return undefined;
@@ -145,7 +165,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 
     return {
       ...sidebar,
-      linked: object,
+      linked,
       destination: binding => {
         const { declaration } = binding;
         const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), tabPlacementOf(binding)) : undefined;
@@ -165,10 +185,10 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
         }
       },
     };
-  }, [scope, navigation, notices, entries, actions, object]);
+  }, [scope, navigation, notices, entries, actions, linked]);
   // Destinations on the strip and backend catalogs can change independently of this point.
   const requests = useMemo(() => scope && outlet && acts
-    ? [{ ...outlet, accept: menuScreen(acts), watch: (rescan: () => void) => {
+    ? [{ ...outlet, accept: menuScreen(acts, undefined, lentTo(scope.resource, scope.owner, scope.connection)), watch: (rescan: () => void) => {
       const stopTarget = subscribeDetailTarget(scope.authority, rescan);
       const stopCatalog = acts.action?.subscribe(rescan);
       return () => {
@@ -200,7 +220,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     }
 
     openings.clear();
-  }, [openings, scope, menuScope, actions, object?.reference]);
+  }, [openings, scope, menuScope, actions, linked]);
   useLayoutEffect(() => {
     for (const open of openings) {
       if (!open.menu.live()) {
@@ -234,7 +254,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   return {
     follower: wanted ? <Suspense fallback={null}><DetailPlaces at={at} recorded={record !== undefined} relationships={places.relationships} names={places.names} answers={source.state.kind === 'ready' || source.state.kind === 'loading'} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
     extendMenu: hosted?.menu ? hosted.menu(extendMenu) : extendMenu,
-    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} hosted={hosted} awaited={awaited} filling={places?.filling} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
+    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} entries={entries} owner={owner} hosted={hosted} awaited={awaited} filling={places?.filling} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };
 }
 
@@ -242,7 +262,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
 const AWAITED: Hosted = { scope: undefined, point: undefined, subject: undefined, pending: true, menu: undefined };
 
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
-function DetailOutlets({ strip, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
+function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly entries: readonly PluginEntry[]; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
   const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
@@ -255,7 +275,7 @@ function DetailOutlets({ strip, owner, hosted, awaited, filling, linked, graphOf
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const navigation = useContext(ExtensionMenuNavigationContext);
   const lanes = useMemo<readonly Lane[]>(() => [[scope, displayed[0], undefined], [hosted?.scope, hosted?.point, hosted?.subject]], [scope, displayed, hosted?.scope, hosted?.point, hosted?.subject]);
-  const faces = tabFaces(strip.tabs, lanes);
+  const faces = tabFaces(strip.tabs, lanes, host.route.plugin, entries);
   const [choice, choose] = useState<Selection>();
   const selected = choice && faces.find(face => face.point.placement === choice.placement && face.binding.offer === choice.offer && face.binding.generation === choice.generation);
   // Re-admission, replacement and A → B → A must not reselect an obsolete choice.

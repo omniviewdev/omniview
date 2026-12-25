@@ -87,6 +87,9 @@ func (w *fakeNativeWindow) Close() {
 	w.sink.windowClosed(w.name)
 }
 
+// cover puts another window over this one: macOS then reads it as not visible and says it is hidden, as for a window that was hidden.
+func (w *fakeNativeWindow) cover() { w.Hide() }
+
 func (w *fakeNativeWindow) Hide() {
 	w.mu.Lock()
 	w.visible = false

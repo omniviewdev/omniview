@@ -56,7 +56,7 @@ export type InventoryEntry = {
     readonly website: string;
     readonly tags: readonly string[];
     /** The connections of other plugins the manifest requires (`requires.connections`): each names its owner plugin. Go sends a missing list as null. */
-    readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
+    readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly operations?: readonly string[] | null | undefined; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
     /** What the manifest lends of its connections (`exports.connections`). */
     readonly exports?: { readonly connections?: { readonly operations?: readonly string[] | null | undefined; readonly resource_types?: readonly string[] | null | undefined } | null | undefined } | null | undefined;
     /** The capability kinds the plugin DECLARES (`resource`, `exec`, `log`...): what surfaces it offers, not what it may access. The top-level `capabilities` of the entry is what a live process detected, and is empty for a plugin that is not running. */
@@ -157,6 +157,8 @@ export type State = {
   readonly title: string;
   /** The id of the plugin this one waits for, where that one needs an update. */
   readonly waitsFor?: string | undefined;
+  /** The host refused it because it needs a newer Omniview: no update of the plugin is offered for that. */
+  readonly needsOmniview?: true | undefined;
   /** The status lane's sentence, in the host's words. For a failure it is the sentence the rail's tip says. */
   readonly sentence: string;
   /** Whether the state is a fault (the error glyph) and not a plugin on its way. */

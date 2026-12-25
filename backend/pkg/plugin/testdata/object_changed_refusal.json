@@ -1,0 +1,10 @@
+{
+  "type": "omniview:resource/conflict",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "The object you chose is gone, or another one is in its place. Choose it again.",
+  "code": "CONFLICT",
+  "class": "retrying",
+  "recovery": "refreshContract",
+  "notDispatched": true
+}

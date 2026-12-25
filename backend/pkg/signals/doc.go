@@ -8,7 +8,11 @@
 // ([access.Policy.Permits]), and it holds no rule of its own. The question is asked first and in a fixed order: the rule of the caller's kind, then the rules for
 // the connection, then whether a provider is there to answer, and only then a cache, a queue or a read. A connection that the caller may not read has one answer, whether it
 // exists or not. An additional source configured by the host needs permission of its own. Both permissions are checked again on delivery, including a cache hit, a reused
-// range and every poll. A caller sees only its own subjects and signals, even when it shares work with a caller of wider reach.
+// range and every poll. A caller sees only its own subjects and signals, even when it shares work with a caller of wider reach. The host may give one call that it has
+// gated itself rules of its own in place of the policy ([QueryRequest.Rules]). A catalog under such rules asks no source that
+// they refuse, and says where one would be chosen all the same ([Choice.Refused]).
+//
+// A current read that names no instant is of now, on the grid of [CurrentStep].
 //
 // # What a provider sends
 //
@@ -57,6 +61,16 @@
 // dialog cleans control and bidirectional characters out of every text of a question and shows one question at a time. It shows a setting's Value AND its URLOrigins,
 // and flags the characters that are not ASCII in the value of a setting that has no origin: nothing else says that a host is not the one it looks like. The audit gateway
 // keeps these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
+//
+// # Health
+//
+// The hub keeps in memory, for each source (a provider's connection and a datasource of it), what it has heard of it ([SourceHealth]): when it last answered; since
+// then, the first failure, the class of the last one, their count and the connections whose reads failed; and, apart from those, the answers that held only rows that
+// say "failed". It is written by the answers of the reads that the hub makes anyway and by the test of a saved datasource; the hub reads no source to learn it, keeps
+// no text of a plugin or a server, and saves none of it. docs/signals/decisions.md holds the table of what each answer is. A retirement drops the records of what it
+// retires, so an answer that comes after it writes nothing, and the source is not read yet again; a save or a delete of a datasource, and [Hub.SignInChanged], drop
+// that datasource's alone. At most [MaxSourceRecords] are kept. [Hub.SourceHealth] answers a window, and [Hub.OnHealthChanged] is told at most once each
+// [HealthEventInterval].
 //
 // # Saved routes
 //

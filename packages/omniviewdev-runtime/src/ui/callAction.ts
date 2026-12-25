@@ -1,5 +1,5 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import type { HostActionRequest } from '../action/hostTypes';
+import type { ChosenObject, HostActionRequest } from '../action/hostTypes';
 import { Action, type ActionLane } from '../action/native';
 import { runAction } from '../action/service';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
@@ -26,6 +26,8 @@ export type CallHostActionOptions = Omit<CallActionOptions, 'request'> & {
   current?: () => boolean;
   /** Authorize a live host demand after readiness. A refusal never sends the action. */
   authorize?: () => Promise<boolean>;
+  /** The object the host fills parameters from, for an action on a borrowed connection. */
+  chosen?: ChosenObject;
 };
 
 const changed: AppError = {
@@ -171,7 +173,7 @@ function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean
   signal?.throwIfAborted();
 }
 
-async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<Value> {
+async function callOnce({ pluginID, request, signal, current, authorize, chosen }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<Value> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -198,7 +200,7 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
     ready = true;
     signal?.throwIfAborted();
     // Untyped callers of the curated entry cannot send a non-resource target.
-    running = Action(pluginID, sent, resourceOnly, beforeSend, lane);
+    running = Action(pluginID, sent, resourceOnly, beforeSend, lane, chosen);
     sending = true;
     const value = await running;
     answered = true;
@@ -206,7 +208,9 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
   };
   const work = (async (): Promise<Value> => {
     try {
-      return await withHostActionConnectionReady(pluginID, sent.route, dispatch, beforeDispatch);
+      // An action that borrows a connection runs on one of its owner's: that is the one to be ready. A page cannot run one.
+      const readyIn = (!resourceOnly && sent.expectedDescriptor?.connectionOwner) || pluginID;
+      return await withHostActionConnectionReady(readyIn, sent.route, dispatch, beforeDispatch);
     } catch (cause) {
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
       if (answered) throw rejection(changed);

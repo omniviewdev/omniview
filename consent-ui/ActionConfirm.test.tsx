@@ -328,7 +328,7 @@ function batchTarget(index: number) {
 }
 
 function deleteTarget(index: number) {
-  return { ...batchTarget(index), expectedRevision: `revision-${index}` };
+  return batchTarget(index);
 }
 
 const batchTargets = [
@@ -383,7 +383,7 @@ it.each([
   { problem: '51 targets', overrides: { argumentsJSON: batchArguments([...batchTargets, batchTarget(51)]) } },
   { problem: 'no targets', overrides: { argumentsJSON: batchArguments([]) } },
   { problem: 'duplicate targets', overrides: { argumentsJSON: batchArguments([batchTarget(1), batchTarget(1)]) } },
-  { problem: 'an unsupported revision', overrides: { argumentsJSON: batchArguments([deleteTarget(1)]) } },
+  { problem: 'an unsupported revision', overrides: { argumentsJSON: batchArguments([{ ...batchTarget(1), expectedRevision: 'revision-1' }]) } },
   { problem: 'conflicting IDs inside one address', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"id":', '"id":"different-id","id":') } },
   { problem: 'invalid JSON', overrides: { argumentsJSON: '{"targets":[' } },
   { problem: 'unknown input tag', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"double"', '"unknown"') } },
@@ -444,7 +444,7 @@ it('shows readable exact identities for deletions with the same ID in different 
   const dialog = within(await findDialog());
   const entries = dialog.getByRole('list', { name: 'Affected targets' }).children;
   expect(entries).toHaveLength(2);
-  for (const [index, { reference, expectedRevision }] of affected.entries()) {
+  for (const [index, { reference }] of affected.entries()) {
     const entry = within(entries[index] as HTMLElement);
     const expectedID = `same-${inert}⟦U+202E⟧`;
     const expectedType = 'objects/v1⟦U+200D⟧';
@@ -484,7 +484,7 @@ it('shows readable exact identities for deletions with the same ID in different 
       ],
     }, null, 2));
     expect(entry.getByText('Incarnation').nextElementSibling?.textContent).toBe(reference.incarnation);
-    expect(entry.getByText('Expected revision').nextElementSibling?.textContent).toBe(expectedRevision);
+    expect(entry.queryByText('Expected revision')).toBeNull();
   }
 
   expect(dialog.queryByRole('img')).toBeNull();
@@ -510,7 +510,6 @@ it('shows native deletion warnings and exact dependents without implying missing
   expect(dialog.getByText('Effect').nextElementSibling).toHaveTextContent('Host classification: destructive');
   const targets = dialog.getByRole('list', { name: 'Affected targets' }).children;
   expect(targets).toHaveLength(2);
-  expect(targets[0]).toHaveTextContent('revision-1');
   expect(targets[0]).toHaveTextContent('incarnation-1');
   expect(targets[0]).toHaveTextContent('Foreground');
   expect(targets[0]).toHaveTextContent('pending-finalizer');
@@ -542,7 +541,6 @@ it('supports a single deletion when its exact pins match the native summary', as
   const target = dialog.getByRole('listitem');
   expect(target).toHaveTextContent('object-1');
   expect(target).toHaveTextContent('incarnation-1');
-  expect(target).toHaveTextContent('revision-1');
 });
 
 it('matches the singleton deletion scope by dimension, not by order', async () => {
@@ -638,7 +636,7 @@ it('preserves legacy exact deletion requests with an explicitly unpinned incarna
 it.each([
   { problem: 'an invalid warning list', argumentsJSON: deleteArguments([{ ...deleteTarget(1), evidence: { warnings: { hidden: 'Not a list' } } }]) },
   { problem: 'duplicate warning fields', argumentsJSON: deleteArguments([{ ...deleteTarget(1), evidence: { warnings: ['visible'] } }]).replace('"warnings":', '"warnings":["hidden"],"warn\\u0069ngs":') },
-  { problem: 'a missing revision', argumentsJSON: deleteArguments([batchTarget(1)]) },
+  { problem: 'a revision', argumentsJSON: deleteArguments([{ ...deleteTarget(1), expectedRevision: 'revision-1' }]) },
   { problem: 'a missing incarnation', argumentsJSON: deleteArguments([{ ...deleteTarget(1), reference: { address: batchTarget(1).reference.address } }]) },
   { problem: 'a different incarnation in its summary', argumentsJSON: deleteArguments([deleteTarget(1)]), incarnation: 'different' },
   ...['label', 'displayName', 'kind', 'qualifier'].map(field => ({
@@ -766,6 +764,63 @@ describe('next consent window', () => {
     expect(prompt.getByText('Approval stage')).toBeVisible();
     expect(prompt.getByText(userRequest.id)).toBeVisible();
     expect(prompt.getByLabelText('Target')).toBeVisible();
+  });
+
+  it('names the object a run was filled from, and keeps what Omniview took from it apart from what was given', async () => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets',
+      object: { kind: `Node\u202E${'k'.repeat(60)}`, id: 'ip-10-0-1-7', scope: ['zone=west', 'rack=r1'] },
+      given: [{ name: 'node', value: 'uid-1', filled: true as const }, { name: 'note', value: 'x, taken by Omniview from the object' }] };
+    const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
+    // Said whichever fact was filled: a UID alone names nothing to a person. The owner's word for the type is cut.
+    expect(prompt.getByRole('group', { name: 'Object' })).toHaveTextContent(`Object: Node⟦U+202E⟧${'k'.repeat(43)}…17 more characters ip-10-0-1-7, zone=west, rack=r1`);
+    // The id and each entry of the scope are elements of their own, so that no value of one passes for another entry.
+    expect([...prompt.getByRole('group', { name: 'Object' }).querySelectorAll('code')].map(code => code.textContent)).toEqual(['ip-10-0-1-7', 'zone=west', 'rack=r1']);
+    const lines = (name: string) => within(prompt.getByRole('region', { name })).getAllByRole('listitem').map(line => line.textContent);
+    expect(lines('Parameters taken from the object')).toEqual(['node: uid-1']);
+    // A value that says the host's words stands under the other heading.
+    expect(lines('Parameters given')).toEqual(['note: x, taken by Omniview from the object']);
+    expect(within(prompt.getByRole('region', { name: 'Parameters' })).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Taken by Omniview from the object', 'Given to the action']);
+  });
+
+  it('says in the current window, which draws Details alone, what object a run was filled from and which parameters it took', async () => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node\u202E', id: 'ip-10-0-1-7', scope: ['zone=west', 'rack=r1'] },
+      given: [{ name: 'node', value: 'uid-1', filled: true as const }, { name: 'note', value: 'drain' }, { name: 'zone', value: 'west', filled: true as const }] };
+    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
+    render(<ConsentPage Confirm={CurrentActionConfirm} />);
+    const dialog = within(await findLegacyDialog());
+    const row = (term: string) => dialog.getByText(term, { selector: 'dt' }).nextElementSibling;
+    expect(row('Object')).toHaveTextContent('Node⟦U+202E⟧ ip-10-0-1-7, zone=west, rack=r1');
+    expect(row('Taken by Omniview from the object')).toHaveTextContent('node, zone');
+    expect(row('Taken by Omniview from the object')).not.toHaveTextContent('note');
+  });
+
+  it('names both plugins and the lent connection of a question, and lists what the action was given', async () => {
+    const borrowed = { asks: 'Acme\u202E', asksID: 'acme', owner: 'Widgets (acme)', ownerID: 'widgets',
+      given: [{ name: 'node', value: 'ip-10-0-1-7\nforce: true' }, { name: 'labels', value: `["${'a'.repeat(400)}"]` }] };
+    const subject = { name: 'Production', kind: 'Connection', meta: 'cluster-1' };
+    const argumentsJSON = '{"input":{"kind":"map","value":{}}}';
+    const { prompt } = await show({ borrowed, subject, argumentsJSON });
+    const plugins = prompt.getByRole('group', { name: 'Plugins' });
+    expect(plugins).toHaveTextContent('Acme⟦U+202E⟧ acme changes something through the connection Production of Widgets (acme) widgets.');
+    // Each id is an element of its own, which no name is drawn in: a name cannot pass for one.
+    expect([...plugins.querySelectorAll('code')].map(id => id.textContent)).toEqual(['acme', 'widgets']);
+    // Ahead of Details: what the action was given is all that says which object it changes. One line for each parameter,
+    // which no value can break in two, and a long one is cut.
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(prompt.getByText('Omniview does not check which objects the action changes, or how many. This is all that it was given:')).toBeVisible();
+    const lines = within(prompt.getByRole('region', { name: 'Parameters given' })).getAllByRole('listitem').map(line => line.textContent);
+    expect(lines).toEqual(['node: ip-10-0-1-7⟦U+000A⟧force: true', `labels: ["${'a'.repeat(298)}…104 more characters`]);
+    // Named as given also where the host filled nothing.
+    expect(within(prompt.getByRole('region', { name: 'Parameters' })).getByRole('heading', { level: 3 })).toHaveTextContent('Given to the action');
+    cleanup();
+
+    // A long name is cut, so that two of them never push what the action was given out of the window; an empty one leaves the id.
+    privateChannel(Response.json({ request: { ...userRequest, effect: 'read', subject, borrowed: { asks: 'a'.repeat(128), asksID: 'acme', owner: '', ownerID: 'widgets' } }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    const read = await findPrompt();
+    expect(within(read).getByRole('group', { name: 'Plugins' })).toHaveTextContent(`${'a'.repeat(100)}…28 more characters acme reads something through the connection Production of widgets.`);
+    expect(within(read).getByText('Omniview does not check which objects the action reads, or how many. It was given no parameters.')).toBeVisible();
+    expect(within(read).queryByRole('region', { name: 'Parameters given' })).toBeNull();
   });
 
   it('falls back to the action and to Allow when the action declares no wording', async () => {
@@ -930,7 +985,7 @@ describe('a question with none of the new members', () => {
           div class="Disclosure-module_root" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
-                button aria-expanded="false" class="Disclosure-module_trigger" id="id-3" type="button"
+                button aria-expanded="false" class="Disclosure-module_trigger" id="id-3" tabindex="0" type="button"
                   svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="chevron-right" data-ov-size="16" viewBox="0 0 24 24"
                   span class="Disclosure-module_title"
                     "Details"
@@ -965,7 +1020,7 @@ describe('a question with none of the new members', () => {
           div class="Disclosure-module_root" data-ov-open="true" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
-                button aria-controls="id-3" aria-expanded="true" class="Disclosure-module_trigger" id="id-4" type="button"
+                button aria-controls="id-3" aria-expanded="true" class="Disclosure-module_trigger" id="id-4" tabindex="0" type="button"
                   svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="chevron-right" data-ov-size="16" viewBox="0 0 24 24"
                   span class="Disclosure-module_title"
                     "Details"
@@ -1954,6 +2009,13 @@ it.each([
   { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
   { problem: 'an empty page origin', overrides: { pageOf: '' } },
   { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },
+  { problem: 'a borrowed connection on an agent\'s question', overrides: { kind: 'agent', borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
+  { problem: 'a borrowed connection with no owner id', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: '' } } },
+  { problem: 'a borrowed connection with a parameter that is not a name and a value', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', given: [{ name: 'node' }] } } },
+  { problem: 'a borrowed connection with a parameter whose mark is not true', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', given: [{ name: 'node', value: 'a', filled: 'yes' }] } } },
+  { problem: 'a borrowed connection with an object that has no id', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', object: { kind: 'Node', id: '' } } } },
+  { problem: 'a borrowed connection that is not named', overrides: { subject: undefined, borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
+  { problem: 'a borrowed connection with a member of its own', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', note: 'c' } } },
   { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
 ])('offers no approval for a question with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));
@@ -1985,7 +2047,7 @@ describe('the next window for what depends on the target of a destructive reques
     const { prompt, dependents } = await section(counted);
     expect(dependents.getByRole('heading', { level: 2, name: 'Dependents' })).toBeVisible();
     expect(dependents.getByText('The graph counted 5 dependency links to this.')).toBeVisible();
-    expect(dependents.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+    expect(dependents.getByText('Counted when this was asked. A resource may be counted more than once.')).toBeVisible();
     const types = within(dependents.getByLabelText('Dependents by type')).getByRole('list');
     expect(types).toHaveTextContent('Pod: 3');
     expect(types).toHaveTextContent('ReplicaSet: 2');
@@ -1999,7 +2061,7 @@ describe('the next window for what depends on the target of a destructive reques
     expect(dependents.getByText('The graph gave no count of what depends on this, so nothing can be said about it.')).toBeVisible();
     expect(dependents.getByText('Not counted')).toBeVisible();
     expect(dependents.queryByText(/counted no dependency/)).toBeNull();
-    expect(dependents.queryByText(/not checked again/)).toBeNull();
+    expect(dependents.queryByText(/Counted when this was asked/)).toBeNull();
     expect(dependents.queryByRole('list')).toBeNull();
   });
 
@@ -2119,7 +2181,7 @@ describe('the next window for what depends on the target of a destructive reques
       });
       const section = within(prompt.getByRole('region', { name: 'Dependents' }));
       expect(section.getByText('At least 1 of 4 targets have dependency links; 2 not counted in full.')).toBeVisible();
-      expect(section.getByText('Counted when this was asked and not checked again. A resource may be counted more than once.')).toBeVisible();
+      expect(section.getByText('Counted when this was asked. A resource may be counted more than once.')).toBeVisible();
       expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
     });
 

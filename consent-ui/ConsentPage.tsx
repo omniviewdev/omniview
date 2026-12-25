@@ -21,6 +21,8 @@ const noteFields = ['text', 'source'] as const;
 const MAX_NOTES = 4;
 const MAX_WARNINGS = 8;
 const MAX_NOTE_LENGTH = 256;
+// access.Borrowed, as Go encodes it.
+const borrowedFields = ['asks', 'asksID', 'owner', 'ownerID'] as const;
 const evidenceFields = ['label', 'value'] as const;
 const changeFields = ['path', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
@@ -93,6 +95,13 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly origin?: Origin;
   /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
   readonly pageOf?: string;
+  /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
+  readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
+    /** The object the host filled parameters from, as it holds it on the lent connection. */
+    readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
+    /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
+    readonly given?: ReadonlyArray<{ readonly name: string; readonly value: string; readonly filled?: true }>;
+  };
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
   readonly dependentCounts?: DependentCounts;
@@ -177,6 +186,21 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
   }
 
   return rows;
+}
+
+function isGiven(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled']) && isText(value.name) && isText(value.value) && (value.filled === undefined || value.filled === true);
+}
+
+function isBorrowedObject(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, ['kind', 'id', 'scope']) && isText(value.kind) && isText(value.id) && value.id !== ''
+    && (value.scope === undefined || Array.isArray(value.scope) && value.scope.every(isText));
+}
+
+function isBorrowed(value: unknown): boolean {
+  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'object', 'given']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
+    && (value.object === undefined || isBorrowedObject(value.object))
+    && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
 }
 
 function decodeChanges(value: unknown): readonly Change[] | undefined {
@@ -279,6 +303,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (data.context !== undefined && context === undefined)
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
+    // So is a borrowed connection: a window's question, with both plugins named.
+    || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
     || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {
     return undefined;

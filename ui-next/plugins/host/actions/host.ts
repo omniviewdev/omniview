@@ -1,5 +1,5 @@
 import { Events } from '@omniviewdev/runtime/runtime';
-import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { accessActions, Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
@@ -11,6 +11,7 @@ import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAu
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import { createActionRunner, type ActionRunner } from './run';
+import { sameReference } from './availability';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
 
@@ -44,14 +45,25 @@ export type ActionHost = {
    * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pageApply.ts`).
    */
   applyRecord(): AppliedRecord | undefined;
+  /** A pin of the page on screen as it is now: true while the same tab, visit, plugin load and connection are on screen. It says nothing of the object. */
+  pin(): () => boolean;
+  /** A page says an object it showed is not there (`true`: the object the page is of), or takes that back (`undefined`), under the slot that says it. */
+  markGone(slot: Record<string, unknown>, tabId: TabId, what: ResourceReference | true | undefined): void;
+  /** Whether the page of the tab on screen says the item's object is not there. */
+  gone(item: ActionItemV1): boolean;
 };
 
-/** The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and the check that it is still the one on screen. */
+/**
+ * The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and what has become of it. `current` follows the object: it holds while the page
+ * stands where it stood (the tab, visit, plugin load and connection, covered or not) and shows no other object, whatever version of this one it reads. `replaced` says that another object of the same name
+ * stands there.
+ */
 export type AppliedRecord = {
   readonly tabId: TabId;
   readonly visit: number;
   readonly subject: Extract<SubjectV1, { readonly kind: 'resource' }>;
   readonly current: () => boolean;
+  readonly replaced: () => boolean;
 };
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -198,6 +210,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   });
   const pluginLeases = new Map<string, Lease>();
   const contributorLeases = new Map<string, ContributorLease>();
+  /** What each contributor runs on the connection of the page on screen by a grant: it is told of that connection and no other. */
+  const borrowedLeases = new Map<ContributorLease, { readonly on: Lease; readonly release: () => void }>();
   const connectionLeases = new Map<string, Lease>();
   const pageLeases = new Map<string, () => void>();
   const blocked = new Set<string>();
@@ -219,6 +233,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   let instanceEvidence = 0;
   let bindingRevision = 0;
   const bindings = new Map<PageScope, { readonly projection: Projection; readonly header: PageActionBinding }>();
+  // The objects that pages say are not there, by the slot that says it.
+  const absent = new Map<Record<string, unknown>, { readonly tabId: TabId; readonly what: ResourceReference | true }>();
   let projected: Array<Projection | undefined> = [];
   let items: readonly ActionItemV1[] | undefined = EMPTY;
 
@@ -301,7 +317,12 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   }
 
   function readForeground() {
-    if (!attached || eventsDown || document.hidden) {
+    return document.hidden ? undefined : readPlace();
+  }
+
+  /** The place on screen, whether the window is covered or not: macOS also hides the document of a window that is only covered. */
+  function readPlace() {
+    if (!attached || eventsDown) {
       return undefined;
     }
 
@@ -340,7 +361,30 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     projected = [];
     items = EMPTY;
     releasePage();
+    syncBorrowed();
     changed();
+  }
+
+  function syncBorrowed() {
+    const on = foreground?.connection;
+    for (const [contributor, lease] of borrowedLeases) {
+      if (lease.on !== on || contributorLeases.get(contributor.provider.pluginID) !== contributor) {
+        borrowedLeases.delete(contributor);
+        lease.release();
+      }
+    }
+
+    // A plugin with no resource provider has no connection to lend.
+    if (on === undefined || on.owner.resourceProvider === false) {
+      return;
+    }
+
+    for (const contributor of contributorLeases.values()) {
+      const { pluginID } = contributor.provider;
+      if (pluginID !== on.owner.id && !borrowedLeases.has(contributor)) {
+        borrowedLeases.set(contributor, { on, release: runtime.store.retain({ pluginID, route: on.target.route, owner: on.owner.id }) });
+      }
+    }
   }
 
   /** What a publication says of its page, the same frozen object while it says the same. It does not ask whether the page is current. */
@@ -479,6 +523,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     contributorLeases.delete(pluginID);
     lease.stop();
     lease.release?.();
+    syncBorrowed();
     if (attached) {
       runtime.store.invalidate(pluginID, '');
     }
@@ -530,6 +575,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         release();
       }
     }
+
+    syncBorrowed();
   }
 
   function syncPageLeases(type: ActionTargetV1 | undefined, instance: ActionTargetV1 | undefined) {
@@ -618,6 +665,11 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     }
   }
 
+  function pin() {
+    const pinned = foreground;
+    return () => pinned !== undefined && readForeground() === pinned;
+  }
+
   function binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined {
     if (publication?.slot !== slot || foreground === undefined || readForeground() !== foreground) {
       return undefined;
@@ -639,8 +691,14 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     const header: PageActionBinding = {
       target: projection.target,
       revision: String(++bindingRevision),
-      capture: () => binding(slot, scope) !== header ? undefined : () =>
-        binding(slot, scope) === header && verifyPage(publication, reference) && binding(slot, scope) === header,
+      // The press is verified against the version it was made on. What runs from it then holds to the place, and follows the object by itself.
+      capture: () => {
+        if (binding(slot, scope) !== header || !verifyPage(publication, reference) || binding(slot, scope) !== header) {
+          return undefined;
+        }
+
+        return pin();
+      },
     };
     bindings.set(scope, { projection, header });
     return header;
@@ -678,6 +736,30 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === pluginID), lease.owner);
     },
     visit: livePage,
+    pin,
+    markGone(slot, tabId, what) {
+      if (what === undefined) {
+        absent.delete(slot);
+        return;
+      }
+
+      absent.set(slot, { tabId, what });
+      changed();
+    },
+    gone(item) {
+      const reference = item.ref.target.reference;
+      if (reference === undefined || foreground === undefined) {
+        return false;
+      }
+
+      for (const { tabId, what } of absent.values()) {
+        if (tabId === foreground.tabId && (what === true || sameReference(what, reference))) {
+          return true;
+        }
+      }
+
+      return false;
+    },
     evidence() {
       return liveEvidence() ?? coveredEvidence();
     },
@@ -689,10 +771,26 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         return undefined;
       }
 
-      // The record is the one admitted at publication, and it is the one verified again until the run is answered: a later publication of the same record holds it.
+      // The record is the one admitted and verified at publication. What the object holds from then on is the host's to judge, at the person's answer: a later version of it,
+      // a page that is reading it again and a covered window take nothing away.
+      const stands = (): boolean => {
+        const now = readPlace();
+        return now?.tabId === live.tabId && now.visit === live.visit && now.location === live.location && now.plugin === live.plugin && now.connection === live.connection;
+      };
+
+      /** The object that the page publishes now, where that is another than the admitted one. */
+      const other = (): ResourceReference | undefined => {
+        const shown = publication?.instanceSubject;
+        return stands() && shown?.kind === 'resource' && !sameReference(shown.reference, subject.reference) ? shown.reference : undefined;
+      };
+
       return Object.freeze({
         tabId: live.tabId, visit: live.visit, subject,
-        current: () => publication?.instanceSubject === subject && publication.foreground === live && verifyPage(publication, subject.reference),
+        current: () => stands() && other() === undefined,
+        replaced: () => {
+          const shown = other();
+          return shown !== undefined && addressKey(shown.address) === addressKey(subject.reference.address);
+        },
       });
     },
     binding,

@@ -22,10 +22,12 @@ import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { ServesGate } from './ServesGate';
-import { PluginHost } from './PluginHost';
+import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
 import { NO_ROUTE } from './route';
+import { addressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
+import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 
 // The host's own points of a resource, on pages and rows of a plugin that does nothing for them: no scope key, no outlet. The contributors own no type. What a contributor is told of the resource is the host's
 // reading of it, which the fixture answers as the host's Go does, and never what the page's record says.
@@ -67,8 +69,9 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
   askShown: async (...args: unknown[]) => {
     host.asks.push(args);
     await host.gate;
-    const [, , key, , tests] = args as [string, string, string, number, unknown[]];
-    return { labels: tests.map(() => host.label), resource: host.held.get(key) ?? null };
+    const [, , key, , tests] = args as [string, string, string, number, ReadonlyArray<{ readonly label: string }>];
+    // A label that starts with `no-` is one the resource does not have.
+    return { labels: tests.map(({ label }) => (label.startsWith('no-') ? 'no' : host.label)), resource: host.held.get(key) ?? null };
   },
   releaseShown: async (...args: unknown[]) => {
     host.released.push(args);
@@ -128,6 +131,16 @@ const tags = contributor('tags', [
   { id: 'wipe', label: 'Wipe cog', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'command', confirm: { title: 'Wipe?', body: 'All goes.', verb: 'Wipe', destructive: true } } },
 ], [{ target: 'host/resource-item', offer: 'tagged', when: [{ label: 'app' }] }, { target: 'host/resource-item', offer: 'wipe' }]);
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points: [], offers: [], bindings: [] }) };
+/** The owner with a sidebar others put a tool in, and a plugin whose menu item of any resource opens its own tool there. */
+const sidebarOwner: ExtensionSource = { ...owner, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [],
+  points: [{ id: 'tools', label: 'Tools', kind: 'view', placement: 'sidebar', protocol: 'owner/tools@1', fields: {}, contract: { package: '@unit/points', version: '1.0.0', export: 'tools' } }] }) };
+const spanners = contributor('spanners', [
+  { id: 'tool', label: 'Spanner tool', kind: 'view', protocol: 'owner/tools@1', fields: {}, requests: [] },
+  { id: 'open-tool', label: 'Open spanners', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'openView', point: 'owner/tools', offer: 'tool' } },
+], [{ target: 'owner/tools', offer: 'tool' }, { target: 'host/resource-item', offer: 'open-tool' }]);
+const toolViews = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
+  ex('tool',function Tool(){return jsx('p',{children:'Tool body'});});
+}};});`;
 
 const NO_LANE: readonly never[] = [];
 const NO_SHELLS: readonly never[] = [];
@@ -158,16 +171,17 @@ const changed = () => {
 
 const ROWS: readonly Row[] = Array.from({ length: 100 }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
 
-type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord };
+type Mounted = { /** The record of a row's own page comes when this is called, and not with the page. */ readonly late?: boolean; readonly recordOfRow?: (name: string) => HostRecord; /** Is sent the record of the page on screen, as the host is. */ readonly shared?: (record: string) => void };
 /** The Overview of the fixture's owner as typed content, which cards of others follow: its one section says `Owner facts`. */
 const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }] };
 
 /** What a test does with a page once its record has gone silent and answered again. */
 type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
-async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [] }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
+async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
-  await authority.replaceSources([...contributors, owner]);
+  const sidebar = contributors.includes(spanners);
+  await authority.replaceSources([...contributors, sidebar ? sidebarOwner : owner]);
   let record: HostRecord | undefined = recordOf('first');
   const listeners = new Set<() => void>();
   const subscribe = (notify: () => void) => {
@@ -265,14 +279,22 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     kind: 'overview', definition: { title: 'Summary', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }] },
     usePage: () => ({ source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined, view: { tabs: { main: OWNED } } } }),
   };
-  const contribution = acme({ pages: { ...acme().pages, item: detail, items: list, summary }, home: 'items' });
+  const nodes = [{ id: 'items', label: 'Items', icon: 'box' }] as const;
+  const contribution = acme({ pages: { ...acme().pages, item: detail, items: list, summary }, home: 'items',
+    ...(sidebar ? { sidebar: { label: 'Owner navigation', title: 'Owner', outlet: 'tools', nodes, useNodes: () => nodes } } : {}) });
   const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: owner.generation }, ...others]);
   const here = kind === 'detail' ? { plugin: 'owner', contribution: 'item', params: { name: 'first', connection: 'west' } } : { plugin: 'owner', contribution: kind === 'list' ? 'items' : 'summary', params: { connection: 'west' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
   const session = openSession(memoryStorage(text).storage, text);
   let tabs!: TabsStore;
   // As the window's screen has them: what placements ask of connections is read beside the pages.
-  render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+  const pageSharing: PluginHostProps['pageSharing'] = shared === undefined ? undefined : {
+    host: { wants: async () => 'page', publish: async (_document, sent) => {
+      shared(sent);
+    }, onWants: () => () => undefined },
+    server: { read: async () => ({ contextUnanswered: false, running: true }), setContextSharing: async () => undefined, onChanged: () => () => undefined },
+  };
+  render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} pageSharing={pageSharing}
     terminals={{ shells: { getSnapshot: () => NO_SHELLS, subscribe: () => () => undefined } }}
     session={{ ...session, attach: (parts) => {
       tabs = parts.tabs as TabsStore;
@@ -297,7 +319,8 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
-const menuNames = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
+// Without the host's own Copy, which every row's menu has (`page/ListPage.rowActions.test.tsx`).
+const menuNames = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label')).filter((label) => label !== 'Copy');
 const openHeader = async () => userEvent.click(await screen.findByRole('button', { name: /^More actions for/ }));
 const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr')!;
 const openRow = (name: string) => fireEvent.contextMenu(rowOf(name), { button: 2, clientX: 40, clientY: 60 });
@@ -334,12 +357,13 @@ beforeEach(async () => {
   host.actions = [];
   host.gate = undefined;
   // As the binding answers: a promise that can be cancelled.
-  readAsset.mockReset().mockImplementation((id: string, _generation, role) => assetRead(role === 'features' ? cardCode.get(id) ?? features : views));
+  readAsset.mockReset().mockImplementation((id: string, _generation, role) => assetRead(role === 'features' ? cardCode.get(id) ?? features : id === 'spanners' ? toolViews : views));
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
 });
 afterEach(() => {
   provideKeymapBindings(window, undefined);
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -523,6 +547,34 @@ describe('the host\'s points on the page of a resource', () => {
     expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
   });
 
+  it('says the page with its object all the while a new version of it comes: the window sends nothing for it', async () => {
+    const sent: string[] = [];
+    const { show } = await mount('detail', [], { shared: (record) => sent.push(record) });
+    // A record of a live view has an extension root, which its view ends as soon as it has a newer one, before the page draws that one.
+    const view = new CollectionRootSource('owner', 'west', 'view', 'items', 'acme', 'saved', 'items');
+    const version = (revision: string) => {
+      // The host's key of an object is its address's: the tab holds it, and the record of the page names its subject by it.
+      const named = recordOf('first');
+      const record = { ...named, addressKey: addressKey(named.record.reference.address) ?? '' };
+      view.remember(record, revision);
+      act(() => {
+        view.publish('1', new Map([[record.key, record]]));
+      });
+      return record;
+    };
+
+    show(version('1'));
+    await waitFor(() => {
+      expect(sent.at(-1)).toContain('uid-first');
+    });
+    const before = sent.length;
+    show(version('2'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(sent.slice(before)).toEqual([]);
+  });
+
   it('takes away a tab that no longer applies', async () => {
     const tabbed = contributor('pins', [{ id: 'face', label: 'Pin face', kind: 'view', protocol: 'host/resource-tab@1', requests: [] }], [{ target: 'host/resource-tab', offer: 'face', when: [{ label: 'app' }] }]);
     await mount('detail', [tabbed]);
@@ -611,25 +663,11 @@ describe('the host\'s points on the rows of a list', () => {
     expect(menuNames()).toContain('Describe cog');
   });
 
-  it('leaves the items of the host\'s points out of a menu opened before the answer, and has them in the next', async () => {
+  it('takes the open menu with what the host holds no more', async () => {
     await mount('list');
-    host.held.delete('key-row-2');
-    fireEvent.pointerOver(rowOf('row-2'));
-    await waitFor(() => {
-      expect(host.asks).toHaveLength(1);
-    });
-    openRow('row-2');
-    expect(screen.queryByRole('menuitem', { name: 'Describe cog' })).toBeNull();
-    await userEvent.keyboard('{Escape}');
-    hold('row-2');
-    changed();
-    await waitFor(() => {
-      expect(host.asks).toHaveLength(2);
-    });
-    await act(async () => undefined);
+    await rest('row-2');
     openRow('row-2');
     expect(menuNames()).toContain('Describe cog');
-    // What the host holds no more takes the open menu with it.
     host.held.delete('key-row-2');
     changed();
     await waitFor(() => {
@@ -696,6 +734,189 @@ describe('an item that opens a tab, on a page that is not yet complete', () => {
     });
     expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
     expect(told(notices())).toEqual([]);
+  });
+});
+
+/** What the host answers from now on waits until what this answers is called. */
+const holdAnswers = () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  host.gate = promise;
+  return async () => act(async () => {
+    resolve();
+  });
+};
+
+const ACTIONS = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
+  { id: 'drain', label: 'Drain', description: '', icon: '', streaming: false, scope: 'instance', effect: 'destructive' }];
+
+describe('a tab from another plugin', () => {
+  it('says whose it is, by the name the window has for the plugin, in its tip and its description; the page\'s own tabs say nothing', async () => {
+    await mount('detail', [cogs, bolts], { others: [{ id: 'cogs', phase: 'ready', name: 'Cog Works', contribution: acme({ plugin: { ...acme().plugin, name: 'Signed as another' } }), generation: 'cogs-life' }] });
+    const tab = await screen.findByRole('tab', { name: 'Cog face' });
+    expect([tab.getAttribute('data-ov-tip'), tab.getAttribute('aria-description')]).toEqual(['From Cog Works', 'From Cog Works']);
+    expect(screen.getByRole('tab', { name: 'Bolt face' }).getAttribute('aria-description')).toBe('From bolts');
+    const own = screen.getByRole('tab', { name: 'Overview' });
+    expect([own.getAttribute('data-ov-tip'), own.getAttribute('aria-description')]).toEqual([null, null]);
+  });
+});
+
+describe('a row menu that opens before the host has answered', () => {
+  it('has one row that says it is reading, and then the plugins\' items in the same menu with the focus where it was', async () => {
+    host.actions = ACTIONS;
+    await mount('list');
+    // Reads the actions of the type, so that the next menu has them from the start.
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Drain');
+    });
+    await userEvent.keyboard('{Escape}');
+    const answer = holdAnswers();
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
+    expect(item('Reading…').getAttribute('aria-disabled')).toBe('true');
+    const menu = screen.getByRole('menu');
+    act(() => {
+      item('Drain').focus();
+    });
+    await answer();
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Restart', 'Drain', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    });
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(document.activeElement).toBe(item('Drain'));
+  });
+
+  it('asks of the row when it opens, and its items are told that row', async () => {
+    const { notices } = await mount('list');
+    const answer = holdAnswers();
+    openRow('row-7');
+    expect(menuNames()).toEqual(['Reading…']);
+    await waitFor(() => {
+      expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-7']);
+    });
+    await answer();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Describe cog' }));
+    await waitFor(() => {
+      expect(told(notices())).toContainEqual(['cogs', 'About Held row-7 row-7']);
+    });
+  });
+
+  it('leaves a menu of that row with the list\'s own Copy alone when the host holds nothing of it', async () => {
+    await mount('list');
+    host.held.delete('key-row-2');
+    const answer = holdAnswers();
+    openRow('row-2');
+    expect(menuNames()).toEqual(['Reading…']);
+    await answer();
+    await waitFor(() => {
+      expect(menuNames()).toEqual([]);
+    });
+  });
+
+  it('takes the row away and keeps the menu when there is nothing to add', async () => {
+    host.actions = ACTIONS;
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Drain');
+    });
+    await userEvent.keyboard('{Escape}');
+    host.held.delete('key-row-2');
+    const answer = holdAnswers();
+    openRow('row-2');
+    expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
+    await answer();
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Restart', 'Drain']);
+    });
+  });
+});
+
+describe('a row menu that the host is slow or unable to fill', () => {
+  it('draws what comes to a menu that opened upward above the owner\'s actions, so that those do not move', async () => {
+    host.actions = ACTIONS;
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Drain');
+    });
+    await userEvent.keyboard('{Escape}');
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
+      return this.getAttribute('role') === 'menu' ? new DOMRect(0, 0, 200, 24 * this.querySelectorAll('[role="menuitem"]').length) : new DOMRect(0, 0, 200, 24);
+    });
+    const answer = holdAnswers();
+    fireEvent.contextMenu(rowOf('row-3'), { button: 2, clientX: 40, clientY: 590 });
+    expect(menuNames()).toEqual(['Reading…', 'Restart', 'Drain']);
+    await answer();
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog', 'Restart', 'Drain']);
+    });
+  });
+
+  it('shows every plugin\'s items when one plugin asks more label tests of a row than the host takes, and leaves out those past the limit', async () => {
+    // Sixteen items of four tests each, for labels the resource does not have, so that none shows; then one of four more, and one that asks nothing.
+    const four = (offer: string) => ['a', 'b', 'c', 'd'].map((label) => ({ label: `${offer}-${label}` }));
+    const tested = Array.from({ length: 16 }, (_, at) => `item-${String(at)}`);
+    const crowd = contributor('crowd',
+      [...tested, 'zz-beyond', 'bare'].map((id) => ({ id, label: `Crowd ${id}`, kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } })),
+      [...tested.map((offer) => ({ target: 'host/resource-item', offer, when: four(`no-${offer}`) })),
+        { target: 'host/resource-item', offer: 'zz-beyond', when: four('beyond') }, { target: 'host/resource-item', offer: 'bare' }]);
+    await mount('list', [cogs, bolts, crowd]);
+    await rest('row-2');
+    openRow('row-2');
+    await waitFor(() => {
+      expect(menuNames()).toEqual(expect.arrayContaining(['Describe bolt', 'Describe cog']));
+    });
+    expect(menuNames()).not.toContain('Reading…');
+    expect(menuNames().filter((name) => name?.startsWith('Crowd'))).toEqual(['Crowd bare']);
+  });
+
+  it.each([
+    ['keeps the owner\'s actions', ACTIONS, ['Restart', 'Drain']],
+    ['leaves only Copy in a menu that has nothing else', [], []],
+  ])('stops reading when the host does not answer: it %s, and a late answer adds nothing', async (_what, actions, left) => {
+    host.actions = actions;
+    await mount('list');
+    await rest('row-1');
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Describe cog');
+    });
+    await userEvent.keyboard('{Escape}');
+    const answer = holdAnswers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const shown = () => (screen.queryByRole('menu') ? menuNames() : null);
+    openRow('row-3');
+    expect(shown()).toContain('Reading…');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(shown()).toEqual(left);
+    await answer();
+    expect(shown()).toEqual(left);
+  });
+});
+
+describe('an item of the host\'s menu that opens its own plugin\'s view in the sidebar', () => {
+  it.each([
+    ['the header of the page of a resource', 'detail', async () => {
+      await openHeader();
+    }],
+    ['the menu of a row', 'list', async () => {
+      await rest('row-1');
+      openRow('row-1');
+    }],
+  ] as const)('is offered in %s, where the window has that sidebar, and opens it', async (_where, kind, open) => {
+    await mount(kind, [spanners]);
+    await act(async () => undefined);
+    await open();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open spanners' }));
+    expect(await screen.findByText('Tool body')).toBeVisible();
   });
 });
 
@@ -858,6 +1079,7 @@ const CARDS: Readonly<Record<string, string>> = {
   slow: 'function(){return new Promise(function(){});}',
   stall: 'function(){return new Promise(function(){});}',
   broken: 'function(){throw new Error(\'Not today\');}',
+  counted: 'function(){globalThis.__cardAsks=(globalThis.__cardAsks||0)+1;return {label:\'Asked\',value:String(globalThis.__cardAsks)};}',
 };
 /** The features of each plugin of cards: a module exports its own offers and no other. */
 const cardCode = new Map<string, string>();
@@ -881,6 +1103,19 @@ const shownCards = async (...titles: readonly string[]) => {
 };
 
 describe('the host\'s cards in the Overview of a resource', () => {
+  it('asks a card again when the person presses Refresh', async () => {
+    vi.stubGlobal('__cardAsks', 0);
+    await mount('detail', [carded('gears', [{ run: 'counted' }])], { overview: true });
+    await shownCards('gears card');
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('Asked1');
+    });
+    await userEvent.click(screen.getByRole('button', { name: /^Refresh / }));
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('Asked2');
+    });
+  });
+
   it('draws a card after the page\'s own on a page whose owner places no outlet, with the plugin\'s name and the host\'s reading', async () => {
     await mount('detail', [carded('gears')], { overview: true });
     await shownCards('gears card');
@@ -1021,4 +1256,29 @@ describe('the host\'s cards in the Overview of a resource', () => {
     expect(headings()).toEqual(['Owner facts']);
     expect(host.asks).toEqual([]);
   });
+});
+
+it('keeps the header’s menu of an object’s page open while the host reads newer facts of the object', async () => {
+  hold('first');
+  await mount('detail');
+  await openHeader();
+  const menu = screen.getByRole('menu');
+  const item = within(menu).getByRole('menuitem', { name: 'Describe cog' });
+  act(() => {
+    item.focus();
+  });
+  const names = menuNames();
+  for (let version = 2; version < 6; version++) {
+    const asked = host.asks.length;
+    hold('first', `Held first ${String(version)}`);
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+  }
+
+  expect(screen.getByRole('menu')).toBe(menu);
+  expect(document.activeElement).toBe(item);
+  expect(menuNames()).toEqual(names);
 });

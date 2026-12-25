@@ -151,6 +151,12 @@ func (s *RegistryService) ListRegistryPlugins(ctx context.Context, source string
 		return nil, err
 	}
 	plugins, err := client.ListPlugins(ctx)
+	// "Official" is Omniview's word: a registry that a person added cannot say it of its own plugins.
+	if client != s.set.pm.registryClient {
+		for i := range plugins {
+			plugins[i].Official = false
+		}
+	}
 	return plugins, registryReadError(err)
 }
 

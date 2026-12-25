@@ -25,7 +25,9 @@ export type Operation = {
   /** Stable row key: the first attempt ID for a linked run, even when history no longer holds it. */
   readonly id: string;
   readonly attempt?: { readonly id: string; readonly number: number };
-  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly resource?: string; readonly skipped: boolean };
+  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly skipped: boolean };
+  /** The one object the work is on, by its id and where it is, for work on one object: an action's title alone does not say of what. */
+  readonly resource?: string;
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
   readonly retry?: 'available' | 'requested';
   readonly title: string;

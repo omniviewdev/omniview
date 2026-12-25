@@ -26,6 +26,8 @@ import type { RegistryClient, ReleaseHistory } from './core/catalog';
 import type { InventoryEntry } from './core/types';
 import type * as Hooks from './hooks';
 import { catalogKey, watchRegistryCache } from './registry';
+// A chunk of its own: loaded here, its first load is not part of the first test that draws it.
+import './OutdatedLane';
 import { createPluginsPage, openThemeRegistry, PLUGINS_ROUTE, type PluginsPageDeps } from './PluginsPage';
 
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is
@@ -476,6 +478,51 @@ describe('registry', () => {
     expect(screen.getByLabelText('Registry plugins')).not.toHaveTextContent(CANARY);
   });
 
+  it('lends a listing to no package opened from a file, whatever ID it names', async () => {
+    const official = catalogEntry('berry', { official: true, download_count: 48200, average_rating: 4.7, review_count: 210 });
+    const registry = registryFixture({ catalog: async () => [official] });
+    await mount([inventoryEntry('berry', { archiveProvenance: { kind: 'local' } })], { entries: [], registry });
+    // The registry has answered: the list counts its listings.
+    expect(await screen.findByRole('radio', { name: 'Registry 1' })).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Official listing');
+    expect(within(detail()).queryByRole('img', { name: /downloads|out of 5 stars/ })).not.toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('downloads');
+    expect(within(detail()).getAllByRole('tab').map((tab) => tab.textContent)).toContain('Reviews');
+  });
+
+  it('says of a package the registry signed that its listing is official', async () => {
+    const official = catalogEntry('berry', { official: true });
+    const registry = registryFixture({ catalog: async () => [official] });
+    await mount([inventoryEntry('berry', { archiveProvenance: { kind: 'registry', registryID: '' } })], { entries: [], registry });
+    await waitFor(() => expect(detail()).toHaveTextContent('Official listing'));
+  });
+
+  it.each([
+    ['opened from a file', { kind: 'local' }, 'Installed from a file, not from this registry.'],
+    ['of no recorded origin', undefined, 'Installed. Where it came from is not recorded.'],
+  ])('does not show a package %s as the installed copy of the listing of its ID', async (_case, archiveProvenance, sentence) => {
+    const registry = registryFixture({
+      catalog: async () => [catalogEntry('berry', { official: true, latest_version: '2.0.0', review_count: 210, average_rating: 4.7 })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0'), publishedRelease('1.0.0')], effectiveChannel: 'stable', more: false }),
+    });
+    const installed = inventoryEntry('berry', { ...(archiveProvenance && { archiveProvenance }), metadata: { version: '1.0.0' } });
+    const { user } = await mount([installed], { entries: [], registry });
+    await screen.findByRole('radio', { name: 'Registry 1' });
+    await user.click(screen.getByRole('tab', { name: 'Reviews' }));
+    expect(screen.getByText('Reviews of the published plugin are in Registry.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Registry 1' }));
+    const row = rowOf('Berry');
+    expect(row).toHaveTextContent(sentence);
+    expect(row).toHaveTextContent('2.0.0');
+    expect(row).not.toHaveTextContent('1.0.0');
+    await waitFor(() => expect(detail().querySelector('[data-pl-part="lane"]')).toHaveTextContent(sentence));
+    expect(detail()).not.toHaveTextContent('Running');
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(await within(screen.getByRole('tabpanel')).findByText('1.0.0')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent('Installed');
+  });
+
   it('renders the README and six sections, and installs only the confirmed release', async () => {
     const plugin = catalogEntry('berry', { review_count: 210, average_rating: 4.7, download_count: 48200, repository: 'https://example.test/berry' });
     const release = publishedRelease('2.0.0', { capabilities: ['exec'], changelog: '## Changes in this release', artifact_size: 12 * 1024 * 1024, min_ide_version: '0.36.0', published_at: '2026-11-10T12:00:00Z' });
@@ -689,7 +736,7 @@ describe('registry', () => {
   it('keeps the installed package visible to the matching registry listing and confirms its update', async () => {
     const release = publishedRelease('2.0.0');
     const install = vi.fn<RegistryClient['install']>(async () => undefined);
-    const { user } = await mount([inventoryEntry('berry', { phase: 'Running', revision: 'managed-archive' })], {
+    const { user } = await mount([inventoryEntry('berry', { phase: 'Running', revision: 'managed-archive', archiveProvenance: { kind: 'registry', registryID: '' } })], {
       entries: [], registry: registryFixture({
         catalog: async () => [catalogEntry('berry')],
         releases: async () => ({ versions: [release], effectiveChannel: 'stable', more: false }),
@@ -1023,6 +1070,44 @@ describe('registry', () => {
     expect(await within(detail()).findByText('This plugin needs the “Cedar” update first.')).toBeInTheDocument();
     expect(detail()).not.toHaveTextContent('Update failed');
     expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('says which Omniview a release needs, in the host’s words, with no Retry', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/needs-newer-omniview', 'Update Omniview, then install it again, or install an earlier version of Alpha.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('Update Omniview, then install it again, or install an earlier version of Alpha.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('offers a release it cannot vouch for without calling it compatible, and says the host’s words when it is refused', async () => {
+    const install = vi.fn<RegistryClient['install']>(async () => {
+      throw wails('omniview:plugin/incompatible', 'This plugin was built for a different version of Omniview. The installed version was kept.');
+    });
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha', { latest_version: '2.0.0' })],
+      releases: async () => ({ versions: [publishedRelease('2.0.0', { compatibility_reason: 'Built for an older Omniview. It may not run here.' })], effectiveChannel: 'stable' }),
+      install,
+    }) });
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    const row = await screen.findByRole('row', { name: /2\.0\.0/ });
+    expect(row).toHaveTextContent('Built for an older Omniview. It may not run here.');
+    expect(row).not.toHaveTextContent('Compatible');
+    await user.click(within(row).getByRole('button', { name: 'Update' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Built for an older Omniview. It may not run here.');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+
+    expect(await within(detail()).findByText('This plugin was built for a different version of Omniview. The installed version was kept.')).toBeInTheDocument();
+    expect(detail()).not.toHaveTextContent('Update failed');
   });
 
   it('does not start a disabled plugin through a package change', async () => {
