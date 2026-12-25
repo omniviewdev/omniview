@@ -44,6 +44,8 @@ export type DataTableLayout = {
    * `fixed` column the width it declares. The handles of the table give a width of 800 px at the most, and the identity column one at which it is still pinned.
    */
   readonly widths?: Readonly<Record<string, number>> | undefined;
+  /** The ids of the row buttons the person added, in their order. The table does not read it: the owner of the layout turns it into `rowButtons`. */
+  readonly rowButtons?: readonly string[] | undefined;
 };
 
 /** One column of a table of `TRow`. A list of columns keeps its identity across renders: build it once, or memoize it. */
