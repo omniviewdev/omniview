@@ -228,6 +228,12 @@ func (h *Hub) Retire(plugin, connection string) {
 	h.retireExcept(plugin, connection, nil, "")
 }
 
+func (h *Hub) forgetAllowed(plugin, connection string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.forgetAllowedLocked(plugin, connection)
+}
+
 // SignInChanged is [Hub.Retire] for a new sign-in: of a connection, or, with no connection, of one datasource of a plugin that reads its sign-ins at each request.
 // Such a plugin is retired whole, and of what was heard of its sources only that datasource's is dropped.
 func (h *Hub) SignInChanged(plugin, connection, datasource string) {

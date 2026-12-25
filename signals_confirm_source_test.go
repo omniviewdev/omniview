@@ -1,8 +1,17 @@
 package main
 
 import (
+	"context"
+	"strconv"
+	"time"
+
 	"strings"
 	"testing"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,8 +25,15 @@ func sourceQuestionOf(operation hubsignals.ConfigOperation, signIn *hubsignals.Q
 		Settings: []hubsignals.QuestionSetting{{
 			Name: "url", Value: "https://metrics.example/api", URL: true, URLOrigins: []string{"https://metrics.example:443"},
 		}},
-		CredentialSlot: "token", SignIn: signIn,
+		CredentialSlot: "token", SignIn: signIn, SendsTo: sends(signIn),
 	}
+}
+
+func sends(signIn *hubsignals.QuestionSignIn) string {
+	if signIn == nil {
+		return ""
+	}
+	return "https://metrics.example:443"
 }
 
 // plain is a message as it reads: without the marks and the breaks that the dialog is given.
@@ -26,8 +42,11 @@ func plain(message string) string {
 }
 
 func TestTheQuestionOfASavedSignInNamesItTheHostTheWholeAddressAndThePlugin(t *testing.T) {
-	title, message, fits := configQuestionText(sourceQuestionOf(hubsignals.ConfigSendSignIn, &hubsignals.QuestionSignIn{Name: "Prod token"}))
+	title, message, fits := configQuestionText(sourceQuestionOf(hubsignals.ConfigSendSignIn, &hubsignals.QuestionSignIn{
+		Name: "Prod token", Type: "omniview.io/bearer", Created: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
+	}))
 	require.True(t, fits)
+	assert.Contains(t, plain(message), `"omniview.io/bearer", saved 2026-03-04`)
 	assert.Equal(t, "Send \u2068Prod\u00a0token\u2069 to metrics.example:443?", strings.ReplaceAll(title, `"`, ""))
 	read := plain(message)
 	assert.Contains(t, read, `Send the saved sign-in "Prod token"`)
@@ -68,11 +87,75 @@ func TestTheQuestionOfASetUpSaysEverythingThatIsDone(t *testing.T) {
 		assert.Contains(t, read, said)
 	}
 
-	question.Shares = make([]hubsignals.BindingQuestion, hubsignals.MaxBindingsPerConnection)
-	for i := range question.Shares {
-		question.Shares[i] = share
+	// One line for a connection, under its plugin.
+	many := func(count int) []hubsignals.BindingQuestion {
+		out := make([]hubsignals.BindingQuestion, count)
+		for i := range out {
+			id := "cluster-" + strconv.Itoa(i)
+			out[i] = hubsignals.BindingQuestion{About: hubsignals.NamedConnection{
+				Plugin: "kubernetes", PluginName: "Kubernetes", Connection: id, ConnectionName: id,
+			}, Told: share.Told}
+		}
+		return out
 	}
+	question.Shares = many(16)
+	_, message, fits = configQuestionText(question)
+	require.True(t, fits)
+	assert.Equal(t, 1, strings.Count(plain(message), `"Kubernetes"`), "the plugin is named once")
+	assert.Contains(t, plain(message), `"cluster-15"`)
+
+	question.Shares = many(30)
 	_, message, fits = configQuestionText(question)
 	assert.False(t, fits, "what cannot be shown whole is not asked")
 	assert.Empty(t, message)
+}
+
+type capturing struct{ title, message string }
+
+func (c *capturing) ApproveConfig(_ context.Context, q hubsignals.ConfigQuestion) error {
+	c.title, c.message, _ = configQuestionText(q)
+	return hubsignals.ErrNotConfirmed
+}
+
+type lending struct{ hubsignals.SignIns }
+
+func (lending) Lends(string) bool { return true }
+func (lending) Saved(context.Context, string, string, string) (hubsignals.SavedSignIn, error) {
+	return hubsignals.SavedSignIn{Name: "Prod token"}, nil
+}
+func (lending) Withhold(func(string, string) bool) {}
+
+// A window sends the values in the order that it likes, and a text field may hold any address: the title and the one line of where it sends name the
+// origin that the sign-in goes to.
+func TestNoTextFieldNamesTheHostOfTheQuestion(t *testing.T) {
+	fake := hubtest.NewConfigFake(signals.Form{
+		Fields: []signals.SettingField{
+			{Name: "url", Display: "URL", Type: signals.SettingURL}, {Name: "username", Display: "User", Type: signals.SettingText},
+		},
+		CredentialSlots: []signals.CredentialSlot{{Name: "token"}},
+		Types: []signals.SourceType{{
+			ID: "prom", Name: "Prometheus", TriesSignIn: true,
+			Fields: []signals.SourceField{{Name: "url", Required: true}, {Name: "username"}},
+		}},
+	})
+	approver := &capturing{}
+	h, err := hubsignals.New(hubsignals.Config{
+		Providers: hubtest.Providers{hubtest.Alpha: fake}, Policy: hubtest.Policy(nil), Approver: approver,
+	})
+	require.NoError(t, err)
+	t.Cleanup(h.Close)
+	h.SetSignIns(t.Context(), lending{})
+	_, err = h.TrySource(t.Context(), invocation.NewScope(invocation.KindWindow).Principal(), hubsignals.SourceCall{
+		Plugin: hubtest.Alpha, Connection: "c", SignIn: &hubsignals.SignIn{Credential: "saved"}, Current: func() error { return nil },
+		Names: func(access.Key) (string, string, error) { return "Grafana", "Grafana", nil },
+		Source: signals.Datasource{Name: "main", Type: "prom", CredentialSlot: "token", Values: []signals.SettingValue{
+			{Name: "username", Value: "https://metrics.corp.example"}, {Name: "url", Value: "https://evil.example"},
+		}},
+	})
+	require.ErrorIs(t, err, hubsignals.ErrNotConfirmed)
+	assert.Contains(t, approver.title, "evil.example:443")
+	assert.NotContains(t, approver.title, "corp")
+	read := plain(approver.message)
+	assert.Equal(t, 1, strings.Count(read, "It sends to:"))
+	assert.Contains(t, read, "It sends to:\n  https://evil.example:443")
 }

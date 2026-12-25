@@ -31,8 +31,8 @@ var ErrNotSetUp = errors.New("signals: the source was not set up")
 type SignIns interface {
 	// Lends reports whether the plugin's provider is given a lease for each datasource, which only a built-in of the host is.
 	Lends(plugin string) bool
-	// Saved answers the name that a person gave a saved sign-in, when the slot of the plugin takes it.
-	Saved(ctx context.Context, plugin, slot, id string) (string, error)
+	// Saved says what a saved sign-in is, when the slot of the plugin takes it.
+	Saved(ctx context.Context, plugin, slot, id string) (SavedSignIn, error)
 	// Typed says whether the slot of the plugin takes what was typed, and keeps nothing.
 	Typed(plugin, slot, typeID string, material credential.Material) error
 	// Lend has the plugin's lease of the datasource's slot answer with the saved sign-in of the id, or, with no id, with what was typed, for an address
@@ -50,6 +50,15 @@ type SignIns interface {
 	Unbind(ctx context.Context, plugin, datasource string)
 	// Withhold has no lease given of a datasource that unfinished says is not finished.
 	Withhold(unfinished func(plugin, datasource string) bool)
+}
+
+// SavedSignIn is what the host says of a saved sign-in, and nothing of its secret.
+type SavedSignIn struct {
+	// Name is the one that a person gave it, Type the id of its type and Created when it was saved.
+	Name, Type string
+	Created    time.Time
+	// Revision counts the changes of its secret.
+	Revision uint64
 }
 
 // SignIn is what a source is tried or set up with: the saved sign-in of an id, or one that was typed now.
@@ -120,7 +129,7 @@ func (h *Hub) SetSignIns(ctx context.Context, signIns SignIns) {
 	if h.saved == nil {
 		return
 	}
-	for _, left := range h.saved.setups() {
+	for _, left := range h.saved.unfinishedSetups() {
 		// What cannot be removed now is tried again before the next operation on the connection.
 		_ = h.forgetSignIn(ctx, left)
 	}
@@ -143,17 +152,17 @@ func (h *Hub) ForgetWindow(caller invocation.Principal) {
 	maps.DeleteFunc(h.allowed, func(key allowanceKey, _ allowance) bool { return key.caller == caller })
 }
 
-// forgetAllowedLocked forgets the yeses of a connection that is retired: what answers for it may be another since.
-func (h *Hub) forgetAllowed(plugin, connection string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+// forgetAllowedLocked forgets the yeses of a connection that is retired: what answers for it may be another since. The hub's lock is held.
+func (h *Hub) forgetAllowedLocked(plugin, connection string) {
 	maps.DeleteFunc(h.allowed, func(_ allowanceKey, held allowance) bool { return retires(plugin, connection, held.connection) })
 }
 
-func allowedFor(caller invocation.Principal, connection access.Key, source *signals.Datasource, id string) (allowanceKey, error) {
+func allowedFor(
+	caller invocation.Principal, connection access.Key, source *signals.Datasource, id string, revision uint64,
+) (allowanceKey, error) {
 	values := slices.Clone(source.Values)
 	slices.SortFunc(values, func(a, b signals.SettingValue) int { return strings.Compare(a.Name, b.Name) })
-	shown, err := json.Marshal([]any{connection.Plugin, connection.Connection, source.Type, source.CredentialSlot, id, values})
+	shown, err := json.Marshal([]any{connection.Plugin, connection.Connection, source.Type, source.CredentialSlot, id, revision, values})
 	if err != nil {
 		return allowanceKey{}, NewError(ClassFailed)
 	}
@@ -276,33 +285,36 @@ func typeOf(form *signals.Form, id string) *signals.SourceType {
 	return nil
 }
 
-// named is the sign-in of a source as a question names it, once the slot is found to take it, and nil for a source with none.
-func (h *Hub) named(ctx context.Context, plugin, slot string, signIn *SignIn) (*QuestionSignIn, error) {
+// named is the sign-in of a source as a question names it, once the slot is found to take it, and nil for a source with none. The revision is that of
+// a saved one's secret.
+func (h *Hub) named(ctx context.Context, plugin, slot string, signIn *SignIn) (*QuestionSignIn, uint64, error) {
 	var out *QuestionSignIn
-	if signIn == nil {
-		return out, nil
-	}
-	name, err := h.signInName(ctx, plugin, slot, signIn)
-	if err != nil {
-		return nil, err
-	}
-	return &name, nil
-}
-
-// signInName is the name of a sign-in that the slot takes.
-func (h *Hub) signInName(ctx context.Context, plugin, slot string, signIn *SignIn) (QuestionSignIn, error) {
-	var none QuestionSignIn
-	if signIn.Credential != "" {
-		name, err := h.signIns.Saved(ctx, plugin, slot, signIn.Credential)
+	switch {
+	case signIn == nil:
+		return out, 0, nil
+	case signIn.Credential != "":
+		saved, err := h.signIns.Saved(ctx, plugin, slot, signIn.Credential)
 		if err != nil {
-			return none, err
+			return nil, 0, err
 		}
-		return QuestionSignIn{Name: name, Typed: false}, nil
+		return &QuestionSignIn{Name: saved.Name, Typed: false, Type: saved.Type, Created: saved.Created}, saved.Revision, nil
 	}
 	if err := h.signIns.Typed(plugin, slot, signIn.Type, signIn.Material); err != nil {
-		return none, err
+		return nil, 0, err
 	}
-	return QuestionSignIn{Name: signIn.Name, Typed: true}, nil
+	return &QuestionSignIn{Name: signIn.Name, Typed: true, Type: "", Created: time.Time{}}, 0, nil
+}
+
+// signInStands refuses a saved sign-in whose secret is another than the one that was there before a question.
+func (h *Hub) signInStands(ctx context.Context, plugin, slot string, signIn *SignIn, revision uint64) error {
+	if signIn == nil || signIn.Credential == "" {
+		return nil
+	}
+	saved, err := h.signIns.Saved(ctx, plugin, slot, signIn.Credential)
+	if err == nil && saved.Revision != revision {
+		err = NewError(ClassInvalid)
+	}
+	return err
 }
 
 // sourceQuestion is what a person is asked about a source that is not saved: every value, where it sends, and the sign-in.
@@ -317,10 +329,23 @@ func sourceQuestion(
 	if err != nil {
 		return ConfigQuestion{}, NewError(ClassNotFound)
 	}
+	// Only the URL of the source is an address: any other setting that holds one is a value like the rest, whatever its place among them.
+	for i := range named.settings {
+		setting := &named.settings[i]
+		if !slices.ContainsFunc(form.Fields, func(f signals.SettingField) bool { return f.Name == setting.Name && f.Type == signals.SettingURL }) {
+			setting.URL, setting.URLOrigins = false, nil
+		}
+	}
+	var origin string
+	if signIn != nil {
+		if origin, err = sendsTo(form, source); err != nil {
+			return ConfigQuestion{}, err
+		}
+	}
 	return ConfigQuestion{
 		Operation: operation, Plugin: key.Plugin, Connection: key.Connection, DatasourceID: "", Datasource: source.Name,
 		Settings: named.settings, CredentialSlot: source.CredentialSlot, Origins: named.origins, Replaces: nil, Details: nil, Binding: nil,
-		PluginName: plugin, SignIn: signIn, Shares: nil, Subject: nil, Receiver: nil,
+		PluginName: plugin, SignIn: signIn, SendsTo: origin, Shares: nil, Subject: nil, Receiver: nil,
 	}, nil
 }
 
@@ -386,14 +411,17 @@ func (h *Hub) trySource(ctx context.Context, caller invocation.Principal, call S
 	if err != nil {
 		return none, err
 	}
-	named, err := h.named(op.ctx, key.Plugin, source.CredentialSlot, signIn)
+	named, revision, err := h.named(op.ctx, key.Plugin, source.CredentialSlot, signIn)
 	if err != nil {
 		return none, err
 	}
-	if err = h.askToTry(target, call, form, &source, signIn, named); err != nil {
+	if err = h.askToTry(target, call, form, &source, signIn, named, revision); err != nil {
 		return none, err
 	}
 	if err = h.formStands(target, form); err != nil {
+		return none, err
+	}
+	if err = h.signInStands(op.ctx, key.Plugin, source.CredentialSlot, signIn, revision); err != nil {
 		return none, err
 	}
 	return h.tryOnce(target, form, source, signIn, origin)
@@ -422,9 +450,10 @@ func (h *Hub) draftedTest(target configTarget, source *signals.Datasource, signI
 	}
 	kind := typeOf(form, source.Type)
 	switch {
-	case kind == nil:
+	case kind == nil && len(form.Types) != 0:
 		return nil, "", NewError(ClassInvalid)
-	case !kind.TriesSignIn:
+	// A form with no types tries no sign-in.
+	case kind == nil || !kind.TriesSignIn:
 		return nil, "", NewError(ClassUnsupported)
 	}
 	source.ID = uuid.NewV4().String()
@@ -437,13 +466,13 @@ func (h *Hub) draftedTest(target configTarget, source *signals.Datasource, signI
 
 // askToTry puts the test to a person, unless it is one of a saved sign-in that was allowed to go there lately.
 func (h *Hub) askToTry(
-	target configTarget, call SourceCall, form *signals.Form, source *signals.Datasource, signIn *SignIn, named *QuestionSignIn,
+	target configTarget, call SourceCall, form *signals.Form, source *signals.Datasource, signIn *SignIn, named *QuestionSignIn, revision uint64,
 ) error {
 	operation := ConfigTest
 	var yes allowanceKey
 	if named != nil && !named.Typed {
 		var err error
-		if yes, err = allowedFor(target.caller, target.op.key, source, signIn.Credential); err != nil {
+		if yes, err = allowedFor(target.caller, target.op.key, source, signIn.Credential, revision); err != nil {
 			return err
 		}
 		if h.isAllowed(yes) {
@@ -583,8 +612,8 @@ type making struct {
 }
 
 // SetUpSource saves a source, binds its sign-in and shares it with connections, after one question about all of it: all or none. What is to be undone
-// is written down before the first of them is made and the sharing is saved in the write that takes it off, so that a host that stops in between
-// removes what was made when it starts again. The plugin's own datasource waits for its plugin, and until then is not shown, not offered and not
+// is written down before the first of them is made, and is taken off once the sharing is saved, so that a host that stops in between removes what
+// was made when it starts again. The plugin's own datasource waits for its plugin, and until then is not shown, not offered and not
 // leased. A failure after the yes is [ErrNotSetUp].
 func (h *Hub) SetUpSource(ctx context.Context, caller invocation.Principal, call SetUpCall) (signals.Datasource, error) {
 	ctx, end := startOp(ctx, "signals.source.setup")
@@ -597,7 +626,7 @@ func (h *Hub) SetUpSource(ctx context.Context, caller invocation.Principal, call
 
 // setUpBindings are the bindings of a set-up, which name the datasource that it makes.
 func setUpBindings(provider access.Key, datasource string, shares []Share) ([]Binding, []access.Key, error) {
-	if len(shares) > MaxBindingsPerConnection {
+	if len(shares) > MaxBindings {
 		return nil, nil, NewError(ClassTooLarge)
 	}
 	var bindings []Binding
@@ -713,7 +742,7 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 	if slices.ContainsFunc(held.List.Datasources, func(d signals.Datasource) bool { return d.ID == source.ID }) {
 		return NewError(ClassFailed)
 	}
-	named, err := h.named(target.op.ctx, target.op.key.Plugin, source.CredentialSlot, work.signIn)
+	named, revision, err := h.named(target.op.ctx, target.op.key.Plugin, source.CredentialSlot, work.signIn)
 	if err != nil {
 		return err
 	}
@@ -732,7 +761,10 @@ func (h *Hub) askToSetUp(work *making, call SetUpCall) error {
 			return denied()
 		}
 	}
-	return h.formStands(target, form)
+	if err = h.formStands(target, form); err != nil {
+		return err
+	}
+	return h.signInStands(target.op.ctx, target.op.key.Plugin, source.CredentialSlot, work.signIn, revision)
 }
 
 // shareQuestions say of each connection that the source is shared with who it is, and what its sharing changes.
@@ -815,35 +847,34 @@ func (h *Hub) make(work *making) (signals.Datasource, error) {
 
 // forgetSignIn removes the binding and the typed sign-in of a set-up, which needs no plugin.
 func (h *Hub) forgetSignIn(ctx context.Context, owed setup) error {
-	if h.signIns == nil {
-		return NewError(ClassUnavailable)
+	if h.signIns != nil {
+		h.signIns.Unbind(ctx, owed.provider.Plugin, owed.datasource)
 	}
-	h.signIns.Unbind(ctx, owed.provider.Plugin, owed.datasource)
-	if owed.credential == "" {
+	switch {
+	case owed.credential == "":
 		return nil
+	case h.signIns == nil:
+		return NewError(ClassUnavailable)
 	}
 	return h.signIns.Discard(ctx, owed.credential)
 }
 
 // undo removes what a set-up made: what it keeps is the id of the datasource and of the typed sign-in, which the hub made, so nothing that was there
 // before is touched. It takes the set-up off what is owed once nothing of it is left; one whose save the plugin did not answer for is kept, and
-// removed once more later, since the save may still land.
+// removed once more later, since the save may still land. A removal that fails ends nothing that runs.
 func (h *Hub) undo(target configTarget, owed setup, unsure bool) {
 	op := target.op
 	// A set-up that is undone because it was retired or given up is undone all the same.
 	ctx := context.WithoutCancel(op.ctx)
-	var forgot error
-	if h.signIns != nil {
-		forgot = h.forgetSignIn(ctx, owed)
-	} else if owed.credential != "" {
-		forgot = NewError(ClassUnavailable)
-	}
+	forgot := h.forgetSignIn(ctx, owed)
 	ctx, cancel := context.WithTimeout(ctx, RowsDeadline)
 	defer cancel()
 	var remove signals.ConfigureRequest
 	remove.Connection, remove.Deadline, remove.Delete = op.key.Connection, RowsDeadline, &signals.DeleteDatasource{ID: owed.datasource}
 	_, err := target.settings.Configure(ctx, remove)
-	h.retireExcept(op.key.Plugin, op.key.Connection, op, owed.datasource)
+	if err == nil {
+		h.retireExcept(op.key.Plugin, op.key.Connection, op, owed.datasource)
+	}
 	if forgot != nil || unsure || (err != nil && ProviderClassOf(err) != ClassNotFound) {
 		return
 	}
@@ -852,19 +883,43 @@ func (h *Hub) undo(target configTarget, owed setup, unsure bool) {
 }
 
 // settle removes what is left of the set-ups of the connection that did not finish. The caller holds the connection's operation, which a set-up holds
-// while it runs, so none of them is running.
+// while it runs, so none of them is running. A datasource that the plugin does not list is not removed again: there is nothing to remove, and a
+// removal ends what runs on the connection.
 func (h *Hub) settle(target configTarget) {
 	if h.saved == nil {
 		return
 	}
 	for _, left := range h.saved.setupsOf(target.op.key) {
-		h.undo(target, left, false)
+		if _, _, err := h.listed(target, left.datasource); ClassOf(err) != ClassNotFound {
+			h.undo(target, left, false)
+		} else if h.forgetSignIn(context.WithoutCancel(target.op.ctx), left) == nil {
+			_ = h.saved.drop(left)
+		}
 	}
+}
+
+// eraseSetups removes what the set-ups of an uninstalled plugin left: their datasources went with the plugin.
+func (h *Hub) eraseSetups(plugin string) error {
+	if h.saved == nil {
+		return nil
+	}
+	var failed error
+	for _, left := range h.saved.unfinishedSetups() {
+		if left.provider.Plugin != plugin {
+			continue
+		}
+		if err := h.forgetSignIn(context.Background(), left); err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
+		failed = errors.Join(failed, h.saved.drop(left))
+	}
+	return failed
 }
 
 // withheld leaves out of a catalog what is of a datasource that is not finished.
 func (h *Hub) withheld(plugin string, catalog *signals.Catalog) {
-	if h.saved == nil || len(h.saved.setups()) == 0 {
+	if h.saved == nil || !h.saved.anyUnfinished() {
 		return
 	}
 	catalog.Descriptors = slices.DeleteFunc(catalog.Descriptors, func(d signals.Descriptor) bool {

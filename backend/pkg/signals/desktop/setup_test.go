@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,8 +30,8 @@ type lender struct {
 }
 
 func (l *lender) Lends(string) bool { return true }
-func (l *lender) Saved(context.Context, string, string, string) (string, error) {
-	return "Prod token", nil
+func (l *lender) Saved(context.Context, string, string, string) (hub.SavedSignIn, error) {
+	return hub.SavedSignIn{Name: "Prod token"}, nil
 }
 func (l *lender) Typed(string, string, string, credential.Material) error { return nil }
 func (l *lender) Lend(_, _, _, origin, id, _ string, material credential.Material) (func(), error) {
@@ -203,4 +205,18 @@ func TestAWindowThatClosesDuringATestEndsItsLease(t *testing.T) {
 	_, err := d.service.TrySource(ctx, trySaved)
 	require.Error(t, err)
 	assert.Zero(t, d.lender.open)
+}
+
+func TestASetUpTooLongToShowSaysWhatToDo(t *testing.T) {
+	d := newSources(t)
+	ctx, _ := d.windows.window(t)
+	d.person.cannot = hub.ErrQuestionTooLong
+	var share []string
+	for i := range 30 {
+		share = append(share, `{"about":{"pluginId":"beta","connection":"cluster-`+strconv.Itoa(i)+`"},"values":[]}`)
+	}
+	_, err := d.service.SetUpSource(ctx, strings.Replace(setUpTyped, `"share":[`, `"share":[`+strings.Join(share, ",")+",", 1))
+	code, detail := problem(t, err)
+	assert.Equal(t, "RESOURCE_LIMIT", code)
+	assert.Contains(t, detail, "Set it up with fewer connections, then share it with the others one at a time.")
 }

@@ -38,6 +38,9 @@ type QuestionSignIn struct {
 	Name string
 	// Typed says that it was typed now, and is not a saved one.
 	Typed bool
+	// Type and Created are of a saved one, and tell it from another of the same name, which a page can give.
+	Type    string
+	Created time.Time
 }
 
 // NamedConnection is a connection with the names that a person knows it and its plugin by.
@@ -143,6 +146,9 @@ type ConfigQuestion struct {
 	PluginName string
 	// SignIn is the sign-in that a source is tried or set up with, and nil for none.
 	SignIn *QuestionSignIn
+	// SendsTo is the one origin that a sign-in goes to, which the lease of the test is opened for, and empty with no sign-in. It is the URL of the
+	// source and never an address that another setting holds.
+	SendsTo string
 	// Shares are the connections that are told of their resources to a source that is set up.
 	Shares []BindingQuestion
 	// Subject is set for a preview of a subject of another plugin's connection, and names it. Receiver is then set too,
@@ -177,7 +183,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 	question := ConfigQuestion{
 		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "",
 		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
-		PluginName: "", SignIn: nil, Shares: nil,
+		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource

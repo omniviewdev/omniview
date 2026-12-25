@@ -2,7 +2,10 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
@@ -12,15 +15,37 @@ import (
 const (
 	sentenceNotSetUp     = "The source was not set up. Anything that was begun of it is removed, now or when the plugin next answers."
 	sentenceSetUpTooLong = "This source and its connections are too long to show whole in a question, so nothing was set up. " +
-		"Share it with fewer connections, or make its settings shorter."
+		"Set it up with fewer connections, then share it with the others one at a time."
 )
+
+// secretFields are the fields of a typed sign-in, by name. Every rendering of them is a fixed word, whatever the verb and the encoder, as those of
+// the credential service's material are.
+type secretFields struct{ values map[string]string }
+
+const redactedFields = "[REDACTED]"
+
+// Format writes the fixed word.
+func (secretFields) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, redactedFields) }
+
+// MarshalJSON writes the fixed word.
+func (secretFields) MarshalJSON() ([]byte, error) { return []byte(`"` + redactedFields + `"`), nil }
+
+// UnmarshalJSON reads an object of text values. Its error says nothing of what it found, which is the secret.
+func (f *secretFields) UnmarshalJSON(data []byte) error {
+	var values map[string]string
+	if json.Unmarshal(data, &values) != nil {
+		return classError(hub.ClassInvalid)
+	}
+	f.values = values
+	return nil
+}
 
 // signInRequest is a saved sign-in, by the id of its credential, or one that was typed now, by its type, name and fields.
 type signInRequest struct {
-	Credential string            `json:"credential"`
-	Type       string            `json:"type"`
-	Name       string            `json:"name"`
-	Material   map[string]string `json:"material"`
+	Credential string       `json:"credential"`
+	Type       string       `json:"type"`
+	Name       string       `json:"name"`
+	Material   secretFields `json:"material"`
 }
 
 type trySourceRequest struct {
@@ -57,7 +82,7 @@ func (s *Service) source(
 		Names: func(key access.Key) (string, string, error) { return s.config.Names(ctx, key.Plugin, key.Connection) },
 	}
 	if signIn != nil {
-		out.SignIn = hub.NewSignIn(signIn.Credential, signIn.Type, signIn.Name, signIn.Material)
+		out.SignIn = hub.NewSignIn(signIn.Credential, signIn.Type, signIn.Name, signIn.Material.values)
 	}
 	return out, nil
 }

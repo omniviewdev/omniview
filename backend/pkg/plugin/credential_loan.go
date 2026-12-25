@@ -148,33 +148,34 @@ func (s *DatasourceSignIns) Lends(pluginID string) bool {
 	return s.pm.takesBuiltinCredentials(pluginID)
 }
 
-// Saved answers the label of the credential, when the slot of the plugin takes it.
-func (s *DatasourceSignIns) Saved(ctx context.Context, pluginID, slot, id string) (string, error) {
+// Saved says what the credential is, when the slot of the plugin takes it.
+func (s *DatasourceSignIns) Saved(ctx context.Context, pluginID, slot, id string) (hubsignals.SavedSignIn, error) {
+	var none hubsignals.SavedSignIn
 	ctx = keycustody.WithoutPrompts(ctx)
 	if err := s.pm.CheckCredentialBinding(ctx, pluginID, slot, credentialhost.CredentialID(id)); err != nil {
-		return "", signInError(err)
+		return none, signInError(err)
 	}
 	stored, err := s.stored()
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	entered, err := stored.List(ctx)
 	if err != nil {
-		return "", signInError(err)
+		return none, signInError(err)
 	}
 	if issued := s.pm.IssuedCredentials(); issued != nil && isIssuedID(credentialhost.CredentialID(id)) {
 		recipe, infoErr := issued.Info(ctx, credentialhost.CredentialID(id))
 		if infoErr != nil {
-			return "", signInError(infoErr)
+			return none, signInError(infoErr)
 		}
-		return recipe.Label, nil
+		return hubsignals.SavedSignIn{Name: recipe.Label, Type: recipe.Type, Created: recipe.Created, Revision: 0}, nil
 	}
 	for _, info := range entered {
 		if string(info.ID) == id {
-			return info.Label, nil
+			return hubsignals.SavedSignIn{Name: info.Label, Type: info.Type, Created: info.Created, Revision: info.Revision}, nil
 		}
 	}
-	return "", hubsignals.NewError(hubsignals.ClassNotFound)
+	return none, hubsignals.NewError(hubsignals.ClassNotFound)
 }
 
 // Typed holds what was typed to its type and to the slot, and keeps nothing.

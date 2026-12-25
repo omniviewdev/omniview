@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -125,19 +126,21 @@ type loan struct {
 
 // signIns is the host's side of the sign-ins in a test.
 type signIns struct {
-	mu       sync.Mutex
-	lends    bool
-	saved    map[string]string
-	bound    map[string]string
-	loans    []*loan
-	withheld func(string, string) bool
+	mu    sync.Mutex
+	lends bool
+	saved map[string]string
+	// revisions counts the changes of the secret of a saved sign-in.
+	revisions map[string]uint64
+	bound     map[string]string
+	loans     []*loan
+	withheld  func(string, string) bool
 	// at says what a step does beside its work: "keep" and "bind" may fail or end the run of the host.
 	at    func(step string) error
 	asked int
 }
 
 func newSignIns() *signIns {
-	return &signIns{lends: true, saved: map[string]string{savedSignIn: "Prod token", otherSignIn: "Other token"}, bound: map[string]string{}}
+	return &signIns{lends: true, saved: map[string]string{savedSignIn: "Prod token", otherSignIn: "Other token"}, revisions: map[string]uint64{}, bound: map[string]string{}}
 }
 
 func (s *signIns) step(name string) error {
@@ -149,15 +152,18 @@ func (s *signIns) step(name string) error {
 
 func (s *signIns) Lends(string) bool { return s.lends }
 
-func (s *signIns) Saved(_ context.Context, _, _, id string) (string, error) {
+// signedIn is when each saved sign-in of a test was saved.
+var signedIn = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+
+func (s *signIns) Saved(_ context.Context, _, _, id string) (hub.SavedSignIn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.asked++
 	name, found := s.saved[id]
 	if !found {
-		return "", hub.NewError(hub.ClassNotFound)
+		return hub.SavedSignIn{}, hub.NewError(hub.ClassNotFound)
 	}
-	return name, nil
+	return hub.SavedSignIn{Name: name, Type: credential.TypeBearer, Created: signedIn, Revision: s.revisions[id]}, nil
 }
 
 func (s *signIns) Typed(_, _, typeID string, material credential.Material) error {
@@ -351,7 +357,7 @@ func (d *drafting) nothingLeft(t *testing.T) {
 	assert.NotContains(t, d.signIns.saved, "new-sign-in", "typed sign-in")
 	assert.Equal(t, "Prod token", d.signIns.saved[savedSignIn], "a saved sign-in is never removed")
 	assert.Empty(t, d.bindings(t), "sharing")
-	assert.NotContains(t, string(d.docs.held["routes"]), `"setups"`, "nothing is owed")
+	assert.NotContains(t, string(d.docs.held["setups"]), `"datasource"`, "nothing is owed")
 }
 
 func TestASavedSignInIsNotSentWithoutAYes(t *testing.T) {
@@ -378,7 +384,7 @@ func TestASavedSignInAsksWithTheAddressAndThePluginAndIsLentForTheCall(t *testin
 	require.Len(t, d.person.got, 1)
 	question := d.person.got[0]
 	assert.Equal(t, hub.ConfigSendSignIn, question.Operation)
-	assert.Equal(t, &hub.QuestionSignIn{Name: "Prod token", Typed: false}, question.SignIn)
+	assert.Equal(t, &hub.QuestionSignIn{Name: "Prod token", Typed: false, Type: credential.TypeBearer, Created: signedIn}, question.SignIn)
 	assert.Equal(t, "Grafana alpha", question.PluginName)
 	require.Len(t, question.Settings, 1)
 	assert.Equal(t, sourceURL, question.Settings[0].Value)
@@ -755,7 +761,7 @@ func TestASetUpSavesBindsAndSharesAfterOneQuestion(t *testing.T) {
 			switch name {
 			case "saved":
 				assert.Equal(t, map[string]string{made.ID: savedSignIn}, d.signIns.bound)
-				assert.Equal(t, &hub.QuestionSignIn{Name: "Prod token", Typed: false}, question.SignIn)
+				assert.Equal(t, &hub.QuestionSignIn{Name: "Prod token", Typed: false, Type: credential.TypeBearer, Created: signedIn}, question.SignIn)
 			case "typed":
 				assert.Equal(t, map[string]string{made.ID: "new-sign-in"}, d.signIns.bound)
 				assert.Equal(t, "typed one", d.signIns.saved["new-sign-in"])
@@ -764,8 +770,8 @@ func TestASetUpSavesBindsAndSharesAfterOneQuestion(t *testing.T) {
 				assert.Nil(t, question.SignIn)
 			}
 			require.Empty(t, d.signIns.lent())
-			assert.NotContains(t, string(d.docs.held["routes"]), `"setups"`)
-			assert.NotContains(t, string(d.docs.held["routes"]), "typed-token-value")
+			assert.NotContains(t, string(d.docs.held["setups"]), `"datasource"`)
+			assert.NotContains(t, string(d.docs.held["setups"])+string(d.docs.held["routes"]), "typed-token-value")
 			assert.False(t, d.signIns.withheld(hubtest.Alpha, made.ID))
 			assert.Equal(t, []signals.Datasource{made}, d.list(t))
 		})
@@ -791,10 +797,8 @@ func TestAPartThatFailsUndoesTheOthers(t *testing.T) {
 		},
 		"binding": func(d *drafting) { d.signIns.at = failAt("bind", broken) },
 		"sharing": func(d *drafting) {
-			writes := 0
 			d.start(t, switched{documents: d.docs, save: func(name string, document []byte) error {
-				// The first write is what is owed, and the second the sharing.
-				if writes++; writes == 2 {
+				if name == "routes" {
 					return broken
 				}
 				return d.docs.Save(name, document)
@@ -904,30 +908,38 @@ func TestACrashAfterEachStepIsCleanedAtTheNextStart(t *testing.T) {
 			for _, datasource := range left {
 				assert.True(t, d.signIns.withheld(hubtest.Alpha, datasource.ID), "and it is not leased")
 			}
-			assert.Contains(t, string(d.docs.held["routes"]), `"setups"`, "the plugin's datasource waits for the plugin")
+			assert.Contains(t, string(d.docs.held["setups"]), `"datasource"`, "the plugin's datasource waits for the plugin")
 
 			d.found[hubtest.Alpha] = provider
 			require.Empty(t, d.list(t))
 			d.nothingLeft(t)
 		})
 	}
-	t.Run("everything was done", func(t *testing.T) {
-		d := newDrafting(t)
-		writes := 0
-		d.start(t, switched{documents: d.docs, save: func(name string, document []byte) error {
-			err := d.docs.Save(name, document)
-			if writes++; writes == 2 {
-				panic(crash{})
-			}
-			return err
-		}})
-		require.PanicsWithValue(t, crash{}, func() { _, _ = d.setUp(t, typed(), shares()) })
-		d.start(t, d.docs)
-		require.Len(t, d.list(t), 1)
-		require.Len(t, d.bindings(t), 1)
-		require.Contains(t, d.signIns.saved, "new-sign-in")
-		require.Len(t, d.signIns.bound, 1)
-	})
+	// Cut after the sharing was written, before and after the entry was taken off: the set-up was finished.
+	for name, after := range map[string]bool{"the sharing was written": false, "the entry was taken off": true} {
+		t.Run(name, func(t *testing.T) {
+			d := newDrafting(t)
+			shared := false
+			d.start(t, switched{documents: d.docs, save: func(name string, document []byte) error {
+				if name == "setups" && shared && !after {
+					panic(crash{})
+				}
+				err := d.docs.Save(name, document)
+				if name == "setups" && shared {
+					panic(crash{})
+				}
+				shared = shared || name == "routes"
+				return err
+			}})
+			require.PanicsWithValue(t, crash{}, func() { _, _ = d.setUp(t, typed(), shares()) })
+			d.start(t, d.docs)
+			assert.Contains(t, d.signIns.saved, "new-sign-in")
+			assert.Len(t, d.signIns.bound, 1)
+			require.Len(t, d.list(t), 1)
+			require.Len(t, d.bindings(t), 1)
+			assert.NotContains(t, string(d.docs.held["setups"]), d.list(t)[0].ID, "nothing is owed")
+		})
+	}
 }
 
 // What is not finished is not shown, not offered and not to be used, while its plugin cannot remove it.
@@ -1001,4 +1013,163 @@ func TestASlotOfAPluginProcessNeedsNoSignIn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "token", made.CredentialSlot)
 	require.Empty(t, d.signIns.bound)
+}
+
+// A text field may hold an address, and a window chooses the order of the values: only the URL of the source is where a sign-in goes.
+func TestTheQuestionSaysTheOneOriginThatTheSignInGoesTo(t *testing.T) {
+	for name, signIn := range map[string]*hub.SignIn{"saved": withSaved(), "typed": typed()} {
+		t.Run(name, func(t *testing.T) {
+			d := newDrafting(t)
+			source := draft("username", "https://metrics.corp.example", "url", "https://evil.example/api")
+			_, err := d.try(t, source, signIn)
+			require.NoError(t, err)
+			_, err = d.hub.SetUpSource(t.Context(), d.caller, hub.SetUpCall{SourceCall: sourceCall(source, signIn), Share: nil})
+			require.NoError(t, err)
+			require.Len(t, d.person.got, 2)
+			for _, question := range d.person.got {
+				assert.Equal(t, "https://evil.example:443", question.SendsTo)
+				for _, setting := range question.Settings {
+					if setting.Name == "username" {
+						assert.Empty(t, setting.URLOrigins, "another address is a plain value")
+						assert.False(t, setting.URL)
+					}
+				}
+			}
+			require.Equal(t, "https://evil.example:443", d.signIns.lent()[0].origin)
+		})
+	}
+}
+
+// mainRoutes is the routes document as the reader of the release before set-ups takes it: exactly what it would write, or damage.
+type mainRoutes struct {
+	Version  int `json:"version"`
+	Bindings []struct {
+		About      mainKey `json:"about"`
+		Datasource string  `json:"datasource"`
+		Told       mainKey `json:"told"`
+		Values     []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"values,omitempty"`
+	} `json:"bindings"`
+	Preferences []struct {
+		About      mainKey `json:"about"`
+		Signal     string  `json:"signal"`
+		Datasource string  `json:"datasource"`
+		Source     mainKey `json:"source"`
+	} `json:"preferences"`
+}
+
+type mainKey struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+}
+
+func requireAnOlderBuildReads(t *testing.T, document []byte) {
+	t.Helper()
+	if document == nil {
+		return
+	}
+	var read mainRoutes
+	require.NoError(t, json.Unmarshal(document, &read))
+	written, err := json.Marshal(read)
+	require.NoError(t, err)
+	require.Equal(t, string(written), string(document), "an older build takes the routes for damaged, and drops all sharing")
+}
+
+func TestAnOlderBuildReadsTheRoutesWhileASetUpIsPending(t *testing.T) {
+	d := newDrafting(t)
+	require.NoError(t, d.hub.AddBinding(t.Context(), d.caller, hub.BindCall{
+		Binding: hub.Binding{Subject: subjectKey(), Provider: alphaKey(), Datasource: "", Values: nil}, Names: pluginNames, Current: stillThere,
+	}))
+	during := false
+	d.plugin.saved = func(signals.Datasource) {
+		during = true
+		requireAnOlderBuildReads(t, d.docs.held["routes"])
+		assert.Contains(t, string(d.docs.held["setups"]), `"datasource"`, "the entry is written before anything is made")
+		panic(crash{})
+	}
+	require.PanicsWithValue(t, crash{}, func() { _, _ = d.setUp(t, withSaved(), shares()) })
+	require.True(t, during)
+	requireAnOlderBuildReads(t, d.docs.held["routes"])
+}
+
+func TestAnUninstalledPluginLeavesNoEntry(t *testing.T) {
+	d := newDrafting(t)
+	d.plugin.saved = func(signals.Datasource) { panic(crash{}) }
+	require.PanicsWithValue(t, crash{}, func() { _, _ = d.setUp(t, typed(), shares()) })
+	d.start(t, switched{documents: d.docs, save: nil})
+	require.NoError(t, d.hub.EraseSaved(hubtest.Alpha))
+	assert.NotContains(t, string(d.docs.held["setups"]), `"datasource"`)
+	assert.NotContains(t, d.signIns.saved, "new-sign-in")
+}
+
+func TestAYesDoesNotOutliveTheSecret(t *testing.T) {
+	d := newDrafting(t)
+	again := func() int {
+		before := len(d.person.got)
+		_, err := d.try(t, draft(), withSaved())
+		require.NoError(t, err)
+		return len(d.person.got) - before
+	}
+	require.Equal(t, 1, again())
+	d.signIns.revisions[savedSignIn]++
+	require.Equal(t, 1, again(), "another secret under the same id")
+	require.Zero(t, again())
+	d.hub.RetireOffLock(hubtest.Alpha, "")
+	require.Equal(t, 1, again(), "a retirement that is told off a lock")
+
+	d.signIns.revisions[savedSignIn]++
+	d.person.during = func(context.Context, hub.ConfigQuestion) { d.signIns.revisions[savedSignIn]++ }
+	lent := len(d.signIns.lent())
+	_, err := d.try(t, draft(), withSaved())
+	require.Error(t, err, "replaced while the question stood")
+	require.Len(t, d.signIns.lent(), lent)
+}
+
+func TestATypelessFormTriesNoSignIn(t *testing.T) {
+	d := newDrafting(t)
+	form := typedForm()
+	form.Types = nil
+	d.found[hubtest.Alpha] = newStore(form)
+	source := draft()
+	source.Type = ""
+	_, err := d.try(t, source, withSaved())
+	require.Equal(t, hub.ClassUnsupported, hub.ClassOf(err))
+	require.Empty(t, d.person.got)
+}
+
+// A person with many clusters shares a source with all of them that the question can show: each connection is one line under its plugin.
+func TestASetUpSharesWithManyConnections(t *testing.T) {
+	d := newDrafting(t)
+	var share []hub.Share
+	for i := range 30 {
+		share = append(share, hub.Share{Subject: access.Key{Plugin: hubtest.Beta, Connection: "cluster-" + strconv.Itoa(i)}, Values: nil})
+	}
+	_, err := d.setUp(t, withSaved(), share)
+	require.NoError(t, err)
+	require.Len(t, d.person.got[0].Shares, 30)
+}
+
+// A datasource that cannot be removed is tried again at each operation, which ends nothing that runs.
+func TestAnEntryThatCannotBeRemovedRetiresNothing(t *testing.T) {
+	d := newDrafting(t)
+	d.plugin.saved = func(signals.Datasource) { panic(crash{}) }
+	require.PanicsWithValue(t, crash{}, func() { _, _ = d.setUp(t, withSaved(), shares()) })
+	d.plugin.saved = nil
+	d.plugin.remove = func(string) error { return errors.New("cannot") }
+	d.start(t, d.docs)
+	retired := 0
+	d.hub.OnRetired(func(string, string) { retired++ })
+	d.list(t)
+	d.list(t)
+	require.Zero(t, retired)
+
+	// The plugin says that the removal failed and has it no longer: the entry goes.
+	d.plugin.mu.Lock()
+	d.plugin.held = nil
+	d.plugin.mu.Unlock()
+	d.list(t)
+	require.NotContains(t, string(d.docs.held["setups"]), `"datasource"`)
+	require.Zero(t, retired)
 }

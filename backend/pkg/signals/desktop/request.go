@@ -381,7 +381,7 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 	case "params":
 		limit = signals.MaxRecipeParams
 	case "share":
-		limit = hub.MaxBindingsPerConnection
+		limit = hub.MaxBindings
 	}
 	for count := 0; s.decoder.More(); count++ {
 		if count == limit {

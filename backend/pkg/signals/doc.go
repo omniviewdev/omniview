@@ -63,8 +63,8 @@
 // keeps these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
 //
 // [Hub.TrySource] and [Hub.SetUpSource] are for a source that is not saved. A sign-in reaches it only through the host's port ([SignIns]): no message holds a
-// secret. [Hub.SetUpSource] is all or none: what it is about to make is written with the saved routes before it makes it, and the write that saves the sharing
-// takes that off. What a set-up that did not finish left is removed, as far as that needs no plugin, by [Hub.SetSignIns] at the start, and the plugin's datasource
+// secret. [Hub.SetUpSource] is all or none: what it is about to make is written down, in a document beside the saved routes, before it makes it, and is taken off
+// once the sharing is saved. What a set-up that did not finish left is removed, as far as that needs no plugin, by [Hub.SetSignIns] at the start, and the plugin's datasource
 // before the next operation on its connection; until then it is not listed, offered or leased.
 //
 // # Health
