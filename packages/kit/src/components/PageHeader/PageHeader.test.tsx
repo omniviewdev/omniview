@@ -9,7 +9,7 @@ import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { STALE_GRACE_MS } from '../StaleIndicator';
-import { PageHeader, PageTileProvider, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
+import { PageHeader, PageLiveProvider, PageTileProvider, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
 const header = (props: Partial<PageHeaderProps> = {}) => (
@@ -1444,5 +1444,41 @@ describe('the path in WebKit', () => {
   it('makes each part that goes somewhere a Tab stop', () => {
     render(<PageHeader title="Main" level={2} path={[{ label: 'Sources', onSelect: () => undefined }, { label: 'Main' }]} />);
     expect(screen.getByRole('button', { name: 'Sources' }).getAttribute('tabindex')).toBe('0');
+  });
+});
+
+describe('the choice of how live the page is', () => {
+  const chosen = vi.fn();
+  const choice = {
+    label: 'Live metrics',
+    value: 'normal',
+    options: [{ id: 'normal', label: 'Normal', face: 'Live' }, { id: 'off', label: 'Off', face: 'Off' }],
+    onChange: chosen,
+  };
+  const withChoice = (props: Partial<PageHeaderProps> = {}) => <PageLiveProvider choice={choice}>{header(props)}</PageLiveProvider>;
+  const refresh: PageHeaderCommands = { utility: { id: 'refresh', label: 'Refresh Pods', onSelect: () => undefined } };
+
+  it('stands before Refresh, says what is chosen, and offers the others in a menu', async () => {
+    render(withChoice({ commands: refresh }));
+    const control = screen.getByRole('button', { name: 'Live' });
+
+    expect([...screen.getByRole('group', { name: 'Pods commands' }).querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Live', 'Refresh Pods']);
+    expect(control.getAttribute('data-ov-tip')).toBe('Live metrics: Normal');
+    await act(async () => {
+      fireEvent.click(control);
+    });
+    expect(screen.getByRole('menuitemradio', { name: 'Normal' }).getAttribute('aria-checked')).toBe('true');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Off' }));
+    });
+    expect(chosen).toHaveBeenCalledWith('off');
+  });
+
+  it('is on no header without a choice to offer, and on no header below the page\'s own', () => {
+    const { rerender } = render(header({ commands: refresh }));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+
+    rerender(withChoice({ level: 2 }));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
   });
 });
