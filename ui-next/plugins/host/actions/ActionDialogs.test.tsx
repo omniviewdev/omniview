@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { NoticesProvider, type NoticesBindings } from '../../../shell/notices/context';
+import { NoticesProvider } from '../../../shell/notices/context';
+import type { NoticesBindings } from '../../../shell/notices/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionNames } from '../connectionName';
 import { ActionDialogs } from './ActionDialogs';
@@ -157,7 +158,8 @@ it('draws a tab in a result as the space it stands for', async () => {
 
 it('says a result with nothing to show in a quiet notice, and opens no dialog', async () => {
   const notify = vi.fn();
-  const { runner, action } = setup(undefined, { store: { notify } } as unknown as NoticesBindings);
+  const bindings = { store: { notify } } as unknown as NoticesBindings;
+  const { runner, action } = setup(undefined, bindings);
   native.callHostAction.mockResolvedValue({ kind: 'null' });
   await act(async () => runner.runAction(action));
   expect(screen.queryByRole('dialog')).toBeNull();
