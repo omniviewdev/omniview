@@ -1,5 +1,5 @@
 import { Events } from '@omniviewdev/runtime/runtime';
-import { addressKey, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, exactBody, type ResourceRecord, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import { accessActions, Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
@@ -56,7 +56,7 @@ export type ActionHost = {
 /**
  * The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and what has become of it. `current` follows the object: it holds while the page
  * stands where it stood (the tab, visit, plugin load and connection, covered or not) and shows no other object, whatever version of this one it reads. `replaced` says that another object of the same name
- * stands there.
+ * stands there. `baseAt` is the whole body of the record as it was published, where that was read at `revision`.
  */
 export type AppliedRecord = {
   readonly tabId: TabId;
@@ -64,6 +64,7 @@ export type AppliedRecord = {
   readonly subject: Extract<SubjectV1, { readonly kind: 'resource' }>;
   readonly current: () => boolean;
   readonly replaced: () => boolean;
+  readonly baseAt: (revision: string) => Value | undefined;
 };
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -784,8 +785,14 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         return stands() && shown?.kind === 'resource' && !sameReference(shown.reference, subject.reference) ? shown.reference : undefined;
       };
 
+      const { instance } = page;
       return Object.freeze({
         tabId: live.tabId, visit: live.visit, subject,
+        baseAt: (revision: string) => {
+          // A page that publishes the object of an action publishes the record it shows of it with it (`pages.ts`).
+          const record = (instance as { readonly record?: ResourceRecord } | undefined)?.record;
+          return record?.sourceRevision === revision && record.coverage.kind === 'complete' ? exactBody(record) : undefined;
+        },
         current: () => stands() && other() === undefined,
         replaced: () => {
           const shown = other();

@@ -1,3 +1,4 @@
+import type { Value } from '@omniviewdev/runtime/ui/v2';
 import { APPLY_ACTION, type PageApplyAdmission, type PageApplyAsk } from '../loader/pageApplyGate';
 import type { AppliedRecord } from './actions/host';
 import type { PageFacts } from './context';
@@ -18,6 +19,21 @@ function onScreen(facts: PageFacts | undefined, record: AppliedRecord | undefine
 }
 
 /**
+ * The page's document with, beside it, the object as the window showed it at the revision the document was made of: what tells the host the edit from what the cluster wrote since. It is the window's word
+ * alone: what a page sends under that name is dropped. An edit of a revision that the window does not show goes as it is, and the host then takes it only if the object is still at that revision.
+ */
+function shownWith(input: Value, record: AppliedRecord): Value {
+  if (input.kind !== 'map') {
+    return input;
+  }
+
+  const { base: _claimed, ...own } = input.value;
+  const revision = own.expectedRevision;
+  const base = revision?.kind === 'string' ? record.baseAt(revision.value) : undefined;
+  return Object.freeze({ kind: 'map', value: Object.freeze(base === undefined ? own : { ...own, base }) });
+}
+
+/**
  * The window's admission of a page's apply (`../loader/pageApplyGate.ts`). The window decides it from what it drew and what the page published, never from what the page says: the page on screen is a page of
  * the plugin, read in a connection the window verified, and the page's request names exactly the record that page published as its instance, verified as an invocation of the page's own action is. The request
  * that leaves the window is built here, from the window's own record and the loader's copy of the document. A page in the background, held, or moved on to another record is refused. `current` then follows the
@@ -33,7 +49,7 @@ export function admitPageApply(shown: PageApplyWindow, pluginID: string, ask: Pa
     return undefined;
   }
 
-  const request = Object.freeze({ route: Object.freeze({ connection }), action: APPLY_ACTION, reference: record.subject.reference, input: ask.input });
+  const request = Object.freeze({ route: Object.freeze({ connection }), action: APPLY_ACTION, reference: record.subject.reference, input: shownWith(ask.input, record) });
   return Object.freeze({
     request,
     current: () => onScreen(shown.facts(), record, pluginID, connection) && record.current(),

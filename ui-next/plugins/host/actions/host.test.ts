@@ -968,6 +968,24 @@ it('withdraws a sent apply when the page moves while the person is asked, and an
   }
 });
 
+it('sends beside the edit the object as the page was shown it at the revision the edit was made of, and never the page\'s own word for it', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  // As a page publishes its object: the record it shows goes with the target.
+  const shown = Object.assign(record('a'), { record: { sourceRevision: 'r1', body: { ready: 1 }, coverage: { kind: 'complete' } } });
+  actions.publish({}, place, { instance: shown, current: () => true });
+  const asked = apply();
+  const forged = { ...asked, input: { kind: 'map', value: { ...asked.input.value, base: { kind: 'map', value: {} } } } };
+  await runPageRequest(owner.id, forged, new AbortController().signal, send);
+  const earlier = { kind: 'map', value: { expectedRevision: { kind: 'string', value: 'r0' } } };
+  await runPageRequest(owner.id, { ...asked, input: earlier }, new AbortController().signal, send);
+  expect(sent).toEqual([
+    expect.objectContaining({ input: { kind: 'map', value: { ...asked.input.value, base: { kind: 'map', value: { ready: { kind: 'int64', value: '1' } } } } } }),
+    // The window was not shown what that one was made of: it says nothing of it.
+    expect.objectContaining({ input: earlier }),
+  ]);
+});
+
 /** A sent apply whose question is open, and the window's own record of the object published under it. */
 async function openQuestion() {
   const harness = applyWindow();

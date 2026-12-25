@@ -219,6 +219,8 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         input: { kind: 'map', value: {
           object: document,
           expectedRevision: { kind: 'string', value: revision },
+          // The object as it was read: what tells the edit from what changes before the host reads it.
+          base: exactBody(now.record),
           // The form the draft was read in: the host refuses the object read in another one.
           representation: { kind: 'map', value: { id: { kind: 'string', value: id }, revision: { kind: 'string', value: form_ } } },
         } },
@@ -291,7 +293,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       const { code, detail } = parseAppError(error);
       setStep(EDITING);
       if (code === 'CONFLICT') {
-        setProblem({ message: `The object changed since you read it. Your draft is kept: review it again. ${detail}`, since: exactBody(latest.record) });
+        setProblem({ message: `${detail} Your draft is kept.`, since: exactBody(latest.record) });
         refresh();
       } else {
         setProblem({ message: `The change could not be reviewed: ${detail}` });

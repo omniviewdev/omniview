@@ -1,7 +1,9 @@
 package actions
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"slices"
 
@@ -10,6 +12,107 @@ import (
 
 // applyMovedSentence closes a question of an apply that the object no longer answers.
 const applyMovedSentence = "The object changed. Review again."
+
+// applyUnreadSentence is said of an apply whose object could not be read: nothing was sent.
+const applyUnreadSentence = "The resource could not be read, so nothing was saved."
+
+func applyMoved() error { return resourcev2.NewError(applyConflictCode, applyMovedSentence) }
+
+// ApplyUnsaved is a failure to read the object, or to check the write, before it was sent, as every caller can read it: one that goes by the class alone takes a timeout or a lost connection for
+// a write that may have been made. A class that already says that nothing was written, and a cancellation, stay what they are.
+func ApplyUnsaved(err error) error {
+	switch resourcev2.ErrorCode(err) {
+	case applyConflictCode, actionForbiddenCode, "UNAUTHORIZED", "NOT_FOUND", "UNSUPPORTED", "INVALID_REQUEST", "RESOURCE_LIMIT", actionResetRequired, actionDeclinedCode, actionCancelledCode:
+		return err
+	}
+	if err == nil || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return invalidApply(applyUnreadSentence)
+}
+
+// onto is the edit as it stands on the object as it was just read. An edit of that very revision is taken as it is. One of an earlier revision is put onto
+// it, told apart from what changed since by the object as the caller read it: a place the edit changed must still hold what was read there. A cluster
+// writes status at any moment, so a person's click is often a revision behind.
+func onto(plan ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest) (resourcev2.MutationRequest, error) {
+	if *draft.ExpectedRevision == plan.StoredRevision {
+		return draft, nil
+	}
+	edited, ok := rebase(params.Map[applyBaseParam], plan.Stored, draft.Input)
+	if !ok {
+		return draft, applyMoved()
+	}
+	draft.Input, draft.ExpectedRevision = edited, new(plan.StoredRevision)
+	return draft, nil
+}
+
+// applyQuestion is one write as it is to be asked about: the request on the object as it was read, the write made of it, and its change list.
+type applyQuestion struct {
+	request resourcev2.MutationRequest
+	write   applyWrite
+	review  applyReview
+}
+
+// questionOf makes the question of the edit on the object of the plan, or says why nobody is asked.
+func questionOf(plan ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest) (applyQuestion, error) {
+	var question applyQuestion
+	request, err := onto(plan, params, draft)
+	if err != nil {
+		return question, err
+	}
+	question.request, question.write = request, applyWriteOf(plan, request)
+	// As after the yes (see settleApply): of a newer version the host cannot say what a write-only value holds.
+	if *request.ExpectedRevision != *draft.ExpectedRevision && setsWriteOnly(plan.WriteOnly, question.write.sent) {
+		return question, applyMoved()
+	}
+	question.review.sent = question.write.diff(plan)
+	if refusal := cmp.Or(ownedRefusal(plan, request.Input), WriteOnlyRefusal(plan.WriteOnly, plan.Stored, question.write.sent.Patch), question.review.sent.refusal()); refusal != "" {
+		return question, invalidApply(refusal)
+	}
+	return question, nil
+}
+
+// questionAnew makes the question again where the object has moved since the plan read it, and says whether it has.
+func questionAnew(ctx context.Context, plan *ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest, question *applyQuestion) (bool, error) {
+	record, err := rereadApply(ctx, *plan)
+	if err != nil {
+		return false, ApplyUnsaved(err)
+	}
+	if *record.SourceRevision == plan.StoredRevision {
+		return false, nil
+	}
+	if record.Representation != plan.Representation {
+		return false, applyMoved()
+	}
+	plan.Stored, plan.StoredRevision = record.Body, *record.SourceRevision
+	*question, err = questionOf(*plan, params, draft)
+	return true, err
+}
+
+// dryRunQuestion asks the plugin about the write. A dry run that answers a conflict of an object that has moved since it was read is made again on the
+// object as it then is, and so is the question.
+func dryRunQuestion(ctx context.Context, plan *ApplyPlan, params resourcev2.Value, draft resourcev2.MutationRequest, question *applyQuestion) error {
+	for settled := 0; ; settled++ {
+		err := reviewDryRun(ctx, *plan, question.write, question.request.Input, &question.review)
+		if err == nil {
+			return nil
+		}
+		if resourcev2.ErrorCode(err) == applyConflictCode && settled < applyResettles {
+			moved, moveErr := questionAnew(ctx, plan, params, draft, question)
+			if moveErr != nil {
+				return moveErr
+			}
+			if moved {
+				continue
+			}
+		}
+		// A dry run that was cancelled or withdrawn says nothing of the edit.
+		if flight, paged := plan.Context.Value(pageApplyFlightKey{}).(*pageApplyFlight); paged && ctx.Err() == nil {
+			flight.refuseDryRun()
+		}
+		return err
+	}
+}
 
 const (
 	// applyConflictCode is the class of a write, or a comparison, that the object is no longer what it was for.
@@ -56,7 +159,7 @@ func settleApply(ctx context.Context, plan ApplyPlan, asked applyWrite, draft re
 	if *record.SourceRevision == *asked.sent.ExpectedRevision {
 		return asked, nil
 	}
-	moved := resourcev2.NewError(applyConflictCode, applyMovedSentence)
+	moved := applyMoved()
 	edited, ok := rebase(plan.Stored, record.Body, draft)
 	if !ok || record.Representation != plan.Representation {
 		return asked, moved
