@@ -29,6 +29,11 @@
     gap: var(--ov-spacing-8);
   }
 
+  /* The caller's commands stand at the end of the lane, as a page's do. */
+  .essentials {
+    margin-inline-start: auto;
+  }
+
   .optional[hidden],
   .laneGroup:empty,
   .optional:empty,
