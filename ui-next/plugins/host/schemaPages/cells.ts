@@ -99,7 +99,7 @@ export function conditionWord(read: ReadAt, presentation: TypePresentation | und
     const at = listed.findIndex((entry) => entry.type === type);
     if (at !== -1 && at < first) {
       first = at;
-      status = scalarText(valueAt(item, [hint.status]))?.toLowerCase();
+      status = hint.status === undefined ? undefined : scalarText(valueAt(item, [hint.status]))?.toLowerCase();
       if (at === 0) {
         break;
       }
