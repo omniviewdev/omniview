@@ -39,8 +39,8 @@ func TestEveryEndOfAPluginAsksAboutItsUnsavedChanges(t *testing.T) {
 				require.Equal(t, verb+" “kube” and discard the changes in “web”?", question.Title)
 				require.Equal(t, "Discard and "+do, question.Label)
 				require.True(t, question.Unsaved)
-			case <-done:
-				t.Fatal("the plugin ended with a draft that no question named")
+			case err := <-done:
+				t.Fatalf("the plugin ended with a draft that no question named: %v", err)
 			}
 			window.answer <- false
 			require.Error(t, receiveConsentTest(t, done))

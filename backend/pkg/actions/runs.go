@@ -105,18 +105,18 @@ type actionHandle struct {
 
 // Runs manages pending and accepted action streams and their owner-bound handles.
 type Runs struct {
-	mu        sync.Mutex
-	pending   map[*actionReservation]struct{}
-	entries   map[string]*actionHandle
-	blocked   map[string]bool
-	grants    map[string]int // The runs in flight of each grant of an automation, by the grant's id.
-	previews  map[invocation.Principal]int
-	accesses  map[string]int // The provider access calls in flight of each caller, by grant or by owner.
-	ending    map[*endHold]struct{}
-	tracked   uint64
-	changed   chan struct{} // Closed and made anew when a run that an end cuts off starts, is accepted or ends.
+	mu       sync.Mutex
+	pending  map[*actionReservation]struct{}
+	entries  map[string]*actionHandle
+	blocked  map[string]bool
+	grants   map[string]int // The runs in flight of each grant of an automation, by the grant's id.
+	previews map[invocation.Principal]int
+	accesses map[string]int // The provider access calls in flight of each caller, by grant or by owner.
+	ending   map[*endHold]struct{}
+	tracked  uint64
+	changed  chan struct{} // Closed and made anew when a run that an end cuts off starts, is accepted or ends.
 	// idle is closed and made anew when an end that waits for nothing to be lost may go on: with changed, and when the windows hold other drafts.
-	idle chan struct{}
+	idle      chan struct{}
 	closed    bool
 	afterFunc func(time.Duration, func()) actionTimer
 	// Remote Wails cancellation cannot synchronously reenter delivery.
