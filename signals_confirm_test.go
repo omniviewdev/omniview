@@ -267,7 +267,7 @@ func TestASignalsQuestionIsAskedInTheConsentWindowAndAnsweredByThePerson(t *test
 		assert.Equal(t, "window-7", question.SessionID)
 		assert.Equal(t, title, question.Title)
 		assert.Equal(t, message, question.Detail, "the whole in lines is in the details")
-		facts, _ := questionFacts(&asked, "")
+		facts, _ := questionFacts(&asked, &boundSignIn{})
 		assert.Equal(t, facts, question.Facts)
 		assert.Equal(t, "write", question.Effect)
 		assert.False(t, question.ProviderDeclared)

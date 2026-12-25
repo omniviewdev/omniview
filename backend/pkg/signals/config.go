@@ -387,6 +387,8 @@ func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	switch {
 	case errors.Is(verdict, ErrQuestionTooLong):
 		return &Error{Class: ClassTooLarge, cause: ErrQuestionTooLong}
+	case errors.Is(verdict, ErrSignInUnread):
+		return &Error{Class: ClassUnavailable, cause: ErrSignInUnread}
 	case errors.Is(verdict, ErrAskedTooSoon):
 		return &Error{Class: ClassDenied, cause: ErrAskedTooSoon}
 	case verdict != nil:

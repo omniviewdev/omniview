@@ -1202,6 +1202,11 @@ describe('next consent window', () => {
     expect(prompt.getByText(/Plugin: grafana/)).toBeVisible();
   });
 
+  it('draws a change as what was and what is, with an arrow of the host\'s own', async () => {
+    const { prompt } = await show({ stage: 'settings', providerDeclared: false, facts: [{ label: 'Changes', values: [{ text: 'yes', was: 'no', note: 'Skip verify' }] }] });
+    expect(factOf(prompt, 'Changes')).toHaveTextContent('nois nowyesSkip verify');
+  });
+
   it('never cuts the title of a question about settings, and lets an address break after its dots', async () => {
     const address = 'https://metrics.corp.example.com.evil.example:443';
     const { prompt } = await show({ stage: 'settings', title: 'Send "token" to metrics.corp.example.com.evil.example:443?', message: `Sends to:\n${address}`, providerDeclared: false });

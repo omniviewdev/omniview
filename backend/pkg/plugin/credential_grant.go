@@ -65,6 +65,8 @@ var (
 	// ErrCredentialGrantTargetUnread: what the binding is for cannot be read, so that a person could not be told what a yes allows. Nobody is asked, and
 	// nothing was written.
 	ErrCredentialGrantTargetUnread = errors.New("plugin: what the credential would be used for could not be read")
+	// ErrCredentialGrantTargetChanged: what the binding is for was another once the person had said yes than what they were shown. Nothing was written.
+	ErrCredentialGrantTargetChanged = errors.New("plugin: what the credential would be used for changed while the person was asked")
 	// ErrCredentialGrantRefusedRecently: the question was refused, unanswered or taken back too often a moment ago, and is not put again yet. Nothing
 	// was written.
 	ErrCredentialGrantRefusedRecently = errors.New("plugin: the person did not allow the plugin to read the credential a moment ago")
@@ -159,11 +161,13 @@ type GrantApprover interface {
 // credentialGrants says whether a yes is on record, so that nobody is asked for it.
 type credentialGrants interface {
 	// recorded answers, for a binding of the connection, whether that connection has the credential bound, and else which connections of the plugin do, each once;
-	// and for an input of a recipe, which names no connection, whether the pair has a grant at all.
+	// and for an input of a recipe, which names no connection, whether a recipe of the plugin reads the credential: a binding is no
+	// yes to issue other credentials from it.
 	recorded(ctx context.Context, pluginID, connectionID string, id credentialhost.CredentialID) (bool, []string, error)
 }
 
-// recordedGrants is the grants that the host's records hold: a plugin's binding that names the credential, or the recipe of an issuer whose input does. The records
+// recordedGrants is the grants that the host's records hold: for a binding the plugin's bindings that name the credential, and for an input the recipes of an issuer
+// whose inputs do. The records
 // are read at each call, so that a grant ends with the record that made it, and a lookup that fails is the failure of the call.
 type recordedGrants struct{ manager Manager }
 
@@ -181,9 +185,6 @@ func (g recordedGrants) recorded(ctx context.Context, pluginID, connectionID str
 	if connectionID != "" {
 		return slices.Contains(bound, connectionID), bound, nil
 	}
-	if len(bound) != 0 {
-		return true, nil, nil
-	}
 	issued := g.manager.IssuedCredentials()
 	if issued == nil {
 		return false, nil, nil
@@ -199,7 +200,7 @@ func (g recordedGrants) recorded(ctx context.Context, pluginID, connectionID str
 
 // granted makes sure that a person let the plugin read the credential, before anything is written that lets it, and answers the refusal otherwise. For a binding a
 // yes that is on record is the binding of that connection: another connection is asked about, unless whoever asks finds that a yes named it too
-// (GrantRequest.Bound). For an input of a recipe any binding or recipe of the pair is one. It holds no lock of the store while it waits for the person, and reads the
+// (GrantRequest.Bound). For an input of a recipe only a recipe of the pair is one. It holds no lock of the store while it waits for the person, and reads the
 // store for no more than what a person needs to be told: whose credential it is and what it is. A credential that the plugin cannot name is not asked about, and is
 // refused as one that is not there, and one whose record cannot be read as one that is unreadable: there is nothing to tell a person of either.
 // made is the recipe that reads the credential, for a question about an input, and nil for a binding.
@@ -393,7 +394,7 @@ func (r GrantRequest) Rows() ([]access.TitlePart, []access.Fact, string) {
 	}
 	rows.add("Asked by", grantValue(name, id))
 	if maker := grantText(r.Maker, maxGrantPluginName); maker != "" {
-		rows.add("Made by", access.FactValue{Text: maker, Note: "", Help: "As the plugin says.", Warn: "", Address: false})
+		rows.add("Made by", access.FactValue{Text: maker, Was: "", Note: "", Help: "As the plugin says.", Warn: "", Address: false})
 	}
 	until, reach := r.howFar()
 	rows.add("Until", grantValue(until, ""))
@@ -410,7 +411,7 @@ func (g *grantRows) add(label string, values ...access.FactValue) {
 }
 
 func grantValue(text, note string) access.FactValue {
-	return access.FactValue{Text: text, Note: note, Help: "", Warn: "", Address: false}
+	return access.FactValue{Text: text, Was: "", Note: note, Help: "", Warn: "", Address: false}
 }
 
 // targetRows are the connection that a binding is for, or the data source, where it sends and which other settings may name an address.
@@ -421,6 +422,7 @@ func (r GrantRequest) targetRows(rows *grantRows) {
 	name := cmp.Or(grantText(r.ConnectionName, maxGrantLabel), grantText(r.ConnectionID, maxGrantPluginID))
 	if !r.Datasources {
 		rows.add("For", grantValue(name, "connection"))
+		rows.add("Address", grantValue("Not known to Omniview", ""))
 		return
 	}
 	rows.add("For", grantValue(name, "data source"))
@@ -430,7 +432,7 @@ func (r GrantRequest) targetRows(rows *grantRows) {
 		if strings.HasPrefix(address, "http://") {
 			warn = "Not encrypted"
 		}
-		sends = append(sends, access.FactValue{Text: grantText(address, maxGrantRead), Note: "", Help: "", Warn: warn, Address: true})
+		sends = append(sends, access.FactValue{Text: grantText(address, maxGrantRead), Was: "", Note: "", Help: "", Warn: warn, Address: true})
 	}
 	if len(sends) == 0 {
 		sends = []access.FactValue{grantValue("No address in its settings", "")}
@@ -438,9 +440,9 @@ func (r GrantRequest) targetRows(rows *grantRows) {
 	rows.add("Sends to", sends...)
 	may := make([]access.FactValue, 0, len(r.MayName))
 	for _, setting := range r.MayName {
-		may = append(may, grantValue(grantText(setting.Text, maxGrantValue), grantText(setting.Note, maxGrantParameter)))
+		may = append(may, grantValue(grantText(setting.Text, maxGrantRead), grantText(setting.Note, maxGrantParameter)))
 	}
-	rows.add("May send to", may...)
+	rows.add("May name an address", may...)
 }
 
 // rows is what a recipe does, as [GrantRecipe.lines] says it.
@@ -529,7 +531,7 @@ func (r GrantRequest) where() []string {
 	}
 	name := grantQuoted(cmp.Or(grantText(r.ConnectionName, maxGrantLabel), grantText(r.ConnectionID, maxGrantPluginID)), maxGrantLabel)
 	if !r.Datasources {
-		return []string{"Connection: " + name}
+		return []string{"Connection: " + name, "Address: not known to Omniview"}
 	}
 	lines := []string{"Data source: " + name}
 	if len(r.SendsTo) == 0 {

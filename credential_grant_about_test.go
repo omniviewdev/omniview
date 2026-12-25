@@ -88,6 +88,12 @@ func TestADataSourceThatSendsWhereAYesAlreadyNamedIsNotAskedAbout(t *testing.T) 
 		require.NoError(t, grantAbout(named, held)(t.Context(), &request))
 		assert.Equal(t, row.covered, request.Covered, row.url)
 	}
+	// The same address behind another setting that may name one is not what was named.
+	held.settings = []signalsdesktop.Setting{{Name: "url", Value: "https://metrics.example"}, {Name: "proxy", Value: "evil.example:8080"}}
+	request := datasourceRequest("ds-1")
+	request.Bound = []string{"bound"}
+	require.NoError(t, grantAbout(named, held)(t.Context(), &request))
+	assert.False(t, request.Covered)
 }
 
 // What is not known is not asked about.

@@ -360,6 +360,12 @@ func otherWords(code string) credentialText {
 				"nothing was changed. Try again.",
 			named: "",
 		}
+	case "CREDENTIAL_GRANT_TARGET_CHANGED":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "It changed while you were asked",
+			detail: "What the credential would be used for changed while the question was open, so nothing was changed. Try again.",
+			named:  "",
+		}
 	case "CREDENTIAL_GRANT_BUSY":
 		return credentialText{
 			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "Question waiting",
@@ -464,6 +470,8 @@ func frontendErrorFor(err error, keychain bool) error {
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_TARGET_UNKNOWN"), "")
 	case errors.Is(err, ErrCredentialGrantTargetUnread):
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_TARGET_UNREAD"), "")
+	case errors.Is(err, ErrCredentialGrantTargetChanged):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_TARGET_CHANGED"), "")
 	case errors.Is(err, ErrCredentialGrantBusy):
 		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_BUSY"), "")
 	case errors.Is(err, ErrCredentialGrantRefusedRecently):

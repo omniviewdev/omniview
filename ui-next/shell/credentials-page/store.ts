@@ -1093,7 +1093,14 @@ export function createCredentialsStore({ client, connections, schedule = timeout
           return movedTo(plugin, before);
         }
 
-        const answered = await client.bind(plugin, connection, slot, id, apply, signal);
+        const answered = await client.bind(plugin, connection, slot, id, apply, signal).catch(async (error: unknown): Promise<WireBindingResult> => {
+          // A cancel that came after the person's yes stops nothing: what the slot holds says whether the bind was made.
+          if (signal?.aborted !== true || await heldNow(plugin, connection, slot) !== id) {
+            throw error;
+          }
+
+          return { result: apply === 'now' ? 'restarted' : 'next-start', stoppedMeanwhile: false };
+        });
         const from = before === '' || before === id ? undefined : nameOf(plugin, before);
         const to = nameOf(plugin, id);
         return boundOutcome(plugin, 'bind', answered, from === undefined || to === undefined ? undefined : { from, to });

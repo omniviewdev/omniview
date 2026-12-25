@@ -348,7 +348,8 @@ func namedAlready(fields []signalsdesktop.SettingField, list []signalsdesktop.Da
 			_ = grantDestinations(&named, fields, source.Settings)
 		}
 	}
-	return len(request.SendsTo) != 0 && !slices.ContainsFunc(request.SendsTo, func(origin string) bool { return !slices.Contains(named.SendsTo, origin) })
+	return len(request.SendsTo) != 0 && !slices.ContainsFunc(request.SendsTo, func(origin string) bool { return !slices.Contains(named.SendsTo, origin) }) &&
+		!slices.ContainsFunc(request.MayName, func(setting access.FactValue) bool { return !slices.Contains(named.MayName, setting) })
 }
 
 // grantDestinations says where the settings send, by their origins as the host writes them (credential.Origin), and names the others that may name an address. An
@@ -369,7 +370,7 @@ func grantDestinations(request *plugin.GrantRequest, fields []signalsdesktop.Set
 		case kind == signals.SettingURL && setting.Value != "":
 			return plugin.ErrCredentialGrantTargetUnread
 		case mayNameAnAddress(kind, setting.Value):
-			request.MayName = append(request.MayName, access.FactValue{Text: setting.Value, Note: name, Help: "", Warn: "", Address: false})
+			request.MayName = append(request.MayName, access.FactValue{Text: setting.Value, Was: "", Note: name, Help: "", Warn: "", Address: false})
 		}
 	}
 	return nil
@@ -385,24 +386,27 @@ func originOfSetting(value string) (string, bool) {
 	return claim.Value, err == nil
 }
 
-// boundCredential is the name that a person gave the credential which the datasource's slot holds, or empty where the host cannot say.
-func boundCredential(service *plugin.CredentialService) func(context.Context, string, string) string {
-	return func(ctx context.Context, pluginID, datasource string) string {
-		if datasource == "" {
-			return ""
-		}
+// boundCredential is what the datasource's slot holds: nothing, a credential by the name that a person gave it with its type and when it was saved, or an error where
+// the host cannot say.
+func boundCredential(service *plugin.CredentialService) func(context.Context, string, string) (*boundSignIn, error) {
+	return func(ctx context.Context, pluginID, datasource string) (*boundSignIn, error) {
 		bindings, err := service.ListCredentialBindings(ctx, pluginID, datasource)
-		if err != nil || len(bindings) != 1 {
-			return ""
+		switch {
+		case err != nil:
+			return nil, err
+		case len(bindings) == 0:
+			return &boundSignIn{Name: "", Type: "", Created: time.Time{}}, nil
+		case len(bindings) != 1 || bindings[0].Damaged:
+			return nil, errBoundUnknown
 		}
 		credentials, err := service.ListCredentials(ctx)
 		if err != nil {
-			return ""
+			return nil, err
 		}
 		at := slices.IndexFunc(credentials, func(c plugin.CredentialInfo) bool { return c.ID == bindings[0].Credential })
-		if at < 0 {
-			return ""
+		if at < 0 || credentials[at].Label == "" {
+			return nil, errBoundUnknown
 		}
-		return credentials[at].Label
+		return &boundSignIn{Name: credentials[at].Label, Type: credentials[at].Type, Created: credentials[at].Created}, nil
 	}
 }

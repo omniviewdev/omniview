@@ -349,15 +349,17 @@ function ParameterList({ label, parameters }: { readonly label: string; readonly
 
 // The glyph of each row of a question of the host's, by its label.
 const FACT_ICONS: Readonly<Record<string, IconName>> = {
-  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May send to': 'globe', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
+  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
   Plugin: 'blocks', Connection: 'server', 'Shared with': 'link', 'Made by': 'package', Told: 'link', 'Its connection': 'server', 'Whose names': 'box', 'Data source': 'box',
   'Queries sent with': 'sliders-horizontal', 'Stays shared': 'link',
 };
 
 /** One value of a row: an address is whole, and wraps after the dots of its host; a note, a warning and what only explains stand beside it. */
-function FactLine({ label, value: { text, note = '', help = '', warn = '', address } }: { readonly label: string; readonly value: HostFact['values'][number] }) {
+function FactLine({ label, value: { text, was, note = '', help = '', warn = '', address } }: { readonly label: string; readonly value: HostFact['values'][number] }) {
   return (
     <span className={styles.fact}>
+      {/* The arrow is the host's, and each side an element of its own: no value writes a change that is not one. */}
+      {was !== undefined && <><Named text={was} /><Icon name="arrow-right" /><span className={styles.said}>is now</span></>}
       {address === true ? <span className={styles.path}><bdi>{breakableAfterDots(visibleText(text))}</bdi></span> : <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}><Named text={text} /></Text>}
       {note !== '' && <Text variant="caption" tone="muted"><bdi>{visibleText(note)}</bdi></Text>}
       {warn !== '' && <Chip size="small" tone="warning">{warn}</Chip>}

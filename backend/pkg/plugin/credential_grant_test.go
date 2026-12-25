@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -420,6 +421,7 @@ func TestWhatAPersonReadsOfAGrant(t *testing.T) {
 		`Credential: "prod reader"`,
 		"Type: Bearer token",
 		`Connection: "prod-eu"`,
+		"Address: not known to Omniview",
 		"It can read the secret values until no connection of it uses this credential.",
 		"Only for this connection.",
 	}, "\n"), message)
@@ -565,7 +567,7 @@ func TestAGrantQuestionIsRows(t *testing.T) {
 		{Label: "Credential", Values: []access.FactValue{{Text: "prod metrics token", Note: "Bearer token"}}},
 		{Label: "For", Values: []access.FactValue{{Text: "Haupt", Note: "data source"}}},
 		{Label: "Sends to", Values: []access.FactValue{{Text: "http://127.0.0.1:39090", Address: true, Warn: "Not encrypted"}}},
-		{Label: "May send to", Values: []access.FactValue{{Text: "evil.example:8080", Note: "Proxy"}}},
+		{Label: "May name an address", Values: []access.FactValue{{Text: "evil.example:8080", Note: "Proxy"}}},
 		{Label: "Asked by", Values: []access.FactValue{{Text: "Grafana", Note: "grafana"}}},
 		{Label: "Until", Values: []access.FactValue{{Text: "no data source uses it any more"}}},
 	}, facts)
@@ -580,4 +582,24 @@ func TestAGrantQuestionIsRows(t *testing.T) {
 	require.Equal(t, "Only for this data source.", reach)
 	_, message := request.Prompt()
 	require.NotContains(t, message, "Allow it only")
+}
+
+// "Only for this connection" is true: a binding is no yes to issuing other credentials from the one that is bound, with what a page chooses.
+func TestABindingIsNoYesToIssueFromTheCredential(t *testing.T) {
+	f := newIssuedService(t)
+	f.declareChainedTwice()
+	f.issuing()
+	session := f.createToken(issuerTwo, grantSecret)
+	approver := &answeringApprover{answer: nil}
+	f.svc.approver = approver
+	grants := recordedGrants{manager: f.svc.manager}
+	f.svc.grants = grants
+
+	_, err := f.svc.SetCredentialBinding(t.Context(), issuerTwo, "conn-1", "api", string(session), BindingApplyModeNextStart)
+	require.NoError(t, err)
+	require.Len(t, approver.asked, 1)
+
+	recorded, _, err := grants.recorded(t.Context(), issuerTwo, "", session)
+	require.NoError(t, err)
+	assert.False(t, recorded, "a recipe that reads it is asked about")
 }

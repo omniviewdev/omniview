@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -63,6 +64,15 @@ func questionTitleParts(q *hubsignals.ConfigQuestion) []access.TitlePart {
 	return []access.TitlePart{words("Change data source settings?")}
 }
 
+// boundSignIn is what a datasource's slot holds: a credential, or nothing where Name is empty.
+type boundSignIn struct {
+	Name, Type string
+	Created    time.Time
+}
+
+// errBoundUnknown is a slot whose binding the host cannot name.
+var errBoundUnknown = errors.New("the credential of the slot cannot be read")
+
 // factList gathers the rows: a label stands once, with each of its values once.
 type factList struct{ facts []access.Fact }
 
@@ -78,7 +88,7 @@ func (f *factList) add(label string, value access.FactValue) {
 }
 
 func (f *factList) say(label, text, note string) {
-	f.add(label, access.FactValue{Text: text, Note: note, Help: "", Warn: "", Address: false})
+	f.add(label, access.FactValue{Text: text, Was: "", Note: note, Help: "", Warn: "", Address: false})
 }
 
 // address is an address that the settings send to, marked where it is not encrypted or is not what it looks like.
@@ -90,7 +100,7 @@ func (f *factList) address(label, origin string, ascii bool) {
 	case strings.HasPrefix(origin, "http://"):
 		warn = "Not encrypted"
 	}
-	f.add(label, access.FactValue{Text: origin, Note: "", Help: "", Warn: warn, Address: true})
+	f.add(label, access.FactValue{Text: origin, Was: "", Note: "", Help: "", Warn: warn, Address: true})
 }
 
 // named is a plugin or a connection by the name that a person knows it by, with its id where it differs.
@@ -104,14 +114,14 @@ func (f *factList) named(label, name, id string) {
 
 // questionFacts is the question as rows, and the sentences that say what a yes does beyond them. bound is the credential that the datasource's slot holds, by the
 // name that a person gave it, and empty where the host cannot say.
-func questionFacts(q *hubsignals.ConfigQuestion, bound string) ([]access.Fact, []string) {
+func questionFacts(q *hubsignals.ConfigQuestion, bound *boundSignIn) ([]access.Fact, []string) {
 	out := &factList{facts: nil}
 	var open []string
 	switch q.Operation {
 	case hubsignals.ConfigBind:
 		open = bindingFacts(out, q)
 	case hubsignals.ConfigPreview, hubsignals.ConfigDiscover:
-		open = readFacts(out, q)
+		open = readFacts(out, q, bound)
 	case hubsignals.ConfigDelete:
 		targetFacts(out, q)
 		for _, reader := range q.Stops {
@@ -123,9 +133,8 @@ func questionFacts(q *hubsignals.ConfigQuestion, bound string) ([]access.Fact, [
 		addressFacts(out, q)
 		credentialFacts(out, q, bound)
 		otherAddressFacts(out, q)
-		for _, share := range q.Shares {
-			out.say("Shared with", share.About.ConnectionName, share.About.PluginName)
-		}
+		changeFacts(out, q)
+		shareFacts(out, q.Shares)
 		pluginFacts(out, q)
 		if q.Operation == hubsignals.ConfigSendSignIn {
 			out.say("Until", fmt.Sprintf("%d minutes, for this window and these settings", hubsignals.SignInYes/time.Minute), "")
@@ -208,14 +217,14 @@ func addressFacts(out *factList, q *hubsignals.ConfigQuestion) {
 }
 
 // credentialFacts says which credential goes with it: the sign-in of a try, or what the datasource's slot holds.
-func credentialFacts(out *factList, q *hubsignals.ConfigQuestion, bound string) {
+func credentialFacts(out *factList, q *hubsignals.ConfigQuestion, bound *boundSignIn) {
 	switch signIn := q.SignIn; {
 	case signIn != nil && signIn.Typed:
 		out.say("Credential", cmp.Or(signIn.Name, "A sign-in"), "typed now")
 	case signIn != nil:
 		out.say("Credential", signIn.Name, plugin.CredentialTypeTitle(signIn.Type)+", saved "+signIn.Created.UTC().Format(time.DateOnly))
 	case q.CredentialSlot != "":
-		out.say("Credential", cmp.Or(bound, "Slot "+q.CredentialSlot), "")
+		slotFacts(out, q, bound)
 	default:
 		note := ""
 		// A test of values that are not saved says nothing of a token, which a passed test would be read to.
@@ -223,6 +232,74 @@ func credentialFacts(out *factList, q *hubsignals.ConfigQuestion, bound string) 
 			note = "none is tested"
 		}
 		out.say("Credential", "None", note)
+	}
+}
+
+// slotFacts says what the datasource's slot holds. A real name stands with its type and when it was saved, so that no name passes for the host's own words.
+func slotFacts(out *factList, q *hubsignals.ConfigQuestion, bound *boundSignIn) {
+	value := access.FactValue{Text: "Nothing bound", Was: "", Note: "", Help: "", Warn: "", Address: false}
+	switch {
+	case bound == nil:
+		value.Text = "Could not be read"
+	case bound.Name != "":
+		value.Text, value.Note = bound.Name, plugin.CredentialTypeTitle(bound.Type)+", saved "+bound.Created.UTC().Format(time.DateOnly)
+		if len(q.Origins) == 0 {
+			value.Warn = "Pinned to no address"
+		}
+	}
+	out.add("Credential", value)
+}
+
+// changeFacts is what a save changes of the datasource that it replaces, each setting with what it was; nothing changed is no row.
+func changeFacts(out *factList, q *hubsignals.ConfigQuestion) {
+	old := q.Replaces
+	if old == nil {
+		return
+	}
+	named := func(name string) func(hubsignals.QuestionSetting) bool {
+		return func(s hubsignals.QuestionSetting) bool { return s.Name == name }
+	}
+	change := func(text, was, note string) {
+		out.add("Changes", access.FactValue{Text: text, Was: was, Note: note, Help: "", Warn: "", Address: false})
+	}
+	words := func(setting hubsignals.QuestionSetting) (string, string) {
+		name, kind := settingName(q, setting.Name)
+		if said, ok := map[string]string{"true": "yes", "false": "no"}[setting.Value]; ok && kind == signals.SettingBoolean {
+			return name, said
+		}
+		return name, setting.Value
+	}
+	for _, setting := range q.Settings {
+		name, value := words(setting)
+		switch at := slices.IndexFunc(old.Settings, named(setting.Name)); {
+		case at < 0:
+			change(value, "", name+", new")
+		case old.Settings[at].Value != setting.Value:
+			_, was := words(old.Settings[at])
+			change(value, was, name)
+		}
+	}
+	for _, setting := range old.Settings {
+		if !slices.ContainsFunc(q.Settings, named(setting.Name)) {
+			name, value := words(setting)
+			change(value, "", name+", removed")
+		}
+	}
+	if old.SlotChanged {
+		change(cmp.Or(q.CredentialSlot, "none"), cmp.Or(old.CredentialSlot, "none"), "Credential slot")
+	}
+}
+
+// shareFacts is which connections a new source is told of, what their queries are sent with and which sharing it ends.
+func shareFacts(out *factList, shares []hubsignals.BindingQuestion) {
+	for _, share := range shares {
+		out.say("Shared with", share.About.ConnectionName, share.About.PluginName)
+		for _, value := range share.Values {
+			out.say("Queries sent with", value.Value, value.Name+", for "+share.About.ConnectionName)
+		}
+		if share.Wide != nil {
+			out.say("Ends", "Sharing of every data source", share.About.ConnectionName)
+		}
 	}
 }
 
@@ -239,13 +316,13 @@ func otherAddressFacts(out *factList, q *hubsignals.ConfigQuestion) {
 	for _, setting := range q.Settings {
 		name, kind := settingName(q, setting.Name)
 		if !setting.URL && len(setting.URLOrigins) == 0 && mayNameAnAddress(kind, setting.Value) {
-			out.say("May send to", setting.Value, name)
+			out.say("May name an address", setting.Value, name)
 		}
 	}
 }
 
 // readFacts is a preview or a read of label values: whose source answers, and what is asked of it.
-func readFacts(out *factList, q *hubsignals.ConfigQuestion) []string {
+func readFacts(out *factList, q *hubsignals.ConfigQuestion, bound *boundSignIn) []string {
 	var open []string
 	if q.Receiver != nil && q.Subject != nil {
 		open = append(open, "This resource's name and query go to the plugin below, to run on its access.")
@@ -258,7 +335,7 @@ func readFacts(out *factList, q *hubsignals.ConfigQuestion) []string {
 	}
 	addressFacts(out, q)
 	if q.CredentialSlot != "" {
-		credentialFacts(out, q, "")
+		credentialFacts(out, q, bound)
 	}
 	otherAddressFacts(out, q)
 	for _, detail := range q.Details {
@@ -291,8 +368,20 @@ func bindingFacts(out *factList, q *hubsignals.ConfigQuestion) []string {
 	} else {
 		out.say("Data source", q.Datasource, "")
 	}
+	replaced := cmp.Or(binding.Replaces, binding.Wide)
 	for _, value := range binding.Values {
 		out.say("Queries sent with", value.Value, value.Name)
+	}
+	if replaced != nil {
+		for _, old := range replaced.Values {
+			at := slices.IndexFunc(binding.Values, func(v hubsignals.BindingValue) bool { return v.Name == old.Name })
+			switch {
+			case at < 0:
+				out.say("Changes", old.Value, old.Name+", removed")
+			case binding.Values[at].Value != old.Value:
+				out.add("Changes", access.FactValue{Text: binding.Values[at].Value, Was: old.Value, Note: old.Name, Help: "", Warn: "", Address: false})
+			}
+		}
 	}
 	for _, kept := range binding.Kept {
 		out.say("Stays shared", cmp.Or(binding.Names[kept.Datasource], kept.Datasource), "")

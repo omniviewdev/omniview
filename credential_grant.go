@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"slices"
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -67,6 +68,7 @@ func (a *grantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 	if err != nil {
 		return plugin.ErrCredentialGrantNoWindow
 	}
+	asked := request
 	if err = a.about(ctx, &request); err != nil || request.Covered {
 		return err
 	}
@@ -81,7 +83,7 @@ func (a *grantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 	pair := sha256.Sum256([]byte(request.Plugin + "\x00" + string(request.Credential)))
 	switch a.put(standing, func() bool { return ctx.Err() != nil }, request.Plugin, pair, question, nil) {
 	case answeredYes:
-		return nil
+		return a.stands(ctx, asked, request)
 	case answeredNo:
 		return plugin.ErrCredentialGrantDenied
 	case notAnswered:
@@ -95,6 +97,17 @@ func (a *grantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 	case nobodyToAsk:
 	}
 	return plugin.ErrCredentialGrantNoWindow
+}
+
+// stands reads again what the question showed: a yes is to that, and an address that is another by now is not allowed by it.
+func (a *grantApprover) stands(ctx context.Context, asked, shown plugin.GrantRequest) error {
+	if err := a.about(ctx, &asked); err != nil {
+		return err
+	}
+	if asked.ConnectionName != shown.ConnectionName || !slices.Equal(asked.SendsTo, shown.SendsTo) || !slices.Equal(asked.MayName, shown.MayName) {
+		return plugin.ErrCredentialGrantTargetChanged
+	}
+	return nil
 }
 
 // grantConfirmation is the question as the consent window shows it: the request's words, and in the details the ids.

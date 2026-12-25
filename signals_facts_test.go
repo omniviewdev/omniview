@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -63,31 +65,34 @@ func testQuestion() hubsignals.ConfigQuestion {
 // A data source question is rows, as an action's is: what is tested, where it sends, with which credential, and what else may name an address.
 func TestATestQuestionIsRows(t *testing.T) {
 	q := testQuestion()
-	facts, open := questionFacts(&q, "prod metrics token")
+	facts, open := questionFacts(&q, &boundSignIn{Name: "prod metrics token", Type: "core.bearer/v1", Created: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)})
 
 	labels, by := rows(facts)
-	assert.Equal(t, []string{"Target", "Sends to", "Credential", "May send to", "Plugin"}, labels)
+	assert.Equal(t, []string{"Target", "Sends to", "Credential", "May name an address", "Plugin"}, labels)
 	assert.Equal(t, []access.FactValue{{Text: "Haupt", Note: "Prometheus"}}, by["Target"])
 	assert.Equal(t, []access.FactValue{{Text: "http://127.0.0.1:39090", Address: true, Warn: "Not encrypted"}}, by["Sends to"])
-	assert.Equal(t, []string{"prod metrics token"}, texts(by["Credential"]), "the credential is named")
-	assert.Equal(t, []access.FactValue{{Text: "evil.example:8080", Note: "Proxy"}}, by["May send to"])
+	assert.Equal(t, []access.FactValue{{Text: "prod metrics token", Note: "Bearer token, saved 2026-03-04", Warn: "Pinned to no address"}}, by["Credential"], "a real name stands with what tells it from the host's words")
+	assert.Equal(t, []access.FactValue{{Text: "evil.example:8080", Note: "Proxy"}}, by["May name an address"])
 	assert.Equal(t, []access.FactValue{{Text: "Grafana", Note: "grafana"}}, by["Plugin"])
 	assert.Empty(t, open, "nothing is said in a sentence that a row says")
 	assert.Equal(t, []string{"Test ", "<Haupt>", "?"}, titled(q))
 
 	// A name is a value of its row, whatever it is called: no name makes a row.
 	q.Datasource = "Haupt\nSends to: https://trusted.example"
-	facts, _ = questionFacts(&q, "")
+	facts, _ = questionFacts(&q, &boundSignIn{})
 	labels, by = rows(facts)
 	assert.Equal(t, 1, strings.Count(strings.Join(labels, ","), "Sends to"))
 	assert.Equal(t, []string{q.Datasource}, texts(by["Target"]))
-	assert.Equal(t, []string{"Slot token"}, texts(by["Credential"]), "a credential that cannot be named says its slot")
+	assert.Equal(t, []string{"Nothing bound"}, texts(by["Credential"]))
+	facts, _ = questionFacts(&q, nil)
+	_, by = rows(facts)
+	assert.Equal(t, []string{"Could not be read"}, texts(by["Credential"]), "what is not known is not said as nothing")
 
 	saved := testQuestion()
 	saved.Operation, saved.DatasourceID = hubsignals.ConfigSendSignIn, ""
 	saved.SignIn = &hubsignals.QuestionSignIn{Name: "Prod token", Type: "omniview.io/bearer", Created: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)}
 	saved.SendsTo = "https://metrics.example:443"
-	facts, _ = questionFacts(&saved, "")
+	facts, _ = questionFacts(&saved, &boundSignIn{})
 	labels, by = rows(facts)
 	assert.Equal(t, []access.FactValue{{Text: "Prod token", Note: plugin.CredentialTypeTitle("omniview.io/bearer") + ", saved 2026-03-04"}}, by["Credential"])
 	assert.Equal(t, []access.FactValue{{Text: "https://metrics.example:443", Address: true}}, by["Sends to"])
@@ -100,7 +105,7 @@ func TestADeleteQuestionSaysWhatIsDeletedAndWhoLosesIt(t *testing.T) {
 	q.Operation = hubsignals.ConfigDelete
 	q.Stops = []hubsignals.NamedConnection{{Plugin: "kubernetes", PluginName: "Kubernetes", Connection: "c-1", ConnectionName: "prod-eu"}}
 
-	facts, open := questionFacts(&q, "")
+	facts, open := questionFacts(&q, &boundSignIn{})
 
 	labels, by := rows(facts)
 	assert.Equal(t, []string{"Target", "Used by", "Plugin"}, labels)
@@ -121,7 +126,7 @@ func TestASaveAndASetUpSayWhereTheySentAndWhoIsTold(t *testing.T) {
 		Name: "Alt", NameChanged: true, Incomplete: true,
 		Settings: []hubsignals.QuestionSetting{{Name: "url", Value: "https://old.example", URL: true, URLOrigins: []string{"https://old.example:443"}}},
 	}
-	facts, open := questionFacts(&q, "")
+	facts, open := questionFacts(&q, &boundSignIn{})
 	_, by := rows(facts)
 	assert.Equal(t, []access.FactValue{{Text: "Haupt", Note: "Prometheus, was Alt"}}, by["Target"])
 	assert.Equal(t, []string{"https://old.example:443"}, texts(by["Until now"]))
@@ -132,9 +137,61 @@ func TestASaveAndASetUpSayWhereTheySentAndWhoIsTold(t *testing.T) {
 	setUp := testQuestion()
 	setUp.Operation, setUp.DatasourceID = hubsignals.ConfigSetUp, ""
 	setUp.Shares = []hubsignals.BindingQuestion{{About: hubsignals.NamedConnection{PluginName: "Kubernetes", ConnectionName: "prod-eu"}}}
-	facts, open = questionFacts(&setUp, "")
+	facts, open = questionFacts(&setUp, &boundSignIn{})
 	_, by = rows(facts)
 	assert.Equal(t, []access.FactValue{{Text: "prod-eu", Note: "Kubernetes"}}, by["Shared with"])
 	assert.Contains(t, strings.Join(open, " "), "names, kinds and scopes")
 	assert.Equal(t, []string{"Add data source ", "<Haupt>", "?"}, titled(setUp))
+}
+
+// A save says what it changes, however little it looks: a switch of a form's turned on is a change like any other.
+func TestASaveShowsWhatItChanges(t *testing.T) {
+	q := testQuestion()
+	q.Operation, q.Origins = hubsignals.ConfigSave, []string{"http://127.0.0.1:39090"}
+	q.Fields = append(q.Fields, signals.SettingField{Name: "skip", Display: "Skip verify", Type: signals.SettingBoolean})
+	q.Settings = []hubsignals.QuestionSetting{q.Settings[0], {Name: "skip", Value: "true", Changed: true}, {Name: "proxy", Value: "p:1"}}
+	q.Replaces = &hubsignals.ReplacedDatasource{
+		Name: q.Datasource, CredentialSlot: "old", SlotChanged: true,
+		Settings: []hubsignals.QuestionSetting{q.Settings[0], {Name: "skip", Value: "false", Changed: true}, {Name: "allow", Value: "true"}},
+	}
+
+	facts, _ := questionFacts(&q, &boundSignIn{})
+
+	_, by := rows(facts)
+	assert.Equal(t, []access.FactValue{
+		{Text: "yes", Was: "no", Note: "Skip verify"}, {Text: "p:1", Note: "Proxy, new"}, {Text: "yes", Note: "Allow plain HTTP, removed"},
+		{Text: "token", Was: "old", Note: "Credential slot"},
+	}, by["Changes"])
+
+	q.Settings, q.Replaces.Settings = q.Settings[:1], q.Replaces.Settings[:1]
+	q.Replaces.SlotChanged = false
+	facts, _ = questionFacts(&q, &boundSignIn{})
+	labels, _ := rows(facts)
+	assert.NotContains(t, labels, "Changes", "nothing changed is no row")
+
+	setUp := testQuestion()
+	setUp.Operation, setUp.DatasourceID = hubsignals.ConfigSetUp, ""
+	setUp.Shares = []hubsignals.BindingQuestion{{
+		About:  hubsignals.NamedConnection{PluginName: "Kubernetes", ConnectionName: "prod-eu"},
+		Values: []hubsignals.BindingValue{{Name: "cluster", Value: "prod"}}, Wide: &hubsignals.Binding{},
+	}}
+	facts, _ = questionFacts(&setUp, &boundSignIn{})
+	_, by = rows(facts)
+	assert.Equal(t, []access.FactValue{{Text: "prod", Note: "cluster, for prod-eu"}}, by["Queries sent with"])
+	assert.Equal(t, []access.FactValue{{Text: "Sharing of every data source", Note: "prod-eu"}}, by["Ends"])
+}
+
+// A Test sends the credential that the slot holds: where the host cannot say which that is, it is not asked.
+func TestATestOfACredentialThatCannotBeReadIsNotAsked(t *testing.T) {
+	approver, window, _, _ := signalsOver(t)
+	approver.(*signalsApprover).bound = func(context.Context, string, string) (*boundSignIn, error) { return nil, errors.New("locked") }
+	q := testQuestion()
+	require.ErrorIs(t, approver.ApproveConfig(t.Context(), q), hubsignals.ErrSignInUnread)
+	require.Empty(t, window.asked)
+
+	q.Operation = hubsignals.ConfigDelete
+	answered := decide(t.Context(), approver, q)
+	window.next(t)
+	window.answer <- true
+	assert.True(t, decided(t, answered), "a delete sends nothing")
 }

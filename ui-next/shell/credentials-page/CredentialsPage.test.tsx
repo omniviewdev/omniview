@@ -2680,6 +2680,27 @@ describe('binding a credential to a slot of a connection', () => {
     expect(told(notices)).toEqual([]);
   });
 
+  it('says that it was bound when the yes came before the Cancel did', async () => {
+    const { twin, notices } = await drawn();
+    const bind = twin.client.bind;
+    vi.spyOn(twin.client, 'bind').mockImplementation(async (plugin, connection, slot, credential, apply, signal) => {
+      await bind(plugin, connection, slot, credential, apply);
+      return new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new Error('cancelled'));
+        });
+      });
+    });
+    const sheet = await openBind('dev-login');
+    choose(sheet, /^Connection/, 'Staging');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+    await flush();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'Bind credential' })).toBeNull();
+    expect(told(notices)).toEqual(['success Replaced: dev-login replaces ci-token from its next start.']);
+  });
+
   it('gives the focus back to the control a sheet was opened from, though a click does not focus a button on a Mac: Bind, Change and Clear', async () => {
     await drawn();
     for (const [credential, control, title] of [['dev-login', 'Bind', 'Bind credential'], ['ci-token', 'Change Production, slot api', 'Bind credential'], ['ci-token', 'Clear Staging, slot api', 'Clear credential']] as const) {

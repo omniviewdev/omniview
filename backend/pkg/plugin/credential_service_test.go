@@ -187,6 +187,7 @@ func TestEveryReasonIsToldWithItsOwnCodeAndASentence(t *testing.T) {
 		ErrCredentialGrantRefusedRecently: "CREDENTIAL_GRANT_REFUSED_RECENTLY",
 		ErrCredentialGrantTargetUnknown:   "CREDENTIAL_GRANT_TARGET_UNKNOWN",
 		ErrCredentialGrantTargetUnread:    "CREDENTIAL_GRANT_TARGET_UNREAD",
+		ErrCredentialGrantTargetChanged:   "CREDENTIAL_GRANT_TARGET_CHANGED",
 	} {
 		remember(code, sentinel.Error())
 		check(sentinel, otherWords(code), "")

@@ -35,10 +35,10 @@ type Target = Readonly<Record<typeof targetFields[number], string>> & {
 type JsonObject = Readonly<Record<string, unknown>>;
 
 /** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
-export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
+export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly was?: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
 
 function isFactValue(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['text', 'note', 'help', 'warn', 'address']) && isText(value.text) && isOptionalText(value.note) && isOptionalText(value.help) && isOptionalText(value.warn)
+  return isJsonObject(value) && hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address']) && isText(value.text) && isOptionalText(value.was) && isOptionalText(value.note) && isOptionalText(value.help) && isOptionalText(value.warn)
     && (value.address === undefined || value.address === true);
 }
 

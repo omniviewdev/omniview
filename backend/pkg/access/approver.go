@@ -54,6 +54,8 @@ type Fact struct {
 // FactValue is one value of a [Fact].
 type FactValue struct {
 	Text string `json:"text"`
+	// Was is what Text replaces; the window draws the two with its own arrow between them.
+	Was string `json:"was,omitempty"`
 	// Note stands beside it, muted: a type, an id, the setting it is of. Help only explains, behind a glyph. Warn is a mark that a person must see.
 	Note string `json:"note,omitempty"`
 	Help string `json:"help,omitempty"`

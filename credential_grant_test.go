@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -283,6 +284,21 @@ func TestAGrantThatIsCoveredPutsNoQuestion(t *testing.T) {
 	}
 	require.NoError(t, h.approver.ApproveGrant(t.Context(), boundRequest()))
 	assert.Empty(t, h.consent.asked)
+}
+
+// A yes is to what was shown: an address that is another once the person has answered is not allowed by it.
+func TestAYesToAnAddressThatChangedIsNoYes(t *testing.T) {
+	h := newGrantHarness(t)
+	reads := 0
+	h.approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+		reads++
+		request.SendsTo = append(request.SendsTo, "https://"+strconv.Itoa(reads)+".example:443")
+		return nil
+	}
+	answered := ask(t.Context(), h.approver, boundRequest())
+	h.consent.next(t)
+	h.consent.answer <- true
+	require.ErrorIs(t, within(t, answered), plugin.ErrCredentialGrantTargetChanged)
 }
 
 // A question of what cannot be told is not put.
