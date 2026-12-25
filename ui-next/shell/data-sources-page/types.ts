@@ -10,7 +10,12 @@ export type Form = { readonly fields: readonly SettingField[]; readonly credenti
 
 export type Datasource = { readonly id: string; readonly name: string; readonly credentialSlot: string; readonly settings: ReadonlyArray<{ readonly name: string; readonly value: string }> };
 
-export type TestResult = { readonly ok: boolean; readonly issues: ReadonlyArray<{ readonly field: string; readonly code: string }> };
+export type TestResult = {
+  readonly ok: boolean;
+  readonly issues: ReadonlyArray<{ readonly field: string; readonly code: string }>;
+  /** The steps of the test (`answered`, `signedIn`, `hasData`) and what became of each. A plugin built before them says none. */
+  readonly checks?: ReadonlyArray<{ readonly step: string; readonly result: string }>;
+};
 
 /** A connection of a provider that is bound to the connection asked about, and the datasource of it that was named (empty: none). */
 export type Binding = { readonly provider: { readonly pluginId: string; readonly connection: string }; readonly datasource: string; readonly values: ReadonlyArray<{ readonly name: string; readonly value: string }> };

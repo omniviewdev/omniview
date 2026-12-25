@@ -88,11 +88,14 @@ func (c call) try(ctx context.Context) (*signals.TestResult, bool) {
 		// The server knows who asks and does not let them read. With no sign-in there is nothing that it knows.
 		if c.lease != nil {
 			out.mark(signals.CheckSignedIn, signals.CheckPassed, 0)
-			out.mark(signals.CheckHasData, signals.CheckFailed, 0)
 		}
 		if !chosen {
-			// A token that may not list the data sources may still query the one that the person names.
+			// A token that may not list the data sources may still query the one that the person names. Nothing was asked
+			// for its data.
 			return out.fail(settingUID, signals.IssueRequired), false
+		}
+		if c.lease != nil {
+			out.mark(signals.CheckHasData, signals.CheckFailed, 0)
 		}
 		return out.fail("", signals.IssueUnauthorized), false
 	case errors.Is(err, errDenied):

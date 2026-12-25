@@ -376,3 +376,10 @@ func TestASourceThatEchoesTheTokenOffersAndShowsNothingOfIt(t *testing.T) {
 	assert.Nil(t, got.Choices)
 	assert.True(t, got.OK)
 }
+
+// A token that may neither list the data sources nor has one named: nothing was asked for data.
+func TestWithNoUIDAndNoRightToListNothingIsSaidOfTheData(t *testing.T) {
+	got := tried(t, &product{answers: refusingAll(http.StatusForbidden, `{}`)}, typed("grafana", settingUID, ""))
+	assert.Equal(t, []signals.SettingIssue{{Field: settingUID, Code: signals.IssueRequired}}, got.Issues)
+	assert.Equal(t, "answered passed, signedIn passed, hasData skipped", results(got.Checks))
+}
