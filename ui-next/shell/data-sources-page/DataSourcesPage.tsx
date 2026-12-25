@@ -1,6 +1,6 @@
 import { Button, EmptyState, ErrorBody, LoadingBody, PageHeader, Stack, Text, ViewFrame } from '@omniviewdev/kit';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { HostPageDefinition, HostPageProps } from '../../plugins/host/hostPages';
+import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { BindSheet, type BindMode } from '../credentials-page/BindSheet';
 import { boundTo, credentialsFor } from '../credentials-page/core/bindings';
 import { BOUNDS, plain } from '../credentials-page/core/text';
@@ -16,7 +16,7 @@ import type { Page } from './page';
 import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { DATA_SOURCES_PAGE } from './route';
-import { createPageStore, type PageStore } from './state';
+import { createPageStore, forgetSecrets, type PageStore } from './state';
 import type { DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
 
@@ -34,6 +34,16 @@ export type DataSourcesPageDeps = {
   readonly openCredentials?: ((tabs: TabsStore) => void) | undefined;
   /** Opens the Plugins page, for a plugin that does not run. */
   readonly openPlugins?: ((tabs: TabsStore) => void) | undefined;
+  /** Calls `late` once the host has had long enough to answer what the page shows; answers what stops it. */
+  readonly limit?: ((late: () => void) => () => void) | undefined;
+};
+
+const LONG_ENOUGH_MS = 20_000;
+const limited = (late: () => void): (() => void) => {
+  const timer = setTimeout(late, LONG_ENOUGH_MS);
+  return () => {
+    clearTimeout(timer);
+  };
 };
 
 type TabsStore = HostPageProps['tabs'];
@@ -51,7 +61,7 @@ function destinations(form: Form, source: Source): readonly string[] {
   return [`Sent to ${plain(url.origin, BOUNDS.label)}${url.protocol === 'http:' ? ' over plain HTTP: it is not encrypted on the way.' : '.'}`];
 }
 
-function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly deps: DataSourcesPageDeps; readonly store: PageStore; readonly connections: HostPageProps['connections']; readonly plugins: HostPageProps['plugins'] | undefined; readonly tabs: TabsStore }) {
+function DataSourcesView({ deps, store, watch, connections, plugins, tabs }: { readonly deps: DataSourcesPageDeps; readonly store: PageStore; readonly watch: (tabs: TabsStore) => void; readonly connections: HostPageProps['connections']; readonly plugins: HostPageProps['plugins'] | undefined; readonly tabs: TabsStore }) {
   const [client] = useState(() => oneAtATime(deps.client));
   const [reader] = useState(() => createReader(client));
   const source = connections?.store ?? NO_CONNECTIONS;
@@ -79,6 +89,17 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
     void reader.load(source.getSnapshot().connections);
   }, [reader, source, shape, turn]);
   useEffect(() => reader.follow(), [reader]);
+  // A host or a plugin that does not answer keeps the page loading for good: after a time the page says so, and can ask again.
+  const [late, setLate] = useState<number | undefined>(undefined);
+  const loading = snapshot.phase === 'loading';
+  const limit = deps.limit ?? limited;
+  useEffect(() => (loading ? limit(() => {
+    setLate(turn);
+  }) : undefined), [limit, loading, turn]);
+  // A tab that is closed takes a typed secret with it. A tab that is only left does not, so this is heard of the strip and outlives the page.
+  useEffect(() => {
+    watch(tabs);
+  }, [tabs, watch]);
   useEffect(() => {
     if (held.loaded) {
       void credentials.declareMissing();
@@ -205,8 +226,12 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
     unbind: (about, bound) => {
       route(async () => client.removeBinding(about, { plugin: bound.provider.pluginId, connection: bound.provider.connection }, bound.datasource), about);
     },
-    prefer: (about, signal, of, uid) => {
-      route(async () => client.setPreference(about, signal, of, uid), about);
+    prefer: (about, chosen) => {
+      route(async () => {
+        for (const each of chosen) {
+          await client.setPreference(about, each.signal, each.source, each.datasource);
+        }
+      }, about);
     },
   });
 
@@ -219,11 +244,14 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
   };
 
   const view = state.view;
+  const waited = loading && late === turn;
   const opened = view.kind === 'source' ? sources.find((each) => each.key === view.key) : undefined;
   let body;
   if (snapshot.phase === 'failed') {
     body = <ErrorBody title="Couldn't read data sources" onRetry={page.reload} />;
-  } else if (snapshot.phase === 'loading' && view.kind !== 'wizard') {
+  } else if (waited && snapshot.providers.length === 0) {
+    body = <ErrorBody title="Omniview has not answered" onRetry={page.reload} />;
+  } else if (loading && !waited && view.kind !== 'wizard') {
     body = <LoadingBody label="Loading data sources" columns={1} />;
   } else if (view.kind === 'wizard' && state.draft !== undefined) {
     body = (
@@ -239,7 +267,7 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
   } else if (snapshot.providers.length === 0 && snapshot.idle.length === 0) {
     body = <EmptyState icon="cable" title="No data sources to set up" hint="No connection of a plugin takes one." />;
   } else {
-    body = <Overview page={page} actionsFor={actionsFor} onAdd={add} />;
+    body = <Overview page={page} actionsFor={actionsFor} onAdd={add} late={waited} />;
   }
 
   let sheet;
@@ -272,16 +300,20 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
     }} note={note} builtIn={keeper.fixed} />;
   }
 
+  // The wizard fills the page, with its buttons at the foot; every other view is a document that scrolls.
+  const fills = view.kind === 'wizard' && state.draft !== undefined && snapshot.phase !== 'failed';
+  // No command while it is not known what could be added: a reason printed under the title, and gone a moment later, moves the title.
+  const addable = products.length > 0 || snapshot.phase === 'ready';
   return (
-    <ViewFrame label="Data sources" header={(
+    <ViewFrame label="Data sources" fill={fills} header={(
       <PageHeader title="Data sources" tile={{ icon: 'cable' }} commands={{
-        primary: { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
+        primary: addable ? { id: 'add', label: 'Add source', icon: 'plus', disabledReason: products.length === 0 ? 'No installed plugin takes one.' : undefined, onSelect: () => {
           add();
-        } },
+        } } : undefined,
         utility: { id: 'refresh', label: 'Refresh', onSelect: page.reload },
       }} />
     )}>
-      <Stack pad={12}>{body}</Stack>
+      {fills ? body : <Stack pad={12}>{body}</Stack>}
       {sheet}
     </ViewFrame>
   );
@@ -291,11 +323,30 @@ function DataSourcesView({ deps, store, connections, plugins, tabs }: { readonly
 export function createDataSourcesPage(deps: DataSourcesPageDeps): HostPageDefinition {
   // One for the window: what a person typed is still there when the tab is shown again.
   const store = createPageStore();
+  const watched = new WeakSet<TabsStore>();
+  const watch = (tabs: TabsStore): void => {
+    if (watched.has(tabs)) {
+      return;
+    }
+
+    watched.add(tabs);
+    tabs.subscribe(() => {
+      const { order, tabs: open } = tabs.getSnapshot();
+      const held = order.some((id) => {
+        const route = open[id]?.location.route;
+        return route?.kind === undefined && route?.plugin === HOST_PLUGIN && route.contribution === DATA_SOURCES_PAGE;
+      });
+      if (!held) {
+        forgetSecrets(store);
+      }
+    });
+  };
+
   return {
     id: DATA_SOURCES_PAGE,
     title: 'Data sources',
     icon: 'cable',
     layout: 'frame',
-    Page: ({ connections, plugins, tabs }) => <DataSourcesView deps={deps} store={store} connections={connections} plugins={plugins} tabs={tabs} />,
+    Page: ({ connections, plugins, tabs }) => <DataSourcesView deps={deps} store={store} watch={watch} connections={connections} plugins={plugins} tabs={tabs} />,
   };
 }

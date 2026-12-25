@@ -30,7 +30,7 @@ export function SignInFields({ snapshot, product, choice, material, onChoice, on
   const type = choice.startsWith('new:') ? snapshot.declared(product.keeper.target.plugin)?.types.find((each) => each.id === choice.slice('new:'.length)) : undefined;
   return (
     <>
-      <Field label="Sign-in" required={product.type?.signInRequired === true}>
+      <Field label="Sign in with" required={product.type?.signInRequired === true}>
         <Select value={choice} onValueChange={onChoice} options={signInsOf(snapshot, product)} placeholder="Choose a sign-in" />
       </Field>
       {type?.fields.map((field) => (

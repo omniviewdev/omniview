@@ -92,3 +92,10 @@ export function signInOf(choice: SignInChoice, material: ReadonlyMap<string, str
 
   return null;
 }
+
+/** A typed secret is held only while its wizard is open: what was tried with it goes with it, and the sign-in is asked for again. */
+export function forgetSecrets(store: PageStore): void {
+  if ((store.getSnapshot().draft?.material.size ?? 0) > 0) {
+    store.write((draft) => ({ material: new Map(), tried: undefined, step: draft.step === 'type' ? 'type' : 'address' }));
+  }
+}

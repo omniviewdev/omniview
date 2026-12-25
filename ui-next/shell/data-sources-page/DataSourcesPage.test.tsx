@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bound, connection, createTwin, fakeConnections, filled, refusal, stored, type Twin } from '../credentials-page/testing';
 import { createDataSourcesPage, type DataSourcesPageDeps } from './DataSourcesPage';
-import { FIXED, NATIVE, PASSED, PLAIN, source, TYPED, world } from './testing';
+import { FIXED, NATIVE, PASSED, PLAIN, source, tabStrip, TYPED, world } from './testing';
 import type { Health } from './types';
 
 beforeAll(() => {
@@ -35,19 +35,20 @@ function credentials(...boundTo: string[]): Twin {
     plugins: [{ id: 'alpha', name: 'alpha', running: true }],
     credentials: { alpha: [stored({ id: 'cr-a', label: 'api token', type: 'core.bearer/v1', created: at, updated: at })] },
     bindings: { alpha: boundTo.map((id) => bound(id, 'token', 'cr-a')) },
-    declarations: { alpha: { reason: '', maxLabelBytes: 64, types: [], slots: [{ name: 'token', title: 'API access', description: '', accepts: ['core.bearer/v1'] }] } },
+    declarations: { alpha: { reason: '', maxLabelBytes: 64, types: [{ id: 'core.bearer/v1', fields: [{ name: 'token', secret: true, required: true, format: 'bearer-token', multiline: false, maxBytes: 4096 }] }], slots: [{ name: 'token', title: 'API access', description: '', accepts: ['core.bearer/v1'] }] } },
   });
 }
 
 const EAST = connection('beta', 'b-1', 'East');
 
-async function open(client: DataSourcesPageDeps['client'], { twin = credentials(), listed = [EAST] } = {}) {
-  const page = createDataSourcesPage({ client, credentials: twin.client });
+async function open(client: DataSourcesPageDeps['client'], { twin = credentials(), listed = [EAST], limit }: { twin?: Twin; listed?: ReturnType<typeof connection>[]; limit?: DataSourcesPageDeps['limit'] } = {}) {
+  const page = createDataSourcesPage({ client, credentials: twin.client, limit: limit ?? (() => () => undefined) });
   const connections = fakeConnections(listed);
-  const element = <page.Page {...({ connections: { store: connections.source } } as unknown as Parameters<typeof page.Page>[0])} />;
+  const window = tabStrip();
+  const element = <page.Page {...({ connections: { store: connections.source }, tabs: window.tabs } as unknown as Parameters<typeof page.Page>[0])} />;
   const view = render(element);
   await flush();
-  return { view, twin, again: () => render(element) };
+  return { view, twin, again: () => render(element), closeTab: window.close };
 }
 
 const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRole'> = screen) => {
@@ -58,6 +59,14 @@ const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRol
 const type = (label: string | RegExp, value: string) => {
   fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
 };
+
+const signInWith = async (value: string) => {
+  fireEvent.change(screen.getByRole('combobox', { name: /Sign in with/ }), { target: { value } });
+  await flush();
+};
+
+const steps = () => within(screen.getByRole('list', { name: 'Test' })).getAllByRole('listitem').map((item) => item.textContent);
+const primary = () => screen.queryAllByRole('button').filter((button) => button.getAttribute('data-ov-variant') === 'primary').map((button) => button.textContent);
 
 const heading = () => screen.getByRole('heading', { level: 2 }).textContent;
 const card = (name: string) => within(screen.getByRole('list', { name: 'Sources' })).getByRole('button', { name });
@@ -109,13 +118,16 @@ describe('the Data sources page', () => {
     expect(heading()).toBe('Where is your Metrics server?');
     expect(screen.getByRole('textbox', { name: /User name/ })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: /Data source UID/ })).toBeNull();
-    expect(screen.getByText('Test contacts metrics.example and sends “api token”. Omniview asks you first.')).toBeTruthy();
+    expect(screen.getByText('Test contacts metrics.example and sends no sign-in. Omniview may ask you first.')).toBeTruthy();
+    await signInWith('saved:cr-a');
+    expect(screen.getByText('Test contacts metrics.example and sends “api token”. Omniview may ask you first.')).toBeTruthy();
   });
 
   it('tries the source with its product and saved sign-in, and saves it with the connections that are chosen', async () => {
     const { client } = world();
     await open(client);
     await addAt();
+    await signInWith('saved:cr-a');
     await click('Test');
     expect(client.trySource.mock.calls[0]?.slice(1)).toEqual([{ id: '', name: 'Metrics server', type: 'metrics', credentialSlot: 'token', settings: [{ name: 'url', value: 'https://metrics.example' }] }, { credential: 'cr-a' }]);
     expect(heading()).toBe('Metrics server works');
@@ -177,7 +189,7 @@ describe('the Data sources page', () => {
     await addAt();
     await click('Test');
     expect(within(screen.getByRole('list', { name: 'Test' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'The server does not answermetrics.example', 'Sign-inNot checked', 'DataNot checked',
+      'The server cannot be reachedmetrics.example', 'Sign-inNot checked', 'DataNot checked',
     ]);
     expect(screen.getByText('The machine at this address refused the connection. Check the port, and that the server is running.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Change the address' })).toBeTruthy();
@@ -204,7 +216,7 @@ describe('the Data sources page', () => {
     const { client } = world({ providers: [], notRunning: ['Gamma'] });
     await open(client);
     expect(screen.getByText('Your sources cannot be listed')).toBeTruthy();
-    expect(screen.getByText('Gamma is not running. Its sources are kept, and they come back when it runs.')).toBeTruthy();
+    expect(screen.getByText('Gamma is not running. Any sources it keeps come back when it runs.')).toBeTruthy();
     expect(screen.queryByText(/No data source/)).toBeNull();
   });
 
@@ -223,12 +235,12 @@ describe('the Data sources page', () => {
     expect(client.save.mock.calls[1]?.[1]).toMatchObject({ id: 'ds-9', name: 'Hosted two', type: 'cloud' });
   });
 
-  it('tests a saved source by its id with its product, and changed values as they are with the saved sign-in', async () => {
+  it('tests a saved source by its id alone, and changed values as they are with the saved sign-in', async () => {
     const { client } = world({ saved: [source('ds-1', 'Main')] });
     await open(client, { twin: credentials('ds-1') });
     await click('Main');
     await click('Test');
-    expect(client.test.mock.calls[0]?.[1]).toEqual({ id: 'ds-1', name: '', credentialSlot: '', settings: [], type: 'metrics' });
+    expect(client.test.mock.calls[0]?.[1]).toEqual({ id: 'ds-1', name: '', credentialSlot: '', settings: [], type: '' });
     await click('Edit');
     type(/^Address/, 'https://moved.example');
     await click('Test');
@@ -296,7 +308,13 @@ describe('the Data sources page', () => {
     const { client } = world({ tried: async (datasource) => (datasource.settings.some((setting) => setting.name === 'datasource_uid') ? PASSED : needs) });
     await open(client);
     await addAt('Metrics cloud');
+    await signInWith('saved:cr-a');
+    expect(screen.getByText('datasource_uid is needed to save. The test may offer a list to choose from.'.replace('datasource_uid', 'Data source UID'))).toBeTruthy();
     await click('Test');
+    expect(heading()).toBe('Choose what to read');
+    expect(primary()).toEqual(['Add source', expect.stringMatching(/^Next/)]);
+    expect(screen.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Save anyway' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('option', { name: 'Prod (abc)' })).toBeTruthy();
     fireEvent.change(screen.getByRole('combobox', { name: 'Data source UID' }), { target: { value: 'abc' } });
     await flush();
@@ -318,6 +336,180 @@ describe('the Data sources page', () => {
     await open(client, { twin: createTwin({ ...filled(Date.UTC(2026, 9, 1)), plugins: [{ id: 'alpha', name: 'alpha', running: true }], credentials: { alpha: [] }, bindings: { alpha: [] }, declarations: { alpha: { reason: '', maxLabelBytes: 64, types: [], slots: [{ name: 'token', title: 'API access', description: '', accepts: [] }] } } }) });
     await addAt('Metrics cloud');
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-describedby')).toBeTruthy();
     expect(vi.mocked(client.trySource)).not.toHaveBeenCalled();
+  });
+
+  it('starts a new source with no sign-in, and with none chosen where one is needed, never with a saved one', async () => {
+    const { client } = world();
+    await open(client);
+    await addAt();
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /Sign in with/ }).value).toBe('none');
+    await click('Sources');
+    await click('Discard');
+    await addAt('Metrics cloud');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /Sign in with/ }).value).toBe('');
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('says at the address that plain HTTP must be allowed, shows that switch for http alone, and sends it for http alone', async () => {
+    const { client } = world();
+    await open(client);
+    await addAt('Metrics server', 'https://metrics.example');
+    expect(screen.queryByRole('radiogroup', { name: 'Allow plain HTTP' })).toBeNull();
+    type(/^Address/, 'http://metrics.example');
+    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).toContain('http sends everything unencrypted. Use https, or allow it below.');
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Allow plain HTTP' })).getByRole('radio', { name: 'On' }));
+    expect(screen.queryByText(/sends everything unencrypted/)).toBeNull();
+    await click('Test');
+    expect(client.trySource.mock.calls[0]?.[1].settings).toContainEqual({ name: 'allow_insecure_http', value: 'true' });
+    await click('Back');
+    type(/^Address/, 'https://metrics.example');
+    await click('Test');
+    expect(client.trySource.mock.calls[1]?.[1].settings).toEqual([{ name: 'url', value: 'https://metrics.example' }]);
+  });
+
+  it('says that a product with no such switch takes https only', async () => {
+    const { client } = world();
+    await open(client);
+    await addAt('Metrics cloud', 'http://cloud.example');
+    expect(describedBy(screen.getByRole('textbox', { name: /^Address/ })).join(' ')).toContain('Metrics cloud takes https only. Use an https address.');
+  });
+
+  it.each([
+    ['address', [{ step: 'answered', result: 'failed', reason: 'certificateUntrusted' }, { step: 'signedIn', result: 'skipped' }, { step: 'hasData', result: 'skipped' }], 'Change the address'],
+    ['sign-in', [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'failed' }, { step: 'hasData', result: 'skipped' }], 'Change the sign-in'],
+    ['data', [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'passed' }, { step: 'hasData', result: 'failed' }], 'Test again'],
+  ])('leads with one button by the step that failed: the %s', async (_step, checks, lead) => {
+    const { client } = world({ tried: async () => ({ ok: false, issues: [], checks }) });
+    await open(client);
+    await addAt();
+    await click('Test');
+    expect(primary()).toEqual(['Add source', lead]);
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change the address' }) === null).toBe(lead === 'Change the sign-in');
+  });
+
+  it('says of a certificate that the connection is not trusted', async () => {
+    const { client } = world({ tried: async () => ({ ok: false, issues: [], checks: [{ step: 'answered', result: 'failed', reason: 'certificateUntrusted' }] }) });
+    await open(client);
+    await addAt();
+    await click('Test');
+    expect(steps()).toEqual(['The connection is not trustedmetrics.example']);
+  });
+
+  it('says that no sign-in is needed where the data was read without one', async () => {
+    const { client } = world({ tried: async () => ({ ok: true, issues: [], checks: [{ step: 'answered', result: 'passed' }, { step: 'signedIn', result: 'skipped' }, { step: 'hasData', result: 'passed' }] }) });
+    await open(client);
+    await addAt();
+    await click('Test');
+    expect(steps()).toEqual(['The server answersmetrics.example', 'No sign-in is needed', 'It has data to read']);
+  });
+
+  it('shows two problems and how many more there are', async () => {
+    const saved = ['A', 'B', 'C', 'D'].map((name, index) => source(`ds-${String(index)}`, name));
+    const health: Health[] = saved.map(({ id }) => ({ pluginId: 'alpha', connection: 'default', datasource: id, lastGood: 0, since: 1, class: 'unavailable', stopped: [], unansweredSince: 0 }));
+    const { client } = world({ saved, health });
+    await open(client, { twin: credentials('ds-0', 'ds-1', 'ds-2', 'ds-3') });
+    expect(screen.getAllByText(/cannot be reached/)).toHaveLength(2);
+    await click('2 more sources need you: C, D');
+    expect(screen.getByRole('region', { name: 'C' })).toBeTruthy();
+  });
+
+  it('names every connection that stops reading before it deletes a source in use', async () => {
+    const { client } = world({ saved: [source('ds-1', 'Main')], bindings: { 'beta/b-1': [{ provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] }] } });
+    await open(client, { twin: credentials('ds-1') });
+    await click('Main');
+    await click('Delete');
+    expect(client.remove).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Delete Main?' });
+    expect(dialog.textContent).toContain('1 connection stops reading from it at once: East.');
+    await click('Delete source', within(dialog));
+    expect(client.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before changes that are not saved are left', async () => {
+    const { client } = world({ saved: [source('ds-1', 'Main')] });
+    await open(client, { twin: credentials('ds-1') });
+    await click('Main');
+    await click('Edit');
+    type(/^Name/, 'Renamed');
+    await click('Sources');
+    await click('Cancel', within(screen.getByRole('dialog', { name: 'Discard your changes?' })));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^Name/ }).value).toBe('Renamed');
+    await click('Sources');
+    await click('Discard', within(screen.getByRole('dialog')));
+    expect(card('Main')).toBeTruthy();
+  });
+
+  it('takes the focus to the form that opens and back to the source once it is saved', async () => {
+    const { client } = world({ saved: [source('ds-1', 'Main')] });
+    await open(client, { twin: credentials('ds-1') });
+    await click('Main');
+    await click('Edit');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: /^Name/ }));
+    await click('Save');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Main');
+  });
+
+  it('finds a source by a connection that reads it, and says when nothing matches', async () => {
+    const many = Array.from({ length: 10 }, (_, index) => source(`ds-${String(index)}`, `Source ${String(index)}`, 'metrics', `https://host-${String(index)}.example`));
+    const { client } = world({ saved: many, bindings: { 'beta/b-1': [{ provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-4', values: [] }] } });
+    await open(client);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sources' }), { target: { value: 'east' } });
+    await flush();
+    expect(within(screen.getByRole('list', { name: 'Sources' })).getAllByRole('button')).toHaveLength(1);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sources' }), { target: { value: 'nowhere' } });
+    await flush();
+    expect(screen.getByText('No source matches “nowhere”.')).toBeTruthy();
+  });
+
+  it('says nothing of plugins while it loads, and offers to ask again where the host does not answer', async () => {
+    const { client } = world();
+    let late: () => void = () => undefined;
+    let answers = false;
+    const providers = client.providers;
+    client.providers = async () => (answers ? providers() : new Promise(() => undefined));
+    await open(client, { limit: (end) => {
+      late = end;
+      return () => undefined;
+    } });
+    expect(screen.queryByText(/No installed plugin/)).toBeNull();
+    await act(async () => {
+      late();
+    });
+    answers = true;
+    await click('Retry');
+    expect(screen.getByRole('heading', { name: 'Connect your first source' })).toBeTruthy();
+  });
+
+  it('forgets a typed secret when the wizard is left and when the tab is closed', async () => {
+    const { client } = world();
+    const { view, again, closeTab } = await open(client);
+    const typeSecret = async () => {
+      await signInWith('new:core.bearer/v1');
+      fireEvent.change(screen.getByLabelText(/token/i, { selector: 'input' }), { target: { value: 'typed-secret' } });
+      await flush();
+    };
+    const sent = async () => {
+      await click('Test');
+      return client.trySource.mock.calls.length;
+    };
+
+    await addAt();
+    await typeSecret();
+    await click('Sources');
+    await click('Continue');
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
+    await typeSecret();
+    view.unmount();
+    await act(async () => {
+      closeTab();
+    });
+    again();
+    await flush();
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
+    expect(await sent()).toBe(0);
   });
 });

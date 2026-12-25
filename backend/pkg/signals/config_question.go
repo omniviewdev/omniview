@@ -2,6 +2,7 @@ package signals
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
@@ -161,6 +162,8 @@ type ConfigQuestion struct {
 	SendsTo string
 	// Shares are the connections that are told of their resources to a source that is set up.
 	Shares []BindingQuestion
+	// Stops are the connections that read the datasource of a [ConfigDelete], and stop reading from it with a yes.
+	Stops []NamedConnection
 	// Subject is set for a preview of a subject of another plugin's connection, and names it. Receiver is then set too,
 	// and names the provider and its connection.
 	Subject, Receiver *NamedConnection
@@ -171,6 +174,8 @@ var (
 	ErrBusy = errors.New("signals: another operation on the settings of this connection is running")
 	// ErrNotConfirmed is an operation that no person said yes to.
 	ErrNotConfirmed = errors.New("signals: a person did not confirm the operation")
+	// ErrAskedTooSoon is an operation that was not put to a person, because the same one, or too many of its plugin, were refused or not answered a moment ago.
+	ErrAskedTooSoon = fmt.Errorf("%w: it was not asked again so soon", ErrNotConfirmed)
 	// ErrQuestionTooLong is an operation that nobody was asked about, because the question could not be shown whole.
 	ErrQuestionTooLong = errors.New("signals: the question of the operation is too long to show")
 )
@@ -193,7 +198,7 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 	question := ConfigQuestion{
 		Operation: "", Plugin: target.op.key.Plugin, Connection: target.op.key.Connection, DatasourceID: "", Datasource: "", Type: nil,
 		Settings: nil, CredentialSlot: "", Origins: nil, Replaces: nil, Details: nil, Binding: nil, Subject: nil, Receiver: nil,
-		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil,
+		PluginName: "", SignIn: nil, SendsTo: "", Shares: nil, Stops: nil,
 	}
 	sending, stored := asksAbout(&question, request)
 	var replaced *signals.Datasource

@@ -47,6 +47,37 @@ export function fieldsOf(form: Form, type: SourceType | undefined): readonly Pro
   });
 }
 
+// The switch by which a plugin lets a person allow plain HTTP: no form says which setting it is, so it is known by its name.
+const PLAIN_HTTP = /(?:insecure|plain).*http/i;
+const plainSwitch = (form: Form): SettingField | undefined => form.fields.find((field) => field.type === 'boolean' && PLAIN_HTTP.test(field.name));
+
+const isPlain = (form: Form, values: ReadonlyMap<string, string>): boolean => {
+  const address = form.fields.find((field) => field.type === 'url');
+  return address !== undefined && /^\s*http:/i.test(values.get(address.name) ?? '');
+};
+
+/** The fields a product shows for what is typed: the switch that allows plain HTTP only for an `http` address, so it is sent for none other. */
+export function shownFields(form: Form, type: SourceType | undefined, values: ReadonlyMap<string, string>): readonly ProductField[] {
+  const plain = plainSwitch(form);
+  const fields = fieldsOf(form, type);
+  return plain === undefined || isPlain(form, values) ? fields : fields.filter((field) => field.name !== plain.name);
+}
+
+/** Why an `http` address cannot be used as it is, to be said at the address; `undefined` for every other. */
+export function addressProblem(form: Form, type: SourceType | undefined, values: ReadonlyMap<string, string>): string | undefined {
+  const plain = plainSwitch(form);
+  if (plain === undefined || !isPlain(form, values)) {
+    return undefined;
+  }
+
+  // A product of a form that has the switch, and that has none of its own, takes https only.
+  if (type !== undefined && !type.fields.some((field) => field.name === plain.name)) {
+    return `${nameOf(type.name)} takes https only. Use an https address.`;
+  }
+
+  return values.get(plain.name) === 'true' ? undefined : 'http sends everything unencrypted. Use https, or allow it below.';
+}
+
 /** The slot a sign-in of a product goes to: empty where it takes none. */
 export const slotOf = (form: Form, type: SourceType | undefined): string => type?.credentialSlots[0] ?? form.credentialSlots[0]?.name ?? '';
 
@@ -77,7 +108,7 @@ export type Standing = { readonly role: StatusRole; readonly word: string };
 
 const FAILING: ReadonlyMap<string, { readonly word: string; readonly title: string }> = new Map([
   ['denied', { word: 'Sign-in refused', title: 'refused the sign-in' }],
-  ['unavailable', { word: 'No answer', title: 'does not answer' }],
+  ['unavailable', { word: 'Unreachable', title: 'cannot be reached' }],
   ['deadline', { word: 'Too slow', title: 'is too slow to answer' }],
   ['incomplete', { word: 'Incomplete', title: 'is missing something it needs' }],
 ]);
@@ -117,7 +148,7 @@ export function standingOf({ health, tested, savedUntested, signInMissing }: See
     return tested.ok ? { role: 'healthy', word: 'Test passed' } : { role: 'error', word: 'Test failed' };
   }
 
-  return { role: 'info', word: 'Not read yet' };
+  return { role: 'stopped', word: 'Not read yet' };
 }
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -144,7 +175,7 @@ export function problemOf(health: Health | undefined, stopped: readonly string[]
 export const usersOf = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? 'Not used') : `${names[0] ?? ''} and ${String(names.length - 1)} more`);
 
 const STEPS = [
-  { id: 'answered', name: 'Server', passed: 'The server answers', failed: 'The server does not answer' },
+  { id: 'answered', name: 'Server', passed: 'The server answers', failed: 'The server cannot be reached' },
   { id: 'signedIn', name: 'Sign-in', passed: 'The sign-in is accepted', failed: 'The sign-in is refused' },
   { id: 'hasData', name: 'Data', passed: 'It has data to read', failed: 'It has no data to read' },
 ] as const;
@@ -169,8 +200,16 @@ export function stepsOf(result: TestResult | undefined, asked: Asked) {
       return [];
     }
 
+    // A test that passed with no sign-in sent says that none is needed, not that one was not looked at.
+    if (step.id === 'signedIn' && result.ok && asked.signIn === '' && check.result !== 'failed') {
+      return [{ ...step, passed: 'No sign-in is needed', state: 'passed', detail: '' }];
+    }
+
+    // A server that answered with a certificate that is not trusted was reached.
+    const words = step.id === 'answered' && check.reason?.startsWith('certificate') === true ? { ...step, failed: 'The connection is not trusted' } : step;
+
     const took = check.milliseconds === undefined || check.milliseconds === 0 ? '' : `, ${String(check.milliseconds)} ms`;
     const detail = step.id === 'answered' ? `${asked.host}${took}` : step.id === 'signedIn' ? asked.signIn : '';
-    return [{ ...step, state: check.result, detail }];
+    return [{ ...words, state: check.result, detail }];
   });
 }

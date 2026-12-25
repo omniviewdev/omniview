@@ -50,9 +50,14 @@ export function verdictOf(form: Form, result: TestResult): string | undefined {
     return 'The server refused the sign-in.';
   }
 
-  // A value that the server does not have. An address is no such value, and one that is only missing says so at its field.
   const [issue] = result.issues;
   const field = form.fields.find((each) => each.name === issue?.field);
+  // Nothing was tried: the plugin refused the address as it is written.
+  if (state('answered') === 'skipped' && field?.type === 'url' && issue?.code === 'invalid') {
+    return 'The plugin does not accept this address.';
+  }
+
+  // A value that the server does not have. An address is no such value, and one that is only missing says so at its field.
   if (state('hasData') !== 'failed' || field === undefined || field.type === 'url' || issue?.code === 'required') {
     return undefined;
   }

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { connection, createTwin, fakeConnections, filled } from '../credentials-page/testing';
 import { createDataSourcesPage } from './DataSourcesPage';
-import { source, world, type World } from './testing';
+import { source, tabStrip, world, type World } from './testing';
 import type { Binding, CatalogSignal } from './types';
 
 // Who reads a source, and where each connection reads a signal from.
@@ -38,7 +38,7 @@ async function openSource(over: World) {
   const made = world({ saved: [source('ds-1', 'Main')], ...over });
   const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client });
   const connections = fakeConnections([connection('beta', 'b-1', 'East'), connection('alpha', 'a-1', 'Own'), connection('gamma', 'g-1', 'Deaf')]);
-  render(<page.Page {...({ connections: { store: connections.source } } as unknown as Parameters<typeof page.Page>[0])} />);
+  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
   await flush();
   fireEvent.click(screen.getByRole('button', { name: 'Main' }));
   await flush();
@@ -73,20 +73,30 @@ describe('who reads a source', () => {
 
   it('asks the values that a bound connection\'s recipes read the source with', async () => {
     const { client, east } = await openSource({ providers, bindings: { 'beta/b-1': [BOUND] }, signals: [SIGNAL] });
-    fireEvent.change(east().getByRole('textbox', { name: 'cluster in the source, for East' }), { target: { value: 'east-1' } });
+    fireEvent.change(east().getByRole('textbox', { name: 'Name of this cluster in the source, for East' }), { target: { value: 'east-1' } });
     fireEvent.click(east().getByRole('button', { name: 'Save values' }));
     await flush();
     expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-1' }, { plugin: 'alpha', connection: 'default' }, 'ds-1', [{ name: 'cluster', value: 'east-1' }]);
   });
 
-  it('chooses which source a signal is read from, where more than one can', async () => {
-    const { client, east } = await openSource({ providers, bindings: { 'beta/b-1': [BOUND] }, signals: [SIGNAL] });
-    const choice = east().getByRole('combobox', { name: 'CPU of East from' });
-    expect(choice.textContent).toContain('Automatic');
+  it('chooses one source that a connection reads from, for every signal it can, with single signals behind More', async () => {
+    const memory: CatalogSignal = { ...SIGNAL, id: 'memory', display: 'Memory' };
+    const { client, east } = await openSource({ providers, bindings: { 'beta/b-1': [BOUND] }, signals: [SIGNAL, memory] });
+    expect(east().queryByRole('combobox', { name: 'CPU of East from' })).toBeNull();
+    expect(east().getAllByRole('combobox')).toHaveLength(1);
+    fireEvent.change(east().getByRole('combobox', { name: 'East reads from' }), { target: { value: JSON.stringify(['alpha', 'default', 'ds-1']) } });
+    await flush();
+    expect(client.setPreference.mock.calls).toEqual(['cpu', 'memory'].map((signal) => [{ plugin: 'beta', connection: 'b-1' }, signal, { plugin: 'alpha', connection: 'default' }, 'ds-1']));
+    fireEvent.click(east().getByRole('button', { name: 'More' }));
+    expect(east().getByRole('combobox', { name: 'CPU of East from' }).textContent).toContain('Automatic');
   });
 
   it('keeps a saved choice with its way back, though the catalogue answers nothing', async () => {
-    const { east } = await openSource({ providers, preferences: [{ signal: 'cpu', source: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1' }], signals: [{ ...SIGNAL, alternatives: [] }] });
-    expect(east().getByRole('combobox', { name: 'CPU of East from' }).textContent).toContain('Main');
+    const { client, east } = await openSource({ providers, preferences: [{ signal: 'cpu', source: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1' }], signals: [{ ...SIGNAL, alternatives: [] }] });
+    const from = east().getByRole('combobox', { name: 'East reads from' });
+    expect(from.textContent).toContain('Main');
+    fireEvent.change(from, { target: { value: 'automatic' } });
+    await flush();
+    expect(client.setPreference).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-1' }, 'cpu', null, '');
   });
 });

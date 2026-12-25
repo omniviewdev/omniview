@@ -1,4 +1,4 @@
-import { Button, Checkbox, ConfirmDialog, Notice, SectionCard, Select, Stack, Text, TextInput } from '@omniviewdev/kit';
+import { Button, Checkbox, ConfirmDialog, Disclosure, Notice, SectionCard, Select, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useState } from 'react';
 import type { HostConnection } from '../../../plugins/host/connections';
 import { keyOf, nameOf } from '../model';
@@ -10,6 +10,8 @@ import styles from './UsedBy.module.css';
 // away at once, with the values saved with it, so the page asks. Nothing is shown as bound or chosen until the list says so.
 
 const AUTOMATIC = 'automatic';
+/** The signals of a connection are read from different sources, each by its own choice. */
+const EACH = 'each';
 const REMOVAL = 'It stops at once and ends open watches that read through it. Values saved with it are discarded and cannot be entered again here.';
 const claimsOf = (signal: Routes['signals'][number]): readonly Claim[] => [signal, ...signal.alternatives];
 const claimKey = (plugin: string, connection: string, datasource: string): string => JSON.stringify([plugin, connection, datasource]);
@@ -17,8 +19,11 @@ const claimKey = (plugin: string, connection: string, datasource: string): strin
 export type UsedByActions = {
   readonly bind: (about: Target, values?: ReadonlyArray<{ readonly name: string; readonly value: string }>) => void;
   readonly unbind: (about: Target, binding: Binding) => void;
-  readonly prefer: (about: Target, signal: string, source: Target | null, datasource: string) => void;
+  /** Chooses where signals are read from, one after another; `source` null removes a choice. */
+  readonly prefer: (about: Target, chosen: readonly Chosen[]) => void;
 };
+
+export type Chosen = { readonly signal: string; readonly source: Target | null; readonly datasource: string };
 
 type Props = {
   readonly snapshot: Snapshot;
@@ -45,6 +50,76 @@ export const readersOf = (snapshot: Snapshot, connections: readonly HostConnecti
 
 export const bindingOf = (routes: Routes | undefined, provider: Target, datasource: string): Binding | undefined =>
   routes?.bindings.find((each) => each.provider.pluginId === provider.plugin && each.provider.connection === provider.connection && (each.datasource === datasource || each.datasource === ''));
+
+type Choice = { readonly signal: Routes['signals'][number]; readonly claims: ReadonlyMap<string, Claim>; readonly preference: Routes['preferences'][number] | undefined };
+
+const savedKey = (preference: Choice['preference']): string | undefined => (preference === undefined ? undefined : claimKey(preference.source.pluginId, preference.source.connection, preference.datasource));
+
+/** Where one connection reads from: one choice for every signal that has one, and each signal's own behind "More". */
+function ReadsFrom({ snapshot, name, choices, onChoose }: { readonly snapshot: Snapshot; readonly name: string; readonly choices: readonly Choice[]; readonly onChoose: (chosen: readonly Chosen[]) => void }) {
+  if (choices.length === 0) {
+    return null;
+  }
+
+  // Every source that can be chosen for some signal, and every one that is saved, though it claims nothing now.
+  const sources = new Map(choices.flatMap(({ claims, preference }) => {
+    const saved = savedKey(preference);
+    const offered = [...claims].map(([key, claim]) => [key, sourceWords(snapshot, claim.provider.pluginId, claim.provider.connectionId, claim.source.datasourceUid)] as const);
+    return preference === undefined || saved === undefined || claims.has(saved) ? offered : [...offered, [saved, sourceWords(snapshot, preference.source.pluginId, preference.source.connection, preference.datasource)] as const];
+  }));
+  const options = [...sources].map(([value, label]) => ({ value, label }));
+  const values = new Set(choices.map(({ preference }) => savedKey(preference) ?? AUTOMATIC));
+  const from = values.size === 1 ? [...values][0] : EACH;
+  const chosenFor = ({ signal, claims, preference }: Choice, next: string): readonly Chosen[] => {
+    const claim = claims.get(next);
+    if (next === savedKey(preference)) {
+      return [];
+    }
+
+    // A signal that the source cannot give is left to Omniview.
+    if (claim === undefined) {
+      return preference === undefined ? [] : [{ signal: signal.id, source: null, datasource: '' }];
+    }
+
+    return [{ signal: signal.id, source: { plugin: claim.provider.pluginId, connection: claim.provider.connectionId }, datasource: claim.source.datasourceUid }];
+  };
+
+  return (
+    <>
+      <label className={styles.choice}>
+        <Text variant="caption" tone="muted">Reads from</Text>
+        <Select
+          label={`${name} reads from`}
+          value={from}
+          onValueChange={(next) => {
+            onChoose(choices.flatMap((choice) => chosenFor(choice, next)));
+          }}
+          options={[{ value: AUTOMATIC, label: 'Automatic' }, ...options, ...(from === EACH ? [{ value: EACH, label: 'Chosen for each signal' }] : [])]}
+        />
+      </label>
+      <Disclosure title="More" level={4}>
+        {choices.map((choice) => {
+          const { signal, claims, preference } = choice;
+          const saved = savedKey(preference);
+          const words = nameOf(signal.display) || nameOf(signal.id);
+          return (
+            <label key={signal.id} className={styles.choice}>
+              <Text variant="caption" tone="muted">{words}</Text>
+              <Select
+                label={`${words} of ${name} from`}
+                value={saved ?? AUTOMATIC}
+                onValueChange={(next) => {
+                  onChoose(chosenFor(choice, next));
+                }}
+                options={[{ value: AUTOMATIC, label: 'Automatic' }, ...options.filter((option) => claims.has(option.value) || option.value === saved)]}
+              />
+            </label>
+          );
+        })}
+      </Disclosure>
+    </>
+  );
+}
 
 export function UsedBy({ snapshot, provider, datasource, connections, busy, refused, actions }: Props) {
   const [removing, setRemoving] = useState<{ readonly about: HostConnection; readonly binding: Binding } | undefined>(undefined);
@@ -87,40 +162,19 @@ export function UsedBy({ snapshot, provider, datasource, connections, busy, refu
               </span>
               <span className={styles.more}>
                 {inputs.map((input) => (
-                  <TextInput key={input} label={`${nameOf(input)} in the source, for ${name}`} placeholder={nameOf(input)} value={wanted.find((value) => value.name === input)?.value ?? ''} onValueChange={(value) => {
-                    setTyped((before) => new Map(before).set(`${about.key}\n${input}`, value));
-                  }} mono />
+                  <label key={input} className={styles.choice}>
+                    <Text variant="caption" tone="muted">{`Name of this ${nameOf(input)} in the source`}</Text>
+                    <TextInput label={`Name of this ${nameOf(input)} in the source, for ${name}`} value={wanted.find((value) => value.name === input)?.value ?? ''} onValueChange={(value) => {
+                      setTyped((before) => new Map(before).set(`${about.key}\n${input}`, value));
+                    }} mono />
+                  </label>
                 ))}
                 {changed ? <Button size="compact" disabledReason={working} onClick={() => {
                   actions.bind(target, wanted.filter((value) => value.value !== ''));
                 }}>Save values</Button> : null}
-                {choices.map(({ signal, claims, preference }) => {
-                  const saved = preference === undefined ? undefined : claimKey(preference.source.pluginId, preference.source.connection, preference.datasource);
-                  const words = (plugin: string, connection: string, uid: string) => sourceWords(snapshot, plugin, connection, uid);
-                  return (
-                    <label key={signal.id} className={styles.choice}>
-                      <Text variant="caption" tone="muted">{nameOf(signal.display) || nameOf(signal.id)}</Text>
-                      <Select
-                        label={`${nameOf(signal.display) || nameOf(signal.id)} of ${name} from`}
-                        value={saved ?? AUTOMATIC}
-                        onValueChange={(next) => {
-                          const claim = claims.get(next);
-                          if (next === AUTOMATIC) {
-                            actions.prefer(target, signal.id, null, '');
-                          } else if (claim !== undefined) {
-                            actions.prefer(target, signal.id, { plugin: claim.provider.pluginId, connection: claim.provider.connectionId }, claim.source.datasourceUid);
-                          }
-                        }}
-                        options={[
-                          { value: AUTOMATIC, label: 'Automatic' },
-                          ...[...claims].map(([value, claim]) => ({ value, label: words(claim.provider.pluginId, claim.provider.connectionId, claim.source.datasourceUid) })),
-                          // A saved source that claims nothing now is still the one that is saved.
-                          ...(preference === undefined || saved === undefined || claims.has(saved) ? [] : [{ value: saved, label: words(preference.source.pluginId, preference.source.connection, preference.datasource) }]),
-                        ]}
-                      />
-                    </label>
-                  );
-                })}
+                <ReadsFrom snapshot={snapshot} name={name} choices={choices} onChoose={(chosen) => {
+                  actions.prefer(target, chosen);
+                }} />
                 {routes?.unread === undefined ? null : <Text variant="caption" tone="muted">{routes.unread}</Text>}
               </span>
             </div>

@@ -11,8 +11,8 @@ export const TYPED: Form = {
   fields: [field('url', 'Address', 'url', true), field('username', 'User name', 'string'), field('datasource_uid', 'Data source UID', 'string'), field('allow_insecure_http', 'Allow plain HTTP', 'boolean')],
   credentialSlots: slot,
   types: [
-    { id: 'metrics', name: 'Metrics server', description: 'A metrics server you run.', icon: 'database', kinds: ['series', 'numeric'], fields: [{ name: 'url', required: true, help: 'Where it answers.', example: 'https://metrics.example' }, { name: 'username', required: false, help: '', example: '' }], credentialSlots: ['token'], signInRequired: false, triesSignIn: true },
-    { id: 'cloud', name: 'Metrics cloud', description: 'Hosted metrics.', icon: 'cloud', kinds: ['series'], fields: [{ name: 'url', required: true, help: '', example: '' }, { name: 'datasource_uid', required: false, help: '', example: '' }], credentialSlots: ['token'], signInRequired: true, triesSignIn: true },
+    { id: 'metrics', name: 'Metrics server', description: 'A metrics server you run.', icon: 'database', kinds: ['series', 'numeric'], fields: [{ name: 'url', required: true, help: 'Where it answers.', example: 'https://metrics.example' }, { name: 'username', required: false, help: '', example: '' }, { name: 'allow_insecure_http', required: false, help: '', example: '' }], credentialSlots: ['token'], signInRequired: false, triesSignIn: true },
+    { id: 'cloud', name: 'Metrics cloud', description: 'Hosted metrics.', icon: 'cloud', kinds: ['series'], fields: [{ name: 'url', required: true, help: '', example: '' }, { name: 'datasource_uid', required: true, help: '', example: '' }], credentialSlots: ['token'], signInRequired: true, triesSignIn: true },
   ],
 };
 
@@ -116,6 +116,29 @@ export function world(over: World = {}) {
     hear: (next: Health[]) => {
       health = next;
       for (const listener of listening) {
+        listener();
+      }
+    },
+  };
+}
+
+/** The window's tabs, as far as the page reads them: whether one of them holds it. */
+export function tabStrip() {
+  let state = { order: ['t'], tabs: { t: { location: { route: { plugin: 'host', contribution: 'data-sources' } } } } as Record<string, unknown> };
+  const listeners = new Set<() => void>();
+  return {
+    tabs: {
+      getSnapshot: () => state,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
+    close: () => {
+      state = { order: [], tabs: {} };
+      for (const listener of listeners) {
         listener();
       }
     },

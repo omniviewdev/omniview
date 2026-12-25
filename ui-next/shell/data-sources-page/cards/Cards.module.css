@@ -56,8 +56,28 @@
   .wizard {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+  }
+
+  /* The step scrolls, and its buttons stay at the foot of the page. */
+  .wizard > .scroll {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
     gap: var(--ov-spacing-16);
     min-width: 0;
+    min-height: 0;
+    padding: var(--ov-spacing-12);
+    overflow: auto;
+  }
+
+  .wizardFoot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-12);
+    border-block-start: 1px solid var(--ov-border-subtle);
   }
 
   .top {

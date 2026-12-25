@@ -13,6 +13,8 @@ import styles from './Cards.module.css';
 
 /** The sources from which a search is offered. */
 const SEARCH_FROM = 10;
+/** The problems shown in full above the sources; the rest are counted and named. */
+const PROBLEMS_SHOWN = 2;
 
 export const healthOf = (page: Page, source: Source) =>
   page.snapshot.health.find((each) => each.pluginId === source.keeper.target.plugin && each.connection === source.keeper.target.connection && each.datasource === source.datasource.id);
@@ -77,7 +79,7 @@ function Native({ page, actionsFor }: { readonly page: Page; readonly actionsFor
 }
 
 /** The sources as cards: what needs a person first, then each source, what comes with the connections, and what can be added. */
-export function Overview({ page, actionsFor, onAdd }: { readonly page: Page; readonly actionsFor: ActionsFor; readonly onAdd: (product?: string) => void }) {
+export function Overview({ page, actionsFor, onAdd, late }: { readonly page: Page; readonly actionsFor: ActionsFor; readonly onAdd: (product?: string) => void; /** The host has had long enough, and some of the sources are not read. */ readonly late: boolean }) {
   const { snapshot, state, store, sources, products } = page;
   // The card of the source that was open gets the focus back.
   const list = useRef<HTMLUListElement>(null);
@@ -97,7 +99,7 @@ export function Overview({ page, actionsFor, onAdd }: { readonly page: Page; rea
   const needle = state.search.trim().toLocaleLowerCase();
   const rank = (source: Source) => (page.standing(source).role === 'error' ? 0 : page.standing(source).role === 'attention' ? 1 : 2);
   const shown = sources
-    .filter((source) => needle === '' || `${source.datasource.name}\n${addressOf(source.form, source.datasource)}\n${productName({ keeper: source.keeper, type: typeOf(source.form, source.datasource) })}`.toLocaleLowerCase().includes(needle))
+    .filter((source) => needle === '' || `${source.datasource.name}\n${addressOf(source.form, source.datasource)}\n${productName({ keeper: source.keeper, type: typeOf(source.form, source.datasource) })}\n${page.usersOf(source).join('\n')}`.toLocaleLowerCase().includes(needle))
     .map((source) => ({ source, rank: rank(source) }))
     .sort((a, b) => a.rank - b.rank)
     .map(({ source }) => source);
@@ -105,7 +107,10 @@ export function Overview({ page, actionsFor, onAdd }: { readonly page: Page; rea
   const drafted = products.find((product) => product.key === draft?.product);
   const loading = kept.some((each) => each.kind === 'loading');
   const off = snapshot.idle.length === 0 ? undefined : `${snapshot.idle.join(' and ')} ${snapshot.idle.length === 1 ? 'is' : 'are'} not running`;
-  const offHint = `${snapshot.idle.length === 1 ? 'Its' : 'Their'} sources are kept, and they come back when ${snapshot.idle.length === 1 ? 'it runs' : 'they run'}.`;
+  // A plugin that does not run cannot say whether it keeps any source.
+  const offHint = `Any sources ${snapshot.idle.length === 1 ? 'it keeps come back when it runs' : 'they keep come back when they run'}.`;
+  const troubled = sources.filter((source) => page.signInMissing(source) || healthOf(page, source)?.since !== 0 && healthOf(page, source) !== undefined);
+  const unshown = troubled.slice(PROBLEMS_SHOWN);
   const plugins = page.openPlugins === undefined ? undefined : <Button onClick={page.openPlugins}>Open Plugins</Button>;
   const cards = (
     <CardGrid
@@ -145,7 +150,15 @@ export function Overview({ page, actionsFor, onAdd }: { readonly page: Page; rea
           </span>
         </div>
       )}
-      {sources.map((source) => <Problem key={source.key} page={page} source={source} />)}
+      {troubled.slice(0, PROBLEMS_SHOWN).map((source) => <Problem key={source.key} page={page} source={source} />)}
+      {unshown.length === 0 ? null : (
+        <div>
+          <Button variant="ghost" onClick={() => {
+            store.set(() => ({ view: { kind: 'source', key: unshown[0].key } }));
+          }}>{`${String(unshown.length)} more ${unshown.length === 1 ? 'source needs' : 'sources need'} you: ${unshown.map((source) => nameOf(source.datasource.name)).join(', ')}`}</Button>
+        </div>
+      )}
+      {late && loading ? <ProblemPanel tone="warning" title="Some sources are not read yet" actions={<Button onClick={page.reload}>Try again</Button>}>A plugin has not answered.</ProblemPanel> : null}
       {off === undefined || sources.length === 0 ? null : <ProblemPanel tone="warning" title={off} actions={plugins}>{offHint}</ProblemPanel>}
       {unread === undefined ? null : (
         <ProblemPanel name={`${nameOf(unread.keeper.provider.name)} \u00b7 ${unread.keeper.name}`} title="could not be read" actions={<Button disabledReason={page.busy ? 'Working' : undefined} onClick={page.reload}>Try again</Button>}>
@@ -159,6 +172,7 @@ export function Overview({ page, actionsFor, onAdd }: { readonly page: Page; rea
           store.set(() => ({ search }));
         }} />
       )}
+      {needle !== '' && sources.length >= SEARCH_FROM && shown.length === 0 ? <Text as="p" tone="muted">{`No source matches \u201c${nameOf(state.search.trim())}\u201d.`}</Text> : null}
       {sources.length === 0 ? null : (
         <ul ref={list} className={styles.grid} aria-label="Sources">
           {shown.map((source) => {
