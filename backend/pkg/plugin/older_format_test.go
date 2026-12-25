@@ -3,12 +3,12 @@ package plugin
 import (
 	"testing"
 
-	regclient "github.com/omniviewdev/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
+	regclient "github.com/omniviewdev/registry"
 )
 
 // A package whose manifest has a key that the format no longer has was built for an older Omniview: the refusal says that, and keeps the line for the details.
