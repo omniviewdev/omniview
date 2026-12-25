@@ -385,10 +385,12 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	asked, write, review := question.write, question.write, question.review
 	err = h.askApply(pending, recording, seat, plan, write, &review)
 	if err == nil {
-		write, err = settleApply(pending.ctx, plan, asked, request.Input, &review)
+		reread, cancel := context.WithTimeout(pending.ctx, ExecutionDeadline)
+		write, err = settleApply(reread, plan, asked, request.Input, &review)
 		if err == nil {
-			err = plan.Recheck(pending.ctx, write.sent)
+			err = plan.Recheck(reread, write.sent)
 		}
+		cancel()
 		err = unsaved(err, applyUnsavedSentence)
 	}
 	if err == nil {
@@ -510,7 +512,7 @@ func (h *Hub) askApply(pending *pendingConsent, recording Recording, place *seat
 	err = h.askSeated(askingAbout(pending.ctx, recording), place, confirmation)
 	pending.answered(err == nil)
 	if err == nil {
-		keepRunning(pending.ctx)
+		KeepRunning(pending.ctx)
 	}
 	return err
 }

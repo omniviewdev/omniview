@@ -143,7 +143,7 @@ type preparedActioner interface {
 	ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error)
 }
 
-const actionExecutionDeadline = 600 * time.Second
+const ExecutionDeadline = 600 * time.Second
 
 func (a preparedAction) writes() bool {
 	effect := a.Request.ExpectedDescriptor.Effect
@@ -154,7 +154,7 @@ func (a preparedAction) deadline() time.Duration {
 	if seconds := a.Request.ExpectedDescriptor.DeadlineSeconds; seconds != 0 {
 		return time.Duration(seconds) * time.Second
 	}
-	return actionExecutionDeadline
+	return ExecutionDeadline
 }
 
 // detachedContext keeps the admitted invocation and route but transfers ownership

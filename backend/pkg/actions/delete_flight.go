@@ -37,6 +37,8 @@ type deleteFlight struct {
 	expires time.Time          // nonzero only for a replay refusal marker
 	// approved is set by the person's yes: a withdrawal from the window takes nothing back after it.
 	approved bool
+	// withdrawn keeps a withdrawal that came after the yes, for a question asked again.
+	withdrawn bool
 }
 
 // deleteFlights stores no action arguments or results. Markers cover both
@@ -132,7 +134,7 @@ func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel c
 	if err := d.reserveLocked(key); err != nil {
 		return err
 	}
-	d.entries[key] = deleteFlight{pending: cancel, expires: time.Time{}, approved: false}
+	d.entries[key] = deleteFlight{pending: cancel, expires: time.Time{}, approved: false, withdrawn: false}
 	return nil
 }
 
@@ -149,6 +151,8 @@ func (d *deleteFlights) withdraw(key deleteFlightKey) error {
 	cancel := entry.pending
 	if entry.approved {
 		cancel = nil
+		entry.withdrawn = true
+		d.entries[key] = entry
 	}
 	if cancel != nil {
 		entry.pending = nil
@@ -173,7 +177,7 @@ func (d *deleteFlights) rememberWithdrawalLocked(key deleteFlightKey, now time.T
 	}
 	// The token is not from the future, so this covers its entire admission
 	// lifetime. Active and finished requests are acknowledged independently.
-	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention), approved: false}
+	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention), approved: false, withdrawn: false}
 	return nil
 }
 
@@ -186,6 +190,19 @@ func (d *deleteFlights) approve(key deleteFlightKey) error {
 		return context.Canceled
 	}
 	entry.approved = true
+	d.entries[key] = entry
+	return nil
+}
+
+// reopen has the approved flight wait for another answer, unless the window has withdrawn it since the yes.
+func (d *deleteFlights) reopen(key deleteFlightKey) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	entry := d.entries[key]
+	if entry.pending == nil || entry.withdrawn {
+		return context.Canceled
+	}
+	entry.approved = false
 	d.entries[key] = entry
 	return nil
 }
@@ -207,7 +224,7 @@ func (d *deleteFlights) commit(ctx context.Context, key deleteFlightKey) error {
 
 func (d *deleteFlights) finish(key deleteFlightKey) {
 	d.mu.Lock()
-	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention), approved: false}
+	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention), approved: false, withdrawn: false}
 	d.mu.Unlock()
 }
 

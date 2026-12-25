@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -886,4 +888,56 @@ func TestTrackedActionCannotInjectBatchParent(t *testing.T) {
 	})
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Empty(t, f.activity.Snapshot().Records)
+}
+
+// What a batch had sent when its window closed runs to its end; the rest of it is not sent.
+func TestABatchSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		t.Run(fmt.Sprintf("streaming=%t", streaming), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newBulkTestFixture(t, 2, streaming, nil)
+				f.approve()
+				sending, release := make(chan context.Context, 2), make(chan struct{})
+				write := func(ctx context.Context) error {
+					sending <- ctx
+					select {
+					case <-release:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				f.provider.unary = func(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+					return resourcev2.Value{Kind: "null"}, write(ctx)
+				}
+				f.provider.stream = func(ctx context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+					out <- actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil}
+					if err := write(ctx); err != nil {
+						return err
+					}
+					out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+					return nil
+				}
+				window := &wailsDeleteWindow{id: 1}
+				var register func(application.Window)
+				realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) {
+					register = add
+					add(window)
+				}))
+				ctx := invocation.NewAuthenticatedWindows(realm).Context(
+					invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID()))
+				parent, err := f.hub.RunBulk(ctx, pipelineGuardPlugin, f.input)
+				require.NoError(t, err)
+				sent := <-sending
+
+				register(&wailsDeleteWindow{id: window.ID()})
+				synctest.Wait()
+
+				require.NoError(t, sent.Err(), "the window's close cut what was sent")
+				close(release)
+				f.terminal(t, parent)
+				require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "cancelled"}, f.childStates(parent.ID))
+			})
+		})
+	}
 }

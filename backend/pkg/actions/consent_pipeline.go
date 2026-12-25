@@ -205,11 +205,12 @@ func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, erro
 	h.pendingConsent.Add(1)
 	h.consentMu.Unlock()
 
-	wait, unlink := h.consentContext(ctx, lifetime)
+	wait, unlink, _ := h.consentContext(ctx, lifetime)
 	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false, approved: false}, nil
 }
 
-func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func()) {
+// The last result stops it ending with the window, and nothing else of it.
+func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func(), func() bool) {
 	request, _ := invocation.FromContext(ctx)
 	wait, cancel := context.WithCancel(ctx)
 	stopLifetime := watchCancellation(lifetime, cancel)
@@ -220,7 +221,7 @@ func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, fu
 		stopWindow()
 		stopHub()
 		cancel()
-	}
+	}, stopWindow
 }
 
 func (p *pendingConsent) end() {
@@ -246,7 +247,7 @@ func (p *pendingConsent) detachCaller() error {
 	if err := p.ctx.Err(); err != nil {
 		return err
 	}
-	wait, unlink := p.hub.consentContext(context.WithoutCancel(p.ctx), p.lifetime)
+	wait, unlink, _ := p.hub.consentContext(context.WithoutCancel(p.ctx), p.lifetime)
 	p.unlink()
 	p.ctx, p.unlink = wait, unlink
 	return wait.Err()
@@ -757,18 +758,20 @@ type batchRecorder interface {
 // context owns the original caller; its run context retains the window and native
 // generation, and can be cancelled only by their retirement or the owner task.
 type batchApproval struct {
-	hub       *Hub
-	lifetime  context.Context
-	pending   *pendingConsent
-	parent    Recording
-	ctx       context.Context
-	runCtx    context.Context
-	principal invocation.Principal
-	target    invocation.Target
-	fences    *batchDispatchFences
-	cleanup   func()
-	release   func()
-	done      sync.Once
+	hub      *Hub
+	lifetime context.Context
+	pending  *pendingConsent
+	parent   Recording
+	ctx      context.Context
+	runCtx   context.Context
+	// leaveWindow stops the run of the whole batch ending with its window.
+	leaveWindow func() bool
+	principal   invocation.Principal
+	target      invocation.Target
+	fences      *batchDispatchFences
+	cleanup     func()
+	release     func()
+	done        sync.Once
 }
 
 // confirmBatch atomically records the parent and its immutable membership
@@ -804,7 +807,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	// Build the owner lifetime now so the same cancellation callback covers
 	// both the pending question and the admitted batch. No provider work uses
 	// it before commit consumes the still-live caller-bound gate.
-	runCtx, stopRun := h.consentContext(context.WithoutCancel(ctx), lifetime)
+	runCtx, stopRun, leaveWindow := h.consentContext(context.WithoutCancel(ctx), lifetime)
 	pending, err := h.beginConsent(ctx, runCtx)
 	if err != nil {
 		stopRun()
@@ -812,7 +815,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	}
 	wait, stopWait := context.WithTimeout(pending.ctx, confirmationTimeout)
 	approval := &batchApproval{
-		hub: h, lifetime: lifetime, pending: pending, parent: nil, ctx: wait, runCtx: runCtx,
+		hub: h, lifetime: lifetime, pending: pending, parent: nil, ctx: wait, runCtx: runCtx, leaveWindow: leaveWindow,
 		principal: request.Principal(), target: target, fences: nil,
 		cleanup: func() {
 			pending.end()
@@ -849,7 +852,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		approval.end()
 		return parent, children, nil, err
 	}
-	keepRunning(approval.ctx)
+	KeepRunning(approval.ctx)
 	return parent, children, approval, nil
 }
 
@@ -908,6 +911,8 @@ func (a *batchApproval) commit() (context.Context, error) {
 	if err := a.checkOwner(a.ctx); err != nil {
 		return nil, err
 	}
+	// What is sent runs to its end though the window closes; what is not yet sent is refused by checkOwner.
+	a.leaveWindow()
 	a.hub.activeBatches.Add(1)
 	a.release = a.hub.activeBatches.Done
 	a.pending.end()
@@ -1061,7 +1066,7 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
 	err = h.askApprover(ctx, confirmation)
 	if err == nil {
-		keepRunning(ctx)
+		KeepRunning(ctx)
 	}
 	return err
 }

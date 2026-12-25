@@ -648,7 +648,11 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if request.Operation == string(resourcev2.OperationDelete) {
 		actions.MarkDeleteDispatched(ctx, consent)
 	}
-	result, err := c.dispatchMutation(ctx, source, mutator, request, descriptor)
+	actions.KeepRunning(ctx)
+	// Nothing else ends a write that no window's call ends.
+	write, stop := context.WithTimeout(ctx, actions.ExecutionDeadline)
+	defer stop()
+	result, err := c.dispatchMutation(write, source, mutator, request, descriptor)
 	if err == nil && request.Operation == string(resourcev2.OperationDelete) &&
 		request.Reference.Incarnation == nil && result.Reference.Incarnation != nil {
 		actions.BindDeleteResultReference(ctx, consent, result.Reference)

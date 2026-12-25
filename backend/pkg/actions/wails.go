@@ -294,7 +294,7 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
 		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead || lane == laneHost)
 	}
-	ctx, done := followCaller(ctx)
+	ctx, done := FollowCaller(ctx)
 	defer done()
 	switch lane {
 	case laneUnary, laneStream, laneChosen:

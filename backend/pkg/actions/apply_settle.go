@@ -143,12 +143,15 @@ const (
 // dispatchApply sends the write that was settled. A plugin that answers a conflict wrote nothing: where the object then stands at another revision than
 // the one sent, it moved between the read and the write, and the whole comparison is made again. It says whether a write may have happened.
 func (h *Hub) dispatchApply(pluginID string, plan ApplyPlan, asked, write applyWrite, draft resourcev2.Value, review *applyReview) (bool, error) {
+	// Nothing else ends a write that no window's call ends.
+	ctx, cancel := context.WithTimeout(plan.Context, ExecutionDeadline)
+	defer cancel()
 	for settled := 0; ; settled++ {
-		_, err := plan.Dispatch(plan.Context, write.sent)
+		_, err := plan.Dispatch(ctx, write.sent)
 		if resourcev2.ErrorCode(err) != applyConflictCode || settled == applyResettles {
 			return true, err
 		}
-		again, settleErr := settleApply(plan.Context, plan, asked, draft, review)
+		again, settleErr := settleApply(ctx, plan, asked, draft, review)
 		if settleErr != nil {
 			return false, unsaved(settleErr, applyUnsavedSentence)
 		}
@@ -156,7 +159,7 @@ func (h *Hub) dispatchApply(pluginID string, plan ApplyPlan, asked, write applyW
 			return true, err
 		}
 		write = again
-		if err = plan.Recheck(plan.Context, write.sent); err != nil {
+		if err = plan.Recheck(ctx, write.sent); err != nil {
 			return false, unsaved(err, applyUnsavedSentence)
 		}
 		if h.runs.Blocked(pluginID) {

@@ -27,18 +27,22 @@ type wailsDeleteWindow struct {
 func (w *wailsDeleteWindow) ID() uint { return w.id }
 
 type wailsDeleteFixture struct {
-	service        *Service
-	caller         context.Context
-	otherCaller    context.Context
-	replaceCaller  func() context.Context
-	replaceOther   func() context.Context
-	activity       *hostactivity.Service
-	prompt         chan struct{}
-	decision       chan bool
-	rechecks       atomic.Int32
-	dispatched     atomic.Int32
-	recheck        func(context.Context) error
+	service       *Service
+	caller        context.Context
+	otherCaller   context.Context
+	replaceCaller func() context.Context
+	replaceOther  func() context.Context
+	activity      *hostactivity.Service
+	prompt        chan struct{}
+	decision      chan bool
+	rechecks      atomic.Int32
+	dispatched    atomic.Int32
+	recheck       func(context.Context) error
+	// now is what a recheck finds of the one target that the question did not show; nil is nothing.
+	now            *DeleteEvidence
 	beforeDispatch func(context.Context) error
+	// onTheWire runs once a delete is past its last gate, as the plugin makes it.
+	onTheWire func(context.Context) error
 }
 
 func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
@@ -69,11 +73,16 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 				lifetime, release := context.WithCancel(t.Context())
 				return NativeDeletePlan{
 					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
-					Evidence: make([]*DeleteEvidence, len(requests)), Release: release,
+					Evidence: f.evidence(len(requests)), Release: release,
 					Recheck: func(ctx context.Context) (DeleteRecheck, error) {
 						f.rechecks.Add(1)
 						if f.recheck != nil {
-							return DeleteRecheck{}, f.recheck(ctx)
+							if err := f.recheck(ctx); err != nil {
+								return DeleteRecheck{}, err
+							}
+						}
+						if f.now != nil {
+							return DeleteRecheck{Evidence: []*DeleteEvidence{f.now}}, nil
 						}
 						return recheckUnchanged(ctx)
 					},
@@ -109,6 +118,17 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 	return f
 }
 
+// evidence is what the question shows of each target: nothing, but where a recheck is to find more than that.
+func (f *wailsDeleteFixture) evidence(targets int) []*DeleteEvidence {
+	evidence := make([]*DeleteEvidence, targets)
+	if f.now != nil {
+		for i := range evidence {
+			evidence[i] = new(DeleteEvidence)
+		}
+	}
+	return evidence
+}
+
 func (f *wailsDeleteFixture) dispatch(ctx context.Context, host diagnosticHost, plugin string, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 	target := referenceInvocation(plugin, request.Route, request.Reference)
 	target.Action = request.Operation
@@ -121,6 +141,9 @@ func (f *wailsDeleteFixture) dispatch(ctx context.Context, host diagnosticHost, 
 	}
 	if err == nil {
 		err = gate(child, func() error { return invocation.Recheck(child) })
+	}
+	if err == nil && f.onTheWire != nil {
+		err = f.onTheWire(child)
 	}
 	var reference resourcev2.ResourceReference
 	if err == nil {
@@ -302,5 +325,106 @@ func TestADeleteTheRecheckRefusesDeletesNothing(t *testing.T) {
 
 		requireWailsDeleteRefused(t, receiveConsentTest(t, done), "CONFLICT")
 		require.Zero(t, f.dispatched.Load())
+	})
+}
+
+// A question asked again, of what changed since the yes, is not yet answered: the window takes it back as it takes the first one back.
+func TestAQuestionAskedAgainIsTakenBack(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// reading has the window leave while the host reads the target again, before the second question opens.
+		reading bool
+		window  func(*testing.T, *wailsDeleteFixture, string, context.CancelFunc)
+	}{
+		{name: "withdrawn", window: func(t *testing.T, f *wailsDeleteFixture, token string, _ context.CancelFunc) {
+			t.Helper()
+			f.withdraw(t, token)
+		}},
+		{name: "withdrawn during the read before it", reading: true, window: func(t *testing.T, f *wailsDeleteFixture, token string, _ context.CancelFunc) {
+			t.Helper()
+			f.withdraw(t, token)
+		}},
+		{name: "the window's call ends", window: func(_ *testing.T, _ *wailsDeleteFixture, _ string, leave context.CancelFunc) { leave() }},
+		{name: "the window's call ended during the read before it", reading: true, window: func(_ *testing.T, _ *wailsDeleteFixture, _ string, leave context.CancelFunc) { leave() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newWailsDeleteFixture(t)
+				f.now = &DeleteEvidence{Unrecorded: true}
+				release := make(chan struct{})
+				f.recheck = func(context.Context) error {
+					<-release
+					return nil
+				}
+				var leave context.CancelFunc
+				f.caller, leave = context.WithCancel(f.caller)
+				token := wailsTestDeleteToken()
+				done := f.start(token)
+				receiveConsentTest(t, f.prompt)
+				f.decision <- true
+				synctest.Wait()
+				caller := f.caller
+				f.caller = context.WithoutCancel(caller)
+				if tc.reading {
+					tc.window(t, f, token, leave)
+					close(release)
+				} else {
+					close(release)
+					receiveConsentTest(t, f.prompt)
+					tc.window(t, f, token, leave)
+				}
+				synctest.Wait()
+
+				select {
+				case reply := <-done:
+					requireWailsDeleteRefused(t, reply, "CANCELLED")
+				default:
+					t.Error("the second question stayed open")
+					f.decision <- false
+					<-done
+				}
+				require.Zero(t, f.dispatched.Load())
+			})
+		})
+	}
+}
+
+// What was sent when the window closed runs to its end; the rest of the batch is not sent.
+func TestADeleteSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteFixture(t)
+		sending, release := make(chan context.Context, 2), make(chan struct{})
+		f.onTheWire = func(ctx context.Context) error {
+			sending <- ctx
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		const first = `{"reference":{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"first"},"incarnation":"uid"}}`
+		const second = `{"reference":{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"second"},"incarnation":"uid"}}`
+		encoded := `{"route":{"connection":"conn-1"},"targets":[` + first + `,` + second + `],"token":"` + wailsTestDeleteToken() + `"}`
+		done := make(chan wailsDeleteReceipt, 1)
+		go func() {
+			result, err := f.service.Run(f.caller, wailsTestDeletePlugin, laneDelete, encoded)
+			done <- wailsDeleteReceipt{result: result, err: err}
+		}()
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		sent := <-sending
+
+		f.replaceCaller()
+		synctest.Wait()
+
+		require.NoError(t, sent.Err(), "the window's close cut what was sent")
+		close(release)
+		reply := <-done
+		require.NoError(t, reply.err)
+		require.Len(t, reply.result.Delete.Outcomes, 2)
+		require.Equal(t, "accepted", reply.result.Delete.Outcomes[0].Status)
+		require.Equal(t, "skipped", reply.result.Delete.Outcomes[1].Status)
+		require.EqualValues(t, 1, f.dispatched.Load())
 	})
 }

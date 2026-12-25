@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -174,4 +175,71 @@ func leaveDuringAWrite(t *testing.T, lane approvedLane) {
 	records := activities.Snapshot().Records
 	require.Len(t, records, 1)
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
+}
+
+// A save that no window's call ends is bounded by the host: a server that never answers ends it, and what became of the write is not known.
+func TestAnApprovedSaveThatIsNeverAnsweredEndsUnknown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reference := resourcev2.ResourceReference{
+			Address:     resourcev2.ResourceAddress{Provider: pipelineGuardPlugin, Authority: "bound", Type: "objects", Scope: []resourcev2.ScopeEntry{}, ID: "one"},
+			Incarnation: new("uid"),
+		}
+		object := func(replicas string) resourcev2.Value {
+			return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"replicas": {Kind: "int64", Int: replicas}}}
+		}
+		hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil)}, nil)
+		t.Cleanup(hub.Runs().StopAll)
+		activities := usePipelineGuardRecorder(t, hub)
+		hub.SetChangeListConsent(true)
+		hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+		release := make(chan struct{})
+		controller := &wailsLaneController{Hub: hub, apply: func(ctx context.Context, plugin string, input ApplyRequest) (sdkactivity.Record, error) {
+			return hub.RunNativeApply(ctx, plugin, input, func(ctx context.Context, _ resourcev2.MutationRequest) (ApplyPlan, error) {
+				return ApplyPlan{
+					Context: ctx, Lifetime: t.Context(), Generation: "generation", Digest: "descriptor", DisplayName: "Object", Revision: 1,
+					Stored: object("1"), StoredRevision: "r1", Release: func() {},
+					Reread: func(context.Context) (resourcev2.Record, error) {
+						return resourcev2.Record{Reference: reference, SourceRevision: new("r1"), Body: object("1")}, nil
+					},
+					Recheck: func(context.Context, resourcev2.MutationRequest) error { return nil },
+					Dispatch: func(ctx context.Context, _ resourcev2.MutationRequest) (resourcev2.Record, error) {
+						select {
+						case <-ctx.Done():
+							return resourcev2.Record{}, ctx.Err()
+						case <-release:
+							return resourcev2.Record{Reference: reference}, nil
+						}
+					},
+				}, nil
+			})
+		}}
+		service, window, _ := newWailsLaneFixture(t, controller)
+		encoded, err := json.Marshal(ApplyRequest{
+			Route: resourcev2.AccessRoute{Connection: "conn-1"}, Reference: reference,
+			Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+				"object": object("3"), "expectedRevision": {Kind: "string", String: "r1"},
+			}},
+		})
+		require.NoError(t, err)
+		answered := make(chan error, 1)
+		go func() {
+			_, runErr := service.Run(window, pipelineGuardPlugin, laneApply, string(encoded))
+			answered <- runErr
+		}()
+
+		time.Sleep(2 * ExecutionDeadline)
+		synctest.Wait()
+
+		select {
+		case runErr := <-answered:
+			require.NoError(t, runErr)
+		default:
+			t.Error("the save is still held")
+			close(release)
+			require.NoError(t, <-answered)
+		}
+		records := activities.Snapshot().Records
+		require.Len(t, records, 1)
+		require.Equal(t, string(sdkaction.OutcomeUnknown), records[0].Task.State)
+	})
 }

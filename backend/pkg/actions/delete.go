@@ -305,7 +305,7 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 }
 
 func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.MutationRequest, key deleteFlightKey, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (DeleteBatchResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, actionExecutionDeadline)
+	ctx, cancel := context.WithTimeout(ctx, ExecutionDeadline)
 	defer cancel()
 	if err := h.deletions.begin(ctx, key, cancel); err != nil {
 		return DeleteBatchResult{}, err
@@ -351,7 +351,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	defer approval.end()
-	lost, err := h.settleDelete(approval, plan, requests, cancel)
+	lost, err := h.settleDelete(approval, plan, requests, key, cancel)
 	var runCtx context.Context
 	if err == nil {
 		runCtx, err = approval.commit()
@@ -369,7 +369,9 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 
 // settleDelete reads the targets after each yes, and asks again while they hold something the last question did not show. It returns why each target that is no longer
 // there to delete is not deleted; when none is left, the first of those reasons ends the delete.
-func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, cancel context.CancelFunc) (map[int]error, error) {
+func (h *Hub) settleDelete(
+	approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc,
+) (map[int]error, error) {
 	// A target once lost stays lost for this delete, whatever a later read says of it.
 	lost := make(map[int]error)
 	for {
@@ -401,10 +403,26 @@ func (h *Hub) settleDelete(approval *batchApproval, plan NativeDeletePlan, reque
 			return nil, err
 		}
 		approval.renew()
-		if err = h.askApprover(approval.ctx, confirmation); err != nil {
+		if err = h.askDeleteAgain(approval.ctx, key, confirmation); err != nil {
 			return nil, err
 		}
 	}
+}
+
+// askDeleteAgain asks about what changed since the yes. Until this question is answered the window takes it back as it takes the first one back.
+func (h *Hub) askDeleteAgain(ctx context.Context, key deleteFlightKey, confirmation access.Confirmation) error {
+	if err := h.deletions.reopen(key); err != nil {
+		return err
+	}
+	asking, answered, err := whileCalling(ctx)
+	if err != nil {
+		return err
+	}
+	defer answered()
+	if err = h.askApprover(asking, confirmation); err != nil {
+		return err
+	}
+	return h.deletions.approve(key)
 }
 
 // How many things of one kind of change a question asked again names; the rest it counts.
@@ -664,7 +682,7 @@ func notAmong[T comparable](before, after []T) []T {
 }
 
 func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, lost map[int]error, parent Recording, children []Recording) DeleteBatchResult {
-	ctx, stop := context.WithTimeout(ctx, actionExecutionDeadline)
+	ctx, stop := context.WithTimeout(ctx, ExecutionDeadline)
 	defer stop()
 	recordActionSnapshot(parent, ActionSnapshot{
 		Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil},
