@@ -4,16 +4,17 @@ import { resetConnectionReadinessForTests } from '../connection/connectionReadin
 import { ErrorTypes } from '../errors/types';
 import type { EventsLink } from '../eventsReconnect';
 import type { ActionRequest, Value } from '../resource/v2/domain';
-import { runAction, type ActionOutcome } from './runAction';
+import { runAction, runFrontAction, type ActionOutcome } from './runAction';
 import * as entry from './v2';
 
 const transport = vi.hoisted(() => ({
   events: new Map<string, (event: unknown) => void>(),
-  call: vi.fn<(method: string, plugin: string, lane: string, payload: string) => unknown>(),
+  call: vi.fn<(method: string, plugin: string, lane: string, payload: string, question?: string) => unknown>(),
   check: vi.fn(),
   link: 'unknown' as EventsLink,
 }));
-vi.mock('@wailsio/runtime', () => ({
+vi.mock('@wailsio/runtime', async () => ({
+  ...await import('@wailsio/runtime/cancellable'),
   Call: { ByName: transport.call },
   System: { IsDesktop: () => true },
   Create: { Any: (value: unknown) => value, Array: (fn: unknown) => fn, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn },
@@ -259,5 +260,38 @@ describe('runAction', () => {
     transport.call.mockRejectedValueOnce(new Error('boom'));
 
     await expect(entry.runAction({ pluginID, request })).resolves.toMatchObject({ status: 'error' });
+  });
+});
+
+describe('runFrontAction: the run of the page in front', () => {
+  const question = { id: 'q-1', title: 'Upgrade web?', label: 'Upgrade' };
+  // A streaming change is answered when its plugin accepted it: no value, and the record that says how it ends.
+  const accepted = { value: { kind: 'null' } as const, activityId: 'activity-7' };
+  const sent = () => transport.call.mock.calls.map(([method, , lane, , id]) => [method.slice(method.lastIndexOf('.') + 1), lane, id]);
+
+  it('takes the press of a review sheet\'s own button for the yes, of a streaming run as of any', async () => {
+    transport.call.mockReturnValueOnce(new CancellablePromise((resolve) => { resolve(accepted); }));
+    const ask = vi.fn(async () => true);
+    await expect(runFrontAction({ pluginID, request }, { ask, reviewed: true })).resolves.toEqual({ status: 'ok', ...accepted });
+    expect(sent()).toEqual([['RunApproved', 'front', '']]);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('asks where the host does, and sends the yes on the same lane', async () => {
+    for (const held of [{ question }, accepted]) {
+      transport.call.mockReturnValueOnce(new CancellablePromise((resolve) => { resolve(held); }));
+    }
+
+    const ask = vi.fn(async () => true);
+    await expect(runFrontAction({ pluginID, request }, { ask })).resolves.toEqual({ status: 'ok', ...accepted });
+    expect(ask).toHaveBeenCalledExactlyOnceWith(question);
+    expect(sent()).toEqual([['Run', 'front', undefined], ['RunApproved', 'front', 'q-1']]);
+    expect(transport.call.mock.calls[1]?.[3]).toBe(transport.call.mock.calls[0]?.[3]);
+  });
+
+  it('reads a no as the outcome of a declined question', async () => {
+    transport.call.mockReturnValueOnce(new CancellablePromise((resolve) => { resolve({ question }); }));
+    await expect(runFrontAction({ pluginID, request }, { ask: async () => false })).resolves.toEqual({ status: 'denied' });
+    expect(transport.call).toHaveBeenCalledOnce();
   });
 });
