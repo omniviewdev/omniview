@@ -1069,3 +1069,31 @@ describe('what a field is for, and what it is when nothing is sent', () => {
   });
 });
 
+
+describe('Enter in a form', () => {
+  it('does nothing on a switch or a choice: it neither turns them nor submits', () => {
+    const sent = vi.fn();
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'wipe', label: 'Wipe', types: ['boolean'], default: true }, { name: 'skip', label: 'Skip', types: ['boolean'] }]} unsetLabel="Default" seen={seen} onSubmit={sent} />);
+    // A button's own Enter is a click: the key is taken, so none follows.
+    for (const control of [screen.getByRole('switch', { name: 'Wipe' }), screen.getByRole('radio', { name: 'On' })]) {
+      expect(fireEvent.keyDown(control, { key: 'Enter' })).toBe(false);
+      expect(fireEvent.keyDown(control, { key: ' ' })).toBe(true);
+    }
+
+    expect([sent.mock.calls.length, seen.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('submits from a field of one line, which still takes a break with Shift and keeps a pasted one', () => {
+    const sent = vi.fn();
+    render(<Draft fields={[{ name: 'key', label: 'Key', types: ['string'], format: 'line' }]} initial={{ key: 'a' }} onSubmit={sent} />);
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Key' });
+    expect(field.rows).toBe(1);
+    expect(fireEvent.keyDown(field, { key: 'Enter', shiftKey: true })).toBe(true);
+    expect(sent).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false);
+    expect(sent).toHaveBeenCalledOnce();
+    fireEvent.change(field, { target: { value: 'a\nb' } });
+    expect(field.rows).toBeGreaterThan(1);
+  });
+});

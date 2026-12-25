@@ -4770,6 +4770,7 @@ export type SchemaFormProps = {
     readonly errors?: Readonly<Record<string, string>> | undefined;
     readonly notes?: Readonly<Record<string, ReactNode>> | undefined;
     readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
+    readonly enterSubmits?: boolean | undefined;
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
     readonly unsetLabel?: string | undefined;
@@ -5639,6 +5640,7 @@ export type TextAreaProps = {
     readonly rows?: number | undefined;
     readonly maxBytes?: number | undefined;
     readonly invalid?: boolean | undefined;
+    readonly enterCommits?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;

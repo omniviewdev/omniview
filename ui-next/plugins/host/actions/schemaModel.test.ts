@@ -6,11 +6,11 @@ import { schemaAdditional, schemaFields } from './schemaModel';
 const NUMBER_HELP = 'Use a decimal point or exponent for a floating-point value.';
 
 it.each<[string, SchemaProperty, Partial<SchemaFormField>]>([
-  // A text without choices is several lines: a pasted argument keeps its line breaks.
-  ['a string', { type: 'string' }, { types: ['string'], format: 'multiline' }],
-  ['a described string', { type: 'string', description: 'Why.' }, { types: ['string'], description: 'Why.', format: 'multiline' }],
+  // A parameter's text is one line, in which Enter is the form's; a pasted line break is kept. The text of a list's item, an argument, may be several lines.
+  ['a string', { type: 'string' }, { types: ['string'], format: 'line' }],
+  ['a described string', { type: 'string', description: 'Why.' }, { types: ['string'], description: 'Why.', format: 'line' }],
   ['a string with choices', { type: 'string', enum: ['', 'fast'] }, { types: ['string'], enum: ['', 'fast'] }],
-  ['a string with a minimum length', { type: 'string', minLength: '3' }, { types: ['string'], format: 'multiline' }],
+  ['a string with a minimum length', { type: 'string', minLength: '3' }, { types: ['string'], format: 'line' }],
   // A number is typed as text: the draft of the form holds JavaScript numbers, and an action number is read exactly (signed and unsigned 64-bit, decimal bounds).
   ['an integer', { type: 'integer', minimum: '1', maximum: '9' }, { types: ['string'], format: 'integer', minimum: 1, maximum: 9 }],
   // A bound a number would round is the run's own to check: no stepper claims it.
@@ -111,7 +111,7 @@ it('reads a property named __proto__ as a field like any other', () => {
   const properties: Record<string, SchemaProperty> = {};
   Object.defineProperty(properties, '__proto__', { value: { type: 'string' }, enumerable: true });
   const [field] = schemaFields({ type: 'object', properties }, false);
-  expect(field).toEqual({ name: '__proto__', label: '__proto__', types: ['string'], format: 'multiline' });
+  expect(field).toEqual({ name: '__proto__', label: '__proto__', types: ['string'], format: 'line' });
 });
 
 it('says a key as words, and leaves a key that is not one word of code as it is', () => {

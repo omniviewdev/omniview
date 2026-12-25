@@ -362,13 +362,13 @@ it('cancels through the dialog without submitting or keeping the prior draft', (
   expect(screen.getByRole('textbox', { name: /^Token/ })).toHaveValue('');
 });
 
-it('sends what the form holds when Ctrl+Enter is pressed in a text field of several lines, as the command does', () => {
+it('sends what the form holds when Enter is pressed in a parameter\'s text field, as the command does, and breaks the line with Shift', () => {
   const { onSubmit } = mount({ type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } });
   const field = screen.getByRole('textbox', { name: /^Reason/ });
   fireEvent.change(field, { target: { value: 'Rotate certificates' } });
-  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(fireEvent.keyDown(field, { key: 'Enter', shiftKey: true })).toBe(true);
   expect(onSubmit).not.toHaveBeenCalled();
-  fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+  fireEvent.keyDown(field, { key: 'Enter' });
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { reason: { kind: 'string', value: 'Rotate certificates' } } });
 });
 
@@ -636,4 +636,34 @@ it('keeps the form without state for an answer it cannot hold to the schema', as
   });
   expect(typed('Replicas')).toHaveProperty('value', '');
   expect(screen.queryByText(/Now /)).toBeNull();
+});
+
+it('submits a form whose run destroys from no field and no switch, only by its button, and a form that writes from its number', () => {
+  const schema: Schema = {
+    type: 'object',
+    properties: { wipe: { type: 'boolean', default: 'true' }, grace: { type: 'integer' }, reason: { type: 'string' } },
+  };
+  const press = (effect: 'write' | 'destructive') => {
+    const onSubmit = vi.fn();
+    const view = render(<ActionParameters item={{ ...item(schema), descriptor: { ...item(schema).descriptor, effect } }} onSubmit={onSubmit} onCancel={() => undefined} />);
+    text(/^Grace/, '5');
+    for (const control of [screen.getByRole('switch', { name: 'Wipe' }), typed(/^Grace/), typed(/^Reason/)]) {
+      for (const chord of [{}, { ctrlKey: true }, { metaKey: true }]) {
+        fireEvent.keyDown(control, { key: 'Enter', ...chord });
+      }
+    }
+
+    return { onSubmit, view };
+  };
+
+  const destroys = press('destructive');
+  expect(destroys.onSubmit).not.toHaveBeenCalled();
+  click('Test input');
+  expect(destroys.onSubmit).toHaveBeenCalledOnce();
+  destroys.view.unmount();
+
+  const writes = press('write');
+  writes.onSubmit.mockClear();
+  fireEvent.keyDown(typed(/^Grace/), { key: 'Enter' });
+  expect(writes.onSubmit).toHaveBeenCalledOnce();
 });

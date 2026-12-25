@@ -80,6 +80,8 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     text-align: center;
+    /* A number longer than the widest field, a default of 19 digits, ends in a sign that there is more. */
+    text-overflow: ellipsis;
     outline: 0;
     appearance: textfield;
   }

@@ -37,7 +37,7 @@ export type SchemaFormItem = {
   /** The type words of the field. `null` among them is not offered: a field cannot be set to null here. */
   readonly types?: readonly FormFieldType[] | undefined;
   /**
-   * A format word of the schema. `textarea` and `multiline` make a text field of several lines. `integer` on a text is a whole number that the draft keeps as its text, so that nothing rounds it: the field has steppers. No other word changes
+   * A format word of the schema. `textarea` and `multiline` make a text field of several lines; `line` one of a single line that keeps a pasted line break. `integer` on a text is a whole number that the draft keeps as its text, so that nothing rounds it: the field has steppers. No other word changes
    * the control.
    */
   readonly format?: string | undefined;
@@ -177,6 +177,8 @@ export type FieldNode = {
   readonly boolean: boolean;
   /** A text control of several lines. */
   readonly multiline: boolean;
+  /** One line in use: Enter is the form's, and a pasted line break is still kept. */
+  readonly oneLine: boolean;
   /** A secret whose stored value the draft was made without. */
   readonly withheld?: boolean;
   /** The values a `choice` can take. */
@@ -579,6 +581,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       maximum: undefined,
       boolean: false,
       multiline: format === 'textarea' || format === 'multiline',
+      oneLine: format === 'line',
       choices: undefined,
       kind: undefined,
       nullable: types.includes('null'),
