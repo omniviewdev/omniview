@@ -17,8 +17,9 @@ type UnsavedTab struct {
 	Plugin string `json:"plugin,omitempty"`
 }
 
-// A window's word is held with so many titles, each so long: a question names two and counts the rest.
+// A window's word is held with so many tabs, so many of them with their titles, each so long: a question names the titled ones and counts the rest.
 const (
+	maxUnsavedTabs   = 4096
 	maxUnsavedTitles = 64
 	maxUnsavedTitle  = 256
 )
@@ -26,11 +27,28 @@ const (
 // GuardUnsaved has a window that holds unsaved changes ask before it closes. It returns what every window holds, which the end of the host would
 // lose. ask is one attempt at a close: it reads what the window holds, as often as it needs, and says whether the window may close. It is called
 // from a goroutine of its own.
-func GuardUnsaved(s *Service, ask func(window string, unsaved func() []UnsavedTab) bool) func() []UnsavedTab {
+func GuardUnsaved(s *Service, ask func(window string, unsaved func() []UnsavedTab) (bool, error)) func() []UnsavedTab {
 	s.mu.Lock()
 	s.askDiscard = ask
 	s.mu.Unlock()
 	return s.unsaved
+}
+
+// bounded is a copy of what a window says, no longer than a question takes.
+func bounded(tabs []UnsavedTab) []UnsavedTab {
+	held := slices.Clone(tabs[:min(len(tabs), maxUnsavedTabs)])
+	for i, tab := range held {
+		if len(tab.Plugin) > maxUnsavedTitle {
+			held[i].Plugin = "" // No plugin has an id that long.
+		}
+		switch {
+		case i >= maxUnsavedTitles:
+			held[i].Title = ""
+		case len(tab.Title) > maxUnsavedTitle:
+			held[i].Title = strings.ToValidUTF8(tab.Title[:maxUnsavedTitle], "")
+		}
+	}
+	return held
 }
 
 // WatchUnsaved has changed called, with no lock held, whenever what the windows hold unsaved may have changed.
@@ -46,12 +64,7 @@ func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab
 	if err != nil {
 		return err
 	}
-	held := slices.Clone(tabs[:min(len(tabs), maxUnsavedTitles)])
-	for i, tab := range held {
-		if len(tab.Title) > maxUnsavedTitle {
-			held[i].Title = strings.ToValidUTF8(tab.Title[:maxUnsavedTitle], "")
-		}
-	}
+	held := bounded(tabs)
 	s.mu.Lock()
 	// Deferred before the unlock, so told after it.
 	defer func(changed func()) {
@@ -72,6 +85,25 @@ func (s *Service) SetUnsaved(ctx context.Context, name string, tabs []UnsavedTab
 	}
 	entry.unsaved = held
 	return nil
+}
+
+// ConfirmDiscard asks in the app's question window whether the unsaved changes of these tabs of the named window may be lost, for a close of them
+// in the page: the same question as a close of the window. A host that has no window to ask in says no; one whose window could not be opened says so
+// with an error, and the page asks itself.
+func (s *Service) ConfirmDiscard(ctx context.Context, name string, tabs []UnsavedTab) (bool, error) {
+	name, err := stateWindow(ctx, name, browserWindow)
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	ask := s.askDiscard
+	_, open := s.registry.get(name)
+	s.mu.Unlock()
+	if ask == nil || !open || len(tabs) == 0 {
+		return false, nil
+	}
+	held := bounded(tabs)
+	return ask(name, func() []UnsavedTab { return held })
 }
 
 // unsaved is what every window holds, each tab's id made one of the host by the name of its window.
@@ -115,7 +147,8 @@ func (s *Service) holdClose(name string) bool {
 		return slices.Clone(entry.unsaved)
 	}
 	go func() {
-		if !ask(name, read) {
+		// A window that could not be asked about stays open.
+		if yes, err := ask(name, read); err != nil || !yes {
 			return
 		}
 		s.mu.Lock()

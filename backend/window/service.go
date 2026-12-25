@@ -188,7 +188,7 @@ type Service struct {
 	drags        map[string]*dragSession
 	shuttingDown bool
 	// askDiscard asks before a window with unsaved changes closes (GuardUnsaved). Nil: it closes without a question.
-	askDiscard func(window string, unsaved func() []UnsavedTab) bool
+	askDiscard func(window string, unsaved func() []UnsavedTab) (bool, error)
 	// unsavedChanged is told when what the windows hold unsaved may have changed (WatchUnsaved). Nil: no one is.
 	unsavedChanged func()
 	// pendingRestores are saved windows still waiting for their native

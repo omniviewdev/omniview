@@ -341,11 +341,19 @@ type expiredConfirmationError struct{ error }
 
 func (e expiredConfirmationError) Unwrap() error { return e.error }
 
+// heldBackConfirmationError is the error of a page's question that was not put to the person (confirmationPaused). It is a DECLINED to every caller that reads only
+// the class; the record says that nobody was asked.
+type heldBackConfirmationError struct{ error }
+
+func (e heldBackConfirmationError) Unwrap() error { return e.error }
+
 // consentRefusal is the error a question that was not approved ends its run with, by the reason the broker gives.
 func consentRefusal(reason string) error {
 	switch reason {
 	case confirmationDenied:
 		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+	case confirmationPaused:
+		return heldBackConfirmationError{resourcev2.NewError(actionDeclinedCode, "The request was not approved.")}
 	case confirmationCancelled:
 		return context.Canceled
 	case confirmationTimedOut:
@@ -361,10 +369,18 @@ func consentRefusal(reason string) error {
 
 const subjectLabelRunes = 128
 
+// pluginSubjectKind is what a question calls a plugin that an action is of.
+const pluginSubjectKind = "Plugin"
+
 func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	subject := confirmation.Subject
 	if subject == nil {
 		return nil
+	}
+	if h.pluginNames != nil && subject.Kind == pluginSubjectKind && subject.Name == confirmation.PluginID && isOfPlugin(confirmation.Target) {
+		if name, shown := apperror.PublicText(h.pluginNames(confirmation.PluginID), subjectLabelRunes); shown {
+			subject.Name = name
+		}
 	}
 	// Do not shorten an admitted identifier the person may need to type.
 	const maxIdentityBytes = 4096
@@ -451,6 +467,11 @@ func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceT
 	}
 }
 
+// isOfPlugin says whether a question is about the plugin itself: no connection, type or object is its target.
+func isOfPlugin(target invocation.Target) bool {
+	return target.Connection == "" && target.ResourceType == "" && target.Object == ""
+}
+
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
 	kind, ok := apperror.PublicText(displayName, subjectLabelRunes)
 	if !ok {
@@ -466,7 +487,7 @@ func resourceSubject(target invocation.Target, displayName string, count int) *a
 	case target.Connection != "":
 		name, kind = target.Connection, "Connection"
 	default:
-		name, kind = target.Provider, "Plugin"
+		name, kind = target.Provider, pluginSubjectKind
 	}
 	return &access.Subject{Name: name, Kind: kind, Meta: target.Connection}
 }
@@ -860,6 +881,13 @@ func recordPredispatchFailure(ctx context.Context, recording Recording, err erro
 	var expired expiredConfirmationError
 	if run, agent := recording.(*AgentRun); agent && errors.As(err, &expired) {
 		denyRecording(run, nil)
+		return
+	}
+	var heldBack heldBackConfirmationError
+	if errors.As(err, &heldBack) {
+		presentation := recording.Current().Presentation
+		presentation.Details = questionHeldBack
+		denyRecording(recording, &presentation)
 		return
 	}
 	request, _ := invocation.FromContext(ctx)

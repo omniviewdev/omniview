@@ -166,6 +166,8 @@ export type ActionOutcome = {
 } | {
     readonly status: 'denied';
     readonly withdrawn?: true;
+    readonly code?: 'PAUSED';
+    readonly retryAfterSeconds?: number;
 };
 
 // @public (undocumented)
@@ -252,6 +254,7 @@ export interface AppError {
     recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';
     // (undocumented)
     requestId?: string;
+    retryAfterSeconds?: number;
     // (undocumented)
     status: number;
     // (undocumented)
@@ -408,7 +411,7 @@ export function callAction(input: CallActionOptions): Promise<Value>;
 // @public (undocumented)
 export interface CallActionOptions {
     pluginID: string;
-    request: ActionRequest;
+    request: ActionRequest | PluginActionRequest;
     signal?: AbortSignal;
 }
 
@@ -2637,6 +2640,15 @@ export interface PlainBody {
 // @public
 export type PlainValue = null | boolean | number | string | readonly PlainValue[] | {
     readonly [member: string]: PlainValue;
+};
+
+// @public
+export type PluginActionRequest = Omit<ActionRequest, 'route' | 'reference' | 'typeTarget'> & {
+    route: {
+        connection: '';
+    };
+    reference?: never;
+    typeTarget?: never;
 };
 
 // @public

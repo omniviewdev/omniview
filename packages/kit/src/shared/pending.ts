@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * Whether the collection a toolbar belongs to has nothing to work on yet (its rows are on their way). A `DataView` provides it from its `loading` state, so the controls in its toolbar
@@ -53,7 +53,8 @@ export function usePendingVisible(pending: boolean | PendingSource, { delayMs = 
   const [visible, setVisible] = useState(false);
   const machine = useRef<Machine>({ phase: 'idle', timer: undefined, shownAt: 0 });
 
-  useEffect(() => {
+  // In the commit that draws the answer, and not after it: on a busy machine an overdue delay runs before any passive effect, and would put the indicator over what was just drawn.
+  useLayoutEffect(() => {
     const update = (busy: boolean) => {
       const state = machine.current;
       if (busy) {

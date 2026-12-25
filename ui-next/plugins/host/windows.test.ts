@@ -106,6 +106,7 @@ function world(name = 'main', panel = createPanelStore(), events = bus(), listed
     place: vi.fn<WindowService['place']>(async () => undefined),
     viewport: vi.fn<WindowService['viewport']>(async () => undefined),
     unsaved: vi.fn<WindowService['unsaved']>(async () => undefined),
+    confirmDiscard: vi.fn<WindowService['confirmDiscard']>(async () => false),
     list: vi.fn<WindowService['list']>(async () => listed),
     ...events,
     beginDrag: drag.beginDrag,

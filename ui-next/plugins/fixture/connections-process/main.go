@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/ui-next/plugins/fixture/activityscript"
+	"github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -127,6 +128,29 @@ func loadConnections(context.Context) ([]types.Connection, error) {
 
 type client struct{ connection string }
 
+// countItems is a read of a type of a connection: no request without a connection reaches it.
+func countItems() action.Descriptor {
+	return action.Descriptor{ID: "fixture.items.count", Label: "Count items", Icon: "box", Scope: action.ScopeType, Effect: action.EffectRead, Hidden: true}
+}
+
+// pluginActions are the actions of the plugin itself, which need no connection: one that reads and one that the person is asked about.
+func pluginActions() []action.Descriptor {
+	return []action.Descriptor{
+		{ID: "fixture.about", Label: "Read about", Icon: "info", Scope: action.ScopePlugin, Effect: action.EffectRead, Hidden: true},
+		{ID: "fixture.touch", Label: "Touch", Icon: "check", Scope: action.ScopePlugin, Effect: action.EffectWrite, Hidden: true},
+		{
+			ID: "fixture.forget", Label: "Forget", Icon: "trash", Scope: action.ScopePlugin, Effect: action.EffectDestructive, Hidden: true,
+			Confirmation: &action.Confirmation{Title: "Forget the notes?", Message: "They are gone for every connection.", Label: "Forget"},
+		},
+	}
+}
+
+func runOfPlugin(_ context.Context, request resource.ActionRequest) (resource.Value, error) {
+	return textValue(request.Action + " with connection [" + request.Route.Connection + "]"), nil
+}
+
+func textValue(text string) resource.Value { return resource.Value{Kind: "string", String: text} }
+
 func main() {
 	id, err := installedAs()
 	if err != nil {
@@ -137,7 +161,14 @@ func main() {
 		Catalog: func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
 			return catalog(ctx, id, request)
 		},
-		Registrations: []resource.Registration[client]{{Type: resourceType, Enumerate: enumerate, Get: get}},
+		Registrations: []resource.Registration[client]{{
+			Type: resourceType, Enumerate: enumerate, Get: get,
+			Actions: []action.Descriptor{countItems()},
+			Action: func(_ context.Context, client *client, _ resource.ActionRequest) (resource.Value, error) {
+				return textValue(client.connection), nil
+			},
+		}},
+		PluginActions: &resource.PluginActionRegistration{Actions: pluginActions(), Action: runOfPlugin},
 		Lifecycle: &resource.Lifecycle[client]{
 			LoadConnections: loadConnections,
 			CreateClient:    create,

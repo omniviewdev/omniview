@@ -414,6 +414,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.BeginDrag", "decision": "deny", "reason": "native window and tab-drag control"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.CancelDrag", "decision": "deny", "reason": "native window and tab-drag control"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.Close", "decision": "deny", "reason": "creates, closes, focuses or moves native host windows"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.ConfirmDiscard", "decision": "deny", "reason": "opens the host question about unsaved changes of a window"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.EndDrag", "decision": "deny", "reason": "native window and tab-drag control"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.FirstPaintReady", "decision": "deny", "reason": "reveals the caller's native host window"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.Focus", "decision": "deny", "reason": "creates, closes, focuses or moves native host windows"},

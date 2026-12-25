@@ -250,9 +250,9 @@ func pageLaneRequestJSON(t *testing.T, mutate func(*resourcev2.ActionRequest)) s
 	return string(encoded)
 }
 
-// A page's lane marks the call with the lane's name and takes only a resource target; a connection or plugin action is not for a page, and the host does not
+// A page's lane marks the call with the lane's name and takes a resource, a type or the plugin itself; a connection action is not for a page, and the host does not
 // take the lane's word for it: the request is looked at here, before the controller. A window's own lane carries no mark.
-func TestRunLaneMarksTheCallAndTakesOnlyAResourceTarget(t *testing.T) {
+func TestRunLaneMarksTheCallAndTakesNoConnectionTarget(t *testing.T) {
 	var seen atomic.Value
 	var calls atomic.Int32
 	controller := pageLaneController{action: func(ctx context.Context, _ string, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -267,17 +267,9 @@ func TestRunLaneMarksTheCallAndTakesOnlyAResourceTarget(t *testing.T) {
 	require.NotNil(t, result.Value)
 	require.Equal(t, laneRun, seen.Load())
 
-	for name, mutate := range map[string]func(*resourcev2.ActionRequest){
-		"connection": func(r *resourcev2.ActionRequest) { r.TypeTarget = nil },
-		"plugin": func(r *resourcev2.ActionRequest) {
-			r.TypeTarget = nil
-			r.Route = resourcev2.AccessRoute{}
-		},
-	} {
-		_, err = service.Run(ctx, "p1", laneRun, pageLaneRequestJSON(t, mutate))
-		requireActionBindingCode(t, err, "FORBIDDEN")
-		require.EqualValues(t, 1, calls.Load(), name)
-	}
+	_, err = service.Run(ctx, "p1", laneRun, pageLaneRequestJSON(t, func(r *resourcev2.ActionRequest) { r.TypeTarget = nil }))
+	requireActionBindingCode(t, err, "FORBIDDEN")
+	require.EqualValues(t, 1, calls.Load())
 
 	_, err = service.Run(ctx, "p1", laneUnary, pageLaneRequestJSON(t, nil))
 	require.NoError(t, err)
@@ -303,7 +295,7 @@ func TestRunLaneRefusesAHostActionBeforeTheController(t *testing.T) {
 	require.Zero(t, calls.Load())
 }
 
-// pageLaneTargets are the three targets a page can name: a resource (with the incarnation it read), a resource type, and the connection alone.
+// pageLaneTargets are the four targets a page can name: a resource (with the incarnation it read), a resource type, the connection alone, and none, which is the plugin.
 func pageLaneTargets(t *testing.T) map[string]func(*resourcev2.ActionRequest) {
 	t.Helper()
 	instance := pipelineGuardRequest(newRegistryFixture(t, 1, 1))
@@ -317,6 +309,10 @@ func pageLaneTargets(t *testing.T) map[string]func(*resourcev2.ActionRequest) {
 		},
 		"type":       func(*resourcev2.ActionRequest) {},
 		"connection": func(r *resourcev2.ActionRequest) { r.TypeTarget = nil },
+		"plugin": func(r *resourcev2.ActionRequest) {
+			r.TypeTarget = nil
+			r.Route = resourcev2.AccessRoute{}
+		},
 	}
 }
 
@@ -356,7 +352,8 @@ func TestPageLanesAdmitExactlyOneHostTriple(t *testing.T) {
 		}
 	}
 	require.ElementsMatch(t, []string{
-		"action run restart instance", "action run restart type", "action read restart instance", "action read restart type",
+		"action run restart instance", "action run restart type", "action run restart plugin",
+		"action read restart instance", "action read restart type", "action read restart plugin",
 		"apply run " + ApplyActionID + " instance", "withdraw run-withdraw " + ApplyActionID + " instance",
 	}, reached)
 }

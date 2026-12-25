@@ -54,6 +54,7 @@ type Hub struct {
 	providerCalls sync.WaitGroup
 	delegator     Delegator
 	borrowing     Borrowing
+	pluginNames   func(pluginID string) string
 	grants        liveGrants
 	// changeListConsent says the consent window draws an apply's change list (SetChangeListConsent).
 	changeListConsent bool
@@ -69,9 +70,9 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
 		registry: registry, recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
-		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil},
+		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
-		delegator: nil, borrowing: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
+		delegator: nil, borrowing: nil, pluginNames: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
 	}
 }
 
@@ -83,6 +84,10 @@ func (h *Hub) SetRecorder(recorder Recorder) { h.recorder = recorder }
 
 // SetBroker installs the consent broker before the hub begins serving requests.
 func (h *Hub) SetBroker(broker *Broker) { h.broker = broker }
+
+// SetPluginNames installs what the host's records call a plugin, before the hub begins serving requests. A question about a plugin itself says that
+// name, or the id where there is none.
+func (h *Hub) SetPluginNames(name func(pluginID string) string) { h.pluginNames = name }
 
 // SetTraceStageFilter configures stage tracing before the hub serves requests.
 func (h *Hub) SetTraceStageFilter(filter TraceStageFilter) { h.traceStageFilter = filter }

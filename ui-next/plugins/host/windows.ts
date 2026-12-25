@@ -24,6 +24,8 @@ export type WindowService = {
   readonly viewport: (name: string, width: number, height: number) => Promise<unknown>;
   /** Tells the host which tabs of a window hold unsaved changes, each with its title and the plugin of its page: it asks before it lets them go, at a close and before that plugin ends. */
   readonly unsaved: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }>) => Promise<unknown>;
+  /** Asks in the app's question window whether the unsaved changes of these tabs may be lost. */
+  readonly confirmDiscard: (name: string, tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
   /**
    * The service's drag session of a tab dragged out of a strip over the other windows (`backend/window/drag.go`). `beginDrag` starts it with the tab as saved, `moveDrag` follows the pointer in this window's pixels, `endDrag` drops the tab on the window under the
    * pointer and answers whether that window took it and which window was under the pointer (empty when none was), and `cancelDrag` ends it with no drop. The window dropped on answers with `respondDrop`: whether it took the tab, and the id the tab has there.

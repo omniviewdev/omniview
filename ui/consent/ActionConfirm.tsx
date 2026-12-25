@@ -47,6 +47,7 @@ export function ActionConfirm({ request, onDecision }: ActionConfirmProps) {
         {ending !== undefined ? (
           <>
             <ul id={messageId}>{ending.operations.map((operation, index) => <li key={index}><bdi>{visibleText(operation.title)}</bdi> · <bdi>{sourceOf(operation)}</bdi> · {operation.state}</li>)}</ul>
+            {ending.discards.length > 0 && <ul aria-label="Unsaved changes">{ending.discards.map((tab, index) => <li key={index}><bdi>{visibleText(tab)}</bdi></li>)}</ul>}
             {ending.alsoEnds !== '' && <p>Also ends: {ending.alsoEnds}</p>}
           </>
         ) : <>
