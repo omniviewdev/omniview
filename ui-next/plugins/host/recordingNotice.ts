@@ -32,7 +32,7 @@ export function watchRecordingNotice(recorded: RecordingNoticeSource, notices: P
     shown = true;
     notices.notify({
       title: RECORDING_NOTICE.title,
-      text: RECORDING_NOTICE.text,
+      detail: RECORDING_NOTICE.text,
       severity: 'info',
       initiator: 'system',
       key: RECORDING_NOTICE.key,
